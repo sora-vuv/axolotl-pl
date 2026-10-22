@@ -582,7 +582,7 @@ that interface. This applies when every overload of the method with that many ar
 an array of a class, and the code tells that the value is a collection (a written or inferred type, or a `val` set from
 `List.of`, a new collection or a pipe). A method that also takes a collection there (`ProcessBuilder(list)`, `String.join(",", list)`), or a varargs parameter
 of `Object` that the list is one value of (`String.format("%s", list)`), gets the list; to pass its elements, write
-`MessageFormat.format("{0}-{1}", values.toArray())`. The compiler warns about a list given alone to such a parameter.
+`*values`: `MessageFormat.format("{0}-{1}", *values)`. The compiler warns about a list given alone to such a parameter.
 `List.of(Dot(1), Box(2))` kept in a `val` without a type has a type only Java knows; write it: `val shapes: List<Shape> = ...`. For input and output buffers,
 `ByteArray(n)` and `CharArray(n)` create Java's `byte[]` and `char[]`, which are also the type names: `fn copy(input:
 InputStream, buffer: ByteArray)`. Pass them to Java (`read`, `write`, `String(buf, 0, n, UTF_8)`, `ByteBuffer.wrap(buf)`), read
@@ -635,6 +635,19 @@ Without an ending stage the result is a `List`. `mapResult` needs a function tha
 and the element type of the list it builds: either the lambda calls a function of the same file
 that returns `Result<T, E>`, or the result initializes `val name: List<T> = ...`.
 
+## Varargs
+
+The last parameter of a function, method or constructor may take any number of values: `fn join(separator: String,
+vararg parts: String) -> String = String.join(separator, parts)`. Callers write `join("-", "a", "b")` or `join("-")`,
+and Java callers write the same or pass a `String[]`. In the body `parts` is a `List<String>`, a copy that cannot be
+changed. To pass the elements of a list, write `join("-", *parts)`; a list given without `*` is an error where the
+values cannot be lists. The same `*` passes a list to the varargs of a Java method: `String.format("%s-%s", *values)`.
+`vararg xs: Int` is Java's `int...`. A lone `null` is an error, since Java would take it as the whole array;
+`vararg xs: String?` takes null values. Only one parameter, the last, can be `vararg`; class parameters, data class
+fields and lambda parameters cannot. A class takes values one by one with `constructor(vararg names: String) =
+this(names)`. A `vararg` of a type variable gets `@SafeVarargs`, so Java callers get no unchecked warning, except in an
+interface, where Java does not allow it on methods a class can override.
+
 ## Interoperability
 
 Java code in the same module sees `.axl` files as classes: `util.Parse.doubled("21")`, and works
@@ -649,7 +662,7 @@ String msg = switch (util.Parse.doubled("x")) {
 
 A library written in Axolotl gives Java the shape of Axolotl: final classes, lists instead of arrays, `Result`
 instead of checked exceptions, `Character` for a character, and public or private members only. Where Java
-callers need more, such as `String[]` results, varargs or a `throws` clause, add a Java interface to the module
+callers need more, such as `String[]` results or a `throws` clause, add a Java interface to the module
 whose default methods adapt the Axolotl class, and let the class implement it:
 
 ```java
