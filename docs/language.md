@@ -54,8 +54,10 @@ where the syntax above uses them, and names elsewhere.
 | A Java getter | as Java names it | `file.getName()` |
 
 A data class field and an interface `val` are methods in Java (`circle.radius()`), which Axolotl code may call
-too. A class property is a field and has no method. Two properties are read through a method instead: the
-[late property](#late-properties) of another object, and the property of an object that a framework may proxy (see
+too. `p.name` reads a data class field wherever the compiler knows the type of `p`, also when only Java tells it, as
+for a lambda parameter of a Java method; a record of a library that the file does not import, read through such a
+value, needs `p.name()` or an import of the record. A class property is a field and has no method. Two properties
+are read through a method instead: the [late property](#late-properties) of another object outside its class, and the property of an object that a framework may proxy (see
 [Frameworks](frameworks.md#proxied-fields)).
 
 ## Files and packages
@@ -698,6 +700,8 @@ fn doubled(s: String) -> Result<Int, String> {
 - A `Result` also has `isOk()`, `isErr()`, `map({ v -> ... })`, which changes the value of an `Ok`,
   `mapErr({ e -> ... })`, which changes the error, and `getOrElse(fallback)`:
   `(attempt X else e -> e).getOrElse(fallback)` gives the value of `X` or `fallback` when it fails.
+  `flatMap({ v -> next(v) })` chains a step that returns a `Result`, and `opt.map({ Ok(it) }).orElse(Err(e))` turns
+  an `Optional` into a `Result` where the value goes to a written `Result` type.
 - `attempt X else e -> throw Y` gives the value of `X` itself, not a `Result`: a failure of `X` is
   a bug here, so `Y`, a `RuntimeException`, is thrown instead. This is how a Java method that
   declares a checked exception is called where no `Result` is wanted, such as in a test:
@@ -771,10 +775,14 @@ Three places may let a checked exception through, because a Java signature decla
   `{ ex -> ex.sendResponseHeaders(200, -1L) }`, may throw `IOException`, and one for a `Callable` any `Exception`.
   A `Runnable`, `Function` or `Consumer` declares nothing, so a lambda for one that reads a file needs `attempt`
   inside.
-- A private function or method may throw what a Java interface declares when nothing calls it and every use is a
-  method reference where that interface is expected: `jdbc.query(sql, Main::mapAuthor)` or
-  `val mapper: RowMapper<Author> = Main::mapAuthor`. The compiler must see the interface: a written type, the result
-  type of a function, or the parameter of a Java method or constructor of a class it knows. A chain such as
+- A function or method that the code only refers to, where Java interfaces whose method declares checked exceptions
+  are expected, may throw what those interfaces declare: a private one when nothing in its file calls it, as in
+  `jdbc.query(sql, Main::mapAuthor)` or `val mapper: RowMapper<Author> = Main::mapAuthor`, and a public one when
+  nothing in its package calls it, as Javalin's controllers are: `app.get("/slow", controller::slow)`. A private one
+  declares what the interfaces declare. A public one declares in Java the exceptions its body throws, so a call from
+  another package needs `attempt`, as for a Java method that declares them. The compiler must see the interface: a
+  written type, the result type of a function, the parameter of a Java method or constructor of a class it knows
+  (also of an `import fn`), or of a local created by a constructor or static factory. A chain such as
   `jdbc.sql(...).query(Main::mapAuthor)` is not covered; use a lambda or an `attempt` there.
 
 In these places the exceptions pass on unchanged and undeclared: the method itself declares nothing in Java, so
