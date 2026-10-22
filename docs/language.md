@@ -263,7 +263,8 @@ String) : RuntimeException("not found: " + id)`, `class Worker : Thread("worker"
 Its methods override the Java class's by name, and interfaces follow after a comma. They call the methods of that class
 with `super`: `fn read() -> Int = ... super.read() ...` runs the method it overrides. `super` stands only before such a
 call, in a class that extends a Java class; it does not reach the default methods of interfaces. A class written in
-Axolotl cannot be extended: keep one in a property and give both an interface.
+Axolotl cannot be extended: keep one in a property and give both an interface (Java code and frameworks can extend the
+classes Spring proxies; see Annotations).
 A plain constructor parameter cannot be forwarded to the superclass: `class E(val code: Int, msg: String) :
 RuntimeException(msg)` is rejected, write `val msg: String`.
 
@@ -295,6 +296,19 @@ array. `@Override` is allowed and otherwise added where a method overrides one o
 or the case away from `equals`, `hashCode` or `toString` with their parameters, such as `fn equal(obj: Object?)`,
 overrides nothing and gets a warning. Nullness
 is not an annotation but part of the type, so `@Nullable` and `@NonNull` are rejected in favor of `T?`.
+
+Spring gives some annotations their behaviour through a subclass of the class: a CGLIB proxy for `@Transactional`,
+`@Cacheable`, `@Async`, `@Validated`, `@Retryable`, `@PreAuthorize`, `@Secured` and `@Repository`'s exception
+translation, and an enhanced class for `@Configuration`. A class that carries one of these, or `@Component` (and through
+it `@Service`, `@Repository`, `@Controller`, `@RestController` and `@Configuration`), `jakarta.transaction.Transactional`
+or `@SpringBootTest`, on itself or on one of its methods, is therefore not final in the generated Java; annotations that
+carry one of them count too. `--all-open com.example.Proxied` (repeatable, or separated by commas) and `allOpen` in the
+Gradle and Maven plugins add your own. Axolotl code still cannot extend such a class; Java code and frameworks can. Read
+the state of a proxied bean through its methods: a property read from outside reads the proxy's own field, which is null
+or 0. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
+parameters that JPA calls before it sets the fields. Axolotl code cannot call it, and the class stays final, so lazy
+associations are loaded eagerly. Do not add `@Entity` to `allOpen`: Hibernate's lazy proxies would answer field reads
+with null.
 
 ## Enumerations
 
@@ -502,6 +516,12 @@ The call counts in the first statements, also as the first call of an expression
 and one that gives a default for null, such as `requireNonNullElse` or `nullToEmpty`, do not count. For a class, the
 first properties check its parameters the same way for the constructor:
 `class Str(private val text: String) { private val string: String = Objects.requireNonNull(text, "string is null") }`.
+The constructor of a public data class also checks the elements of its `List`, `Set` and `Collection` fields and the
+keys and values of its `Map` fields whose types do not take null: `parameter tags[1] of the Request constructor must
+not be null`. A deserializer such as Jackson builds the record through this constructor, so `["a", null]` for a
+`List<String>` and a missing `String` field fail there; Spring answers 400. Nested collections are not scanned. A
+missing `Int`, `Long`, `Boolean` or `Double` field is not null but 0 or false, which Jackson decides:
+`spring.jackson.deserialization.fail-on-null-for-primitives=true` rejects both `null` and a missing value.
 `--no-param-checks`, or `paramChecks = false` in the Gradle and Maven plugins, leaves the checks out.
 
 ## Errors as values
