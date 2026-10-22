@@ -78,11 +78,18 @@ public abstract class GenerateAxlTask extends DefaultTask {
     @Input
     public abstract ListProperty<String> getAllOpen();
 
-    /** Types top-level values inferred from Java code without nullness annotations as nullable. */
+    /**
+     * Types top-level values inferred from Java code without nullness annotations as nullable; the source set's
+     * `compileJava` follows it. By default the `strictNull` of the `axl` block, which a source set can change:
+     * `tasks.named<GenerateAxlTask>("generateTestAxl") { strictNull = false }`.
+     */
     @Input
     public abstract Property<Boolean> getStrictNull();
 
-    /** The packages, classes and members strict null mode trusts as if they were annotated non-null. */
+    /**
+     * The packages, classes and members strict null mode trusts as if they were annotated non-null; the source set's
+     * `compileJava` follows it. By default the `trustedPackages` of the `axl` block.
+     */
     @Input
     public abstract ListProperty<String> getTrustedPackages();
 

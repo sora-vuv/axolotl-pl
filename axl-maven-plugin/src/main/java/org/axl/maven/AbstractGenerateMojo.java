@@ -386,14 +386,16 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         if (!option.contains(root)) {
             option += " " + root;
         }
-        if (strictNull && !option.endsWith(" strict") && !option.contains(" strict ")) {
-            option += " strict";
-        }
+        // The null mode is this execution's: generate and generate-test may differ, and each runs before its compilation.
         // The roots are URIs, which escape spaces.
-        List<String> words = Stream.of(option.split(" ")).filter(w -> !w.startsWith(DiagnosticsPlugin.TRUST))
+        List<String> words = Stream.of(option.split(" "))
+                .filter(w -> !w.equals(DiagnosticsPlugin.STRICT) && !w.startsWith(DiagnosticsPlugin.TRUST))
                 .collect(Collectors.toCollection(ArrayList::new));
-        if (strictNull && !trustedPackages.isEmpty()) {
-            words.add(DiagnosticsPlugin.trustArgument(trustedPackages));
+        if (strictNull) {
+            words.add(DiagnosticsPlugin.STRICT);
+            if (!trustedPackages.isEmpty()) {
+                words.add(DiagnosticsPlugin.trustArgument(trustedPackages));
+            }
         }
         project.getProperties().setProperty(DIAGNOSTICS_PROPERTY, String.join(" ", words));
     }

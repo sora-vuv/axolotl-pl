@@ -79,13 +79,19 @@ public class AxlPlugin implements Plugin<Project> {
                 module.getJavaSourceRoots().from(sources.map(s -> s.java));
                 module.getJavaSourcepath().from(sources.map(s -> s.javaSourcepath));
                 module.getClasspath().from(sources.map(s -> s.classpath));
+                TaskProvider<GenerateAxlTask> generate = project.getTasks().named(generateTaskName(sourceSet), GenerateAxlTask.class);
+                module.getStrictNull().set(generate.flatMap(GenerateAxlTask::getStrictNull));
+                module.getTrustedPackages().set(generate.flatMap(GenerateAxlTask::getTrustedPackages));
                 task.getModules().add(module);
             }
-            task.getStrictNull().set(axl.getStrictNull());
-            task.getTrustedPackages().set(axl.getTrustedPackages());
             task.getAllOpen().set(axl.getAllOpen());
             task.getOutputFile().set(project.getLayout().getBuildDirectory().file("axl/axl.json"));
         });
+    }
+
+    /** `generateAxl` for main, `generateTestAxl` for test. */
+    static String generateTaskName(SourceSet sourceSet) {
+        return sourceSet.getTaskName("generate", "Axl");
     }
 
     private static void configure(Project project, AxlExtension axl, SourceSet sourceSet) {
@@ -97,7 +103,7 @@ public class AxlPlugin implements Plugin<Project> {
         sourceSet.getAllSource().source(sources);
 
         TaskProvider<GenerateAxlTask> generate = project.getTasks().register(
-                sourceSet.getTaskName("generate", "Axl"), GenerateAxlTask.class, task -> {
+                generateTaskName(sourceSet), GenerateAxlTask.class, task -> {
                     task.setDescription("Translates the " + name + " .axl sources to Java.");
                     task.getSources().from(sources);
                     // The declarations of the source sets this one compiles against, such as main for test.
@@ -105,8 +111,9 @@ public class AxlPlugin implements Plugin<Project> {
                     task.getInlineElvis().set(axl.getInlineElvis());
                     task.getParamChecks().set(axl.getParamChecks());
                     task.getAllOpen().set(axl.getAllOpen());
-                    task.getStrictNull().set(axl.getStrictNull());
-                    task.getTrustedPackages().set(axl.getTrustedPackages());
+                    // A source set may differ, such as tests that use libraries without nullness annotations.
+                    task.getStrictNull().convention(axl.getStrictNull());
+                    task.getTrustedPackages().convention(axl.getTrustedPackages());
                     task.getOutputDir().set(project.getLayout().getBuildDirectory().dir("generated/axl/" + name));
                     task.getClasspath().from(sourceSet.getCompileClasspath());
                     java.io.File generatedRoot = project.getLayout().getBuildDirectory().dir("generated/axl").get().getAsFile();
@@ -151,8 +158,8 @@ public class AxlPlugin implements Plugin<Project> {
             diagnostics.getContext().set(project.provider(() -> LspSources.of(project, sourceSet).dependencyGenerated.entrySet()
                     .stream().map(e -> new DiagnosticsPlugin.Root(e.getValue().toPath(), e.getKey().toPath()).contextArgument())
                     .toList()));
-            diagnostics.getStrictNull().set(axl.getStrictNull());
-            diagnostics.getTrustedPackages().set(axl.getTrustedPackages());
+            diagnostics.getStrictNull().set(generate.flatMap(GenerateAxlTask::getStrictNull));
+            diagnostics.getTrustedPackages().set(generate.flatMap(GenerateAxlTask::getTrustedPackages));
             diagnostics.getFork().set(project.provider(() -> compile.getOptions().isFork()));
             compile.getOptions().getCompilerArgumentProviders().add(diagnostics);
 

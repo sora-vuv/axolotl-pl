@@ -163,6 +163,15 @@ class GenerateMojoTest {
         String option = mojo.project.getProperties().getProperty("axl.javacPlugin");
         assertTrue(option.endsWith(" strict trust=picocli,com.fasterxml.jackson") && option.indexOf("trust=") == option.lastIndexOf("trust="),
                 option);
+
+        // An execution of generate-test without strict mode compiles the tests without it.
+        Files.writeString(Files.createDirectories(base.resolve("src/test/axl/app")).resolve("ATest.axl"),
+                "package app\n\nfn b() -> Int = 2\n");
+        GenerateTestMojo tests = testMojo(base);
+        tests.project = mojo.project;
+        tests.execute();
+        option = mojo.project.getProperties().getProperty("axl.javacPlugin");
+        assertFalse(option.contains(" strict") || option.contains("trust="), option);
     }
 
     @Test

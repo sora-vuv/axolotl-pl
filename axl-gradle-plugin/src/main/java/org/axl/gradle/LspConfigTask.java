@@ -32,7 +32,7 @@ public abstract class LspConfigTask extends DefaultTask {
 
     /**
      * A module of the language server: the source roots it sees, its own first, its Java source
-     * roots, those it only reads, and its classpath.
+     * roots, those it only reads, its classpath, and the null mode of its source set.
      */
     public abstract static class Module {
 
@@ -50,6 +50,12 @@ public abstract class LspConfigTask extends DefaultTask {
 
         @Classpath
         public abstract ConfigurableFileCollection getClasspath();
+
+        @Input
+        public abstract Property<Boolean> getStrictNull();
+
+        @Input
+        public abstract ListProperty<String> getTrustedPackages();
     }
 
     private final List<Module> modules = new ArrayList<>();
@@ -58,12 +64,6 @@ public abstract class LspConfigTask extends DefaultTask {
     public List<Module> getModules() {
         return modules;
     }
-
-    @Input
-    public abstract Property<Boolean> getStrictNull();
-
-    @Input
-    public abstract ListProperty<String> getTrustedPackages();
 
     @Input
     public abstract ListProperty<String> getAllOpen();
@@ -85,8 +85,8 @@ public abstract class LspConfigTask extends DefaultTask {
                 + "      \"javaSourceRoots\": " + array(module.getJavaSourceRoots()) + ",\n"
                 + "      \"javaSourcepath\": " + array(module.getJavaSourcepath()) + ",\n"
                 + "      \"classpath\": " + array(module.getClasspath()) + ",\n"
-                + "      \"strictNull\": " + getStrictNull().get() + ",\n"
-                + "      \"trustedPackages\": " + array(getTrustedPackages().get()) + ",\n"
+                + "      \"strictNull\": " + module.getStrictNull().get() + ",\n"
+                + "      \"trustedPackages\": " + array(module.getTrustedPackages().get()) + ",\n"
                 + "      \"allOpen\": " + array(getAllOpen().get()) + "\n"
                 + "    }";
     }

@@ -417,6 +417,24 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void strictNullCanDifferBetweenSourceSets() throws IOException {
+        Path build = project.resolve("core/build.gradle.kts");
+        Files.writeString(build, Files.readString(build)
+                + "\naxl {\n    strictNull = true\n    trustedPackages = listOf(\"core.Slugs\")\n}\n");
+        Path fixtures = project.resolve("core/src/test/axl/core/Fixtures.axl");
+        Files.writeString(fixtures, Files.readString(fixtures) + "\nfn home() -> Int = System.getenv(\"HOME\").length()\n");
+        BuildResult result = gradle(":core:compileTestJava").buildAndFail();
+        assertTrue(result.getOutput().contains(fixtures.toAbsolutePath() + ":"), result.getOutput());
+
+        Files.writeString(build, Files.readString(build)
+                + "\ntasks.named<org.axl.gradle.GenerateAxlTask>(\"generateTestAxl\") {\n    strictNull = false\n}\n");
+        gradle(":core:compileTestJava").build();
+        gradle(":core:axlLspConfig").build();
+        String[] modules = Files.readString(project.resolve("core/build/axl/axl.json")).split("\"sourceRoots\"");
+        assertTrue(modules[1].contains("\"strictNull\": true") && modules[2].contains("\"strictNull\": false"), modules[2]);
+    }
+
+    @Test
     void paramChecksCanBeLeftOut() throws IOException {
         Files.writeString(project.resolve("core/src/main/axl/core/Numbers.axl"),
                 "package core\n\nfn number(text: String) -> Int = Integer.parseInt(text)\n");
