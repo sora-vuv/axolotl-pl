@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:17:10: error: `name` of `Room` is set through a framework's proxy, which has its own fields; set it through a method of `Room` (`Room` is open because of `@Entity` in `allOpen`)
+AXL100 app/Main.axl:18:38: error: `label` of `Shelf` is read through a framework's proxy, which has its own fields; read it through a method of `Shelf` (`Shelf` is open because `allOpen` lists one of `@Entity`, `@Table`)

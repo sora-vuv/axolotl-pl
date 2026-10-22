@@ -13,7 +13,9 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
@@ -52,10 +54,11 @@ final class ProxiedFields implements TaskListener {
         found.clear();
     }
 
-    static String message(String name, String owner, boolean set) {
+    /** why: why the class is open, or nothing. */
+    static String message(String name, String owner, boolean set, String why) {
         String verb = set ? "set" : "read";
-        return "`" + name + "` of `" + owner + "` is " + verb + " through Spring's proxy, which has its own fields; " + verb
-                + " it through a method of `" + owner + "`";
+        return "`" + name + "` of `" + owner + "` is " + verb + " through a framework's proxy, which has its own fields; " + verb
+                + " it through a method of `" + owner + "`" + why;
     }
 
     private final class Scanner extends TreePathScanner<Void, Void> {
@@ -73,8 +76,9 @@ final class ProxiedFields implements TaskListener {
             boolean checked = member instanceof VariableElement field && member.getKind() == ElementKind.FIELD
                     && !member.getModifiers().contains(Modifier.STATIC) && field.getConstantValue() == null;
             if (checked && proxied(member.getEnclosingElement()) && !inside(member.getEnclosingElement())) {
-                String message = PREFIX + message(member.getSimpleName().toString(),
-                        member.getEnclosingElement().getSimpleName().toString(), assigned(select));
+                TypeElement owner = (TypeElement) member.getEnclosingElement();
+                String message = PREFIX + message(member.getSimpleName().toString(), owner.getSimpleName().toString(),
+                        assigned(select), why(owner));
                 found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, select, unit));
             }
             return super.visitMemberSelect(select, unused);
@@ -104,6 +108,43 @@ final class ProxiedFields implements TaskListener {
                 }
             }
             return false;
+        }
+
+        /**
+         * Nothing for a class that Spring's annotations open, which say why themselves; another class is open because the
+         * build's `allOpen` lists one of its annotations, such as `@Entity`.
+         */
+        private static String why(TypeElement owner) {
+            List<TypeElement> annotations = new ArrayList<>();
+            owner.getAnnotationMirrors().forEach(a -> annotations.add((TypeElement) a.getAnnotationType().asElement()));
+            for (Element e : owner.getEnclosedElements()) {
+                if (e.getKind() == ElementKind.METHOD) {
+                    e.getAnnotationMirrors().forEach(a -> annotations.add((TypeElement) a.getAnnotationType().asElement()));
+                }
+            }
+            if (annotations.stream().anyMatch(a -> spring(a, new HashSet<>()))) {
+                return "";
+            }
+            List<String> listed = annotations.stream().map(a -> a.getQualifiedName().toString())
+                    .filter(n -> !n.startsWith("java.lang.") && !n.startsWith("org.jspecify.")).distinct()
+                    .map(n -> "`@" + n.substring(n.lastIndexOf('.') + 1) + "`").toList();
+            String type = "`" + owner.getSimpleName() + "`";
+            return listed.isEmpty() ? ""
+                    : listed.size() == 1 ? " (" + type + " is open because of " + listed.getFirst() + " in `allOpen`)"
+                    : " (" + type + " is open because `allOpen` lists one of " + String.join(", ", listed) + ")";
+        }
+
+        /** An annotation of Spring, or one that carries one, as `@Service` carries `@Component`. */
+        private static boolean spring(TypeElement annotation, Set<String> seen) {
+            String name = annotation.getQualifiedName().toString();
+            if (name.startsWith("org.springframework.") || name.equals("jakarta.transaction.Transactional")) {
+                return true;
+            }
+            if (name.startsWith("java.lang.") || !seen.add(name)) {
+                return false;
+            }
+            return annotation.getAnnotationMirrors().stream()
+                    .anyMatch(a -> spring((TypeElement) a.getAnnotationType().asElement(), seen));
         }
     }
 }

@@ -1,0 +1,19 @@
+package app
+
+import jakarta.persistence.Entity
+import jakarta.persistence.Table
+
+// Classes that `allOpen` opens for Hibernate's lazy proxies: the error names the annotation that opens them.
+@Entity
+class Room(var name: String) {
+    fn name() -> String = name
+}
+
+@Entity
+@Table(name = "shelves")
+class Shelf(var label: String)
+
+fn report(room: Room, shelf: Shelf) -> String {
+    room.name = "study"
+    return room.name() + " " + shelf.label
+}
