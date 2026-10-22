@@ -1,0 +1,34 @@
+package app
+
+import java.util.List
+import org.springframework.stereotype.Service
+
+// Inside a proxied class only `this` is the object itself; another object of the class, as in `equals` and
+// `compareTo`, may be a proxy, so its state is read through its methods.
+@Service
+class Account(private val id: String) : Comparable<Account> {
+    var balance: Int = 0
+
+    fn balance() -> Int = balance
+
+    fn richerThan(other: Account) -> Boolean = balance > other.balance
+
+    fn compareTo(other: Account) -> Int = Integer.compare(this.balance, other.balance())
+
+    fn equals(o: Object?) -> Boolean = o is Account && id.equals(o.id)
+
+    fn hashCode() -> Int = id.hashCode()
+
+    fn moveTo(other: Account) {
+        other.balance += balance
+        this.balance = 0
+    }
+
+    fn total(accounts: List<Account>) -> Int {
+        var sum = balance
+        for (a in accounts) {
+            sum += a.balance()
+        }
+        return sum
+    }
+}

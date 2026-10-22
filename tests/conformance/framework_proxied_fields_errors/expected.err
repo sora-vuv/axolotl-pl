@@ -1,3 +1,4 @@
+AXL100 app/Main.axl:26:24: error: `calls` of another `Counter` may be read through a framework's proxy, which has its own fields; call `other.calls()` instead
 AXL100 app/Main.axl:37:13: error: `calls` of `Counter` is set through a framework's proxy, which has its own fields; set it through a method of `Counter`
 AXL100 app/Main.axl:38:13: error: `calls` of `Counter` is set through a framework's proxy, which has its own fields; set it through a method of `Counter`
 AXL100 app/Main.axl:39:20: error: `owner` of `Counter` is read through a framework's proxy, which has its own fields; read it through a method of `Counter`

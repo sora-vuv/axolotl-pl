@@ -4,6 +4,7 @@ import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.TypeElement;
@@ -29,6 +31,8 @@ import javax.tools.Diagnostic;
  * CGLIB proxy of such a bean is a subclass object with fields of its own, left at 0 or null, that passes each method
  * call on to the bean: `svc.calls` from outside reads the proxy's field and gives a wrong value without a word, while
  * `svc.count()` is right. The receiver is often a bean from `getBean` or a Java method, whose type only javac knows.
+ * Inside the class only `this` is sure to be the object itself: `other.balance` in `equals` or `compareTo` reads the
+ * field of what may be a proxy too, as a Hibernate proxy of an entity in `allOpen` is.
  */
 final class ProxiedFields implements TaskListener {
 
@@ -54,11 +58,17 @@ final class ProxiedFields implements TaskListener {
         found.clear();
     }
 
-    /** why: why the class is open, or nothing. */
-    static String message(String name, String owner, boolean set, String why) {
+    /**
+     * receiver: the variable the field is read on inside its class, null outside it; accessor: whether the class has a
+     * method of the field's name without parameters; why: why the class is open, or nothing.
+     */
+    static String message(String name, String owner, boolean set, String receiver, boolean accessor, String why) {
         String verb = set ? "set" : "read";
-        return "`" + name + "` of `" + owner + "` is " + verb + " through a framework's proxy, which has its own fields; " + verb
-                + " it through a method of `" + owner + "`" + why;
+        String subject = receiver == null ? "`" + name + "` of `" + owner + "` is " : "`" + name + "` of another `" + owner + "` may be ";
+        String instead = receiver == null ? verb + " it through a method of `" + owner + "`"
+                : !set && accessor ? "call `" + receiver + "." + name + "()` instead"
+                : "call a method of `" + receiver + "` that " + verb + "s it instead";
+        return subject + verb + " through a framework's proxy, which has its own fields; " + instead + why;
     }
 
     private final class Scanner extends TreePathScanner<Void, Void> {
@@ -75,10 +85,13 @@ final class ProxiedFields implements TaskListener {
             // javac copies the value of a constant into the code that reads it.
             boolean checked = member instanceof VariableElement field && member.getKind() == ElementKind.FIELD
                     && !member.getModifiers().contains(Modifier.STATIC) && field.getConstantValue() == null;
-            if (checked && proxied(member.getEnclosingElement()) && !inside(member.getEnclosingElement())) {
+            if (checked && proxied(member.getEnclosingElement()) && !throughThis(select)) {
                 TypeElement owner = (TypeElement) member.getEnclosingElement();
-                String message = PREFIX + message(member.getSimpleName().toString(), owner.getSimpleName().toString(),
-                        assigned(select), why(owner));
+                String name = member.getSimpleName().toString();
+                String receiver = !inside(owner) ? null
+                        : select.getExpression() instanceof IdentifierTree id ? id.getName().toString() : "that object";
+                String message = PREFIX + message(name, owner.getSimpleName().toString(), assigned(select), receiver,
+                        hasAccessor(owner, name), why(owner));
                 found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, select, unit));
             }
             return super.visitMemberSelect(select, unused);
@@ -95,6 +108,14 @@ final class ProxiedFields implements TaskListener {
             return declaration != null && NullChecker.isGenerated(declaration.getCompilationUnit());
         }
 
+        /** `this.calls`, `super.calls` and `Outer.this.calls` read the object itself, never a proxy. */
+        private boolean throughThis(MemberSelectTree select) {
+            Tree receiver = select.getExpression();
+            String name = receiver instanceof IdentifierTree id ? id.getName().toString()
+                    : receiver instanceof MemberSelectTree outer ? outer.getIdentifier().toString() : "";
+            return name.equals("this") || name.equals("super");
+        }
+
         private boolean assigned(MemberSelectTree select) {
             Tree parent = getCurrentPath().getParentPath().getLeaf();
             return parent instanceof AssignmentTree a && a.getVariable() == select
@@ -108,6 +129,11 @@ final class ProxiedFields implements TaskListener {
                 }
             }
             return false;
+        }
+
+        private static boolean hasAccessor(TypeElement owner, String name) {
+            return owner.getEnclosedElements().stream().anyMatch(e -> e.getKind() == ElementKind.METHOD
+                    && e.getSimpleName().contentEquals(name) && ((ExecutableElement) e).getParameters().isEmpty());
         }
 
         /**
