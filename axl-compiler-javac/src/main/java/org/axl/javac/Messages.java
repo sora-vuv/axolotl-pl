@@ -1857,9 +1857,18 @@ final class Messages {
             String className = simpleNames(resultClash.group(3));
             String boxed = genericInterfaceMethod(javaLines, className, resultClash.group(1),
                     splitTopLevel(resultClash.group(2)), resultClash.group(4), true);
-            return boxed != null ? boxed : "`fn " + resultClash.group(1) + "()` of `" + className + "` returns `"
-                    + axlType(resultClash.group(5)) + "`, but `" + simpleNames(axlType(resultClash.group(4))) + "` requires `"
-                    + simpleNames(resultClash.group(6)) + "`" + boxHint(resultClash.group(6));
+            if (boxed != null) {
+                return boxed;
+            }
+            String clash = "`fn " + resultClash.group(1) + "()` of `" + className + "` returns `"
+                    + axlType(resultClash.group(5)) + "`, but `" + simpleNames(axlType(resultClash.group(4))) + "` requires `";
+            Matcher boxedResult = BOXED_NUMBER.matcher(resultClash.group(6));
+            if (boxedResult.matches()) {
+                String name = boxedResult.group(1);
+                return clash + "java.lang." + name + "`, written `" + name + "?`, since `" + name + "` is Java's `"
+                        + name.toLowerCase(Locale.ROOT) + "`";
+            }
+            return clash + simpleNames(resultClash.group(6)) + "`" + boxHint(resultClash.group(6));
         }
         Matcher missingMethod = MISSING_METHOD.matcher(message);
         if (missingMethod.find()) {
