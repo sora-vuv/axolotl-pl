@@ -575,6 +575,15 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void classesKeepTheirParameterNames() throws IOException {
+        // Jackson's ParameterNamesModule and others read them, as from classes that `axl build` compiles.
+        Files.writeString(project.resolve("core/src/main/axl/core/Box.axl"), "package core\n\nclass Box(val width: Int)\n");
+        gradle(":core:compileJava").build();
+        byte[] classFile = Files.readAllBytes(project.resolve("core/build/classes/java/main/core/Box.class"));
+        assertTrue(new String(classFile, java.nio.charset.StandardCharsets.ISO_8859_1).contains("MethodParameters"));
+    }
+
+    @Test
     void exceptionsOfABuiltProgramNameAxlFilesAndLines() throws IOException {
         Path main = project.resolve("app/src/main/axl/app/Main.axl");
         Files.writeString(main, "package app\n\nfn parse(text: String) -> Int = Integer.parseInt(text)\n\n"

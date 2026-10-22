@@ -149,6 +149,8 @@ public class AxlPlugin implements Plugin<Project> {
         project.getTasks().named(sourceSet.getCompileJavaTaskName(), JavaCompile.class).configure(compile -> {
             compile.getOptions().getRelease().convention(axl.getJavaRelease());
             compile.getOptions().getCompilerArgs().add("-XDaddTypeAnnotationsToSymbol=true");
+            // As `axl build`: frameworks such as Jackson's ParameterNamesModule read the parameter names of constructors.
+            compile.getOptions().getCompilerArgs().add("-parameters");
             compile.getOptions().setFork(true);
             compile.getOptions().getForkOptions().getJvmArgs().addAll(COMPILER_JVM_ARGS);
 

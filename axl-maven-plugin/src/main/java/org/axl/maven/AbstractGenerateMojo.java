@@ -135,6 +135,10 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         if (project.getProperties().getProperty("maven.compiler.release") == null) {
             project.getProperties().setProperty("maven.compiler.release", Integer.toString(javaRelease));
         }
+        // As `axl build`: frameworks such as Jackson's ParameterNamesModule read the parameter names of constructors.
+        if (project.getProperties().getProperty("maven.compiler.parameters") == null) {
+            project.getProperties().setProperty("maven.compiler.parameters", "true");
+        }
         Path sources = sourceDirectory();
         Path output = outputDirectory();
         addSourceRoot(output.toString());
