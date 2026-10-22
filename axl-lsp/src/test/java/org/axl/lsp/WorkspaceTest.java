@@ -544,6 +544,28 @@ class WorkspaceTest {
     }
 
     @Test
+    void opensTheClassesOfTheAnnotationsOfAllOpen() throws Exception {
+        Path java = Files.createDirectories(project.resolve("src/main/java/app"));
+        Files.writeString(java.resolve("Proxied.java"), "package app;\n\npublic @interface Proxied {}\n");
+        Path proxy = Files.writeString(java.resolve("Proxy.java"),
+                "package app;\n\npublic class Proxy extends Main.Ledger {\n}\n");
+        Path description = Files.writeString(project.resolve("axl.json"),
+                "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"]}");
+        workspace.open(List.of(project));
+        String main = open("Main.axl", "package app\n\n@Proxied\nclass Ledger {\n    fn post() -> Int = 1\n}\n");
+        workspace.saved(main);
+        String uri = proxy.toUri().toString();
+        assertEquals(1, published.get(uri).size(), String.valueOf(published.get(uri)));
+
+        Files.writeString(description, "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], "
+                + "\"allOpen\": [\"app.Proxied\"]}");
+        workspace.open(List.of(project));
+        open("Main.axl", "package app\n\n@Proxied\nclass Ledger {\n    fn post() -> Int = 2\n}\n");
+        workspace.saved(main);
+        assertEquals(List.of(), published.get(uri));
+    }
+
+    @Test
     void publishesTheErrorsOfJavaSources() throws Exception {
         Path java = Files.createDirectories(project.resolve("src/main/java/app")).resolve("Helper.java");
         Files.writeString(java, "package app;\n\npublic class Helper {\n    int z = \"s\";\n}\n");
@@ -875,7 +897,7 @@ class WorkspaceTest {
         // Only this compiler's directory: other tests and builds share the temporary directory.
         ModuleCompiler compiler = new ModuleCompiler();
         compiler.close();
-        compiler.compile(new Module(project, List.of(), List.of(), List.of(), List.of(), false), List.of(), Map.of());
+        compiler.compile(new Module(project, List.of(), List.of(), List.of(), List.of(), false, List.of()), List.of(), Map.of());
         assertFalse(Files.exists(compiler.work()));
     }
 

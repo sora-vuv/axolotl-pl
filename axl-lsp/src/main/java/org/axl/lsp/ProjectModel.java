@@ -20,7 +20,8 @@ import java.util.Set;
  * Finds modules in the workspace. A module is described by `axl.json` in its directory, or by the
  * `build/axl/axl.json` and `target/axl/axl.json` files the Gradle and Maven plugins write:
  *
- * <pre>{"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["lib/a.jar"], "strictNull": false}</pre>
+ * <pre>{"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["lib/a.jar"], "strictNull": false,
+ * "allOpen": ["com.example.Proxied"]}</pre>
  *
  * A description of several modules, such as the main and test sources, lists them under
  * `"modules"`; each lists its own source roots first, then the ones it only sees, as tests see the
@@ -36,6 +37,7 @@ final class ProjectModel {
         List<String> javaSourcepath = List.of();
         List<String> classpath = List.of();
         boolean strictNull;
+        List<String> allOpen = List.of();
         List<Config> modules;
     }
 
@@ -153,7 +155,7 @@ final class ProjectModel {
             javaRoots.add(main.resolveSibling("java"));
         }
         javaRoots.removeIf(java -> !Files.isDirectory(java));
-        return new Module(axl.getParent().getParent().getParent(), axlRoots, javaRoots, List.of(), List.of(), false);
+        return new Module(axl.getParent().getParent().getParent(), axlRoots, javaRoots, List.of(), List.of(), false, List.of());
     }
 
     /** A `src/NAME/axl` directory. */
@@ -186,7 +188,18 @@ final class ProjectModel {
 
     private static Module module(Path root, Config config) {
         return new Module(root, resolve(root, config.sourceRoots), resolve(root, config.javaSourceRoots),
-                resolve(root, config.javaSourcepath), resolve(root, config.classpath), config.strictNull);
+                resolve(root, config.javaSourcepath), resolve(root, config.classpath), config.strictNull,
+                annotations(config.allOpen));
+    }
+
+    private static List<String> annotations(List<String> names) {
+        if (names == null) {
+            return List.of();
+        }
+        if (names.stream().anyMatch(n -> n == null)) {
+            throw new JsonParseException("an annotation is null");
+        }
+        return List.copyOf(names);
     }
 
     private static List<Path> resolve(Path root, List<String> paths) {
@@ -222,7 +235,7 @@ final class ProjectModel {
                 root = root.getParent();
             }
         }
-        return new Module(root, List.of(root), List.of(), List.of(), List.of(), false);
+        return new Module(root, List.of(root), List.of(), List.of(), List.of(), false, List.of());
     }
 
     List<Module> modules() {

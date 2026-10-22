@@ -84,7 +84,7 @@ final class Document {
         List<Path> sourcepath = new ArrayList<>(List.of(drafts));
         sourcepath.addAll(module.sourcepath());
         return new Options(false).withJavaTypes(new JavacTypes(module.classpath(), sourcepath, module.strictNull()))
-                .withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath()));
+                .withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath())).withAllOpen(module.allOpen());
     }
 
     /**

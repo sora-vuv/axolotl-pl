@@ -18,7 +18,8 @@ class ProjectModelTest {
         Files.createDirectories(module.resolve("build/axl"));
         Path jar = root.resolve("libs/a.jar").toAbsolutePath();
         Files.writeString(module.resolve("build/axl/axl.json"), """
-                {"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["%s"], "strictNull": true}
+                {"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["%s"], "strictNull": true,
+                 "allOpen": ["com.example.Proxied"]}
                 """.formatted(jar.toString().replace("\\", "\\\\")));
         Files.createDirectories(module.resolve("src/main/axl/core"));
 
@@ -29,6 +30,7 @@ class ProjectModelTest {
         assertEquals(List.of(module.resolve("src/main/java")), found.javaRoots());
         assertEquals(List.of(jar), found.classpath());
         assertTrue(found.strictNull());
+        assertEquals(List.of("com.example.Proxied"), found.allOpen());
     }
 
     @Test
@@ -48,6 +50,7 @@ class ProjectModelTest {
         assertEquals(List.of(root.resolve("lib/main.jar")), main.classpath());
         assertEquals(List.of(root.resolve("src/test/axl"), root.resolve("src/main/axl")), test.axlRoots());
         assertEquals(2, test.classpath().size());
+        assertEquals(List.of(), test.allOpen());
     }
 
     @Test

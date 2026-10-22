@@ -9,10 +9,11 @@ import java.util.stream.Collectors;
 /**
  * A unit that is translated and compiled together: .axl source roots, Java source roots and the
  * classpath, as described by an `axl.json` file or guessed from the directory layout. The Java
- * sourcepath holds the Java sources of the modules it depends on, which it reads but does not compile.
+ * sourcepath holds the Java sources of the modules it depends on, which it reads but does not compile. allOpen
+ * names the build's own annotations that leave a class open to frameworks, as `--all-open` does.
  */
 record Module(Path root, List<Path> axlRoots, List<Path> javaRoots, List<Path> javaSourcepath, List<Path> classpath,
-              boolean strictNull) {
+              boolean strictNull, List<String> allOpen) {
 
     /**
      * Where javac looks for Java sources: the Java source roots, then the .axl ones, which may hold
