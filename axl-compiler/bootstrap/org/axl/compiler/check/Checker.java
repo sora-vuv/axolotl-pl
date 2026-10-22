@@ -2193,7 +2193,7 @@ import org.axl.compiler.ast.TypeRef;
     private void annotations(List<Decl.Annotation> list) {
         for (final var a : list) {
             final var simple = a.name().substring(a.name().lastIndexOf('.') + 1);
-            if (NULLNESS_ANNOTATIONS.contains(simple)) {
+            if (isNullness(a.name())) {
                 error(a.pos(), ErrorCode.SYNTAX, "nullness is part of the type: write `T?` for a value that may be null " +
                         "and `T` for one that may not, instead of `@" +
                         simple +
@@ -2203,6 +2203,21 @@ import org.axl.compiler.ast.TypeRef;
                 annotationArg(arg);
             }
         }
+    }
+    private boolean isNullness(String name) {
+        if (!NULLNESS_ANNOTATIONS.contains(name.substring(name.lastIndexOf('.') + 1))) {
+            return false;
+        }
+        final var dot = name.indexOf(".");
+        final var head = (dot < 0 ? name : name.substring(0, dot));
+        @Nullable String qualified = (dot < 0 ? null : name);
+        for (final var i : file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(head)) {
+                qualified = i.name() + ((dot < 0 ? "" : name.substring(dot)));
+            }
+        }
+        final var known = qualified;
+        return known == null || NULLNESS_PACKAGES.contains(known.substring(0, known.lastIndexOf('.')));
     }
     private void annotationArg(Decl.AnnotationArg arg) {
         final var value = arg.value();
@@ -2291,6 +2306,10 @@ import org.axl.compiler.ast.TypeRef;
     private static final Map<String, String> JAVA_PRIMITIVES = Map.of("int", "Int", "long", "Long", "boolean", "Boolean",
             "double", "Double", "char", "Character", "byte", "Byte", "short", "Short", "float", "Float");
     private static final Set<String> NULLNESS_ANNOTATIONS = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked");
+    private static final Set<String> NULLNESS_PACKAGES = Set.of("org.jspecify.annotations", "org.jetbrains.annotations", "javax.annotation",
+            "jakarta.annotation", "org.checkerframework.checker.nullness.qual", "org.checkerframework.checker.nullness.compatqual",
+            "android.annotation", "androidx.annotation", "android.support.annotation", "org.springframework.lang", "lombok",
+            "edu.umd.cs.findbugs.annotations", "org.eclipse.jdt.annotation", "reactor.util.annotation");
     private static final Set<String> GENERATED_CODE_PACKAGES = Set.of("axl.lang", "java.lang", "org.jspecify.annotations");
     private static final Set<String> SHADOWED_TYPES = Set.of("Ok", "Err", "Int", "Long", "Double", "Boolean", "Char", "String",
             "Object", "Integer", "Character", "Number", "Byte", "Short", "Float", "Void", "Math", "Exception",

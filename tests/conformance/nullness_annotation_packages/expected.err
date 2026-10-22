@@ -1,0 +1,4 @@
+AXL001 app/Main.axl:7:6: error: nullness is part of the type: write `T?` for a value that may be null and `T` for one that may not, instead of `@NotNull`
+AXL001 app/Main.axl:9:6: error: nullness is part of the type: write `T?` for a value that may be null and `T` for one that may not, instead of `@NonNull`
+AXL001 app/Main.axl:11:6: error: nullness is part of the type: write `T?` for a value that may be null and `T` for one that may not, instead of `@Nonnull`
+AXL001 app/Main.axl:13:6: error: nullness is part of the type: write `T?` for a value that may be null and `T` for one that may not, instead of `@Nullable`

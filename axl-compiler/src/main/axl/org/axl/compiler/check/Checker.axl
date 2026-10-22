@@ -77,6 +77,12 @@ private val JAVA_PRIMITIVES: Map<String, String> = Map.of("int", "Int", "long", 
 // Annotations whose meaning `?` carries in Axolotl.
 private val NULLNESS_ANNOTATIONS: Set<String> = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked")
 
+// Where nullness annotations come from; Bean Validation's `@NotNull` is a check at run time, which `?` does not replace.
+private val NULLNESS_PACKAGES: Set<String> = Set.of("org.jspecify.annotations", "org.jetbrains.annotations", "javax.annotation",
+    "jakarta.annotation", "org.checkerframework.checker.nullness.qual", "org.checkerframework.checker.nullness.compatqual",
+    "android.annotation", "androidx.annotation", "android.support.annotation", "org.springframework.lang", "lombok",
+    "edu.umd.cs.findbugs.annotations", "org.eclipse.jdt.annotation", "reactor.util.annotation")
+
 // Where the classes above come from; importing them from there changes nothing.
 private val GENERATED_CODE_PACKAGES: Set<String> = Set.of("axl.lang", "java.lang", "org.jspecify.annotations")
 
@@ -2353,7 +2359,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn annotations(list: List<Decl.Annotation>) {
         for (a in list) {
             val simple = a.name().substring(a.name().lastIndexOf('.') + 1)
-            if (NULLNESS_ANNOTATIONS.contains(simple)) {
+            if (isNullness(a.name())) {
                 error(a.pos(), ErrorCode.SYNTAX, "nullness is part of the type: write `T?` for a value that may be null " +
                     "and `T` for one that may not, instead of `@" + simple + "`")
             }
@@ -2361,6 +2367,26 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 annotationArg(arg)
             }
         }
+    }
+
+    /**
+     * An annotation of a nullness package by its import or qualified name. One without an import is JSpecify's, which
+     * the generated Java imports, or unknown.
+     */
+    private fn isNullness(name: String) -> Boolean {
+        if (!NULLNESS_ANNOTATIONS.contains(name.substring(name.lastIndexOf('.') + 1))) {
+            return false
+        }
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
+        var qualified: String? = if (dot < 0) null else name
+        for (i in file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(head)) {
+                qualified = i.name() + (if (dot < 0) "" else name.substring(dot))
+            }
+        }
+        val known = qualified
+        return known == null || NULLNESS_PACKAGES.contains(known.substring(0, known.lastIndexOf('.')))
     }
 
     private fn annotationArg(arg: Decl.AnnotationArg) {

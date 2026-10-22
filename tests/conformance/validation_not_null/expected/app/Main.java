@@ -1,0 +1,16 @@
+package app;
+import axl.lang.*;
+import org.jspecify.annotations.*;
+import jakarta.validation.constraints.NotNull;
+
+@NullMarked public final class Main {
+    private Main() {}
+    public record Request(@NotNull @Nullable Integer year, @javax.validation.constraints.NotNull(message = "a title") @Nullable String title) {}
+    public static void main(String[] args) {
+        final var year = Result.orThrow(() -> Request.class.getDeclaredField("year"), e -> new IllegalStateException(e));
+        final var title = Result.orThrow(() -> Request.class.getDeclaredField("title"), e -> new IllegalStateException(e));
+        System.out.println(year.isAnnotationPresent(NotNull.class));
+        System.out.println(java.util.Objects.requireNonNull(title.getAnnotation(javax.validation.constraints.NotNull.class)).message());
+        System.out.println(new Request(null, null));
+    }
+}
