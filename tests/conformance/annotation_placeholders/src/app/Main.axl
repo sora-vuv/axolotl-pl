@@ -1,0 +1,13 @@
+package app
+
+// A framework resolves `${...}` in the strings of annotations, as Spring's `@Value("${app.zone:UTC}")`; elsewhere it
+// looks like a string template, which Axolotl does not have.
+@Setting("${app.name:demo}")
+class Config(@Setting("${app.zone:UTC}") val zone: String) {
+    @Setting(value = "${jobs.delay:PT1M}")
+    fn report() -> String = "${zone}"
+}
+
+fn main() {
+    println(Config("UTC").report())
+}

@@ -620,6 +620,25 @@ public final class SourceParser {
     }
 
     /** Kotlin's `"${a + b}"` and `"Hello, $name"`; a string that is only `"$t"` is more likely meant as it is. */
+    /**
+     * The annotations of a file, whose strings are read by frameworks: `${...}` there is a placeholder, as in Spring's
+     * `@Value("${app.zone:UTC}")`, not a template.
+     */
+    private static void annotations(ParseTree node, List<ParserRuleContext> found) {
+        if (node instanceof AxolotlParser.AnnotationContext annotation) {
+            found.add(annotation);
+            return;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            annotations(node.getChild(i), found);
+        }
+    }
+
+    private static boolean within(List<ParserRuleContext> nodes, Token token) {
+        return nodes.stream().anyMatch(n -> n.getStart().getTokenIndex() <= token.getTokenIndex()
+                && token.getTokenIndex() <= n.getStop().getTokenIndex());
+    }
+
     private static boolean looksLikeTemplate(String literal) {
         String inner = literal.substring(1, literal.length() - 1);
         Matcher template = TEMPLATE.matcher(inner);
@@ -889,12 +908,15 @@ public final class SourceParser {
         if (!diagnostics.isEmpty()) {
             return new Result(null, diagnostics);
         }
+        List<ParserRuleContext> annotations = new ArrayList<>();
+        annotations(tree, annotations);
         for (Token token : tokens.getTokens()) {
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().indexOf('$') >= 0) {
                 diagnostics.add(AxlDiagnostic.error(path, token.getLine(), token.getCharPositionInLine() + 1,
                         ErrorCode.DOLLAR_IN_NAME, "`$` is not allowed in names: `" + token.getText() + "`"));
             }
-            if (token.getType() == AxolotlLexer.STRING_LITERAL && looksLikeTemplate(token.getText())) {
+            if (token.getType() == AxolotlLexer.STRING_LITERAL && looksLikeTemplate(token.getText())
+                    && !within(annotations, token)) {
                 diagnostics.add(AxlDiagnostic.warning(path, token.getLine(), token.getCharPositionInLine() + 1,
                         ErrorCode.SYNTAX, "Axolotl has no string templates, so `$` stays in the text; "
                                 + "join the parts with `+`: `\"value is \" + x`"));
