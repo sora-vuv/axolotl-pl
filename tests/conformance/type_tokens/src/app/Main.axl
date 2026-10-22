@@ -1,0 +1,19 @@
+package app
+
+import java.util.List
+import java.util.Map
+
+// `TypeToken<List<String>>() {}` is an anonymous subclass without members, which keeps its type arguments at run time,
+// as Jackson's `TypeReference` and Spring's `ParameterizedTypeReference` read them.
+data class Book(val title: String)
+
+fn typeOf(token: TypeToken<*>) -> String = token.type().getTypeName()
+
+val books: TypeToken<List<Book>> = TypeToken<List<Book>>() {}
+
+fn main() {
+    println(typeOf(TypeToken<Map<String, List<Int>>>() {}))
+    println(typeOf(books))
+    val inferred: TypeToken<String> = TypeToken<>() {}
+    println(typeOf(inferred))
+}

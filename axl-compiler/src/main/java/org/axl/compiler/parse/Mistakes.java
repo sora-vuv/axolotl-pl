@@ -817,6 +817,24 @@ final class Mistakes {
         return enclosing(tokens, at, AxolotlLexer.LBRACE, AxolotlLexer.RBRACE);
     }
 
+    /**
+     * `TypeReference<List<Book>>() { ... }` with members: the anonymous subclass that a type token is has none. brace is
+     * the `{` after the call; null when it does not follow a call with type arguments on its line.
+     */
+    static String anonymousBody(CommonTokenStream tokens, Token brace) {
+        Token close = brace == null ? null : SourceParser.previousToken(tokens, brace);
+        if (close == null || close.getType() != AxolotlLexer.RPAREN || close.getLine() != brace.getLine()) {
+            return null;
+        }
+        Token open = matchingOpen(tokens, close);
+        Token typeArgs = open == null ? null : SourceParser.previousToken(tokens, open);
+        if (typeArgs == null || typeArgs.getType() != AxolotlLexer.GT) {
+            return null;
+        }
+        return "the braces after a call with type arguments make an anonymous subclass without members, a type token such as "
+                + "`TypeReference<List<Book>>() {}`; for members, declare a class that extends it";
+    }
+
     static Token enclosingParen(CommonTokenStream tokens, Token at) {
         return enclosing(tokens, at, AxolotlLexer.LPAREN, AxolotlLexer.RPAREN);
     }

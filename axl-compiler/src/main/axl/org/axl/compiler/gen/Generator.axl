@@ -3961,7 +3961,7 @@ class Generator(
 
     private fn genericNew(g: Expr.GenericNew, args: String) -> String {
         val typeArgs = g.typeArgs() |> map { t -> boxedType(t) }
-        return "new " + g.type() + "<" + String.join(", ", typeArgs) + ">(" + args + ")"
+        return "new " + g.type() + "<" + String.join(", ", typeArgs) + ">(" + args + ")" + (if (g.anonymous()) " {}" else "")
     }
 
     private fn callCode(c: Expr.Call, args: String) -> String {

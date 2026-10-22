@@ -370,8 +370,9 @@ spread
     : STAR expression
     ;
 
+// `TypeReference<List<Book>>() {}` is an anonymous subclass without members, a type token; its braces stay empty.
 primary
-    : {genericConstructor()}? qualifiedName typeArgs LPAREN arguments? RPAREN   # genericConstructor
+    : {genericConstructor()}? qualifiedName typeArgs LPAREN arguments? RPAREN ({sameLine()}? LBRACE RBRACE)?   # genericConstructor
     | literal                                                       # literalPrimary
     | identifier                                                    # namePrimary
     | LPAREN expression RPAREN                                      # parenPrimary

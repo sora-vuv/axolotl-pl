@@ -74,8 +74,11 @@ import java.util.List;
             Nulls.elements(args, "args");
         }
     }
-    /** `Name<T>(args)` or `Name<>(args)`. */
-    public record GenericNew(Pos pos, String type, List<TypeRef> typeArgs, List<Expr> args) implements Expr {
+    /**
+     * `Name<T>(args)` or `Name<>(args)`. anonymous: `TypeReference<List<Book>>() {}`, an anonymous subclass without members,
+     * which keeps its type arguments at run time for Jackson's `TypeReference` and Spring's `ParameterizedTypeReference`.
+     */
+    public record GenericNew(Pos pos, String type, List<TypeRef> typeArgs, List<Expr> args, boolean anonymous) implements Expr {
         public GenericNew {
             Nulls.param(pos, "pos");
             Nulls.param(type, "type");

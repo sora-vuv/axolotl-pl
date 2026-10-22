@@ -1,0 +1,5 @@
+package app
+
+fn local() {
+    val withLocal = TypeToken<String>() { val x = 1 }
+}

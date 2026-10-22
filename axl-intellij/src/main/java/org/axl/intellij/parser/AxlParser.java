@@ -1296,6 +1296,11 @@ public final class AxlParser implements PsiParser {
         }
         args.done(AxlElementTypes.TYPE_ARGUMENTS);
         arguments();
+        // `TypeReference<List<Book>>() {}`: an anonymous subclass without members.
+        if (at(LBRACE) && !newlineBefore() && b.lookAhead(1) == AxlTokenTypes.of(RBRACE)) {
+            b.advanceLexer();
+            b.advanceLexer();
+        }
         m.done(AxlElementTypes.GENERIC_NEW);
         return m;
     }

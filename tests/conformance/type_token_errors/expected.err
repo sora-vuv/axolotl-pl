@@ -1,0 +1,2 @@
+AXL001 app/Local.axl:4:41: error: the braces after a call with type arguments make an anonymous subclass without members, a type token such as `TypeReference<List<Book>>() {}`; for members, declare a class that extends it
+AXL001 app/Main.axl:7:50: error: the braces after a call with type arguments make an anonymous subclass without members, a type token such as `TypeReference<List<Book>>() {}`; for members, declare a class that extends it

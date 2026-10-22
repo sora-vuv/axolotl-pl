@@ -375,6 +375,9 @@ public final class SourceParser {
         if (control != null) {
             return error(path, first, "unknown word `" + first.getText() + "`; did you mean `" + control + "`?");
         }
+        if (next.getType() == AxolotlLexer.LBRACE && Mistakes.anonymousBody(tokens, next) != null) {
+            return error(path, next, Mistakes.anonymousBody(tokens, next));
+        }
         if (next.getType() == AxolotlLexer.LBRACE && callee(tokens, last) != null) {
             return error(path, next, trailingLambda(tokens, callee(tokens, last)));
         }

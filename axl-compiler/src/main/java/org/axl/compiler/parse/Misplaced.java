@@ -34,6 +34,10 @@ final class Misplaced {
             String type = Mistakes.text(SourceParser.previousToken(tokens, previous));
             return new Placed(previous, "Axolotl has no `::class`; the class of a type is `" + type + ".class`", true);
         }
+        String anonymous = Mistakes.anonymousBody(tokens, enclosingBrace(tokens, at));
+        if (anonymous != null) {
+            return new Placed(at, anonymous, true);
+        }
         Placed declaration = declaration(tokens, at, previous);
         if (declaration != null) {
             return declaration;

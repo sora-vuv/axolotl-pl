@@ -53,8 +53,11 @@ fn integerValue(e: Expr) -> BigInteger? {
  */
 data class Call(val pos: Pos, val target: Expr?, val name: String, val args: List<Expr>, val safe: Boolean, val spread: Boolean) : Expr
 
-/** `Name<T>(args)` or `Name<>(args)`. */
-data class GenericNew(val pos: Pos, val type: String, val typeArgs: List<TypeRef>, val args: List<Expr>) : Expr
+/**
+ * `Name<T>(args)` or `Name<>(args)`. anonymous: `TypeReference<List<Book>>() {}`, an anonymous subclass without members,
+ * which keeps its type arguments at run time for Jackson's `TypeReference` and Spring's `ParameterizedTypeReference`.
+ */
+data class GenericNew(val pos: Pos, val type: String, val typeArgs: List<TypeRef>, val args: List<Expr>, val anonymous: Boolean) : Expr
 
 data class MethodRef(val pos: Pos, val target: Expr, val name: String) : Expr
 

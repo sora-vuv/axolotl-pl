@@ -761,7 +761,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr buildGenericNew(GenericConstructorContext ctx) {
         final var typeArgs = Nulls.stream(ctx.typeArgs().type()).map(Nulls.asGiven(t -> buildType(t))).toList();
         final var path = Nulls.stream(ctx.qualifiedName().identifier()).map(Nulls.asGiven(i -> nameOf(i))).toList();
-        return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()));
+        return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null);
     }
     private static Expr buildWhen(WhenExpressionContext ctx) {
         final var arms = new ArrayList<Expr.Arm>();

@@ -3759,7 +3759,7 @@ import org.axl.compiler.check.Whens;
     }
     private String genericNew(Expr.GenericNew g, String args) {
         final var typeArgs = Nulls.stream(g.typeArgs()).map(Nulls.asGiven(t -> boxedType(t))).toList();
-        return "new " + g.type() + "<" + String.join(", ", typeArgs) + ">(" + args + ")";
+        return "new " + g.type() + "<" + String.join(", ", typeArgs) + ">(" + args + ")" + ((g.anonymous() ? " {}" : ""));
     }
     private String callCode(Expr.Call c, String args) {
         if (c.name().equals("println") && !functionInScope("println")) {
