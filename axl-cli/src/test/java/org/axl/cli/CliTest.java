@@ -10,6 +10,9 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -727,6 +730,77 @@ class CliTest {
             out.closeEntry();
         }
         return jar;
+    }
+
+    @Test
+    void buildRunsTheAnnotationProcessorsOfTheProcessorPath(@TempDir Path tmp) throws Exception {
+        Path processors = recordingProcessor(tmp);
+        Path app = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(app.resolve("Main.axl"), "package app\n\nfn greet(name: String) -> String = \"hello \" + name\n");
+        String src = tmp.resolve("src").toString();
+        assertEquals(0, axl("build", src, "-d", tmp.resolve("unprocessed").toString(), "--no-null-checks",
+                "-cp", processors.toString()), err.toString());
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("axl: warning: annotation processors on the classpath do not run: "
+                + processors + "; put them on --processor-path"), err.toString());
+        assertFalse(Files.exists(tmp.resolve("unprocessed/seen.txt")));
+
+        err.reset();
+        Path classes = tmp.resolve("processed");
+        assertEquals(0, axl("build", src, "-d", classes.toString(), "--processor-path", processors.toString()), err.toString());
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+        assertEquals("app.Main\n", Files.readString(classes.resolve("seen.txt")));
+        // Spring reads the names of parameters from the classes, which javac keeps with -parameters.
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()}, getClass().getClassLoader())) {
+            Method greet = loader.loadClass("app.Main").getMethod("greet", String.class);
+            assertEquals("name", greet.getParameters()[0].getName());
+        }
+    }
+
+    /** A directory with an annotation processor that writes the names of the classes it saw to seen.txt. */
+    private static Path recordingProcessor(Path tmp) throws IOException {
+        Path source = Files.createDirectories(tmp.resolve("processor-src/proc")).resolve("Recorder.java");
+        Files.writeString(source, """
+                package proc;
+
+                import java.io.IOException;
+                import java.io.UncheckedIOException;
+                import java.io.Writer;
+                import java.util.Set;
+                import javax.annotation.processing.AbstractProcessor;
+                import javax.annotation.processing.RoundEnvironment;
+                import javax.annotation.processing.SupportedAnnotationTypes;
+                import javax.lang.model.SourceVersion;
+                import javax.lang.model.element.TypeElement;
+                import javax.tools.StandardLocation;
+
+                @SupportedAnnotationTypes("*")
+                public class Recorder extends AbstractProcessor {
+                    private final StringBuilder seen = new StringBuilder();
+
+                    @Override
+                    public SourceVersion getSupportedSourceVersion() {
+                        return SourceVersion.latestSupported();
+                    }
+
+                    @Override
+                    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+                        round.getRootElements().forEach(e -> seen.append(e).append('\\n'));
+                        if (round.processingOver()) {
+                            try (Writer out = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", "seen.txt").openWriter()) {
+                                out.write(seen.toString());
+                            } catch (IOException e) {
+                                throw new UncheckedIOException(e);
+                            }
+                        }
+                        return false;
+                    }
+                }
+                """);
+        Path classes = tmp.resolve("processor");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), source.toString()));
+        Path services = Files.createDirectories(classes.resolve("META-INF/services"));
+        Files.writeString(services.resolve("javax.annotation.processing.Processor"), "proc.Recorder\n");
+        return classes;
     }
 
     @Test

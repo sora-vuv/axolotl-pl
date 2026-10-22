@@ -28,6 +28,11 @@ final class BuildCommand implements Callable<Integer> {
             description = "Jars and class directories the code uses, separated by `${sys:path.separator}`; repeatable.")
     List<Path> classpath = new ArrayList<>();
 
+    @Option(names = "--processor-path", split = "${sys:path.separator}", paramLabel = "<path>", description = {
+            "Jars and class directories of the annotation processors to run, such as Micronaut's, separated by",
+            "`${sys:path.separator}`; repeatable. Processors on -cp do not run."})
+    List<Path> processorPath = new ArrayList<>();
+
     @Option(names = "--no-null-checks", description = "Skip Error Prone and NullAway.")
     boolean noNullChecks;
 
@@ -69,9 +74,11 @@ final class BuildCommand implements Callable<Integer> {
             return 2;
         }
         Paths.warnAboutMissingEntries(classpath);
+        Paths.warnAboutMissingEntries(processorPath);
+        Paths.warnAboutProcessors(classpath, processorPath);
         Paths.warnAboutTooDeep(List.of(sourceDir));
         Path generated = generatedDir != null ? generatedDir : classesDir;
-        var job = new CompileJob(CompileJob.Kind.BUILD, List.of(sourceDir), null, generated, classesDir, classpath,
+        var job = new CompileJob(CompileJob.Kind.BUILD, List.of(sourceDir), null, generated, classesDir, classpath, processorPath,
                 !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, trusted, !noSmap,
                 Paths.workingDirectory());
         return main.compiler().compile(job).success() ? 0 : 1;

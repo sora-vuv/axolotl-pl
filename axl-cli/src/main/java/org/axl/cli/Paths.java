@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 final class Paths {
@@ -98,6 +99,34 @@ final class Paths {
             if (!Files.exists(entry)) {
                 System.err.println("axl: warning: classpath entry not found: " + entry);
             }
+        }
+    }
+
+    /**
+     * javac runs the annotation processors of its classpath when it has no processor path, but `axl` compiles with Error
+     * Prone's processor path, and runs none unless `--processor-path` names them: a Micronaut application would have no
+     * beans without a word.
+     */
+    static void warnAboutProcessors(List<Path> classpath, List<Path> processorPath) {
+        List<String> found = classpath.stream().filter(e -> !processorPath.contains(e) && hasProcessors(e)).map(Path::toString).toList();
+        if (!found.isEmpty()) {
+            System.err.println("axl: warning: annotation processors on the classpath do not run: " + String.join(", ", found)
+                    + "; put them on --processor-path");
+        }
+    }
+
+    private static boolean hasProcessors(Path entry) {
+        String service = "META-INF/services/javax.annotation.processing.Processor";
+        if (Files.isDirectory(entry)) {
+            return Files.isRegularFile(entry.resolve(service));
+        }
+        if (!Files.isRegularFile(entry)) {
+            return false;
+        }
+        try (JarFile jar = new JarFile(entry.toFile())) {
+            return jar.getEntry(service) != null;
+        } catch (IOException e) {
+            return false;
         }
     }
 

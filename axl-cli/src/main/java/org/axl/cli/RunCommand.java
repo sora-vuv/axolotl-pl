@@ -38,6 +38,11 @@ final class RunCommand implements Callable<Integer> {
             description = "Jars and class directories the code uses, separated by `${sys:path.separator}`; repeatable.")
     List<Path> classpath = new ArrayList<>();
 
+    @Option(names = "--processor-path", split = "${sys:path.separator}", paramLabel = "<path>", description = {
+            "Jars and class directories of the annotation processors to run, such as Micronaut's, separated by",
+            "`${sys:path.separator}`; repeatable. Processors on -cp do not run."})
+    List<Path> processorPath = new ArrayList<>();
+
     @Option(names = "--no-null-checks", description = "Skip Error Prone and NullAway.")
     boolean noNullChecks;
 
@@ -84,12 +89,14 @@ final class RunCommand implements Callable<Integer> {
             throw new IOException(file + " is not UTF-8 text", e);
         }
         Paths.warnAboutMissingEntries(classpath);
+        Paths.warnAboutMissingEntries(processorPath);
+        Paths.warnAboutProcessors(classpath, processorPath);
         if (main.verbose) {
             noteOtherSourceTrees();
         }
         Path work = WorkDirectories.create(WorkDirectories.RUN);
         var job = new CompileJob(CompileJob.Kind.RUN, List.of(), file, work.resolve("generated"), work.resolve("classes"),
-                classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, trusted, false,
+                classpath, processorPath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, trusted, false,
                 Paths.workingDirectory());
         CompileJob.Result result = main.compiler().compile(job);
         if (!result.success()) {

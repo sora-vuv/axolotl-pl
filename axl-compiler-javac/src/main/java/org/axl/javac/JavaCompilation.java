@@ -98,6 +98,16 @@ public final class JavaCompilation {
     /** trusted: the packages, classes and members strict null mode trusts as if they were annotated non-null. */
     public static Outcome compile(List<Path> sources, List<Path> classpath, Path classesDir, List<String> extraOptions,
                                   boolean nullChecks, boolean strictNull, List<String> trusted, List<Path> unchecked) {
+        return compile(sources, classpath, List.of(), classesDir, extraOptions, nullChecks, strictNull, trusted, unchecked);
+    }
+
+    /**
+     * processors: the jars and class directories of the annotation processors to run, such as Micronaut's; javac
+     * finds them as it does on its own processor path, which also holds Error Prone and NullAway.
+     */
+    public static Outcome compile(List<Path> sources, List<Path> classpath, List<Path> processors, Path classesDir,
+                                  List<String> extraOptions, boolean nullChecks, boolean strictNull, List<String> trusted,
+                                  List<Path> unchecked) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("no Java compiler available: run with a JDK, not a JRE");
@@ -108,7 +118,7 @@ public final class JavaCompilation {
             List<String> options = new ArrayList<>(List.of(
                     "--release", "21",
                     "-encoding", "UTF-8",
-                    "-proc:none",
+                    processors.isEmpty() ? "-proc:none" : "-proc:full",
                     "-d", classesDir.toString(),
                     "-classpath", classpath.stream().map(Path::toString).collect(Collectors.joining(java.io.File.pathSeparator))));
             if (nullChecks) {
@@ -117,12 +127,16 @@ public final class JavaCompilation {
                         "-XDcompilePolicy=simple",
                         "-XDaddTypeAnnotationsToSymbol=true",
                         "--should-stop=ifError=FLOW",
-                        "-processorpath", processorPath(),
                         unchecked.isEmpty() ? ERROR_PRONE_PLUGIN
                                 : ERROR_PRONE_PLUGIN + " -XepExcludedPaths:" + filesPattern(unchecked)));
             }
-            if (strictNull && !nullChecks) {
-                options.addAll(List.of("-processorpath", processorPath()));
+            List<String> processorPath = new ArrayList<>();
+            if (nullChecks || strictNull) {
+                processorPath.add(processorPath());
+            }
+            processors.forEach(p -> processorPath.add(p.toString()));
+            if (!processorPath.isEmpty()) {
+                options.addAll(List.of("-processorpath", String.join(java.io.File.pathSeparator, processorPath)));
             }
             if (nullChecks || strictNull) {
                 options.add("-Xplugin:" + DiagnosticsPlugin.NAME + (strictNull ? " " + DiagnosticsPlugin.STRICT : "")

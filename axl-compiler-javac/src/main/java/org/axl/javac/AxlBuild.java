@@ -26,6 +26,7 @@ public final class AxlBuild {
     private final Path generatedDir;
     private final Path classesDir;
     private final List<Path> classpath = new ArrayList<>(RuntimeClasspath.entries());
+    private final List<Path> processorPath = new ArrayList<>();
     private final List<String> javacOptions = new ArrayList<>();
     private Function<Path, String> display = Path::toString;
     private Predicate<Path> skipped = file -> false;
@@ -47,6 +48,12 @@ public final class AxlBuild {
 
     public AxlBuild classpath(List<Path> entries) {
         classpath.addAll(entries);
+        return this;
+    }
+
+    /** The jars and class directories of the annotation processors that javac runs; none by default. */
+    public AxlBuild processorPath(List<Path> entries) {
+        processorPath.addAll(entries);
         return this;
     }
 
@@ -128,8 +135,8 @@ public final class AxlBuild {
         if (sources.isEmpty()) {
             return new Result(true, diagnostics, generated);
         }
-        JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, classesDir, javacOptions, nullChecks, strictNull,
-                trusted, checkJava ? List.of() : javaFiles);
+        JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, processorPath, classesDir, javacOptions,
+                nullChecks, strictNull, trusted, checkJava ? List.of() : javaFiles);
         var translator = new DiagnosticTranslator(generated, display).classpath(classpath);
         for (var d : outcome.diagnostics()) {
             AxlDiagnostic translated = translator.translate(d);

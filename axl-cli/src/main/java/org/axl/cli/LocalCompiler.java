@@ -75,6 +75,9 @@ final class LocalCompiler implements Compiler {
 
     private static AxlBuild configure(AxlBuild build, CompileJob job) {
         return build.classpath(job.classpath())
+                .processorPath(job.processorPath())
+                // Spring reads the names of constructor and method parameters from the classes.
+                .javacOptions(List.of("-parameters"))
                 .nullChecks(job.nullChecks())
                 .checkJava(job.checkJava())
                 .strictNull(job.strictNull())

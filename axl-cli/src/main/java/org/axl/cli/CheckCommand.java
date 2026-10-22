@@ -24,6 +24,11 @@ final class CheckCommand implements Callable<Integer> {
             description = "Jars and class directories the code uses, separated by `${sys:path.separator}`; repeatable.")
     List<Path> classpath = new ArrayList<>();
 
+    @Option(names = "--processor-path", split = "${sys:path.separator}", paramLabel = "<path>", description = {
+            "Jars and class directories of the annotation processors to run, such as Micronaut's, separated by",
+            "`${sys:path.separator}`; repeatable. Processors on -cp do not run."})
+    List<Path> processorPath = new ArrayList<>();
+
     @Option(names = "--no-null-checks", description = "Skip Error Prone and NullAway.")
     boolean noNullChecks;
 
@@ -60,11 +65,13 @@ final class CheckCommand implements Callable<Integer> {
             return 2;
         }
         Paths.warnAboutMissingEntries(classpath);
+        Paths.warnAboutMissingEntries(processorPath);
+        Paths.warnAboutProcessors(classpath, processorPath);
         Paths.warnAboutTooDeep(sourceDirs);
         Path work = WorkDirectories.create(WorkDirectories.CHECK);
         try {
             var job = new CompileJob(CompileJob.Kind.CHECK, sourceDirs, null, work.resolve("generated"),
-                    work.resolve("classes"), classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen,
+                    work.resolve("classes"), classpath, processorPath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen,
                     trusted, false, Paths.workingDirectory());
             return main.compiler().compile(job).success() ? 0 : 1;
         } finally {
