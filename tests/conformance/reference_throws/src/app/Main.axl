@@ -1,0 +1,24 @@
+package app
+
+import java.io.StringReader
+
+// A private function that the code only refers to where a Java interface whose method throws `IOException` is expected
+// may throw it, as that method may: the reference is checked against the interface, and nothing calls the function.
+private fn letter(in: StringReader, row: Int) -> String = Character.toString(in.read())
+
+val reader: Rows.Reader<String> = Main::letter
+
+fn readerOf() -> Rows.Reader<String> = Main::letter
+
+class Doubled(val times: Int) {
+    fn first(text: String) -> String = Rows.first(text, this::repeated)
+
+    private fn repeated(in: StringReader, row: Int) -> String = Character.toString(in.read()).repeat(times)
+}
+
+fn main() {
+    println(Rows.first("abc", Main::letter))
+    println(Rows.first("xyz", reader))
+    println(Rows.first("q", readerOf()))
+    println(Doubled(3).first("ok"))
+}

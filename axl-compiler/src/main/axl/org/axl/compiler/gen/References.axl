@@ -1,0 +1,403 @@
+package org.axl.compiler.gen
+
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.HashSet
+import java.util.List
+import java.util.Map
+import org.axl.compiler.JavaClasses
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.ast.Stmt
+import org.axl.compiler.ast.TypeRef
+import org.axl.compiler.check.Libraries
+
+/**
+ * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
+ * interfaces whose method declares checked exceptions are expected, such as Spring's `RowMapper`, declares them in
+ * Java: javac then checks each reference against its interface, as it checks the lambda that would stand there.
+ * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on.
+ */
+class References(val file: SourceFile, val classes: JavaClasses) {
+
+    // The names called anywhere in the file, and the names referred to where the interface is not known.
+    val called: HashSet<String> = HashSet<String>()
+    val unknown: HashSet<String> = HashSet<String>()
+    // The exceptions that every reference so far allows, by the name referred to.
+    val allowed: HashMap<String, List<String>> = HashMap<String, List<String>>()
+    // The written types of the names in scope, which tell the class whose method a reference is passed to.
+    var types: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
+    // The result type of the function whose body is visited, where a `return` gives its value.
+    var result: TypeRef? = null
+
+    fn visitFile() {
+        for (d in file.decls()) {
+            if (d is Decl.Value) {
+                val type = d.type()
+                if (type != null) {
+                    types.put(d.name(), type)
+                }
+            }
+        }
+        val topLevel = HashMap<String, TypeRef>(types)
+        for (d in file.decls()) {
+            types = HashMap<String, TypeRef>(topLevel)
+            when (d) {
+                is Decl.Value -> visit(d.init(), slotOf(d.type()))
+                is Decl.Function -> function(d)
+                is Decl.ClassDecl -> {
+                    for (p in d.parameters()) {
+                        member(p)
+                    }
+                    for (p in d.properties()) {
+                        member(p)
+                    }
+                    val members = HashMap<String, TypeRef>(types)
+                    for (p in d.properties()) {
+                        val init = p.init()
+                        if (init != null) {
+                            visit(init, slotOf(p.type()))
+                        }
+                    }
+                    val superArgs = d.superArgs()
+                    if (superArgs != null) {
+                        visitAll(superArgs)
+                    }
+                    for (k in d.constructors()) {
+                        types = HashMap<String, TypeRef>(members)
+                        params(k.params())
+                        visitAll(k.args())
+                    }
+                    methods(d.methods(), members)
+                }
+                is Decl.DataClass -> {
+                    params(d.fields())
+                    methods(d.methods(), HashMap<String, TypeRef>(types))
+                }
+                is Decl.EnumDecl -> {
+                    for (args in d.arguments()) {
+                        visitAll(args)
+                    }
+                    params(d.fields())
+                    methods(d.methods(), HashMap<String, TypeRef>(types))
+                }
+                is Decl.Interface -> {
+                    params(d.members())
+                    methods(d.methods(), HashMap<String, TypeRef>(types))
+                }
+            }
+        }
+    }
+
+    private fn member(p: Decl.Property) {
+        val type = p.type()
+        if (type != null) {
+            types.put(p.name(), type)
+        }
+    }
+
+    private fn params(params: List<Expr.Param>) {
+        for (p in params) {
+            val type = p.type()
+            if (type != null) {
+                types.put(p.name(), type)
+            }
+        }
+    }
+
+    private fn methods(methods: List<Decl.Function>, members: Map<String, TypeRef>) {
+        for (m in methods) {
+            types = HashMap<String, TypeRef>(members)
+            function(m)
+        }
+    }
+
+    private fn function(f: Decl.Function) {
+        params(f.params())
+        result = f.returnType()
+        val exprBody = f.exprBody()
+        if (exprBody != null) {
+            visit(exprBody, slotOf(f.returnType()))
+        }
+        val body = f.body()
+        if (body != null) {
+            statement(body)
+        }
+        result = null
+    }
+
+    private fn slotOf(type: TypeRef?) -> Slot? = if (type == null) null else Slot(type, null, "", 0, 0)
+
+    fn visit(e: Expr, slot: Slot?) {
+        when (e) {
+            is Expr.Literal -> { }
+            is Expr.Name -> { }
+            is Expr.Member -> visit(e.target(), null)
+            is Expr.Call -> {
+                called.add(e.name())
+                val target = e.target()
+                if (target != null) {
+                    visit(target, null)
+                }
+                val owner = ownerOf(e)
+                val method = if (target == null) "<init>" else e.name()
+                var i = 0
+                for (a in e.args()) {
+                    visit(a, if (owner == null) null else Slot(null, owner, method, e.args().size(), i))
+                    i += 1
+                }
+            }
+            is Expr.GenericNew -> {
+                var i = 0
+                for (a in e.args()) {
+                    visit(a, Slot(null, e.type(), "<init>", e.args().size(), i))
+                    i += 1
+                }
+            }
+            is Expr.MethodRef -> {
+                visit(e.target(), null)
+                refer(e.name(), slot)
+            }
+            is Expr.ClassLiteral -> { }
+            is Expr.NotNull -> visit(e.target(), null)
+            is Expr.Unary -> visit(e.operand(), null)
+            is Expr.Binary -> {
+                visit(e.left(), null)
+                visit(e.right(), null)
+            }
+            is Expr.Elvis -> {
+                visit(e.left(), null)
+                visit(e.right(), null)
+            }
+            is Expr.Is -> visit(e.target(), null)
+            is Expr.Conditional -> {
+                visit(e.condition(), null)
+                visit(e.then(), slot)
+                visit(e.otherwise(), slot)
+            }
+            is Expr.Throw -> visit(e.value(), null)
+            is Expr.When -> {
+                visit(e.subject(), null)
+                for (arm in e.arms()) {
+                    statements(arm.body())
+                }
+            }
+            is Expr.Paren -> visit(e.inner(), slot)
+            is Expr.Try -> visit(e.inner(), null)
+            is Expr.Attempt -> {
+                visit(e.body(), null)
+                visit(e.handler(), null)
+            }
+            is Expr.Lambda -> {
+                // A `return` in a lambda gives the lambda's value.
+                val outer = result
+                result = null
+                statements(e.body())
+                result = outer
+            }
+            is Expr.Pipe -> {
+                visit(e.source(), null)
+                for (stage in e.stages()) {
+                    called.add(stage.name())
+                    visitAll(stage.args())
+                    val lambda = stage.lambda()
+                    if (lambda != null) {
+                        visit(lambda, null)
+                    }
+                }
+            }
+        }
+    }
+
+    private fn visitAll(exprs: List<Expr>) {
+        for (e in exprs) {
+            visit(e, null)
+        }
+    }
+
+    private fn statements(statements: List<Stmt>) {
+        for (s in statements) {
+            statement(s)
+        }
+    }
+
+    private fn statement(s: Stmt) {
+        when (s) {
+            is Stmt.Local -> {
+                visit(s.init(), slotOf(s.type()))
+                val type = s.type()
+                if (type != null) {
+                    types.put(s.name(), type)
+                }
+            }
+            is Stmt.Assign -> {
+                visit(s.target(), null)
+                visit(s.value(), null)
+            }
+            is Stmt.Return -> {
+                val value = s.value()
+                if (value != null) {
+                    visit(value, slotOf(result))
+                }
+            }
+            is Stmt.Jump -> { }
+            is Stmt.AttemptExit -> {
+                visit(s.body(), null)
+                statement(s.exit())
+            }
+            is Stmt.Use -> {
+                visit(s.resource(), null)
+                statement(s.body())
+                val handler = s.handler()
+                if (handler != null) {
+                    visit(handler, null)
+                }
+            }
+            is Stmt.If -> {
+                visit(s.condition(), null)
+                statement(s.then())
+                val otherwise = s.elseBranch()
+                if (otherwise != null) {
+                    statement(otherwise)
+                }
+            }
+            is Stmt.While -> {
+                visit(s.condition(), null)
+                statement(s.body())
+            }
+            is Stmt.For -> {
+                visit(s.iterable(), null)
+                statement(s.body())
+            }
+            is Stmt.Count -> {
+                visit(s.from(), null)
+                visit(s.to(), null)
+                val step = s.step()
+                if (step != null) {
+                    visit(step, null)
+                }
+                statement(s.body())
+            }
+            is Stmt.ExprStmt -> visit(s.expr(), null)
+            is Stmt.Block -> statements(s.statements())
+        }
+    }
+
+    /** The class whose methods a call reaches: a class named before the dot, a name of a written type, or the class created. */
+    private fn ownerOf(call: Expr.Call) -> String? {
+        val target = call.target()
+        if (target == null) {
+            return if (Character.isUpperCase(call.name().charAt(0))) call.name() else null
+        }
+        if (target !is Expr.Name) {
+            return null
+        }
+        val type = types.get(target.name())
+        if (type != null) {
+            return type.name()
+        }
+        return if (Character.isUpperCase(target.name().charAt(0))) target.name() else null
+    }
+
+    private fn refer(name: String, slot: Slot?) {
+        val arity = arityOf(name)
+        val here = if (slot == null || arity == null) null else allowedAt(slot, arity)
+        if (here == null) {
+            unknown.add(name)
+            return
+        }
+        val before = allowed.get(name)
+        allowed.put(name, if (before == null) here else before |> filter { x -> here.contains(x) })
+    }
+
+    /** The number of parameters of the private functions and methods of that name, or null when they differ or there is none. */
+    private fn arityOf(name: String) -> Int? {
+        val counts = HashSet<Int>()
+        for (f in privateFunctions(file)) {
+            if (f.name().equals(name)) {
+                counts.add(f.params().size())
+            }
+        }
+        return if (counts.size() == 1) counts.iterator().next() else null
+    }
+
+    /**
+     * The checked exceptions that the method of each Java interface that may stand in the slot declares, the interfaces
+     * whose method takes that many parameters; null when the slot takes none.
+     */
+    private fn allowedAt(slot: Slot, arity: Int) -> List<String>? {
+        var result: List<String>? = null
+        for (candidate in interfacesAt(slot)) {
+            for (method in classes.methods(candidate) |> filter { m -> m.typeVariables().size() == arity }) {
+                val declared = classes.thrown(candidate, method.name(), arity)
+                val thrown: List<String> = if (declared == null) List.of() else declared
+                val common = result
+                result = if (common == null) thrown else common |> filter { x -> thrown.contains(x) }
+            }
+        }
+        return result
+    }
+
+    /** The interfaces that may stand in the slot: the written type, or the parameters at its place of the methods of its owner. */
+    private fn interfacesAt(slot: Slot) -> List<String> {
+        val result = ArrayList<String>()
+        val type = slot.type()
+        if (type != null) {
+            val library = Libraries.classNamed(file, classes, type.name())
+            if (library != null && library.shape().isInterface()) {
+                result.add(library.name())
+            }
+            return result
+        }
+        val library = Libraries.classNamed(file, classes, slot.owner() ?: "")
+        if (library == null) {
+            return result
+        }
+        for (signature in classes.signatures(library.name(), slot.method())) {
+            val parameters = signature.parameters()
+            val fits = parameters.size() == slot.count() || (signature.varargs() && slot.count() >= parameters.size() - 1)
+            if (fits && slot.index() < parameters.size() && (!signature.varargs() || slot.index() < parameters.size() - 1)) {
+                val shape = classes.shape(parameters.get(slot.index()))
+                if (shape != null && shape.isInterface()) {
+                    result.add(parameters.get(slot.index()))
+                }
+            }
+        }
+        return result
+    }
+}
+
+/** Where a value goes: a written type, or the argument at index of the `count` arguments of the Java methods of owner. */
+private data class Slot(val type: TypeRef?, val owner: String?, val method: String, val count: Int, val index: Int)
+
+/** The private functions of a file and the private methods of its types, which only the file can call. */
+private fn privateFunctions(file: SourceFile) -> List<Decl.Function> {
+    val result = ArrayList<Decl.Function>()
+    for (d in file.decls()) {
+        val methods: List<Decl.Function> = when (d) {
+            is Decl.Function -> List.of(d)
+            is Decl.ClassDecl -> d.methods()
+            is Decl.DataClass -> d.methods()
+            is Decl.EnumDecl -> d.methods()
+            else -> List.of()
+        }
+        result.addAll(methods |> filter { m -> m.isPrivate() })
+    }
+    return result
+}
+
+/** The checked exceptions each private function or method that the file only refers to declares, by name; none for the others. */
+fn referenceThrows(file: SourceFile, classes: JavaClasses) -> Map<String, List<String>> {
+    val references = References(file, classes)
+    references.visitFile()
+    val result = HashMap<String, List<String>>()
+    for (f in privateFunctions(file)) {
+        val name = f.name()
+        val allowed = references.allowed.get(name)
+        if (allowed != null && !allowed.isEmpty() && !references.called.contains(name) && !references.unknown.contains(name)) {
+            result.put(name, allowed)
+        }
+    }
+    return result
+}

@@ -115,6 +115,8 @@ class Generator(
 ) {
 
     val declaredFunctions: Set<String> = declaredFunctionNames(file)
+    // The checked exceptions of the private functions that the file only refers to, see References.
+    val referenceThrows: Map<String, List<String>> = References.referenceThrows(file, options.classes())
     var em: Emitter = Emitter()
 
     // Names known as another type here, with the pattern variable that holds them: `x is Circle` makes
@@ -1133,7 +1135,7 @@ class Generator(
         val fixed = if (safe && !isStatic && !f.isPrivate()) "final " else ""
         emitDoc(f.pos(), List.of())
         em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +
-            resultType + " " + f.name() + "(" + params + ") {")
+            resultType + " " + f.name() + "(" + params + ")" + referenceThrowsOf(f) + " {")
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)
         resultTypeRef = declaredReturn
         localTypes.clear()
@@ -1197,6 +1199,11 @@ class Generator(
             }
         }
         return result ?: List.of()
+    }
+
+    private fn referenceThrowsOf(f: Decl.Function) -> String {
+        val thrown = if (f.isPrivate()) referenceThrows.get(f.name()) else null
+        return if (thrown == null) "" else " throws " + String.join(", ", thrown)
     }
 
     /**

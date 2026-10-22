@@ -57,6 +57,7 @@ import org.axl.compiler.check.Whens;
     public final Map<String, String> valueTypes;
     public final Set<String> probed;
     public final Set<String> declaredFunctions;
+    public final Map<String, List<String>> referenceThrows;
     public Emitter em;
     public Map<String, String> smart;
     public final IdentityHashMap<Expr.Is, String> patternVariables;
@@ -126,6 +127,7 @@ import org.axl.compiler.check.Whens;
         this.valueTypes = valueTypes;
         this.probed = probed;
         this.declaredFunctions = declaredFunctionNames(file);
+        this.referenceThrows = References.referenceThrows(file, options.classes());
         this.em = new Emitter();
         this.smart = new HashMap<String, String>();
         this.patternVariables = new IdentityHashMap<Expr.Is, String>();
@@ -1062,7 +1064,9 @@ import org.axl.compiler.check.Whens;
                 f.name() +
                 "(" +
                 params +
-                ") {");
+                ")" +
+                referenceThrowsOf(f) +
+                " {");
         returnType = (declaredReturn == null ? null : nullableType(declaredReturn));
         resultTypeRef = declaredReturn;
         localTypes.clear();
@@ -1124,6 +1128,10 @@ import org.axl.compiler.check.Whens;
             }
         }
         return Nulls.<List<String>>or(result, () -> List.of());
+    }
+    private String referenceThrowsOf(Decl.Function f) {
+        final var thrown = (f.isPrivate() ? referenceThrows.get(f.name()) : null);
+        return (thrown == null ? "" : " throws " + String.join(", ", thrown));
     }
     /**
      * The body goes into a `try` whose `catch` throws those exceptions on undeclared, as Axolotl code does: the method declares
