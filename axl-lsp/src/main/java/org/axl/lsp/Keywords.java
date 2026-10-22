@@ -43,6 +43,9 @@ final class Keywords {
     static List<String> at(Document document, int line, int character) {
         List<Token> before = tokensBefore(document, line, document.codePointColumn(line, character));
         Token previous = before.isEmpty() ? null : before.getLast();
+        if (startsParameter(before)) {
+            return List.of("vararg");
+        }
         if (previous != null && BEFORE_EXPRESSION.contains(previous.getType()) || afterLoopIn(before)) {
             return EXPRESSION;
         }
@@ -107,6 +110,36 @@ final class Keywords {
             }
             if (depth <= 0) {
                 return depth == 0 && i >= 2 && type == AxolotlLexer.LPAREN && before.get(i - 2).getType() == AxolotlLexer.FN;
+            }
+        }
+        return false;
+    }
+
+    /** Where a parameter of a function or a constructor starts: after `fn f(`, `fn f<T>(`, `constructor(` or a `,` in them. */
+    private static boolean startsParameter(List<Token> before) {
+        int last = before.size() - 1;
+        if (last < 0 || before.get(last).getType() != AxolotlLexer.LPAREN && before.get(last).getType() != AxolotlLexer.COMMA) {
+            return false;
+        }
+        int depth = 0;
+        for (int i = last; i >= 0; i--) {
+            int type = before.get(i).getType();
+            if (type == AxolotlLexer.RPAREN || type == AxolotlLexer.GT) {
+                depth++;
+            } else if (type == AxolotlLexer.LBRACE || type == AxolotlLexer.RBRACE) {
+                return false;
+            } else if ((type == AxolotlLexer.LPAREN || type == AxolotlLexer.LT) && depth > 0) {
+                depth--;
+            } else if (type == AxolotlLexer.LPAREN) {
+                int name = i - 1;
+                if (name > 0 && before.get(name).getType() == AxolotlLexer.GT) {
+                    while (name > 0 && before.get(name).getType() != AxolotlLexer.LT) {
+                        name--;
+                    }
+                    name--;
+                }
+                return name >= 0 && before.get(name).getType() == AxolotlLexer.IDENTIFIER
+                        && (before.get(name).getText().equals("constructor") || name > 0 && before.get(name - 1).getType() == AxolotlLexer.FN);
             }
         }
         return false;

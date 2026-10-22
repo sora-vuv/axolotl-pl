@@ -63,6 +63,13 @@ class GrammarTest {
     }
 
     @Test
+    void highlightsVarargBeforeAParameter() {
+        assertEquals("storage.modifier.axl", scope("keywords", "fn f(vararg ids: String)", 5));
+        assertNull(scope("keywords", "fn f(vararg: String)", 5));
+        assertNull(scope("keywords", "val vararg = 1", 4));
+    }
+
+    @Test
     void readsTheFieldsOfAnEnumWithItsHeader() {
         for (JsonElement element : REPOSITORY.getAsJsonObject("declarations").getAsJsonArray("patterns")) {
             JsonObject pattern = element.getAsJsonObject();

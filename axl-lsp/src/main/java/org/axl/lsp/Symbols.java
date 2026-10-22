@@ -227,15 +227,19 @@ final class Symbols {
         return best;
     }
 
-    /** Higher for a better fit: the number of arguments first, then the types of the arguments that are known. */
+    /**
+     * Higher for a better fit: the number of arguments first, then the types of the arguments that are known; as in Java,
+     * a function without `vararg` before one with.
+     */
     private static int fit(Decl.Function fn, List<String> argumentTypes) {
-        if (fn.params().size() != argumentTypes.size()) {
+        if (!Decl.takes(fn, argumentTypes.size())) {
             return Integer.MIN_VALUE + 1;
         }
-        int score = 0;
+        int last = fn.params().size() - 1;
+        int score = fn.vararg() ? -1 : 0;
         for (int i = 0; i < argumentTypes.size(); i++) {
             String argument = argumentTypes.get(i);
-            TypeRef parameter = fn.params().get(i).type();
+            TypeRef parameter = fn.vararg() && i >= last ? Decl.elementType(fn.params().get(last)) : fn.params().get(i).type();
             if (argument == null || parameter == null) {
                 score += 1;
             } else if (argument.equals(parameter.name())) {

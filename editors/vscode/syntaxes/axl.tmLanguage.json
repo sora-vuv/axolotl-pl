@@ -144,6 +144,7 @@
         { "name": "keyword.other.import.axl", "match": "\\b(package|import)\\b" },
         { "name": "keyword.control.axl", "match": "!\\s*is\\b" },
         { "name": "storage.modifier.axl", "match": "\\b(private|sealed)\\b" },
+        { "name": "storage.modifier.axl", "match": "\\bvararg\\b(?=\\s+[\\p{L}_$][\\p{L}\\p{N}_$]*\\s*:)" },
         { "name": "constant.language.axl", "match": "\\b(true|false|null)\\b" }
       ]
     },

@@ -137,7 +137,7 @@ final class Outline {
         starts.sort((a, b) -> a.equals(b) ? 0 : Symbols.before(a, b) ? -1 : 1);
         for (Decl.Constructor k : classDecl.constructors()) {
             DocumentSymbol symbol = symbol(document, k.namePos(), "constructor", SymbolKind.Constructor, List.of());
-            symbol.setDetail(Hovers.parameters(k.params()));
+            symbol.setDetail(Hovers.parameters(k.params(), k.vararg()));
             result.add(withBody(document, symbol, k.pos(), starts));
         }
         for (Decl.Property p : classDecl.properties()) {

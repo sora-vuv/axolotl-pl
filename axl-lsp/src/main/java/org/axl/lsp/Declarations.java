@@ -170,7 +170,7 @@ final class Declarations {
             return null;
         }
         List<String> arguments = methods.size() > 1 ? argumentTypes.get() : null;
-        Decl.Function method = methods.stream().filter(m -> arguments == null || m.params().size() == arguments.size())
+        Decl.Function method = methods.stream().filter(m -> arguments == null || Decl.takes(m, arguments.size()))
                 .findFirst().orElse(methods.getFirst());
         return new Found(document, method.namePos(), Hovers.signature(method));
     }

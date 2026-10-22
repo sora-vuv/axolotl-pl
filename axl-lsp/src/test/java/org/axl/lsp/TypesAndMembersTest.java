@@ -564,6 +564,41 @@ class TypesAndMembersTest {
     }
 
     @Test
+    void hoversColorsAndCompletesVarargParameters() throws Exception {
+        String text = """
+                package app
+
+                import java.util.List
+
+                fn join(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+                fn join(separator: String, parts: List<String>, last: String) -> String = separator
+
+                class Tags(val names: List<String>) {
+                    constructor(vararg names: String) = this(names)
+                }
+
+                fn main() {
+                    println(join("-", "a", "b", "c", "d"))
+                    println(Tags("a").names)
+                }
+                """;
+        String uri = open("Main.axl", text);
+        assertEquals(List.of(), published.get(uri).stream().map(Diagnostic::getMessage).toList());
+        assertContains(hoverAt(uri, text, "fn |join(separator: String, vararg"), "fn join(separator: String, vararg parts: String) -> String");
+        assertContains(hoverAt(uri, text, "String.join(separator, |parts)"), "vararg parts: String");
+        assertContains(hoverAt(uri, text, "println(|join(\"-\", \"a\", \"b\", \"c\""), "vararg parts: String");
+        List<DocumentSymbol> members = new Outline(workspace).symbols(uri).get(2).getChildren();
+        assertEquals("(vararg names: String)", members.get(1).getDetail());
+        assertTrue(labelsAt(uri, text, "fn join(separator: String, |vararg").contains("vararg"));
+        assertTrue(labelsAt(uri, text, "fn join(|separator: String, vararg").contains("vararg"));
+        assertTrue(labelsAt(uri, text, "constructor(|vararg").contains("vararg"));
+        assertFalse(labelsAt(uri, text, "println(|Tags").contains("vararg"));
+        List<String> tokens = WorkspaceTest.semanticTokens(workspace.document(uri));
+        assertTrue(tokens.containsAll(List.of("4:27:6:keyword", "9:16:6:keyword", "4:34:5:parameter")), tokens.toString());
+    }
+
+    @Test
     void outlinesFieldsNamedLikeLettersOfVal() throws Exception {
         String uri = open("P.axl", "package app\n\ndata class P(val a: Int, val l: Int, val v: String)\n\ninterface I { val a: Int }\n");
         List<DocumentSymbol> symbols = new Outline(workspace).symbols(uri);

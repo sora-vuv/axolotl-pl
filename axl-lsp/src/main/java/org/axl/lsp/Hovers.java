@@ -99,6 +99,10 @@ final class Hovers {
             case TYPE -> "import " + symbol.imported().name();
             case DECLARED_TYPE -> declaration(Symbols.topLevel(document.ast, symbol.name(), () -> null));
             case PARAMETER, LOCAL, VARIABLE -> {
+                Decl.Function fn = symbol.function();
+                if (symbol.kind() == Symbols.Kind.PARAMETER && fn != null && fn.vararg() && fn.params().getLast().pos().equals(symbol.pos())) {
+                    yield vararg(fn.params().getLast());
+                }
                 String keyword = symbol.kind() == Symbols.Kind.VARIABLE ? "var " : symbol.kind() == Symbols.Kind.LOCAL ? "val " : "";
                 yield keyword + symbol.name() + ": " + type(document, symbol);
             }
@@ -166,7 +170,7 @@ final class Hovers {
 
     /** `constructor(opt: String?, description: String?)`, the other ways to create a class. */
     static String constructor(Decl.Constructor constructor) {
-        return (constructor.isPrivate() ? "private " : "") + "constructor" + parameters(constructor.params());
+        return (constructor.isPrivate() ? "private " : "") + "constructor" + parameters(constructor.params(), constructor.vararg());
     }
 
     /** `private constructor(partial: Boolean)`: the constructor that the parameters of a class make, as its header writes it. */
@@ -186,13 +190,24 @@ final class Hovers {
     }
 
     /** `(a: String, b: Int)`: the parameters of a function or a constructor. */
-    static String parameters(List<Expr.Param> params) {
-        return params.stream().map(p -> p.name() + ": " + typeText(p.type())).collect(Collectors.joining(", ", "(", ")"));
+    static String parameters(List<Expr.Param> params, boolean vararg) {
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            Expr.Param p = params.get(i);
+            texts.add(vararg && i == params.size() - 1 ? vararg(p) : p.name() + ": " + typeText(p.type()));
+        }
+        return "(" + String.join(", ", texts) + ")";
+    }
+
+    /** `vararg ids: String`, as it is written, for the parameter whose type is the `List<String>` the body reads. */
+    static String vararg(Expr.Param p) {
+        return "vararg " + p.name() + ": " + typeText(Decl.elementType(p));
     }
 
     static String signature(Decl.Function fn) {
         String result = fn.returnType() == null ? "" : " -> " + typeText(fn.returnType());
-        return (fn.isPrivate() ? "private " : "") + "fn " + fn.name() + TypeParameters.text(fn.typeParams()) + parameters(fn.params()) + result;
+        return (fn.isPrivate() ? "private " : "") + "fn " + fn.name() + TypeParameters.text(fn.typeParams())
+                + parameters(fn.params(), fn.vararg()) + result;
     }
 
     static String typeText(TypeRef type) {
