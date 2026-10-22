@@ -1,0 +1,8 @@
+package app
+
+import com.fasterxml.jackson.databind.JsonNode
+
+// Jackson 2 is read the same way.
+fn legacyTitle(node: JsonNode) -> String = node.path("title").asText()
+
+fn legacyField(node: JsonNode) -> JsonNode = node.get("title")

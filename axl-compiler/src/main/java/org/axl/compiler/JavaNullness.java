@@ -138,6 +138,66 @@ public final class JavaNullness {
             "getTypeParameters", "newInstance", "toGenericString", "getActualTypeArguments", "getRawType", "getBounds",
             "getUpperBounds", "getLowerBounds", "getGenericComponentType");
 
+    // Jackson 3 (`tools.jackson`) and 2 (`com.fasterxml.jackson`), named from below the package root, whose
+    // documentation says these never return null: the tree accessors that give a missing node instead, the coercions
+    // to text, the views and copies of a node, and the mapper's factories and serializers. `JsonNode.get`, `findValue`
+    // and `stringValue` give null for a missing field or a JSON null, `readValue`, `treeToValue` and `convertValue` for
+    // the JSON `null`, and `readTree` for empty content; they stay untrusted. Overrides are found through the supertypes.
+    private static final Set<String> NEVER_NULL_IN_JACKSON = Set.of("databind.JsonNode.path/1",
+            "databind.JsonNode.at/1", "databind.JsonNode.findPath/1", "databind.JsonNode.required/1",
+            "databind.JsonNode.requiredAt/1", "databind.JsonNode.require/0", "databind.JsonNode.requireNonNull/0",
+            "databind.JsonNode.deepCopy/0", "databind.JsonNode.asText/0", "databind.JsonNode.asString/0",
+            "databind.JsonNode.asArray/0", "databind.JsonNode.asObject/0", "databind.JsonNode.toPrettyString/0",
+            "databind.JsonNode.values/0", "databind.JsonNode.properties/0", "databind.JsonNode.propertyNames/0",
+            "databind.JsonNode.valueStream/0", "databind.JsonNode.propertyStream/0", "databind.JsonNode.elements/0",
+            "databind.JsonNode.fields/0", "databind.JsonNode.fieldNames/0", "databind.JsonNode.optional/1",
+            "databind.JsonNode.asOptional/0", "databind.JsonNode.findValues/1", "databind.JsonNode.findValuesAsString/1",
+            "databind.JsonNode.findValuesAsText/1", "databind.JsonNode.findParents/1", "databind.JsonNode.withObject/1",
+            "databind.JsonNode.withArray/1", "databind.JsonNode.withObjectProperty/1", "databind.JsonNode.withArrayProperty/1",
+            "databind.ObjectMapper.getTypeFactory/0", "databind.ObjectMapper.getNodeFactory/0",
+            "databind.ObjectMapper.constructType/1", "databind.ObjectMapper.createObjectNode/0",
+            "databind.ObjectMapper.createArrayNode/0", "databind.ObjectMapper.valueToTree/1",
+            "databind.ObjectMapper.writeValueAsString/1", "databind.ObjectMapper.writeValueAsBytes/1",
+            "databind.ObjectMapper.reader/0", "databind.ObjectMapper.reader/1", "databind.ObjectMapper.readerFor/1",
+            "databind.ObjectMapper.readerForListOf/1", "databind.ObjectMapper.readerForMapOf/1",
+            "databind.ObjectMapper.readerForArrayOf/1", "databind.ObjectMapper.readerForUpdating/1",
+            "databind.ObjectMapper.readerWithView/1", "databind.ObjectMapper.writer/0", "databind.ObjectMapper.writer/1",
+            "databind.ObjectMapper.writerFor/1", "databind.ObjectMapper.writerWithView/1",
+            "databind.ObjectMapper.writerWithDefaultPrettyPrinter/0", "databind.ObjectMapper.rebuild/0",
+            "databind.ObjectWriter.writeValueAsString/1", "databind.ObjectWriter.writeValueAsBytes/1",
+            "databind.json.JsonMapper.builder/0", "databind.json.JsonMapper.builder/1", "databind.json.JsonMapper.shared/0",
+            "databind.cfg.MapperBuilder.build/0", "databind.type.TypeFactory.defaultInstance/0",
+            "databind.type.TypeFactory.createDefaultInstance/0");
+    private static final List<String> JACKSON_ROOTS = List.of("tools.jackson.", "com.fasterxml.jackson.");
+    // The Servlet API, whose specification says these never return null. `getHeader`, `getParameter`,
+    // `getParameterValues`, `getQueryString`, `getPathInfo`, `getCookies`, `getAttribute`, `getContentType`,
+    // `getSession(false)` and the like give null for what the request does not have, and a container may refuse
+    // `getHeaders` and `getHeaderNames` of a request with null; they stay untrusted.
+    private static final Set<String> NEVER_NULL_IN_SERVLET = Set.of("jakarta.servlet.ServletRequest.getParameterNames/0",
+            "jakarta.servlet.ServletRequest.getParameterMap/0", "jakarta.servlet.ServletRequest.getAttributeNames/0",
+            "jakarta.servlet.ServletRequest.getInputStream/0", "jakarta.servlet.ServletRequest.getReader/0",
+            "jakarta.servlet.ServletRequest.getProtocol/0", "jakarta.servlet.ServletRequest.getScheme/0",
+            "jakarta.servlet.ServletRequest.getServerName/0", "jakarta.servlet.ServletRequest.getRemoteAddr/0",
+            "jakarta.servlet.ServletRequest.getRemoteHost/0", "jakarta.servlet.ServletRequest.getLocalName/0",
+            "jakarta.servlet.ServletRequest.getLocalAddr/0", "jakarta.servlet.ServletRequest.getLocale/0",
+            "jakarta.servlet.ServletRequest.getLocales/0", "jakarta.servlet.ServletRequest.getServletContext/0",
+            "jakarta.servlet.ServletRequest.getDispatcherType/0", "jakarta.servlet.ServletRequest.getRequestId/0",
+            "jakarta.servlet.ServletRequest.getProtocolRequestId/0", "jakarta.servlet.ServletRequest.getServletConnection/0",
+            "jakarta.servlet.ServletRequest.startAsync/0", "jakarta.servlet.ServletRequest.startAsync/2",
+            "jakarta.servlet.ServletRequest.getAsyncContext/0",
+            "jakarta.servlet.http.HttpServletRequest.getMethod/0", "jakarta.servlet.http.HttpServletRequest.getRequestURI/0",
+            "jakarta.servlet.http.HttpServletRequest.getRequestURL/0", "jakarta.servlet.http.HttpServletRequest.getContextPath/0",
+            "jakarta.servlet.http.HttpServletRequest.getServletPath/0", "jakarta.servlet.http.HttpServletRequest.getSession/0",
+            "jakarta.servlet.http.HttpServletRequest.changeSessionId/0", "jakarta.servlet.http.HttpServletRequest.getParts/0",
+            "jakarta.servlet.http.HttpServletRequest.getHttpServletMapping/0",
+            "jakarta.servlet.http.HttpServletRequest.getTrailerFields/0",
+            "jakarta.servlet.ServletResponse.getCharacterEncoding/0", "jakarta.servlet.ServletResponse.getOutputStream/0",
+            "jakarta.servlet.ServletResponse.getWriter/0", "jakarta.servlet.ServletResponse.getLocale/0",
+            "jakarta.servlet.http.HttpServletResponse.encodeURL/1", "jakarta.servlet.http.HttpServletResponse.encodeRedirectURL/1",
+            "jakarta.servlet.http.HttpServletResponse.getHeaders/1", "jakarta.servlet.http.HttpServletResponse.getHeaderNames/0",
+            "jakarta.servlet.http.HttpSession.getId/0", "jakarta.servlet.http.HttpSession.getServletContext/0",
+            "jakarta.servlet.http.HttpSession.getAttributeNames/0");
+
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
     // which return null by design), and the JUnit assertions that return the exception or value they checked.
@@ -154,6 +214,8 @@ public final class JavaNullness {
      * `for (e in m.entrySet())` and `pool.submit({ -> ... })`.
      * Methods that return null for a missing value stay untrusted: `Map.get`, `Queue.poll`,
      * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`...
+     * The same goes for what Jackson and the Servlet API document as never null, such as `JsonNode.path`
+     * and `HttpServletRequest.getRequestURI`, while `JsonNode.get` and `getHeader` stay untrusted.
      *
      * @param hierarchy the class that declares the method, then its supertypes
      * @param pkg       the package of that class
@@ -170,7 +232,8 @@ public final class JavaNullness {
             // `TemporalAccessor.query` gives what the query finds, and a format parsed at a position gives null when it fails.
             return !(pkg.startsWith("java.time") && name.equals("query")) && !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
         }
-        if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)) {
+        if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
+                || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)) {
             return true;
         }
         return switch (type) {
@@ -219,6 +282,19 @@ public final class JavaNullness {
         for (String name : names) {
             if (qualified.equals(name) || owner.equals(name) || owner.startsWith(name + ".")) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    /** `node.path("a")` and `mapper.getTypeFactory()`; the `construct` methods of `TypeFactory` build the type they name. */
+    private static boolean neverNullInJackson(List<String> hierarchy, String name, int arity) {
+        for (String type : hierarchy) {
+            for (String root : JACKSON_ROOTS) {
+                if (type.startsWith(root) && (NEVER_NULL_IN_JACKSON.contains(type.substring(root.length()) + "." + name + "/" + arity)
+                        || type.equals(root + "databind.type.TypeFactory") && name.startsWith("construct"))) {
+                    return true;
+                }
             }
         }
         return false;
