@@ -1,6 +1,5 @@
 package org.axl.intellij.java;
 
-import com.intellij.codeInsight.daemon.impl.analysis.JavaModuleGraphUtil;
 import com.intellij.lang.java.JavaLanguage;
 import com.intellij.openapi.application.ex.ApplicationManagerEx;
 import com.intellij.openapi.module.Module;
@@ -14,25 +13,18 @@ import com.intellij.openapi.roots.ProjectRootModificationTracker;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.CommonClassNames;
-import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiArrayInitializerMemberValue;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
-import com.intellij.psi.PsiClassOwner;
 import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElementFinder;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiField;
-import com.intellij.psi.PsiJavaCodeReferenceElement;
-import com.intellij.psi.PsiJavaModule;
-import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
-import com.intellij.psi.PsiModifierListOwner;
-import com.intellij.psi.PsiPackage;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiReferenceExpression;
@@ -329,9 +321,9 @@ public final class PsiJavaClasses implements JavaClasses {
         PsiType taken = first.getType();
         PsiType returned = method.getReturnType();
         // In a null-marked scope a parameter without @Nullable does not take null.
-        boolean takesNull = annotated(first, taken, Set.of("Nullable", "CheckForNull"))
-                || !annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull")) && !nullMarked(method);
-        if (!takesNull || returned == null || annotated(method, returned, Set.of("Nullable"))
+        boolean takesNull = PsiPlatformValues.annotated(first, taken, Set.of("Nullable", "CheckForNull"))
+                || !PsiPlatformValues.annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull")) && !nullMarked(method);
+        if (!takesNull || returned == null || PsiPlatformValues.annotated(method, returned, Set.of("Nullable"))
                 || !(taken instanceof PsiClassType takenType) || !(returned instanceof PsiClassType returnedType)) {
             return null;
         }
@@ -342,45 +334,10 @@ public final class PsiJavaClasses implements JavaClasses {
         return takenClass instanceof PsiTypeParameter ? "" : takenClass.getQualifiedName();
     }
 
-    private static boolean annotated(PsiModifierListOwner owner, PsiType type, Set<String> names) {
-        return named(annotationsOn(owner), names) || named(type.getAnnotations(), names);
-    }
-
-    /** Whether one of the annotations has one of the simple names, which is told without resolving it. */
-    private static boolean named(PsiAnnotation[] annotations, Set<String> names) {
-        for (PsiAnnotation annotation : annotations) {
-            PsiJavaCodeReferenceElement reference = annotation.getNameReferenceElement();
-            if (reference != null && reference.getReferenceName() != null && names.contains(reference.getReferenceName())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /** Whether the method, a class around it, its package or its Java module is `@NullMarked`. */
     private static boolean nullMarked(PsiMethod method) {
-        PsiClass outermost = null;
-        for (PsiMember member = method; member != null; member = member.getContainingClass()) {
-            if (named(annotationsOn(member), Set.of("NullMarked"))) {
-                return true;
-            }
-            if (member instanceof PsiClass cls) {
-                outermost = cls;
-            }
-        }
-        if (outermost != null && outermost.getContainingFile() instanceof PsiClassOwner file) {
-            PsiPackage pkg = JavaPsiFacade.getInstance(method.getProject()).findPackage(file.getPackageName());
-            if (pkg != null && named(annotationsOn(pkg), Set.of("NullMarked"))) {
-                return true;
-            }
-        }
-        PsiJavaModule module = JavaModuleGraphUtil.findDescriptorByElement(method);
-        return module != null && named(annotationsOn(module), Set.of("NullMarked"));
-    }
-
-    private static PsiAnnotation[] annotationsOn(PsiModifierListOwner owner) {
-        PsiModifierList modifiers = owner.getModifierList();
-        return modifiers == null ? PsiAnnotation.EMPTY_ARRAY : modifiers.getAnnotations();
+        return PsiPlatformValues.scopes(method).stream()
+                .anyMatch(scope -> PsiPlatformValues.named(PsiPlatformValues.annotationsOn(scope), Set.of("NullMarked")));
     }
 
     /** The constants of the annotation type's `@Target`, every declaration without one; null for another class. */

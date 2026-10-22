@@ -28,6 +28,17 @@ public class AxlLspModulesTest extends LightJavaCodeInsightFixtureTestCase {
         }
     }
 
+    public void testPassesTheOptionsOfTheBuild() {
+        VirtualFile main = myFixture.addFileToProject("app/Main.axl", "package app\n").getVirtualFile();
+        assertEquals(false, AxlLspModules.of(getProject()).getFirst().get("strictNull"));
+        myFixture.addFileToProject("build/axl/axl.json", "{\"sourceRoots\": [\"" + main.getParent().getParent().getPath()
+                + "\"], \"strictNull\": true, \"trustedPackages\": [\"picocli\"], \"allOpen\": [\"app.Proxied\"]}");
+        Map<String, Object> module = AxlLspModules.of(getProject()).getFirst();
+        assertEquals(true, module.get("strictNull"));
+        assertEquals(List.of("picocli"), module.get("trustedPackages"));
+        assertEquals(List.of("app.Proxied"), module.get("allOpen"));
+    }
+
     public void testTellsWhetherTheModulesChangedSinceTheServerStarted() throws IOException {
         myFixture.addFileToProject("app/Main.axl", "package app\n");
         AxlLspModules.forServer(getProject());

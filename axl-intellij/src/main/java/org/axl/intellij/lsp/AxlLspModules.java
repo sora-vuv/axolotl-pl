@@ -15,8 +15,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.axl.intellij.java.BuildOptions;
 
 /**
  * The modules of a project as the language server's `modules` option describes them: for each
@@ -78,6 +80,11 @@ final class AxlLspModules {
         entry.put("javaSourceRoots", ownPaths);
         entry.put("javaSourcepath", List.copyOf(dependencies));
         entry.put("classpath", classpath(module, test));
+        // The build's own options, from the axl.json its plugin writes for the language server.
+        BuildOptions options = own.stream().map(BuildOptions::find).filter(Objects::nonNull).findFirst().orElse(BuildOptions.DEFAULT);
+        entry.put("strictNull", options.strictNull());
+        entry.put("trustedPackages", options.trustedPackages());
+        entry.put("allOpen", options.allOpen());
         result.add(entry);
     }
 
