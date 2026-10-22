@@ -1,0 +1,15 @@
+package app
+
+import java.util.Map
+import java.util.TreeMap
+
+// `compute` passes null for a missing value; `put` gets one error for a value it rejects, and the value of an `if`
+// names the call that may give null.
+fn counts() -> Map<String, Int> {
+    val counts = TreeMap<String, Int>()
+    counts.compute("a", { key, old -> old + 1 })
+    counts.put(System.getenv("HOME"), 1)
+    return counts
+}
+
+fn home(useEnv: Boolean) -> String = if (useEnv) System.getenv("HOME") else "none"

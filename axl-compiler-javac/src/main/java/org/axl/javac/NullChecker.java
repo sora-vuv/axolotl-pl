@@ -117,6 +117,11 @@ final class NullChecker implements TaskListener {
     // The methods of Optional that call their function only with the value, which is never null.
     private static final Set<String> OPTIONAL_COMBINATORS = Set.of("ifPresent", "ifPresentOrElse", "map", "flatMap",
             "filter", "or");
+    // The methods of a JDK collection or map that call their function only with what it holds, the elements or the
+    // keys and values that are there, so the type arguments of the receiver say whether they may be null. Not `compute`,
+    // which passes null for a missing value.
+    private static final Set<String> COLLECTION_CALLBACKS = Set.of("forEach", "removeIf", "replaceAll", "computeIfAbsent",
+            "computeIfPresent", "merge");
     // JDK methods that take null for a type argument without `?` and then return what they were given.
     private static final Set<String> NULL_ARGUMENT_ALLOWED = Set.of("java.util.Optional.orElse",
             "java.util.Map.getOrDefault");
@@ -1316,13 +1321,23 @@ final class NullChecker implements TaskListener {
             if (parent.getLeaf() instanceof MethodInvocationTree || parent.getLeaf() instanceof NewClassTree) {
                 Element method = trees.getElement(parent);
                 if (method != null && declaredIn(method, "java.util.Optional")
-                        && OPTIONAL_COMBINATORS.contains(method.getSimpleName().toString())) {
+                        && OPTIONAL_COMBINATORS.contains(method.getSimpleName().toString()) || collectionCallback(method)) {
                     return false;
                 }
                 // An Axolotl function may hand a parameter of a JDK interface type on to Java code.
                 return method != null && (!PlatformValues.trusted(method) || isAxolotlCode(method) && javaType);
             }
             return javaType;
+        }
+
+        /** `counts.forEach({ key, value -> ... })` on a JDK map or collection, see COLLECTION_CALLBACKS. */
+        private boolean collectionCallback(Element method) {
+            if (method == null || !COLLECTION_CALLBACKS.contains(method.getSimpleName().toString())
+                    || !(method.getEnclosingElement() instanceof TypeElement owner) || !PlatformValues.isJdk(owner)) {
+                return false;
+            }
+            return asSuper(owner.asType(), elements.getTypeElement("java.lang.Iterable")) != null
+                    || asSuper(owner.asType(), elements.getTypeElement("java.util.Map")) != null;
         }
 
         /** What a lambda returns must fit the result of its functional interface. */
@@ -2472,6 +2487,12 @@ final class NullChecker implements TaskListener {
                     default -> name;
                 };
             }
+            if (e instanceof ConditionalExpressionTree c) {
+                // `if (useEnv) System.getenv("HOME") else "none"`: the branch that may be null.
+                boolean first = inBranch(c.getCondition(), true, () -> origin(c.getTrueExpression())) != Origin.NONE;
+                return first ? inBranch(c.getCondition(), true, () -> describe(c.getTrueExpression()))
+                        : inBranch(c.getCondition(), false, () -> describe(c.getFalseExpression()));
+            }
             if (e instanceof MethodInvocationTree || e instanceof MemberSelectTree) {
                 Element element = element(e);
                 String name = element != null && element.getKind() == ElementKind.FIELD ? "the value of `" + name(e) + "`"
@@ -2591,7 +2612,11 @@ final class NullChecker implements TaskListener {
                 String prefix = origin == Origin.PLATFORM ? STRICT_PREFIX : PREFIX;
                 String unknown = origin == Origin.HIDDEN && tree instanceof ExpressionTree e ? triedUnknownType(e) : null;
                 Tree at = position(tree);
-                reports.add(new Report(prefix + (unknown != null ? unknown : message), at, tree, unit));
+                // One error for a value: `TreeMap<String, Int>.put` both rejects a null key and takes a type argument
+                // without `?`, and the first says what to do.
+                if (reports.stream().noneMatch(r -> r.tree() == at && r.unit() == unit)) {
+                    reports.add(new Report(prefix + (unknown != null ? unknown : message), at, tree, unit));
+                }
             }
             return true;
         }
