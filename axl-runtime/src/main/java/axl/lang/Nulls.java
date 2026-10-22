@@ -40,9 +40,11 @@ import org.jspecify.annotations.Nullable;
         return value;
     }
     // A `vararg` parameter: the body reads the array Java passes as a list, a copy that the caller can no
-    // longer change.
+    // longer change. Without the parameter checks a null array from Java stays null, as the null of any
+    // other parameter does then, so that the function's own checks see it.
+    @SuppressWarnings("NullAway")
     public static <T extends @Nullable Object> List<T> varargs(T[] values) {
-        return Collections.unmodifiableList(Arrays.asList(values.clone()));
+        return values == null ? null : Collections.unmodifiableList(Arrays.asList(values.clone()));
     }
     // A `vararg` parameter of a non-null type, checked as a parameter is: a null array or element from
     // Java fails on entry, naming it.
@@ -57,35 +59,55 @@ import org.jspecify.annotations.Nullable;
         }
         return List.of(values);
     }
+    @SuppressWarnings("NullAway")
     public static List<Integer> varargs(int[] values) {
+        if (values == null) {
+            return null;
+        }
         Integer[] boxed = new Integer[values.length];
         for (int i = 0; i < values.length; i++) {
             boxed[i] = values[i];
         }
         return List.of(boxed);
     }
+    @SuppressWarnings("NullAway")
     public static List<Long> varargs(long[] values) {
+        if (values == null) {
+            return null;
+        }
         Long[] boxed = new Long[values.length];
         for (int i = 0; i < values.length; i++) {
             boxed[i] = values[i];
         }
         return List.of(boxed);
     }
+    @SuppressWarnings("NullAway")
     public static List<Float> varargs(float[] values) {
+        if (values == null) {
+            return null;
+        }
         Float[] boxed = new Float[values.length];
         for (int i = 0; i < values.length; i++) {
             boxed[i] = values[i];
         }
         return List.of(boxed);
     }
+    @SuppressWarnings("NullAway")
     public static List<Double> varargs(double[] values) {
+        if (values == null) {
+            return null;
+        }
         Double[] boxed = new Double[values.length];
         for (int i = 0; i < values.length; i++) {
             boxed[i] = values[i];
         }
         return List.of(boxed);
     }
+    @SuppressWarnings("NullAway")
     public static List<Boolean> varargs(boolean[] values) {
+        if (values == null) {
+            return null;
+        }
         Boolean[] boxed = new Boolean[values.length];
         for (int i = 0; i < values.length; i++) {
             boxed[i] = values[i];

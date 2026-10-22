@@ -80,6 +80,8 @@ class NullsTest {
         assertThrows(UnsupportedOperationException.class, () -> list.add("c"));
         assertEquals(List.of(1, 2), Nulls.varargs(new int[] {1, 2}));
         assertEquals(List.of(true), Nulls.varargs(new boolean[] {true}));
+        assertNull(Nulls.varargs((String[]) null));
+        assertNull(Nulls.varargs((int[]) null));
     }
 
     @Test
