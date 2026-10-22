@@ -18,6 +18,7 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -57,6 +58,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -2724,7 +2726,11 @@ final class NullChecker implements TaskListener {
             if (e instanceof MethodInvocationTree call) {
                 ExpressionTree select = call.getMethodSelect();
                 String method = select instanceof MemberSelectTree m ? m.getIdentifier().toString() : select.toString();
-                return method + "()";
+                // `getString("title")` tells apart the calls of a line such as `Book(rs.getString("title"), rs.getString("isbn"))`.
+                boolean literals = !call.getArguments().isEmpty() && call.getArguments().stream()
+                        .allMatch(a -> a instanceof LiteralTree literal && literal.getKind() != Tree.Kind.NULL_LITERAL);
+                return method + (literals ? call.getArguments().stream().map(Object::toString)
+                        .collect(Collectors.joining(", ", "(", ")")) : "()");
             }
             if (e instanceof MemberSelectTree select) {
                 return select.getIdentifier().toString();
