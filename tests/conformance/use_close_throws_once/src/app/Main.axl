@@ -1,0 +1,20 @@
+package app
+
+import java.io.BufferedReader
+import java.io.StringReader
+import java.nio.file.Files
+import java.nio.file.Path
+
+// The `else` that the `use` needs for `close()` handles the calls of its block too, so they get no message of their own;
+// a call after the block still does.
+fn first(text: String) -> String? {
+    use (val r = BufferedReader(StringReader(text))) {
+        println("{")
+        return r.readLine()
+    }
+}
+
+fn size(text: String) -> Int {
+    use (val r = BufferedReader(StringReader(text))) { println(r.readLine()) }
+    return Files.readString(Path.of(text)).length()
+}

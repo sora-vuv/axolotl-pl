@@ -153,6 +153,11 @@ public final class AxlBuild {
         // A resource whose opening and `close()` both throw gets one message, the one about opening or closing.
         diagnostics.removeIf(d -> d.message().startsWith(Messages.CLOSE_THROWS) && errors.stream().anyMatch(e -> e != d
                 && e.message().startsWith(Messages.RESOURCE_THROWS) && e.file().equals(d.file()) && e.line() == d.line()));
+        // Without the `else` that the message about the resource asks for, the calls of the block that throw are reported
+        // too, but that `else` handles them.
+        diagnostics.removeIf(d -> d.message().startsWith(Messages.CALL_THROWS) && d.message().endsWith(Messages.NOT_PASSED_ON)
+                && errors.stream().anyMatch(e -> (e.message().startsWith(Messages.CLOSE_THROWS)
+                || e.message().startsWith(Messages.RESOURCE_THROWS)) && e.file().equals(d.file()) && inUseBlock(generated, e, d)));
         List<AxlDiagnostic> all = List.copyOf(diagnostics);
         diagnostics.removeIf(d -> d.column() == 1 && all.stream().anyMatch(other -> placedBetter(other, d)));
         diagnostics.removeIf(d -> Messages.followsFrom(d, all));
@@ -168,6 +173,24 @@ public final class AxlBuild {
         } catch (CharacterCodingException e) {
             throw new IOException(display.apply(axl) + " is not UTF-8 text", e);
         }
+    }
+
+    /** Whether d is in the block of the `use` that the message at use is about, from its line to the closing brace. */
+    private static boolean inUseBlock(List<GeneratedSource> generated, AxlDiagnostic use, AxlDiagnostic d) {
+        List<String> lines = generated.stream().filter(g -> g.displayPath().equals(use.file())).findFirst()
+                .map(GeneratedSource::axlLines).orElse(List.of());
+        int depth = 0;
+        for (int line = use.line(); line <= lines.size() && line <= d.line(); line++) {
+            String text = lines.get(line - 1).replaceAll("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'", "\"\"");
+            for (int i = line == use.line() ? use.column() - 1 : 0; i < text.length(); i++) {
+                if (text.charAt(i) == '{') {
+                    depth++;
+                } else if (text.charAt(i) == '}' && --depth == 0) {
+                    return line == d.line() && d.column() - 1 < i;
+                }
+            }
+        }
+        return depth > 0;
     }
 
     /** One .axl line becomes several Java lines, which can repeat the same error. */

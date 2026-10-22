@@ -194,6 +194,10 @@ final class Messages {
     // What the resource of a `use` throws, which a `use` is told once.
     static final String RESOURCE_THROWS = "opening or closing this resource can throw `";
     static final String CLOSE_THROWS = "`close()` of ";
+    // A call that throws a checked exception which nothing handles.
+    static final String CALL_THROWS = "this call can throw `";
+    static final String NOT_PASSED_ON = ", which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it "
+            + "into a `Result`";
     // `Level.LOW` with `Level` unknown: javac reads `Level` as a package and points after the dot.
     private static final Pattern UNKNOWN_PACKAGE = Pattern.compile("^unknown package `(\\w+)`");
     private static final Pattern OPEN_TYPE_PARAMETER = Pattern.compile("\\b(\\w+) extends @Nullable Object\\b");
@@ -1544,10 +1548,10 @@ final class Messages {
                     + "`use (val r = ...) { ... } else e -> ...`";
         }
         if (unreported.find(0)) {
-            String throwsIt = "this call can throw `" + axlType(unreported.group(1)) + "`";
+            String throwsIt = CALL_THROWS + axlType(unreported.group(1)) + "`";
             // Inside `attempt` the call is already wrapped; javac only gives up on it because the call returns nothing.
             return Attempt.in(text) != null ? throwsIt + "; `attempt` catches it only around a call that returns a value"
-                    : throwsIt + ", which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`";
+                    : throwsIt + NOT_PASSED_ON;
         }
         if (message.equals("static methods cannot be annotated with @Override")) {
             return "`@Override` goes on a method of a class that overrides one, such as `toString`; a function of a file overrides nothing";
