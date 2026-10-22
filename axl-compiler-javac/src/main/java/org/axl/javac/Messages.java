@@ -172,6 +172,9 @@ final class Messages {
     private static final Pattern ELVIS_FALLBACK = Pattern.compile("\\?:\\s*(\\S)");
     private static final Pattern ATTEMPT_FALLBACK = Pattern.compile("\\belse\\s+(?:\\w+\\s*->\\s*)?(\\S)");
     private static final Pattern ATTEMPT = Pattern.compile("\\battempt\\b");
+    // How to get the value of an `attempt` rather than its `Result`.
+    private static final String ATTEMPT_VALUE = "; for the value itself, throw in the `else`, as in `else e -> throw "
+            + "IllegalStateException(e)`, or give a value for a failure with `getOrElse`: `(attempt ... else e -> e).getOrElse(fallback)`";
     private static final String ATTEMPT_STATEMENT = "`attempt` around a call that returns nothing is a statement, not a value; ";
     private static final Pattern IMPORTED_NESTED = Pattern.compile("^import (?:[a-z]\\w*\\.)*([A-Z]\\w*)\\.([A-Z]\\w*);$");
     private static final Pattern IMPORTED_MEMBER = Pattern.compile("^`[\\w.]+` has no function or value `(\\w+)`$");
@@ -1272,7 +1275,7 @@ final class Messages {
             String found = axlType(noInstance.group(1).replaceFirst("<.*", ""));
             String expected = axlType(noInstance.group(2));
             return found.equals("Result") && text.contains("Result.attempt(")
-                    ? "`attempt` gives a `Result`, but `" + expected + "` is expected"
+                    ? "`attempt` gives a `Result`, but `" + expected + "` is expected" + ATTEMPT_VALUE
                     : "type mismatch: expected `" + expected + "`, found `" + found + "`";
         }
         Matcher lossy = LOSSY.matcher(message);
@@ -2558,6 +2561,9 @@ final class Messages {
 
     /** The mismatch at the place javac points at in the Java line text, with how to write an `Int` as a `Long`. */
     private static String mismatch(String expected, String found, String text, long javaColumn) {
+        if (text.contains("Result.attempt(") && axlType(found).contains("Result<") && !axlType(expected).contains("Result")) {
+            return mismatch(expected, found) + ": `attempt` gives a `Result`" + ATTEMPT_VALUE;
+        }
         String rest = javaColumn <= 0 || javaColumn > text.length() ? "" : text.substring((int) javaColumn - 1);
         Matcher name = Pattern.compile("^[a-z]\\w*(?![\\w.(])").matcher(rest);
         boolean named = name.lookingAt();
