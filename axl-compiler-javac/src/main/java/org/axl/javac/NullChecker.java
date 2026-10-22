@@ -2547,11 +2547,18 @@ final class NullChecker implements TaskListener {
                     case PLATFORM -> name + " comes from Java code without nullness annotations and may be null";
                     case HIDDEN -> name + " may be null: its type is a type argument written with `?`";
                     case OPEN -> name + " may be null: its type `" + typeOf(e) + "` stands for any type, nullable ones too";
-                    case ABSENT -> name + " may be null: the JDK method returns null when there is no value";
+                    case ABSENT -> name + " may be null: " + (element != null && isThrowable(element.getEnclosingElement())
+                            ? "an exception made without one has none" : "the JDK method returns null when there is no value");
                     default -> name + " may be null";
                 };
             }
             return "the value may be null";
+        }
+
+        /** `getMessage` and `getCause`, which give null for `RuntimeException()`. */
+        private boolean isThrowable(Element type) {
+            TypeElement throwable = elements.getTypeElement("java.lang.Throwable");
+            return type instanceof TypeElement t && throwable != null && types.isSubtype(t.asType(), throwable.asType());
         }
 
         /** `label` read by a method of the interface that declares it: Java's `label()`, which each implementation gives. */

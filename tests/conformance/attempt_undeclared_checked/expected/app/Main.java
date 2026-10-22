@@ -50,7 +50,7 @@ import java.util.List;
             Result.mayThrow(IOException.class);
             s.read();
         } catch (IOException e) {
-            System.out.println("skipped: " + e.getMessage());
+            System.out.println("skipped: " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
     public static int count(List<Source> sources) {
@@ -69,7 +69,7 @@ import java.util.List;
     }
     public static Result<Integer, String> first(Source s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> s.read(), e -> "io " + e.getMessage(), IOException.class);
+        return Result.attempt(() -> s.read(), e -> "io " + Nulls.or(e.getMessage(), () -> ""), IOException.class);
     }
     public static void guarded(Source s) {
         Nulls.param(s, "s");
@@ -77,7 +77,7 @@ import java.util.List;
             Result.mayThrow(IOException.class);
             System.out.println(s.read());
         } catch (IOException e) {
-            System.out.println("use caught " + e.getMessage());
+            System.out.println("use caught " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
     public static void missing() {
@@ -85,7 +85,7 @@ import java.util.List;
             Result.mayThrow(Missing.class);
             Sneaky.sneaky(new Missing());
         } catch (Missing e) {
-            System.out.println("caught " + e.getMessage());
+            System.out.println("caught " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
     public static void declared(Reader r) {

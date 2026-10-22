@@ -40,7 +40,7 @@ fn main() {
     println(use(1))
     use (hold(ReentrantLock())) {
         throw IllegalStateException("boom")
-    } else e -> println("caught " + e.getMessage())
+    } else e -> println("caught " + (e.getMessage() ?: ""))
     use (BufferedReader(StringReader("x"))) {
         println("reading")
     } else e: java.io.IOException -> println(e)

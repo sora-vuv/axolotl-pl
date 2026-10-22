@@ -77,7 +77,7 @@ import java.util.function.Supplier;
     }
     public static void report(Supplier<Object> action) {
         Nulls.param(action, "action");
-        final var result = Result.attempt(() -> action.get(), e -> e.getClass().getSimpleName() + ": " + e.getMessage());
+        final var result = Result.attempt(() -> action.get(), e -> e.getClass().getSimpleName() + ": " + Nulls.or(e.getMessage(), () -> ""));
         System.out.println(result);
     }
 }

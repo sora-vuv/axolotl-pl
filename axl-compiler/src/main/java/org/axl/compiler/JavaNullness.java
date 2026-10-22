@@ -14,8 +14,9 @@ public final class JavaNullness {
 
     // JDK methods that NullAway's library models treat as returning null, by name and parameter count.
     private static final Set<String> MODELED_NULLABLE = Set.of("java.util.Map.get/1", "java.lang.ref.Reference.get/0");
-    // JDK methods that return null by contract, for an empty collection, a missing key or no previous
-    // value, which NullAway's models leave out. Overrides are found through the supertypes.
+    // JDK methods that return null by contract, for an empty collection, a missing key, no previous value or
+    // anything else their documentation names, which NullAway's models leave out. Overrides are found through
+    // the supertypes.
     private static final Set<String> NULL_BY_CONTRACT = Set.of("java.util.Queue.poll/0", "java.util.Queue.peek/0",
             "java.util.Deque.pollFirst/0", "java.util.Deque.pollLast/0", "java.util.Deque.peekFirst/0",
             "java.util.Deque.peekLast/0", "java.util.concurrent.BlockingQueue.poll/2",
@@ -36,7 +37,38 @@ public final class JavaNullness {
             "java.util.concurrent.atomic.AtomicReference.compareAndExchange/2",
             "java.util.concurrent.atomic.AtomicReference.compareAndExchangeAcquire/2",
             "java.util.concurrent.atomic.AtomicReference.compareAndExchangeRelease/2",
-            "java.lang.ThreadLocal.get/0");
+            "java.lang.ThreadLocal.get/0", "java.lang.ref.ReferenceQueue.poll/0", "java.lang.ref.ReferenceQueue.remove/1",
+            "java.util.concurrent.CompletionService.poll/0", "java.util.concurrent.CompletionService.poll/2",
+            // A setting, a line, a resource, a file or a part of a name that is not there, which no type tells.
+            "java.lang.System.getenv/1", "java.lang.System.getProperty/1", "java.lang.System.console/0",
+            "java.lang.Integer.getInteger/1", "java.lang.Long.getLong/1",
+            "java.util.Properties.getProperty/1", "java.io.BufferedReader.readLine/0", "java.io.Console.readLine/0",
+            "java.io.Console.readLine/2", "java.io.Console.readPassword/0", "java.io.Console.readPassword/2",
+            "java.util.Scanner.findInLine/1", "java.util.Scanner.findWithinHorizon/2",
+            "java.lang.Class.getResource/1", "java.lang.Class.getResourceAsStream/1", "java.lang.ClassLoader.getResource/1",
+            "java.lang.ClassLoader.getResourceAsStream/1", "java.lang.ClassLoader.getSystemResource/1",
+            "java.lang.ClassLoader.getSystemResourceAsStream/1", "java.lang.Class.getSuperclass/0",
+            "java.lang.Class.getComponentType/0", "java.lang.Class.getEnumConstants/0", "java.lang.Class.getRecordComponents/0",
+            "java.lang.Class.getDeclaringClass/0", "java.lang.Class.getEnclosingClass/0",
+            "java.lang.reflect.AnnotatedElement.getAnnotation/1", "java.lang.reflect.AnnotatedElement.getDeclaredAnnotation/1",
+            "java.lang.Package.getImplementationVersion/0", "java.lang.Package.getImplementationTitle/0",
+            "java.lang.Package.getImplementationVendor/0", "java.lang.Package.getSpecificationVersion/0",
+            "java.io.File.list/0", "java.io.File.list/1", "java.io.File.listFiles/0", "java.io.File.listFiles/1",
+            "java.io.File.getParent/0", "java.io.File.getParentFile/0", "java.nio.file.Path.getFileName/0",
+            "java.nio.file.Path.getParent/0", "java.nio.file.Path.getRoot/0", "java.nio.file.Files.probeContentType/1",
+            "java.net.URI.getScheme/0", "java.net.URI.getHost/0", "java.net.URI.getUserInfo/0", "java.net.URI.getRawUserInfo/0",
+            "java.net.URI.getAuthority/0", "java.net.URI.getRawAuthority/0", "java.net.URI.getQuery/0",
+            "java.net.URI.getRawQuery/0", "java.net.URI.getFragment/0", "java.net.URI.getRawFragment/0",
+            "java.net.URL.getQuery/0", "java.net.URL.getRef/0", "java.net.URL.getUserInfo/0",
+            "java.net.URLConnection.getHeaderField/1", "java.net.URLConnection.getContentType/0",
+            "java.net.URLConnection.getContentEncoding/0", "com.sun.net.httpserver.Headers.getFirst/1",
+            "java.util.zip.ZipFile.getEntry/1", "java.util.zip.ZipInputStream.getNextEntry/0",
+            "java.util.jar.JarInputStream.getNextJarEntry/0", "java.util.jar.JarFile.getManifest/0",
+            "java.util.jar.Attributes.getValue/1", "java.sql.ResultSet.getString/1", "java.sql.ResultSet.getObject/1",
+            "java.sql.ResultSet.getObject/2", "java.sql.ResultSet.getBigDecimal/1", "java.sql.ResultSet.getDate/1",
+            "java.sql.ResultSet.getTime/1", "java.sql.ResultSet.getTimestamp/1", "java.sql.ResultSet.getBytes/1",
+            // An exception made without a message or a cause has none.
+            "java.lang.Throwable.getMessage/0", "java.lang.Throwable.getLocalizedMessage/0", "java.lang.Throwable.getCause/0");
 
     // JDK classes none of whose methods return null: strings, numbers, immutable values, factories and
     // helpers. A method of one that does return null is listed in NULLABLE_IN_TRUSTED.

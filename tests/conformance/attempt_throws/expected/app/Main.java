@@ -17,7 +17,7 @@ import java.nio.file.Path;
     }
     public static long safeSize(String path) {
         Nulls.param(path, "path");
-        final var caught = Result.attempt(() -> size(path), e -> "failed: " + e.getMessage());
+        final var caught = Result.attempt(() -> size(path), e -> "failed: " + Nulls.or(e.getMessage(), () -> ""));
         switch (caught) {
             case Ok(var caught$1) -> {
                 return caught$1;

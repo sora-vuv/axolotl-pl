@@ -41,7 +41,7 @@ fn first(i: Int) -> Int {
 }
 
 fn describe(s: String) -> String {
-    attempt parse(s) else e -> return "bad: " + e.getMessage()
+    attempt parse(s) else e -> return "bad: " + (e.getMessage() ?: "")
     return "number"
 }
 
@@ -103,7 +103,7 @@ fn withVar() -> String {
     var last = 0
     for (i in List.of(1, 2, 3)) {
         last = i
-        attempt send(last) else e -> return e.getMessage() + " after " + last
+        attempt send(last) else e -> return (e.getMessage() ?: "") + " after " + last
     }
     return "none"
 }

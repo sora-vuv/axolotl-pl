@@ -38,7 +38,7 @@ import java.util.Scanner;
             }
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            System.out.println("failed: " + e.getMessage());
+            System.out.println("failed: " + Nulls.or(e.getMessage(), () -> ""));
         }
         return out;
     }
@@ -52,7 +52,7 @@ import java.util.Scanner;
             }
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            System.out.println("cannot read " + path.getFileName() + ": " + e.getClass().getSimpleName());
+            System.out.println("cannot read " + String.valueOf(path.getFileName()) + ": " + e.getClass().getSimpleName());
         }
         return words;
     }

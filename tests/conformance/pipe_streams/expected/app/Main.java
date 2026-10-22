@@ -67,7 +67,7 @@ import java.util.stream.Stream;
             System.out.println(e.getMessage());
         }
         try (var files = Files.list(dir)) {
-            System.out.println(files.map(Nulls.nonNull(it -> it.getFileName().toString())).toList());
+            System.out.println(files.map(Nulls.nonNull(it -> java.util.Objects.requireNonNull(it.getFileName()).toString())).toList());
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             System.out.println(e.getMessage());

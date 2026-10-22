@@ -1,7 +1,7 @@
 package util
 
 fn parse(s: String) -> Result<Int, String> =
-    attempt Integer.parseInt(s) else e -> "not a number: " + s + " (" + e.getMessage() + ")"
+    attempt Integer.parseInt(s) else e -> "not a number: " + s + " (" + (e.getMessage() ?: "") + ")"
 
 private fn twice(n: Int) -> Int = n * 2
 

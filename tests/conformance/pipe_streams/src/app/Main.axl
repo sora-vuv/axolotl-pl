@@ -45,7 +45,7 @@ fn main() {
         println(lines |> filter { it.startsWith("t") })
     } else e -> println(e.getMessage())
     use (val files = Files.list(dir)) {
-        println(files |> map { it.getFileName().toString() })
+        println(files |> map { it.getFileName()!!.toString() })
     } else e -> println(e.getMessage())
     val bag = Bag()
     bag.items.add("apple")

@@ -26,7 +26,7 @@ import java.util.List;
             c.commit();
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            System.out.println("commit failed: " + e.getMessage());
+            System.out.println("commit failed: " + Nulls.or(e.getMessage(), () -> ""));
         }
         try {
             c.close();
@@ -65,7 +65,7 @@ import java.util.List;
             mustCommit(broken);
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            System.out.println("main: " + e.getMessage());
+            System.out.println("main: " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
 }

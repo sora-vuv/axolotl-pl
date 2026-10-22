@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit;
     }
     public static boolean rethrown() {
         Thread.currentThread().interrupt();
-        final var slept = Result.attempt(() -> waitLong(), e -> e.getMessage());
+        final var slept = Result.attempt(() -> waitLong(), e -> Nulls.or(e.getMessage(), () -> ""));
         return slept instanceof Err(var slept$1) && interrupted();
     }
     public static int take() {
@@ -59,7 +59,7 @@ import java.util.concurrent.TimeUnit;
     }
     public static boolean thrown() {
         Thread.currentThread().interrupt();
-        final var taken = Result.attempt(() -> take(), e -> e.getMessage());
+        final var taken = Result.attempt(() -> take(), e -> Nulls.or(e.getMessage(), () -> ""));
         return taken instanceof Err(var taken$1) && interrupted();
     }
     public static boolean exit() {

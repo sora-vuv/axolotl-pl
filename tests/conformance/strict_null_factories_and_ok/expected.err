@@ -1,5 +1,7 @@
-AXL104 app/Main.axl:9:68: error: the result of `getProperty("axl.missing")` comes from Java code without nullness annotations and may be null, but the result type has no `?` there; use `?.`, `?:`, a null check or `!!`
-AXL104 app/Main.axl:17:25: error: `t` may be null: it holds a value from Java code without nullness annotations, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
-AXL104 app/Main.axl:23:21: error: `s` may be null: it holds a value from Java code without nullness annotations, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
-AXL104 app/Main.axl:24:20: error: `s` may be null: it holds a value from Java code without nullness annotations, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
-AXL104 app/Main.axl:25:25: error: `s` may be null: it holds a value from Java code without nullness annotations, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:9:58: error: a type argument of the value has `?`, but the result type has none there; add `?` to the type argument of the result type or drop the nulls first
+AXL102 app/Main.axl:9:68: error: the result of `getProperty("axl.missing")` may be null: the JDK method returns null when there is no value, but the result type has no `?` there; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:17:22: error: a type argument of the value has `?`, but the result type has none there; add `?` to the type argument of the result type or drop the nulls first
+AXL102 app/Main.axl:17:25: error: `t` may be null: it holds the result of a JDK method that returns null when there is no value, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:23:21: error: `s` may be null: it holds the result of a JDK method that returns null when there is no value, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:24:20: error: `s` may be null: it holds the result of a JDK method that returns null when there is no value, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:25:25: error: `s` may be null: it holds the result of a JDK method that returns null when there is no value, but `of` does not take null; use `?.`, `?:`, a null check or `!!`

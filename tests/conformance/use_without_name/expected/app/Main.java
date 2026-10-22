@@ -53,7 +53,7 @@ import java.util.concurrent.locks.ReentrantLock;
             throw new IllegalStateException("boom");
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            System.out.println("caught " + e.getMessage());
+            System.out.println("caught " + Nulls.or(e.getMessage(), () -> ""));
         }
         try (var $r2 = new BufferedReader(new StringReader("x"))) {
             Result.mayThrow(java.io.IOException.class);

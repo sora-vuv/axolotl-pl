@@ -6,7 +6,7 @@ import org.jspecify.annotations.*;
     private Parse() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s + " (" + e.getMessage() + ")");
+        return Result.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s + " (" + Nulls.or(e.getMessage(), () -> "") + ")");
     }
     private static int twice(int n) {
         return n * 2;

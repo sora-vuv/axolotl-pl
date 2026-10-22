@@ -40,15 +40,15 @@ import java.util.List;
         return java.util.Objects.requireNonNull((Nulls.first(Nulls.stream(List.of(c.getDeclaredFields())).filter(it -> it.getName().equals(name)).iterator())));
     }
     @Marker("fn") public static void main(String[] args) {
-        System.out.println(method(Main.class, "main").getAnnotation(Marker.class).value());
-        final var counter = Counter.class.getAnnotation(Marker.class);
+        System.out.println(java.util.Objects.requireNonNull(method(Main.class, "main").getAnnotation(Marker.class)).value());
+        final var counter = java.util.Objects.requireNonNull(Counter.class.getAnnotation(Marker.class));
         System.out.println(counter.value() + " " + counter.weight() + " " + counter.type().getSimpleName() + " " + List.of(counter.tags()));
         final var next = method(Counter.class, "next");
-        System.out.println(next.getAnnotation(Marker.class).weight() + " " + List.of(next.getParameters()).get(0).getAnnotation(Marker.class).value());
-        System.out.println(field(Counter.class, "count").getAnnotation(Marker.class).value());
-        System.out.println(field(Main.class, "limit").getAnnotation(Marker.class).value());
-        System.out.println(Point.class.getAnnotation(Marker.class).value() + " " + List.of(Point.class.getRecordComponents()).get(0).getAnnotation(Marker.class).value());
-        System.out.println(Color.class.getAnnotation(Marker.class).value());
+        System.out.println(java.util.Objects.requireNonNull(next.getAnnotation(Marker.class)).weight() + " " + java.util.Objects.requireNonNull(List.of(next.getParameters()).get(0).getAnnotation(Marker.class)).value());
+        System.out.println(java.util.Objects.requireNonNull(field(Counter.class, "count").getAnnotation(Marker.class)).value());
+        System.out.println(java.util.Objects.requireNonNull(field(Main.class, "limit").getAnnotation(Marker.class)).value());
+        System.out.println(java.util.Objects.requireNonNull(Point.class.getAnnotation(Marker.class)).value() + " " + java.util.Objects.requireNonNull(List.of(Point.class.getRecordComponents()).get(0).getAnnotation(Marker.class)).value());
+        System.out.println(java.util.Objects.requireNonNull(Color.class.getAnnotation(Marker.class)).value());
         System.out.println(method(Main.class, "old").isAnnotationPresent(Deprecated.class));
         System.out.println(new Counter(1).next(2) + " " + new Counter(3) + " " + old());
     }

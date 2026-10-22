@@ -51,6 +51,6 @@ fn main() {
 }
 
 fn report(action: Supplier<Object>) {
-    val result = attempt action.get() else e -> e.getClass().getSimpleName() + ": " + e.getMessage()
+    val result = attempt action.get() else e -> e.getClass().getSimpleName() + ": " + (e.getMessage() ?: "")
     println(result)
 }
