@@ -11,12 +11,12 @@ import java.util.List;
     }
     public record Insert(int position, List<String> lines) implements Delta {
         public Insert {
-            Nulls.param(lines, "lines");
+            Nulls.elements(lines, "lines");
         }
     }
     public record Delete(int position, List<String> lines) implements Delta {
         public Delete {
-            Nulls.param(lines, "lines");
+            Nulls.elements(lines, "lines");
         }
     }
     public interface Keyed<K extends @Nullable Object> {

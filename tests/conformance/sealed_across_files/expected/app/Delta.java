@@ -8,8 +8,8 @@ import java.util.List;
     List<String> lines();
     public record ChangeDelta(List<String> lines, List<String> replaced) implements Delta {
         public ChangeDelta {
-            Nulls.param(lines, "lines");
-            Nulls.param(replaced, "replaced");
+            Nulls.elements(lines, "lines");
+            Nulls.elements(replaced, "replaced");
         }
     }
     public static int size(Delta d) {

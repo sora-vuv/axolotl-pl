@@ -653,6 +653,28 @@ import org.axl.compiler.check.Whens;
         final var boxed = boxedFieldsOf(dataClass);
         return Nulls.stream(dataClass.fields()).filter(f -> isChecked(memberType(f), boxed.contains(f.name()), variables)).map(Nulls.nonNull(f -> f.name())).toList();
     }
+    private @Nullable String elementCheck(TypeRef type, String name, Set<String> variables) {
+        final var args = type.args();
+        final var written = "\"" + name + "\"";
+        if (args.size() == 1 && isJavaUtil(type.name(), COLLECTION_TYPES) && nonNullElement(args.getFirst(), variables)) {
+            return "Nulls.elements(" + name + ", " + written + ")";
+        }
+        if (args.size() == 2 && isJavaUtil(type.name(), Set.of("Map"))) {
+            final var keys = nonNullElement(args.getFirst(), variables);
+            final var values = nonNullElement(args.getLast(), variables);
+            return (keys || values ? "Nulls.entries(" + name + ", " + written + ", " + keys + ", " + values + ")" : null);
+        }
+        return null;
+    }
+    private boolean isJavaUtil(String name, Set<String> names) {
+        if (name.startsWith("java.util.")) {
+            return names.contains(name.substring("java.util.".length()));
+        }
+        return names.contains(name) && (Nulls.stream(file.imports()).anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals("java.util." + name)));
+    }
+    private boolean nonNullElement(TypeRef type, Set<String> variables) {
+        return !type.nullable() && !type.name().equals("*") && (!type.args().isEmpty() || !variables.contains(type.name()));
+    }
     private Set<String> boxedFieldsOf(Decl.DataClass dataClass) {
         return Implementations.boxedFields(file, options.siblings(), options.classes(), dataClass);
     }
@@ -660,9 +682,14 @@ import org.axl.compiler.check.Whens;
         final var checked = checkedFields(dataClass);
         if (!checked.isEmpty()) {
             final var line = dataClass.pos().line();
+            final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
             em.line(line, "public " + dataClass.name() + " {");
             em.indent();
-            emitParamChecks(line, checked);
+            for (final var f : dataClass.fields()) {
+                if (checked.contains(f.name())) {
+                    em.line(line, Nulls.<String>or(elementCheck(memberType(f), f.name(), variables), () -> paramCheck(f.name())) + ";");
+                }
+            }
             em.dedent();
             em.line(line, "}");
         }
@@ -4061,6 +4088,7 @@ import org.axl.compiler.check.Whens;
     public static final String PRIVATE_TYPES = "Private$";
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");
     private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
+    private static final Set<String> COLLECTION_TYPES = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet");
     private static final Set<String> ORDER_STAGES = Set.of("distinct", "limit", "skip");
     private static final Set<String> FALLBACKS = Set.of("requireNonNullElse", "requireNonNullElseGet", "firstNonNull",
             "nullToEmpty", "defaultIfNull", "defaultString");

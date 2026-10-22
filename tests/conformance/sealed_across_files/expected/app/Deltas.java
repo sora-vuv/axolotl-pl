@@ -7,7 +7,7 @@ import java.util.List;
     private Deltas() {}
     public record EqualDelta(List<String> lines) implements Delta {
         public EqualDelta {
-            Nulls.param(lines, "lines");
+            Nulls.elements(lines, "lines");
         }
     }
     public static Delta equal(List<String> lines) {

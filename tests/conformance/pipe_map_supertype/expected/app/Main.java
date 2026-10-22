@@ -10,7 +10,7 @@ import java.util.List;
     public record Box(int w) implements Shape {}
     public record Group(List<Shape> shapes) {
         public Group {
-            Nulls.param(shapes, "shapes");
+            Nulls.elements(shapes, "shapes");
         }
     }
     public static List<Shape> dots(List<Integer> xs) {

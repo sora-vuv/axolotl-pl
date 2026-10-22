@@ -32,7 +32,7 @@ import java.util.List;
     public record Person(String name, List<String> tags) implements Named {
         public Person {
             Nulls.param(name, "name");
-            Nulls.param(tags, "tags");
+            Nulls.elements(tags, "tags");
         }
     }
     public static final class Robot implements Named {

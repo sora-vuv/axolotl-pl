@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -162,15 +163,47 @@ import org.jspecify.annotations.Nullable;
         }
         return result;
     }
+    // A list, set or other collection in a field of a public data class whose elements may not be null:
+    // a library that builds the record, as Jackson does from `[null]`, cannot put a null in it unnoticed,
+    // which would fail later in code that trusted the type.
+    public static void elements(@Nullable Collection<?> values, String name) {
+        if (values == null) {
+            throw nullParameter(name);
+        }
+        int i = 0;
+        for (Object value : values) {
+            if (value == null) {
+                throw nullParameter(name + "[" + i + "]");
+            }
+            i++;
+        }
+    }
+    // The same for a map, whose keys, values or both may not be null.
+    public static void entries(@Nullable Map<?, ?> values, String name, boolean keys, boolean items) {
+        if (values == null) {
+            throw nullParameter(name);
+        }
+        for (Map.Entry<?, ?> entry : values.entrySet()) {
+            if (keys && entry.getKey() == null) {
+                throw nullFailure("parameter " + name + " of ", " must not have a null key");
+            }
+            if (items && entry.getValue() == null) {
+                throw nullParameter(name + "[" + entry.getKey() + "]");
+            }
+        }
+    }
+    private static NullPointerException nullParameter(String name) {
+        return nullFailure("parameter " + name + " of ", " must not be null");
+    }
     // The method is read from the stack only when the check fails, which keeps the call short; the
     // trace then starts at that method, as if it had thrown.
-    private static NullPointerException nullParameter(String name) {
+    private static NullPointerException nullFailure(String before, String after) {
         StackTraceElement[] trace = new Throwable().getStackTrace();
         int first = 0;
         while (first < trace.length - 1 && trace[first].getClassName().equals(Nulls.class.getName())) {
             first++;
         }
-        var e = new NullPointerException("parameter " + name + " of " + methodName(trace[first]) + " must not be null");
+        var e = new NullPointerException(before + methodName(trace[first]) + after);
         e.setStackTrace(Arrays.copyOfRange(trace, first, trace.length));
         return e;
     }

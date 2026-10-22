@@ -118,7 +118,7 @@ import java.util.List;
     public record Block(Pos pos, List<Stmt> statements, Pos end) implements Stmt {
         public Block {
             Nulls.param(pos, "pos");
-            Nulls.param(statements, "statements");
+            Nulls.elements(statements, "statements");
             Nulls.param(end, "end");
         }
     }

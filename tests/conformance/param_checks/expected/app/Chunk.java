@@ -5,7 +5,7 @@ import java.util.List;
 
 @NullMarked public record Chunk(int position, List<String> lines, @Nullable String origin) {
     public Chunk {
-        Nulls.param(lines, "lines");
+        Nulls.elements(lines, "lines");
     }
     public Chunk shifted(int by, String reason) {
         Nulls.param(reason, "reason");

@@ -13,12 +13,12 @@ import java.util.List;
         public Annotation {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");
-            Nulls.param(args, "args");
+            Nulls.elements(args, "args");
         }
     }
     public record AnnotationArg(@Nullable String name, @Nullable Expr value, List<AnnotationArg> elements) {
         public AnnotationArg {
-            Nulls.param(elements, "elements");
+            Nulls.elements(elements, "elements");
         }
     }
     public record Function(
@@ -37,9 +37,9 @@ import java.util.List;
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
-            Nulls.param(params, "params");
-            Nulls.param(annotations, "annotations");
-            Nulls.param(typeParams, "typeParams");
+            Nulls.elements(params, "params");
+            Nulls.elements(annotations, "annotations");
+            Nulls.elements(typeParams, "typeParams");
         }
     }
     public record TypeParam(Pos pos, String name, @Nullable TypeRef bound) {
@@ -61,7 +61,7 @@ import java.util.List;
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
             Nulls.param(init, "init");
-            Nulls.param(annotations, "annotations");
+            Nulls.elements(annotations, "annotations");
         }
     }
     public record DataClass(
@@ -78,11 +78,11 @@ import java.util.List;
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
-            Nulls.param(fields, "fields");
-            Nulls.param(supertypes, "supertypes");
-            Nulls.param(annotations, "annotations");
-            Nulls.param(typeParams, "typeParams");
-            Nulls.param(methods, "methods");
+            Nulls.elements(fields, "fields");
+            Nulls.elements(supertypes, "supertypes");
+            Nulls.elements(annotations, "annotations");
+            Nulls.elements(typeParams, "typeParams");
+            Nulls.elements(methods, "methods");
         }
     }
     public record Interface(
@@ -100,11 +100,11 @@ import java.util.List;
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
-            Nulls.param(members, "members");
-            Nulls.param(methods, "methods");
-            Nulls.param(supertypes, "supertypes");
-            Nulls.param(annotations, "annotations");
-            Nulls.param(typeParams, "typeParams");
+            Nulls.elements(members, "members");
+            Nulls.elements(methods, "methods");
+            Nulls.elements(supertypes, "supertypes");
+            Nulls.elements(annotations, "annotations");
+            Nulls.elements(typeParams, "typeParams");
         }
     }
     public record ClassDecl(
@@ -127,14 +127,14 @@ import java.util.List;
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
-            Nulls.param(parameters, "parameters");
-            Nulls.param(properties, "properties");
-            Nulls.param(methods, "methods");
-            Nulls.param(supertypes, "supertypes");
-            Nulls.param(annotations, "annotations");
-            Nulls.param(typeParams, "typeParams");
-            Nulls.param(constructors, "constructors");
-            Nulls.param(constructorAnnotations, "constructorAnnotations");
+            Nulls.elements(parameters, "parameters");
+            Nulls.elements(properties, "properties");
+            Nulls.elements(methods, "methods");
+            Nulls.elements(supertypes, "supertypes");
+            Nulls.elements(annotations, "annotations");
+            Nulls.elements(typeParams, "typeParams");
+            Nulls.elements(constructors, "constructors");
+            Nulls.elements(constructorAnnotations, "constructorAnnotations");
         }
     }
     public record Constructor(
@@ -149,10 +149,10 @@ import java.util.List;
         public Constructor {
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
-            Nulls.param(params, "params");
-            Nulls.param(args, "args");
+            Nulls.elements(params, "params");
+            Nulls.elements(args, "args");
             Nulls.param(thisPos, "thisPos");
-            Nulls.param(annotations, "annotations");
+            Nulls.elements(annotations, "annotations");
         }
     }
     public record EnumDecl(
@@ -170,12 +170,12 @@ import java.util.List;
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
-            Nulls.param(constants, "constants");
-            Nulls.param(annotations, "annotations");
-            Nulls.param(fields, "fields");
-            Nulls.param(arguments, "arguments");
-            Nulls.param(supertypes, "supertypes");
-            Nulls.param(methods, "methods");
+            Nulls.elements(constants, "constants");
+            Nulls.elements(annotations, "annotations");
+            Nulls.elements(fields, "fields");
+            Nulls.elements(arguments, "arguments");
+            Nulls.elements(supertypes, "supertypes");
+            Nulls.elements(methods, "methods");
         }
     }
     public record Property(
@@ -191,7 +191,7 @@ import java.util.List;
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
             Nulls.param(name, "name");
-            Nulls.param(annotations, "annotations");
+            Nulls.elements(annotations, "annotations");
         }
     }
     public static boolean takes(Function f, int arity) {

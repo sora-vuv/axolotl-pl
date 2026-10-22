@@ -7,7 +7,7 @@ import java.util.List;
     String reason();
     public record Clash(List<String> lines, String reason) implements Conflict {
         public Clash {
-            Nulls.param(lines, "lines");
+            Nulls.elements(lines, "lines");
             Nulls.param(reason, "reason");
         }
     }

@@ -31,7 +31,7 @@ import org.axl.compiler.ast.TypeRef;
     public record Implemented(Decl.Interface iface, List<TypeRef> args) {
         public Implemented {
             Nulls.param(iface, "iface");
-            Nulls.param(args, "args");
+            Nulls.elements(args, "args");
         }
     }
     public record Inherited(Decl.Function method, @Nullable Implemented from) {
@@ -325,7 +325,7 @@ import org.axl.compiler.ast.TypeRef;
     public record RequiredMethod(String name, List<Boolean> boxedParams, boolean boxedResult, @Nullable Inherited method) {
         public RequiredMethod {
             Nulls.param(name, "name");
-            Nulls.param(boxedParams, "boxedParams");
+            Nulls.elements(boxedParams, "boxedParams");
         }
     }
     public static boolean isRequired(RequiredMethod r, Decl.Function f) {
@@ -458,8 +458,8 @@ import org.axl.compiler.ast.TypeRef;
     }
     public record Overridable(Set<String> values, List<Inherited> methods) {
         public Overridable {
-            Nulls.param(values, "values");
-            Nulls.param(methods, "methods");
+            Nulls.elements(values, "values");
+            Nulls.elements(methods, "methods");
         }
     }
     public static Overridable overridable(SourceFile file, List<SourceFile> siblings, List<TypeRef> supertypes) {

@@ -16,13 +16,13 @@ import org.axl.compiler.ast.TypeRef;
         Map<Expr.Name, String> superOwners,
         Map<Expr, String> spreads) {
     public Analysis {
-        Nulls.param(mutableRefs, "mutableRefs");
-        Nulls.param(implicitIt, "implicitIt");
-        Nulls.param(stableNames, "stableNames");
-        Nulls.param(staticNames, "staticNames");
-        Nulls.param(fieldNames, "fieldNames");
-        Nulls.param(mapResultTypes, "mapResultTypes");
-        Nulls.param(superOwners, "superOwners");
-        Nulls.param(spreads, "spreads");
+        Nulls.elements(mutableRefs, "mutableRefs");
+        Nulls.elements(implicitIt, "implicitIt");
+        Nulls.elements(stableNames, "stableNames");
+        Nulls.elements(staticNames, "staticNames");
+        Nulls.elements(fieldNames, "fieldNames");
+        Nulls.entries(mapResultTypes, "mapResultTypes", true, true);
+        Nulls.entries(superOwners, "superOwners", true, true);
+        Nulls.entries(spreads, "spreads", true, true);
     }
 }

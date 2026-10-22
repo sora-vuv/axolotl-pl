@@ -1,0 +1,7 @@
+created Request[title=t, tags=[a], scores={x=1}, notes=[a, null], ids=[1]]
+parameter tags[1] of the Request constructor must not be null
+parameter scores[x] of the Request constructor must not be null
+parameter ids[0] of the Request constructor must not be null
+parameter tags of the Request constructor must not be null
+created Box[items=[a, null]]
+parameter items[1] of the Strict constructor must not be null

@@ -7,7 +7,7 @@ import java.util.List;
     public TypeRef {
         Nulls.param(pos, "pos");
         Nulls.param(name, "name");
-        Nulls.param(args, "args");
+        Nulls.elements(args, "args");
     }
     public static final String ANY = "*";
 }

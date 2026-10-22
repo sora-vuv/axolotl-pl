@@ -15,7 +15,7 @@ import org.axl.compiler.ast.Expr;
     public record Chain(Expr base, List<Step> steps) {
         public Chain {
             Nulls.param(base, "base");
-            Nulls.param(steps, "steps");
+            Nulls.elements(steps, "steps");
         }
     }
     public static Chain flatten(Expr expr) {

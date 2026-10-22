@@ -12,7 +12,7 @@ import org.jspecify.annotations.*;
     public record Branch(String label, java.util.List<Node> children) implements Node {
         public Branch {
             Nulls.param(label, "label");
-            Nulls.param(children, "children");
+            Nulls.elements(children, "children");
         }
     }
     public static final Node root = new Branch("root", java.util.List.of(new Leaf("a"), new Leaf("b")));

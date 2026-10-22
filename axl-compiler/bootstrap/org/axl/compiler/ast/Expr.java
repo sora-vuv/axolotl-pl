@@ -63,15 +63,15 @@ import java.util.List;
         public Call {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");
-            Nulls.param(args, "args");
+            Nulls.elements(args, "args");
         }
     }
     public record GenericNew(Pos pos, String type, List<TypeRef> typeArgs, List<Expr> args) implements Expr {
         public GenericNew {
             Nulls.param(pos, "pos");
             Nulls.param(type, "type");
-            Nulls.param(typeArgs, "typeArgs");
-            Nulls.param(args, "args");
+            Nulls.elements(typeArgs, "typeArgs");
+            Nulls.elements(args, "args");
         }
     }
     public record MethodRef(Pos pos, Expr target, String name) implements Expr {
@@ -119,15 +119,15 @@ import java.util.List;
         public When {
             Nulls.param(pos, "pos");
             Nulls.param(subject, "subject");
-            Nulls.param(arms, "arms");
+            Nulls.elements(arms, "arms");
             Nulls.param(end, "end");
         }
     }
     public record Arm(Pos pos, List<Cond> conditions, List<Stmt> body, boolean block) {
         public Arm {
             Nulls.param(pos, "pos");
-            Nulls.param(conditions, "conditions");
-            Nulls.param(body, "body");
+            Nulls.elements(conditions, "conditions");
+            Nulls.elements(body, "body");
         }
     }
     public record Cond(Pos pos, @Nullable TypeRef type, @Nullable Literal constant) {
@@ -189,8 +189,8 @@ import java.util.List;
             Pos end) implements Expr {
         public Lambda {
             Nulls.param(pos, "pos");
-            Nulls.param(params, "params");
-            Nulls.param(body, "body");
+            Nulls.elements(params, "params");
+            Nulls.elements(body, "body");
             Nulls.param(end, "end");
         }
     }
@@ -198,21 +198,21 @@ import java.util.List;
         public Param {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");
-            Nulls.param(annotations, "annotations");
+            Nulls.elements(annotations, "annotations");
         }
     }
     public record Pipe(Pos pos, Expr source, List<Stage> stages) implements Expr {
         public Pipe {
             Nulls.param(pos, "pos");
             Nulls.param(source, "source");
-            Nulls.param(stages, "stages");
+            Nulls.elements(stages, "stages");
         }
     }
     public record Stage(Pos pos, String name, List<Expr> args, @Nullable Lambda lambda) {
         public Stage {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");
-            Nulls.param(args, "args");
+            Nulls.elements(args, "args");
         }
     }
 }

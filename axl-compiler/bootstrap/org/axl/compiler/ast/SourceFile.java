@@ -13,7 +13,7 @@ import java.util.List;
     public SourceFile {
         Nulls.param(path, "path");
         Nulls.param(className, "className");
-        Nulls.param(imports, "imports");
-        Nulls.param(decls, "decls");
+        Nulls.elements(imports, "imports");
+        Nulls.elements(decls, "decls");
     }
 }

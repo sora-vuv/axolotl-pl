@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -91,6 +92,25 @@ class NullsTest {
         assertTrue(array.getMessage().startsWith("parameter ids of "), array.getMessage());
         var element = assertThrows(NullPointerException.class, () -> Nulls.varargs(new String[] {"a", null}, "ids"));
         assertTrue(element.getMessage().startsWith("parameter ids[1] of "), element.getMessage());
+    }
+
+    @Test
+    void elementChecksNameTheNull() {
+        Nulls.elements(List.of("a"), "tags");
+        var list = assertThrows(NullPointerException.class, () -> Nulls.elements(null, "tags"));
+        assertTrue(list.getMessage().startsWith("parameter tags of "), list.getMessage());
+        var element = assertThrows(NullPointerException.class, () -> Nulls.elements(Arrays.asList("a", null), "tags"));
+        assertTrue(element.getMessage().startsWith("parameter tags[1] of "), element.getMessage());
+        Map<String, String> nullValue = new HashMap<>();
+        nullValue.put("a", null);
+        Nulls.entries(nullValue, "scores", true, false);
+        var value = assertThrows(NullPointerException.class, () -> Nulls.entries(nullValue, "scores", false, true));
+        assertTrue(value.getMessage().startsWith("parameter scores[a] of "), value.getMessage());
+        Map<String, String> nullKey = new HashMap<>();
+        nullKey.put(null, "a");
+        var key = assertThrows(NullPointerException.class, () -> Nulls.entries(nullKey, "scores", true, true));
+        assertTrue(key.getMessage().startsWith("parameter scores of ") && key.getMessage().endsWith(" must not have a null key"),
+                key.getMessage());
     }
 
     @Test
