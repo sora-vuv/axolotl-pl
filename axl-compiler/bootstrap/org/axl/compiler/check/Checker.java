@@ -484,7 +484,8 @@ import org.axl.compiler.ast.TypeRef;
     }
     /**
      * picocli's `@Option`, Spring's `@Autowired` and Mockito's `@Mock` set the field by reflection once the object is built,
-     * also a final one, so a `val` would change. On a class parameter they are constructor injection, which is right.
+     * also a final one, so a `val` would change; Micronaut's `@Value` leaves a final field as it is without a word. On a
+     * class parameter they are constructor injection, which is right.
      */
     private void setByReflection(Decl.Property p) {
         final var a = (p.mutable() ? null : Frameworks.setByReflection(file, p.annotations()));
@@ -2449,6 +2450,10 @@ import org.axl.compiler.ast.TypeRef;
                     "write `Int` instead of `Integer`; they are the same type, and `Int?` allows null"));
         }
     }
+    /**
+     * `HttpRequest.GET<Object>("/items")` reads as the constructor of a nested class `GET`, which javac would call an
+     * unknown type; a static method of that name is what Java's `HttpRequest.<Object>GET(...)` calls.
+     */
     private void genericNew(Expr.GenericNew e) {
         final var dot = e.type().lastIndexOf(".");
         final var owner = (dot < 0 ? null : Libraries.classNamed(file, classes, e.type().substring(0, dot)));

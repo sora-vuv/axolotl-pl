@@ -682,6 +682,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return given;
     }
+    /** A type as it is written, `Map<String, Int?>`. */
     public static String text(TypeRef type) {
         Nulls.param(type, "type");
         final var args = Nulls.stream(type.args()).map(Nulls.asGiven(a -> text(a))).toList();

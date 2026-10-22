@@ -54,7 +54,10 @@ import org.axl.compiler.ast.SourceFile;
             "org.mockito.Mock",
             "org.springframework.test.context.bean.override.mockito.MockitoBean");
     private static final Set<String> JAVA_LANG = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings");
-    /** Whether the class or one of its methods carries an annotation of the preset or of `extra`, the build's own. */
+    /**
+     * Whether the class or one of its methods carries an annotation of the presets or of `extra`, the build's own, or
+     * Micronaut validates its methods, or `extra` names the class itself, as for a class that tests mock.
+     */
     public static boolean isOpen(SourceFile file, Decl.ClassDecl c, JavaClasses classes, List<String> extra) {
         Nulls.param(file, "file");
         Nulls.param(c, "c");
@@ -67,6 +70,10 @@ import org.axl.compiler.ast.SourceFile;
                 validatedBean(file, c, classes) ||
                 extra.contains(canonicalName(file, c));
     }
+    /**
+     * Micronaut's validation adds advice to a bean whose non-private methods have a parameter or a result with `@Valid` or
+     * a constraint such as `@NotBlank`, without an annotation on the class or the method.
+     */
     private static boolean validatedBean(SourceFile file, Decl.ClassDecl c, JavaClasses classes) {
         if (classes.shape("io.micronaut.validation.Validated") == null) {
             return false;
@@ -76,6 +83,7 @@ import org.axl.compiler.ast.SourceFile;
         return bean && (Nulls.stream(c.methods()).anyMatch(m -> !m.isPrivate() && (carries(file, m.annotations(), classes, VALIDATING) ||
                 (Nulls.stream(m.params()).anyMatch(p -> carries(file, p.annotations(), classes, VALIDATING))))));
     }
+    /** `app.Main.Prices`, or `app.Prices` in a file that is that class. */
     private static String canonicalName(SourceFile file, Decl.ClassDecl c) {
         final var pkg = file.packageName();
         final var prefix = (pkg == null ? "" : pkg + ".");

@@ -747,7 +747,10 @@ import org.axl.compiler.check.Whens;
         final var targets = annotationTargets(a);
         return targets != null && targets.contains("PARAMETER");
     }
-    /** Spring injects a field with `@Autowired` or `@Value` once more after the constructor, so these stay on the parameter. */
+    /**
+     * Spring injects a field with `@Autowired` or `@Value` once more after the constructor, and Micronaut one with its
+     * `@Value` or `@Property`, so these stay on the parameter.
+     */
     private boolean onField(Decl.Annotation a) {
         final var library = Libraries.classNamed(file, options.classes(), a.name());
         final var targets = (library == null ? null : options.classes().targets(library.name()));
