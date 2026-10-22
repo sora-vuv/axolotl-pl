@@ -942,6 +942,15 @@ final class Messages {
         if (useCatch != null && !text.strip().startsWith("throw ")) {
             return new Translated(ErrorCode.JAVAC, notCaught(unreported.group(1), useCatch.group(2), useCatch.group(1)));
         }
+        String lambda = unreported.find(0) && !text.strip().startsWith("throw ") && !text.strip().startsWith("try (")
+                && Attempt.in(text) == null ? EnclosingLambda.interfaceAt(javaLines, javaLine, javaColumn) : null;
+        if (lambda != null && !TYPED_HANDLER.matcher(axlText).find()) {
+            String method = lambda.isEmpty() ? "the method of the interface that the lambda implements"
+                    : "`" + EnclosingLambda.method(lambda, javaLines) + "`, which the lambda implements,";
+            return new Translated(ErrorCode.JAVAC, CALL_THROWS + axlType(unreported.group(1)) + "`, but " + method
+                    + " does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as "
+                    + "`else e -> throw IllegalStateException(e)`");
+        }
         return new Translated(ErrorCode.JAVAC, SUGGESTION.matcher(javacMessage(message, text, javaLines, javaColumn, axlText)).replaceAll(""));
     }
 
