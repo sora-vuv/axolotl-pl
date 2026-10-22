@@ -2101,10 +2101,30 @@ final class Messages {
                     String written = inWhen ? null : testedInLine(axlText, found.group(2));
                     return new Tested(written != null ? written : hideGenerated(tested).replace("new ", ""), inWhen, true);
                 }
+                if (tested.equals(variable) && narrowable(variable, javaLines, line)) {
+                    // The test narrowed it where it could; the member is missing on its own type, as in `problem.message`
+                    // after a `when (problem)`.
+                    return null;
+                }
                 return new Tested(tested, inWhen, false);
             }
         }
         return null;
+    }
+
+    /** A parameter of the method or a `val` local before the line, which the translator narrows with `is`. */
+    private static boolean narrowable(String variable, String[] javaLines, int line) {
+        Pattern local = Pattern.compile("\\bfinal [\\w.<>?, @\\[\\]]+ " + Pattern.quote(variable) + " = ");
+        Pattern parameter = Pattern.compile("[\\w>\\]] " + Pattern.quote(variable) + "[,)]");
+        for (int j = line; j >= 0; j--) {
+            if (local.matcher(javaLines[j]).find()) {
+                return true;
+            }
+            if (METHOD_DECLARATION.matcher(javaLines[j]).find()) {
+                return parameter.matcher(javaLines[j]).find();
+            }
+        }
+        return false;
     }
 
     /** A value tested with `is`: whether as the subject of a `when`, and whether it is a call, null when unknown. */
