@@ -450,3 +450,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 - A class's own code may read the late property of another object of that class, `other.name`, which is checked as `name` is. In a class that frameworks may proxy it stays an error (AXL100), reported once.
 - The null message for a nullable data class field read as `d.nick` quotes it as written and says that `if (d.nick != null)` narrows it.
 - After a syntax message, the parser's follow-on error on the next line is no longer reported.
+- Gradle: a change that only moves code to other `.axl` lines, such as a new comment line, compiles that file again; its classes used to keep the old lines in stack traces and debuggers, also from the build cache. Generated Java ends with a `// axlmap` line.
+- Gradle: a faster edit-compile loop. The daemon keeps the parses of unchanged `.axl` files and what the translation read of the classpath, and the SMAP step skips classes it already rewrote: a one-file change in a module of 30 files spends 60 to 80 ms in `generateAxl` instead of 190 to 280 ms.
+- Values and properties without a written type are typed without compiling the other method bodies of the file: a test module calling AssertJ's `assertThat` translates in 0.3 s instead of 4 s (`axl`, Gradle and Maven).
+- Gradle and Maven: classes keep their parameter names (`-parameters`, or `maven.compiler.parameters` unless the project sets it), as with `axl build`, so Jackson's ParameterNamesModule can create Axolotl classes.
+- Gradle: `generateTestAxl` reads only the `.axl` files of the main sources; a backup such as `Shapes.axl.orig` no longer declares its classes twice.

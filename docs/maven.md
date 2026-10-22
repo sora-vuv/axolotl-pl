@@ -42,7 +42,7 @@ The `.axlmap` line maps stay next to the generated `.java` files, where the java
 
 | Parameter     | Property          | Default | Meaning |
 |---------------|-------------------|---------|---------|
-| `javaRelease` | `axl.javaRelease` | `21`    | Sets `maven.compiler.release` unless the project already does. |
+| `javaRelease` | `axl.javaRelease` | `21`    | Sets `maven.compiler.release` unless the project already does. The plugin also sets `maven.compiler.parameters` to `true` unless the project defines it, so classes keep their parameter names as with `axl build`. |
 | `inlineElvis` | `axl.inlineElvis` | `false` | Expand statement-level `?:` without a lambda. |
 | `paramChecks` | `axl.paramChecks` | `true`  | Check the non-null parameters of public functions and constructors on entry, so that a null passed from Java fails there and names the parameter; `false` leaves the checks out. |
 | `allOpen` | `axl.allOpen` | none | Canonical names of annotations whose classes stay open to the subclasses frameworks make, besides Spring's proxied annotations and Micronaut's advice, and of classes of the build to leave open, such as those that tests mock (`<allOpen><annotation>...</annotation></allOpen>`, or comma-separated in the property). `axl:lsp-config` writes it into `axl.json` for the language server. |

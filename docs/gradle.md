@@ -34,8 +34,12 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   incremental: changed files are translated again, together with the other files of their package,
   whose checks read their declarations, and files whose top-level values have inferred types; the
   unchanged files are read but not written, and removed files lose their outputs. A change of the Java
-  sources, the classpath or an option translates every file again.
-- A source set reads the declarations of the `.axl` sources of the source sets and projects it compiles
+  sources, the classpath or an option translates every file again. The Gradle daemon keeps the parses of
+  the files and what the translation read of the classpath and the Java sources between builds; they are
+  read again when a jar, class file or Java source changes. Each generated `.java` ends with a `// axlmap`
+  line, a hash of its line map, so a change that only moves code to other `.axl` lines compiles the file
+  again and its classes get the new lines.
+- A source set reads the declarations of the `.axl` files of the source sets and projects it compiles
   against, as `test` does of `main`: a test can take apart a data class of the main sources or implement
   their interfaces, and is translated again when they change.
 - Lets the forked compiler keep Error Prone, NullAway and AxlDiagnostics loaded between compilations
@@ -52,6 +56,8 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   `axl` directory (`src/<name>/axl`), a `generate<Name>Axl` task, the runtime and, with `smap`,
   `org.axl:axl-smap` in `runtimeOnly`, which rewrites stack traces of tests against classes built
   by older versions.
+- Passes `-parameters` to every `JavaCompile`, as `axl build` does, so frameworks such as Jackson's
+  ParameterNamesModule see the parameter names of constructors.
 - Applies `net.ltgt.errorprone` and turns on NullAway in JSpecify mode for every `JavaCompile`.
 - Reports errors of `compileJava` in generated files at their `.axl` file and line.
 - Rewrites compiled classes to report the `.axl` file and lines in every stack trace, and adds a
