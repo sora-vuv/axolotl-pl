@@ -31,12 +31,13 @@ The server looks for module descriptions in the workspace:
   "javaSourceRoots": ["src/main/java"],
   "classpath": ["/home/me/.m2/repository/com/example/lib/1.0/lib-1.0.jar"],
   "strictNull": false,
-  "allOpen": ["com.example.Proxied"]
+  "allOpen": ["com.example.Proxied"],
+  "trustedPackages": ["picocli"]
 }
 ```
 
 `allOpen` lists the build's own annotations that leave a class open to the subclasses frameworks make, as `--all-open`
-and the plugins' `allOpen` do. `axlLspConfig` and `axl:lsp-config` write it from the build's setting.
+and the plugins' `allOpen` do. `trustedPackages` lists what strict null mode trusts, as `--trust` does. `axlLspConfig` and `axl:lsp-config` write it from the build's setting.
 
 A description of several modules lists them under `"modules"`, each with the fields above. A
 module lists its own source roots first, then the ones it only sees, so that the tests use the

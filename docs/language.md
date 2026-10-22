@@ -271,6 +271,18 @@ RuntimeException(msg)` is rejected, write `val msg: String`.
 A file whose name is a type it declares, such as `Counter.axl` above, is that type. Its other
 declarations are static members: `Counter.start("c")`.
 
+### Late properties
+
+`late var spec: CommandSpec` in a class is a property without a value, for values a framework sets after it makes the
+object: picocli's `@Spec`, `@Parameters` and `@ParentCommand`, Mockito's `@Mock`, JUnit's `@TempDir`, `@Autowired`
+fields. Java sees a non-final field without an initializer. Reading it before it is set throws
+`IllegalStateException: late property spec of Ledger has not been set`; once set, it is not null, also in strict mode.
+The class's own code reads it as `spec` or `this.spec`; another object's late property is read through a method of its
+class (AXL100). It must be a `var` with a written, non-nullable class type and no value: a `val` is final and only the
+constructor sets it; `Int`, `Long`, `Boolean`, `Double` and `Float` would read as 0 or false before they are set; a `T?`
+property needs no `late`. Top-level values, class parameters and data class fields cannot be late, since they get their
+values when they are made. `late` is a word only before `var` in a class body.
+
 ## Annotations
 
 A nested JUnit class (`@Nested`) cannot be written, because Axolotl has no nested classes; use separate test files,
@@ -461,7 +473,8 @@ println(System.getenv("HOME")!!.length())   // fine: the check is explicit
 
 Such a value may not be dereferenced, unboxed, passed to an Axolotl parameter, returned from an
 Axolotl function or stored where the type is written without `?` until it is checked. A top-level
-`val` inferred from it gets a nullable type, a lambda that unannotated Java code calls gets nullable
+`val` without a written type whose value comes straight from such a call or field is an error at its declaration; write
+`val log: Logger = ...!!`, `Logger?`, or trust the package. A lambda that unannotated Java code calls gets nullable
 parameters (also when an Axolotl function hands it on as a parameter of a JDK interface type), and
 a method reference passed to such code must accept null: not `Main::print` with a parameter without
 `?`, `String::length` or `ys::add` on an `ArrayList<String>`.
@@ -473,7 +486,12 @@ Such code says nothing about the nullness of its type arguments either. A class 
 
 Trusted in strict mode: static final fields of the JDK such as `System.out`, constants, the Axolotl
 runtime, code in a `@NullMarked` scope, the methods of a package annotated with Spring's `@NonNullApi` and the
-fields of one with `@NonNullFields` (Spring 6 annotates its own packages so) except where `@Nullable` says otherwise, the stream operations that pipes expand to, what a JDK class
+fields of one with `@NonNullFields` (Spring 6 annotates its own packages so) except where `@Nullable` says otherwise, fluent methods (instance methods that
+return their own class or their builder's self type, such as the steps of `JsonMapper.builder()` or an AssertJ chain,
+but not `get*` and `find*`), SLF4J's `LoggerFactory`, AssertJ's assertions (not `catch*` or `actual()`), Mockito's and
+BDDMockito's mocks, stubs and verifications (not the argument matchers), JUnit's `assertThrows`, `assertThrowsExactly`
+and `assertInstanceOf`, what the build trusts with `--trust` or `trustedPackages` (a package and its subpackages, a class
+and its nested classes, or `Class.member`; `@Nullable` still wins), the stream operations that pipes expand to, what a JDK class
 gives out of a type argument written in Axolotl without `?`, such as `get` on an `ArrayList<String>`,
 and the JDK methods whose specification never returns null although nothing in the code says so:
 

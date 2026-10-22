@@ -58,11 +58,15 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   JSR-45 SMAP for debuggers (see [debugging](debugging.md)).
 - Registers `axlLspConfig`, which writes `build/axl/axl.json` for [the language server](lsp.md):
   a module for every source set, with its `.axl` and Java source directories, its compile
-  classpath, `strictNull` and `allOpen`. A source set that compiles against another, as `test` does against
+  classpath, `strictNull`, `trustedPackages` and `allOpen`. A source set that compiles against another, as `test` does against
   `main`, or against another project of the build, also gets that one's `.axl` directories, so the
   editor sees their edits before a build, and its Java directories as `javaSourcepath`, read where
   newer than its classes but compiled only by its own build. It is not part of the build; run it
   once and again when dependencies change.
+
+- `strictNull` and `trustedPackages` are defaults for every source set. A source set's generate task carries its own,
+  which its compile task and axl.json follow:
+  `tasks.named<org.axl.gradle.GenerateAxlTask>("generateTestAxl") { strictNull = false }`.
 
 ## Configuration
 
@@ -75,6 +79,7 @@ axl {
     inlineElvis = false  // expand statement-level ?: without a lambda
     paramChecks = true   // check non-null parameters of public functions and constructors on entry; false leaves the checks out
     allOpen = listOf()   // annotations, besides Spring's, whose classes stay open to framework subclasses
+    trustedPackages = listOf()   // packages strict null mode trusts, such as "com.fasterxml.jackson"
     smap = true          // classes report .axl files and lines (stack traces, debuggers); false keeps the Java lines
     strictNull = false   // treat values from unannotated Java code as nullable
 }

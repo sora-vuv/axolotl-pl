@@ -46,6 +46,7 @@ The `.axlmap` line maps stay next to the generated `.java` files, where the java
 | `inlineElvis` | `axl.inlineElvis` | `false` | Expand statement-level `?:` without a lambda. |
 | `paramChecks` | `axl.paramChecks` | `true`  | Check the non-null parameters of public functions and constructors on entry, so that a null passed from Java fails there and names the parameter; `false` leaves the checks out. |
 | `allOpen` | `axl.allOpen` | none | Canonical names of annotations whose classes stay open to the subclasses frameworks make, besides Spring's proxied annotations (`<allOpen><annotation>...</annotation></allOpen>`, or comma-separated in the property). `axl:lsp-config` writes it into `axl.json` for the language server. |
+| `trustedPackages` | `axl.trustedPackages` | none | Packages, classes or members (`Class.member`) whose methods strict null mode takes as non-null, except where `@Nullable`; comma-separated in the property. `axl:lsp-config` writes it. Main and tests can differ in `strictNull` through separate executions of `generate` and `generate-test`, each with its own `<configuration>`. |
 | `smap`        | `axl.smap`        | `true`  | `axl:smap` and `axl:smap-test`: rewrite the classes to `.axl` lines and add the SMAP; `false` keeps the Java lines. |
 | `strictNull`  | `axl.strictNull`  | `false` | Treat values from Java code without nullness annotations as nullable (AXL104). |
 | `skip`        | `axl.skip`        | `false` | Skip the goal. |
