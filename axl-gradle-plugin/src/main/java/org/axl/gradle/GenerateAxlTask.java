@@ -7,10 +7,14 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +24,7 @@ import java.util.stream.Stream;
 import javax.inject.Inject;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
+import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.LineMap;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
@@ -210,6 +215,9 @@ public abstract class GenerateAxlTask extends DefaultTask {
         for (Translator.Result result : Translation.run(inputs, context, options, classpath, javaRoots, out,
                 getStrictNull().get(), getTrustedPackages().get())) {
             diagnostics.addAll(result.diagnostics());
+            if (result.unit() != null) {
+                markLineMap(out, result.unit());
+            }
         }
         getLogger().info("Translated {} .axl file(s)", inputs.size());
         for (AxlDiagnostic d : diagnostics) {
@@ -222,6 +230,22 @@ public abstract class GenerateAxlTask extends DefaultTask {
         if (diagnostics.stream().anyMatch(AxlDiagnostic::isError)) {
             throw new GradleException("Axolotl translation failed; see the errors above.");
         }
+    }
+
+    /**
+     * Ends the Java file with a hash of its line map. A change that only moves the code to other .axl lines, such
+     * as a new comment line, gives the same Java and another map; `compileJava`, which reads the Java alone, would
+     * keep the classes with the old lines, and the build cache would give them for the new ones.
+     */
+    private static void markLineMap(Path out, GeneratedUnit unit) throws IOException {
+        byte[] digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256").digest(unit.lineMap().toJson().getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        Files.writeString(out.resolve(unit.javaPath()), "// axlmap " + HexFormat.of().formatHex(digest, 0, 8) + "\n",
+                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
     }
 
     /** Every .axl file, sorted by its path relative to its source root; two roots may hold the same path. */

@@ -545,6 +545,18 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void movingTheCodeToOtherLinesMovesTheLinesOfItsClasses() throws IOException {
+        Path main = project.resolve("app/src/main/axl/app/Main.axl");
+        Files.writeString(main, "package app\n\nfn main() {\n    println(Integer.parseInt(\"x\"))\n}\n");
+        assertTrue(gradle(":app:run").buildAndFail().getOutput().contains("at app.Main.main(Main.axl:4)"));
+
+        // The Java stays the same; only the line map changes.
+        Files.writeString(main, "package app\n\n// Reads a number.\nfn main() {\n    println(Integer.parseInt(\"x\"))\n}\n");
+        BuildResult result = gradle(":app:run").buildAndFail();
+        assertTrue(result.getOutput().contains("at app.Main.main(Main.axl:5)"), result.getOutput());
+    }
+
+    @Test
     void withoutSmapExceptionsKeepGeneratedJavaLines() throws IOException {
         Path build = project.resolve("app/build.gradle.kts");
         Files.writeString(build, Files.readString(build) + "\naxl {\n    smap = false\n}\n");
