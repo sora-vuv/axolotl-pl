@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import org.axl.intellij.lexer.AxlTokenTypes;
 import org.axl.intellij.parser.AxlElementTypes;
+import org.axl.intellij.refactor.AxlNamesValidator;
 import org.jetbrains.annotations.NotNull;
 
 /** Resolves names with the same rules as the translator, plus Java classes for qualified access. */
@@ -80,7 +81,7 @@ public final class AxlReference extends PsiPolyVariantReferenceBase<AxlReference
                     continue;
                 }
                 if (visible instanceof AxlNamedElement named && named.getName() != null) {
-                    variants.putIfAbsent(named.getName(), LookupElementBuilder.create(named).withIcon(icon(named)));
+                    variants.putIfAbsent(named.getName(), asWritten(named, named.getName()).withIcon(icon(named)));
                 } else if (visible instanceof AxlImport imp) {
                     variants.putIfAbsent(imp.simpleName(), LookupElementBuilder.create(imp.simpleName()));
                 }
@@ -107,17 +108,22 @@ public final class AxlReference extends PsiPolyVariantReferenceBase<AxlReference
         List<LookupElement> members = new ArrayList<>();
         for (PsiMethod method : cls.getAllMethods()) {
             if (visible(method, cls, self) && !method.isConstructor() && statics == method.hasModifierProperty(PsiModifier.STATIC)) {
-                members.add(LookupElementBuilder.create(method, method.getName())
+                members.add(asWritten(method, method.getName())
                         .withTailText(method.getParameterList().getText(), true)
                         .withTypeText(method.getReturnType() == null ? "" : method.getReturnType().getPresentableText()));
             }
         }
         for (PsiField field : cls.getAllFields()) {
             if (visible(field, cls, self) && statics == field.hasModifierProperty(PsiModifier.STATIC)) {
-                members.add(LookupElementBuilder.create(field, field.getName()).withTypeText(field.getType().getPresentableText()));
+                members.add(asWritten(field, field.getName()).withTypeText(field.getType().getPresentableText()));
             }
         }
         return members.toArray();
+    }
+
+    /** A declaration inserted as it is written, Mockito's `when` in backticks, and found by its name as typed. */
+    private static LookupElementBuilder asWritten(PsiElement declaration, String name) {
+        return LookupElementBuilder.create(declaration, AxlNamesValidator.quoted(name)).withLookupString(name);
     }
 
     /** The types every file sees: Axolotl's own and the classes of java.lang. */
@@ -186,7 +192,7 @@ public final class AxlReference extends PsiPolyVariantReferenceBase<AxlReference
         for (PsiMethod method : parent.getAllMethods()) {
             if (!method.isConstructor() && !method.hasModifierProperty(PsiModifier.PRIVATE)
                     && !method.hasModifierProperty(PsiModifier.STATIC)) {
-                members.add(LookupElementBuilder.create(method, method.getName())
+                members.add(asWritten(method, method.getName())
                         .withTailText(method.getParameterList().getText(), true)
                         .withTypeText(method.getReturnType() == null ? "" : method.getReturnType().getPresentableText()));
             }
