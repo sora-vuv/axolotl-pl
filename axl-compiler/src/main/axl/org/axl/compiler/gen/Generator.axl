@@ -139,6 +139,8 @@ class Generator(
     var overridden: Overridable = Overridable(Set.of(), List.of())
     /** The methods of the interfaces of the build the current class implements, for the types Java boxes. */
     var requiredMethods: List<RequiredMethod> = List.of()
+    /** The supertypes of the class, data class or enum whose methods are being emitted, which may override Java's. */
+    var currentSupertypes: List<TypeRef> = List.of()
 
     // The type of the subject of the `when` being emitted, if the code says.
     var subjectTypeOf: TypeRef? = null
@@ -527,8 +529,10 @@ class Generator(
         }
         val outerOverridden = overridden
         val outerRequired = requiredMethods
+        val outerSupertypes = currentSupertypes
         overridden = Implementations.overridable(file, options.siblings(), classDecl.supertypes())
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), classDecl.supertypes())
+        currentSupertypes = classDecl.supertypes()
         for (method in classDecl.methods()) {
             resetCounters()
             emitFunction(method, false)
@@ -536,6 +540,7 @@ class Generator(
         emitAccessors(classDecl)
         overridden = outerOverridden
         requiredMethods = outerRequired
+        currentSupertypes = outerSupertypes
         constructorOnly = outerConstructorOnly
         currentClass = outerClass
         currentMethods = outerMethods
@@ -835,8 +840,10 @@ class Generator(
         val outerMembers = memberTypes
         val outerOpen = inOpenClass
         inOpenClass = false
+        val outerSupertypes = currentSupertypes
         overridden = Implementations.overridable(file, options.siblings(), supertypes)
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), supertypes)
+        currentSupertypes = supertypes
         boxedFields = boxed
         currentMethods = methods
         memberTypes = members
@@ -850,6 +857,7 @@ class Generator(
         memberTypes = outerMembers
         overridden = outerOverridden
         requiredMethods = outerRequired
+        currentSupertypes = outerSupertypes
         boxedFields = outerBoxed
         inPrivateType = outerPrivate
         nullableVariables = outerVariables
@@ -1057,18 +1065,73 @@ class Generator(
         }
         val exprBody = f.exprBody()
         val body = f.body()
+        // An empty body or a literal throws nothing.
+        val throwsNothing = exprBody is Expr.Literal || (body != null && body.statements().isEmpty()) || (exprBody == null && body == null)
+        val passed = if (isStatic || inInterface || throwsNothing) List.of() else passedOn(f)
+        if (!passed.isEmpty()) {
+            openPassingOn(f.pos().line(), passed)
+        }
         if (exprBody != null) {
             val line = exprBody.pos().line()
             val stmt: Stmt = if (declaredReturn == null) ExprStmt(exprBody.pos(), exprBody) else Return(exprBody.pos(), exprBody)
             statement(stmt)
+            closePassingOn(line, passed)
             em.dedent()
             em.line(line, "}")
         } else if (body != null) {
             emitStatements(body.statements())
+            closePassingOn(body.end().line(), passed)
             em.dedent()
             em.line(body.end().line(), "}")
         }
     }
+
+    /**
+     * The checked exceptions that the Java methods a method overrides declare, which its body may throw as Java's could:
+     * `doFilterInternal` of a servlet filter calls `chain.doFilter`, which throws `IOException` and `ServletException`.
+     */
+    private fn passedOn(f: Decl.Function) -> List<String> {
+        var result: List<String>? = null
+        for (type in currentSupertypes) {
+            val library = Libraries.classNamed(file, options.classes(), type.name())
+            val thrown = if (library == null) null else options.classes().thrown(library.name(), f.name(), f.params().size())
+            val common = result
+            if (thrown != null) {
+                result = if (common == null) thrown else common |> filter { x -> thrown.contains(x) }
+            }
+        }
+        return result ?: List.of()
+    }
+
+    /**
+     * The body goes into a `try` whose `catch` throws those exceptions on undeclared, as Axolotl code does: the method declares
+     * nothing, so that callers of the class, a `use` of an `AutoCloseable` among them, are not asked to handle them.
+     */
+    private fn openPassingOn(line: Int, passed: List<String>) {
+        em.line(line, "try {")
+        em.indent()
+        for (x in passed) {
+            // A `catch` of these needs no code that throws them.
+            if (!CATCH_ALL.contains(x)) {
+                em.line(line, "Result.mayThrow(" + x + ".class);")
+            }
+        }
+    }
+
+    private fn closePassingOn(line: Int, passed: List<String>) {
+        if (passed.isEmpty()) {
+            return
+        }
+        val error = "$ex" + nextException()
+        em.dedent()
+        em.line(line, "} catch (" + String.join(" | ", passed |> map { x -> passedName(x) }) + " " + error + ") {")
+        em.line(line, "    throw Result.passOn(" + error + ");")
+        em.line(line, "}")
+    }
+
+    /** `Exception` and `Throwable` as the generated code names them elsewhere, other classes by their canonical name. */
+    private fn passedName(exception: String) -> String =
+        if (CATCH_ALL.contains(exception)) exception.substring("java.lang.".length()) else exception
 
     /**
      * `fn save(key: String, value: Int)` implementing `fn save(key: K, value: V)`: Java has `Integer` where

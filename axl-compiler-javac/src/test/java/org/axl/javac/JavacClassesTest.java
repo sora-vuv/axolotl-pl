@@ -42,6 +42,10 @@ class JavacClassesTest {
             assertEquals(List.of("TYPE"), classes.targets("java.lang.FunctionalInterface"));
             assertTrue(classes.targets("java.lang.SafeVarargs").containsAll(List.of("CONSTRUCTOR", "METHOD")));
             assertNull(classes.targets("java.lang.String"));
+            assertEquals(List.of("java.io.IOException"), classes.thrown("java.io.Reader", "read", 0));
+            assertEquals(List.of("java.lang.Exception"), classes.thrown("java.lang.AutoCloseable", "close", 0));
+            assertEquals(List.of(), classes.thrown("java.lang.Runnable", "run", 0));
+            assertNull(classes.thrown("java.lang.Runnable", "run", 1));
         }
     }
 

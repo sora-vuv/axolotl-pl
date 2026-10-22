@@ -12,16 +12,26 @@ import java.io.Reader;
         this.pos = 0;
     }
     public int read() {
-        if (pos >= text.length()) {
-            return -1;
+        try {
+            Result.mayThrow(java.io.IOException.class);
+            if (pos >= text.length()) {
+                return -1;
+            }
+            final int c = text.charAt(pos);
+            pos += 1;
+            return c;
+        } catch (java.io.IOException $ex1) {
+            throw Result.passOn($ex1);
         }
-        final int c = text.charAt(pos);
-        pos += 1;
-        return c;
     }
     public int read(char[] buf, int off, int len) {
         Nulls.param(buf, "buf");
-        return -1;
+        try {
+            Result.mayThrow(java.io.IOException.class);
+            return -1;
+        } catch (java.io.IOException $ex1) {
+            throw Result.passOn($ex1);
+        }
     }
     public void close() {
     }

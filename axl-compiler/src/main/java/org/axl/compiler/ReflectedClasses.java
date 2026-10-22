@@ -214,6 +214,49 @@ public final class ReflectedClasses implements JavaClasses {
         return target == null ? DECLARATIONS : Arrays.stream(target.value()).map(Enum::name).toList();
     }
 
+    @Override
+    public List<String> thrown(String qualifiedName, String name, int arity) {
+        Class<?> type = load(qualifiedName);
+        if (type == null) {
+            return null;
+        }
+        try {
+            List<Class<?>> common = null;
+            for (Method method : overridable(type)) {
+                if (!method.getName().equals(name) || method.getParameterCount() != arity) {
+                    continue;
+                }
+                List<Class<?>> checked = Arrays.stream(method.getExceptionTypes())
+                        .filter(t -> !RuntimeException.class.isAssignableFrom(t) && !Error.class.isAssignableFrom(t)).toList();
+                // An override may only throw what each method it may override declares.
+                common = common == null ? checked : common.stream().filter(checked::contains).toList();
+            }
+            if (common == null) {
+                return null;
+            }
+            List<String> result = new ArrayList<>();
+            for (Class<?> exception : common) {
+                boolean covered = common.stream().anyMatch(o -> o != exception && o.isAssignableFrom(exception));
+                if (!covered && !result.contains(exception.getCanonicalName())) {
+                    result.add(exception.getCanonicalName());
+                }
+            }
+            return result;
+        } catch (LinkageError | TypeNotPresentException e) {
+            return null;
+        }
+    }
+
+    /** The instance methods of a class and its supertypes that a subclass can override. */
+    private static List<Method> overridable(Class<?> type) {
+        List<Method> methods = new ArrayList<>(List.of(type.getMethods()));
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            methods.addAll(List.of(c.getDeclaredMethods()));
+        }
+        return methods.stream().filter(m -> !Modifier.isStatic(m.getModifiers()) && !Modifier.isPrivate(m.getModifiers())
+                && !Modifier.isFinal(m.getModifiers())).toList();
+    }
+
     /** The class a method returns when that is the type of its first parameter, "" for a type variable, or null. */
     private static String validatedType(Method method) {
         Type parameter = method.getGenericParameterTypes()[0];

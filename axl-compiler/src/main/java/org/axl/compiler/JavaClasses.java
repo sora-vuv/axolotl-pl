@@ -111,4 +111,13 @@ public interface JavaClasses {
     default List<String> targets(String qualifiedName) {
         return null;
     }
+
+    /**
+     * The checked exceptions that the instance methods of that name and number of parameters which a subclass can override
+     * all declare, by canonical name and without one whose superclass is among them; null when the class has no such
+     * method or cannot be read. The body of an Axolotl method that overrides one may throw them, as Java's would.
+     */
+    default List<String> thrown(String qualifiedName, String name, int arity) {
+        return null;
+    }
 }

@@ -1,0 +1,46 @@
+package app
+
+import java.util.concurrent.Callable
+import lib.Chain
+import lib.Filter
+import lib.RowMapper
+import lib.Rows
+
+// An override may throw what the Java method it overrides declares, as Java's could, and passes it on unchanged.
+class RequestIdFilter : Filter() {
+    fn doFilterInternal(request: String, chain: Chain) {
+        println("filtering " + request)
+        chain.doFilter(request)
+    }
+}
+
+class IdMapper : RowMapper<Long> {
+    fn mapRow(rs: Rows, rowNum: Int) -> Long = rs.getLong("id") + rowNum
+}
+
+data class Job(val millis: Long) : Callable<Int> {
+    fn call() -> Int {
+        Thread.sleep(millis)
+        return 42
+    }
+}
+
+// The class declares nothing, so its callers, `use` among them, need no `else`.
+class Tracker : AutoCloseable {
+    fn close() {
+        println("closed")
+    }
+}
+
+fn main() {
+    val filter = RequestIdFilter()
+    println(filter.run("a", Chain.printing()))
+    println(filter.run("b", Chain.failing()))
+    println(IdMapper().mapRow(Rows(5L), 1))
+    val failed = attempt IdMapper().mapRow(Rows(-1L), 0) else e -> e.getClass().getSimpleName() + ": " + e.getMessage()
+    println(failed)
+    println(Job(1L).call())
+    use (val t = Tracker()) {
+        println("using")
+    }
+}

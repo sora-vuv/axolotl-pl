@@ -19,8 +19,12 @@ import java.util.Scanner;
             this.closed = false;
         }
         public void close() {
-            closed = true;
-            System.out.println("closed " + name);
+            try {
+                closed = true;
+                System.out.println("closed " + name);
+            } catch (Exception $ex1) {
+                throw Result.passOn($ex1);
+            }
         }
     }
     public static List<String> lines(String text) {

@@ -29,7 +29,11 @@ import java.util.List;
             }
         }
         public void close() {
-            System.out.println("closed");
+            try {
+                System.out.println("closed");
+            } catch (Exception $ex1) {
+                throw Result.passOn($ex1);
+            }
         }
     }
     public static final class Missing extends Exception {

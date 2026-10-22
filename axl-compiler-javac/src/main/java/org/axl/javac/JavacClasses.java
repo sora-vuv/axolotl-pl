@@ -29,6 +29,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
@@ -50,9 +51,11 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, String> validated = new HashMap<>();
     private final Map<String, List<String>> annotations = new HashMap<>();
     private final Map<String, List<String>> targets = new HashMap<>();
+    private final Map<String, List<String>> thrown = new HashMap<>();
     private final boolean keepOpen;
     private StandardJavaFileManager files;
     private Elements elements;
+    private Types types;
 
     /** sourcepath: the directories with the Java sources the code uses. */
     public JavacClasses(List<Path> classpath, List<Path> sourcepath) {
@@ -131,11 +134,21 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     }
 
     @Override
+    public synchronized List<String> thrown(String qualifiedName, String name, int arity) {
+        String key = qualifiedName + "#" + name + "#" + arity;
+        if (!thrown.containsKey(key)) {
+            thrown.put(key, readThrown(qualifiedName, name, arity));
+        }
+        return thrown.get(key);
+    }
+
+    @Override
     public synchronized void close() throws IOException {
         if (files != null) {
             files.close();
             files = null;
             elements = null;
+            types = null;
         }
     }
 
@@ -338,6 +351,50 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         }
     }
 
+    private List<String> readThrown(String qualifiedName, String name, int arity) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) {
+                return null;
+            }
+            List<TypeMirror> common = null;
+            for (Element member : elements.getAllMembers(type)) {
+                if (!(member instanceof ExecutableElement method) || member.getKind() != ElementKind.METHOD
+                        || !member.getSimpleName().contentEquals(name) || method.getParameters().size() != arity
+                        || member.getModifiers().contains(Modifier.STATIC) || member.getModifiers().contains(Modifier.PRIVATE)
+                        || member.getModifiers().contains(Modifier.FINAL)) {
+                    continue;
+                }
+                List<TypeMirror> checked = method.getThrownTypes().stream()
+                        .filter(t -> t.getKind() == TypeKind.DECLARED && isChecked(t)).map(t -> (TypeMirror) t).toList();
+                // An override may only throw what each method it may override declares.
+                common = common == null ? checked
+                        : common.stream().filter(t -> checked.stream().anyMatch(c -> types.isSameType(c, t))).toList();
+            }
+            if (common == null) {
+                return null;
+            }
+            List<String> result = new ArrayList<>();
+            for (TypeMirror exception : common) {
+                String found = erased(exception);
+                boolean covered = common.stream().anyMatch(o -> !types.isSameType(o, exception) && types.isSubtype(exception, o));
+                if (!covered && !result.contains(found)) {
+                    result.add(found);
+                }
+            }
+            return result;
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            release();
+        }
+    }
+
+    private boolean isChecked(TypeMirror exception) {
+        return !types.isSubtype(exception, elements.getTypeElement("java.lang.RuntimeException").asType())
+                && !types.isSubtype(exception, elements.getTypeElement("java.lang.Error").asType());
+    }
+
     /** The class a method returns when that is the type of its first parameter, "" for a type variable, or null. */
     private static String validatedType(ExecutableElement method) {
         VariableElement first = method.getParameters().get(0);
@@ -398,6 +455,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         // Errors in the sources that are read only show where their own compilation reports them.
         JavacTask task = (JavacTask) compiler.getTask(null, files, diagnostic -> {}, options, null, List.of());
         elements = task.getElements();
+        types = task.getTypes();
     }
 
     /** The supertype with, where it is written with a type parameter of the class, the name of that parameter. */

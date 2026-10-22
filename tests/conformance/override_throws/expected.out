@@ -1,0 +1,10 @@
+filtering a
+chain a
+ok
+filtering b
+IOException: broken b
+6
+Err[error=SQLException: no row]
+42
+using
+closed

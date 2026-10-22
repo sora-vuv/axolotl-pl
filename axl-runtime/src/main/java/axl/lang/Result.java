@@ -22,6 +22,10 @@ public sealed interface Result<T extends @Nullable Object, E extends @Nullable O
     // Starts the body of the statement `attempt X else e: IOException -> Y`: javac then accepts the catch of a checked
     // exception that X does not declare, as it accepts the value form's ThrowingCall; Axolotl code throws them undeclared.
     static <X extends Throwable> void mayThrow(Class<X> type) throws X { }
+    // Ends the body of an override of a Java method: what that method declares is thrown on as its `throws` would.
+    static RuntimeException passOn(Throwable ex) {
+        throw Result.<RuntimeException>sneaky(ex);
+    }
     // The exception as the class the handler takes; another one is thrown on as it is.
     private static <X extends Throwable> X caught(Throwable ex, Class<X> type) {
         if (!type.isInstance(ex)) throw Result.<RuntimeException>sneaky(ex);

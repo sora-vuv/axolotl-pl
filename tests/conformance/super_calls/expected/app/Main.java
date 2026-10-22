@@ -17,17 +17,22 @@ import java.util.Map;
             this.lines = 0L;
         }
         public int read() {
-            final int c;
             try {
-                Result.mayThrow(IOException.class);
-                c = super.read();
-            } catch (IOException e) {
-                throw new IllegalStateException(e);
+                Result.mayThrow(java.io.IOException.class);
+                final int c;
+                try {
+                    Result.mayThrow(IOException.class);
+                    c = super.read();
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+                if (c == '\n') {
+                    lines += 1;
+                }
+                return c;
+            } catch (java.io.IOException $ex1) {
+                throw Result.passOn($ex1);
             }
-            if (c == '\n') {
-                lines += 1;
-            }
-            return c;
         }
         public boolean markSupported() {
             return super.markSupported();

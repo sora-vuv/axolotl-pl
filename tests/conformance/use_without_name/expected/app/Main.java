@@ -15,8 +15,12 @@ import java.util.concurrent.locks.ReentrantLock;
             this.lock = lock;
         }
         public void close() {
-            lock.unlock();
-            System.out.println("unlocked");
+            try {
+                lock.unlock();
+                System.out.println("unlocked");
+            } catch (Exception $ex1) {
+                throw Result.passOn($ex1);
+            }
         }
     }
     public static Locked hold(Lock lock) {

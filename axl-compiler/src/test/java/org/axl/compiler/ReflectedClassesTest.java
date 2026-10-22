@@ -42,6 +42,14 @@ class ReflectedClassesTest {
     }
 
     @Test
+    void readsTheCheckedExceptionsThatAnOverrideMayThrow() {
+        assertEquals(List.of("java.io.IOException"), classes.thrown("java.io.Reader", "read", 0));
+        assertEquals(List.of("java.lang.Exception"), classes.thrown("java.lang.AutoCloseable", "close", 0));
+        assertEquals(List.of(), classes.thrown("java.lang.Runnable", "run", 0));
+        assertNull(classes.thrown("java.lang.Runnable", "run", 1));
+    }
+
+    @Test
     void readsTheTypeParametersAndSupertypesOfAJdkClass() {
         JavaClasses.ClassShape list = classes.shape("java.util.ArrayList");
         assertEquals(List.of("E"), list.typeParameters());
