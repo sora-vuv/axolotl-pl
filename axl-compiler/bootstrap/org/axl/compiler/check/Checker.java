@@ -1548,16 +1548,56 @@ import org.axl.compiler.ast.TypeRef;
     }
     private List<JavaClasses.Signature> librarySignatures(Expr.Call c) {
         final var target = c.target();
-        final var path = (target == null || c.safe() ? null : Expr.pathName(target));
-        if (path == null) {
-            return List.of();
-        }
-        final var symbol = scope.lookup((path.contains(".") ? path.substring(0, path.indexOf('.')) : path));
-        final var written = Nulls.map(symbol, $n1 -> $n1.type());
-        final var typeName = (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.box(Nulls.map(written, $n2 -> $n2.name())))));
+        final var typeName = (target == null || c.safe() ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)));
         final var library = (typeName == null ? null : Libraries.classNamed(file, classes, typeName));
         return (library == null ? List.of() : Nulls.stream(classes.signatures(library.name(), c.name()))
                 .filter(s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1)).toList());
+    }
+    private @Nullable String libraryClass(Expr target) {
+        final var path = Expr.pathName(target);
+        if (path == null) {
+            return null;
+        }
+        final var symbol = scope.lookup((path.contains(".") ? path.substring(0, path.indexOf('.')) : path));
+        final var written = Nulls.map(symbol, $n1 -> $n1.type());
+        return (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.box(Nulls.map(written, $n2 -> $n2.name())))));
+    }
+    private @Nullable String resultClass(Expr.Call c) {
+        final var target = c.target();
+        if (c.safe()) {
+            return null;
+        }
+        if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
+            return (Implementations.typeNamed(file, siblings, c.name()) != null ? Nulls.box(c.name()) : Nulls.map(Libraries.classNamed(file, classes, c.name()), $n1 -> $n1.name()));
+        }
+        final var receiver = (target instanceof Expr.Call target$1 ? resultClass(target$1) : null);
+        final var found = (receiver == null ? null : Implementations.typeNamed(file, siblings, receiver));
+        final var owner = Nulls.map(found, $n2 -> $n2.decl());
+        final @Nullable List<Decl.Function> methods = switch (owner) {
+            case Decl.ClassDecl owner$2 -> owner$2.methods();
+            case Decl.DataClass owner$3 -> owner$3.methods();
+            case Decl.Interface owner$4 -> owner$4.methods();
+            case Decl.EnumDecl owner$5 -> owner$5.methods();
+            case null, default -> null;
+        };
+        final List<Decl.Function> called = (!(target instanceof Expr.Call target$6) ? calledFunctions(c) : (methods == null ? List.of() : functionsNamed(methods, c)));
+        if (!called.isEmpty()) {
+            final var outer = (owner == null ? enclosingTypeParams : typeParamsOf(owner));
+            final var result = called.getFirst().returnType();
+            if (result == null || outer.contains(result.name())) {
+                return null;
+            }
+            final var name = result.name();
+            return (called.stream().allMatch(f -> returnsClass(f, name)) ? name : null);
+        }
+        final var javaClass = (target instanceof Expr.Call target$7 ? Nulls.box(receiver) : Nulls.box((target == null ? null : libraryClass(target))));
+        final var library = (javaClass == null || found != null ? null : Libraries.classNamed(file, classes, javaClass));
+        final var result = (library == null ? null : classes.result(library.name(), c.name(), c.args().size()));
+        return (result == null || !result.contains(".") || result.endsWith("]") ? null : result);
+    }
+    private boolean returnsClass(Decl.Function f, String name) {
+        final var result = f.returnType();
+        return result != null && !result.nullable() && result.name().equals(name) && (Nulls.stream(f.typeParams()).noneMatch(p -> p.name().equals(name)));
     }
     private void varargValue(Expr.Call c) {
         final var arg = (c.args().isEmpty() ? null : c.args().getLast());
@@ -1631,13 +1671,14 @@ import org.axl.compiler.ast.TypeRef;
         }
         final var symbol = (target instanceof Expr.Name target$2 && !c.safe() ? scope.lookup(target$2.name()) : null);
         final var written = Nulls.map(symbol, $n2 -> $n2.type());
-        final var typeName = (symbol == null ? null : Nulls.box(Nulls.or(Nulls.map(written, $n3 -> $n3.name()), () -> createdTypes.get(symbol.pos()))));
+        final var typeName = (symbol != null ? Nulls.box(Nulls.or(Nulls.map(written, $n3 -> $n3.name()), () -> createdTypes.get(symbol.pos()))) :
+                Nulls.box((target instanceof Expr.Call target$3 && !c.safe() ? resultClass(target$3) : null)));
         final var found = (typeName == null ? null : Implementations.typeNamed(file, siblings, typeName));
         final var type = Nulls.map(found, $n4 -> $n4.decl());
         final @Nullable List<Decl.Function> methods = switch (type) {
-            case Decl.ClassDecl type$3 -> type$3.methods();
-            case Decl.DataClass type$4 -> type$4.methods();
-            case Decl.Interface type$5 -> type$5.methods();
+            case Decl.ClassDecl type$4 -> type$4.methods();
+            case Decl.DataClass type$5 -> type$5.methods();
+            case Decl.Interface type$6 -> type$6.methods();
             case null, default -> null;
         };
         if (found != null && methods != null) {

@@ -1652,19 +1652,72 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return if (className != null && className.contains(".") && (shape == null || shape.typeParameters().isEmpty())) className else ""
     }
 
-    /** The methods of a Java class that `Type.f(...)`, `java.nio.file.Paths.get(...)` or `value.f(...)` may call, where the code tells the class. */
+    /**
+     * The methods of a Java class that `Type.f(...)`, `java.nio.file.Paths.get(...)`, `value.f(...)` or `make().f(...)` may
+     * call, where the code tells the class.
+     */
     private fn librarySignatures(c: Expr.Call) -> List<JavaClasses.Signature> {
         val target = c.target()
-        val path = if (target == null || c.safe()) null else Expr.pathName(target)
-        if (path == null) {
-            return List.of()
-        }
-        val symbol = scope.lookup(if (path.contains(".")) path.substring(0, path.indexOf('.')) else path)
-        val written = symbol?.type()
-        val typeName = if (symbol == null) path else if (path.contains(".")) null else written?.name()
+        val typeName = if (target == null || c.safe()) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
         val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
         return if (library == null) List.of() else classes.signatures(library.name(), c.name()) |>
             filter { s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1) }
+    }
+
+    /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */
+    private fn libraryClass(target: Expr) -> String? {
+        val path = Expr.pathName(target)
+        if (path == null) {
+            return null
+        }
+        val symbol = scope.lookup(if (path.contains(".")) path.substring(0, path.indexOf('.')) else path)
+        val written = symbol?.type()
+        return if (symbol == null) path else if (path.contains(".")) null else written?.name()
+    }
+
+    /**
+     * The class of the value of a call that a chain goes on from, as `joiner()` in `joiner().append(*parts)`: the class a
+     * constructor creates, the result type written on the functions of the build that the call runs, or the result of the
+     * Java methods of the receiver's class. A name of a type of the build or a canonical Java name; null when not known.
+     */
+    private fn resultClass(c: Expr.Call) -> String? {
+        val target = c.target()
+        if (c.safe()) {
+            return null
+        }
+        if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
+            return if (Implementations.typeNamed(file, siblings, c.name()) != null) c.name() else Libraries.classNamed(file, classes, c.name())?.name()
+        }
+        val receiver = if (target is Expr.Call) resultClass(target) else null
+        val found = if (receiver == null) null else Implementations.typeNamed(file, siblings, receiver)
+        val owner = found?.decl()
+        val methods: List<Decl.Function>? = when (owner) {
+            is Decl.ClassDecl -> owner.methods()
+            is Decl.DataClass -> owner.methods()
+            is Decl.Interface -> owner.methods()
+            is Decl.EnumDecl -> owner.methods()
+            else -> null
+        }
+        val called: List<Decl.Function> = if (target !is Expr.Call) calledFunctions(c) else if (methods == null) List.of() else functionsNamed(methods, c)
+        if (!called.isEmpty()) {
+            val outer = if (owner == null) enclosingTypeParams else typeParamsOf(owner)
+            val result = called.getFirst().returnType()
+            if (result == null || outer.contains(result.name())) {
+                return null
+            }
+            val name = result.name()
+            return if (called |> allMatch { f -> returnsClass(f, name) }) name else null
+        }
+        val javaClass = if (target is Expr.Call) receiver else if (target == null) null else libraryClass(target)
+        val library = if (javaClass == null || found != null) null else Libraries.classNamed(file, classes, javaClass)
+        val result = if (library == null) null else classes.result(library.name(), c.name(), c.args().size())
+        return if (result == null || !result.contains(".") || result.endsWith("]")) null else result
+    }
+
+    /** Whether the written result of a function is a value of the class of that name, not of a type parameter of its own. */
+    private fn returnsClass(f: Decl.Function, name: String) -> Boolean {
+        val result = f.returnType()
+        return result != null && !result.nullable() && result.name().equals(name) && (f.typeParams() |> noneMatch { p -> p.name().equals(name) })
     }
 
     /**
@@ -1723,7 +1776,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     /**
      * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
-     * known. A value's methods are those of its written type's class, also generic or of another package.
+     * known. A value's methods are those of its written type's class, also generic or of another package; a call's are
+     * those of the class of its result (see resultClass).
      */
     private fn callees(c: Expr.Call) -> List<Callee> {
         val arity = c.args().size()
@@ -1749,7 +1803,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         val symbol = if (target is Expr.Name && !c.safe()) scope.lookup(target.name()) else null
         val written = symbol?.type()
-        val typeName = if (symbol == null) null else written?.name() ?: createdTypes.get(symbol.pos())
+        val typeName = if (symbol != null) written?.name() ?: createdTypes.get(symbol.pos())
+            else if (target is Expr.Call && !c.safe()) resultClass(target) else null
         val found = if (typeName == null) null else Implementations.typeNamed(file, siblings, typeName)
         val type = found?.decl()
         val methods: List<Decl.Function>? = when (type) {
