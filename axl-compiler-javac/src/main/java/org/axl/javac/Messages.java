@@ -58,6 +58,8 @@ final class Messages {
     private static final Pattern BOUNDS = Pattern.compile(
             "inference variable \\w+ has incompatible bounds; (?:equality constraints|upper bounds): (.+?); lower bounds: ([^;)]+)");
     private static final Pattern UNKNOWN = Pattern.compile("^cannot find symbol; symbol: (variable|method|class) (.+?); location: (.+)$");
+    // javac names no location for the annotation of a class.
+    private static final Pattern UNKNOWN_ANNOTATION = Pattern.compile("^cannot find symbol; symbol: class (\\w+)$");
     private static final Pattern UNKNOWN_STATIC = Pattern.compile("^cannot find symbol; symbol: static (\\w+); location: \\w+ (.+)$");
     // javac names no location for a method `super.m()` does not find.
     private static final Pattern SUPER_METHOD = Pattern.compile("^cannot find symbol; symbol: method (\\w+)\\(.*\\)$");
@@ -190,7 +192,8 @@ final class Messages {
     private static final Pattern ASSIGNMENT = Pattern.compile("^\\s*(\\w+)\\s*[-+*/%]?=(?!=)");
     // The messages of an import that failed, with the name it would have brought in.
     private static final Pattern FAILED_IMPORT = Pattern.compile("^(?:`[\\w.]+` has no function or value `(\\w+)`"
-            + "|unknown type `(?:\\w+\\.)*(\\w+)`; check the spelling$|`(\\w+)` is declared in |`(\\w+)` is private to "
+            + "|unknown type `(?:\\w+\\.)*(\\w+)`; check the spelling$|unknown type `(?:\\w+\\.)+(\\w+)`; (?:`[\\w.]+` is on the "
+            + "classpath: |the classpath has )|`(\\w+)` is declared in |`(\\w+)` is private to "
             + "|`[\\w.]+\\.(\\w+)` is not a type: |`(?:\\w+\\.)*(\\w+)` is the type of the file )");
     private static final Pattern UNKNOWN_USE = Pattern.compile("^unknown (?:function|name|type) `(\\w+)");
     private static final String UNKNOWN_TYPE = "unknown type `";
@@ -1521,6 +1524,10 @@ final class Messages {
                         + similarMethod(location, name, javaLines);
                 default -> unknownType(symbol, text, javaLines);
             };
+        }
+        Matcher unknownAnnotation = UNKNOWN_ANNOTATION.matcher(message);
+        if (unknownAnnotation.find()) {
+            return unknownType(unknownAnnotation.group(1), text, javaLines);
         }
         Matcher notDereferenced = NOT_DEREFERENCED.matcher(message);
         if (notDereferenced.find() && text.contains(".stream().")) {

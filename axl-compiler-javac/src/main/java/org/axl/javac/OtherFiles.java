@@ -103,6 +103,12 @@ final class OtherFiles {
                 return "`" + name + "` is declared in " + declaring + ".axl: `import " + declaring.replace('/', '.') + "."
                         + name + "`";
             }
+            // A class that a new version of its library moved to another package, such as Spring Boot 4's `JdbcTest`.
+            String imported = unknownImport.group(1) + unknownImport.group(2);
+            List<String> moved = classpath.named(unknownImport.group(2)).stream().filter(c -> !c.equals(imported)).toList();
+            if (!moved.isEmpty()) {
+                return message.substring(0, message.indexOf("; ")) + "; " + onClasspath(moved);
+            }
         }
         return Messages.outOfBoundsOf(message, this::typeParameters);
     }

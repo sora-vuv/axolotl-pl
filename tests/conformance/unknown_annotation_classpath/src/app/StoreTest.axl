@@ -1,0 +1,13 @@
+package app
+
+import lib.old.JdbcTest
+
+// Annotations that a new version of their library moved to another package, as Spring Boot 4 moved its test
+// annotations: the import names the new one, as for any type, and the second annotation is reported on its own line.
+@JdbcTest
+@AutoConfigureMockMvc
+class StoreTest {
+    fn works() {
+        println("works")
+    }
+}

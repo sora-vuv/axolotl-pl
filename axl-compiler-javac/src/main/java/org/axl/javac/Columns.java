@@ -33,6 +33,7 @@ final class Columns {
     private static final Pattern PARAMETER_CHECK = Pattern.compile("^\\s*Nulls\\.param\\([\\w$]+, \"[\\w$]+\"\\);$");
     // The Javadoc the generator writes from a doc comment, on lines of the declaration's .axl line.
     private static final Pattern JAVADOC = Pattern.compile("^\\s*(?:/\\*\\*(?: .* \\*/)?|\\*(?: .*)?|\\*/)$");
+    private static final Pattern ANNOTATION = Pattern.compile("@([\\w.]+)");
     private static final Pattern KEPT_INTERRUPT = Pattern.compile("^\\s*if \\(\\w+ instanceof InterruptedException\\) Thread\\.currentThread\\(\\)\\.interrupt\\(\\);$");
 
     private Columns() {}
@@ -344,6 +345,33 @@ final class Columns {
     }
 
     /** The 1-based column in the Java line, counting a tab as one character as the line text does; javac widens tabs. */
+    /**
+     * The .axl line of the annotation javac points at: the generator writes the annotations of a declaration on one Java
+     * line, which maps to the .axl line of the first, so `@AutoConfigureMockMvc` under `@JdbcTest` is looked for on the
+     * lines of annotations that follow.
+     */
+    static int annotationLine(List<String> axlLines, int axlLine, String javaText, long javaColumn) {
+        Matcher annotation = ANNOTATION.matcher(javaText);
+        while (annotation.find()) {
+            if (javaColumn - 1 < annotation.start() || javaColumn - 1 >= annotation.end()) {
+                continue;
+            }
+            String name = annotation.group(1).substring(annotation.group(1).lastIndexOf('.') + 1);
+            Pattern written = Pattern.compile("@(?:[\\w.]+\\.)?" + Pattern.quote(name) + "\\b");
+            for (int line = axlLine; line <= axlLines.size(); line++) {
+                String text = axlLines.get(line - 1).strip();
+                if (written.matcher(text).find()) {
+                    return line;
+                }
+                if (line > axlLine && !text.isEmpty() && !text.startsWith("@") && !text.startsWith("//")) {
+                    break;
+                }
+            }
+            break;
+        }
+        return axlLine;
+    }
+
     static long javaColumn(String[] javaLines, int javaLine, Diagnostic<?> diagnostic) {
         long position = diagnostic.getPosition();
         if (position == Diagnostic.NOPOS || javaLine < 1 || javaLine > javaLines.length) {

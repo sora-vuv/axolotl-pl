@@ -1,0 +1,2 @@
+AXL100 app/StoreTest.axl:3:16: error: unknown type `lib.old.JdbcTest`; `lib.boot.JdbcTest` is on the classpath: `import lib.boot.JdbcTest`
+AXL100 app/StoreTest.axl:8:2: error: unknown type `AutoConfigureMockMvc`; `lib.boot.AutoConfigureMockMvc` is on the classpath: `import lib.boot.AutoConfigureMockMvc`

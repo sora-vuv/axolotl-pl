@@ -75,8 +75,9 @@ public final class DiagnosticTranslator {
             javaText = javaLines[javaLine - 1];
             javaColumn = Columns.javaColumn(javaLines, javaLine, diagnostic);
         }
-        int line = Math.max(source.unit().lineMap().nearestAxlLine(javaLine), 1);
-        String axlText = axlText(source, javaLine);
+        int line = Columns.annotationLine(source.axlLines(), Math.max(source.unit().lineMap().nearestAxlLine(javaLine), 1),
+                javaText, javaColumn);
+        String axlText = line <= source.axlLines().size() ? source.axlLines().get(line - 1) : "";
         int column = Columns.find(javaLines, source.unit().lineMap(), javaLine, javaColumn,
                 axlText, Messages.placement(translated.message(), javaText));
         var result = new AxlDiagnostic(source.displayPath(), line, column, severity, translated.code(),

@@ -211,13 +211,13 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
             return null;
         }
         int javaLine = (int) diagnostic.getLineNumber();
-        int axlLine = Math.max(1, mapping.lineMap().nearestAxlLine(javaLine));
         String message = DiagnosticTranslator.oneLine(diagnostic.getMessage(Locale.ROOT));
         long javaColumn = Columns.javaColumn(mapping.javaLines(), javaLine, diagnostic);
+        String javaText = javaLine >= 1 && javaLine <= mapping.javaLines().length ? mapping.javaLines()[javaLine - 1] : "";
         AxlFile axl = mapping.axl();
+        int axlLine = Columns.annotationLine(axl.lines, Math.max(1, mapping.lineMap().nearestAxlLine(javaLine)), javaText, javaColumn);
         String axlText = axlLine <= axl.lines.size() ? axl.lines.get(axlLine - 1) : "";
         Messages.Translated result = Messages.translate(message, mapping.javaLines(), javaLine, javaColumn, axlText);
-        String javaText = javaLine >= 1 && javaLine <= mapping.javaLines().length ? mapping.javaLines()[javaLine - 1] : "";
         int column = Columns.find(mapping.javaLines(), mapping.lineMap(), javaLine, javaColumn, axlText,
                 Messages.placement(result.message(), javaText));
         String translated = otherFiles().reword(result.message());
