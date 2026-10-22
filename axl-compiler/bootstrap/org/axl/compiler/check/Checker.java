@@ -1407,7 +1407,7 @@ import org.axl.compiler.ast.TypeRef;
                 call(e$4);
             }
             case Expr.GenericNew e$5 -> {
-                exprs(e$5.args());
+                genericNew(e$5);
             }
             case Expr.MethodRef e$6 -> {
                 expr(e$6.target());
@@ -2448,6 +2448,29 @@ import org.axl.compiler.ast.TypeRef;
             diagnostics.add(AxlDiagnostic.warning(file.path(), type.pos().line(), type.pos().column(), ErrorCode.SYNTAX,
                     "write `Int` instead of `Integer`; they are the same type, and `Int?` allows null"));
         }
+    }
+    private void genericNew(Expr.GenericNew e) {
+        final var dot = e.type().lastIndexOf(".");
+        final var owner = (dot < 0 ? null : Libraries.classNamed(file, classes, e.type().substring(0, dot)));
+        final var method = e.type().substring(dot + 1);
+        if (owner != null && classes.shape(owner.name() + "." + method) == null && !classes.signatures(owner.name(), method).isEmpty()) {
+            final var arguments = String.join(", ", Nulls.stream(e.typeArgs()).map(Nulls.nonNull(a -> Implementations.text(a))).toList());
+            final var result = classes.result(owner.name(), method, e.args().size());
+            final var resultShape = (result == null ? null : classes.shape(result));
+            final var simple = (result == null ? "Type" : result.substring(result.lastIndexOf(".") + 1));
+            final var generic = resultShape != null && resultShape.typeParameters().size() == e.typeArgs().size();
+            final var call = e.type() + ((e.args().isEmpty() ? "()" : "(...)"));
+            error(e.pos(), ErrorCode.SYNTAX, "`" + method + "` is a method of `" + e.type().substring(0, dot) + "`, and Axolotl has no " +
+                    "type arguments on calls; remove `<" +
+                    arguments +
+                    ">` and give the type to the value instead: `val v: " +
+                    simple +
+                    ((generic ? "<" + arguments + ">" : "")) +
+                    " = " +
+                    call +
+                    "`");
+        }
+        exprs(e.args());
     }
     private void error(Pos pos, ErrorCode code, String message) {
         diagnostics.add(AxlDiagnostic.error(file.path(), pos.line(), pos.column(), code, message));

@@ -590,7 +590,8 @@ private fn withMethods(given: Map<String, Given>, methods: List<Decl.Function>) 
     return given
 }
 
-private fn text(type: TypeRef) -> String {
+/** A type as it is written, `Map<String, Int?>`. */
+fn text(type: TypeRef) -> String {
     val args = type.args() |> map { a -> text(a) }
     val written = if (args.isEmpty()) type.name() else type.name() + "<" + String.join(", ", args) + ">"
     return if (type.nullable()) written + "?" else written

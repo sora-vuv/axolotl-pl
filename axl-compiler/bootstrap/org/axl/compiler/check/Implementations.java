@@ -682,7 +682,8 @@ import org.axl.compiler.ast.TypeRef;
         }
         return given;
     }
-    private static String text(TypeRef type) {
+    public static String text(TypeRef type) {
+        Nulls.param(type, "type");
         final var args = Nulls.stream(type.args()).map(Nulls.asGiven(a -> text(a))).toList();
         final var written = (args.isEmpty() ? type.name() : type.name() + "<" + String.join(", ", args) + ">");
         return (type.nullable() ? written + "?" : written);

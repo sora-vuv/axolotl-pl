@@ -1,0 +1,9 @@
+package app
+
+// Java writes `Requests.<Object>GET("/items")`; a capitalized method looks like a nested class with type arguments.
+fn main() {
+    val get = Requests.GET<Object>("/items")
+    val path = Requests.PATH<Object>("/items")
+    val builder = Requests.Builder<String>("/")
+    println(get.uri() + path + builder)
+}
