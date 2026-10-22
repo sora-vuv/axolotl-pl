@@ -118,6 +118,8 @@ import org.axl.compiler.check.Whens;
     public int nestedValues;
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     public boolean valueStage;
+    public boolean readsCopies;
+    public final IdentityHashMap<Stmt, WhenForm> ifTails;
     public Generator(SourceFile file, Analysis analysis, Options options, Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes, Set<String> probed) {
         Nulls.param(file, "file");
         Nulls.param(analysis, "analysis");
@@ -184,6 +186,8 @@ import org.axl.compiler.check.Whens;
         this.collectionLocals = new HashSet<String>();
         this.nestedValues = 0;
         this.valueStage = false;
+        this.readsCopies = false;
+        this.ifTails = new IdentityHashMap<Stmt, WhenForm>();
     }
     public void emitFile() {
         final var packageName = Nulls.or(file.packageName(), () -> "");
@@ -1654,7 +1658,12 @@ import org.axl.compiler.check.Whens;
         final var line = exprStmt.pos().line();
         final var e = withoutParens(exprStmt.expr());
         final var condition = runsWhen(e);
-        if (e instanceof Expr.When e$1) {
+        final var tail = ifTails.remove(exprStmt);
+        if (Nulls.same(tail, WhenForm.RESULT)) {
+            returnStatement(new Return(exprStmt.pos(), exprStmt.expr()));
+        } else if (tail != null) {
+            emitYield(exprStmt);
+        } else if (e instanceof Expr.When e$1) {
             emitWhen(line, e$1, "", WhenForm.STATEMENT);
         } else if (e instanceof Expr.Throw e$2) {
             withCopies(line, e$2.value(), () -> em.line(line, "throw " + lifted(line, e$2.value()).code() + ";"));
@@ -1914,8 +1923,9 @@ import org.axl.compiler.check.Whens;
         final var bindingName = w.bindingName();
         final var subjectType = typeOf(w.subject());
         final var byIndex = switchesByIndex(w, subjectType);
+        final var gives = form == WhenForm.VALUE || form == WhenForm.EXPRESSION;
         withCopies(line, w.subject(), () -> {
-            if (bindingName != null || byIndex) {
+            if (bindingName != null || (byIndex && (form != WhenForm.EXPRESSION || !isPure(w.subject())))) {
                 final var name = Nulls.or(bindingName, () -> "") + "$e" + newPattern();
                 em.line(line, "final var " + name + " = " + lifted(line, w.subject()).code() + ";");
                 subject.add(name);
@@ -1932,7 +1942,7 @@ import org.axl.compiler.check.Whens;
         em.indent();
         final var outerValues = whenValues;
         final var outerElse = elseLabel;
-        whenValues = (form == WhenForm.VALUE ? armValues(w) : List.of());
+        whenValues = (gives ? armValues(w) : List.of());
         elseLabel = elseLabelOf(w, subjectType, byIndex);
         final var outerSubject = subjectTypeOf;
         subjectTypeOf = subjectType;
@@ -1956,6 +1966,38 @@ import org.axl.compiler.check.Whens;
         }
         em.dedent();
         em.line(w.end().line(), (form == WhenForm.VALUE ? "};" : "}"));
+    }
+    /**
+     * A `when` inside an expression that is not split into statements: a lambda of one expression, a branch of an `if`
+     * value, what `?.`, `?:` and `attempt` run in a lambda, or the value of a top-level `val`. It is a Java switch
+     * expression; one that needs statements for its subject is wrapped in a switch whose block holds them.
+     */
+    private String inlineWhen(Expr.When w, boolean inLambda) {
+        final var line = w.pos().line();
+        final var subject = w.subject();
+        final var statements = w.bindingName() != null || (switchesByIndex(w, typeOf(subject)) && !isPure(subject)) ||
+                !Captures.capturedIn(subject, analysis).isEmpty();
+        final var outer = em;
+        final var outerCopied = readsCopies;
+        em = new Emitter();
+        readsCopies = readsCopies || inLambda;
+        if (statements) {
+            em.line(line, "switch (0) {");
+            em.indent();
+            em.line(line, "default -> {");
+            em.indent();
+            emitWhen(line, w, "yield ", WhenForm.VALUE);
+            em.dedent();
+            em.line(w.end().line(), "}");
+            em.dedent();
+            em.line(w.end().line(), "}");
+        } else {
+            emitWhen(line, w, "", WhenForm.EXPRESSION);
+        }
+        final var code = em.inlined();
+        em = outer;
+        readsCopies = outerCopied;
+        return code;
     }
     /**
      * A name narrowed by an earlier test is switched on as it was declared: its `is` branches may test
@@ -2079,7 +2121,7 @@ import org.axl.compiler.check.Whens;
     private void emitBranch(Expr.Arm arm, String label, Map<String, String> narrowing, WhenForm form) {
         final var line = arm.pos().line();
         final var single = singleExpression(arm);
-        if (form == WhenForm.VALUE && single != null) {
+        if ((form == WhenForm.VALUE || form == WhenForm.EXPRESSION) && single != null) {
             if (single instanceof Expr.Throw single$1 && !Lifts.needed(single$1.value())) {
                 em.line(line, label + " -> throw " + narrowedValue(narrowing, () -> expr(single$1.value())) + ";");
                 return;
@@ -2098,21 +2140,30 @@ import org.axl.compiler.check.Whens;
     }
     private void emitArmBody(Expr.Arm arm, WhenForm form) {
         final var body = (form == WhenForm.RESULT ? Whens.returning(arm) : arm.body());
+        final var tails = (form == WhenForm.STATEMENT || body.isEmpty() ? null : Whens.ifValues(body.getLast()));
+        if (tails != null) {
+            for (final var tail : tails) {
+                ifTails.put(tail, form);
+            }
+        }
         var i = 0;
         while (i < body.size()) {
             final var stmt = body.get(i);
             final var last = i == body.size() - 1;
-            if (form == WhenForm.VALUE && last && stmt instanceof Stmt.ExprStmt stmt$1 && !(stmt$1.expr() instanceof Expr.Throw)) {
-                final var valueLine = stmt$1.pos().line();
-                withCopies(valueLine, stmt$1.expr(), () -> {
-                    final var code = lifted(valueLine, stmt$1.expr()).code();
-                    em.line(valueLine, "yield " + boxedBranch(code, stmt$1.expr(), whenValues) + ";");
-                });
+            if ((form == WhenForm.VALUE || form == WhenForm.EXPRESSION) && last && stmt instanceof Stmt.ExprStmt stmt$1 && !(stmt$1.expr() instanceof Expr.Throw)) {
+                emitYield(stmt$1);
             } else {
                 statement(stmt);
             }
             i += 1;
         }
+    }
+    private void emitYield(Stmt.ExprStmt stmt) {
+        final var valueLine = stmt.pos().line();
+        withCopies(valueLine, stmt.expr(), () -> {
+            final var code = lifted(valueLine, stmt.expr()).code();
+            em.line(valueLine, "yield " + boxedBranch(code, stmt.expr(), whenValues) + ";");
+        });
     }
     private void emitFor(Stmt.For loop) {
         final var line = loop.pos().line();
@@ -2749,7 +2800,7 @@ import org.axl.compiler.check.Whens;
                 throw new IllegalStateException("try at " + e$19.pos() + " should have been lifted");
             }
             case Expr.When e$20 -> {
-                throw new IllegalStateException("when at " + e$20.pos() + " should have been lifted");
+                return inlineWhen(e$20, inLambda);
             }
         }
     }
@@ -2770,7 +2821,7 @@ import org.axl.compiler.check.Whens;
         if (known != null) {
             return (known.startsWith("@") || known.startsWith("!") ? known.substring(known.lastIndexOf(":") + 1) : known);
         }
-        if (inLambda && analysis.mutableRefs().contains(n)) {
+        if ((inLambda || readsCopies) && analysis.mutableRefs().contains(n)) {
             return copies.getOrDefault(n.name(), n.name());
         }
         final var late = lateProperty(n) != null;
@@ -4085,7 +4136,9 @@ import org.axl.compiler.check.Whens;
     /** The body of a lambda that becomes a Java lambda with an expression body. */
     private @Nullable Expr javaExpression(Expr.Lambda l) {
         final var single = lambdaExpression(l.body());
-        return (single != null && !Checker.isAttemptStatement(single, valueStage) && !safeCallWithoutResult(single) ? single : null);
+        return (single != null && !Checker.isAttemptStatement(single, valueStage) && !Checker.isWhenStatement(single, valueStage) &&
+                !safeCallWithoutResult(single) ?
+                single : null);
     }
     private String lambdaCodeIn(Expr.Lambda l) {
         final var params = lambdaParams(l);
@@ -4105,6 +4158,12 @@ import org.axl.compiler.check.Whens;
         returnType = null;
         em = new Emitter();
         em.indent();
+        final var tails = (Checker.isIfValue(body, valueStage) ? Whens.ifValues(body.getFirst()) : null);
+        if (tails != null) {
+            for (final var tail : tails) {
+                ifTails.put(tail, WhenForm.RESULT);
+            }
+        }
         emitStatements(body);
         final var block = em.embedded();
         em = outer;
@@ -4870,8 +4929,11 @@ import org.axl.compiler.check.Whens;
     private static final Set<String> INTERRUPT_CATCHERS = Set.of("Exception", "Throwable", "java.lang.Exception", "java.lang.Throwable");
     private static final Set<String> UNCHECKED_ROOTS = Set.of("java.lang.RuntimeException", "java.lang.Error");
     private static final Set<String> CATCH_ALL = Set.of("java.lang.Exception", "java.lang.Throwable");
-    /** Where a `when` stands: what its branches do with their value. */
-    public enum WhenForm { STATEMENT, RESULT, VALUE }
+    /**
+     * Where a `when` stands: what its branches do with their value. An EXPRESSION is a value inside an expression that
+     * cannot be split into statements, such as a lambda of one expression: a switch expression without statements before it.
+     */
+    public enum WhenForm { STATEMENT, RESULT, VALUE, EXPRESSION }
     /** Code of an expression whose `try`s and `mapResult`s were moved into statements before it. */
     public record Lifted(String code, boolean pure) {
         public Lifted {
@@ -5425,14 +5487,17 @@ import org.axl.compiler.check.Whens;
         final var type = c.type();
         return type != null && type.name().equals(subjectType.name());
     }
-    /** The value each branch of a `when` gives: its last expression, unless it throws. */
+    /** The value each branch of a `when` gives: its last expression, unless it throws, or those of the `if` that ends it. */
     private static List<Expr> armValues(Expr.When w) {
         final var values = new ArrayList<Expr>();
         for (final var arm : w.arms()) {
             final var body = arm.body();
             final var last = (body.isEmpty() ? null : body.getLast());
+            final var tails = (last == null ? null : Whens.ifValues(last));
             if (last instanceof Stmt.ExprStmt last$1 && !(last$1.expr() instanceof Expr.Throw)) {
                 values.add(last$1.expr());
+            } else if (tails != null) {
+                values.addAll(Nulls.stream(tails).map(Nulls.nonNull(t -> t.expr())).toList());
             }
         }
         return values;
