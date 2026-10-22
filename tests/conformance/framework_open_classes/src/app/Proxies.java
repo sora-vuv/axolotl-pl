@@ -54,4 +54,18 @@ public final class Proxies {
             }
         };
     }
+
+    public static Main.Tally around(Main.Tally target) {
+        return new Main.Tally() {
+            @Override
+            public void record() {
+                target.record();
+            }
+
+            @Override
+            public int calls() {
+                return target.calls();
+            }
+        };
+    }
 }

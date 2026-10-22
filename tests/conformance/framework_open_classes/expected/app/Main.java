@@ -49,6 +49,15 @@ import org.springframework.transaction.annotation.Transactional;
             return 3 * radius * radius;
         }
     }
+    @Service public static class Tally {
+        public int calls = 0;
+        @Transactional public void record() {
+            calls += 1;
+        }
+        public int calls() {
+            return calls;
+        }
+    }
     public static final class Plain {
         public String text() {
             return "plain";
@@ -67,6 +76,10 @@ import org.springframework.transaction.annotation.Transactional;
             case Circle shape$1 -> "a circle of area " + shape$1.area();
         };
         System.out.println(kind);
+        final var tally = Proxies.around(new Tally());
+        tally.record();
+        tally.record();
+        System.out.println("recorded " + tally.calls());
         System.out.println(new Plain().text() + " " + new Point(1, 2));
     }
 }

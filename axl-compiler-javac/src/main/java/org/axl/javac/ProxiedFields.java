@@ -1,0 +1,109 @@
+package org.axl.javac;
+
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.TaskEvent;
+import com.sun.source.util.TaskListener;
+import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.Trees;
+import java.util.ArrayList;
+import java.util.List;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.tools.Diagnostic;
+
+/**
+ * A class of the build that frameworks may subclass is the only one the generator leaves without `final`. Spring's
+ * CGLIB proxy of such a bean is a subclass object with fields of its own, left at 0 or null, that passes each method
+ * call on to the bean: `svc.calls` from outside reads the proxy's field and gives a wrong value without a word, while
+ * `svc.count()` is right. The receiver is often a bean from `getBean` or a Java method, whose type only javac knows.
+ */
+final class ProxiedFields implements TaskListener {
+
+    static final String PREFIX = "proxied field: ";
+
+    private final Trees trees;
+    // Printed once every class is analyzed, as RawTypes does.
+    private final List<Runnable> found = new ArrayList<>();
+
+    ProxiedFields(JavacTask task) {
+        this.trees = Trees.instance(task);
+    }
+
+    @Override
+    public void finished(TaskEvent event) {
+        if (event.getKind() == TaskEvent.Kind.ANALYZE && NullChecker.isGenerated(event.getCompilationUnit())) {
+            new Scanner(event.getCompilationUnit()).scan(new TreePath(event.getCompilationUnit()), null);
+        }
+    }
+
+    void report() {
+        found.forEach(Runnable::run);
+        found.clear();
+    }
+
+    static String message(String name, String owner, boolean set) {
+        String verb = set ? "set" : "read";
+        return "`" + name + "` of `" + owner + "` is " + verb + " through Spring's proxy, which has its own fields; " + verb
+                + " it through a method of `" + owner + "`";
+    }
+
+    private final class Scanner extends TreePathScanner<Void, Void> {
+
+        private final CompilationUnitTree unit;
+
+        Scanner(CompilationUnitTree unit) {
+            this.unit = unit;
+        }
+
+        @Override
+        public Void visitMemberSelect(MemberSelectTree select, Void unused) {
+            Element member = trees.getElement(getCurrentPath());
+            // javac copies the value of a constant into the code that reads it.
+            boolean checked = member instanceof VariableElement field && member.getKind() == ElementKind.FIELD
+                    && !member.getModifiers().contains(Modifier.STATIC) && field.getConstantValue() == null;
+            if (checked && proxied(member.getEnclosingElement()) && !inside(member.getEnclosingElement())) {
+                String message = PREFIX + message(member.getSimpleName().toString(),
+                        member.getEnclosingElement().getSimpleName().toString(), assigned(select));
+                found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, select, unit));
+            }
+            return super.visitMemberSelect(select, unused);
+        }
+
+        /** A named class of an .axl file without `final`. */
+        private boolean proxied(Element owner) {
+            if (!(owner instanceof TypeElement type) || owner.getKind() != ElementKind.CLASS
+                    || owner.getModifiers().contains(Modifier.FINAL) || type.getNestingKind() == NestingKind.LOCAL
+                    || type.getNestingKind() == NestingKind.ANONYMOUS) {
+                return false;
+            }
+            TreePath declaration = trees.getPath(owner);
+            return declaration != null && NullChecker.isGenerated(declaration.getCompilationUnit());
+        }
+
+        private boolean assigned(MemberSelectTree select) {
+            Tree parent = getCurrentPath().getParentPath().getLeaf();
+            return parent instanceof AssignmentTree a && a.getVariable() == select
+                    || parent instanceof CompoundAssignmentTree c && c.getVariable() == select;
+        }
+
+        private boolean inside(Element owner) {
+            for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
+                if (path.getLeaf() instanceof ClassTree && owner.equals(trees.getElement(path))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+}

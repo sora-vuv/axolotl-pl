@@ -1,0 +1,45 @@
+package app
+
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+interface Named {
+    val name: String
+}
+
+// Spring's proxy of a service is a subclass object with fields of its own: code outside the class reads its state
+// through methods.
+@Service
+class Counter(val owner: String) : Named {
+    val name: String = owner.toUpperCase()
+    val unit: String = "visits"
+    var calls: Int = 0
+
+    @Transactional
+    fn record() {
+        calls += 1
+    }
+
+    fn calls() -> Int = calls
+
+    fn merge(other: Counter) {
+        calls += other.calls
+    }
+}
+
+// A class without such an annotation is final, and so is a data class with one.
+class Plain(var size: Int)
+
+@Service
+data class Point(val x: Int, val y: Int)
+
+fn report(counter: Counter) -> String {
+    counter.calls = 0
+    counter.calls += 1
+    return counter.owner + " " + counter.calls + " " + counter.calls() + " " + counter.name() + " " + counter.unit
+}
+
+fn plain(p: Plain, point: Point) -> Int {
+    p.size = 2
+    return p.size + point.x()
+}
