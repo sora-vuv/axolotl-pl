@@ -16,6 +16,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,8 +25,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.tools.JavaFileManager;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.StandardLocation;
 import org.axl.compiler.LineMap;
 
 /** Replaces errors and warnings in generated files with the same message at the .axl position. */
@@ -74,7 +78,9 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
 
     private final Log log;
     private final JCDiagnostic.Factory factory;
+    private final JavaFileManager fileManager;
     private final List<DiagnosticsPlugin.Root> roots;
+    private OtherFiles otherFiles;
     private final Map<Path, Mapping> mappings = new HashMap<>();
     private final Set<String> reported = new HashSet<>();
     private final Set<String> javaPositions = new HashSet<>();
@@ -86,9 +92,36 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
     AxlDiagnosticHandler(Context context, List<DiagnosticsPlugin.Root> roots) {
         this.log = Log.instance(context);
         this.factory = JCDiagnostic.Factory.instance(context);
+        this.fileManager = context.get(JavaFileManager.class);
         this.roots = roots;
         install(log);
         withColumns(log);
+    }
+
+    /**
+     * The other generated files, read at the first error, so that a message about a type of another .axl file names the
+     * import it needs, as the `axl` command does.
+     */
+    private OtherFiles otherFiles() {
+        if (otherFiles == null) {
+            List<GeneratedSource> sources = new ArrayList<>();
+            for (DiagnosticsPlugin.Root root : roots) {
+                try {
+                    sources.addAll(GeneratedSources.load(root.generated(), root.sources(), Path::toString));
+                } catch (IOException | UncheckedIOException e) {
+                    // The messages lose only the hint that the files of this directory would give.
+                }
+            }
+            otherFiles = new OtherFiles(sources);
+            Iterable<? extends Path> classpath = fileManager instanceof StandardJavaFileManager standard
+                    ? standard.getLocationAsPaths(StandardLocation.CLASS_PATH) : null;
+            if (classpath != null) {
+                List<Path> entries = new ArrayList<>();
+                classpath.forEach(entries::add);
+                otherFiles.classpath(entries);
+            }
+        }
+        return otherFiles;
     }
 
     /**
@@ -179,14 +212,14 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
         AxlFile axl = mapping.axl();
         String axlText = axlLine <= axl.lines.size() ? axl.lines.get(axlLine - 1) : "";
         Messages.Translated result = Messages.translate(message, mapping.javaLines(), javaLine, javaColumn, axlText);
-        String translated = result.message();
+        String javaText = javaLine >= 1 && javaLine <= mapping.javaLines().length ? mapping.javaLines()[javaLine - 1] : "";
+        int column = Columns.find(mapping.javaLines(), mapping.lineMap(), javaLine, javaColumn, axlText,
+                Messages.placement(result.message(), javaText));
+        String translated = otherFiles().reword(result.message());
         String check = type == DiagnosticType.WARNING ? ErrorProneMessages.check(message) : null;
         if (check != null && namedChecks.add(check)) {
             translated += ErrorProneMessages.suppression(check);
         }
-        String javaText = javaLine >= 1 && javaLine <= mapping.javaLines().length ? mapping.javaLines()[javaLine - 1] : "";
-        int column = Columns.find(mapping.javaLines(), mapping.lineMap(), javaLine, javaColumn, axlText,
-                Messages.placement(translated, javaText));
         DiagnosticType severity = Messages.alwaysFailsUnhandled(message, javaText) ? DiagnosticType.ERROR : type;
         // The code ends the message, as the `axl` command prints it, so that docs/errors.md can be looked up.
         JCDiagnostic moved = factory.create(severity, new DiagnosticSource(axl, log),

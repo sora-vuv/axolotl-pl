@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import javax.tools.Diagnostic;
@@ -113,6 +114,26 @@ class DiagnosticsPluginTest {
                 """);
         assertTrue(error.getMessage(Locale.ROOT).contains("`w` is not nullable"), error.getMessage(Locale.ROOT));
         assertFalse(Files.exists(tmp.resolve("classes/app/Main.class")));
+    }
+
+    @Test
+    void namesTheFileThatDeclaresATypeOfTheBuild(@TempDir Path tmp) throws Exception {
+        Path sources = tmp.resolve("src");
+        Path generated = tmp.resolve("gen");
+        List<Path> javaFiles = new ArrayList<>();
+        for (String[] file : List.of(
+                new String[] {"model/Book.axl", "package model\n\ndata class Book(val title: String)\n\ndata class BookDraft(val title: String)\n"},
+                new String[] {"app/Main.axl", "package app\n\nimport model.BookDraft\n\nfn draft() -> BookDraft = BookDraft(\"t\")\n"})) {
+            Path axl = sources.resolve(file[0]);
+            Files.createDirectories(axl.getParent());
+            Files.writeString(axl, file[1]);
+            javaFiles.add(Translator.translate(file[0], file[0], file[1]).unit().writeTo(generated));
+        }
+        var root = new DiagnosticsPlugin.Root(generated, sources);
+        JavaCompilation.Outcome outcome = JavaCompilation.compile(javaFiles, RuntimeClasspath.entries(), tmp.resolve("classes"),
+                List.of("-processorpath", System.getProperty("java.class.path"), DiagnosticsPlugin.option(List.of(root))), false);
+        Diagnostic<?> error = outcome.diagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR).findFirst().orElseThrow();
+        assertEquals("`BookDraft` is declared in model/Book.axl: `import model.Book.BookDraft` [AXL100]", error.getMessage(Locale.ROOT));
     }
 
     @Test
