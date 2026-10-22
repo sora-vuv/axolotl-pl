@@ -89,4 +89,13 @@ public interface JavaClasses {
     default String validated(String qualifiedName, String name, int arity) {
         return null;
     }
+
+    /**
+     * The canonical names of the annotations on the class, such as those on an annotation type; empty when it
+     * cannot be read. The translator follows them from an annotation of a class to the annotations it stands for,
+     * as `@Service` stands for `@Component`.
+     */
+    default List<String> annotations(String qualifiedName) {
+        return List.of();
+    }
 }

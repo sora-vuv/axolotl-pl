@@ -83,4 +83,11 @@ class ReflectedClassesTest {
         assertNull(classes.validated("java.util.Objects", "toString", 1));
         assertNull(classes.validated("java.util.Objects", "requireNonNull", 3));
     }
+
+    @Test
+    void readsTheAnnotationsKeptAtRunTime() {
+        assertEquals(List.of("java.lang.annotation.Documented", "java.lang.annotation.Retention", "java.lang.annotation.Target"),
+                classes.annotations("java.lang.FunctionalInterface").stream().sorted().toList());
+        assertEquals(List.of(), classes.annotations("java.util.NoSuchClass"));
+    }
 }

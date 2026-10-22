@@ -46,6 +46,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, List<Signature>> signatures = new HashMap<>();
     private final Map<String, String> results = new HashMap<>();
     private final Map<String, String> validated = new HashMap<>();
+    private final Map<String, List<String>> annotations = new HashMap<>();
     private final boolean keepOpen;
     private StandardJavaFileManager files;
     private Elements elements;
@@ -108,6 +109,14 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             validated.put(key, readValidated(qualifiedName, name, arity));
         }
         return validated.get(key);
+    }
+
+    @Override
+    public synchronized List<String> annotations(String qualifiedName) {
+        if (!annotations.containsKey(qualifiedName)) {
+            annotations.put(qualifiedName, readAnnotations(qualifiedName));
+        }
+        return annotations.get(qualifiedName);
     }
 
     @Override
@@ -268,6 +277,21 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             return result;
         } catch (RuntimeException e) {
             return null;
+        } finally {
+            release();
+        }
+    }
+
+    private List<String> readAnnotations(String qualifiedName) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) {
+                return List.of();
+            }
+            return type.getAnnotationMirrors().stream()
+                    .map(m -> ((TypeElement) m.getAnnotationType().asElement()).getQualifiedName().toString()).toList();
+        } catch (RuntimeException e) {
+            return List.of();
         } finally {
             release();
         }

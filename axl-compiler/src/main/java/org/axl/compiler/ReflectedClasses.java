@@ -184,6 +184,24 @@ public final class ReflectedClasses implements JavaClasses {
         }
     }
 
+    /** Reflection sees the annotations kept at run time only, which those that frameworks read are. */
+    @Override
+    public List<String> annotations(String qualifiedName) {
+        Class<?> type = load(qualifiedName);
+        if (type == null) {
+            return List.of();
+        }
+        try {
+            List<String> names = new ArrayList<>();
+            for (Annotation annotation : type.getDeclaredAnnotations()) {
+                names.add(annotation.annotationType().getCanonicalName());
+            }
+            return names;
+        } catch (LinkageError | TypeNotPresentException | java.lang.annotation.AnnotationFormatError e) {
+            return List.of();
+        }
+    }
+
     /** The class a method returns when that is the type of its first parameter, "" for a type variable, or null. */
     private static String validatedType(Method method) {
         Type parameter = method.getGenericParameterTypes()[0];

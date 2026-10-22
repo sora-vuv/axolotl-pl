@@ -63,7 +63,18 @@ class JavacClassesTest {
                     record Square<T>(T side, boolean filled) implements Shapes<T> {}
                 }
                 """);
+        Files.writeString(sources.resolve("Service.java"), """
+                package lib;
+
+                @Component
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.CLASS)
+                public @interface Service {}
+
+                @interface Component {}
+                """);
         try (var classes = new JavacClasses(List.of(), List.of(tmp.resolve("src")))) {
+            assertEquals(List.of("lib.Component", "java.lang.annotation.Retention"), classes.annotations("lib.Service"));
+            assertEquals(List.of(), classes.annotations("lib.NoSuchClass"));
             assertTrue(classes.methods("lib.Feed").contains(new JavaClasses.MethodShape("next", List.of(), true)));
             assertTrue(classes.methods("lib.Feed").contains(new JavaClasses.MethodShape("push", List.of(true), false)));
             JavaClasses.ClassShape square = classes.shape("lib.Shapes.Square");
