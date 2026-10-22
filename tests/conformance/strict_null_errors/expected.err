@@ -1,1 +1,1 @@
-AXL102 app/Main.axl:7:18: error: `home` may be null: it holds the result of a JDK method that returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:7:18: error: `home` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`

@@ -1,6 +1,6 @@
 package app
 
 fn homeLength() -> Int {
-    val home = System.getenv("HOME")
+    val home = System.getProperty("user.home", "")
     return home.length()
 }
