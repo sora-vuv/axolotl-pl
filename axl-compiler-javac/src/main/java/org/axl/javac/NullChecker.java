@@ -2011,11 +2011,18 @@ final class NullChecker implements TaskListener {
                     .anyMatch(c -> method.equals(c.getAccessor()));
         }
 
-        /** A local, a parameter, `this`, a class, or a `val` property of one: what no call can change. */
+        /**
+         * A local, a parameter, `this`, a class, or a `val` property of one, also a data class field read through its
+         * accessor: what no call can change.
+         */
         private boolean stable(ExpressionTree expression) {
             ExpressionTree e = unwrap(expression);
             Element element = element(e);
-            if (element == null || e instanceof MethodInvocationTree) {
+            if (e instanceof MethodInvocationTree call) {
+                return element instanceof ExecutableElement method && isRecordAccessor(method)
+                        && call.getMethodSelect() instanceof MemberSelectTree select && stableReceiver(select.getExpression());
+            }
+            if (element == null) {
                 return false;
             }
             if (element.getKind() != ElementKind.FIELD) {
@@ -2541,7 +2548,10 @@ final class NullChecker implements TaskListener {
             if (e instanceof MethodInvocationTree || e instanceof MemberSelectTree) {
                 Element element = element(e);
                 String name = element != null && element.getKind() == ElementKind.FIELD ? "the value of `" + name(e) + "`"
-                        : interfaceValue(e, element) ? "the value `" + element.getSimpleName() + "` of the interface"
+                        : element instanceof ExecutableElement method && isRecordAccessor(method)
+                        ? "the value of `" + element.getSimpleName() + "`"
+                        : interfaceValue(e, element) || element != null && isAxolotlCode(element) && interfaceMember(e, element)
+                        ? "the value `" + element.getSimpleName() + "` of the interface"
                         : "the result of `" + name(e) + "`";
                 return switch (origin) {
                     case PLATFORM -> name + " comes from Java code without nullness annotations and may be null";
@@ -2559,6 +2569,13 @@ final class NullChecker implements TaskListener {
         private boolean isThrowable(Element type) {
             TypeElement throwable = elements.getTypeElement("java.lang.Throwable");
             return type instanceof TypeElement t && throwable != null && types.isSubtype(t.asType(), throwable.asType());
+        }
+
+        /** `x.label` of an interface `val`, which Java reads as `x.label()`. */
+        private static boolean interfaceMember(ExpressionTree e, Element element) {
+            return e instanceof MethodInvocationTree call && call.getArguments().isEmpty()
+                    && element.getModifiers().contains(javax.lang.model.element.Modifier.ABSTRACT)
+                    && element.getEnclosingElement().getKind() == ElementKind.INTERFACE;
         }
 
         /** `label` read by a method of the interface that declares it: Java's `label()`, which each implementation gives. */

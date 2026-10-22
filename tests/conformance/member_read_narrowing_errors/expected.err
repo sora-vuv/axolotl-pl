@@ -1,0 +1,1 @@
+AXL102 app/Main.axl:28:24: error: the value `label` of the interface may be null; a null check does not narrow a `var` property, a value of an interface or the result of a call, which may change in between; copy it to a local `val` first, or use `?.`, `?:` or `!!`

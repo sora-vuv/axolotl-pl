@@ -24,7 +24,7 @@ import java.util.List;
     @SuppressWarnings("EffectivelyPrivate") private record Pair(String left, String right) {}
     public static int last(Chunk c) {
         Nulls.param(c, "c");
-        return c.position + c.lines.size() - 1;
+        return c.position() + c.lines().size() - 1;
     }
     public static <T extends @Nullable Object> T first(List<T> items, T fallback) {
         Nulls.param(items, "items");

@@ -1,0 +1,35 @@
+package app
+
+interface Labeled {
+    val label: String?
+}
+
+data class Person(val name: String, val nick: String?, val label: String?) : Labeled
+data class Team(val lead: Person)
+
+// A data class field cannot change, so a null check narrows it, also through another field; an interface `val` is a
+// method each implementation gives, which may give another value the next time.
+fn nick(p: Person) -> Int {
+    if (p.nick != null) {
+        return p.nick.length()
+    }
+    return 0
+}
+
+fn leadNick(t: Team) -> Int {
+    if (t.lead.nick == null) {
+        return 0
+    }
+    return t.lead.nick.length()
+}
+
+fn label(l: Labeled) -> Int {
+    if (l.label != null) {
+        return l.label.length()
+    }
+    return 0
+}
+
+fn main() {
+    println(nick(Person("a", "bb", null)) + leadNick(Team(Person("a", "ccc", null))) + label(Person("a", null, "x")))
+}

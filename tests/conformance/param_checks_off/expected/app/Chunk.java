@@ -17,6 +17,6 @@ import java.util.List;
         }
     }
     public static int last(Chunk c) {
-        return c.position + c.lines.size() - 1;
+        return c.position() + c.lines().size() - 1;
     }
 }

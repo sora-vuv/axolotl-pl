@@ -7,7 +7,7 @@ sealed interface Failure {
 data class Missing(val id: Long, val reason: String) : Failure
 data class Clash(val key: String, val reason: String) : Failure
 
-// A parameter or a `val` is narrowed inside the `when`; after it, the read misses the method of the interface.
+// A parameter or a `val` is narrowed inside the `when`; after it, it reads the `val` of the interface.
 fn status(failure: Failure) -> String {
     val code = when (failure) {
         is Missing -> 404
