@@ -191,6 +191,18 @@ public final class SourceParser {
         }
     }
 
+    /** `reader.readValues<Entry>(json)`, Java's `reader.<Entry>readValues(json)`, which parses as comparisons. */
+    private static void typeArgumentCalls(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
+        Mistakes.Placed found = node instanceof AxolotlParser.ComparisonContext comparison
+                ? Mistakes.typeArgumentComparison(tokens, comparison) : null;
+        if (found != null) {
+            diagnostics.add(error(path, found.at(), found.message()));
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            typeArgumentCalls(path, tokens, node.getChild(i), diagnostics);
+        }
+    }
+
     /**
      * `val c = a` and `+ b` on the next line: a line that starts with a sign starts a statement of its
      * own, which does nothing. The tree is still valid, and the translator drops the checker's error there.
@@ -904,6 +916,7 @@ public final class SourceParser {
         var tree = parseTree(tokens, parserErrors);
         if (diagnostics.isEmpty()) {
             sharedLines(path, tokens, tree, diagnostics);
+            typeArgumentCalls(path, tokens, tree, diagnostics);
         }
         if (!diagnostics.isEmpty()) {
             return new Result(null, diagnostics);

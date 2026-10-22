@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 
 /**
@@ -214,7 +215,7 @@ final class Mistakes {
             name = SourceParser.nextToken(tokens, after);
             after = SourceParser.nextToken(tokens, name);
         }
-        String typeArguments = after.getType() == AxolotlLexer.LT ? typeArgumentCall(tokens, at, name, after) : null;
+        String typeArguments = after.getType() == AxolotlLexer.LT ? typeArgumentCall(tokens, at, name, after, true) : null;
         return typeArguments != null ? typeArguments : missingComma(tokens, at, previous);
     }
 
@@ -233,11 +234,53 @@ final class Mistakes {
     }
 
     /**
+     * `reader.readValues<Entry>(json)` and `Collections.singletonList<String>("a")`, which parse as two comparisons, `reader.readValues <
+     * Entry > (json)`, whose operands the checker would report as an unknown field and name. Without arguments, as in
+     * `Collections.emptyList<String>()`, the parser stops at the `)` and identifier() explains it.
+     */
+    static Placed typeArgumentComparison(CommonTokenStream tokens, AxolotlParser.ComparisonContext comparison) {
+        var operands = comparison.isCheck();
+        for (int i = 0; i + 2 < operands.size(); i++) {
+            Token name = operands.get(i).getStop();
+            Token open = SourceParser.nextToken(tokens, name);
+            Token close = SourceParser.nextToken(tokens, operands.get(i + 1).getStop());
+            Token paren = operands.get(i + 2).getStart();
+            if (name.getType() != AxolotlLexer.IDENTIFIER || open.getType() != AxolotlLexer.LT || close.getType() != AxolotlLexer.GT
+                    || paren.getType() != AxolotlLexer.LPAREN || !typeLike(tokens, operands.get(i + 1))) {
+                continue;
+            }
+            Token end = matchingClose(tokens, paren);
+            boolean whole = end != null && end.getTokenIndex() == operands.get(i + 2).getStop().getTokenIndex();
+            String message = typeArgumentCall(tokens, operands.get(i).getStart(), name, open, whole);
+            if (message != null) {
+                return new Placed(operands.get(i).getStart(), message);
+            }
+        }
+        return null;
+    }
+
+    /** `Entry` or `Map.Entry`: names only, the first with a capital. */
+    private static boolean typeLike(CommonTokenStream tokens, ParserRuleContext operand) {
+        Token first = operand.getStart();
+        if (first.getType() != AxolotlLexer.IDENTIFIER || !Character.isUpperCase(first.getText().charAt(0))) {
+            return false;
+        }
+        for (int i = first.getTokenIndex(); i <= operand.getStop().getTokenIndex(); i++) {
+            Token t = tokens.get(i);
+            if (t.getChannel() == Token.DEFAULT_CHANNEL && t.getType() != AxolotlLexer.IDENTIFIER && t.getType() != AxolotlLexer.DOT) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * `mutableListOf<String>()`, `ArrayList<int>()` and `Function.identity<String>()`, which the parser
      * reads as comparisons; first is the start of the chain that ends in the name. A call takes type
-     * arguments only when it creates an object of a generic class.
+     * arguments only when it creates an object of a generic class. whole: the call is the whole value,
+     * which its example then stores in the name of the `val`.
      */
-    private static String typeArgumentCall(CommonTokenStream tokens, Token first, Token name, Token open) {
+    private static String typeArgumentCall(CommonTokenStream tokens, Token first, Token name, Token open, boolean whole) {
         StringBuilder arguments = new StringBuilder();
         String primitive = null;
         Token t = SourceParser.nextToken(tokens, open);
@@ -263,9 +306,10 @@ final class Mistakes {
         }
         // The type comes from the value the call is stored in, so the example gives it one.
         Token receiver = first == name ? null : before(tokens, before(tokens, name));
-        String call = tokens.getText(first, name) + "()";
+        boolean empty = SourceParser.nextToken(tokens, SourceParser.nextToken(tokens, t)).getType() == AxolotlLexer.RPAREN;
+        String call = tokens.getText(first, name) + (empty ? "()" : "(...)");
         return "Axolotl has no type arguments on calls; remove `<" + arguments + ">` and give the type to the value instead: `val "
-                + declaredName(tokens, first) + ": " + typeExample(receiver == null ? "" : receiver.getText(), name.getText(), arguments.toString())
+                + (whole ? declaredName(tokens, first) : "v") + ": " + typeExample(receiver == null ? "" : receiver.getText(), name.getText(), arguments.toString())
                 + " = " + call + "`";
     }
 
