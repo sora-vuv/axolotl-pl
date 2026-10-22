@@ -1473,6 +1473,26 @@ import org.axl.compiler.ast.TypeRef;
         } else {
             varargValue(e);
         }
+        if (target == null && e.args().isEmpty()) {
+            entityConstructor(e);
+        }
+    }
+    private void entityConstructor(Expr.Call c) {
+        if (!Character.isUpperCase(c.name().charAt(0)) || functionExists(c.name())) {
+            return;
+        }
+        final var found = Implementations.typeNamed(file, siblings, c.name());
+        final var type = Nulls.map(found, $n1 -> $n1.decl());
+        if (found != null && type instanceof Decl.ClassDecl type$1 && !type$1.parameters().isEmpty() && callees(c).isEmpty() &&
+                Frameworks.isEntity(found.file(), type$1, classes)) {
+            final var names = Nulls.stream(type$1.parameters()).map(Nulls.asGiven(p -> p.name())).toList();
+            error(c.pos(), ErrorCode.SYNTAX, "the constructor of `" + c.name() + "` without arguments is for JPA, which sets the " +
+                    "fields after it; pass their values: `" +
+                    c.name() +
+                    "(" +
+                    String.join(", ", names) +
+                    ")`");
+        }
     }
     private void spreadArgument(Expr.Call c) {
         final var list = c.args().getLast();

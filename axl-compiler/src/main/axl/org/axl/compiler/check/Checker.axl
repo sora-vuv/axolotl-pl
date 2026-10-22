@@ -1558,6 +1558,24 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         } else {
             varargValue(e)
         }
+        if (target == null && e.args().isEmpty()) {
+            entityConstructor(e)
+        }
+    }
+
+    /** The constructor without parameters that an entity gets is JPA's, which sets the fields after it; Axolotl code passes them. */
+    private fn entityConstructor(c: Expr.Call) {
+        if (!Character.isUpperCase(c.name().charAt(0)) || functionExists(c.name())) {
+            return
+        }
+        val found = Implementations.typeNamed(file, siblings, c.name())
+        val type = found?.decl()
+        if (found != null && type is Decl.ClassDecl && !type.parameters().isEmpty() && callees(c).isEmpty() &&
+                Frameworks.isEntity(found.file(), type, classes)) {
+            val names = type.parameters() |> map { p -> p.name() }
+            error(c.pos(), ErrorCode.SYNTAX, "the constructor of `" + c.name() + "` without arguments is for JPA, which sets the " +
+                "fields after it; pass their values: `" + c.name() + "(" + String.join(", ", names) + ")`")
+        }
     }
 
     /**

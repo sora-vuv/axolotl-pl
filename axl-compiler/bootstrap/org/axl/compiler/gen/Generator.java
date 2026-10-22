@@ -43,6 +43,7 @@ import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.check.Analysis;
 import org.axl.compiler.check.Checker;
 import org.axl.compiler.check.Exhaustiveness;
+import org.axl.compiler.check.Frameworks;
 import org.axl.compiler.check.Implementations;
 import org.axl.compiler.check.Libraries;
 import org.axl.compiler.check.TypeInference;
@@ -563,6 +564,32 @@ import org.axl.compiler.check.Whens;
             em.dedent();
             em.line(start, "}");
         }
+        if (needsEmptyConstructor(classDecl)) {
+            emitEmptyConstructor(classDecl);
+        }
+    }
+    private boolean needsEmptyConstructor(Decl.ClassDecl classDecl) {
+        final var superArgs = classDecl.superArgs();
+        return !classDecl.parameters().isEmpty() && (superArgs == null || superArgs.isEmpty()) &&
+                (Nulls.stream(classDecl.constructors()).noneMatch(k -> k.params().isEmpty())) &&
+                Frameworks.isEntity(file, classDecl, options.classes());
+    }
+    private void emitEmptyConstructor(Decl.ClassDecl classDecl) {
+        final var line = classDecl.pos().line();
+        em.line(line, "@SuppressWarnings({\"NullAway\", \"ProtectedMembersInFinalClass\"}) protected " + classDecl.name() + "() {");
+        em.indent();
+        for (final var p : classDecl.parameters()) {
+            if (!p.mutable() && !constructorOnly.contains(p.name())) {
+                em.line(line, "this." + p.name() + " = " + zero(javaType(propertyTypeOf(p))) + ";");
+            }
+        }
+        for (final var p : classDecl.properties()) {
+            if (!p.mutable()) {
+                em.line(line, "this." + p.name() + " = " + zero(javaType(propertyTypeOf(p))) + ";");
+            }
+        }
+        em.dedent();
+        em.line(line, "}");
     }
     private String propertyCode(Decl.Property p, Supplier<String> code) {
         inPropertyInit = true;
@@ -4033,6 +4060,7 @@ import org.axl.compiler.check.Whens;
             "Double", "Double", "Float", "Float");
     public static final String PRIVATE_TYPES = "Private$";
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");
+    private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
     private static final Set<String> ORDER_STAGES = Set.of("distinct", "limit", "skip");
     private static final Set<String> FALLBACKS = Set.of("requireNonNullElse", "requireNonNullElseGet", "firstNonNull",
             "nullToEmpty", "defaultIfNull", "defaultString");
@@ -4184,6 +4212,9 @@ import org.axl.compiler.check.Whens;
     }
     private static Expr withoutParens(Expr e) {
         return (e instanceof Expr.Paren e$1 ? withoutParens(e$1.inner()) : e);
+    }
+    private static String zero(String javaType) {
+        return (javaType.equals("boolean") ? "false" : (PRIMITIVE_TYPES.contains(javaType) ? "0" : "null"));
     }
     private static String annotations(List<Decl.Annotation> list) {
         final var sb = new StringBuilder();

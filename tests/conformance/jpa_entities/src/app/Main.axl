@@ -1,0 +1,35 @@
+package app
+
+import jakarta.persistence.Embeddable
+import jakarta.persistence.Entity
+
+// JPA creates an entity through a constructor without parameters, which the class gets; JPA then sets the fields.
+@Entity
+class Shelf(var id: Long?, val name: String, var count: Int, val open: Boolean, private val owner: String) {
+    val label: String = name + "!"
+
+    fn owned() -> String = owner
+}
+
+@Embeddable
+class Size(val width: Double, val height: Double)
+
+// A class with a constructor without parameters of its own, or without parameters at all, keeps what it has.
+@Entity
+class Room(var id: Long?, var name: String) {
+    constructor() = this(null, "hall")
+}
+
+@Entity
+class Tag {
+    var name: String = "new"
+}
+
+fn main() {
+    println(Jpa.created(Shelf.class))
+    println(Jpa.created(Size.class))
+    println(Jpa.created(Room.class))
+    println(Jpa.created(Tag.class))
+    val shelf = Shelf(1L, "fiction", 3, true, "ann")
+    println(shelf.label + " " + shelf.owned() + " " + Room().name)
+}

@@ -1,4 +1,4 @@
-package org.axl.compiler.gen;
+package org.axl.compiler.check;
 import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.util.HashSet;

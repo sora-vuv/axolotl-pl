@@ -42,6 +42,7 @@ import org.axl.compiler.ast.TypeRef
 import org.axl.compiler.check.Analysis
 import org.axl.compiler.check.Checker
 import org.axl.compiler.check.Exhaustiveness
+import org.axl.compiler.check.Frameworks
 import org.axl.compiler.check.Implementations
 import org.axl.compiler.check.Libraries
 import org.axl.compiler.check.TypeInference
@@ -56,6 +57,8 @@ private val BOXED_NAMES: Map<String, String> = Map.of("Int", "Integer", "Long", 
 val PRIVATE_TYPES: String = "Private$"
 
 private val ARRAY_NAMES: Map<String, String> = Map.of("ByteArray", "byte", "CharArray", "char")
+
+private val PRIMITIVE_TYPES: Set<String> = Set.of("int", "long", "short", "byte", "char", "float", "double")
 
 // Stages that keep the elements as they are without reading them.
 private val ORDER_STAGES: Set<String> = Set.of("distinct", "limit", "skip")
@@ -632,6 +635,38 @@ class Generator(
             em.dedent()
             em.line(start, "}")
         }
+        if (needsEmptyConstructor(classDecl)) {
+            emitEmptyConstructor(classDecl)
+        }
+    }
+
+    /**
+     * JPA creates an entity without arguments and then sets its fields; a superclass that takes arguments may have
+     * no such constructor to call.
+     */
+    private fn needsEmptyConstructor(classDecl: Decl.ClassDecl) -> Boolean {
+        val superArgs = classDecl.superArgs()
+        return !classDecl.parameters().isEmpty() && (superArgs == null || superArgs.isEmpty()) &&
+            (classDecl.constructors() |> noneMatch { k -> k.params().isEmpty() }) && Frameworks.isEntity(file, classDecl, options.classes())
+    }
+
+    /** Protected, so that only JPA and subclasses reach it; Axolotl code does not see it. The fields JPA sets are null until then. */
+    private fn emitEmptyConstructor(classDecl: Decl.ClassDecl) {
+        val line = classDecl.pos().line()
+        em.line(line, "@SuppressWarnings({\"NullAway\", \"ProtectedMembersInFinalClass\"}) protected " + classDecl.name() + "() {")
+        em.indent()
+        for (p in classDecl.parameters()) {
+            if (!p.mutable() && !constructorOnly.contains(p.name())) {
+                em.line(line, "this." + p.name() + " = " + zero(javaType(propertyTypeOf(p))) + ";")
+            }
+        }
+        for (p in classDecl.properties()) {
+            if (!p.mutable()) {
+                em.line(line, "this." + p.name() + " = " + zero(javaType(propertyTypeOf(p))) + ";")
+            }
+        }
+        em.dedent()
+        em.line(line, "}")
     }
 
     private fn propertyCode(p: Decl.Property, code: Supplier<String>) -> String {
@@ -4746,6 +4781,10 @@ private fn withoutParens(e: Expr) -> Expr = if (e is Expr.Paren) withoutParens(e
 
 /** A parameter on a line of its own keeps that line, so that errors in its type are found there. */
 /** `@Name(x = 1) ` before a declaration. The values are constants, written as Java writes them. */
+/** The value Java gives a field of the type before it is set. */
+private fn zero(javaType: String) -> String =
+    if (javaType.equals("boolean")) "false" else if (PRIMITIVE_TYPES.contains(javaType)) "0" else "null"
+
 private fn annotations(list: List<Decl.Annotation>) -> String {
     val sb = StringBuilder()
     for (a in list) {

@@ -1,0 +1,5 @@
+Shelf() protected: id=null name=null count=0 open=false owner=null label=null
+Size() protected: width=0.0 height=0.0
+Room() public: id=null name=hall
+Tag() public: name=new
+fiction! ann hall
