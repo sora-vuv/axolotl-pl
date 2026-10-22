@@ -13,6 +13,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
+import org.axl.compiler.LargeStack;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
@@ -58,7 +59,9 @@ public final class Translation {
         }
         Map<String, Map<String, List<String>>> result = new HashMap<>();
         for (var entry : byPackage.entrySet()) {
-            Map<String, List<String>> referred = References.packageReferenceThrows(entry.getValue(), options.classes());
+            // The code is walked as deep as it nests, as the translator walks it.
+            Map<String, List<String>> referred = LargeStack.call(
+                    () -> References.packageReferenceThrows(entry.getValue(), options.classes()), Map::of);
             if (!referred.isEmpty()) {
                 result.put(entry.getKey(), referred);
             }

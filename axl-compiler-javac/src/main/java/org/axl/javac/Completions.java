@@ -17,6 +17,7 @@ import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -43,6 +44,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
 import org.axl.compiler.GeneratedUnit;
+import org.axl.compiler.LargeStack;
 import org.axl.compiler.Translator;
 
 /**
@@ -88,7 +90,18 @@ final class Completions {
             var sources = fileManager.getJavaFileObjectsFromPaths(files.keySet());
             JavacTask task = (JavacTask) compiler.getTask(null, fileManager, errors, options, null, sources);
             Iterable<? extends CompilationUnitTree> units = task.parse();
-            task.analyze();
+            // javac recurses once per nesting level; code too deep for it is left as it is.
+            boolean analyzed = LargeStack.call(() -> {
+                try {
+                    task.analyze();
+                    return true;
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }, () -> false);
+            if (!analyzed) {
+                return;
+            }
             Trees trees = Trees.instance(task);
             for (CompilationUnitTree tree : units) {
                 Integer index = files.get(Path.of(tree.getSourceFile().toUri()).toAbsolutePath().normalize());
