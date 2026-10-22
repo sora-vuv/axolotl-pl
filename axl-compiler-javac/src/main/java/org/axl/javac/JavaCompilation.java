@@ -98,16 +98,18 @@ public final class JavaCompilation {
     /** trusted: the packages, classes and members strict null mode trusts as if they were annotated non-null. */
     public static Outcome compile(List<Path> sources, List<Path> classpath, Path classesDir, List<String> extraOptions,
                                   boolean nullChecks, boolean strictNull, List<String> trusted, List<Path> unchecked) {
-        return compile(sources, classpath, List.of(), classesDir, extraOptions, nullChecks, strictNull, trusted, unchecked);
+        return compile(sources, classpath, List.of(), classesDir, extraOptions, nullChecks, strictNull, trusted, List.of(),
+                unchecked);
     }
 
     /**
      * processors: the jars and class directories of the annotation processors to run, such as Micronaut's; javac
-     * finds them as it does on its own processor path, which also holds Error Prone and NullAway.
+     * finds them as it does on its own processor path, which also holds Error Prone and NullAway. allOpen: the build's
+     * own annotations and classes that leave a class open, which messages name.
      */
     public static Outcome compile(List<Path> sources, List<Path> classpath, List<Path> processors, Path classesDir,
                                   List<String> extraOptions, boolean nullChecks, boolean strictNull, List<String> trusted,
-                                  List<Path> unchecked) {
+                                  List<String> allOpen, List<Path> unchecked) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("no Java compiler available: run with a JDK, not a JRE");
@@ -140,7 +142,8 @@ public final class JavaCompilation {
             }
             if (nullChecks || strictNull) {
                 options.add("-Xplugin:" + DiagnosticsPlugin.NAME + (strictNull ? " " + DiagnosticsPlugin.STRICT : "")
-                        + (strictNull && !trusted.isEmpty() ? " " + DiagnosticsPlugin.trustArgument(trusted) : ""));
+                        + (strictNull && !trusted.isEmpty() ? " " + DiagnosticsPlugin.trustArgument(trusted) : "")
+                        + (allOpen.isEmpty() ? "" : " " + DiagnosticsPlugin.openArgument(allOpen)));
             }
             options.addAll(extraOptions);
             var units = files.getJavaFileObjectsFromPaths(sources);

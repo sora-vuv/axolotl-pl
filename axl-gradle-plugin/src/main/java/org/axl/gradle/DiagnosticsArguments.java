@@ -37,6 +37,10 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
     @Input
     public abstract ListProperty<String> getTrustedPackages();
 
+    /** The build's `allOpen`, which messages about the classes it opens name. */
+    @Internal
+    public abstract ListProperty<String> getAllOpen();
+
     @Internal
     public abstract Property<Boolean> getFork();
 
@@ -55,6 +59,9 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
             if (!getTrustedPackages().get().isEmpty()) {
                 option.append(' ').append(DiagnosticsPlugin.trustArgument(getTrustedPackages().get()));
             }
+        }
+        if (!getAllOpen().get().isEmpty()) {
+            option.append(' ').append(DiagnosticsPlugin.openArgument(getAllOpen().get()));
         }
         return getFork().get() ? List.of(option.toString(), "-XD" + SharedPlugins.OPTION) : List.of(option.toString());
     }

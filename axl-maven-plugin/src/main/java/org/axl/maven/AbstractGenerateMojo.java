@@ -390,13 +390,17 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         // The null mode is this execution's: generate and generate-test may differ, and each runs before its compilation.
         // The roots are URIs, which escape spaces.
         List<String> words = Stream.of(option.split(" "))
-                .filter(w -> !w.equals(DiagnosticsPlugin.STRICT) && !w.startsWith(DiagnosticsPlugin.TRUST))
+                .filter(w -> !w.equals(DiagnosticsPlugin.STRICT) && !w.startsWith(DiagnosticsPlugin.TRUST)
+                        && !w.startsWith(DiagnosticsPlugin.OPEN))
                 .collect(Collectors.toCollection(ArrayList::new));
         if (strictNull) {
             words.add(DiagnosticsPlugin.STRICT);
             if (!trustedPackages.isEmpty()) {
                 words.add(DiagnosticsPlugin.trustArgument(trustedPackages));
             }
+        }
+        if (!allOpen.isEmpty()) {
+            words.add(DiagnosticsPlugin.openArgument(allOpen));
         }
         project.getProperties().setProperty(DIAGNOSTICS_PROPERTY, String.join(" ", words));
     }

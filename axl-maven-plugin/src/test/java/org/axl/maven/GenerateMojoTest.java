@@ -175,6 +175,19 @@ class GenerateMojoTest {
     }
 
     @Test
+    void passesAllOpenToJavacForItsMessages(@TempDir Path base) throws Exception {
+        Files.writeString(Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl"),
+                "package app\n\nfn a() -> Int = 1\n");
+        GenerateMojo mojo = mojo(base);
+        mojo.allOpen = List.of("app.Proxied", "app.A.Prices");
+        mojo.execute();
+        mojo.execute();
+        String option = mojo.project.getProperties().getProperty("axl.javacPlugin");
+        assertTrue(option.endsWith(" open=app.Proxied,app.A.Prices") && option.indexOf("open=") == option.lastIndexOf("open="),
+                option);
+    }
+
+    @Test
     void namesAFileThatIsNotUtf8(@TempDir Path base) throws Exception {
         Path file = Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl");
         Files.write(file, new byte[] {'f', 'n', ' ', (byte) 0xff});

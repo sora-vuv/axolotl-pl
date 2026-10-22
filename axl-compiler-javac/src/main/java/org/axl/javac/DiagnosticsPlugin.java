@@ -15,7 +15,7 @@ import java.util.stream.Stream;
  * file URIs, so that paths with spaces survive javac's argument splitting, or plain paths. The plugin
  * also makes the null checks NullAway cannot make; the argument {@code strict} turns on strict null
  * mode (see NullChecker), and {@code trust=<names>} names the packages, classes and members it trusts,
- * separated by commas.
+ * separated by commas. {@code open=<names>} gives the build's `allOpen`, which messages about the classes it opens name.
  */
 public final class DiagnosticsPlugin implements Plugin {
 
@@ -27,6 +27,7 @@ public final class DiagnosticsPlugin implements Plugin {
      */
     public static final String CONTEXT = "context:";
     public static final String TRUST = "trust=";
+    public static final String OPEN = "open=";
 
     /** A directory of generated Java and the .axl source directory it was generated from. */
     public record Root(Path generated, Path sources) {
@@ -66,13 +67,16 @@ public final class DiagnosticsPlugin implements Plugin {
         List<Root> context = new ArrayList<>();
         boolean strict = false;
         List<String> trusted = new ArrayList<>();
+        List<String> allOpen = new ArrayList<>();
         for (String arg : args) {
             if (arg.equals(STRICT)) {
                 strict = true;
             } else if (arg.startsWith(CONTEXT)) {
                 context.add(Root.parse(arg.substring(CONTEXT.length())));
             } else if (arg.startsWith(TRUST)) {
-                trusted.addAll(trustedNames(arg.substring(TRUST.length())));
+                trusted.addAll(names(arg.substring(TRUST.length())));
+            } else if (arg.startsWith(OPEN)) {
+                allOpen.addAll(names(arg.substring(OPEN.length())));
             } else {
                 roots.add(Root.parse(arg));
             }
@@ -92,7 +96,7 @@ public final class DiagnosticsPlugin implements Plugin {
         task.addTaskListener(rawTypes);
         PrivateAccess privateAccess = new PrivateAccess(task);
         task.addTaskListener(privateAccess);
-        ProxiedFields proxiedFields = new ProxiedFields(task);
+        ProxiedFields proxiedFields = new ProxiedFields(task, allOpen);
         task.addTaskListener(proxiedFields);
         LateProperties lateProperties = new LateProperties(task);
         task.addTaskListener(lateProperties);
@@ -125,7 +129,12 @@ public final class DiagnosticsPlugin implements Plugin {
         return trusted.isEmpty() ? "" : TRUST + String.join(",", trusted);
     }
 
-    private static List<String> trustedNames(String text) {
+    /** The argument that gives the build's `allOpen` to the messages; empty when it lists nothing. */
+    public static String openArgument(List<String> allOpen) {
+        return allOpen.isEmpty() ? "" : OPEN + String.join(",", allOpen);
+    }
+
+    private static List<String> names(String text) {
         return Stream.of(text.split(",")).map(String::strip).filter(n -> !n.isEmpty()).toList();
     }
 

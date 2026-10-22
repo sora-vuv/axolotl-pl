@@ -468,6 +468,22 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void theProxiedFieldMessageNamesWhatAllOpenLists() throws IOException {
+        Files.writeString(project.resolve("core/src/main/axl/core/Service.axl"),
+                "package core\n\n@Audited\nclass Service {\n    var calls: Int = 0\n}\n\nfn calls(s: Service) -> Int = s.calls\n");
+        Files.createDirectories(project.resolve("core/src/main/java/core"));
+        Files.writeString(project.resolve("core/src/main/java/core/Proxied.java"), "package core;\n\n"
+                + "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\npublic @interface Proxied {}\n");
+        Files.writeString(project.resolve("core/src/main/java/core/Audited.java"), "package core;\n\n"
+                + "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\n@Proxied\npublic @interface Audited {}\n");
+        Path build = project.resolve("core/build.gradle.kts");
+        Files.writeString(build, Files.readString(build) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n}\n");
+        BuildResult result = gradle(":core:compileJava").buildAndFail();
+        assertTrue(result.getOutput().contains("(`Service` is open because `@Audited` carries `@Proxied`, which `allOpen` lists)"),
+                result.getOutput());
+    }
+
+    @Test
     void addsSmapAndShowsAxlLinesInFailedTests() throws IOException {
         Files.writeString(project.resolve("core/src/main/axl/core/Numbers.axl"),
                 "package core\n\nfn number(text: String) -> Int {\n    return Integer.parseInt(text)\n}\n"

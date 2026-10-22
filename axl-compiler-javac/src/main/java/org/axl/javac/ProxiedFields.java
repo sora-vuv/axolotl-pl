@@ -38,12 +38,22 @@ final class ProxiedFields implements TaskListener {
 
     static final String PREFIX = "proxied field: ";
 
+    // Micronaut's advice, which its annotations such as `@Retryable` and an interceptor's own carry.
+    private static final Set<String> MICRONAUT_ADVICE = Set.of("io.micronaut.aop.Around", "io.micronaut.aop.Introduction",
+            "io.micronaut.aop.InterceptorBinding");
+    // What makes Micronaut validate the arguments of a bean's method.
+    private static final Set<String> VALIDATING = Set.of("jakarta.validation.Valid", "jakarta.validation.Constraint",
+            "javax.validation.Valid", "javax.validation.Constraint");
+
     private final Trees trees;
+    // The build's own annotations and classes that leave a class open.
+    private final Set<String> allOpen;
     // Printed once every class is analyzed, as RawTypes does.
     private final List<Runnable> found = new ArrayList<>();
 
-    ProxiedFields(JavacTask task) {
+    ProxiedFields(JavacTask task, List<String> allOpen) {
         this.trees = Trees.instance(task);
+        this.allOpen = Set.copyOf(allOpen);
     }
 
     @Override
@@ -137,10 +147,12 @@ final class ProxiedFields implements TaskListener {
         }
 
         /**
-         * Nothing for a class that Spring's annotations open, which say why themselves; another class is open because the
-         * build's `allOpen` lists one of its annotations, such as `@Entity`.
+         * Nothing for a class that Spring's annotations open, which say why themselves. Another class is open because of
+         * Micronaut's advice, which an annotation may carry, as `@Timed` carries `@Around`; because the build's `allOpen`
+         * lists one of its annotations, such as `@Entity`, or one they carry, or names the class; or because Micronaut
+         * validates the arguments of its methods.
          */
-        private static String why(TypeElement owner) {
+        private String why(TypeElement owner) {
             List<TypeElement> annotations = new ArrayList<>();
             owner.getAnnotationMirrors().forEach(a -> annotations.add((TypeElement) a.getAnnotationType().asElement()));
             for (Element e : owner.getEnclosedElements()) {
@@ -151,13 +163,59 @@ final class ProxiedFields implements TaskListener {
             if (annotations.stream().anyMatch(a -> spring(a, new HashSet<>()))) {
                 return "";
             }
-            List<String> listed = annotations.stream().map(a -> a.getQualifiedName().toString())
-                    .filter(n -> !n.startsWith("java.lang.") && !n.startsWith("org.jspecify.")).distinct()
-                    .map(n -> "`@" + n.substring(n.lastIndexOf('.') + 1) + "`").toList();
             String type = "`" + owner.getSimpleName() + "`";
-            return listed.isEmpty() ? ""
-                    : listed.size() == 1 ? " (" + type + " is open because of " + listed.getFirst() + " in `allOpen`)"
-                    : " (" + type + " is open because `allOpen` lists one of " + String.join(", ", listed) + ")";
+            Set<String> opening = new HashSet<>(allOpen);
+            opening.addAll(MICRONAUT_ADVICE);
+            for (TypeElement annotation : annotations) {
+                List<TypeElement> chain = chain(annotation, opening, new HashSet<>());
+                if (chain == null) {
+                    continue;
+                }
+                TypeElement last = chain.getLast();
+                boolean micronaut = MICRONAUT_ADVICE.contains(last.getQualifiedName().toString());
+                String opener = (micronaut ? "Micronaut's `@" : "`@") + last.getSimpleName() + "`";
+                if (chain.size() == 1) {
+                    return " (" + type + " is open because of " + opener + (micronaut ? ")" : " in `allOpen`)");
+                }
+                return " (" + type + " is open because `@" + annotation.getSimpleName() + "` carries " + opener
+                        + (micronaut ? ")" : ", which `allOpen` lists)");
+            }
+            if (allOpen.contains(owner.getQualifiedName().toString())) {
+                return " (" + type + " is open because `allOpen` names it)";
+            }
+            return validated(owner) ? " (" + type + " is open because Micronaut validates the arguments of its methods)" : "";
+        }
+
+        /** The annotation and those it carries, down to one of the wanted ones; null when it carries none of them. */
+        private static List<TypeElement> chain(TypeElement annotation, Set<String> wanted, Set<String> seen) {
+            String name = annotation.getQualifiedName().toString();
+            if (wanted.contains(name)) {
+                return new ArrayList<>(List.of(annotation));
+            }
+            if (name.startsWith("java.lang.") || !seen.add(name)) {
+                return null;
+            }
+            for (var carried : annotation.getAnnotationMirrors()) {
+                List<TypeElement> rest = chain((TypeElement) carried.getAnnotationType().asElement(), wanted, seen);
+                if (rest != null) {
+                    rest.addFirst(annotation);
+                    return rest;
+                }
+            }
+            return null;
+        }
+
+        /** A method whose parameters or result Bean Validation checks, with `@Valid` or a constraint such as `@NotBlank`. */
+        private static boolean validated(TypeElement owner) {
+            List<Element> checked = new ArrayList<>();
+            for (Element e : owner.getEnclosedElements()) {
+                if (e.getKind() == ElementKind.METHOD) {
+                    checked.add(e);
+                    checked.addAll(((ExecutableElement) e).getParameters());
+                }
+            }
+            return checked.stream().flatMap(e -> e.getAnnotationMirrors().stream())
+                    .anyMatch(a -> chain((TypeElement) a.getAnnotationType().asElement(), VALIDATING, new HashSet<>()) != null);
         }
 
         /** An annotation of Spring, or one that carries one, as `@Service` carries `@Component`. */

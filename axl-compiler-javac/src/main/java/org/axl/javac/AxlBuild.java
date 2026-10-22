@@ -136,7 +136,7 @@ public final class AxlBuild {
             return new Result(true, diagnostics, generated);
         }
         JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, processorPath, classesDir, javacOptions,
-                nullChecks, strictNull, trusted, checkJava ? List.of() : javaFiles);
+                nullChecks, strictNull, trusted, options.allOpen(), checkJava ? List.of() : javaFiles);
         var translator = new DiagnosticTranslator(generated, display).classpath(classpath);
         for (var d : outcome.diagnostics()) {
             AxlDiagnostic translated = translator.translate(d);

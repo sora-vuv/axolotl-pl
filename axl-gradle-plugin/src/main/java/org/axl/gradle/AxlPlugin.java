@@ -160,6 +160,7 @@ public class AxlPlugin implements Plugin<Project> {
                     .toList()));
             diagnostics.getStrictNull().set(generate.flatMap(GenerateAxlTask::getStrictNull));
             diagnostics.getTrustedPackages().set(generate.flatMap(GenerateAxlTask::getTrustedPackages));
+            diagnostics.getAllOpen().set(generate.flatMap(GenerateAxlTask::getAllOpen));
             diagnostics.getFork().set(project.provider(() -> compile.getOptions().isFork()));
             compile.getOptions().getCompilerArgumentProviders().add(diagnostics);
 
