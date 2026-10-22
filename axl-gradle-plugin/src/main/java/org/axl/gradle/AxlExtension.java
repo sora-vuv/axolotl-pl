@@ -32,7 +32,8 @@ public abstract class AxlExtension {
 
     /**
      * The canonical names of annotations that leave a class open to the subclasses frameworks make, also through
-     * the annotations that carry them; Spring's proxied annotations, such as `@Component` and `@Transactional`, always do.
+     * the annotations that carry them, and of classes to leave open, such as those that tests mock; Spring's proxied
+     * annotations, such as `@Component` and `@Transactional`, and Micronaut's advice always do.
      */
     public abstract ListProperty<String> getAllOpen();
 

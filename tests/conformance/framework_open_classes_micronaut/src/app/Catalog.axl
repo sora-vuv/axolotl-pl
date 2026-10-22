@@ -1,0 +1,6 @@
+package app
+
+// A file that is its class: `allOpen` names it `app.Catalog`.
+class Catalog {
+    fn size() -> Int = 3
+}

@@ -74,7 +74,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getParamChecks();
 
-    /** The annotations that leave a class open, besides Spring's. */
+    /** The annotations that leave a class open, besides Spring's and Micronaut's, and the classes to leave open. */
     @Input
     public abstract ListProperty<String> getAllOpen();
 

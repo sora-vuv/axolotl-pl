@@ -27,6 +27,18 @@ import org.axl.compiler.ast.SourceFile;
             "org.springframework.security.access.prepost.PostAuthorize",
             "org.springframework.security.access.annotation.Secured",
             "org.springframework.boot.test.context.SpringBootTest");
+    private static final Set<String> MICRONAUT_OPEN_ANNOTATIONS = Set.of(
+            "io.micronaut.aop.Around",
+            "io.micronaut.aop.Introduction",
+            "io.micronaut.aop.InterceptorBinding",
+            "io.micronaut.transaction.annotation.Transactional",
+            "io.micronaut.runtime.context.scope.Refreshable",
+            "io.micronaut.retry.annotation.Retryable",
+            "io.micronaut.cache.annotation.Cacheable");
+    private static final Set<String> MICRONAUT_BEANS = Set.of(
+            "io.micronaut.context.annotation.Bean", "io.micronaut.context.annotation.DefaultScope", "jakarta.inject.Scope");
+    private static final Set<String> VALIDATING = Set.of(
+            "jakarta.validation.Valid", "jakarta.validation.Constraint", "javax.validation.Valid", "javax.validation.Constraint");
     private static final Set<String> ENTITY_ANNOTATIONS = Set.of(
             "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
             "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass");
@@ -47,8 +59,25 @@ import org.axl.compiler.ast.SourceFile;
         Nulls.param(classes, "classes");
         Nulls.param(extra, "extra");
         final var wanted = new HashSet<String>(OPEN_ANNOTATIONS);
+        wanted.addAll(MICRONAUT_OPEN_ANNOTATIONS);
         wanted.addAll(extra);
-        return carries(file, c.annotations(), classes, wanted) || (Nulls.stream(c.methods()).anyMatch(m -> carries(file, m.annotations(), classes, wanted)));
+        return carries(file, c.annotations(), classes, wanted) || (Nulls.stream(c.methods()).anyMatch(m -> carries(file, m.annotations(), classes, wanted))) ||
+                validatedBean(file, c, classes) ||
+                extra.contains(canonicalName(file, c));
+    }
+    private static boolean validatedBean(SourceFile file, Decl.ClassDecl c, JavaClasses classes) {
+        if (classes.shape("io.micronaut.validation.Validated") == null) {
+            return false;
+        }
+        final var bean = carries(file, c.annotations(), classes, MICRONAUT_BEANS) ||
+                carries(file, c.constructorAnnotations(), classes, Set.of("jakarta.inject.Inject"));
+        return bean && (Nulls.stream(c.methods()).anyMatch(m -> !m.isPrivate() && (carries(file, m.annotations(), classes, VALIDATING) ||
+                (Nulls.stream(m.params()).anyMatch(p -> carries(file, p.annotations(), classes, VALIDATING))))));
+    }
+    private static String canonicalName(SourceFile file, Decl.ClassDecl c) {
+        final var pkg = file.packageName();
+        final var prefix = (pkg == null ? "" : pkg + ".");
+        return (c.name().equals(file.className()) ? prefix + c.name() : prefix + file.className() + "." + c.name());
     }
     /** A class JPA creates and fills: an entity, an embeddable or a mapped superclass. */
     public static boolean isEntity(SourceFile file, Decl.ClassDecl c, JavaClasses classes) {

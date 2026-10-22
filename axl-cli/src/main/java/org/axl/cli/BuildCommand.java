@@ -53,8 +53,9 @@ final class BuildCommand implements Callable<Integer> {
     List<String> trusted = new ArrayList<>();
 
     @Option(names = "--all-open", split = ",", paramLabel = "<annotation>", description = {
-            "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make;",
-            "a canonical name, repeatable or separated by commas. Spring's proxied annotations always do."})
+            "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make, and",
+            "the class of this name, such as one that tests mock; a canonical name, repeatable or separated by commas.",
+            "Spring's proxied annotations and Micronaut's advice always do."})
     List<String> allOpen = new ArrayList<>();
 
     @Option(names = "--no-smap", description = {

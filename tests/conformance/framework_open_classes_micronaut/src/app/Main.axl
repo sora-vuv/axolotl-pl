@@ -1,0 +1,72 @@
+package app
+
+import io.micronaut.cache.annotation.Cacheable
+import io.micronaut.http.annotation.Controller
+import io.micronaut.retry.annotation.Retryable
+import io.micronaut.runtime.context.scope.Refreshable
+import io.micronaut.transaction.annotation.Transactional
+import jakarta.inject.Singleton
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+
+// Micronaut gives its advice through a subclass it generates, so these are not final in Java: @Timed carries
+// @Around, and so do @Retryable, @Cacheable, Micronaut's @Transactional and @Refreshable.
+@Singleton
+class Timings {
+    @Timed
+    fn work() -> String = "timed"
+}
+
+@Singleton
+class Rates {
+    @Retryable
+    @Cacheable("rates")
+    fn rate(currency: String) -> Int = currency.length()
+}
+
+@Singleton
+@Transactional
+class Ledger {
+    fn post(amount: Int) -> String = "posted " + amount
+}
+
+@Refreshable
+class Settings {
+    fn name() -> String = "settings"
+}
+
+// Micronaut validates the parameters of a bean's methods, which needs no annotation on the class or the method.
+@Controller("/items")
+class Items {
+    fn create(@Valid request: Request) -> String = "created " + request.name()
+
+    fn rename(@NotBlank name: String) -> String = "renamed " + name
+}
+
+data class Request(val name: String)
+
+// Micronaut validates no class that is not a bean, and a bean without advice needs no subclass.
+class Names {
+    fn check(@NotBlank name: String) -> String = name
+}
+
+@Singleton
+class Clock {
+    fn now() -> Long = 0L
+}
+
+// `allOpen` names this class, which a test replaces with a mock through `@MockBean`.
+class Prices {
+    fn priceOf(sku: String) -> Long = 5L
+}
+
+fn main() {
+    println(Proxies.around(Timings()).work())
+    println(Proxies.around(Rates()).rate("EUR"))
+    println(Proxies.around(Ledger()).post(5))
+    println(Proxies.around(Settings()).name())
+    val items = Proxies.around(Items())
+    println(items.create(Request("lamp")) + ", " + items.rename("desk"))
+    println(Proxies.around(Prices()).priceOf("a") + " " + Proxies.around(Catalog()).size())
+    println(Names().check("plain") + " " + Clock().now())
+}

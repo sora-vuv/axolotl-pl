@@ -18,7 +18,7 @@ import org.axl.compiler.ast.SourceFile;
  * @param classes     the classes of the JDK, the classpath and Java sources, such as the type parameters of a
  *                    generic sealed type from a jar that an `is` narrows
  * @param allOpen     the canonical names of annotations that leave a class open to subclasses that frameworks make,
- *                    besides those of Spring that always do
+ *                    besides those of Spring and Micronaut that always do, and of classes to leave open
  */
 public record Options(boolean inlineElvis, boolean paramChecks, JavaTypes javaTypes, boolean draft, List<SourceFile> siblings,
                       JavaClasses classes, List<String> allOpen) {
