@@ -5,7 +5,7 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public static String show(@Nullable String a, int n) {
-        return a + n;
+        return String.valueOf(a) + n;
     }
     public static void main(String[] args) {
         var count = 0;

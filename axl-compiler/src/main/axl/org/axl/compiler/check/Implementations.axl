@@ -101,7 +101,7 @@ fn foreignSealed(file: SourceFile, siblings: List<SourceFile>) -> List<Mismatch>
                     if (qualified != null && other is Decl.Interface && other.isSealed() && !samePackage(file, sibling) &&
                         qualified.equals(javaName(sibling, other))) {
                         problems.add(Mismatch(type.pos(), "`" + other.name() + "` is sealed, so only the types of its package `" +
-                            sibling.packageName() + "` can implement it; move `" + decl.name() + "` there, or implement an interface " +
+                            (sibling.packageName() ?: "") + "` can implement it; move `" + decl.name() + "` there, or implement an interface " +
                             "that is not sealed"))
                     }
                 }

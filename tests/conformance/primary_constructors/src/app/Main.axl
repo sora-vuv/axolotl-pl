@@ -8,7 +8,7 @@ class Parser private constructor(val partial: Boolean, private val quotes: Boole
 
     constructor(partial: Boolean) = this(partial, null)
 
-    fn describe() -> String = "partial=" + partial + " quotes=" + quotes
+    fn describe() -> String = "partial=" + partial + " quotes=" + String.valueOf(quotes)
 
     fn quoting(q: Boolean) -> Parser = Parser(partial, q)
 }

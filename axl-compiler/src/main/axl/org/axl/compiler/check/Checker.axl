@@ -1482,6 +1482,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             }
             is Expr.Elvis -> {
                 warnNeverNull(e.left(), "remove `?:` and its fallback")
+                warnNeverNullValue(e)
                 expr(e.left())
                 val fallback = unparenthesized(e.right())
                 if (fallback is Expr.Throw) {
@@ -2433,6 +2434,28 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
+    /**
+     * `"Hello, " + name ?: "stranger"`: `?:` binds looser than the operators, so its left side is their result, which is
+     * never null; so are literals, `!!`, `is` and lambdas.
+     */
+    private fn warnNeverNullValue(e: Expr.Elvis) {
+        val left = unparenthesized(e.left())
+        var message: String? = null
+        if (left is Expr.Binary) {
+            var fix = ""
+            if (isPlain(left.left()) && isPlain(left.right()) && isPlain(e.right())) {
+                fix = ", as in `" + plainText(left.left()) + " " + left.op() + " (" + plainText(left.right()) + " ?: " + plainText(e.right()) + ")`"
+            }
+            message = "`?:` binds looser than `" + left.op() + "`, so it gets the result of `" + left.op() + "`, which is never null; " +
+                "put the `?:` and the value that may be null in parentheses" + fix
+        } else if (left is Expr.Unary || left is Expr.NotNull || left is Expr.Is || left is Expr.Lambda || (left is Expr.Literal && !isNull(left))) {
+            message = "the left side of `?:` is never null; remove `?:` and its fallback"
+        }
+        if (message != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path(), e.left().pos().line(), e.left().pos().column(), ErrorCode.UNNEEDED, message))
+        }
+    }
+
     /** Nullness is written as `?`; the values of an annotation are constants, as in Java. */
     private fn annotations(list: List<Decl.Annotation>) {
         for (a in list) {
@@ -2650,6 +2673,11 @@ private fn notNullable(name: String, type: TypeRef) -> String =
     "`" + name + "` is declared as `" + type.name() + "`, which does not allow null; declare it as `" + type.name() + "?`"
 
 private fn unparenthesized(e: Expr) -> Expr = if (e is Expr.Paren) unparenthesized(e.inner()) else e
+
+/** A name or a literal, which a message can show as written. */
+private fn isPlain(e: Expr) -> Boolean = e is Expr.Name || e is Expr.Literal
+
+private fn plainText(e: Expr) -> String = if (e is Expr.Name) e.name() else if (e is Expr.Literal) e.text() else ""
 
 /** Whether an expression can stand as a statement: it calls something or creates an object. */
 private fn doesSomething(e: Expr) -> Boolean = when (e) {

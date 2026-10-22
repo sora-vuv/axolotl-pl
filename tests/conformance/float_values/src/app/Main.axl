@@ -9,7 +9,7 @@ fn value(value: Float) -> String = "float " + value
 
 fn value(value: Double) -> String = "double " + value
 
-fn value(text: String?) -> String = "string " + text
+fn value(text: String?) -> String = "string " + String.valueOf(text)
 
 fn orZero(value: Float?) -> Float = value ?: 0
 

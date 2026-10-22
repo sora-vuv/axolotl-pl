@@ -42,7 +42,7 @@ import java.util.List;
     }
     public static String describe(Keyed<String> k) {
         Nulls.param(k, "k");
-        return k.key().toUpperCase() + " " + k.label();
+        return k.key().toUpperCase() + " " + String.valueOf(k.label());
     }
     public static void main(String[] args) {
         final List<Delta> deltas = List.<Delta>of(new Insert(0, List.of("a", "b")), new Delete(3, List.of("c")));

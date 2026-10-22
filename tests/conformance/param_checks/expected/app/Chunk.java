@@ -37,7 +37,7 @@ import java.util.List;
     }
     public static String joined(String a, @Nullable String b, long count, boolean flag, double ratio) {
         Nulls.param(a, "a");
-        return secret(a) + b + count + flag + ratio;
+        return secret(a) + String.valueOf(b) + count + flag + ratio;
     }
     private static String secret(String text) {
         return new Pair(text, text).left();

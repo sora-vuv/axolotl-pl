@@ -24,6 +24,6 @@ fn main() {
     val entries: List<Map.Entry<String, Int>> = List.of(Map.entry("a", 1), Map.entry("b", 2))
     val fromVal: Map<String, Int> = Map.ofEntries(entries)
     val inline: Map<String, Int> = Map.ofEntries(List.of(Map.entry("c", 3)))
-    println(fromVal.get("a") + " " + fromVal.get("b") + " " + inline.get("c"))
+    println(String.valueOf(fromVal.get("a")) + " " + String.valueOf(fromVal.get("b")) + " " + String.valueOf(inline.get("c")))
     println(Path.of("x", List.of("y", "z")).getNameCount())
 }

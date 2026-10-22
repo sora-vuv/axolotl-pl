@@ -19,5 +19,5 @@ fn main() {
     val same = if (c) ints.get("a") else ints.get("b")
     val k = ints.get("k")
     val checked = if (k != null) k else longs.get("b") ?: 0L
-    println("" + both + safe + n + same + checked)
+    println("" + String.valueOf(both) + String.valueOf(safe) + n + String.valueOf(same) + String.valueOf(checked))
 }

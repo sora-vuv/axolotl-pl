@@ -7,11 +7,11 @@ class Opt(val opt: String?, val longOpt: String?, val hasArg: Boolean, private v
     constructor(opt: String?, hasArg: Boolean, description: String?) = this(opt, null, hasArg, description)
 
     @Deprecated
-    constructor(opt: String?) = this(opt, null, false, "deprecated: " + opt)
+    constructor(opt: String?) = this(opt, null, false, "deprecated: " + String.valueOf(opt))
 
     private constructor() = this("?", null, false, null)
 
-    fn describe() -> String = opt + "/" + longOpt + "/" + hasArg + "/" + (description ?: "-")
+    fn describe() -> String = String.valueOf(opt) + "/" + String.valueOf(longOpt) + "/" + hasArg + "/" + (description ?: "-")
 
     fn blank() -> Opt = Opt()
 }

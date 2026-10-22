@@ -59,6 +59,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -648,8 +649,49 @@ final class NullChecker implements TaskListener {
             if (!isString(assignment.getVariable())) {
                 checkUnboxing(assignment.getVariable(), true);
                 checkUnboxing(assignment.getExpression(), true);
+            } else {
+                checkConcatenated(assignment, assignment.getExpression());
             }
             return null;
+        }
+
+        /**
+         * Java writes a null in a string `+` as the text `null`, which is never what `"Hello, " + name` meant. A value of
+         * a type variable is left alone: generic code that shows a value shows what it holds.
+         */
+        private void checkConcatenated(ExpressionTree concatenation, ExpressionTree operand) {
+            Origin origin = origin(operand);
+            if (origin == Origin.NONE || origin == Origin.OPEN || isPrimitive(operand)) {
+                return;
+            }
+            String name = unwrap(operand) instanceof IdentifierTree identifier
+                    ? identifier.getName().toString().replaceAll("\\$e?\\d+$", "") : "";
+            String value = name.isEmpty() || name.startsWith("$") ? "value" : name;
+            String fix = elvisFix(concatenation, operand);
+            report(operand, origin, false, describe(operand) + ", but `+` would write it as the text `null`; give a default in "
+                    + "parentheses, as in `" + (fix != null ? fix : "\"...\" + (" + value + " ?: \"\")")
+                    + "`, or write `String.valueOf(" + value + ")` when the text `null` is meant");
+        }
+
+        /**
+         * `"Hello, " + (name ?: "stranger")` for `"Hello, " + name ?: "stranger"`, where `?:` binds looser than `+` and
+         * gets the concatenation, which is never null; null when the expressions are not that simple.
+         */
+        private String elvisFix(ExpressionTree concatenation, ExpressionTree operand) {
+            TreePath parent = getCurrentPath().getParentPath();
+            while (parent != null && parent.getLeaf() instanceof ParenthesizedTree) {
+                parent = parent.getParentPath();
+            }
+            if (parent == null || !(parent.getLeaf() instanceof MethodInvocationTree call) || call.getArguments().isEmpty()
+                    || unwrap(call.getArguments().getFirst()) != concatenation || elvisFallback(call) == null
+                    || !(concatenation instanceof BinaryTree binary) || binary.getRightOperand() != operand) {
+                return null;
+            }
+            ExpressionTree fallback = unwrap(elvisFallback(call));
+            ExpressionTree left = unwrap(binary.getLeftOperand());
+            boolean simple = Stream.of(left, unwrap(operand), fallback)
+                    .allMatch(e -> e instanceof IdentifierTree || e instanceof LiteralTree);
+            return simple ? left + " + (" + unwrap(operand) + " ?: " + fallback + ")" : null;
         }
 
         @Override
@@ -960,6 +1002,9 @@ final class NullChecker implements TaskListener {
                 } else if (!concatenation) {
                     checkUnboxing(binary.getLeftOperand(), true);
                     checkUnboxing(binary.getRightOperand(), true);
+                } else if (binary.getKind() == Tree.Kind.PLUS) {
+                    checkConcatenated(binary, binary.getLeftOperand());
+                    checkConcatenated(binary, binary.getRightOperand());
                 }
                 return null;
             }

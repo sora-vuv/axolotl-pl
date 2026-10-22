@@ -11,7 +11,7 @@ import java.util.function.IntUnaryOperator;
     public static void main(String[] args) {
         final Function<Integer, Integer> f = (x) -> x + 1;
         final IntUnaryOperator g = (x) -> x * 3;
-        final BiFunction<Integer, @Nullable String, String> h = (Integer n, @Nullable String s) -> "" + n + s;
+        final BiFunction<Integer, @Nullable String, String> h = (Integer n, @Nullable String s) -> "" + n + String.valueOf(s);
         System.out.println(f.apply(1));
         System.out.println(g.applyAsInt(2));
         System.out.println(h.apply(3, null));

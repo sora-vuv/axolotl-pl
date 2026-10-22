@@ -22,8 +22,10 @@ import org.jspecify.annotations.*;
         final var $t5 = Nulls.map(none, $n4 -> $n4.length());
         $t4.append($t5);
         System.out.println(sb);
-        System.out.println(log("first") + Nulls.map(s, $n5 -> $n5.trim()) + log("second"));
-        final var $t6 = Nulls.map(s, $n6 -> $n6.length());
-        System.out.println(String.valueOf($t6));
+        final var $t6 = log("first");
+        final var $t7 = Nulls.map(s, $n5 -> $n5.trim());
+        System.out.println($t6 + String.valueOf($t7) + log("second"));
+        final var $t8 = Nulls.map(s, $n6 -> $n6.length());
+        System.out.println(String.valueOf($t8));
     }
 }

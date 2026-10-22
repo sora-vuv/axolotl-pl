@@ -14,7 +14,7 @@ import java.util.function.Function;
         return "double " + value;
     }
     public static String value(@Nullable String text) {
-        return "string " + text;
+        return "string " + String.valueOf(text);
     }
     public static float orZero(@Nullable Float value) {
         return Nulls.or(value, 0);

@@ -13,6 +13,6 @@ fn main() {
     val sb = StringBuilder()
     sb.append(s?.trim()).append(none?.length())
     println(sb)
-    println(log("first") + s?.trim() + log("second"))
+    println(log("first") + String.valueOf(s?.trim()) + log("second"))
     println(String.valueOf(s?.length()))
 }
