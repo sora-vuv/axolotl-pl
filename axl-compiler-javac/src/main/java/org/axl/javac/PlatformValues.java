@@ -233,7 +233,9 @@ final class PlatformValues {
 
     /**
      * Axolotl's runtime, `Objects.requireNonNull`, code in a `@NullMarked` scope, and the stream
-     * operations pipes expand to state or guarantee their nullness.
+     * operations pipes expand to state or guarantee their nullness. So do the methods of a package with
+     * Spring's `@NonNullApi` and the fields of one with `@NonNullFields`, which make what is not `@Nullable`
+     * non-null.
      */
     static boolean trusted(Element element) {
         for (Element e = element; e != null; e = e.getEnclosingElement()) {
@@ -252,8 +254,17 @@ final class PlatformValues {
             if (hasAnnotation(e.getAnnotationMirrors(), "NullMarked")) {
                 return true;
             }
+            if (e instanceof PackageElement && hasQualified(e.getAnnotationMirrors(),
+                    element.getKind() == ElementKind.FIELD ? "org.springframework.lang.NonNullFields" : "org.springframework.lang.NonNullApi")) {
+                return true;
+            }
         }
         return false;
+    }
+
+    private static boolean hasQualified(List<? extends AnnotationMirror> annotations, String qualifiedName) {
+        return annotations.stream().anyMatch(a -> a.getAnnotationType().asElement() instanceof TypeElement type
+                && type.getQualifiedName().contentEquals(qualifiedName));
     }
 
     private static boolean annotated(Element element, TypeMirror type, List<String> names) {

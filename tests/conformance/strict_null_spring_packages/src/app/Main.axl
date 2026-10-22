@@ -1,0 +1,11 @@
+package app
+
+import lib.Client
+import plain.Legacy
+
+// Spring's @NonNullApi and @NonNullFields on a package are trusted as @NullMarked is: only @Nullable may be null.
+fn chain(c: Client) -> String = c.sql("select").single() + c.name + c.query({ row -> row.trim() })
+
+fn missing(c: Client) -> String = c.find("key")
+
+fn legacy() -> String = Legacy.name()
