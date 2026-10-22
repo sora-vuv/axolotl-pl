@@ -1,7 +1,9 @@
 package org.axl.javac;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -85,7 +87,10 @@ final class OtherFiles {
                     + valueFile.replace('/', '.') + "." + unknownName.group(1) + "`";
         }
         String unknown = unknownName.find(0) ? unknownName.group(1) : unknownType.find(0) ? unknownType.group(1) : null;
-        List<String> classes = unknown != null && Character.isUpperCase(unknown.charAt(0)) ? classpath.named(unknown) : List.of();
+        // The JDK's class of that name, such as `java.util.List`, comes before the nested annotations of a library.
+        boolean jdkImport = message.contains("; add `import java.");
+        List<String> classes = unknown != null && Character.isUpperCase(unknown.charAt(0)) && !jdkImport
+                ? classpath.named(unknown) : List.of();
         if (!classes.isEmpty()) {
             return message.substring(0, message.indexOf("; ")) + "; " + onClasspath(classes);
         }
@@ -101,14 +106,23 @@ final class OtherFiles {
         return Messages.outOfBoundsOf(message, this::typeParameters);
     }
 
-    /** `grid.Grid` is on the classpath: `import grid.Grid`, or a choice of the first few classes of that name. */
+    /**
+     * `grid.Grid` is on the classpath: `import grid.Grid`, or a choice of the first few classes of that name, top-level
+     * classes before nested ones such as Bean Validation's `NotNull.List`.
+     */
     private static String onClasspath(List<String> classes) {
         if (classes.size() == 1) {
             return "`" + classes.getFirst() + "` is on the classpath: `import " + classes.getFirst() + "`";
         }
-        List<String> shown = classes.stream().limit(3).map(c -> "`import " + c + "`").toList();
+        List<String> shown = classes.stream().sorted(Comparator.comparingLong(OtherFiles::nesting)).limit(3)
+                .map(c -> "`import " + c + "`").toList();
         return "the classpath has " + classes.size() + " classes of that name; import one of them: " + String.join(", ", shown)
                 + (classes.size() > shown.size() ? ", ..." : "");
+    }
+
+    /** How many classes a class is nested in, by the names that start with a capital: 0 for `grid.Grid`. */
+    private static long nesting(String qualifiedName) {
+        return Arrays.stream(qualifiedName.split("\\.")).filter(s -> Character.isUpperCase(s.charAt(0))).count() - 1;
     }
 
     /** The type parameters of a generic type of the build, as its Java declares them, or null. */
