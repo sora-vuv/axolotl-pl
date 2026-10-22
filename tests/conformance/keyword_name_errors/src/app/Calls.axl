@@ -1,0 +1,8 @@
+package app
+
+import fn app.Stubs.when
+
+fn calls() {
+    println(Stubs.when("x"))
+    println(Stubs.is("a", "a"))
+}

@@ -1,0 +1,6 @@
+package app
+
+fn main() {
+    val `name` = 1
+    val `if` = 2
+}

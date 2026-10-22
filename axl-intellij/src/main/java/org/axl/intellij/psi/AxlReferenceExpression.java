@@ -27,7 +27,7 @@ public final class AxlReferenceExpression extends AxlPsiElement {
 
     public String referenceName() {
         PsiElement identifier = identifier();
-        return identifier == null ? "" : identifier.getText();
+        return identifier == null ? "" : identifier.getText().replace("`", "");
     }
 
     /** The expression before the dot, or null for a plain name. */

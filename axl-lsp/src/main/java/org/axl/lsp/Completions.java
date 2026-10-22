@@ -84,6 +84,7 @@ final class Completions {
             visible.stream().filter(s -> !typeOnly || isType(s)).forEach(s -> names.put(s.name(), s));
             for (Symbols.Symbol symbol : names.values()) {
                 CompletionItem item = new CompletionItem(symbol.name());
+                item.setInsertText(Keywords.quoted(symbol.name()));
                 item.setKind(kind(symbol.kind()));
                 if (symbol.kind() == Symbols.Kind.FUNCTION && !symbol.function().typeParams().isEmpty()) {
                     // The result type of a generic function says little on its own: `T?`.
@@ -297,7 +298,7 @@ final class Completions {
             item.setKind(member.getKind() == ElementKind.METHOD ? CompletionItemKind.Method
                     : member instanceof TypeElement ? CompletionItemKind.Class : CompletionItemKind.Field);
             item.setLabel(JavaModel.signature(member));
-            item.setInsertText(member.getSimpleName().toString());
+            item.setInsertText(Keywords.quoted(member.getSimpleName().toString()));
             item.setFilterText(member.getSimpleName().toString());
             item.setDetail(JavaModel.typeOf(member));
             items.add(item);

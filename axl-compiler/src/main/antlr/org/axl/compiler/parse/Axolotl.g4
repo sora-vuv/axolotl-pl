@@ -514,8 +514,12 @@ INT_LITERAL
 STRING_LITERAL : '"' (~["\\\r\n] | '\\' ~[\r\n])* '"';
 CHAR_LITERAL   : '\'' (~['\\\r\n] | '\\' ~[\r\n])+ '\'';
 
-// `$` is accepted here so the translator can report it with a clear message.
-IDENTIFIER : [\p{L}_$] [\p{L}\p{N}_$]*;
+// `$` is accepted here so the translator can report it with a clear message. A name in backticks, `` `when` ``, is a
+// Java method or field named like an Axolotl keyword, such as Mockito's; the source parser takes the backticks off.
+IDENTIFIER
+    : [\p{L}_$] [\p{L}\p{N}_$]*
+    | '`' [\p{L}_$] [\p{L}\p{N}_$]* '`'
+    ;
 
 WS            : [ \t\r\n\f]+ -> channel(HIDDEN);
 LINE_COMMENT  : '//' ~[\r\n]* -> channel(HIDDEN);

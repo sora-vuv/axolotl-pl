@@ -71,10 +71,17 @@ final class Document {
         this.translation = Translator.translate(sourcePath, uri, text, options);
     }
 
-    /** Tokens that know their place in the list, so that their neighbours are found without a search. */
+    /**
+     * Tokens that know their place in the list, so that their neighbours are found without a search. A name in backticks,
+     * `` `when` ``, is the name without them, as the compiler reads it; its range still covers them.
+     */
     private static List<? extends Token> indexed(List<? extends Token> tokens) {
         for (int i = 0; i < tokens.size(); i++) {
-            ((WritableToken) tokens.get(i)).setTokenIndex(i);
+            WritableToken token = (WritableToken) tokens.get(i);
+            token.setTokenIndex(i);
+            if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().startsWith("`")) {
+                token.setText(token.getText().substring(1, token.getText().length() - 1));
+            }
         }
         return tokens;
     }

@@ -1,0 +1,4 @@
+AXL001 app/Calls.axl:3:21: error: `when` is an Axolotl keyword; to name the Java member, put it in backticks: Stubs.`when`
+AXL001 app/Calls.axl:7:19: error: `is` is an Axolotl keyword; to name the Java member, put it in backticks: Stubs.`is`
+AXL001 app/Main.axl:4:9: error: backticks quote only a name that is an Axolotl keyword, such as Mockito's `when`; write this one as it is: `name`
+AXL001 app/Main.axl:5:9: error: `if` cannot be a name: Java, which the code becomes, reserves it

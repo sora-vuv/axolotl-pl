@@ -168,7 +168,7 @@ public class AxlParserTest extends BasePlatformTestCase {
                 "attempt_typed_handler/src/app/Main", "class_constructors/src/app/Main", "class_constructors/src/app/Opt",
                 "primary_constructors/src/app/Main", "enum_methods/src/app/Main", "enum_methods/src/app/Predefined",
                 "use_without_name/src/app/Main", "constructor_chains/src/app/Main", "super_calls/src/app/Main",
-                "late_properties/src/app/Main", "late_property_reads/src/app/Main")) {
+                "late_properties/src/app/Main", "late_property_reads/src/app/Main", "keyword_names/src/app/Main")) {
             String text = Files.readString(Path.of("..", "tests", "conformance", name + ".axl"));
             PsiFile file = myFixture.configureByText("Case.axl", text);
             assertNull(name, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
@@ -588,6 +588,23 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertEquals(List.of("spec", "parent"), command.fields().stream().map(AxlVariable::getName).toList());
         assertEquals(List.of("late", "late"), PsiTreeUtil.findChildrenOfType(file, PsiElement.class).stream()
                 .filter(e -> e.getNode().getElementType() == AxlTokenTypes.CONTEXTUAL_KEYWORD).map(PsiElement::getText).toList());
+    }
+
+    public void testNamesAKeywordInBackticksWithoutThem() {
+        PsiFile file = myFixture.configureByText("Rule.axl", """
+                package app
+
+                class Rule {
+                    fn `when`() -> String = "always"
+                }
+
+                fn main() {
+                    println(Rule().`when`())
+                }
+                """);
+        assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+        AxlTypeDeclaration rule = PsiTreeUtil.findChildOfType(file, AxlTypeDeclaration.class);
+        assertEquals("when", PsiTreeUtil.findChildOfType(rule, AxlFunction.class).getName());
     }
 
     public void testReadsVarargParametersAndSpreadArguments() {

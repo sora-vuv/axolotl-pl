@@ -7,6 +7,7 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#numbers" },
+    { "include": "#quotedNames" },
     { "include": "#annotations" },
     { "include": "#declarations" },
     { "include": "#keywords" },
@@ -36,6 +37,12 @@
       "patterns": [
         { "name": "constant.numeric.hex.axl", "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*[lL]?\\b" },
         { "name": "constant.numeric.decimal.axl", "match": "\\b[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?[lLfFdD]?\\b" }
+      ]
+    },
+    "quotedNames": {
+      "patterns": [
+        { "name": "entity.name.function.call.axl", "match": "`[\\p{L}_$][\\p{L}\\p{N}_$]*`(?=\\s*\\()" },
+        { "name": "variable.other.axl", "match": "`[\\p{L}_$][\\p{L}\\p{N}_$]*`" }
       ]
     },
     "annotations": {

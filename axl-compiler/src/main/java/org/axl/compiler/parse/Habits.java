@@ -42,11 +42,29 @@ final class Habits {
     private static final String TEXT_BLOCKS = "Axolotl has no raw strings or text blocks (`\"\"\"`); write one string with "
             + "`\\n`, or join the lines with `+`";
 
+    // The keywords that Java takes as names, such as Mockito's `when` and Hamcrest's `is`.
+    private static final Set<Integer> QUOTABLE_KEYWORDS = Set.of(AxolotlLexer.FN, AxolotlLexer.VAL, AxolotlLexer.VAR,
+            AxolotlLexer.IS, AxolotlLexer.WHEN, AxolotlLexer.SEALED, AxolotlLexer.ATTEMPT);
+
+    private static final Set<Integer> MEMBER_DOTS = Set.of(AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.COLONCOLON);
+
     private Habits() {}
+
+    /** `Mockito.when(x)`: a Java member named like an Axolotl keyword. */
+    private static String keywordMember(List<Token> tokens, int i) {
+        int dot = SourceParser.previousCode(tokens, i);
+        int owner = SourceParser.previousCode(tokens, dot);
+        String name = text(tokens, i);
+        return "`" + name + "` is an Axolotl keyword; to name the Java member, put it in backticks: "
+                + (type(tokens, owner) == AxolotlLexer.IDENTIFIER ? text(tokens, owner) : "") + text(tokens, dot) + "`" + name + "`";
+    }
 
     /** The message for the token at index i, or null. */
     static String of(List<Token> tokens, int i) {
         Token t = tokens.get(i);
+        if (QUOTABLE_KEYWORDS.contains(t.getType()) && MEMBER_DOTS.contains(type(tokens, SourceParser.previousCode(tokens, i)))) {
+            return keywordMember(tokens, i);
+        }
         return switch (t.getType()) {
             case AxolotlLexer.IDENTIFIER -> word(tokens, i);
             case AxolotlLexer.FOR -> javaFor(tokens, i);
@@ -275,25 +293,14 @@ final class Habits {
             // `"""` reads as the empty string `""` and an unclosed `"`.
             case "\"" -> i > 0 && type(tokens, i - 1) == AxolotlLexer.STRING_LITERAL && text(tokens, i - 1).equals("\"\"")
                     && adjacent(tokens, i - 1) ? TEXT_BLOCKS : null;
-            case "`" -> quotedName(tokens, i);
+            // A name in backticks is a token of its own, so this is a JavaScript template string.
+            case "`" -> "Axolotl has no template strings; join the parts with `+`: `\"n is \" + n`";
             case "#" -> !alone(tokens, i) && startsLine(tokens, i) ? "comments start with `//`" : null;
             case "|" -> unionType(tokens, i) ? "a parameter has one type; Axolotl has no union types, so take a common "
                     + "interface or `Object`" : BIT_OPERATORS;
             case "&", "^", "~" -> BIT_OPERATORS;
             default -> null;
         };
-    }
-
-    /** Kotlin's System.`in`, where a backtick quotes a name, or a JavaScript template string. */
-    private static String quotedName(List<Token> tokens, int i) {
-        boolean name = adjacent(tokens, i) && type(tokens, i + 1) == AxolotlLexer.IDENTIFIER && adjacent(tokens, i + 1)
-                && text(tokens, i + 2).equals("`");
-        if (!name) {
-            return "Axolotl has no template strings; join the parts with `+`: `\"n is \" + n`";
-        }
-        int previous = SourceParser.previousCode(tokens, i);
-        String owner = type(tokens, previous) == AxolotlLexer.DOT ? text(tokens, SourceParser.previousCode(tokens, previous)) + "." : "";
-        return "backticks do not quote names in Axolotl; write the name as it is: `" + owner + text(tokens, i + 1) + "`";
     }
 
     /** Java's `outer: while (...)`. */

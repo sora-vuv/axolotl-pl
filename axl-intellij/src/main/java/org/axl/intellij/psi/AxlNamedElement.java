@@ -23,7 +23,8 @@ public abstract class AxlNamedElement extends AxlPsiElement implements PsiNameId
     @Override
     public String getName() {
         PsiElement identifier = getNameIdentifier();
-        return identifier == null ? null : identifier.getText();
+        // `when` in backticks is named `when`, as the compiler reads it.
+        return identifier == null ? null : identifier.getText().replace("`", "");
     }
 
     @Override

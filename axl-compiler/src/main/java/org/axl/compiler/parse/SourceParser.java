@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.antlr.v4.runtime.BailErrorStrategy;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
@@ -16,6 +18,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.WritableToken;
 import org.antlr.v4.runtime.atn.PredictionMode;
 import org.antlr.v4.runtime.misc.ParseCancellationException;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -34,6 +37,17 @@ public final class SourceParser {
     private static final int MAX_CONSTANT_BYTES = 65535;
 
     private static final Pattern TEMPLATE = Pattern.compile("(?<!\\\\)\\$(\\{|[A-Za-z_]\\w*)");
+
+    // The words the lexer takes as keywords, read from its vocabulary.
+    private static final Set<String> LEXER_KEYWORDS = IntStream.rangeClosed(1, AxolotlLexer.VOCABULARY.getMaxTokenType())
+            .mapToObj(AxolotlLexer.VOCABULARY::getLiteralName)
+            .filter(literal -> literal != null && literal.matches("'[a-z]+'"))
+            .map(literal -> literal.substring(1, literal.length() - 1))
+            .collect(Collectors.toUnmodifiableSet());
+
+    // The Axolotl keywords that Java reserves as well.
+    private static final Set<String> JAVA_KEYWORDS = Set.of("package", "import", "private", "return", "break", "continue",
+            "if", "else", "while", "class", "enum", "interface", "for", "try", "throw", "true", "false", "null");
 
     /** file is null when the source has syntax errors, except those that leave a valid tree. */
     public record Result(SourceFile file, List<AxlDiagnostic> diagnostics) {}
@@ -139,10 +153,36 @@ public final class SourceParser {
         if (t.getType() == AxolotlLexer.STRING_LITERAL || t.getType() == AxolotlLexer.CHAR_LITERAL) {
             return textProblem(t);
         }
+        if (t.getType() == AxolotlLexer.IDENTIFIER && t.getText().startsWith("`")) {
+            return quotedProblem(all, i);
+        }
         if (t.getType() == AxolotlLexer.IDENTIFIER && !isJavaName(t.getText())) {
             return "`" + t.getText() + "` is not a valid name: use the letters A to Z and a to z, digits and `_`";
         }
         return null;
+    }
+
+    /**
+     * Backticks quote an Axolotl keyword that Java takes as a name, such as Mockito's `when`; a name that is no keyword,
+     * such as Kotlin's System.`in`, is written as it is.
+     */
+    private static String quotedProblem(List<Token> all, int i) {
+        String text = all.get(i).getText();
+        String name = text.substring(1, text.length() - 1);
+        if (!isJavaName(name)) {
+            return "`" + name + "` is not a valid name: use the letters A to Z and a to z, digits and `_`";
+        }
+        if (JAVA_KEYWORDS.contains(name)) {
+            return "`" + name + "` cannot be a name: Java, which the code becomes, reserves it";
+        }
+        if (LEXER_KEYWORDS.contains(name)) {
+            return null;
+        }
+        int dot = previousCode(all, i);
+        String owner = dot >= 0 && all.get(dot).getType() == AxolotlLexer.DOT && previousCode(all, dot) >= 0
+                ? all.get(previousCode(all, dot)).getText() + "." : "";
+        return "backticks quote only a name that is an Axolotl keyword, such as Mockito's `when`; write this one as it is: `"
+                + owner + name + "`";
     }
 
     private static boolean closesBracket(List<Token> all, int i) {
@@ -936,6 +976,11 @@ public final class SourceParser {
             }
         }
         signedLines(path, tree, diagnostics);
+        for (Token token : tokens.getTokens()) {
+            if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().startsWith("`")) {
+                ((WritableToken) token).setText(token.getText().substring(1, token.getText().length() - 1));
+            }
+        }
         try {
             return new Result(AstBuilder.build(path, className, tree), diagnostics);
         } catch (Rejected e) {

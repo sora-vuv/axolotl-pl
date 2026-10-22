@@ -77,6 +77,13 @@ class GrammarTest {
     }
 
     @Test
+    void highlightsAKeywordInBackticksAsAName() {
+        assertEquals("entity.name.function.call.axl", scope("quotedNames", "Mockito.`when`(x)", 8));
+        assertEquals("variable.other.axl", scope("quotedNames", "Stubs.`val` + 1", 6));
+        assertNull(scope("quotedNames", "when (x) {", 0));
+    }
+
+    @Test
     void readsTheFieldsOfAnEnumWithItsHeader() {
         for (JsonElement element : REPOSITORY.getAsJsonObject("declarations").getAsJsonArray("patterns")) {
             JsonObject pattern = element.getAsJsonObject();

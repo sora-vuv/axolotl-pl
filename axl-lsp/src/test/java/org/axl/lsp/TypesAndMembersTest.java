@@ -625,6 +625,28 @@ class TypesAndMembersTest {
     }
 
     @Test
+    void hoversColorsAndCompletesNamesInBackticks() throws Exception {
+        String text = """
+                package app
+
+                class Rule {
+                    fn `when`() -> String = "always"
+                }
+
+                fn main() {
+                    println(Rule().`when`())
+                }
+                """;
+        String uri = open("Main.axl", text);
+        assertEquals(List.of(), published.get(uri).stream().map(Diagnostic::getMessage).toList());
+        assertContains(hoverAt(uri, text, "Rule().`wh|en`()"), "fn when() -> String");
+        assertEquals(List.of("Main.axl:3:7"), definitionsAt(uri, text, "Rule().`wh|en`()"));
+        assertTrue(membersAt(uri, text, "Rule().|`when`").contains("`when`"));
+        List<String> tokens = WorkspaceTest.semanticTokens(workspace.document(uri));
+        assertTrue(tokens.contains("3:7:6:function") && tokens.contains("7:19:6:function"), tokens.toString());
+    }
+
+    @Test
     void outlinesFieldsNamedLikeLettersOfVal() throws Exception {
         String uri = open("P.axl", "package app\n\ndata class P(val a: Int, val l: Int, val v: String)\n\ninterface I { val a: Int }\n");
         List<DocumentSymbol> symbols = new Outline(workspace).symbols(uri);

@@ -128,8 +128,11 @@ final class SemanticTokensProvider {
             if (type < 0) {
                 continue;
             }
+            // A name in backticks is read without them, but they are colored with it.
+            String text = token.getType() == AxolotlLexer.IDENTIFIER
+                    && token.getStopIndex() - token.getStartIndex() + 1 > token.getText().length() ? "`" + token.getText() + "`" : token.getText();
             // Multi-line block comments are sent one line at a time.
-            String[] parts = token.getText().split("\r?\n", -1);
+            String[] parts = text.split("\r?\n", -1);
             for (int p = 0; p < parts.length; p++) {
                 int line = token.getLine() - 1 + p;
                 int start = p == 0 ? document.utf16Column(line, token.getCharPositionInLine()) : 0;

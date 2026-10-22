@@ -1,0 +1,18 @@
+package app
+
+import fn app.Stubs.`when`
+
+// Backticks name Java methods and fields that are called like Axolotl keywords, such as Mockito's `when`.
+class Always : Rule {
+    fn `when`() -> String = "always"
+}
+
+fn main() {
+    println(Stubs.`when`("x"))
+    println(`when`("y"))
+    println(Stubs.`is`("a", "a"))
+    println(Stubs.`val`)
+    println(Stubs().`attempt`())
+    val rule: Rule = Always()
+    println(rule.`when`())
+}

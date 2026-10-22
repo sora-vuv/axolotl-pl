@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.parse.AxolotlLexer;
 
@@ -37,7 +39,19 @@ final class Keywords {
             AxolotlLexer.WHEN, AxolotlLexer.FN, AxolotlLexer.IF, AxolotlLexer.ELSE, AxolotlLexer.WHILE, AxolotlLexer.FOR,
             AxolotlLexer.ATTEMPT, AxolotlLexer.TRY);
 
+    /** The words the lexer takes as keywords; a Java member named like one is written in backticks. */
+    private static final Set<String> LEXER_KEYWORDS = IntStream.rangeClosed(1, AxolotlLexer.VOCABULARY.getMaxTokenType())
+            .mapToObj(AxolotlLexer.VOCABULARY::getLiteralName)
+            .filter(literal -> literal != null && literal.matches("'[a-z]+'"))
+            .map(literal -> literal.substring(1, literal.length() - 1))
+            .collect(Collectors.toUnmodifiableSet());
+
     private Keywords() {}
+
+    /** A name as it is written: Mockito's `when` in backticks. */
+    static String quoted(String name) {
+        return LEXER_KEYWORDS.contains(name) ? "`" + name + "`" : name;
+    }
 
     /** The keywords for a 0-based position; a name being typed there does not count. */
     static List<String> at(Document document, int line, int character) {
