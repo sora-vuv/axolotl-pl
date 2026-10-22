@@ -23,7 +23,8 @@ import org.axl.compiler.parse.SourceParser;
  * declarations of the other files of the build as well: an interface a class implements, a data
  * class a pattern takes apart. Top-level values whose type depends on library code are first written
  * as drafts typed `Object`; javac then reads their types with the drafts of the other files on its
- * source path.
+ * source path. javac also tells which reads of values the translator could not type are data class fields
+ * (see AccessorReads).
  */
 public final class Translation {
 
@@ -78,6 +79,13 @@ public final class Translation {
     private static boolean fromDrafts(Translator.Result result, Set<String> drafts) {
         return result.diagnostics().stream().filter(AxlDiagnostic::isError).allMatch(d -> d.message().contains("`Object`")
                 || drafts.stream().anyMatch(name -> d.message().startsWith("unknown name `" + simpleName(name) + "`")));
+    }
+
+    /** The generated Java and the Java sources, which javac reads the classes of the build from. */
+    private static List<Path> sourcepath(Path outputDir, List<Path> javaRoots) {
+        List<Path> sourcepath = new ArrayList<>(List.of(outputDir));
+        sourcepath.addAll(javaRoots);
+        return sourcepath.stream().filter(Files::isDirectory).toList();
     }
 
     private static String simpleName(String qualified) {
@@ -140,8 +148,10 @@ public final class Translation {
             if (inputs.isEmpty()) {
                 return List.of();
             }
-            return translate(inputs, context, options.withClasses(classes), classpath, javaRoots, outputDir, strictNull, trusted,
-                    parser);
+            List<Translator.Result> results = translate(inputs, context, options.withClasses(classes), classpath, javaRoots,
+                    outputDir, strictNull, trusted, parser);
+            AccessorReads.add(results, classpath, sourcepath(outputDir, javaRoots), outputDir);
+            return results;
         }
     }
 
@@ -171,9 +181,7 @@ public final class Translation {
         if (results.stream().noneMatch(Translator.Result::draft)) {
             return results;
         }
-        List<Path> sourcepath = new ArrayList<>(List.of(outputDir));
-        sourcepath.addAll(javaRoots);
-        Options typed = options.withJavaTypes(new JavacTypes(classpath, sourcepath, strictNull, trusted));
+        Options typed = options.withJavaTypes(new JavacTypes(classpath, sourcepath(outputDir, javaRoots), strictNull, trusted));
         // A value may depend on a value of another draft, so repeat while types keep being found.
         boolean changed = true;
         while (changed) {

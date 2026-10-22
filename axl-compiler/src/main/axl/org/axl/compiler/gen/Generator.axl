@@ -226,6 +226,9 @@ class Generator(
     val elementTypes: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
     // The member an assignment sets, which stays a Java field so that javac reports it.
     var assignedMember: Expr.Member? = null
+    // The names read as `x.name` of a value whose type is not known that may be fields of a data class (see readsAccessor).
+    val accessorReads: Set<String> = HashSet<String>()
+    var components: Set<String>? = null
     // Untyped locals set from `try`, `?:`, `!!` or a method whose result Java boxes (see isBoxedResult), which Java keeps as
     // the boxed type; also the boxed fields of a data class in its methods.
     val boxedLocals: HashSet<String> = HashSet<String>()
@@ -3875,12 +3878,19 @@ class Generator(
     private fn flattened(e: Expr) -> Chains.Chain = Chains.flattenReading(e, { m -> readsAccessor(m) })
 
     /**
-     * `p.name` of a data class field or an interface `val`, which Java reads through the accessor `p.name()`; a
-     * class property and an enum field are Java fields. Where the receiver's type is not known, javac decides.
+     * `p.name` of a data class field, of a component of a record of the classpath or of an interface `val`, which Java
+     * reads through the accessor `p.name()`; a class property and an enum field are Java fields. Where the receiver's
+     * type is not known, javac decides: the build adds the parentheses where it finds a record (see `accessorReads`).
      */
     private fn readsAccessor(m: Expr.Member) -> Boolean {
+        if (m.equals(assignedMember)) {
+            return false
+        }
         val receiver = receiverType(m.target())
-        if (receiver == null || m.equals(assignedMember)) {
+        if (receiver == null) {
+            if (componentNames().contains(m.name())) {
+                accessorReads.add(m.name())
+            }
             return false
         }
         val decl = buildType(receiver.name())
@@ -3890,7 +3900,39 @@ class Generator(
         if (decl is Decl.Interface) {
             return decl.members() |> anyMatch { v -> v.name().equals(m.name()) }
         }
-        return false
+        if (decl != null) {
+            return false
+        }
+        val library = Libraries.classNamed(file, options.classes(), receiver.name())
+        return library != null && library.shape().components().contains(m.name())
+    }
+
+    /** The names of the fields of the data classes of the build and of the records the file imports. */
+    private fn componentNames() -> Set<String> {
+        val known = components
+        if (known != null) {
+            return known
+        }
+        val names = HashSet<String>()
+        val files = ArrayList<SourceFile>(options.siblings())
+        files.add(file)
+        for (source in files) {
+            for (decl in source.decls()) {
+                if (decl is Decl.DataClass) {
+                    decl.fields().forEach({ f -> names.add(f.name()) })
+                }
+            }
+        }
+        for (i in file.imports()) {
+            if (i.kind() == Import.Kind.TYPE) {
+                val shape = options.classes().shape(i.name())
+                if (shape != null) {
+                    names.addAll(shape.components())
+                }
+            }
+        }
+        components = names
+        return names
     }
 
     /** The type of a value as `is` tests narrow it, also of a stage's parameter or a `for` variable whose collection tells it. */
@@ -4868,7 +4910,8 @@ class Generator(
             else if (mapResult == 0 && isStream(sourceType)) parenthesized(ops.getFirst().code(), pipe.source()) + ".toList()"
             else if (mapResult == 0) parenthesized(ops.getFirst().code(), pipe.source())
             else pipeCode(ops.getFirst().code(), pipe.source(), stages.subList(0, mapResult), argOf, null, false, false)
-        val list = mapResultLoop(line, stages.get(mapResult), items)
+        val before = if (mapResult == 0) sourceType else pipeType(Pipe(pipe.pos(), pipe.source(), stages.subList(0, mapResult)))
+        val list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before))
         val rest = stages.subList(mapResult + 1, stages.size())
         if (rest.isEmpty()) {
             return Lifted(list, true)
@@ -4876,8 +4919,8 @@ class Generator(
         return pipeLifted(line, Pipe(pipe.pos(), Name(pipe.pos(), list), rest))
     }
 
-    /** The loop of one `mapResult` stage; returns the name of the list it fills. */
-    private fn mapResultLoop(line: Int, stage: Expr.Stage, items: String) -> String {
+    /** The loop of one `mapResult` stage over items of the element type, when known; returns the name of the list it fills. */
+    private fn mapResultLoop(line: Int, stage: Expr.Stage, items: String, item: TypeRef?) -> String {
         val lambda = stageLambda(stage)
         val param = if (lambda.params().isEmpty()) "it" else lambda.params().getFirst().name()
         val body = firstExpression(lambda.body())
@@ -4890,7 +4933,7 @@ class Generator(
         val bodyLine = lambda.pos().line()
         val inner = withoutParens(body)
         val typeCode = if (inner is Expr.Conditional || inner is Expr.When) stageResultType(element) else "var"
-        em.line(bodyLine, "final " + typeCode + " " + temp + " = " + expr(body) + ";")
+        em.line(bodyLine, "final " + typeCode + " " + temp + " = " + withElement(param, item, { -> expr(body) }) + ";")
         // `Ok(...)` is never an error, and Java would give it an Object error, which the function does not return.
         if (!isOkCall(body)) {
             em.line(bodyLine, "if (" + temp + ".isErr()) return Result.propagate(" + temp + ");")
@@ -5158,7 +5201,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
     val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName() ?: "", file.className(), generator.em.text(),
-        lineMap(sourcePath, generator.em))
+        lineMap(sourcePath, generator.em), generator.accessorReads)
 }
 
 /**

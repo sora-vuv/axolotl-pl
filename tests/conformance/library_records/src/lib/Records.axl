@@ -1,0 +1,9 @@
+package lib
+
+import java.util.List
+
+data class View(val id: Long, val tags: List<String>)
+
+fn view(text: String) -> View = View(Long.parseLong(text), List.of("t" + text))
+
+fn views() -> List<View> = List.of(view("1"), view("2"))

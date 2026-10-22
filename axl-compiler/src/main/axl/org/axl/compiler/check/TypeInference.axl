@@ -167,13 +167,49 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         if (candidates.size() == 1) {
             return candidates.getFirst().returnType()
         }
-        if (candidates.size() > 1 || isImportedFunction(c.name())) {
+        if (candidates.size() > 1) {
             return null
+        }
+        if (isImportedFunction(c.name())) {
+            return importedCall(c)
         }
         if (Character.isUpperCase(c.name().charAt(0)) && !c.name().equals("Ok") && !c.name().equals("Err")) {
             return simple(c.name(), c.pos())
         }
         return null
+    }
+
+    /**
+     * `view(id)` of `import fn app.Views.view`, or of a file of the package, which the file imports too: what the
+     * function of the build returns, when it is the only one the name and the arguments can call.
+     */
+    private fn importedCall(c: Expr.Call) -> TypeRef? {
+        var found: TypeRef? = null
+        var count = 0
+        for (i in file.imports()) {
+            if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+                val owner = i.name().substring(0, i.name().lastIndexOf("."))
+                val sibling = siblings |> filter { s -> qualifiedClass(s).equals(owner) } |> first
+                if (sibling == null) {
+                    // A class of the classpath may have overloads of its own.
+                    return null
+                }
+                for (decl in sibling.decls()) {
+                    if (decl is Decl.Function && !decl.isPrivate() && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size())) {
+                        count += 1
+                        val type = decl.returnType()
+                        // A type parameter of the function is not a type the value can have.
+                        found = if (type == null || !decl.typeParams().isEmpty()) null else asWrittenHere(type, sibling)
+                    }
+                }
+            }
+        }
+        return if (count == 1) found else null
+    }
+
+    private fn qualifiedClass(source: SourceFile) -> String {
+        val packageName = source.packageName()
+        return if (packageName == null || packageName.isEmpty()) source.className() else packageName + "." + source.className()
     }
 
     /** `Parse.number(s)`: what the function of that file of the build returns, when the file is known. */

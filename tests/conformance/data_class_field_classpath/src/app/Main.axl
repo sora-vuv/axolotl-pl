@@ -1,0 +1,16 @@
+package app
+
+import java.util.Optional
+import lib.Records.View
+import fn lib.Records.view
+import fn lib.Records.views
+
+// The fields of a data class compiled before, as main is for tests, read as those of the build.
+fn main() {
+    val a: View = view("1")
+    println(a.tags)
+    val b = view("2")
+    println(b.id)
+    println(views() |> map { it.id })
+    Optional.of("3").map({ t -> view(t) }).ifPresent({ v -> println(v.tags) })
+}

@@ -207,13 +207,45 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (candidates.size() == 1) {
             return candidates.getFirst().returnType();
         }
-        if (candidates.size() > 1 || isImportedFunction(c.name())) {
+        if (candidates.size() > 1) {
             return null;
+        }
+        if (isImportedFunction(c.name())) {
+            return importedCall(c);
         }
         if (Character.isUpperCase(c.name().charAt(0)) && !c.name().equals("Ok") && !c.name().equals("Err")) {
             return simple(c.name(), c.pos());
         }
         return null;
+    }
+    /**
+     * `view(id)` of `import fn app.Views.view`, or of a file of the package, which the file imports too: what the
+     * function of the build returns, when it is the only one the name and the arguments can call.
+     */
+    private @Nullable TypeRef importedCall(Expr.Call c) {
+        @Nullable TypeRef found = null;
+        var count = 0;
+        for (final var i : file.imports()) {
+            if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+                final var owner = i.name().substring(0, i.name().lastIndexOf("."));
+                final var sibling = Nulls.first(siblings.stream().filter(s -> qualifiedClass(s).equals(owner)).iterator());
+                if (sibling == null) {
+                    return null;
+                }
+                for (final var decl : sibling.decls()) {
+                    if (decl instanceof Decl.Function decl$1 && !decl$1.isPrivate() && decl$1.name().equals(c.name()) && Decl.takes(decl$1, c.args().size())) {
+                        count += 1;
+                        final var type = decl$1.returnType();
+                        found = (type == null || !decl$1.typeParams().isEmpty() ? null : asWrittenHere(type, sibling));
+                    }
+                }
+            }
+        }
+        return (count == 1 ? found : null);
+    }
+    private String qualifiedClass(SourceFile source) {
+        final var packageName = source.packageName();
+        return (packageName == null || packageName.isEmpty() ? source.className() : packageName + "." + source.className());
     }
     /** `Parse.number(s)`: what the function of that file of the build returns, when the file is known. */
     private @Nullable TypeRef siblingCall(Expr.Call c) {

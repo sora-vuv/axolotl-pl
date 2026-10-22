@@ -114,6 +114,8 @@ import org.axl.compiler.check.Whens;
     public final HashMap<String, @Nullable TypeRef> localTypes;
     public final HashMap<String, TypeRef> elementTypes;
     public Expr.@Nullable Member assignedMember;
+    public final Set<String> accessorReads;
+    public @Nullable Set<String> components;
     public final HashSet<String> boxedLocals;
     public final HashSet<String> collectionLocals;
     public int nestedValues;
@@ -184,6 +186,8 @@ import org.axl.compiler.check.Whens;
         this.localTypes = new HashMap<String, @Nullable TypeRef>();
         this.elementTypes = new HashMap<String, TypeRef>();
         this.assignedMember = null;
+        this.accessorReads = new HashSet<String>();
+        this.components = null;
         this.boxedLocals = new HashSet<String>();
         this.collectionLocals = new HashSet<String>();
         this.nestedValues = 0;
@@ -3679,12 +3683,19 @@ import org.axl.compiler.check.Whens;
         return Chains.flattenReading(e, m -> readsAccessor(m));
     }
     /**
-     * `p.name` of a data class field or an interface `val`, which Java reads through the accessor `p.name()`; a
-     * class property and an enum field are Java fields. Where the receiver's type is not known, javac decides.
+     * `p.name` of a data class field, of a component of a record of the classpath or of an interface `val`, which Java
+     * reads through the accessor `p.name()`; a class property and an enum field are Java fields. Where the receiver's
+     * type is not known, javac decides: the build adds the parentheses where it finds a record (see `accessorReads`).
      */
     private boolean readsAccessor(Expr.Member m) {
+        if (m.equals(assignedMember)) {
+            return false;
+        }
         final var receiver = receiverType(m.target());
-        if (receiver == null || m.equals(assignedMember)) {
+        if (receiver == null) {
+            if (componentNames().contains(m.name())) {
+                accessorReads.add(m.name());
+            }
             return false;
         }
         final var decl = buildType(receiver.name());
@@ -3694,7 +3705,38 @@ import org.axl.compiler.check.Whens;
         if (decl instanceof Decl.Interface decl$2) {
             return Nulls.stream(decl$2.members()).anyMatch(v -> v.name().equals(m.name()));
         }
-        return false;
+        if (decl != null) {
+            return false;
+        }
+        final var library = Libraries.classNamed(file, options.classes(), receiver.name());
+        return library != null && library.shape().components().contains(m.name());
+    }
+    /** The names of the fields of the data classes of the build and of the records the file imports. */
+    private Set<String> componentNames() {
+        final var known = components;
+        if (known != null) {
+            return known;
+        }
+        final var names = new HashSet<String>();
+        final var files = new ArrayList<SourceFile>(options.siblings());
+        files.add(file);
+        for (final var source : files) {
+            for (final var decl : source.decls()) {
+                if (decl instanceof Decl.DataClass decl$1) {
+                    decl$1.fields().forEach(f -> names.add(f.name()));
+                }
+            }
+        }
+        for (final var i : file.imports()) {
+            if (i.kind() == Import.Kind.TYPE) {
+                final var shape = options.classes().shape(i.name());
+                if (shape != null) {
+                    names.addAll(shape.components());
+                }
+            }
+        }
+        components = names;
+        return names;
     }
     /** The type of a value as `is` tests narrow it, also of a stage's parameter or a `for` variable whose collection tells it. */
     private @Nullable TypeRef receiverType(Expr e) {
@@ -4654,15 +4696,16 @@ import org.axl.compiler.check.Whens;
                 (mapResult == 0 && isStream(sourceType) ? parenthesized(ops.getFirst().code(), pipe.source()) + ".toList()" :
                 (mapResult == 0 ? parenthesized(ops.getFirst().code(), pipe.source()) :
                 pipeCode(ops.getFirst().code(), pipe.source(), stages.subList(0, mapResult), argOf, null, false, false))));
-        final var list = mapResultLoop(line, stages.get(mapResult), items);
+        final var before = (mapResult == 0 ? sourceType : pipeType(new Pipe(pipe.pos(), pipe.source(), stages.subList(0, mapResult))));
+        final var list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before));
         final var rest = stages.subList(mapResult + 1, stages.size());
         if (rest.isEmpty()) {
             return new Lifted(list, true);
         }
         return pipeLifted(line, new Pipe(pipe.pos(), new Name(pipe.pos(), list), rest));
     }
-    /** The loop of one `mapResult` stage; returns the name of the list it fills. */
-    private String mapResultLoop(int line, Expr.Stage stage, String items) {
+    /** The loop of one `mapResult` stage over items of the element type, when known; returns the name of the list it fills. */
+    private String mapResultLoop(int line, Expr.Stage stage, String items, @Nullable TypeRef item) {
         final var lambda = stageLambda(stage);
         final var param = (lambda.params().isEmpty() ? "it" : lambda.params().getFirst().name());
         final var body = firstExpression(lambda.body());
@@ -4675,7 +4718,7 @@ import org.axl.compiler.check.Whens;
         final var bodyLine = lambda.pos().line();
         final var inner = withoutParens(body);
         final var typeCode = (inner instanceof Expr.Conditional inner$1 || inner instanceof Expr.When inner$2 ? stageResultType(element) : "var");
-        em.line(bodyLine, "final " + typeCode + " " + temp + " = " + expr(body) + ";");
+        em.line(bodyLine, "final " + typeCode + " " + temp + " = " + withElement(param, item, () -> expr(body)) + ";");
         if (!isOkCall(body)) {
             em.line(bodyLine, "if (" + temp + ".isErr()) return Result.propagate(" + temp + ");");
         }
@@ -4989,7 +5032,7 @@ import org.axl.compiler.check.Whens;
         final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.or(file.packageName(), () -> ""), file.className(), generator.em.text(),
-                lineMap(sourcePath, generator.em));
+                lineMap(sourcePath, generator.em), generator.accessorReads);
     }
     /**
      * Java source in which the values in `probed` are `var` locals of the method

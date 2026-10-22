@@ -4,14 +4,30 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 
 /**
  * The Java translation of one .axl file.
  *
- * @param sourcePath path of the .axl file relative to its source root, with `/` separators
+ * @param sourcePath    path of the .axl file relative to its source root, with `/` separators
+ * @param accessorReads the names the Java reads as fields, `x.name`, of values whose types the translator does not
+ *                      know, where they may be components of a record, which Java reads as `x.name()`
  */
 public record GeneratedUnit(String sourcePath, String packageName, String className, String javaSource,
-                            LineMap lineMap) {
+                            LineMap lineMap, Set<String> accessorReads) {
+
+    public GeneratedUnit(String sourcePath, String packageName, String className, String javaSource, LineMap lineMap) {
+        this(sourcePath, packageName, className, javaSource, lineMap, Set.of());
+    }
+
+    public GeneratedUnit {
+        accessorReads = Set.copyOf(accessorReads);
+    }
+
+    /** The same unit with other Java on the same lines. */
+    public GeneratedUnit withJavaSource(String java) {
+        return new GeneratedUnit(sourcePath, packageName, className, java, lineMap, accessorReads);
+    }
 
     public String qualifiedName() {
         return packageName.isEmpty() ? className : packageName + "." + className;
