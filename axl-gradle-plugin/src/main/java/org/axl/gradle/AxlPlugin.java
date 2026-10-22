@@ -107,7 +107,9 @@ public class AxlPlugin implements Plugin<Project> {
                     task.setDescription("Translates the " + name + " .axl sources to Java.");
                     task.getSources().from(sources);
                     // The declarations of the source sets this one compiles against, such as main for test.
-                    task.getContextSources().from(project.provider(() -> LspSources.of(project, sourceSet).dependencyAxl));
+                    // Only .axl files, as of the sources: a backup such as `Shapes.axl.orig` is no source.
+                    task.getContextSources().from(project.provider(() -> project.files(LspSources.of(project, sourceSet).dependencyAxl)
+                            .getAsFileTree().matching(files -> files.include("**/*.axl"))));
                     task.getInlineElvis().set(axl.getInlineElvis());
                     task.getParamChecks().set(axl.getParamChecks());
                     task.getAllOpen().set(axl.getAllOpen());

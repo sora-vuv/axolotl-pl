@@ -329,6 +329,16 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void testSourcesReadOnlyTheAxlFilesOfTheMainSources() throws IOException {
+        Files.writeString(project.resolve("core/src/main/axl/core/Options.axl"), OPTIONS);
+        // A backup copy, as an editor or a merge leaves it.
+        Files.writeString(project.resolve("core/src/main/axl/core/Options.axl.orig"), OPTIONS);
+        Files.writeString(project.resolve("core/src/test/axl/core/Checks.axl"), CHECKS);
+        gradle(":core:compileTestJava").build();
+        assertTrue(Files.exists(project.resolve("core/build/generated/axl/test/core/Checks.java")));
+    }
+
+    @Test
     void namesTheImportOfATypeOfTheMainSourcesInTests() throws IOException {
         Path shapes = project.resolve("core/src/main/axl/core/Shapes.axl");
         Files.writeString(shapes, "package core\n\ndata class Circle(val radius: Double)\n");
