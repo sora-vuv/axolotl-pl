@@ -2,7 +2,6 @@ package org.axl.javac;
 
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
-import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
@@ -25,9 +24,9 @@ import javax.tools.Diagnostic;
 
 /**
  * A `late var` property has no value until a framework sets it, and its class's own code reads it through
- * `Nulls.late`, which names it when it is not set yet. A read through another object, such as `ledger.spec`, would get
- * the null without a word, so it must go through a method of the class. The generator marks the field with the
- * `@SuppressWarnings("NullAway.Init")` it needs anyway.
+ * `Nulls.late`, which names it when it is not set yet, also on another object of the class. A read from other code, such
+ * as `ledger.spec`, would get the null without a word, so it must go through a method of the class. The generator marks
+ * the field with the `@SuppressWarnings("NullAway.Init")` it needs anyway.
  */
 final class LateProperties implements TaskListener {
 
@@ -55,9 +54,8 @@ final class LateProperties implements TaskListener {
     }
 
     static String message(String name, String owner) {
-        return "`" + name + "` is a late property of `" + owner + "`, which only the code of `" + owner + "` reads, as `" + name
-                + "` or `this." + name + "`, so that a read before it is set fails with its name; read it through a method of `"
-                + owner + "`";
+        return "`" + name + "` is a late property of `" + owner + "`, which only the code of `" + owner + "` reads, so that a "
+                + "read before it is set fails with its name; read it through a method of `" + owner + "`";
     }
 
     private final class Scanner extends TreePathScanner<Void, Void> {
@@ -113,18 +111,9 @@ final class LateProperties implements TaskListener {
                     && method.getExpression().toString().equals("Nulls");
         }
 
-        /** A read from outside a class that frameworks may subclass, which ProxiedFields reports. */
+        /** A read through another object of a class that frameworks may subclass, which ProxiedFields reports. */
         private boolean leftToProxiedFields(Element field) {
-            Element owner = field.getEnclosingElement();
-            if (owner.getModifiers().contains(Modifier.FINAL)) {
-                return false;
-            }
-            for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
-                if (path.getLeaf() instanceof ClassTree && owner.equals(trees.getElement(path))) {
-                    return false;
-                }
-            }
-            return true;
+            return !field.getEnclosingElement().getModifiers().contains(Modifier.FINAL);
         }
     }
 }

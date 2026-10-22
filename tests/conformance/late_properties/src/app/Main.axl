@@ -25,6 +25,9 @@ class Command {
         val upper: Supplier<String> = { -> spec.toUpperCase() }
         return upper.get()
     }
+
+    // Another object's property is checked as this one's is.
+    fn sameSpec(other: Command) -> Boolean = spec.equals(other.spec)
 }
 
 fn main() {
@@ -38,4 +41,5 @@ fn main() {
     // Setting it from outside is fine.
     command.spec = "set"
     println(command.describe())
+    attempt println(command.sameSpec(Command())) else e -> println(e.getMessage())
 }

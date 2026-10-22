@@ -23,6 +23,10 @@ import java.util.function.Supplier;
             final Supplier<String> upper = () -> Nulls.late(spec, "spec", "Command").toUpperCase();
             return upper.get();
         }
+        public boolean sameSpec(Command other) {
+            Nulls.param(other, "other");
+            return Nulls.late(spec, "spec", "Command").equals(Nulls.late(other.spec, "spec", "Command"));
+        }
     }
     public static void main(String[] args) {
         final var command = new Command();
@@ -38,5 +42,11 @@ import java.util.function.Supplier;
         System.out.println(command.describe() + " " + command.later());
         command.spec = "set";
         System.out.println(command.describe());
+        try {
+            System.out.println(command.sameSpec(new Command()));
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            System.out.println(e.getMessage());
+        }
     }
 }

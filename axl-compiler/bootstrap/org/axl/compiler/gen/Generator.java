@@ -4047,6 +4047,15 @@ import org.axl.compiler.check.Whens;
             final var name = steps.getFirst().name();
             return chainFrom(lateRead(name, "this." + name), steps, 1, inLambda, startLine(base$1));
         }
+        final var baseType = typeOf(base);
+        final var c = currentClass;
+        if (c != null && !inOpenClass && baseType != null && baseType.name().equals(c.name()) && !steps.isEmpty() &&
+                steps.getFirst().args() == null &&
+                !steps.getFirst().safe() &&
+                isLate(steps.getFirst().name())) {
+            final var name = steps.getFirst().name();
+            return chainFrom(lateRead(name, exprIn(base, inLambda) + "." + name), steps, 1, inLambda, startLine(base));
+        }
         final var created = constructorStep(chain);
         final var shared = sharedSupertype(chain);
         if (created < 0 && shared != null) {
