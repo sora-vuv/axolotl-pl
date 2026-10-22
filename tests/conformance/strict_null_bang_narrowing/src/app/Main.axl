@@ -1,0 +1,34 @@
+package app
+
+import lib.Requests
+
+// `x!!` throws for null, so the uses of `x` after it in the same flow are not null, as after a null check.
+fn lambdaParameter() {
+    Requests.send({ r -> println(r!!.length() + " " + r.isEmpty()) })
+}
+
+fn local() -> Int {
+    val home = System.getProperty("user.home")
+    val length = home!!.length()
+    return length + home.indexOf("/")
+}
+
+fn variable() -> Int {
+    var name = Requests.header("a")
+    val first = name!!.length()
+    name = "b"
+    return first + name.length()
+}
+
+// Not where the `!!` may not have run: in a branch or on the right side of `&&`.
+fn branch(flag: Boolean) -> Int {
+    val home = System.getProperty("user.home")
+    val length = if (flag) home!!.length() else 0
+    return length + home.length()
+}
+
+fn rightSide(flag: Boolean) -> Int {
+    val home = System.getProperty("user.home")
+    val empty = flag && home!!.isEmpty()
+    return if (empty) 0 else home.length()
+}

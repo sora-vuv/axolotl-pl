@@ -13,7 +13,6 @@ import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ContinueTree;
 import com.sun.source.tree.DefaultCaseLabelTree;
 import com.sun.source.tree.EnhancedForLoopTree;
-import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
@@ -753,8 +752,8 @@ final class NullChecker implements TaskListener {
                     reportElements(call, elementShape(call.getArguments().getFirst()), "`sort` compares them");
                 }
             }
-            if (isRequireNonNull(method) && call.getArguments().size() == 1
-                    && getCurrentPath().getParentPath().getLeaf() instanceof ExpressionStatementTree) {
+            // `x!!` throws for null, so `x` is not null after it, as after a null check, also within the expression.
+            if (isRequireNonNull(method) && call.getArguments().size() == 1) {
                 markNonNull(call.getArguments().getFirst());
             }
             return null;
