@@ -2,6 +2,7 @@ package org.axl.compiler.parse;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.antlr.v4.runtime.CommonTokenStream;
@@ -652,8 +653,9 @@ final class Mistakes {
         if (type(beforeParen) == AxolotlLexer.IF || type(beforeParen) == AxolotlLexer.WHILE) {
             return "compare with `==`; `=` assigns";
         }
-        if (type(before(tokens, beforeParen)) == AxolotlLexer.FN) {
-            return "parameters have no default values in Axolotl; declare a second function with fewer parameters";
+        String overload = defaultValue(tokens, paren);
+        if (overload != null) {
+            return overload;
         }
         int beforeName = type(before(tokens, previous));
         if (previous.getType() != AxolotlLexer.IDENTIFIER || beforeName != AxolotlLexer.LPAREN && beforeName != AxolotlLexer.COMMA) {
@@ -664,6 +666,103 @@ final class Mistakes {
                 || type(beforeParen) == AxolotlLexer.GT;
         return call ? "Axolotl has no named arguments; pass the values in the order of the parameters"
                 : assignedValue(tokens, previous, paren);
+    }
+
+    /**
+     * `fn greet(name: String, greeting: String = "hi")` or `data class Opt(val count: Int = 1)`: a default value, which an
+     * overload or a constructor that passes the value on replaces. Null when the parentheses do not declare parameters.
+     */
+    private static String defaultValue(CommonTokenStream tokens, Token paren) {
+        Token close = matchingClose(tokens, paren);
+        Token name = before(tokens, paren);
+        Token head = name;
+        if (type(name) == AxolotlLexer.GT) {
+            head = before(tokens, matchingLess(tokens, name));
+            name = head;
+        }
+        boolean function = type(before(tokens, head)) == AxolotlLexer.FN;
+        boolean declares = function || "constructor".equals(text(name)) || type(before(tokens, head)) == AxolotlLexer.CLASS
+                || type(before(tokens, head)) == AxolotlLexer.ENUM;
+        if (close == null || !declares) {
+            return null;
+        }
+        StringJoiner kept = new StringJoiner(", ");
+        StringJoiner passed = new StringJoiner(", ");
+        boolean vararg = false;
+        Token start = SourceParser.nextToken(tokens, paren);
+        while (start != close) {
+            int depth = 0;
+            Token colon = null;
+            Token assign = null;
+            Token end = start;
+            for (Token t = start; t != close && (depth > 0 || t.getType() != AxolotlLexer.COMMA); t = SourceParser.nextToken(tokens, t)) {
+                int type = t.getType();
+                depth += Set.of(AxolotlLexer.LPAREN, AxolotlLexer.LT, AxolotlLexer.LBRACE).contains(type) ? 1
+                        : Set.of(AxolotlLexer.RPAREN, AxolotlLexer.GT, AxolotlLexer.RBRACE).contains(type) ? -1 : 0;
+                if (depth == 0 && type == AxolotlLexer.COLON && colon == null) {
+                    colon = t;
+                } else if (depth == 0 && type == AxolotlLexer.ASSIGN && colon != null && assign == null) {
+                    assign = t;
+                }
+                vararg = vararg || "vararg".equals(t.getText());
+                end = t;
+            }
+            if (colon == null) {
+                return null;
+            }
+            Token param = before(tokens, colon);
+            if (assign == null) {
+                kept.add(tokens.getText(param, end));
+                passed.add(param.getText());
+            } else {
+                passed.add(tokens.getText(SourceParser.nextToken(tokens, assign), end));
+            }
+            Token next = SourceParser.nextToken(tokens, end);
+            start = next == close ? close : SourceParser.nextToken(tokens, next);
+        }
+        Token keyword = before(tokens, head);
+        if (keyword.getType() == AxolotlLexer.ENUM) {
+            return "Axolotl has no default values; each constant gives the values of all fields";
+        }
+        // A data class has no other constructors, so a function creates it with the value.
+        boolean record = keyword.getType() == AxolotlLexer.CLASS && "data".equals(text(before(tokens, keyword)));
+        String message = "Axolotl has no default values; add " + (function ? "an overload" : record ? "a function" : "a `constructor`")
+                + " that leaves the value out and passes it on";
+        if (vararg) {
+            return message;
+        }
+        if (record) {
+            String type = name.getText();
+            return message + ": `fn " + Character.toLowerCase(type.charAt(0)) + type.substring(1) + "(" + kept + ") -> "
+                    + type + " = " + type + "(" + passed + ")`";
+        }
+        if (!function) {
+            return message + ": `constructor(" + kept + ") = this(" + passed + ")`";
+        }
+        Token arrow = SourceParser.nextToken(tokens, close);
+        String result = "";
+        if (arrow.getType() == AxolotlLexer.ARROW) {
+            Token last = arrow;
+            for (Token t = SourceParser.nextToken(tokens, arrow); t.getLine() == arrow.getLine() && t.getType() != Token.EOF
+                    && t.getType() != AxolotlLexer.ASSIGN && t.getType() != AxolotlLexer.LBRACE; t = SourceParser.nextToken(tokens, t)) {
+                last = t;
+            }
+            result = last == arrow ? "" : " -> " + tokens.getText(SourceParser.nextToken(tokens, arrow), last);
+        }
+        return message + ": `fn " + tokens.getText(head, before(tokens, paren)) + "(" + kept + ")" + result + " = "
+                + name.getText() + "(" + passed + ")`";
+    }
+
+    /** The `<` that opens the type parameters closed by the `>`. */
+    private static Token matchingLess(CommonTokenStream tokens, Token greater) {
+        int depth = 0;
+        for (Token t = greater; t != null; t = before(tokens, t)) {
+            depth += t.getType() == AxolotlLexer.GT ? 1 : t.getType() == AxolotlLexer.LT ? -1 : 0;
+            if (depth == 0) {
+                return t;
+            }
+        }
+        return greater;
     }
 
     /** `{"a": 1, "b": 2}` of Python and JavaScript, at the `:` after the first key; null for other code. */

@@ -1,0 +1,3 @@
+package app
+
+fn first<T>(xs: List<T>, fallback: T? = null, label: String = "a") -> T? = fallback

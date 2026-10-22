@@ -1,4 +1,4 @@
-AXL001 app/DefaultValue.axl:3:23: error: parameters have no default values in Axolotl; declare a second function with fewer parameters
+AXL001 app/DefaultValue.axl:3:23: error: Axolotl has no default values; add an overload that leaves the value out and passes it on
 AXL017 app/Main.axl:18:14: error: the parameter `words` is not `vararg` here, but the interface `Shout` requires `fn shout(vararg words: String) -> String`
 AXL017 app/Main.axl:20:16: error: the parameter `words` is `vararg` here, but the interface `Shout` requires `fn whisper(words: List<String>) -> String`
 AXL100 app/Main.axl:30:23: error: a list is not one of the values of the `vararg` parameter `parts`; to pass its elements, write `*names`

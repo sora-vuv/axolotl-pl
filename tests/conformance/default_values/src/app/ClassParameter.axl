@@ -1,0 +1,3 @@
+package app
+
+class Box(val size: Int = 2)

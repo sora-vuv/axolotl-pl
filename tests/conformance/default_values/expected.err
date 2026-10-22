@@ -1,0 +1,8 @@
+AXL001 app/ClassParameter.axl:3:25: error: Axolotl has no default values; add a `constructor` that leaves the value out and passes it on: `constructor() = this(2)`
+AXL001 app/Constructor.axl:4:35: error: Axolotl has no default values; add a `constructor` that leaves the value out and passes it on: `constructor(a: String) = this(a, 3)`
+AXL001 app/DataClass.axl:3:49: error: Axolotl has no default values; add a function that leaves the value out and passes it on: `fn opt(name: String) -> Opt = Opt(name, 1)`
+AXL001 app/EnumField.axl:3:23: error: Axolotl has no default values; each constant gives the values of all fields
+AXL001 app/GenericFunction.axl:3:39: error: Axolotl has no default values; add an overload that leaves the value out and passes it on: `fn first<T>(xs: List<T>) -> T? = first(xs, null, "a")`
+AXL001 app/InterfaceMethod.axl:4:27: error: Axolotl has no default values; add an overload that leaves the value out and passes it on: `fn area() -> Double = area(1.0)`
+AXL001 app/NoResult.axl:3:33: error: Axolotl has no default values; add an overload that leaves the value out and passes it on: `fn log(text: String) = log(text, 1)`
+AXL001 app/PrivateConstructor.axl:3:61: error: Axolotl has no default values; add a `constructor` that leaves the value out and passes it on: `constructor(low: Int) = this(low, 10)`

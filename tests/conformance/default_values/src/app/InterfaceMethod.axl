@@ -1,0 +1,5 @@
+package app
+
+interface Shape {
+    fn area(scale: Double = 1.0) -> Double
+}

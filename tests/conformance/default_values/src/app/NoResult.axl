@@ -1,0 +1,5 @@
+package app
+
+fn log(text: String, level: Int = 1) {
+    println(text)
+}
