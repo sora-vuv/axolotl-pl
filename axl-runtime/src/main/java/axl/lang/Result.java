@@ -46,6 +46,15 @@ public sealed interface Result<T extends @Nullable Object, E extends @Nullable O
         if (this instanceof Ok<T, E>(var v)) return new Ok<>(f.apply(v));
         return new Err<>(((Err<T, E>) this).error());
     }
+    // Converts the value of an Ok to another Result, as a function that returns one does; an Err stays as it is.
+    default <U extends @Nullable Object> Result<U, E> flatMap(Function<? super T, ? extends Result<? extends U, ? extends E>> f) {
+        if (this instanceof Ok<T, E>(var v)) {
+            Result<? extends U, ? extends E> next = f.apply(v);
+            if (next instanceof Ok<? extends U, ? extends E>(var u)) return new Ok<>(u);
+            return new Err<>(((Err<? extends U, ? extends E>) next).error());
+        }
+        return new Err<>(((Err<T, E>) this).error());
+    }
     // The value of an Ok, or the fallback for an Err.
     default T getOrElse(T fallback) {
         if (this instanceof Ok<T, E>(var v)) return v;

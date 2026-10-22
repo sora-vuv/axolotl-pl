@@ -137,6 +137,8 @@ class Generator(
     var storedType: TypeRef? = null
     // The value stored, which a pipe that is the whole of it maps to the written element type.
     var storedValue: Expr? = null
+    // The steps of chains that get a type argument, see typeResultMapping.
+    val typedSteps: IdentityHashMap<Chains.Step, String> = IdentityHashMap<Chains.Step, String>()
     var patternCount: Int = 0
     // Lists passed where Java takes an array, with the class of the elements of the array.
     val arrayArguments: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
@@ -3016,7 +3018,12 @@ class Generator(
             return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")"
         }
         if (target != null) {
-            return chainCode(deconstructed(flattened(c)), inLambda)
+            val chain = deconstructed(flattened(c))
+            val stored = storedType
+            if (stored != null && isResultType(stored) && c.equals(storedValue)) {
+                typeResultMapping(chain, stored)
+            }
+            return chainCode(chain, inLambda)
         }
         passArraysToConstructor(c)
         return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()))
@@ -4376,6 +4383,32 @@ class Generator(
         return chainFrom(prefix, steps, created + 1, inLambda, startLine(chain.base()))
     }
 
+    /**
+     * `found.map({ Ok(it) }).orElse(Err(e))` stored as a `Result<T, E>`: Java gives `map` the type of the lambda's value,
+     * `Ok<T, Object>`, which the `Err` does not fit, so `map` gets the written type as its type argument, as an `if` with
+     * `Ok` and `Err` branches takes its type from where it goes.
+     */
+    private fn typeResultMapping(chain: Chains.Chain, stored: TypeRef) {
+        val steps = chain.steps()
+        if (steps.size() < 2 || !(steps.getLast().name().equals("orElse") || steps.getLast().name().equals("orElseGet"))) {
+            return
+        }
+        val mapping = steps.get(steps.size() - 2)
+        val args = mapping.args()
+        val lambda = if (args == null || args.size() != 1 || mapping.safe()) null else withoutParens(args.getFirst())
+        val value = if (lambda is Expr.Lambda) lambdaExpression(lambda.body()) else null
+        if (mapping.name().equals("map") && value != null && buildsResult(value)) {
+            typedSteps.put(mapping, boxedType(stored))
+        }
+    }
+
+    /** `Ok(x)`, `Err(e)`, or an `if` whose branches build them. */
+    private fn buildsResult(e: Expr) -> Boolean {
+        val inner = withoutParens(e)
+        return (inner is Expr.Call && inner.target() == null && (inner.name().equals("Ok") || inner.name().equals("Err")))
+            || (inner is Expr.Conditional && buildsResult(inner.then()) && buildsResult(inner.otherwise()))
+    }
+
     /** The step that creates an object of a class named by the base and the steps before it, or -1. */
     private fn constructorStep(chain: Chains.Chain) -> Int {
         if (!isStaticName(chain.base())) {
@@ -4417,7 +4450,9 @@ class Generator(
         if (args == null) {
             return "." + step.name()
         }
-        return "." + step.name() + "(" + argsCode(args, inLambda, step.line()) + ")"
+        val typeArgument = typedSteps.get(step)
+        val name = if (typeArgument == null) step.name() else "<" + typeArgument + ">" + step.name()
+        return "." + name + "(" + argsCode(args, inLambda, step.line()) + ")"
     }
 
     private fn argsCode(args: List<Expr>, inLambda: Boolean, line: Int) -> String {

@@ -168,7 +168,7 @@ final class Messages {
     private static final Pattern CALL_WITH_NULL = Pattern.compile("(?:new )?([\\w.]+)\\(([^()]*\\bnull\\b[^()]*)\\)");
     private static final Pattern OK_NULL = Pattern.compile("\\bOk(?:<[^()]*>)?\\(null\\)");
     // What other languages call the chaining of results, which Axolotl writes with `try`.
-    private static final Set<String> RESULT_CHAINS = Set.of("flatMap", "andThen", "bind");
+    private static final Set<String> RESULT_CHAINS = Set.of("andThen", "bind", "then");
     private static final Pattern UNBOXED = Pattern.compile("^unboxing of a @Nullable expression '(.+)'");
     private static final Pattern GENERIC_TYPE = Pattern.compile("\\b((?:[a-z]\\w*\\.)*[A-Z]\\w*)<");
     private static final Pattern NEVER_READ = Pattern.compile("^`(\\w+)` is never read$");
@@ -2336,15 +2336,15 @@ final class Messages {
     }
 
     /**
-     * `parse(s).flatMap({ n -> positive(n) })`: the steps of a `Result` are chained with `try` in a function that
-     * returns one. The example takes the value and the next step from the .axl line when it has them.
+     * `parse(s).andThen({ n -> positive(n) })`: the steps of a `Result` are chained with `flatMap`, or with `try` in a
+     * function that returns one. The example takes the value and the next step from the .axl line when it has them.
      */
     private static String resultChain(String method, String axlText) {
-        String hint = "; in a function that returns a `Result`, take the value with `try` and go on with it";
+        String hint = "; a `Result` chains the next step with `flatMap`";
         Matcher call = Pattern.compile("\\." + Pattern.quote(method) + "\\(\\{\\s*(\\w+)\\s*->\\s*(.+?)\\s*}\\)").matcher(axlText);
         String receiver = call.find() ? expressionBefore(axlText, call.start()) : "";
-        return receiver.isEmpty() ? hint + ": `val v = try r`"
-                : hint + ": `val " + call.group(1) + " = try " + receiver + "`, then `" + call.group(2) + "`";
+        return receiver.isEmpty() ? hint + ", as in `r.flatMap({ v -> next(v) })`"
+                : hint + ": `" + receiver + ".flatMap({ " + call.group(1) + " -> " + call.group(2) + " })`";
     }
 
     /**

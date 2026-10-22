@@ -71,6 +71,15 @@ class ResultTest {
     }
 
     @Test
+    void flatMapChainsAnOkAndKeepsAnErr() {
+        Result<Integer, CharSequence> ok = new Ok<>(2);
+        Result<Integer, CharSequence> err = new Err<>("first");
+        assertEquals(new Ok<>("2!"), ok.flatMap(n -> new Ok<String, String>(n + "!")));
+        assertEquals(new Err<>("second"), ok.flatMap(n -> new Err<String, String>("second")));
+        assertEquals(new Err<>("first"), err.flatMap(n -> new Ok<String, String>(n + "!")));
+    }
+
+    @Test
     void unwrapOnErrThrows() {
         assertThrows(IllegalStateException.class, () -> Result.unwrap(new Err<Integer, String>("e")));
     }

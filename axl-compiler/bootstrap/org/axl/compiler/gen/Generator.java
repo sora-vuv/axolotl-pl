@@ -66,6 +66,7 @@ import org.axl.compiler.check.Whens;
     public final IdentityHashMap<Expr, @Nullable TypeRef> branchTypes;
     public @Nullable TypeRef storedType;
     public @Nullable Expr storedValue;
+    public final IdentityHashMap<Chains.Step, String> typedSteps;
     public int patternCount;
     public final IdentityHashMap<Expr, String> arrayArguments;
     public final Set<Expr> genericArrayArguments;
@@ -146,6 +147,7 @@ import org.axl.compiler.check.Whens;
         this.branchTypes = new IdentityHashMap<Expr, @Nullable TypeRef>();
         this.storedType = null;
         this.storedValue = null;
+        this.typedSteps = new IdentityHashMap<Chains.Step, String>();
         this.patternCount = 0;
         this.arrayArguments = new IdentityHashMap<Expr, String>();
         this.genericArrayArguments = Collections.newSetFromMap(new IdentityHashMap<Expr, Boolean>());
@@ -2903,7 +2905,12 @@ import org.axl.compiler.check.Whens;
             return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
         }
         if (target != null) {
-            return chainCode(deconstructed(flattened(c)), inLambda);
+            final var chain = deconstructed(flattened(c));
+            final var stored = storedType;
+            if (stored != null && isResultType(stored) && c.equals(storedValue)) {
+                typeResultMapping(chain, stored);
+            }
+            return chainCode(chain, inLambda);
         }
         passArraysToConstructor(c);
         return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()));
@@ -4167,6 +4174,30 @@ import org.axl.compiler.check.Whens;
         final var prefix = "new " + path + "." + step.name() + "(" + args + ")";
         return chainFrom(prefix, steps, created + 1, inLambda, startLine(chain.base()));
     }
+    /**
+     * `found.map({ Ok(it) }).orElse(Err(e))` stored as a `Result<T, E>`: Java gives `map` the type of the lambda's value,
+     * `Ok<T, Object>`, which the `Err` does not fit, so `map` gets the written type as its type argument, as an `if` with
+     * `Ok` and `Err` branches takes its type from where it goes.
+     */
+    private void typeResultMapping(Chains.Chain chain, TypeRef stored) {
+        final var steps = chain.steps();
+        if (steps.size() < 2 || !(steps.getLast().name().equals("orElse") || steps.getLast().name().equals("orElseGet"))) {
+            return;
+        }
+        final var mapping = steps.get(steps.size() - 2);
+        final var args = mapping.args();
+        final var lambda = (args == null || args.size() != 1 || mapping.safe() ? null : withoutParens(args.getFirst()));
+        final var value = (lambda instanceof Expr.Lambda lambda$1 ? lambdaExpression(lambda$1.body()) : null);
+        if (mapping.name().equals("map") && value != null && buildsResult(value)) {
+            typedSteps.put(mapping, boxedType(stored));
+        }
+    }
+    /** `Ok(x)`, `Err(e)`, or an `if` whose branches build them. */
+    private boolean buildsResult(Expr e) {
+        final var inner = withoutParens(e);
+        return (inner instanceof Expr.Call inner$1 && inner$1.target() == null && (inner$1.name().equals("Ok") || inner$1.name().equals("Err"))) ||
+                (inner instanceof Expr.Conditional inner$2 && buildsResult(inner$2.then()) && buildsResult(inner$2.otherwise()));
+    }
     /** The step that creates an object of a class named by the base and the steps before it, or -1. */
     private int constructorStep(Chains.Chain chain) {
         if (!isStaticName(chain.base())) {
@@ -4205,7 +4236,9 @@ import org.axl.compiler.check.Whens;
         if (args == null) {
             return "." + step.name();
         }
-        return "." + step.name() + "(" + argsCode(args, inLambda, step.line()) + ")";
+        final var typeArgument = typedSteps.get(step);
+        final var name = (typeArgument == null ? step.name() : "<" + typeArgument + ">" + step.name());
+        return "." + name + "(" + argsCode(args, inLambda, step.line()) + ")";
     }
     private String argsCode(List<Expr> args, boolean inLambda, int line) {
         final var codes = args.stream().map(Nulls.asGiven(a -> argument(a, inLambda))).toList();
