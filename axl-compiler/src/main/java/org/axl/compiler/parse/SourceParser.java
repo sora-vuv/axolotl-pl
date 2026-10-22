@@ -826,6 +826,28 @@ public final class SourceParser {
         return null;
     }
 
+    /**
+     * Whether the token that ends a line ends a statement with a message: it is on the line of one, or it closes a
+     * bracket opened there, as the `}` of a `when { ... }` whose header has the message.
+     */
+    private static boolean afterReportedStatement(CommonTokenStream tokens, Token last, List<AxlDiagnostic> diagnostics) {
+        int line = last.getLine();
+        if (last.getType() == AxolotlLexer.RBRACE || last.getType() == AxolotlLexer.RPAREN) {
+            int depth = 0;
+            for (int i = last.getTokenIndex(); i >= 0; i--) {
+                int t = tokens.get(i).getType();
+                depth += t == AxolotlLexer.RBRACE || t == AxolotlLexer.RPAREN ? 1
+                        : t == AxolotlLexer.LBRACE || t == AxolotlLexer.LPAREN ? -1 : 0;
+                if (depth == 0) {
+                    line = tokens.get(i).getLine();
+                    break;
+                }
+            }
+        }
+        int opened = line;
+        return diagnostics.stream().anyMatch(d -> d.line() == opened);
+    }
+
     /** The parentheses open before the token, which may be on earlier lines. */
     private static int parenDepth(CommonTokenStream tokens, Token at) {
         int depth = 0;
@@ -974,11 +996,13 @@ public final class SourceParser {
                                 : previous.getType() == AxolotlLexer.ARROW ? "a value or a block" : "a value") + " after it"
                         : parserMessage(msg, at, tokens);
                 // ANTLR recovery tends to report the same broken line several times, the branches,
-                // braces and end of file after a broken `when` branch, and statements left outside their
-                // function when it took a `}` too early.
+                // braces and end of file after a broken `when` branch, statements left outside their
+                // function when it took a `}` too early, and the line after a statement with a message.
                 boolean cascade = !diagnostics.isEmpty() && (notFinished || msg.startsWith("extraneous input")
                         || at != null && (at.getType() == AxolotlLexer.ELSE
-                        || at.getType() == AxolotlLexer.ARROW || at.getType() == Token.EOF || at.getType() == AxolotlLexer.RBRACE));
+                        || at.getType() == AxolotlLexer.ARROW || at.getType() == Token.EOF || at.getType() == AxolotlLexer.RBRACE)
+                        || at != null && previous != null && previous.getLine() < at.getLine()
+                        && afterReportedStatement(tokens, previous, diagnostics));
                 if (!cascade && diagnostics.stream().noneMatch(d -> d.line() == finalLine)) {
                     diagnostics.add(AxlDiagnostic.error(path, reportLine, column, ErrorCode.SYNTAX, message));
                 }
