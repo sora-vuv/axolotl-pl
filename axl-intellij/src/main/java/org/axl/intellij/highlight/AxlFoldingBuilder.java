@@ -28,7 +28,7 @@ public final class AxlFoldingBuilder extends FoldingBuilderEx {
             }
         }
         for (PsiElement comment : PsiTreeUtil.findChildrenOfType(root, com.intellij.psi.PsiComment.class)) {
-            if (comment.getNode().getElementType() == AxlTokenTypes.BLOCK_COMMENT && spansLines(comment, document)) {
+            if (comment.getNode().getElementType() != AxlTokenTypes.LINE_COMMENT && spansLines(comment, document)) {
                 regions.add(new FoldingDescriptor(comment.getNode(), comment.getTextRange()));
             }
         }
@@ -70,6 +70,9 @@ public final class AxlFoldingBuilder extends FoldingBuilderEx {
         }
         if (node.getElementType() == AxlTokenTypes.BLOCK_COMMENT) {
             return "/*...*/";
+        }
+        if (node.getElementType() == AxlTokenTypes.DOC_COMMENT) {
+            return "/**...*/";
         }
         return "{...}";
     }

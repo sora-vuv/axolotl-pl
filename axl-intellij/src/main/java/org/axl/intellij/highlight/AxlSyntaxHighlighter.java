@@ -21,6 +21,7 @@ public final class AxlSyntaxHighlighter extends SyntaxHighlighterBase {
     public static final TextAttributesKey NUMBER = createTextAttributesKey("AXL_NUMBER", DefaultLanguageHighlighterColors.NUMBER);
     public static final TextAttributesKey LINE_COMMENT = createTextAttributesKey("AXL_LINE_COMMENT", DefaultLanguageHighlighterColors.LINE_COMMENT);
     public static final TextAttributesKey BLOCK_COMMENT = createTextAttributesKey("AXL_BLOCK_COMMENT", DefaultLanguageHighlighterColors.BLOCK_COMMENT);
+    public static final TextAttributesKey DOC_COMMENT = createTextAttributesKey("AXL_DOC_COMMENT", DefaultLanguageHighlighterColors.DOC_COMMENT);
     public static final TextAttributesKey NULL_OPERATOR = createTextAttributesKey("AXL_NULL_OPERATOR", DefaultLanguageHighlighterColors.OPERATION_SIGN);
     public static final TextAttributesKey OPERATOR = createTextAttributesKey("AXL_OPERATOR", DefaultLanguageHighlighterColors.OPERATION_SIGN);
     public static final TextAttributesKey BRACES = createTextAttributesKey("AXL_BRACES", DefaultLanguageHighlighterColors.BRACES);
@@ -53,6 +54,9 @@ public final class AxlSyntaxHighlighter extends SyntaxHighlighterBase {
         }
         if (type == AxlTokenTypes.BLOCK_COMMENT) {
             return pack(BLOCK_COMMENT);
+        }
+        if (type == AxlTokenTypes.DOC_COMMENT) {
+            return pack(DOC_COMMENT);
         }
         if (AxlTokenTypes.NULL_OPERATORS.contains(type)) {
             return pack(NULL_OPERATOR);

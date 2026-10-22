@@ -169,7 +169,9 @@ public class AxlParserTest extends BasePlatformTestCase {
                 "primary_constructors/src/app/Main", "enum_methods/src/app/Main", "enum_methods/src/app/Predefined",
                 "use_without_name/src/app/Main", "constructor_chains/src/app/Main", "super_calls/src/app/Main",
                 "late_properties/src/app/Main", "late_property_reads/src/app/Main", "keyword_names/src/app/Main",
-                "type_tokens/src/app/Main")) {
+                "type_tokens/src/app/Main", "doc_comments/src/app/Main", "doc_comments/src/app/Settings",
+                "vararg_parameters/src/app/Main", "vararg_parameters/src/app/Strings", "vararg_spread_on_chains/src/app/Main",
+                "java_varargs_overloads/src/app/Main")) {
             String text = Files.readString(Path.of("..", "tests", "conformance", name + ".axl"));
             PsiFile file = myFixture.configureByText("Case.axl", text);
             assertNull(name, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
