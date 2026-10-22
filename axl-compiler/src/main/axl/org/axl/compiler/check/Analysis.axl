@@ -17,7 +17,8 @@ import org.axl.compiler.ast.TypeRef
  * the values of an interface, by name in their methods.
  * mapResultTypes: element type of the list each `mapResult` stage builds.
  * superOwners: the `super` of a call of a default method, with the interface it reaches it through: `Notes.super`.
- * spreads: the lists after `*` in calls, with the primitive type of the `vararg` parameter's values or an empty string.
+ * spreads: the lists after `*` in calls, with the type of the `vararg` parameter's values: a primitive such as `Int`, the
+ * qualified class whose array the method takes, or an empty string where Java infers it.
  */
 data class Analysis(
     val mutableRefs: Set<Expr.Name>,

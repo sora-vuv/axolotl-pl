@@ -148,7 +148,9 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
-    private static String javaName(SourceFile file, Decl decl) {
+    public static String javaName(SourceFile file, Decl decl) {
+        Nulls.param(file, "file");
+        Nulls.param(decl, "decl");
         final var pkg = file.packageName();
         final var prefix = (pkg == null ? "" : pkg + ".");
         return (decl.name().equals(file.className()) ? prefix + decl.name() : prefix + file.className() + "." + decl.name());
@@ -391,7 +393,10 @@ import org.axl.compiler.ast.TypeRef;
             Nulls.param(decl, "decl");
         }
     }
-    private static @Nullable Located typeNamed(SourceFile file, List<SourceFile> siblings, String name) {
+    public static @Nullable Located typeNamed(SourceFile file, List<SourceFile> siblings, String name) {
+        Nulls.param(file, "file");
+        Nulls.param(siblings, "siblings");
+        Nulls.param(name, "name");
         final var qualified = qualifiedName(file, name);
         if (qualified == null) {
             for (final var decl : file.decls()) {

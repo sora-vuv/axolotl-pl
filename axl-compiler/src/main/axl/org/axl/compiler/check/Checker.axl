@@ -105,8 +105,11 @@ private val VALUE_TYPES: Set<String> = Set.of("Int", "Long", "Float", "Double", 
 private val COLLECTION_TYPES: Set<String> = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
     "TreeSet", "Collection")
 
-/** The parameters of a function or constructor of the build that a call may run, with its type parameters. */
-private data class Callee(val params: List<Expr.Param>, val vararg: Boolean, val typeParams: List<String>)
+/**
+ * The parameters of a function or constructor of the build that a call may run, with the type parameters of it and of its
+ * type, and the file that declares it, whose imports tell what the types of the parameters are.
+ */
+private data class Callee(val params: List<Expr.Param>, val vararg: Boolean, val typeParams: List<String>, val file: SourceFile)
 
 enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
 
@@ -188,7 +191,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     var currentMethods: List<Decl.Function> = List.of()
     // The written type of the `val` whose initializer is being checked, for `mapResult`.
     var declaredType: TypeRef? = null
-    // The lists after `*`, with the primitive type of the parameter's values, `Int`, or an empty string for a class.
+    // The lists after `*`, with the type of the parameter's values: a primitive, a qualified class or an empty string, see Analysis.
     val spreads: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
 
     fn run() {
@@ -1551,26 +1554,73 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
-    /** `f(a, *rest)`: the elements of the list are the values of the `vararg` parameter of a function or constructor of the build. */
+    /**
+     * `f(a, *rest)`: the elements of the list are the values of the `vararg` parameter of a function or constructor of the
+     * build, or of the varargs parameter of a Java method, whose array the generated code makes from the list.
+     */
     private fn spreadArgument(c: Expr.Call) {
         val list = c.args().getLast()
         val callees = callees(c)
         val index = c.args().size() - 1
         val fitting = callees |> filter { k -> k.vararg() && k.params().size() - 1 == index }
+        val signatures = if (callees.isEmpty()) librarySignatures(c) else List.of()
+        val javaFitting = signatures |> filter { s -> s.varargs() && s.parameters().size() - 1 == index }
         if (!fitting.isEmpty()) {
-            val element = Decl.elementType(fitting.getFirst().params().getLast())
-            spreads.put(list, if (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name())) element.name() else "")
-        } else if (callees |> anyMatch { k -> k.vararg() }) {
+            val callee = fitting.getFirst()
+            val element = Decl.elementType(callee.params().getLast())
+            spreads.put(list, if (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name())) element.name()
+                else if (!element.args().isEmpty() || callee.typeParams().contains(element.name())) ""
+                else witness(className(callee.file(), element.name())))
+        } else if (!javaFitting.isEmpty()) {
+            val array = javaFitting.getFirst().parameters().getLast()
+            val name = array.substring(0, array.length() - 2)
+            val element = JAVA_PRIMITIVES.getOrDefault(name, "")
+            if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
+                spreads.put(list, if (element.isEmpty()) witness(name) else element)
+            } else {
+                error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` takes `" + array.replace("[]", "...") + "`, which no list " +
+                    "becomes; pass the values one by one")
+            }
+        } else if ((callees |> anyMatch { k -> k.vararg() }) || (signatures |> anyMatch { s -> s.varargs() })) {
             error(list.pos(), ErrorCode.SYNTAX, "the list after `*` gives all the values of the `vararg` parameter, so it comes " +
                 "right after one value for each parameter before that one")
-        } else if (!callees.isEmpty()) {
+        } else if (!callees.isEmpty() || !signatures.isEmpty()) {
             error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` has no `vararg` parameter for the elements of the list after " +
                 "`*`; pass the list itself")
         } else {
-            error(list.pos(), ErrorCode.SYNTAX, "`*` passes the elements of a list to the `vararg` parameter of a function or " +
-                "constructor of this build, which `" + c.name() + "(...)` is not known to be; a Java method takes the list itself " +
-                "where it takes an array")
+            error(list.pos(), ErrorCode.SYNTAX, "`*` passes the elements of a list to a `vararg` parameter, and which method `" +
+                c.name() + "(...)` calls is not known here; give the value it is called on a type")
         }
+    }
+
+    /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
+    private fn className(declaring: SourceFile, name: String) -> String? {
+        val found = Implementations.typeNamed(declaring, siblings, name)
+        return if (found != null) Implementations.javaName(found.file(), found.decl()) else Libraries.classNamed(declaring, classes, name)?.name()
+    }
+
+    /**
+     * The class Java creates the array of a list after `*` of, written out for a class without type parameters: inferred
+     * from the list, `List<Circle>` would give a `Circle[]` where the method takes `Shape...`, which Java takes as one value.
+     */
+    private fn witness(className: String?) -> String {
+        val shape = if (className == null || !className.contains(".")) null else classes.shape(className)
+        return if (className != null && className.contains(".") && (shape == null || shape.typeParameters().isEmpty())) className else ""
+    }
+
+    /** The methods of a Java class that `Type.f(...)`, `java.nio.file.Paths.get(...)` or `value.f(...)` may call, where the code tells the class. */
+    private fn librarySignatures(c: Expr.Call) -> List<JavaClasses.Signature> {
+        val target = c.target()
+        val path = if (target == null || c.safe()) null else Expr.pathName(target)
+        if (path == null) {
+            return List.of()
+        }
+        val symbol = scope.lookup(if (path.contains(".")) path.substring(0, path.indexOf('.')) else path)
+        val written = symbol?.type()
+        val typeName = if (symbol == null) path else if (path.contains(".")) null else written?.name()
+        val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
+        return if (library == null) List.of() else classes.signatures(library.name(), c.name()) |>
+            filter { s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1) }
     }
 
     /**
@@ -1627,28 +1677,77 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             (e.name().equals("of") || e.name().equals("copyOf"))
     }
 
-    /** The functions and constructors of the build that a call may run, by name and number of arguments; empty when not known. */
+    /**
+     * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
+     * known. A value's methods are those of its written type's class, also generic or of another package.
+     */
     private fn callees(c: Expr.Call) -> List<Callee> {
         val arity = c.args().size()
-        if (c.target() == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
-            val type = typeOfBuild(c.name())
-            if (type !is Decl.ClassDecl) {
+        val target = c.target()
+        if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
+            val found = Implementations.typeNamed(file, siblings, c.name())
+            val type = found?.decl()
+            if (found == null || type !is Decl.ClassDecl) {
                 return List.of()
             }
             val names = type.typeParams() |> map { p -> p.name() }
             val result = ArrayList<Callee>()
             if (type.parameters().size() == arity) {
-                result.add(Callee(type.parameters() |> map { p -> Expr.Param(p.namePos(), p.name(), p.type(), List.of()) }, false, names))
+                result.add(Callee(type.parameters() |> map { p -> Expr.Param(p.namePos(), p.name(), p.type(), List.of()) }, false, names,
+                    found.file()))
             }
             for (k in type.constructors()) {
                 if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                    result.add(Callee(k.params(), k.vararg(), names))
+                    result.add(Callee(k.params(), k.vararg(), names, found.file()))
                 }
             }
             return result
         }
-        return calledFunctions(c) |> map { f -> Callee(f.params(), f.vararg(), f.typeParams() |> map { p -> p.name() }) }
+        val symbol = if (target is Expr.Name && !c.safe()) scope.lookup(target.name()) else null
+        val written = symbol?.type()
+        val typeName = if (symbol == null) null else written?.name() ?: createdTypes.get(symbol.pos())
+        val found = if (typeName == null) null else Implementations.typeNamed(file, siblings, typeName)
+        val type = found?.decl()
+        val methods: List<Decl.Function>? = when (type) {
+            is Decl.ClassDecl -> type.methods()
+            is Decl.DataClass -> type.methods()
+            is Decl.Interface -> type.methods()
+            else -> null
+        }
+        if (found != null && methods != null) {
+            val outer = typeParamsOf(found.decl())
+            return functionsNamed(methods, c) |> map { f -> Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file()) }
+        }
+        return calledFunctions(c) |> map { f -> Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f)) }
     }
+
+    /** The type parameters a function's parameters may name: its own and its type's. */
+    private fn typeParamNames(f: Decl.Function, outer: List<String>) -> List<String> {
+        val names = ArrayList<String>(outer)
+        names.addAll(f.typeParams() |> map { p -> p.name() })
+        return names
+    }
+
+    private fn typeParamsOf(decl: Decl) -> List<String> = when (decl) {
+        is Decl.ClassDecl -> decl.typeParams() |> map { p -> p.name() }
+        is Decl.DataClass -> decl.typeParams() |> map { p -> p.name() }
+        is Decl.Interface -> decl.typeParams() |> map { p -> p.name() }
+        else -> List.of()
+    }
+
+    /** The file of the build that declares a function, as one of its own or as a method of one of its types. */
+    private fn declaringFile(f: Decl.Function) -> SourceFile {
+        for (candidate in siblings) {
+            if (declares(candidate, f)) {
+                return candidate
+            }
+        }
+        return file
+    }
+
+    private fn declares(candidate: SourceFile, f: Decl.Function) -> Boolean = candidate.decls() |> anyMatch { d ->
+        d.equals(f) || (d is Decl.ClassDecl && d.methods().contains(f)) || (d is Decl.DataClass && d.methods().contains(f)) ||
+            (d is Decl.Interface && d.methods().contains(f)) || (d is Decl.EnumDecl && d.methods().contains(f)) }
 
     /**
      * `super.read()` runs the method of the Java class that the class extends, as a method that overrides it needs; javac

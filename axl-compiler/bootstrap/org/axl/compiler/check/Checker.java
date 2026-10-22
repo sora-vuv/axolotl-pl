@@ -1474,22 +1474,56 @@ import org.axl.compiler.ast.TypeRef;
         final var callees = callees(c);
         final var index = c.args().size() - 1;
         final var fitting = callees.stream().filter(k -> k.vararg() && k.params().size() - 1 == index).toList();
+        final List<JavaClasses.Signature> signatures = (callees.isEmpty() ? librarySignatures(c) : List.of());
+        final var javaFitting = signatures.stream().filter(s -> s.varargs() && s.parameters().size() - 1 == index).toList();
         if (!fitting.isEmpty()) {
-            final var element = Decl.elementType(fitting.getFirst().params().getLast());
-            spreads.put(list, (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name()) ? element.name() : ""));
-        } else if (callees.stream().anyMatch(k -> k.vararg())) {
+            final var callee = fitting.getFirst();
+            final var element = Decl.elementType(callee.params().getLast());
+            spreads.put(list, (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name()) ? element.name() :
+                    (!element.args().isEmpty() || callee.typeParams().contains(element.name()) ? "" :
+                    witness(className(callee.file(), element.name())))));
+        } else if (!javaFitting.isEmpty()) {
+            final var array = javaFitting.getFirst().parameters().getLast();
+            final var name = array.substring(0, array.length() - 2);
+            final var element = JAVA_PRIMITIVES.getOrDefault(name, "");
+            if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
+                spreads.put(list, (element.isEmpty() ? witness(name) : element));
+            } else {
+                error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` takes `" + array.replace("[]", "...") + "`, which no list " +
+                        "becomes; pass the values one by one");
+            }
+        } else if ((callees.stream().anyMatch(k -> k.vararg())) || (signatures.stream().anyMatch(s -> s.varargs()))) {
             error(list.pos(), ErrorCode.SYNTAX, "the list after `*` gives all the values of the `vararg` parameter, so it comes " +
                     "right after one value for each parameter before that one");
-        } else if (!callees.isEmpty()) {
+        } else if (!callees.isEmpty() || !signatures.isEmpty()) {
             error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` has no `vararg` parameter for the elements of the list after " +
                     "`*`; pass the list itself");
         } else {
-            error(list.pos(), ErrorCode.SYNTAX, "`*` passes the elements of a list to the `vararg` parameter of a function or " +
-                    "constructor of this build, which `" +
+            error(list.pos(), ErrorCode.SYNTAX, "`*` passes the elements of a list to a `vararg` parameter, and which method `" +
                     c.name() +
-                    "(...)` is not known to be; a Java method takes the list itself " +
-                    "where it takes an array");
+                    "(...)` calls is not known here; give the value it is called on a type");
         }
+    }
+    private @Nullable String className(SourceFile declaring, String name) {
+        final var found = Implementations.typeNamed(declaring, siblings, name);
+        return (found != null ? Implementations.javaName(found.file(), found.decl()) : Nulls.map(Libraries.classNamed(declaring, classes, name), $n1 -> $n1.name()));
+    }
+    private String witness(@Nullable String className) {
+        final var shape = (className == null || !className.contains(".") ? null : classes.shape(className));
+        return (className != null && className.contains(".") && (shape == null || shape.typeParameters().isEmpty()) ? className : "");
+    }
+    private List<JavaClasses.Signature> librarySignatures(Expr.Call c) {
+        final var target = c.target();
+        final var path = (target == null || c.safe() ? null : Expr.pathName(target));
+        if (path == null) {
+            return List.of();
+        }
+        final var symbol = scope.lookup((path.contains(".") ? path.substring(0, path.indexOf('.')) : path));
+        final var written = Nulls.map(symbol, $n1 -> $n1.type());
+        final var typeName = (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.box(Nulls.map(written, $n2 -> $n2.name())))));
+        final var library = (typeName == null ? null : Libraries.classNamed(file, classes, typeName));
+        return (library == null ? List.of() : Nulls.stream(classes.signatures(library.name(), c.name()))
+                .filter(s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1)).toList());
     }
     private void varargValue(Expr.Call c) {
         final var arg = (c.args().isEmpty() ? null : c.args().getLast());
@@ -1541,24 +1575,77 @@ import org.axl.compiler.ast.TypeRef;
     }
     private List<Callee> callees(Expr.Call c) {
         final var arity = c.args().size();
-        if (c.target() == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
-            final var type = typeOfBuild(c.name());
-            if (!(type instanceof Decl.ClassDecl type$1)) {
+        final var target = c.target();
+        if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
+            final var found = Implementations.typeNamed(file, siblings, c.name());
+            final var type = Nulls.map(found, $n1 -> $n1.decl());
+            if (found == null || !(type instanceof Decl.ClassDecl type$1)) {
                 return List.of();
             }
             final var names = Nulls.stream(type$1.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
             final var result = new ArrayList<Callee>();
             if (type$1.parameters().size() == arity) {
-                result.add(new Callee(Nulls.stream(type$1.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names));
+                result.add(new Callee(Nulls.stream(type$1.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
+                        found.file()));
             }
             for (final var k : type$1.constructors()) {
                 if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                    result.add(new Callee(k.params(), k.vararg(), names));
+                    result.add(new Callee(k.params(), k.vararg(), names, found.file()));
                 }
             }
             return result;
         }
-        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), Nulls.stream(f.typeParams()).map(Nulls.nonNull(p -> p.name())).toList()))).toList();
+        final var symbol = (target instanceof Expr.Name target$2 && !c.safe() ? scope.lookup(target$2.name()) : null);
+        final var written = Nulls.map(symbol, $n2 -> $n2.type());
+        final var typeName = (symbol == null ? null : Nulls.box(Nulls.or(Nulls.map(written, $n3 -> $n3.name()), () -> createdTypes.get(symbol.pos()))));
+        final var found = (typeName == null ? null : Implementations.typeNamed(file, siblings, typeName));
+        final var type = Nulls.map(found, $n4 -> $n4.decl());
+        final @Nullable List<Decl.Function> methods = switch (type) {
+            case Decl.ClassDecl type$3 -> type$3.methods();
+            case Decl.DataClass type$4 -> type$4.methods();
+            case Decl.Interface type$5 -> type$5.methods();
+            case null, default -> null;
+        };
+        if (found != null && methods != null) {
+            final var outer = typeParamsOf(found.decl());
+            return functionsNamed(methods, c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file()))).toList();
+        }
+        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f)))).toList();
+    }
+    private List<String> typeParamNames(Decl.Function f, List<String> outer) {
+        final var names = new ArrayList<String>(outer);
+        names.addAll(Nulls.stream(f.typeParams()).map(Nulls.nonNull(p -> p.name())).toList());
+        return names;
+    }
+    private List<String> typeParamsOf(Decl decl) {
+        switch (decl) {
+            case Decl.ClassDecl decl$1 -> {
+                return Nulls.stream(decl$1.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+            }
+            case Decl.DataClass decl$2 -> {
+                return Nulls.stream(decl$2.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+            }
+            case Decl.Interface decl$3 -> {
+                return Nulls.stream(decl$3.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+            }
+            default -> {
+                return List.of();
+            }
+        }
+    }
+    private SourceFile declaringFile(Decl.Function f) {
+        for (final var candidate : siblings) {
+            if (declares(candidate, f)) {
+                return candidate;
+            }
+        }
+        return file;
+    }
+    private boolean declares(SourceFile candidate, Decl.Function f) {
+        return Nulls.stream(candidate.decls()).anyMatch(d ->
+                d.equals(f) || (d instanceof Decl.ClassDecl d$1 && d$1.methods().contains(f)) || (d instanceof Decl.DataClass d$2 && d$2.methods().contains(f)) ||
+                (d instanceof Decl.Interface d$3 && d$3.methods().contains(f)) ||
+                (d instanceof Decl.EnumDecl d$4 && d$4.methods().contains(f)));
     }
     private void superCall(Expr.Name target, Expr.Call call) {
         staticNames.add(target);
@@ -2192,7 +2279,7 @@ import org.axl.compiler.ast.TypeRef;
     private static final Set<String> VALUE_TYPES = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Character");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
             "TreeSet", "Collection");
-    @SuppressWarnings("EffectivelyPrivate") private record Callee(List<Expr.Param> params, boolean vararg, List<String> typeParams) {}
+    @SuppressWarnings("EffectivelyPrivate") private record Callee(List<Expr.Param> params, boolean vararg, List<String> typeParams, SourceFile file) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
     public record Symbol(Kind kind, Pos pos, @Nullable TypeRef type) {
         public Symbol {

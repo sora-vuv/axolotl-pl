@@ -133,7 +133,7 @@ private fn qualifiedName(file: SourceFile, name: String) -> String? {
 }
 
 /** `app.Shape` for the type of the file `Shape.axl`, `app.Shapes.Shape` for one nested in the class of `Shapes.axl`. */
-private fn javaName(file: SourceFile, decl: Decl) -> String {
+fn javaName(file: SourceFile, decl: Decl) -> String {
     val pkg = file.packageName()
     val prefix = if (pkg == null) "" else pkg + "."
     return if (decl.name().equals(file.className())) prefix + decl.name() else prefix + file.className() + "." + decl.name()
@@ -362,7 +362,7 @@ fn boxedResult(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasse
 data class Located(val file: SourceFile, val decl: Decl)
 
 /** The data class, class or interface of the build a type name means in the file: its own, its package's or an imported one. */
-private fn typeNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Located? {
+fn typeNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Located? {
     val qualified = qualifiedName(file, name)
     if (qualified == null) {
         for (decl in file.decls()) {

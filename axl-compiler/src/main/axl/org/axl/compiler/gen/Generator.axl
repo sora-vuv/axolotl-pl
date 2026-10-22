@@ -2510,9 +2510,14 @@ class Generator(
         is Expr.When -> throw IllegalStateException("when at " + e.pos() + " should have been lifted")
     }
 
-    /** `*xs` as the array Java takes for a `vararg` parameter of that primitive type, or of a class. */
-    private fn spreadCode(primitive: String, code: String) -> String =
-        (if (primitive.isEmpty()) "Nulls.spread" else "Nulls." + PRIMITIVE_NAMES.get(primitive) + "Array") + "(" + code + ")"
+    /** `*xs` as the array Java takes for a `vararg` parameter: of a primitive type, of the class named, or the one Java infers. */
+    private fn spreadCode(element: String, code: String) -> String {
+        val primitive = PRIMITIVE_NAMES.get(element)
+        val inLang = element.startsWith("java.lang.") && element.indexOf('.', "java.lang.".length()) < 0
+        val named = if (inLang) element.substring("java.lang.".length()) else element
+        val helper = if (primitive != null) "Nulls." + primitive + "Array" else if (element.isEmpty()) "Nulls.spread" else "Nulls.<" + named + ">spread"
+        return helper + "(" + code + ")"
+    }
 
     private fn nameCode(n: Expr.Name, inLambda: Boolean) -> String {
         val list = varargReads.get(n.name())

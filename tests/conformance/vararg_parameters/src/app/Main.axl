@@ -6,6 +6,7 @@ import app.Strings.Prefix
 import app.Strings.Shout
 import app.Strings.Tags
 import java.util.List
+import java.util.stream.IntStream
 
 fn main() {
     println(Strings.join("-", "a", "b", "c"))
@@ -30,4 +31,7 @@ fn main() {
     println(Level.HIGH.shout("a", "b"))
     val joined: java.util.function.Supplier<String> = { -> Strings.join(",", *names) }
     println(joined.get())
+    // So does it for the varargs of a Java method.
+    println(String.format("%s-%s", *names) + " " + IntStream.of(*List.of(1, 2, 3)).sum())
+    println(Strings.objects(*names))
 }

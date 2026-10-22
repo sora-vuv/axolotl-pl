@@ -56,7 +56,7 @@ import java.util.List;
     }
     public static int shown(String... names$) {
         List<String> names = Nulls.varargs(names$, "names");
-        return hidden(Nulls.spread(names));
+        return hidden(Nulls.<String>spread(names));
     }
     public static final class Tags {
         public final List<String> names;
@@ -94,7 +94,7 @@ import java.util.List;
         String shout(String... words);
         default String twice(String... words$) {
             List<String> words = Nulls.varargs(words$, "words");
-            return shout(Nulls.spread(words)) + shout(Nulls.spread(words));
+            return shout(Nulls.<String>spread(words)) + shout(Nulls.<String>spread(words));
         }
     }
     public record Prefix(String text) implements Shout {
@@ -112,5 +112,9 @@ import java.util.List;
             List<String> words = Nulls.varargs(words$, "words");
             return name() + ":" + words.size();
         }
+    }
+    public static int objects(Object... values$) {
+        List<Object> values = Nulls.varargs(values$, "values");
+        return values.size();
     }
 }

@@ -73,3 +73,6 @@ enum Level : Shout {
 
     fn shout(vararg words: String) -> String = name() + ":" + words.size()
 }
+
+// The elements of a List<String> are the values of `Object...`, not one array of strings.
+fn objects(vararg values: Object) -> Int = values.size()
