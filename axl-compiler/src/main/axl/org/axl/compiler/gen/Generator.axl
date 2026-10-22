@@ -129,6 +129,8 @@ class Generator(
     // `x` read `$s1` where the check holds, as Java scopes pattern variables.
     var smart: Map<String, String> = HashMap<String, String>()
     val patternVariables: IdentityHashMap<Expr.Is, String> = IdentityHashMap<Expr.Is, String>()
+    // The type a pattern variable, record pattern or cast of `smart` holds its name as.
+    val narrowedTypes: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
     // The types of the branches of `if` values, taken where the `is` test of the `if` narrowed the names they use.
     val branchTypes: IdentityHashMap<Expr, TypeRef?> = IdentityHashMap<Expr, TypeRef?>()
     // The written type a value goes to, which a pipe stored as a `List<Token>` keeps instead of narrowing to `List<Num>`.
@@ -1911,15 +1913,21 @@ class Generator(
             val remaining = if (accessor.equals("value")) "error" else "value"
             return Map.of(target.name(), "!" + remaining + ":" + bareName(target.name()))
         }
-        val other = otherImplementation(test.type(), typeOf(target))
-        return if (other == null) Map.of() else Map.of(target.name(), "((" + other + ") " + bareName(target.name()) + ")")
+        val subject = typeOf(target)
+        val other = otherImplementation(test.type(), subject)
+        if (other == null) {
+            return Map.of()
+        }
+        val cast = "((" + testedType(other, subject) + ") " + bareName(target.name()) + ")"
+        narrowedTypes.put(cast, other)
+        return Map.of(target.name(), cast)
     }
 
     /**
      * `if (o is None) { return }` on an `Option<T>` of the build with the two implementations `Some` and
      * `None`: afterwards `o` is a `Some`, which a cast tells Java, with the type arguments the subject gives.
      */
-    private fn otherImplementation(tested: TypeRef, subject: TypeRef?) -> String? {
+    private fn otherImplementation(tested: TypeRef, subject: TypeRef?) -> TypeRef? {
         if (subject == null) {
             return null
         }
@@ -1943,11 +1951,11 @@ class Generator(
         if (otherDecl != null && !typeParamsOf(otherDecl).isEmpty() && argumentsOf(other, subject) == null) {
             return null
         }
-        return testedType(other, subject)
+        return other
     }
 
     /** The same for a sealed type of the classpath, whose permitted classes the compiled class names. */
-    private fn otherLibraryImplementation(tested: TypeRef, subject: TypeRef) -> String? {
+    private fn otherLibraryImplementation(tested: TypeRef, subject: TypeRef) -> TypeRef? {
         val parent = Libraries.classNamed(file, options.classes(), subject.name())
         val test = Libraries.classNamed(file, options.classes(), tested.name())
         if (parent == null || test == null) {
@@ -1963,7 +1971,7 @@ class Generator(
         if (otherClass == null || (!otherClass.shape().typeParameters().isEmpty() && argumentsOf(other, subject) == null)) {
             return null
         }
-        return testedType(other, subject)
+        return other
     }
 
     private fn narrowedAfter(ifStmt: Stmt.If) -> Map<String, String> {
@@ -2230,9 +2238,11 @@ class Generator(
                 val bare = if (narrowedName == null) "" else bareName(narrowedName)
                 val taken = recordPattern(type, subjectTypeOf, narrowedName, bare)
                 if (taken != null) {
+                    narrowedTypes.put(taken.marker(), type)
                     emitBranch(arm, "case " + taken.label(), nameBinding(narrowedName, taken.marker()), form)
                 } else {
                     val variable = patternVariable(narrowedName)
+                    narrowedTypes.put(variable, type)
                     val narrowing = nameBinding(narrowedName, variable)
                     emitBranch(arm, "case " + patternType(type, testedType(type, subjectTypeOf)) + " " + variable, narrowing, form)
                 }
@@ -2673,11 +2683,9 @@ class Generator(
             }
         }
         for (entry in smart.entrySet()) {
-            for (test in patternVariables.entrySet()) {
-                val target = test.getKey().target()
-                if (test.getValue().equals(entry.getValue()) && target is Expr.Name && target.name().equals(entry.getKey())) {
-                    result.put(entry.getKey(), test.getKey().type())
-                }
+            val type = narrowedTypes.get(entry.getValue())
+            if (type != null) {
+                result.put(entry.getKey(), type)
             }
         }
         return result
@@ -3733,11 +3741,13 @@ class Generator(
         val taken = recordPattern(check.type(), typeOf(target), target.name(), bareName(target.name()))
         if (taken != null) {
             patternVariables.put(check, taken.marker())
+            narrowedTypes.put(taken.marker(), check.type())
             val test = testedSubject(target, inLambda) + " instanceof " + taken.label()
             return if (check.negated()) "!(" + test + ")" else test
         }
         val variable = patternVariable(target.name())
         patternVariables.put(check, variable)
+        narrowedTypes.put(variable, check.type())
         val test = testedSubject(target, inLambda) + " instanceof " + patternType(check.type(), type) + " " + variable
         return if (check.negated()) "!(" + test + ")" else test
     }
@@ -3883,8 +3893,13 @@ class Generator(
         return false
     }
 
-    /** The type of a value, also of a stage's parameter or a `for` variable whose collection tells it. */
+    /** The type of a value as `is` tests narrow it, also of a stage's parameter or a `for` variable whose collection tells it. */
     private fn receiverType(e: Expr) -> TypeRef? {
+        val inner = withoutParens(e)
+        val narrowed = if (inner is Expr.Name) narrowedTypes.get(smart.get(inner.name()) ?: "") else null
+        if (narrowed != null) {
+            return narrowed
+        }
         val type = typeOf(e)
         if (type != null || elementTypes.isEmpty()) {
             return type
@@ -4922,11 +4937,13 @@ class Generator(
         var index = 0
         // The type of the elements, as far as the source and the `map` stages tell.
         var element = elementTypeOf(sourceType)
+        // The type the lambdas read the elements as, which a `filter { it is Circle }` narrows.
+        var read = element
         for (stage in stages) {
             val stageBody = stage.lambda()
             val outerStage = valueStage
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek")
-            val lambdaText = if (stageBody == null) "" else withElement(stageParam(stageBody), element, { -> lambdaCode(stageBody) })
+            val lambdaText = if (stageBody == null) "" else withElement(stageParam(stageBody), read, { -> lambdaCode(stageBody) })
             val expressionBody = stageBody != null && javaExpression(stageBody) != null
             valueStage = outerStage
             if (stage.pos().line() > previousLine) {
@@ -4943,6 +4960,9 @@ class Generator(
             appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), element, written)
             if (MAPPING_STAGES.contains(stage.name())) {
                 element = analysis.mapResultTypes().get(stage)
+                read = element
+            } else {
+                read = keptElement(stage, element, written) ?: read
             }
             index += 1
             if (Checker.TERMINAL_STAGES.contains(stage.name())) {
@@ -5050,6 +5070,16 @@ class Generator(
             return if (element != null && isResultType(element) && element.args().size() == 2) testedType(tested, element) else null
         }
         return testedType(tested, element)
+    }
+
+    /** The type the elements have after `filter { it is Circle }`, where Java casts them to it. */
+    private fn keptElement(stage: Expr.Stage, element: TypeRef?, targetElement: TypeRef?) -> TypeRef? {
+        val lambda = stage.lambda()
+        if (!stage.name().equals("filter") || lambda == null || keptType(stage, element, targetElement) == null) {
+            return null
+        }
+        val body = lambdaExpression(lambda.body())
+        return if (body is Expr.Is) body.type() else null
     }
 
     /** `filter { it != null }`: Nulls.nonNulls tells NullAway too that the elements are not null. */

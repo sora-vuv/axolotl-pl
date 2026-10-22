@@ -62,6 +62,7 @@ import org.axl.compiler.check.Whens;
     public Emitter em;
     public Map<String, String> smart;
     public final IdentityHashMap<Expr.Is, String> patternVariables;
+    public final HashMap<String, TypeRef> narrowedTypes;
     public final IdentityHashMap<Expr, @Nullable TypeRef> branchTypes;
     public @Nullable TypeRef storedType;
     public @Nullable Expr storedValue;
@@ -138,6 +139,7 @@ import org.axl.compiler.check.Whens;
         this.em = new Emitter();
         this.smart = new HashMap<String, String>();
         this.patternVariables = new IdentityHashMap<Expr.Is, String>();
+        this.narrowedTypes = new HashMap<String, TypeRef>();
         this.branchTypes = new IdentityHashMap<Expr, @Nullable TypeRef>();
         this.storedType = null;
         this.storedValue = null;
@@ -1811,14 +1813,20 @@ import org.axl.compiler.check.Whens;
             final var remaining = (accessor.equals("value") ? "error" : "value");
             return Map.of(target$2.name(), "!" + remaining + ":" + bareName(target$2.name()));
         }
-        final var other = otherImplementation(test$1.type(), typeOf(target$2));
-        return (other == null ? Map.of() : Map.of(target$2.name(), "((" + other + ") " + bareName(target$2.name()) + ")"));
+        final var subject = typeOf(target$2);
+        final var other = otherImplementation(test$1.type(), subject);
+        if (other == null) {
+            return Map.of();
+        }
+        final var cast = "((" + testedType(other, subject) + ") " + bareName(target$2.name()) + ")";
+        narrowedTypes.put(cast, other);
+        return Map.of(target$2.name(), cast);
     }
     /**
      * `if (o is None) { return }` on an `Option<T>` of the build with the two implementations `Some` and
      * `None`: afterwards `o` is a `Some`, which a cast tells Java, with the type arguments the subject gives.
      */
-    private @Nullable String otherImplementation(TypeRef tested, @Nullable TypeRef subject) {
+    private @Nullable TypeRef otherImplementation(TypeRef tested, @Nullable TypeRef subject) {
         if (subject == null) {
             return null;
         }
@@ -1842,10 +1850,10 @@ import org.axl.compiler.check.Whens;
         if (otherDecl != null && !typeParamsOf(otherDecl).isEmpty() && argumentsOf(other, subject) == null) {
             return null;
         }
-        return testedType(other, subject);
+        return other;
     }
     /** The same for a sealed type of the classpath, whose permitted classes the compiled class names. */
-    private @Nullable String otherLibraryImplementation(TypeRef tested, TypeRef subject) {
+    private @Nullable TypeRef otherLibraryImplementation(TypeRef tested, TypeRef subject) {
         final var parent = Libraries.classNamed(file, options.classes(), subject.name());
         final var test = Libraries.classNamed(file, options.classes(), tested.name());
         if (parent == null || test == null) {
@@ -1861,7 +1869,7 @@ import org.axl.compiler.check.Whens;
         if (otherClass == null || (!otherClass.shape().typeParameters().isEmpty() && argumentsOf(other, subject) == null)) {
             return null;
         }
-        return testedType(other, subject);
+        return other;
     }
     private Map<String, String> narrowedAfter(Stmt.If ifStmt) {
         final var thenExits = exits(ifStmt.then());
@@ -2109,9 +2117,11 @@ import org.axl.compiler.check.Whens;
                 final var bare = (narrowedName == null ? "" : bareName(narrowedName));
                 final var taken = recordPattern(type, subjectTypeOf, narrowedName, bare);
                 if (taken != null) {
+                    narrowedTypes.put(taken.marker(), type);
                     emitBranch(arm, "case " + taken.label(), nameBinding(narrowedName, taken.marker()), form);
                 } else {
                     final var variable = patternVariable(narrowedName);
+                    narrowedTypes.put(variable, type);
                     final var narrowing = nameBinding(narrowedName, variable);
                     emitBranch(arm, "case " + patternType(type, testedType(type, subjectTypeOf)) + " " + variable, narrowing, form);
                 }
@@ -2533,11 +2543,9 @@ import org.axl.compiler.check.Whens;
             }
         }
         for (final var entry : smart.entrySet()) {
-            for (final var test : patternVariables.entrySet()) {
-                final var target = test.getKey().target();
-                if (test.getValue().equals(entry.getValue()) && target instanceof Expr.Name target$1 && target$1.name().equals(entry.getKey())) {
-                    result.put(entry.getKey(), test.getKey().type());
-                }
+            final var type = narrowedTypes.get(entry.getValue());
+            if (type != null) {
+                result.put(entry.getKey(), type);
             }
         }
         return result;
@@ -3551,11 +3559,13 @@ import org.axl.compiler.check.Whens;
         final var taken = recordPattern(check.type(), typeOf(target$1), target$1.name(), bareName(target$1.name()));
         if (taken != null) {
             patternVariables.put(check, taken.marker());
+            narrowedTypes.put(taken.marker(), check.type());
             final var test = testedSubject(target$1, inLambda) + " instanceof " + taken.label();
             return (check.negated() ? "!(" + test + ")" : test);
         }
         final var variable = patternVariable(target$1.name());
         patternVariables.put(check, variable);
+        narrowedTypes.put(variable, check.type());
         final var test = testedSubject(target$1, inLambda) + " instanceof " + patternType(check.type(), type) + " " + variable;
         return (check.negated() ? "!(" + test + ")" : test);
     }
@@ -3686,8 +3696,13 @@ import org.axl.compiler.check.Whens;
         }
         return false;
     }
-    /** The type of a value, also of a stage's parameter or a `for` variable whose collection tells it. */
+    /** The type of a value as `is` tests narrow it, also of a stage's parameter or a `for` variable whose collection tells it. */
     private @Nullable TypeRef receiverType(Expr e) {
+        final var inner = withoutParens(e);
+        final var narrowed = (inner instanceof Expr.Name inner$1 ? narrowedTypes.get(Nulls.<String>or(smart.get(inner$1.name()), () -> "")) : null);
+        if (narrowed != null) {
+            return narrowed;
+        }
         final var type = typeOf(e);
         if (type != null || elementTypes.isEmpty()) {
             return type;
@@ -4699,11 +4714,12 @@ import org.axl.compiler.check.Whens;
         var previousLine = startLine(sourceExpr);
         var index = 0;
         var element = elementTypeOf(sourceType);
+        var read = element;
         for (final var stage : stages) {
             final var stageBody = stage.lambda();
             final var outerStage = valueStage;
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek");
-            final var lambdaText = (stageBody == null ? "" : withElement(stageParam(stageBody), element, () -> lambdaCode(stageBody)));
+            final var lambdaText = (stageBody == null ? "" : withElement(stageParam(stageBody), read, () -> lambdaCode(stageBody)));
             final var expressionBody = stageBody != null && javaExpression(stageBody) != null;
             valueStage = outerStage;
             if (stage.pos().line() > previousLine) {
@@ -4718,6 +4734,10 @@ import org.axl.compiler.check.Whens;
             appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), element, written);
             if (MAPPING_STAGES.contains(stage.name())) {
                 element = analysis.mapResultTypes().get(stage);
+                read = element;
+            } else {
+                final var $c1 = read;
+                read = Nulls.or(keptElement(stage, element, written), () -> $c1);
             }
             index += 1;
             if (Checker.TERMINAL_STAGES.contains(stage.name())) {
@@ -4828,6 +4848,15 @@ import org.axl.compiler.check.Whens;
             return (element != null && isResultType(element) && element.args().size() == 2 ? testedType(tested, element) : null);
         }
         return testedType(tested, element);
+    }
+    /** The type the elements have after `filter { it is Circle }`, where Java casts them to it. */
+    private @Nullable TypeRef keptElement(Expr.Stage stage, @Nullable TypeRef element, @Nullable TypeRef targetElement) {
+        final var lambda = stage.lambda();
+        if (!stage.name().equals("filter") || lambda == null || keptType(stage, element, targetElement) == null) {
+            return null;
+        }
+        final var body = lambdaExpression(lambda.body());
+        return (body instanceof Expr.Is body$1 ? body$1.type() : null);
     }
     /** `filter { it != null }`: Nulls.nonNulls tells NullAway too that the elements are not null. */
     private boolean dropsNulls(Expr.Stage stage) {

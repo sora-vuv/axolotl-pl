@@ -33,7 +33,7 @@ import org.jspecify.annotations.*;
                 return "rect " + big;
             }
             case Empty shape$3 -> {
-                return Nulls.or(shape$3.label(), () -> "nothing");
+                return Nulls.<String>or(shape$3.label(), () -> "nothing");
             }
         }
     }
