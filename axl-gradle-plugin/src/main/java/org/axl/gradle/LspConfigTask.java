@@ -11,6 +11,7 @@ import java.util.stream.StreamSupport;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
@@ -61,6 +62,9 @@ public abstract class LspConfigTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getStrictNull();
 
+    @Input
+    public abstract ListProperty<String> getAllOpen();
+
     @OutputFile
     public abstract RegularFileProperty getOutputFile();
 
@@ -78,13 +82,17 @@ public abstract class LspConfigTask extends DefaultTask {
                 + "      \"javaSourceRoots\": " + array(module.getJavaSourceRoots()) + ",\n"
                 + "      \"javaSourcepath\": " + array(module.getJavaSourcepath()) + ",\n"
                 + "      \"classpath\": " + array(module.getClasspath()) + ",\n"
-                + "      \"strictNull\": " + getStrictNull().get() + "\n"
+                + "      \"strictNull\": " + getStrictNull().get() + ",\n"
+                + "      \"allOpen\": " + array(getAllOpen().get()) + "\n"
                 + "    }";
     }
 
     private static String array(Iterable<File> files) {
-        return StreamSupport.stream(files.spliterator(), false)
-                .map(f -> "\"" + f.getAbsolutePath().replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+        return array(StreamSupport.stream(files.spliterator(), false).map(File::getAbsolutePath).toList());
+    }
+
+    private static String array(List<String> texts) {
+        return texts.stream().map(t -> "\"" + t.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
                 .collect(Collectors.joining(", ", "[", "]"));
     }
 }

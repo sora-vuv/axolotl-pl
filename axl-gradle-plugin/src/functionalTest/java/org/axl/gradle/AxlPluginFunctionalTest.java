@@ -487,10 +487,13 @@ class AxlPluginFunctionalTest {
 
     @Test
     void writesLanguageServerConfig() throws IOException {
+        Path build = project.resolve("core/build.gradle.kts");
+        Files.writeString(build, Files.readString(build) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n}\n");
         gradle(":core:axlLspConfig").build();
         String json = Files.readString(project.resolve("core/build/axl/axl.json"));
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/axl"))), json);
         assertTrue(json.contains("\"strictNull\": false"), json);
+        assertTrue(json.contains("\"allOpen\": [\"core.Proxied\"]"), json);
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/java"))), json);
         assertTrue(json.contains("axl-runtime"), json);
         assertTrue(!json.contains("generated"), json);

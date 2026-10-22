@@ -11,3 +11,4 @@ assert !main.classpath.any { it.contains('junit') || it == classes }
 assert test.sourceRoots == [new File(basedir, 'src/test/axl').absolutePath, mainAxl]
 assert test.classpath.any { it.contains('junit') }
 assert !test.classpath.any { it == classes }
+assert main.allOpen == ['com.example.Proxied']

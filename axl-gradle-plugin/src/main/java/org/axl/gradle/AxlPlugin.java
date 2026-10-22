@@ -80,6 +80,7 @@ public class AxlPlugin implements Plugin<Project> {
                 task.getModules().add(module);
             }
             task.getStrictNull().set(axl.getStrictNull());
+            task.getAllOpen().set(axl.getAllOpen());
             task.getOutputFile().set(project.getLayout().getBuildDirectory().file("axl/axl.json"));
         });
     }
