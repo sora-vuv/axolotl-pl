@@ -225,6 +225,10 @@ import org.axl.compiler.check.TypeInference;
                 if (handler != null) {
                     expr(handler);
                 }
+                final var exit = s$7.exit();
+                if (exit != null) {
+                    statement(exit);
+                }
             }
             case Stmt.If s$8 -> {
                 expr(s$8.condition());

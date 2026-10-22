@@ -21,7 +21,7 @@ class Connection {
 }
 
 fn finish(c: Connection) {
-    attempt c.commit() else e -> println("commit failed: " + e.getMessage())
+    attempt c.commit() else e -> println("commit failed: " + (e.getMessage() ?: ""))
     attempt c.close() else println("close failed")
 }
 
@@ -42,5 +42,5 @@ fn main() {
     pause()
     val broken = Connection()
     broken.close()
-    attempt mustCommit(broken) else e -> println("main: " + e.getMessage())
+    attempt mustCommit(broken) else e -> println("main: " + (e.getMessage() ?: ""))
 }

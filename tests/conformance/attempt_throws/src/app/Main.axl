@@ -6,7 +6,7 @@ import java.nio.file.Path
 fn size(path: String) -> Long = attempt Files.size(Path.of(path)) else e -> throw IllegalStateException("no " + path, e)
 
 fn safeSize(path: String) -> Long {
-    val caught = attempt size(path) else e -> "failed: " + e.getMessage()
+    val caught = attempt size(path) else e -> "failed: " + (e.getMessage() ?: "")
     return when (caught) {
         is Ok -> caught.value()
         is Err -> -1L

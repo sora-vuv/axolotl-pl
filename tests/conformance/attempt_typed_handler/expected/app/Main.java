@@ -21,7 +21,7 @@ import java.util.List;
     }
     public static Result<Long, String> size(Path p) {
         Nulls.param(p, "p");
-        return Result.attempt(() -> Files.size(p), e -> "cannot read " + e.getMessage(), IOException.class);
+        return Result.attempt(() -> Files.size(p), e -> "cannot read " + Nulls.or(e.getMessage(), () -> ""), IOException.class);
     }
     public static Result<Integer, String> number(String s) {
         Nulls.param(s, "s");
@@ -85,7 +85,7 @@ import java.util.List;
         System.out.println(deleted(List.of(Path.of("/no/such/a"), Path.of("/no/such/b"))));
         final var unchecked = Result.attempt(() -> read(Path.of("no-such-file")), e -> e.getClass().getSimpleName(), UncheckedIOException.class);
         System.out.println(unchecked);
-        System.out.println(Result.attempt(() -> parsedOrState("q"), e -> "passed on: " + e.getMessage(), NumberFormatException.class));
+        System.out.println(Result.attempt(() -> parsedOrState("q"), e -> "passed on: " + Nulls.or(e.getMessage(), () -> ""), NumberFormatException.class));
         System.out.println(pause());
     }
 }

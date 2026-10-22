@@ -111,7 +111,9 @@ class Generator(
     val options: Options,
     // Java types of top-level values without a written type, by name.
     val valueTypes: Map<String, String>,
-    // Values declared as locals of a probe method instead of fields, for JavaTypes.
+    // Types the compiler gave class properties without a written type, by `Class.property`.
+    val propertyTypes: Map<String, TypeRef>,
+    // Values declared as locals of a probe method instead of fields, for JavaTypes; a property as `Class.property`.
     val probed: Set<String>
 ) {
 
@@ -214,7 +216,12 @@ class Generator(
 
     // Types of the parameters and locals of the function so far; null where the code does not say.
     val localTypes: HashMap<String, TypeRef?> = HashMap<String, TypeRef?>()
-    // Untyped locals set from `try`, `?:` or a method whose result Java boxes (see isBoxedResult), which Java keeps as
+    // The element types of the collections that the parameters of pipe stages and `for` variables go through, for
+    // reading members only: `it.name` of a data class element is read through its accessor.
+    val elementTypes: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
+    // The member an assignment sets, which stays a Java field so that javac reports it.
+    var assignedMember: Expr.Member? = null
+    // Untyped locals set from `try`, `?:`, `!!` or a method whose result Java boxes (see isBoxedResult), which Java keeps as
     // the boxed type; also the boxed fields of a data class in its methods.
     val boxedLocals: HashSet<String> = HashSet<String>()
     // Untyped locals set from `List.of(...)`, a new collection or a pipe, whose element type the code may not tell.
@@ -547,7 +554,8 @@ class Generator(
         currentClass = classDecl
         inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())
         currentMethods = classDecl.methods()
-        memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams())
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl), classDecl.name(),
+            classDecl.typeParams())
         inPrivateType = classDecl.isPrivate()
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of())
         // Properties are set after the parameters, in the constructor, since they may read them; so are
@@ -587,6 +595,7 @@ class Generator(
             emitFunction(method, false)
         }
         emitAccessors(classDecl)
+        emitPropertyProbe(classDecl)
         overridden = outerOverridden
         requiredMethods = outerRequired
         currentSupertypes = outerSupertypes
@@ -617,19 +626,56 @@ class Generator(
         return result
     }
 
+    /** The types of a class's members, with those the compiler gave its properties. */
+    private fn withProbed(types: Map<String, TypeRef>, classDecl: Decl.ClassDecl) -> Map<String, TypeRef> {
+        val result = HashMap<String, TypeRef>(types)
+        for (p in classDecl.properties()) {
+            val type = propertyTypes.get(classDecl.name() + "." + p.name())
+            if (type != null && !result.containsKey(p.name())) {
+                result.put(p.name(), type)
+            }
+        }
+        return result
+    }
+
+    /**
+     * The probe method of a class, `$infer$Name`, which takes the class's parameters and declares the properties whose
+     * types the compiler tells as locals, in their order, so that each may read the ones before it.
+     */
+    private fn emitPropertyProbe(classDecl: Decl.ClassDecl) {
+        val properties = classDecl.properties() |> filter { p -> probed.contains(classDecl.name() + "." + p.name()) }
+        if (properties.isEmpty()) {
+            return
+        }
+        resetCounters()
+        val params = classDecl.parameters() |> map { p -> javaType(propertyTypeOf(p)) + " " + p.name() }
+        em.line(0, "private void " + JavaTypes.PROBE_METHOD + "$" + classDecl.name() + "(" + String.join(", ", params) + ") {")
+        em.indent()
+        for (p in properties) {
+            val init = propertyInit(p)
+            em.line(p.pos().line(), "var " + p.name() + " = " + fieldValue(null, init, { -> expr(init) }) + ";")
+        }
+        em.dedent()
+        em.line(0, "}")
+    }
+
     /** The written type of a property, or the one its value tells, which may read the class's parameters and typed properties. */
     private fn propertyTypeOf(p: Decl.Property) -> TypeRef {
         val type = p.type()
         if (type != null) {
             return type
         }
-        // The checker accepted the property, so its value tells the type: `val items = ArrayList<String>()`.
+        // The checker accepted the property, so its value tells the type: `val items = ArrayList<String>()`, or the
+        // compiler does: `val pattern = Pattern.compile(regex)`. A probe takes any value until it knows.
         val init = p.init()
         val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name())
-        if (inferred == null) {
+        val key = (currentClass?.name() ?: "") + "." + p.name()
+        val probedType = if (probed.contains(key)) TypeRef(p.pos(), "Object", List.of(), true) else null
+        val found = inferred ?: (propertyTypes.get(key) ?: probedType)
+        if (found == null) {
             throw IllegalStateException("property " + p.name() + " has no type")
         }
-        return inferred
+        return found
     }
 
     private fn emitConstructor(classDecl: Decl.ClassDecl) {
@@ -682,6 +728,7 @@ class Generator(
             em.indent()
             resetCounters()
             localTypes.clear()
+            elementTypes.clear()
             val pending = LinkedHashSet<String>()
             val checks = !k.isPrivate() && !inPrivateType
             for (p in k.params()) {
@@ -1143,6 +1190,7 @@ class Generator(
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)
         resultTypeRef = declaredReturn
         localTypes.clear()
+        elementTypes.clear()
         boxedLocals.clear()
         boxedLocals.addAll(boxed)
         if (!isStatic) {
@@ -1590,12 +1638,16 @@ class Generator(
             })
         }
         localTypes.put(local.name(), localType)
+        val first = if (localType == null && whole is Expr.Pipe) firstElement(whole) else null
+        if (first != null) {
+            elementTypes.put(local.name(), first)
+        }
         if (declared == null && isCollectionValue(whole)) {
             collectionLocals.add(local.name())
         } else {
             collectionLocals.remove(local.name())
         }
-        val unwrapped = whole is Expr.Try || whole is Expr.Elvis || isBoxedResult(whole)
+        val unwrapped = whole is Expr.Try || whole is Expr.Elvis || whole is Expr.NotNull || isBoxedResult(whole)
         if (declared == null && unwrapped) {
             boxedLocals.add(local.name())
         } else {
@@ -1695,7 +1747,7 @@ class Generator(
         } else if (e is Expr.Attempt) {
             withCopies(line, e, { -> attemptStatement(line, e) })
         } else if (Chains.hasSafeStep(e)) {
-            val chain = Chains.flatten(e)
+            val chain = flattened(e)
             withCopiesOf(line, Captures.inStatementChain(chain, analysis), { -> safeChainStatement(line, chain) })
         } else if (Lifts.needed(e)) {
             withCopies(line, e, { -> liftedStatement(line, e, lifted(line, e)) })
@@ -2181,7 +2233,11 @@ class Generator(
             val name = if (loop.name().equals("_")) "$unused" + newPattern() else loop.name()
             em.line(line, loopHead(label) + "for (final var " + name + " : " + lifted(line, loop.iterable()).code() + ") {")
         })
-        inLoop(label, { -> emitBlock(loop.body()) })
+        val element = elementTypeOf(typeOf(loop.iterable()))
+        withElement(loop.name(), element, { ->
+            inLoop(label, { -> emitBlock(loop.body()) })
+            return ""
+        })
         em.line(loop.body().end().line(), "}")
     }
 
@@ -2776,7 +2832,7 @@ class Generator(
     private fn exprCode(e: Expr, inLambda: Boolean) -> String = when (e) {
         is Expr.Literal -> literal(e.text())
         is Expr.Name -> nameCode(e, inLambda)
-        is Expr.Member -> chainCode(deconstructed(Chains.flatten(e)), inLambda)
+        is Expr.Member -> chainCode(deconstructed(flattened(e)), inLambda)
         is Expr.Call -> callExpr(e, inLambda)
         is Expr.GenericNew -> genericNew(e, argsCode(e.args(), inLambda, e.pos().line()))
         is Expr.MethodRef -> exprIn(e.target(), inLambda) + "::" + e.name()
@@ -2852,7 +2908,7 @@ class Generator(
             return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")"
         }
         if (target != null) {
-            return chainCode(deconstructed(Chains.flatten(c)), inLambda)
+            return chainCode(deconstructed(flattened(c)), inLambda)
         }
         passArraysToConstructor(c)
         return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()))
@@ -3459,7 +3515,8 @@ class Generator(
         em.dedent()
         emitBlock(stmt.body())
         val handler = stmt.handler()
-        if (handler == null) {
+        val exit = stmt.exit()
+        if (handler == null && exit == null) {
             em.line(stmt.body().end().line(), "}")
             return
         }
@@ -3468,10 +3525,12 @@ class Generator(
         em.line(stmt.body().end().line(), "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {")
         em.indent()
         keepInterrupt(stmt.body().end().line(), error, stmt.errorType())
-        val inner = withoutParens(handler)
-        if (inner is Expr.Throw) {
+        val inner = if (handler == null) null else withoutParens(handler)
+        if (exit != null) {
+            statement(exit)
+        } else if (inner is Expr.Throw) {
             em.line(startLine(inner), "throw " + exprIn(inner.value(), true) + ";")
-        } else {
+        } else if (handler != null) {
             em.line(startLine(handler), exprIn(handler, true) + ";")
         }
         em.dedent()
@@ -3736,6 +3795,95 @@ class Generator(
             return name
         }
         return if (known.startsWith("@") || known.startsWith("!")) known.substring(known.lastIndexOf(":") + 1) else known
+    }
+
+    private fn flattened(e: Expr) -> Chains.Chain = Chains.flattenReading(e, { m -> readsAccessor(m) })
+
+    /**
+     * `p.name` of a data class field or an interface `val`, which Java reads through the accessor `p.name()`; a
+     * class property and an enum field are Java fields. Where the receiver's type is not known, javac decides.
+     */
+    private fn readsAccessor(m: Expr.Member) -> Boolean {
+        val receiver = receiverType(m.target())
+        if (receiver == null || m.equals(assignedMember)) {
+            return false
+        }
+        val decl = buildType(receiver.name())
+        if (decl is Decl.DataClass) {
+            return decl.fields() |> anyMatch { f -> f.name().equals(m.name()) }
+        }
+        if (decl is Decl.Interface) {
+            return decl.members() |> anyMatch { v -> v.name().equals(m.name()) }
+        }
+        return false
+    }
+
+    /** The type of a value, also of a stage's parameter or a `for` variable whose collection tells it. */
+    private fn receiverType(e: Expr) -> TypeRef? {
+        val type = typeOf(e)
+        if (type != null || elementTypes.isEmpty()) {
+            return type
+        }
+        val known = HashMap<String, TypeRef>(knownTypes())
+        known.putAll(elementTypes)
+        val inference = TypeInference(file, known, options.siblings())
+        inference.methods = currentMethods
+        inference.classes = options.classes()
+        return inference.of(withoutParens(e))
+    }
+
+    /** Runs emit with the element type known for the parameter or variable of that name, when there is one. */
+    private fn withElement(name: String?, element: TypeRef?, emit: Supplier<String>) -> String {
+        if (name == null || element == null) {
+            return emit.get()
+        }
+        val outer = elementTypes.get(name)
+        elementTypes.put(name, element)
+        val result = emit.get()
+        if (outer == null) {
+            elementTypes.remove(name)
+        } else {
+            elementTypes.put(name, outer)
+        }
+        return result
+    }
+
+    /** The element `xs |> first` gives, when the stages before it tell its type. */
+    private fn firstElement(pipe: Expr.Pipe) -> TypeRef? {
+        val stages = pipe.stages()
+        if (stages.isEmpty() || !stages.getLast().name().equals("first")) {
+            return null
+        }
+        val before = if (stages.size() == 1) typeOf(pipe.source()) else pipeType(Pipe(pipe.pos(), pipe.source(), stages.subList(0, stages.size() - 1)))
+        return elementTypeOf(before)
+    }
+
+    /** The parameter of a stage's lambda that takes the elements: `it` or its only one. */
+    private fn stageParam(l: Expr.Lambda) -> String? =
+        if (analysis.implicitIt().contains(l)) "it" else if (l.params().size() == 1) l.params().getFirst().name() else null
+
+    /** A type of the build by the name a value's type has here: declared in this package or imported. */
+    private fn buildType(name: String) -> Decl? {
+        val own = declaredType(name)
+        if (own != null) {
+            return own
+        }
+        var qualified = name
+        for (i in file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(name)) {
+                qualified = i.name()
+            }
+        }
+        for (sibling in options.siblings()) {
+            val packageName = sibling.packageName()
+            val prefix = if (packageName == null) "" else packageName + "."
+            for (decl in sibling.decls()) {
+                if (isTypeDecl(decl) && (qualified.equals(prefix + decl.name()) || qualified.equals(prefix + sibling.className() + "." + decl.name()))) {
+                    return decl
+                }
+            }
+        }
+        return null
     }
 
     /** `x.value()` on a taken-apart `Ok` is its pattern variable; the rest of the chain follows it. */
@@ -4270,7 +4418,7 @@ class Generator(
             is Expr.Unary -> Lifted(unary(e.op(), lifted(line, e.operand()).code()), false)
             is Expr.Paren -> liftedParen(line, e)
             is Expr.Call -> liftedCall(line, e)
-            is Expr.Member -> chainLifted(line, deconstructed(Chains.flatten(e)))
+            is Expr.Member -> chainLifted(line, deconstructed(flattened(e)))
             is Expr.GenericNew -> Lifted(genericNew(e, codes(operands(line, e.args()))), false)
             is Expr.MethodRef -> Lifted(lifted(line, e.target()).code() + "::" + e.name(), false)
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
@@ -4320,7 +4468,7 @@ class Generator(
             passArraysToConstructor(c)
             return Lifted(callCode(c, codes(operands(line, c.args()))), false)
         }
-        return chainLifted(line, deconstructed(Chains.flatten(c)))
+        return chainLifted(line, deconstructed(flattened(c)))
     }
 
     /** A `var` local, which no call can change, unlike a property of a class. */
@@ -4338,7 +4486,10 @@ class Generator(
             return if (target is Expr.Member) "this." + late else late
         }
         if (target !is Expr.Member || (!valueLifts && !Lifts.needed(target))) {
-            return expr(target)
+            assignedMember = if (target is Expr.Member) target else null
+            val code = expr(target)
+            assignedMember = null
+            return code
         }
         val receiver = lifted(line, target.target())
         var code = receiver.code()
@@ -4702,7 +4853,7 @@ class Generator(
             val stageBody = stage.lambda()
             val outerStage = valueStage
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek")
-            val lambdaText = if (stageBody == null) "" else lambdaCode(stageBody)
+            val lambdaText = if (stageBody == null) "" else withElement(stageParam(stageBody), element, { -> lambdaCode(stageBody) })
             val expressionBody = stageBody != null && javaExpression(stageBody) != null
             valueStage = outerStage
             if (stage.pos().line() > previousLine) {
@@ -4892,8 +5043,8 @@ class Generator(
 }
 
 fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: Options,
-            valueTypes: Map<String, String>) -> GeneratedUnit {
-    val generator = Generator(file, analysis, options, valueTypes, Set.of())
+            valueTypes: Map<String, String>, propertyTypes: Map<String, TypeRef>) -> GeneratedUnit {
+    val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName() ?: "", file.className(), generator.em.text(),
         lineMap(sourcePath, generator.em))
@@ -4906,7 +5057,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
  */
 fn probe(file: SourceFile, analysis: Analysis, options: Options, valueTypes: Map<String, String>,
          probed: Set<String>) -> GeneratedUnit {
-    val generator = Generator(file, analysis, options, valueTypes, probed)
+    val generator = Generator(file, analysis, options, valueTypes, Map.of(), probed)
     generator.emitFile()
     val name = file.className() + ".axl"
     return GeneratedUnit(name, file.packageName() ?: "", file.className(), generator.em.text(),
@@ -5254,7 +5405,7 @@ private fn leavesThroughJava(stmt: Stmt, inWhen: Boolean, inWrapper: Boolean) ->
         val wrapped = inWrapper || becomesWrapper(stmt)
         leavesThroughJava(stmt.then(), inWhen, wrapped) || (elseBranch != null && leavesThroughJava(elseBranch, inWhen, wrapped))
     }
-    is Stmt.Use -> leavesThroughJava(stmt.body(), inWhen, inWrapper)
+    is Stmt.Use -> leavesThroughJava(stmt.body(), inWhen, inWrapper) || (stmt.exit() != null && leavesThroughJava(stmt.exit()!!, inWhen, inWrapper))
     is Stmt.AttemptExit -> leavesThroughJava(stmt.exit(), inWhen, inWrapper)
     is Stmt.ExprStmt -> armsLeave(stmt.expr(), inWrapper)
     is Stmt.Return -> {

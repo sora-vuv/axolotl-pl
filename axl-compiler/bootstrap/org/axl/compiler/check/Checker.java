@@ -454,7 +454,7 @@ import org.axl.compiler.ast.TypeRef;
             annotations(p.annotations());
             setByReflection(p);
             final var type = propertyType(p);
-            if (type == null) {
+            if (type == null && p.init() == null) {
                 final var keyword = (p.mutable() ? "var " : "val ");
                 error(p.pos(), ErrorCode.TYPE_REQUIRED, "a property needs a type: `" + keyword + p.name() + ": Type = ...`");
             }
@@ -1094,7 +1094,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
-    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something. */
+    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something or leaves. */
     private void use(Stmt.Use stmt) {
         declaredType = stmt.type();
         expr(stmt.resource());
@@ -1108,22 +1108,27 @@ import org.axl.compiler.ast.TypeRef;
         statements(stmt.body().statements());
         pop();
         final var handler = stmt.handler();
-        if (handler != null) {
+        final var exit = stmt.exit();
+        if (handler != null || exit != null) {
             scope = new Scope(scope, false);
             final var errorName = stmt.errorName();
             final var errorPos = stmt.errorNamePos();
             if (errorName != null && errorPos != null) {
                 declare(errorPos, errorName, Kind.PARAM, caught(stmt.errorType()));
             }
-            final var inner = unparenthesized(handler);
-            if (inner instanceof Expr.Throw inner$1) {
-                allowedThrows.add(inner$1);
-            } else if (!(inner instanceof Expr.Call inner$2) && !(inner instanceof Expr.GenericNew inner$3)) {
-                error(handler.pos(), ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
-                        "a call such as `println(e)`, or `throw IllegalStateException(e)`; to turn the failure into a value, throw there " +
-                        "and handle it where the function is called: `attempt f() else e -> ...`");
+            if (exit != null) {
+                statement(exit);
             }
-            expr(handler);
+            if (handler != null) {
+                final var inner = unparenthesized(handler);
+                if (inner instanceof Expr.Throw inner$1) {
+                    allowedThrows.add(inner$1);
+                } else if (!(inner instanceof Expr.Call inner$2) && !(inner instanceof Expr.GenericNew inner$3)) {
+                    error(handler.pos(), ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
+                            "a call such as `println(e)`, `throw IllegalStateException(e)`, or `return`, `break` or `continue`");
+                }
+                expr(handler);
+            }
             pop();
         }
     }
@@ -1434,6 +1439,7 @@ import org.axl.compiler.ast.TypeRef;
             }
             case Expr.Elvis e$11 -> {
                 warnNeverNull(e$11.left(), "remove `?:` and its fallback");
+                warnNeverNullValue(e$11);
                 expr(e$11.left());
                 final var fallback = unparenthesized(e$11.right());
                 if (fallback instanceof Expr.Throw fallback$12) {
@@ -2364,6 +2370,28 @@ import org.axl.compiler.ast.TypeRef;
                     "`" + target$1.name() + "` has the type `" + written.name() + "`, which is never null; " + fix));
         }
     }
+    /**
+     * `"Hello, " + name ?: "stranger"`: `?:` binds looser than the operators, so its left side is their result, which is
+     * never null; so are literals, `!!`, `is` and lambdas.
+     */
+    private void warnNeverNullValue(Expr.Elvis e) {
+        final var left = unparenthesized(e.left());
+        @Nullable String message = null;
+        if (left instanceof Expr.Binary left$1) {
+            var fix = "";
+            if (isPlain(left$1.left()) && isPlain(left$1.right()) && isPlain(e.right())) {
+                fix = ", as in `" + plainText(left$1.left()) + " " + left$1.op() + " (" + plainText(left$1.right()) + " ?: " + plainText(e.right()) + ")`";
+            }
+            message = "`?:` binds looser than `" + left$1.op() + "`, so it gets the result of `" + left$1.op() + "`, which is never null; " +
+                    "put the `?:` and the value that may be null in parentheses" +
+                    fix;
+        } else if (left instanceof Expr.Unary left$2 || left instanceof Expr.NotNull left$3 || left instanceof Expr.Is left$4 || left instanceof Expr.Lambda left$5 || (left instanceof Expr.Literal left$6 && !isNull(left$6))) {
+            message = "the left side of `?:` is never null; remove `?:` and its fallback";
+        }
+        if (message != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path(), e.left().pos().line(), e.left().pos().column(), ErrorCode.UNNEEDED, message));
+        }
+    }
     /** Nullness is written as `?`; the values of an annotation are constants, as in Java. */
     private void annotations(List<Decl.Annotation> list) {
         for (final var a : list) {
@@ -2680,6 +2708,13 @@ import org.axl.compiler.ast.TypeRef;
     }
     private static Expr unparenthesized(Expr e) {
         return (e instanceof Expr.Paren e$1 ? unparenthesized(e$1.inner()) : e);
+    }
+    /** A name or a literal, which a message can show as written. */
+    private static boolean isPlain(Expr e) {
+        return e instanceof Expr.Name e$1 || e instanceof Expr.Literal e$2;
+    }
+    private static String plainText(Expr e) {
+        return (e instanceof Expr.Name e$1 ? e$1.name() : (e instanceof Expr.Literal e$2 ? e$2.text() : ""));
     }
     /** Whether an expression can stand as a statement: it calls something or creates an object. */
     private static boolean doesSomething(Expr e) {

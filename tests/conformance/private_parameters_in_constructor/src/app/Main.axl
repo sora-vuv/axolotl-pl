@@ -17,7 +17,7 @@ class Opt(private val option: String?, private val hasArg: Boolean) {
 
     constructor(option: String) = this(option, false)
 
-    fn describe() -> String = key + "/" + argCount + "/" + many
+    fn describe() -> String = String.valueOf(key) + "/" + argCount + "/" + many
 }
 
 // commons-cli TypeHandler: the map is checked and kept under another name.

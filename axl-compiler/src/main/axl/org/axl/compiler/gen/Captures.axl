@@ -126,6 +126,10 @@ class Captures(val analysis: Analysis) {
                 if (handler != null) {
                     visit(handler, inLambda)
                 }
+                val exit = stmt.exit()
+                if (exit != null) {
+                    statement(exit, inLambda)
+                }
             }
             is Stmt.If -> {
                 visit(stmt.condition(), inLambda)

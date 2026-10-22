@@ -66,7 +66,7 @@ import java.util.List;
             parse(s);
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            return "bad: " + e.getMessage();
+            return "bad: " + Nulls.or(e.getMessage(), () -> "");
         }
         return "number";
     }
@@ -171,7 +171,7 @@ import java.util.List;
                 send($c1);
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                return e.getMessage() + " after " + last;
+                return Nulls.or(e.getMessage(), () -> "") + " after " + last;
             }
         }
         return "none";

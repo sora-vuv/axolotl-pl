@@ -20,7 +20,7 @@ fn main() {
     println(lookup(m, "a"))
     println(lengthOf("four"))
     println(first(m, "x", "a"))
-    println(attempt lookup(m, "z") else e -> e.getMessage())
-    println(attempt first(m, "x", "y") else e -> e.getMessage())
-    println(attempt lengthOf(null) else e -> e.getMessage())
+    println(attempt lookup(m, "z") else e -> e.getMessage() ?: "")
+    println(attempt first(m, "x", "y") else e -> e.getMessage() ?: "")
+    println(attempt lengthOf(null) else e -> e.getMessage() ?: "")
 }

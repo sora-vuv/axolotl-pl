@@ -3,6 +3,7 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import org.axl.compiler.ast.Expr;
 
 @NullMarked public final class Chains {
@@ -42,6 +43,20 @@ import org.axl.compiler.ast.Expr;
             return new Chain(call, new ArrayList<Step>());
         }
         return extend(flatten(target), new Step(call.name(), call.args(), call.safe(), call.pos().line()));
+    }
+    /** As flatten, with `p.name` read through its accessor, `p.name()`, where accessor says so. */
+    public static Chain flattenReading(Expr expr, Predicate<Expr.Member> accessor) {
+        Nulls.param(expr, "expr");
+        Nulls.param(accessor, "accessor");
+        if (expr instanceof Expr.Member expr$1) {
+            final @Nullable List<Expr> args = (accessor.test(expr$1) ? List.of() : null);
+            return extend(flattenReading(expr$1.target(), accessor), new Step(expr$1.name(), args, expr$1.safe(), expr$1.pos().line()));
+        }
+        final var target = (expr instanceof Expr.Call expr$2 ? expr$2.target() : null);
+        if (!(expr instanceof Expr.Call expr$3) || target == null) {
+            return new Chain(expr, new ArrayList<Step>());
+        }
+        return extend(flattenReading(target, accessor), new Step(expr$3.name(), expr$3.args(), expr$3.safe(), expr$3.pos().line()));
     }
     private static Chain extend(Chain chain, Step step) {
         final var steps = new ArrayList<Step>(chain.steps());

@@ -1,0 +1,6 @@
+AXL102 app/Main.axl:10:56: error: the result of `getenv("AXL_SURELY_NOT_SET")` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:14:34: error: the result of `readLine()` may be null: the JDK method returns null when there is no value, but `line` is not nullable; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:18:79: error: the error of `attempt` may be null: `e.getMessage()` gives a `String?`, but the error type is `String`; give a fallback with `?:`, as in `e.getMessage() ?: "unknown error"`
+AXL102 app/Main.axl:21:19: error: the result of `listFiles()` may be null: the JDK method returns null when there is no value, but `for` needs something to go through; use `?:`, a null check or `!!`
+AXL102 app/Main.axl:26:46: error: the result of `getFileName()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:28:60: error: the result of `getResource("/x.txt")` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`

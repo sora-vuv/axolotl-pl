@@ -26,7 +26,7 @@ fn source(fail: Boolean) -> Source = Source(StringReader("a"), fail)
 
 // The statement catches the undeclared IOException by its class, as the value form does.
 fn skip(s: Source) {
-    attempt s.read() else e: IOException -> println("skipped: " + e.getMessage())
+    attempt s.read() else e: IOException -> println("skipped: " + (e.getMessage() ?: ""))
 }
 
 fn count(sources: List<Source>) -> Int {
@@ -38,17 +38,17 @@ fn count(sources: List<Source>) -> Int {
     return n
 }
 
-fn first(s: Source) -> Result<Int, String> = attempt s.read() else e: IOException -> "io " + e.getMessage()
+fn first(s: Source) -> Result<Int, String> = attempt s.read() else e: IOException -> "io " + (e.getMessage() ?: "")
 
 fn guarded(s: Source) {
     use (s) {
         println(s.read())
-    } else e: IOException -> println("use caught " + e.getMessage())
+    } else e: IOException -> println("use caught " + (e.getMessage() ?: ""))
 }
 
 // A checked exception of the build's own, and one that the code declares, which keeps a plain catch.
 fn missing() {
-    attempt Sneaky.sneaky(Missing()) else e: Missing -> println("caught " + e.getMessage())
+    attempt Sneaky.sneaky(Missing()) else e: Missing -> println("caught " + (e.getMessage() ?: ""))
 }
 
 fn declared(r: Reader) {

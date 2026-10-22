@@ -25,7 +25,8 @@ import org.axl.compiler.ast.Stmt;
                 return usesIt(stmt$5.body()) || (!"it".equals(stmt$5.errorName()) && usesIt(stmt$5.exit()));
             }
             case Stmt.Use stmt$6 -> {
-                return usesIt(stmt$6.resource()) || usesIt(stmt$6.body()) || (stmt$6.handler() != null && !"it".equals(stmt$6.errorName()) && usesIt(Nulls.sure(stmt$6.handler())));
+                return usesIt(stmt$6.resource()) || usesIt(stmt$6.body()) || (stmt$6.handler() != null && !"it".equals(stmt$6.errorName()) && usesIt(Nulls.sure(stmt$6.handler()))) ||
+                        (stmt$6.exit() != null && !"it".equals(stmt$6.errorName()) && usesIt(Nulls.sure(stmt$6.exit())));
             }
             case Stmt.If stmt$7 -> {
                 return usesIt(stmt$7.condition()) || usesIt(stmt$7.then()) || (stmt$7.elseBranch() != null && usesIt(Nulls.sure(stmt$7.elseBranch())));

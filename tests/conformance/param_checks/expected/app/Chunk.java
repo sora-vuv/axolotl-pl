@@ -24,7 +24,7 @@ import java.util.List;
     @SuppressWarnings("EffectivelyPrivate") private record Pair(String left, String right) {}
     public static int last(Chunk c) {
         Nulls.param(c, "c");
-        return c.position + c.lines.size() - 1;
+        return c.position() + c.lines().size() - 1;
     }
     public static <T extends @Nullable Object> T first(List<T> items, T fallback) {
         Nulls.param(items, "items");
@@ -37,7 +37,7 @@ import java.util.List;
     }
     public static String joined(String a, @Nullable String b, long count, boolean flag, double ratio) {
         Nulls.param(a, "a");
-        return secret(a) + b + count + flag + ratio;
+        return secret(a) + String.valueOf(b) + count + flag + ratio;
     }
     private static String secret(String text) {
         return new Pair(text, text).left();

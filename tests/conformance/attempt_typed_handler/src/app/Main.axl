@@ -10,7 +10,7 @@ import java.util.List
 // The everyday Java `catch (IOException e) { throw new UncheckedIOException(e); }`.
 fn read(p: Path) -> String = attempt Files.readString(p) else e: IOException -> throw UncheckedIOException(e)
 
-fn size(p: Path) -> Result<Long, String> = attempt Files.size(p) else e: IOException -> "cannot read " + e.getMessage()
+fn size(p: Path) -> Result<Long, String> = attempt Files.size(p) else e: IOException -> "cannot read " + (e.getMessage() ?: "")
 
 fn number(s: String) -> Result<Int, String> = attempt Integer.parseInt(s) else e: NumberFormatException -> "not a number: " + s
 
@@ -52,6 +52,6 @@ fn main() {
     println(deleted(List.of(Path.of("/no/such/a"), Path.of("/no/such/b"))))
     val unchecked = attempt read(Path.of("no-such-file")) else e: UncheckedIOException -> e.getClass().getSimpleName()
     println(unchecked)
-    println(attempt parsedOrState("q") else e: NumberFormatException -> "passed on: " + e.getMessage())
+    println(attempt parsedOrState("q") else e: NumberFormatException -> "passed on: " + (e.getMessage() ?: ""))
     println(pause())
 }

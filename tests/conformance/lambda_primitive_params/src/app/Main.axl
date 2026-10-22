@@ -8,7 +8,7 @@ import java.util.function.IntUnaryOperator
 fn main() {
     val f: Function<Int, Int> = { x: Int -> x + 1 }
     val g: IntUnaryOperator = { x: Int -> x * 3 }
-    val h: BiFunction<Int, String?, String> = { n: Int, s: String? -> "" + n + s }
+    val h: BiFunction<Int, String?, String> = { n: Int, s: String? -> "" + n + String.valueOf(s) }
     println(f.apply(1))
     println(g.applyAsInt(2))
     println(h.apply(3, null))

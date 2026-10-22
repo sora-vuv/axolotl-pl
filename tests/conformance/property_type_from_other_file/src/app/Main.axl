@@ -12,7 +12,7 @@ class Holder(val row: Row) {
     val tag = Names.tag()
     val found = Names.find(1)
 
-    fn describe() -> String = String.valueOf(tags.size()) + " " + counts.get("k") + " " + first + " " + names + " " + tag.label()
+    fn describe() -> String = String.valueOf(tags.size()) + " " + String.valueOf(counts.get("k")) + " " + first + " " + names + " " + tag.label()
 
     fn foundName() -> String = when (found) {
         is Some -> found.value()

@@ -477,9 +477,11 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Stmt.Use buildUse(UseStatementContext ctx) {
         final var param = ctx.handlerParam();
         final @Nullable Expr handler = (ctx.expression().size() > 1 ? buildExpr(ctx.expression(1)) : null);
+        final var exit = ctx.attemptExit();
         final var name = ctx.identifier();
         return new Stmt.Use(pos(ctx.start), (name == null ? null : pos(name.start)), (name == null ? null : nameOf(name)), typeOrNull(ctx.type()),
-                buildExpr(ctx.expression(0)), buildBlock(ctx.block()), handlerName(param), handlerNamePos(param), handlerType(param), handler);
+                buildExpr(ctx.expression(0)), buildBlock(ctx.block()), handlerName(param), handlerNamePos(param), handlerType(param), handler,
+                (exit == null ? null : buildExit(exit)));
     }
     /** `e` of `else e ->` and `else e: IOException ->`; null without a name. */
     private static @Nullable String handlerName(@Nullable HandlerParamContext ctx) {

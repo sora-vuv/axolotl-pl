@@ -619,9 +619,13 @@ class InitOrder(val file: SourceFile) {
                 val name = stmt.name()
                 statement(stmt.body(), if (name == null) hidden else with(hidden, Set.of(name)), out)
                 val handler = stmt.handler()
+                val exit = stmt.exit()
                 val errorName = stmt.errorName()
                 if (handler != null) {
                     names(handler, if (errorName == null) hidden else with(hidden, Set.of(errorName)), out)
+                }
+                if (exit != null) {
+                    statement(exit, if (errorName == null) hidden else with(hidden, Set.of(errorName)), out)
                 }
             }
             is Stmt.If -> {

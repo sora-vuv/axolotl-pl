@@ -39,6 +39,6 @@ fn main() {
 }
 
 fn try0(supplier: java.util.function.Supplier<String>) {
-    val result = attempt supplier.get() else e -> "caught " + e.getMessage()
+    val result = attempt supplier.get() else e -> "caught " + (e.getMessage() ?: "")
     println(result)
 }

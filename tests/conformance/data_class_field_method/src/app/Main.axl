@@ -24,7 +24,7 @@ fn size(d: Delta) -> Int = when (d) {
     is Delete -> -d.lines().size()
 }
 
-fn describe(k: Keyed<String>) -> String = k.key().toUpperCase() + " " + k.label()
+fn describe(k: Keyed<String>) -> String = k.key().toUpperCase() + " " + String.valueOf(k.label())
 
 fn main() {
     val deltas: List<Delta> = List.of(Insert(0, List.of("a", "b")), Delete(3, List.of("c")))

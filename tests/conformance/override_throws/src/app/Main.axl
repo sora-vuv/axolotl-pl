@@ -37,7 +37,7 @@ fn main() {
     println(filter.run("a", Chain.printing()))
     println(filter.run("b", Chain.failing()))
     println(IdMapper().mapRow(Rows(5L), 1))
-    val failed = attempt IdMapper().mapRow(Rows(-1L), 0) else e -> e.getClass().getSimpleName() + ": " + e.getMessage()
+    val failed = attempt IdMapper().mapRow(Rows(-1L), 0) else e -> e.getClass().getSimpleName() + ": " + (e.getMessage() ?: "")
     println(failed)
     println(Job(1L).call())
     use (val t = Tracker()) {

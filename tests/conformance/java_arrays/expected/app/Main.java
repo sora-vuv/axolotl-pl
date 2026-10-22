@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
         final List<Map.Entry<String, Integer>> entries = List.of(Map.entry("a", 1), Map.entry("b", 2));
         final Map<String, Integer> fromVal = Map.ofEntries(Nulls.arrayOf(entries, java.util.Map.Entry.class));
         final Map<String, Integer> inline = Map.ofEntries(Nulls.arrayOf(List.of(Map.entry("c", 3)), java.util.Map.Entry.class));
-        System.out.println(fromVal.get("a") + " " + fromVal.get("b") + " " + inline.get("c"));
+        System.out.println(String.valueOf(fromVal.get("a")) + " " + String.valueOf(fromVal.get("b")) + " " + String.valueOf(inline.get("c")));
         System.out.println(Path.of("x", List.of("y", "z").toArray(new String[0])).getNameCount());
     }
 }

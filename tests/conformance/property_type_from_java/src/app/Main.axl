@@ -1,0 +1,27 @@
+package app
+
+import java.util.List
+import java.util.Map
+import java.util.TreeMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.regex.Pattern
+
+// A property without a written type gets the type its value has, also from a Java call, as a top-level `val` does.
+class Matcher(private val regex: String, private val words: List<String>) {
+    private val pattern = Pattern.compile(regex)
+    private val first = pattern.matcher(words.getFirst())
+    val sorted = TreeMap<String, Int>(Map.of("b", 2, "a", 1))
+    var hits = AtomicInteger(0)
+    val home = System.getProperty("axl.surely.not.set")
+    val count = words.size() + 1
+
+    fn test(s: String) -> Boolean {
+        hits.incrementAndGet()
+        return pattern.matcher(s).matches() && first.matches()
+    }
+}
+
+fn main() {
+    val m = Matcher("a+", List.of("aa"))
+    println(m.test("aaa") + " " + m.test("b") + " " + m.hits.get() + " " + m.sorted.firstKey() + " " + (m.home ?: "unset") + " " + m.count)
+}

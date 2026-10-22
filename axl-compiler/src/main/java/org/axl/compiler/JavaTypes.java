@@ -4,7 +4,8 @@ import java.util.Map;
 
 /**
  * Asks a Java compiler for the types it gives `var` locals. The translator uses it for top-level
- * values whose type depends on library code; build tools pass an implementation with their classpath.
+ * values and class properties whose type depends on library code; build tools pass an implementation with their
+ * classpath.
  */
 @FunctionalInterface
 public interface JavaTypes {
@@ -29,7 +30,8 @@ public interface JavaTypes {
 
     /**
      * @param qualifiedClassName the class the source declares
-     * @param javaSource         Java source with a static method {@link #PROBE_METHOD} declaring `var` locals
+     * @param javaSource         Java source with a static method {@link #PROBE_METHOD} declaring `var` locals, and in a
+     *                           class `Name` a method {@code $infer$Name} whose locals are named `Name.local` in the result
      * @return Java source text of each local's type, starting with {@link #NULLABLE} when the value may be
      *         null, or {@link #UNANNOTATED} when only strict null mode makes it so; for a local whose type is unknown,
      *         {@link #ERROR} and the reason, or nothing

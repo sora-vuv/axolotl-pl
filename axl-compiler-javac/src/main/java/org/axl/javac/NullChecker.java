@@ -59,6 +59,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -648,8 +649,49 @@ final class NullChecker implements TaskListener {
             if (!isString(assignment.getVariable())) {
                 checkUnboxing(assignment.getVariable(), true);
                 checkUnboxing(assignment.getExpression(), true);
+            } else {
+                checkConcatenated(assignment, assignment.getExpression());
             }
             return null;
+        }
+
+        /**
+         * Java writes a null in a string `+` as the text `null`, which is never what `"Hello, " + name` meant. A value of
+         * a type variable is left alone: generic code that shows a value shows what it holds.
+         */
+        private void checkConcatenated(ExpressionTree concatenation, ExpressionTree operand) {
+            Origin origin = origin(operand);
+            if (origin == Origin.NONE || origin == Origin.OPEN || isPrimitive(operand)) {
+                return;
+            }
+            String name = unwrap(operand) instanceof IdentifierTree identifier
+                    ? identifier.getName().toString().replaceAll("\\$e?\\d+$", "") : "";
+            String value = name.isEmpty() || name.startsWith("$") ? "value" : name;
+            String fix = elvisFix(concatenation, operand);
+            report(operand, origin, false, describe(operand) + ", but `+` would write it as the text `null`; give a default in "
+                    + "parentheses, as in `" + (fix != null ? fix : "\"...\" + (" + value + " ?: \"\")")
+                    + "`, or write `String.valueOf(" + value + ")` when the text `null` is meant");
+        }
+
+        /**
+         * `"Hello, " + (name ?: "stranger")` for `"Hello, " + name ?: "stranger"`, where `?:` binds looser than `+` and
+         * gets the concatenation, which is never null; null when the expressions are not that simple.
+         */
+        private String elvisFix(ExpressionTree concatenation, ExpressionTree operand) {
+            TreePath parent = getCurrentPath().getParentPath();
+            while (parent != null && parent.getLeaf() instanceof ParenthesizedTree) {
+                parent = parent.getParentPath();
+            }
+            if (parent == null || !(parent.getLeaf() instanceof MethodInvocationTree call) || call.getArguments().isEmpty()
+                    || unwrap(call.getArguments().getFirst()) != concatenation || elvisFallback(call) == null
+                    || !(concatenation instanceof BinaryTree binary) || binary.getRightOperand() != operand) {
+                return null;
+            }
+            ExpressionTree fallback = unwrap(elvisFallback(call));
+            ExpressionTree left = unwrap(binary.getLeftOperand());
+            boolean simple = Stream.of(left, unwrap(operand), fallback)
+                    .allMatch(e -> e instanceof IdentifierTree || e instanceof LiteralTree);
+            return simple ? left + " + (" + unwrap(operand) + " ?: " + fallback + ")" : null;
         }
 
         @Override
@@ -952,14 +994,17 @@ final class NullChecker implements TaskListener {
                 if (equality) {
                     // `==` unboxes only when the other side is a primitive.
                     if (isPrimitive(binary.getRightOperand())) {
-                        checkUnboxing(binary.getLeftOperand(), true);
+                        checkComparedUnboxing(binary.getLeftOperand());
                     }
                     if (isPrimitive(binary.getLeftOperand())) {
-                        checkUnboxing(binary.getRightOperand(), true);
+                        checkComparedUnboxing(binary.getRightOperand());
                     }
                 } else if (!concatenation) {
                     checkUnboxing(binary.getLeftOperand(), true);
                     checkUnboxing(binary.getRightOperand(), true);
+                } else if (binary.getKind() == Tree.Kind.PLUS) {
+                    checkConcatenated(binary, binary.getLeftOperand());
+                    checkConcatenated(binary, binary.getRightOperand());
                 }
                 return null;
             }
@@ -1879,6 +1924,16 @@ final class NullChecker implements TaskListener {
             }
         }
 
+        /** `m.get("a") == 1`, which Java unboxes, as language.md says: the advice is the same as for two boxed numbers. */
+        private void checkComparedUnboxing(ExpressionTree value) {
+            TypeMirror type = typeOf(value);
+            if (unwrap(value) instanceof SwitchExpressionTree || type == null || !BOXES.contains(erasedName(type))) {
+                checkUnboxing(value, true);
+            } else {
+                reportValue(value, value, true, ", but `==` would compare it as a number", ErrorProneMessages.NULLABLE_EQUALITY);
+            }
+        }
+
         /** The values the branches of a switch expression give, without those of switches nested in them. */
         private List<ExpressionTree> yielded(SwitchExpressionTree tree) {
             return tree.getCases().stream().flatMap(c -> yielded(c).stream()).toList();
@@ -1966,11 +2021,18 @@ final class NullChecker implements TaskListener {
                     .anyMatch(c -> method.equals(c.getAccessor()));
         }
 
-        /** A local, a parameter, `this`, a class, or a `val` property of one: what no call can change. */
+        /**
+         * A local, a parameter, `this`, a class, or a `val` property of one, also a data class field read through its
+         * accessor: what no call can change.
+         */
         private boolean stable(ExpressionTree expression) {
             ExpressionTree e = unwrap(expression);
             Element element = element(e);
-            if (element == null || e instanceof MethodInvocationTree) {
+            if (e instanceof MethodInvocationTree call) {
+                return element instanceof ExecutableElement method && isRecordAccessor(method)
+                        && call.getMethodSelect() instanceof MemberSelectTree select && stableReceiver(select.getExpression());
+            }
+            if (element == null) {
                 return false;
             }
             if (element.getKind() != ElementKind.FIELD) {
@@ -2496,17 +2558,34 @@ final class NullChecker implements TaskListener {
             if (e instanceof MethodInvocationTree || e instanceof MemberSelectTree) {
                 Element element = element(e);
                 String name = element != null && element.getKind() == ElementKind.FIELD ? "the value of `" + name(e) + "`"
-                        : interfaceValue(e, element) ? "the value `" + element.getSimpleName() + "` of the interface"
+                        : element instanceof ExecutableElement method && isRecordAccessor(method)
+                        ? "the value of `" + element.getSimpleName() + "`"
+                        : interfaceValue(e, element) || element != null && isAxolotlCode(element) && interfaceMember(e, element)
+                        ? "the value `" + element.getSimpleName() + "` of the interface"
                         : "the result of `" + name(e) + "`";
                 return switch (origin) {
                     case PLATFORM -> name + " comes from Java code without nullness annotations and may be null";
                     case HIDDEN -> name + " may be null: its type is a type argument written with `?`";
                     case OPEN -> name + " may be null: its type `" + typeOf(e) + "` stands for any type, nullable ones too";
-                    case ABSENT -> name + " may be null: the JDK method returns null when there is no value";
+                    case ABSENT -> name + " may be null: " + (element != null && isThrowable(element.getEnclosingElement())
+                            ? "an exception made without one has none" : "the JDK method returns null when there is no value");
                     default -> name + " may be null";
                 };
             }
             return "the value may be null";
+        }
+
+        /** `getMessage` and `getCause`, which give null for `RuntimeException()`. */
+        private boolean isThrowable(Element type) {
+            TypeElement throwable = elements.getTypeElement("java.lang.Throwable");
+            return type instanceof TypeElement t && throwable != null && types.isSubtype(t.asType(), throwable.asType());
+        }
+
+        /** `x.label` of an interface `val`, which Java reads as `x.label()`. */
+        private static boolean interfaceMember(ExpressionTree e, Element element) {
+            return e instanceof MethodInvocationTree call && call.getArguments().isEmpty()
+                    && element.getModifiers().contains(javax.lang.model.element.Modifier.ABSTRACT)
+                    && element.getEnclosingElement().getKind() == ElementKind.INTERFACE;
         }
 
         /** `label` read by a method of the interface that declares it: Java's `label()`, which each implementation gives. */
@@ -2536,7 +2615,7 @@ final class NullChecker implements TaskListener {
             Origin origin = origin(value);
             boolean checked = nullAwayChecks && !switchedBoxes.contains(narrowable(value));
             if (checked && origin == Origin.DECLARED && mayChange(value)) {
-                String changing = !checkedForNull(value) ? UNCHECKED_FIX
+                String changing = !checkedForNull(value) ? (fix.equals(FIX) ? UNCHECKED_FIX : fix)
                         : reassigned.contains(element(receiver(value))) ? REASSIGNED_FIX : CHANGING_FIX;
                 return report(at, origin, false, describe(value) + problem + "; " + changing);
             }

@@ -19,7 +19,7 @@ import java.util.List;
             this(partial, null);
         }
         public String describe() {
-            return "partial=" + partial + " quotes=" + quotes;
+            return "partial=" + partial + " quotes=" + String.valueOf(quotes);
         }
         public Parser quoting(boolean q) {
             return new Parser(partial, q);

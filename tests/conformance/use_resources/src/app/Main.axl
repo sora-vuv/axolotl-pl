@@ -24,7 +24,7 @@ fn lines(text: String) -> List<String> {
             out.add(line)
             line = attempt reader.readLine() else e -> throw IllegalStateException(e)
         }
-    } else e -> println("failed: " + e.getMessage())
+    } else e -> println("failed: " + (e.getMessage() ?: ""))
     return out
 }
 
@@ -35,7 +35,7 @@ fn countWords(path: java.nio.file.Path) -> Long {
             scanner.next()
             words += 1
         }
-    } else e -> println("cannot read " + path.getFileName() + ": " + e.getClass().getSimpleName())
+    } else e -> println("cannot read " + String.valueOf(path.getFileName()) + ": " + e.getClass().getSimpleName())
     return words
 }
 

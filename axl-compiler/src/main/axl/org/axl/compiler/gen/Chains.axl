@@ -2,6 +2,7 @@ package org.axl.compiler.gen
 
 import java.util.ArrayList
 import java.util.List
+import java.util.function.Predicate
 import org.axl.compiler.ast.Expr
 
 /* A run of member accesses and calls such as `a?.b().c`, seen from its base outwards. */
@@ -23,6 +24,19 @@ private fn ofCall(call: Expr.Call) -> Chain {
         return Chain(call, ArrayList<Step>())
     }
     return extend(flatten(target), Step(call.name(), call.args(), call.safe(), call.pos().line()))
+}
+
+/** As flatten, with `p.name` read through its accessor, `p.name()`, where accessor says so. */
+fn flattenReading(expr: Expr, accessor: Predicate<Expr.Member>) -> Chain {
+    if (expr is Expr.Member) {
+        val args: List<Expr>? = if (accessor.test(expr)) List.of() else null
+        return extend(flattenReading(expr.target(), accessor), Step(expr.name(), args, expr.safe(), expr.pos().line()))
+    }
+    val target = if (expr is Expr.Call) expr.target() else null
+    if (expr !is Expr.Call || target == null) {
+        return Chain(expr, ArrayList<Step>())
+    }
+    return extend(flattenReading(target, accessor), Step(expr.name(), expr.args(), expr.safe(), expr.pos().line()))
 }
 
 private fn extend(chain: Chain, step: Step) -> Chain {

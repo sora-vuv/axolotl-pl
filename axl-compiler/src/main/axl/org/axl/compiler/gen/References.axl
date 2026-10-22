@@ -253,6 +253,10 @@ class References(val file: SourceFile, val classes: JavaClasses) {
                 if (handler != null) {
                     visit(handler, null)
                 }
+                val exit = s.exit()
+                if (exit != null) {
+                    statement(exit)
+                }
             }
             is Stmt.If -> {
                 visit(s.condition(), null)

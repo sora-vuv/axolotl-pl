@@ -113,7 +113,7 @@ import org.axl.compiler.ast.TypeRef;
                         if (qualified != null && other instanceof Decl.Interface other$1 && other$1.isSealed() && !samePackage(file, sibling) &&
                                 qualified.equals(javaName(sibling, other$1))) {
                             problems.add(new Mismatch(type.pos(), "`" + other$1.name() + "` is sealed, so only the types of its package `" +
-                                    sibling.packageName() +
+                                    Nulls.or(sibling.packageName(), () -> "") +
                                     "` can implement it; move `" +
                                     decl.name() +
                                     "` there, or implement an interface " +

@@ -58,7 +58,7 @@ import lib.Rows;
         System.out.println(filter.run("a", Chain.printing()));
         System.out.println(filter.run("b", Chain.failing()));
         System.out.println(new IdMapper().mapRow(new Rows(5L), 1));
-        final var failed = Result.attempt(() -> new IdMapper().mapRow(new Rows(-1L), 0), e -> e.getClass().getSimpleName() + ": " + e.getMessage());
+        final var failed = Result.attempt(() -> new IdMapper().mapRow(new Rows(-1L), 0), e -> e.getClass().getSimpleName() + ": " + Nulls.or(e.getMessage(), () -> ""));
         System.out.println(failed);
         System.out.println(new Job(1L).call());
         try (var t = new Tracker()) {

@@ -54,7 +54,7 @@ import java.util.Map;
     }
     public static void main(String[] args) {
         System.out.println(find("7"));
-        System.out.println(Result.attempt(() -> find(""), e -> e.getMessage()));
+        System.out.println(Result.attempt(() -> find(""), e -> Nulls.or(e.getMessage(), () -> "")));
         final var loud = new Loud(3);
         loud.start();
         try {

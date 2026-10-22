@@ -106,12 +106,16 @@ public final class JavacTypes implements JavaTypes {
             for (CompilationUnitTree unit : units) {
                 new TreePathScanner<Void, Void>() {
                     private boolean inProbe;
+                    // `Name.` for the probe method `$infer$Name` of a class, whose locals are its properties.
+                    private String prefix = "";
                     // Probe locals typed nullable: javac drops the annotation from the type of a `var`.
                     private final Set<Element> nullableLocals = new HashSet<>();
 
                     @Override
                     public Void visitMethod(MethodTree method, Void unused) {
-                        inProbe = method.getName().contentEquals(PROBE_METHOD);
+                        String name = method.getName().toString();
+                        inProbe = name.equals(PROBE_METHOD) || name.startsWith(PROBE_METHOD + "$");
+                        prefix = name.startsWith(PROBE_METHOD + "$") ? name.substring(PROBE_METHOD.length() + 1) + "." : "";
                         super.visitMethod(method, unused);
                         inProbe = false;
                         return null;
@@ -130,13 +134,13 @@ public final class JavacTypes implements JavaTypes {
                                 }
                                 String unannotated = nullable ? unannotatedMember(trees, new TreePath(path, variable.getInitializer()))
                                         : null;
-                                types.put(variable.getName().toString(), unannotated != null
+                                types.put(prefix + variable.getName(), unannotated != null
                                         ? UNANNOTATED + unannotated + ":" + Messages.axlType(type) + ":" + NULLABLE + type
                                         : nullable ? NULLABLE + type : type);
                             } else if (variable.getInitializer() != null) {
                                 String reason = reason(trees, unit, variable.getInitializer(), errors, lines);
                                 if (reason != null) {
-                                    types.put(variable.getName().toString(), ERROR + reason);
+                                    types.put(prefix + variable.getName(), ERROR + reason);
                                 }
                             }
                         }

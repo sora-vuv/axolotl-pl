@@ -11,7 +11,7 @@ fn main() {
     println(text.trim()!!.length())
     val missing = System.getenv("AXL_SURELY_NOT_SET")
     println(missing ?: "unset")
-    println("" + missing?.length())
+    println("" + String.valueOf(missing?.length()))
     val n = Integer.parseInt("5")
     println(n + 1)
     val names = ArrayList<String>()

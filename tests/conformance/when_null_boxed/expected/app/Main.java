@@ -11,7 +11,7 @@ import org.jspecify.annotations.*;
                 System.out.println("nil");
             }
             default -> {
-                System.out.println("value " + d);
+                System.out.println("value " + String.valueOf(d));
             }
         }
     }

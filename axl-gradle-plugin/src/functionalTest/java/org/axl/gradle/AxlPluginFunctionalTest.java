@@ -408,7 +408,7 @@ class AxlPluginFunctionalTest {
         Files.writeString(build, Files.readString(build) + "\naxl {\n    strictNull = true\n}\n");
         Path main = project.resolve("app/src/main/axl/app/Main.axl");
         Files.writeString(main, Files.readString(main).replace("println(title(\" Hello Axolotl \"))",
-                "val home = System.getenv(\"HOME\")\n    println(home.length())"));
+                "val home = System.getProperty(\"user.home\", \"\")\n    println(home.length())"));
         BuildResult result = gradle(":app:compileJava").buildAndFail();
         assertTrue(result.getOutput().contains(main.toAbsolutePath() + ":8:18: error: `home` may be null"), result.getOutput());
 
@@ -422,7 +422,7 @@ class AxlPluginFunctionalTest {
         Files.writeString(build, Files.readString(build)
                 + "\naxl {\n    strictNull = true\n    trustedPackages = listOf(\"core.Slugs\")\n}\n");
         Path fixtures = project.resolve("core/src/test/axl/core/Fixtures.axl");
-        Files.writeString(fixtures, Files.readString(fixtures) + "\nfn home() -> Int = System.getenv(\"HOME\").length()\n");
+        Files.writeString(fixtures, Files.readString(fixtures) + "\nfn home() -> Int = System.getProperty(\"user.home\", \"\").length()\n");
         BuildResult result = gradle(":core:compileTestJava").buildAndFail();
         assertTrue(result.getOutput().contains(fixtures.toAbsolutePath() + ":"), result.getOutput());
 

@@ -55,6 +55,7 @@ import org.axl.compiler.check.Whens;
     public final Analysis analysis;
     public final Options options;
     public final Map<String, String> valueTypes;
+    public final Map<String, TypeRef> propertyTypes;
     public final Set<String> probed;
     public final Set<String> declaredFunctions;
     public final Map<String, List<String>> referenceThrows;
@@ -110,21 +111,25 @@ import org.axl.compiler.check.Whens;
     public @Nullable String returnType;
     public @Nullable TypeRef resultTypeRef;
     public final HashMap<String, @Nullable TypeRef> localTypes;
+    public final HashMap<String, TypeRef> elementTypes;
+    public Expr.@Nullable Member assignedMember;
     public final HashSet<String> boxedLocals;
     public final HashSet<String> collectionLocals;
     public int nestedValues;
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     public boolean valueStage;
-    public Generator(SourceFile file, Analysis analysis, Options options, Map<String, String> valueTypes, Set<String> probed) {
+    public Generator(SourceFile file, Analysis analysis, Options options, Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes, Set<String> probed) {
         Nulls.param(file, "file");
         Nulls.param(analysis, "analysis");
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
+        Nulls.param(propertyTypes, "propertyTypes");
         Nulls.param(probed, "probed");
         this.file = file;
         this.analysis = analysis;
         this.options = options;
         this.valueTypes = valueTypes;
+        this.propertyTypes = propertyTypes;
         this.probed = probed;
         this.declaredFunctions = declaredFunctionNames(file);
         this.referenceThrows = References.referenceThrows(file, options.classes());
@@ -173,6 +178,8 @@ import org.axl.compiler.check.Whens;
         this.returnType = null;
         this.resultTypeRef = null;
         this.localTypes = new HashMap<String, @Nullable TypeRef>();
+        this.elementTypes = new HashMap<String, TypeRef>();
+        this.assignedMember = null;
         this.boxedLocals = new HashSet<String>();
         this.collectionLocals = new HashSet<String>();
         this.nestedValues = 0;
@@ -501,7 +508,8 @@ import org.axl.compiler.check.Whens;
         currentClass = classDecl;
         inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen());
         currentMethods = classDecl.methods();
-        memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams());
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl), classDecl.name(),
+                classDecl.typeParams());
         inPrivateType = classDecl.isPrivate();
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of());
         final var lifting = Nulls.stream(classDecl.properties()).anyMatch(p -> !p.isLate() && Lifts.needed(propertyInit(p)));
@@ -539,6 +547,7 @@ import org.axl.compiler.check.Whens;
             emitFunction(method, false);
         }
         emitAccessors(classDecl);
+        emitPropertyProbe(classDecl);
         overridden = outerOverridden;
         requiredMethods = outerRequired;
         currentSupertypes = outerSupertypes;
@@ -565,6 +574,37 @@ import org.axl.compiler.check.Whens;
         result.put("this", new TypeRef(pos, name, typeParams.stream().map(Nulls.nonNull(p -> new TypeRef(pos, p.name(), List.of(), false))).toList(), false));
         return result;
     }
+    /** The types of a class's members, with those the compiler gave its properties. */
+    private Map<String, TypeRef> withProbed(Map<String, TypeRef> types, Decl.ClassDecl classDecl) {
+        final var result = new HashMap<String, TypeRef>(types);
+        for (final var p : classDecl.properties()) {
+            final var type = propertyTypes.get(classDecl.name() + "." + p.name());
+            if (type != null && !result.containsKey(p.name())) {
+                result.put(p.name(), type);
+            }
+        }
+        return result;
+    }
+    /**
+     * The probe method of a class, `$infer$Name`, which takes the class's parameters and declares the properties whose
+     * types the compiler tells as locals, in their order, so that each may read the ones before it.
+     */
+    private void emitPropertyProbe(Decl.ClassDecl classDecl) {
+        final var properties = Nulls.stream(classDecl.properties()).filter(p -> probed.contains(classDecl.name() + "." + p.name())).toList();
+        if (properties.isEmpty()) {
+            return;
+        }
+        resetCounters();
+        final var params = Nulls.stream(classDecl.parameters()).map(Nulls.asGiven(p -> javaType(propertyTypeOf(p)) + " " + p.name())).toList();
+        em.line(0, "private void " + JavaTypes.PROBE_METHOD + "$" + classDecl.name() + "(" + String.join(", ", params) + ") {");
+        em.indent();
+        for (final var p : properties) {
+            final var init = propertyInit(p);
+            em.line(p.pos().line(), "var " + p.name() + " = " + fieldValue(null, init, () -> expr(init)) + ";");
+        }
+        em.dedent();
+        em.line(0, "}");
+    }
     /** The written type of a property, or the one its value tells, which may read the class's parameters and typed properties. */
     private TypeRef propertyTypeOf(Decl.Property p) {
         final var type = p.type();
@@ -573,10 +613,13 @@ import org.axl.compiler.check.Whens;
         }
         final var init = p.init();
         final @Nullable TypeRef inferred = (init == null ? null : TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name()));
-        if (inferred == null) {
+        final var key = Nulls.or(Nulls.map(currentClass, $n1 -> $n1.name()), () -> "") + "." + p.name();
+        final var probedType = (probed.contains(key) ? new TypeRef(p.pos(), "Object", List.of(), true) : null);
+        final var found = Nulls.or(Nulls.<@Nullable TypeRef>or(inferred, () -> propertyTypes.get(key)), () -> probedType);
+        if (found == null) {
             throw new IllegalStateException("property " + p.name() + " has no type");
         }
-        return inferred;
+        return found;
     }
     private void emitConstructor(Decl.ClassDecl classDecl) {
         final var line = classDecl.pos().line();
@@ -628,6 +671,7 @@ import org.axl.compiler.check.Whens;
             em.indent();
             resetCounters();
             localTypes.clear();
+            elementTypes.clear();
             final var pending = new LinkedHashSet<String>();
             final var checks = !k.isPrivate() && !inPrivateType;
             for (final var p : k.params()) {
@@ -1073,6 +1117,7 @@ import org.axl.compiler.check.Whens;
         returnType = (declaredReturn == null ? null : nullableType(declaredReturn));
         resultTypeRef = declaredReturn;
         localTypes.clear();
+        elementTypes.clear();
         boxedLocals.clear();
         boxedLocals.addAll(boxed);
         if (!isStatic) {
@@ -1512,12 +1557,16 @@ import org.axl.compiler.check.Whens;
             });
         }
         localTypes.put(local.name(), localType);
+        final var first = (localType == null && whole instanceof Expr.Pipe whole$7 ? firstElement(whole$7) : null);
+        if (first != null) {
+            elementTypes.put(local.name(), first);
+        }
         if (declared == null && isCollectionValue(whole)) {
             collectionLocals.add(local.name());
         } else {
             collectionLocals.remove(local.name());
         }
-        final var unwrapped = whole instanceof Expr.Try whole$7 || whole instanceof Expr.Elvis whole$8 || isBoxedResult(whole);
+        final var unwrapped = whole instanceof Expr.Try whole$8 || whole instanceof Expr.Elvis whole$9 || whole instanceof Expr.NotNull whole$10 || isBoxedResult(whole);
         if (declared == null && unwrapped) {
             boxedLocals.add(local.name());
         } else {
@@ -1610,7 +1659,7 @@ import org.axl.compiler.check.Whens;
         } else if (e instanceof Expr.Attempt e$4) {
             withCopies(line, e$4, () -> attemptStatement(line, e$4));
         } else if (Chains.hasSafeStep(e)) {
-            final var chain = Chains.flatten(e);
+            final var chain = flattened(e);
             withCopiesOf(line, Captures.inStatementChain(chain, analysis), () -> safeChainStatement(line, chain));
         } else if (Lifts.needed(e)) {
             withCopies(line, e, () -> liftedStatement(line, e, lifted(line, e)));
@@ -2065,7 +2114,11 @@ import org.axl.compiler.check.Whens;
             final var name = (loop.name().equals("_") ? "$unused" + newPattern() : loop.name());
             em.line(line, loopHead(label) + "for (final var " + name + " : " + lifted(line, loop.iterable()).code() + ") {");
         });
-        inLoop(label, () -> emitBlock(loop.body()));
+        final var element = elementTypeOf(typeOf(loop.iterable()));
+        withElement(loop.name(), element, () -> {
+            inLoop(label, () -> emitBlock(loop.body()));
+            return "";
+        });
         em.line(loop.body().end().line(), "}");
     }
     /**
@@ -2631,7 +2684,7 @@ import org.axl.compiler.check.Whens;
                 return nameCode(e$2, inLambda);
             }
             case Expr.Member e$3 -> {
-                return chainCode(deconstructed(Chains.flatten(e$3)), inLambda);
+                return chainCode(deconstructed(flattened(e$3)), inLambda);
             }
             case Expr.Call e$4 -> {
                 return callExpr(e$4, inLambda);
@@ -2733,7 +2786,7 @@ import org.axl.compiler.check.Whens;
             return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
         }
         if (target != null) {
-            return chainCode(deconstructed(Chains.flatten(c)), inLambda);
+            return chainCode(deconstructed(flattened(c)), inLambda);
         }
         passArraysToConstructor(c);
         return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()));
@@ -3295,7 +3348,8 @@ import org.axl.compiler.check.Whens;
         em.dedent();
         emitBlock(stmt.body());
         final var handler = stmt.handler();
-        if (handler == null) {
+        final var exit = stmt.exit();
+        if (handler == null && exit == null) {
             em.line(stmt.body().end().line(), "}");
             return;
         }
@@ -3304,10 +3358,12 @@ import org.axl.compiler.check.Whens;
         em.line(stmt.body().end().line(), "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {");
         em.indent();
         keepInterrupt(stmt.body().end().line(), error, stmt.errorType());
-        final var inner = withoutParens(handler);
-        if (inner instanceof Expr.Throw inner$1) {
+        final var inner = (handler == null ? null : withoutParens(handler));
+        if (exit != null) {
+            statement(exit);
+        } else if (inner instanceof Expr.Throw inner$1) {
             em.line(startLine(inner$1), "throw " + exprIn(inner$1.value(), true) + ";");
-        } else {
+        } else if (handler != null) {
             em.line(startLine(handler), exprIn(handler, true) + ";");
         }
         em.dedent();
@@ -3549,6 +3605,91 @@ import org.axl.compiler.check.Whens;
             return name;
         }
         return (known.startsWith("@") || known.startsWith("!") ? known.substring(known.lastIndexOf(":") + 1) : known);
+    }
+    private Chains.Chain flattened(Expr e) {
+        return Chains.flattenReading(e, m -> readsAccessor(m));
+    }
+    /**
+     * `p.name` of a data class field or an interface `val`, which Java reads through the accessor `p.name()`; a
+     * class property and an enum field are Java fields. Where the receiver's type is not known, javac decides.
+     */
+    private boolean readsAccessor(Expr.Member m) {
+        final var receiver = receiverType(m.target());
+        if (receiver == null || m.equals(assignedMember)) {
+            return false;
+        }
+        final var decl = buildType(receiver.name());
+        if (decl instanceof Decl.DataClass decl$1) {
+            return Nulls.stream(decl$1.fields()).anyMatch(f -> f.name().equals(m.name()));
+        }
+        if (decl instanceof Decl.Interface decl$2) {
+            return Nulls.stream(decl$2.members()).anyMatch(v -> v.name().equals(m.name()));
+        }
+        return false;
+    }
+    /** The type of a value, also of a stage's parameter or a `for` variable whose collection tells it. */
+    private @Nullable TypeRef receiverType(Expr e) {
+        final var type = typeOf(e);
+        if (type != null || elementTypes.isEmpty()) {
+            return type;
+        }
+        final var known = new HashMap<String, TypeRef>(knownTypes());
+        known.putAll(elementTypes);
+        final var inference = new TypeInference(file, known, options.siblings());
+        inference.methods = currentMethods;
+        inference.classes = options.classes();
+        return inference.of(withoutParens(e));
+    }
+    /** Runs emit with the element type known for the parameter or variable of that name, when there is one. */
+    private String withElement(@Nullable String name, @Nullable TypeRef element, Supplier<String> emit) {
+        if (name == null || element == null) {
+            return emit.get();
+        }
+        final var outer = elementTypes.get(name);
+        elementTypes.put(name, element);
+        final var result = emit.get();
+        if (outer == null) {
+            elementTypes.remove(name);
+        } else {
+            elementTypes.put(name, outer);
+        }
+        return result;
+    }
+    /** The element `xs |> first` gives, when the stages before it tell its type. */
+    private @Nullable TypeRef firstElement(Expr.Pipe pipe) {
+        final var stages = pipe.stages();
+        if (stages.isEmpty() || !stages.getLast().name().equals("first")) {
+            return null;
+        }
+        final var before = (stages.size() == 1 ? typeOf(pipe.source()) : pipeType(new Pipe(pipe.pos(), pipe.source(), stages.subList(0, stages.size() - 1))));
+        return elementTypeOf(before);
+    }
+    /** The parameter of a stage's lambda that takes the elements: `it` or its only one. */
+    private @Nullable String stageParam(Expr.Lambda l) {
+        return (analysis.implicitIt().contains(l) ? "it" : (l.params().size() == 1 ? l.params().getFirst().name() : null));
+    }
+    /** A type of the build by the name a value's type has here: declared in this package or imported. */
+    private @Nullable Decl buildType(String name) {
+        final var own = declaredType(name);
+        if (own != null) {
+            return own;
+        }
+        var qualified = name;
+        for (final var i : file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(name)) {
+                qualified = i.name();
+            }
+        }
+        for (final var sibling : options.siblings()) {
+            final var packageName = sibling.packageName();
+            final var prefix = (packageName == null ? "" : packageName + ".");
+            for (final var decl : sibling.decls()) {
+                if (isTypeDecl(decl) && (qualified.equals(prefix + decl.name()) || qualified.equals(prefix + sibling.className() + "." + decl.name()))) {
+                    return decl;
+                }
+            }
+        }
+        return null;
     }
     /** `x.value()` on a taken-apart `Ok` is its pattern variable; the rest of the chain follows it. */
     private Chains.Chain deconstructed(Chains.Chain chain) {
@@ -4053,7 +4194,7 @@ import org.axl.compiler.check.Whens;
                 return liftedCall(line, e$7);
             }
             case Expr.Member e$8 -> {
-                return chainLifted(line, deconstructed(Chains.flatten(e$8)));
+                return chainLifted(line, deconstructed(flattened(e$8)));
             }
             case Expr.GenericNew e$9 -> {
                 return new Lifted(genericNew(e$9, codes(operands(line, e$9.args()))), false);
@@ -4115,7 +4256,7 @@ import org.axl.compiler.check.Whens;
             passArraysToConstructor(c);
             return new Lifted(callCode(c, codes(operands(line, c.args()))), false);
         }
-        return chainLifted(line, deconstructed(Chains.flatten(c)));
+        return chainLifted(line, deconstructed(flattened(c)));
     }
     /** A `var` local, which no call can change, unlike a property of a class. */
     private boolean isLocal(Expr target) {
@@ -4132,7 +4273,10 @@ import org.axl.compiler.check.Whens;
             return (target instanceof Expr.Member target$1 ? "this." + late : late);
         }
         if (!(target instanceof Expr.Member target$2) || (!valueLifts && !Lifts.needed(target$2))) {
-            return expr(target);
+            assignedMember = (target instanceof Expr.Member target$3 ? target$3 : null);
+            final var code = expr(target);
+            assignedMember = null;
+            return code;
         }
         final var receiver = lifted(line, target$2.target());
         var code = receiver.code();
@@ -4492,7 +4636,7 @@ import org.axl.compiler.check.Whens;
             final var stageBody = stage.lambda();
             final var outerStage = valueStage;
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek");
-            final var lambdaText = (stageBody == null ? "" : lambdaCode(stageBody));
+            final var lambdaText = (stageBody == null ? "" : withElement(stageParam(stageBody), element, () -> lambdaCode(stageBody)));
             final var expressionBody = stageBody != null && javaExpression(stageBody) != null;
             valueStage = outerStage;
             if (stage.pos().line() > previousLine) {
@@ -4727,13 +4871,14 @@ import org.axl.compiler.check.Whens;
         }
     }
     public static GeneratedUnit generate(String sourcePath, SourceFile file, Analysis analysis, Options options,
-            Map<String, String> valueTypes) {
+            Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes) {
         Nulls.param(sourcePath, "sourcePath");
         Nulls.param(file, "file");
         Nulls.param(analysis, "analysis");
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
-        final var generator = new Generator(file, analysis, options, valueTypes, Set.of());
+        Nulls.param(propertyTypes, "propertyTypes");
+        final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.or(file.packageName(), () -> ""), file.className(), generator.em.text(),
                 lineMap(sourcePath, generator.em));
@@ -4750,7 +4895,7 @@ import org.axl.compiler.check.Whens;
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
         Nulls.param(probed, "probed");
-        final var generator = new Generator(file, analysis, options, valueTypes, probed);
+        final var generator = new Generator(file, analysis, options, valueTypes, Map.of(), probed);
         generator.emitFile();
         final var name = file.className() + ".axl";
         return new GeneratedUnit(name, Nulls.or(file.packageName(), () -> ""), file.className(), generator.em.text(),
@@ -5138,7 +5283,7 @@ import org.axl.compiler.check.Whens;
                 return leavesThroughJava(stmt$3.then(), inWhen, wrapped) || (elseBranch != null && leavesThroughJava(elseBranch, inWhen, wrapped));
             }
             case Stmt.Use stmt$4 -> {
-                return leavesThroughJava(stmt$4.body(), inWhen, inWrapper);
+                return leavesThroughJava(stmt$4.body(), inWhen, inWrapper) || (stmt$4.exit() != null && leavesThroughJava(Nulls.sure(stmt$4.exit()), inWhen, inWrapper));
             }
             case Stmt.AttemptExit stmt$5 -> {
                 return leavesThroughJava(stmt$5.exit(), inWhen, inWrapper);

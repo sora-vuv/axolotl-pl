@@ -19,7 +19,7 @@ class Service(
     @Id var id: Long,
     @Marker val tag: String
 ) {
-    fn describe() -> String = greeting + " " + other + " " + id
+    fn describe() -> String = greeting + " " + String.valueOf(other) + " " + id
 }
 
 // A property of the body is a field only.

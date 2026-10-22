@@ -1,0 +1,3 @@
+AXL018 app/Main.axl:6:37: warning: `?:` binds looser than `+`, so it gets the result of `+`, which is never null; put the `?:` and the value that may be null in parentheses, as in `"Hello, " + (name ?: "stranger")`
+AXL018 app/Main.axl:8:28: warning: `?:` binds looser than `+`, so it gets the result of `+`, which is never null; put the `?:` and the value that may be null in parentheses, as in `1 + (n ?: 0)`
+AXL018 app/Main.axl:13:16: warning: the left side of `?:` is never null; remove `?:` and its fallback

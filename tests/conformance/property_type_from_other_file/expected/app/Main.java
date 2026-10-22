@@ -25,7 +25,7 @@ import app.Model.Some;
             this.found = Names.find(1);
         }
         public String describe() {
-            return String.valueOf(tags.size()) + " " + counts.get("k") + " " + first + " " + names + " " + tag.label();
+            return String.valueOf(tags.size()) + " " + String.valueOf(counts.get("k")) + " " + first + " " + names + " " + tag.label();
         }
         public String foundName() {
             switch (found) {

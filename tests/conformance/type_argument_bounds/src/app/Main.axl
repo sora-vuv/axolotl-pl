@@ -20,5 +20,5 @@ fn main() {
     val bad = Sorted<Object>()
     val wrapped: Box<String>? = null
     val set: EnumSet<String>? = null
-    println("" + bad + wrapped + set)
+    println("" + bad + String.valueOf(wrapped) + String.valueOf(set))
 }

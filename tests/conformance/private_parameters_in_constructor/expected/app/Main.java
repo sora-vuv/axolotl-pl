@@ -23,7 +23,7 @@ import java.util.function.Supplier;
             this(Nulls.param(option, "option"), false);
         }
         public String describe() {
-            return key + "/" + argCount + "/" + many;
+            return String.valueOf(key) + "/" + argCount + "/" + many;
         }
     }
     public static final class Handler {

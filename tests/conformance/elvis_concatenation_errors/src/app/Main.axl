@@ -1,0 +1,15 @@
+package app
+
+import java.util.Map
+
+// `?:` binds looser than `+`, so it gets the concatenation, which is never null, and Java writes a null as `null`.
+fn greet(name: String?) -> String = "Hello, " + name ?: "stranger"
+
+fn count(n: Int?) -> Int = 1 + n ?: 0
+
+fn show(name: String?, m: Map<String, String>) -> String {
+    var s = "a"
+    s += name
+    val sure = "lit" ?: "b"
+    return s + m.get("k") + name?.trim() + sure
+}

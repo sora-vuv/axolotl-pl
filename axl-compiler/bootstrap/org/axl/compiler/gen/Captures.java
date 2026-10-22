@@ -149,6 +149,10 @@ import org.axl.compiler.check.Analysis;
                 if (handler != null) {
                     visit(handler, inLambda);
                 }
+                final var exit = stmt$6.exit();
+                if (exit != null) {
+                    statement(exit, inLambda);
+                }
             }
             case Stmt.If stmt$7 -> {
                 visit(stmt$7.condition(), inLambda);

@@ -21,13 +21,13 @@ import org.jspecify.annotations.*;
     }
     @Deprecated public Opt(
             @Nullable String opt) {
-        this(opt, null, false, "deprecated: " + opt);
+        this(opt, null, false, "deprecated: " + String.valueOf(opt));
     }
     private Opt() {
         this("?", null, false, null);
     }
     public String describe() {
-        return opt + "/" + longOpt + "/" + hasArg + "/" + Nulls.<String>or(description, () -> "-");
+        return String.valueOf(opt) + "/" + String.valueOf(longOpt) + "/" + hasArg + "/" + Nulls.<String>or(description, () -> "-");
     }
     public Opt blank() {
         return new Opt();

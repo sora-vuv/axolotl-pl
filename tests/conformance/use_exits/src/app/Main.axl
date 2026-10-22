@@ -1,0 +1,51 @@
+package app
+
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.Reader
+import java.io.StringReader
+import java.util.List
+
+// The `else` of `use` may leave the function or the loop, as that of an `attempt` on a line of its own may.
+class Broken : Reader() {
+    fn read(buffer: CharArray, offset: Int, length: Int) -> Int {
+        throw IOException("broken")
+    }
+
+    fn close() { }
+}
+
+fn firstLine(reader: Reader) -> Result<String, String> {
+    use (val r = BufferedReader(reader)) {
+        return Ok(r.readLine() ?: "")
+    } else e -> return Err("io: " + e.toString())
+}
+
+fn lengths(readers: List<Reader>) -> Int {
+    var total = 0
+    for (reader in readers) {
+        use (val r = BufferedReader(reader)) {
+            total += (r.readLine() ?: "").length()
+        } else e: IOException -> continue
+        total += 100
+    }
+    return total
+}
+
+fn untilBroken(readers: List<Reader>) -> Int {
+    var count = 0
+    while (count < readers.size()) {
+        use (readers.get(count)) {
+            readers.get(count).read()
+        } else break
+        count += 1
+    }
+    return count
+}
+
+fn main() {
+    println(firstLine(StringReader("one\ntwo")))
+    println(firstLine(Broken()))
+    println(lengths(List.of(StringReader("ab"), Broken(), StringReader("cde"))))
+    println(untilBroken(List.of(StringReader("x"), Broken(), StringReader("y"))))
+}

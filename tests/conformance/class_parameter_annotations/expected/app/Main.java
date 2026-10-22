@@ -32,7 +32,7 @@ import org.springframework.beans.factory.annotation.Value;
             this.tag = tag;
         }
         public String describe() {
-            return greeting + " " + other + " " + id;
+            return greeting + " " + String.valueOf(other) + " " + id;
         }
     }
     public static final class Counter {

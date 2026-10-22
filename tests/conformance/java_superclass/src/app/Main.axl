@@ -34,7 +34,7 @@ fn find(id: String) -> String {
 
 fn main() {
     println(find("7"))
-    println(attempt find("") else e -> e.getMessage())
+    println(attempt find("") else e -> e.getMessage() ?: "")
     val loud = Loud(3)
     loud.start()
     attempt loud.join() else e -> throw IllegalStateException(e)

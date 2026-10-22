@@ -3,7 +3,7 @@ package app
 fn main() {
     val text = " a "
     println(text.trim().length())
-    val home = System.getenv("HOME")
+    val home = System.getProperty("user.home", "")
     println(home.length())
     if (home != null) {
         println(home.isEmpty())
