@@ -1,0 +1,11 @@
+package app
+
+data class Input(val title: String?)
+
+// A check narrows the field for the value `Ok` holds too.
+fn title(i: Input) -> Result<String, String> = if (i.title == null) Err("no title") else Ok(i.title)
+
+fn main() {
+    println(title(Input("a")))
+    println(title(Input(null)))
+}

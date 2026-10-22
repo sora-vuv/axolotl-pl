@@ -1967,15 +1967,17 @@ final class NullChecker implements TaskListener {
 
         /**
          * A check narrows a local, a parameter or a `val` property, also `a.b` when each step is a `val`
-         * and `a` is not assigned again. The element of `xs.get(0)` stands for every call, not for this one.
+         * and `a` is not assigned again, and `a.b()` of a data class field. The element of `xs.get(0)` stands for
+         * every call, not for this one.
          */
         private Element narrowable(ExpressionTree expression) {
             ExpressionTree e = unwrap(expression);
-            if (!(e instanceof IdentifierTree) && !(e instanceof MemberSelectTree)) {
+            if (!(e instanceof IdentifierTree) && !(e instanceof MemberSelectTree) && !(e instanceof MethodInvocationTree)) {
                 return null;
             }
             Element element = element(e);
-            return element instanceof VariableElement && stable(e) ? element : null;
+            boolean field = element instanceof VariableElement || e instanceof MethodInvocationTree;
+            return field && stable(e) ? element : null;
         }
 
         /** The element of `b` in `a.b` stands for the property of every object, so the narrowing keeps `a`. */
@@ -1985,7 +1987,7 @@ final class NullChecker implements TaskListener {
                 return;
             }
             state.put(element, Origin.NONE);
-            if (unwrap(checked) instanceof MemberSelectTree select) {
+            if (selected(checked) instanceof MemberSelectTree select) {
                 narrowedReceivers.put(element, element(select.getExpression()));
             } else {
                 narrowedReceivers.remove(element);
@@ -1995,7 +1997,14 @@ final class NullChecker implements TaskListener {
         /** Whether what `state` knows of the element holds for this access to it; see `markNonNull`. */
         private boolean knownHere(ExpressionTree access, Element element) {
             Element receiver = narrowedReceivers.get(element);
-            return receiver == null || access instanceof MemberSelectTree select && receiver.equals(element(select.getExpression()));
+            return receiver == null || selected(access) instanceof MemberSelectTree select
+                    && receiver.equals(element(select.getExpression()));
+        }
+
+        /** `a.b` of `a.b` or of the call `a.b()`. */
+        private static ExpressionTree selected(ExpressionTree access) {
+            ExpressionTree e = unwrap(access);
+            return e instanceof MethodInvocationTree call ? call.getMethodSelect() : e;
         }
 
         /**
