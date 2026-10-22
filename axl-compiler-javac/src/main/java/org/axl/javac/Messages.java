@@ -25,6 +25,8 @@ final class Messages {
 
     record Translated(ErrorCode code, String message) {}
 
+    // `d.nick()` and `d.inner().nick()`: reads of record components, which Java writes as calls.
+    private static final Pattern ACCESSOR_CHAIN = Pattern.compile("^\\w+(?:\\.\\w+(?:\\(\\))?)*\\.\\w+\\(\\)$");
     private static final Pattern DEREFERENCE = Pattern.compile("^\\[NullAway] dereferenced expression '(.+?)' is @Nullable");
     private static final Pattern NULLAWAY_LINK = Pattern.compile(";? ?\\(see http://t\\.uber\\.com/nullaway ?\\)");
     private static final Pattern IMPORTED_CLASS = Pattern.compile("^import ([\\w.]+);$");
@@ -868,7 +870,7 @@ final class Messages {
             return new Translated(ErrorCode.JAVAC, NO_RESULT_TYPE + "`-> " + returnType + "`");
         }
         if (message.startsWith("[NullAway] ")) {
-            return nullAway(message, text, javaLines, javaLine, javaColumn);
+            return nullAway(message, text, javaLines, javaLine, javaColumn, axlText);
         }
         if (message.equals("constant string too long")) {
             // Java joins constant strings at compile time, so `+` does not get past the limit.
@@ -969,7 +971,8 @@ final class Messages {
         return subject + " may be null" + message.substring(GENERATED_VALUE.length());
     }
 
-    private static Translated nullAway(String message, String text, String[] javaLines, int javaLine, long javaColumn) {
+    private static Translated nullAway(String message, String text, String[] javaLines, int javaLine, long javaColumn,
+                                       String axlText) {
         Matcher dereference = DEREFERENCE.matcher(message);
         if (dereference.find()) {
             String value = dereference.group(1);
@@ -983,6 +986,11 @@ final class Messages {
             if (text.contains(value + ".stream()")) {
                 return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "`" + value + "` may be null, but `|>` needs a "
                         + "collection; check it for null first or give a default with `?:`");
+            }
+            String fieldRead = fieldRead(value, axlText);
+            if (fieldRead != null) {
+                return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "`" + fieldRead + "` may be null: a null check narrows it, "
+                        + "as in `if (" + fieldRead + " != null) { ... }`, or use `?.`, `?:` or `!!`");
             }
             if (!narrowable(value, javaLines)) {
                 return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "`" + axlValue(value) + "` may be null: copy it to a "
@@ -1179,6 +1187,18 @@ final class Messages {
     }
 
     /** A null check narrows locals, parameters and `val` properties, but not a call or a `var` property. */
+    /**
+     * `d.nick` as the .axl line writes it: the reads of data class fields that Java calls, `d.nick()`, written without
+     * parentheses; null when the line writes the value otherwise.
+     */
+    private static String fieldRead(String value, String axlText) {
+        if (!ACCESSOR_CHAIN.matcher(value).matches()) {
+            return null;
+        }
+        String written = value.replace("()", "");
+        return Pattern.compile("(?<![\\w.])" + Pattern.quote(written) + "(?![\\w(])").matcher(axlText).find() ? written : null;
+    }
+
     private static boolean narrowable(String value, String[] javaLines) {
         if (value.contains("(")) {
             return false;

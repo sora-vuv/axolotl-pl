@@ -9,3 +9,8 @@ fn fromMap(m: Map<String, String>) -> Int = m.get("a").length()
 fn fromVar(b: Box) -> Int = b.label.length()
 
 fn fromVal(b: Box) -> Int = b.fixed.length()
+
+data class Person(val nick: String?)
+
+// A null check narrows a data class field as it does a `val` property.
+fn fromField(p: Person) -> Int = p.nick.length()
