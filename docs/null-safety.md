@@ -77,6 +77,17 @@ annotations as `T?`, except what it trusts:
 - SLF4J's `LoggerFactory`, AssertJ's assertions (not `catch*` or `actual()`), Mockito's and BDDMockito's mocks, stubs
   and verifications (not the argument matchers), and JUnit's `assertThrows`, `assertThrowsExactly` and
   `assertInstanceOf`;
+- Jackson 3 (`tools.jackson`) and 2 (`com.fasterxml.jackson`): `JsonNode.path`, `at`, `findPath`, `required`,
+  `asString` and `asText`, `values`, `properties`, `deepCopy` and the other views and copies of a node,
+  `ObjectMapper.getTypeFactory`, `constructType`, `createObjectNode`, `valueToTree`, `writeValueAsString`, `reader`
+  and `writer`, `JsonMapper.builder().build()` and the `construct` methods of `TypeFactory`; `JsonNode.get`,
+  `findValue`, `stringValue`, `readValue` and `convertValue` (null for the JSON `null`) and `readTree` (null for empty
+  input) stay untrusted;
+- the Servlet API (`jakarta.servlet`): `getRequestURI`, `getRequestURL`, `getMethod`, `getContextPath`,
+  `getServletPath`, `getSession()`, `getParameterMap`, `getParameterNames`, `getInputStream`, `getReader` and
+  `getLocale` of a request, `getWriter`, `getOutputStream` and `getCharacterEncoding` of a response, `getId` of a
+  session; `getHeader`, `getParameter`, `getQueryString`, `getPathInfo`, `getCookies`, `getAttribute` and
+  `getSession(false)` stay untrusted;
 - what the build trusts with `--trust` or `trustedPackages`: a package and its subpackages, a class and its nested
   classes, or `Class.member`; `@Nullable` still wins;
 - the stream operations that pipes expand to, and what a JDK class gives out of a type argument written in Axolotl
@@ -109,9 +120,9 @@ collection or map get the receiver's type arguments as their parameter types, an
 
 Everything else from Java code without annotations may be null in strict mode, in particular the methods that give
 null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System.getProperty` and `getenv`,
-`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`, `Path.getParent`. Jackson and picocli are not
-trusted by default: `JsonNode.get`, `readValue` of `null` and unset option getters return null. Name them with
-`trustedPackages` to trust them (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
+`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`, `Path.getParent`. Jackson is trusted only for
+the members above, and picocli not at all, since unset option getters return null. Name a package with
+`trustedPackages` to trust all of it (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
 
 The parameters of lambdas and method references are not null when the functional interface's method annotates them
 so or is in a `@NullMarked` scope. Otherwise they follow the type arguments when the method that receives the

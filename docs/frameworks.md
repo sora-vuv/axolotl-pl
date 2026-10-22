@@ -130,14 +130,15 @@ for Spring itself. Lambdas get non-null parameters from Spring 7's signatures (`
 `onStatus(Predicate<HttpStatusCode>, ...)`) and from parameters annotated `@NotNull`, as in Javalin's `Handler`.
 `@NullUnmarked` parts of Spring (`WebTestClient.BodySpec`) are not trusted. It also
 trusts SLF4J's `LoggerFactory`, AssertJ's assertions, Mockito's and BDDMockito's mocks, stubs and verifications, and
-JUnit's `assertThrows`, `assertThrowsExactly` and `assertInstanceOf`. Jackson and picocli are not trusted, since
-`JsonNode.get`, `readValue` of `null` and unset option getters return null; a project that wants them trusted names
-them:
+JUnit's `assertThrows`, `assertThrowsExactly` and `assertInstanceOf`, and what Jackson (3 and 2) and the Servlet API
+document as never null, such as `JsonNode.path`, `writeValueAsString` and `getRequestURI`; `JsonNode.get`,
+`readValue` of the JSON `null` and `getHeader` stay nullable. picocli is not trusted, since unset option getters return
+null; a project that wants a library trusted as a whole names it:
 
 ```kotlin
 axl {
     strictNull = true
-    trustedPackages = listOf("com.fasterxml.jackson", "picocli")
+    trustedPackages = listOf("picocli", "io.javalin", "org.jdbi")
 }
 ```
 
