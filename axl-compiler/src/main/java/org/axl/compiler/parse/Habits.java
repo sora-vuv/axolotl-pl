@@ -110,7 +110,9 @@ final class Habits {
             // `a..b`; after a number the dots are a problem of the number.
             case AxolotlLexer.DOT -> followedBy(tokens, i, AxolotlLexer.DOT) && i > 0
                     && (type(tokens, i - 1) == AxolotlLexer.IDENTIFIER || type(tokens, i - 1) == AxolotlLexer.RPAREN)
-                    && !inForHeader(tokens, i) ? RANGES : null;
+                    && !inForHeader(tokens, i) ? RANGES
+                    : followedBy(tokens, i, AxolotlLexer.CLASS) && i > 0 && type(tokens, i - 1) == AxolotlLexer.GT
+                    ? genericClassLiteral(tokens, i) : null;
             case AxolotlLexer.STRING_LITERAL -> tokens.get(i).getText().equals("\"\"")
                     && followedBy(tokens, i, AxolotlLexer.STRING_LITERAL) ? TEXT_BLOCKS : null;
             default -> null;
@@ -861,6 +863,40 @@ final class Habits {
         return null;
     }
 
+    /** `Item[].class` or `Array<Item>.class`, as Java reads a JSON array: the list that Axolotl has instead needs a type token. */
+    private static String arrayClassLiteral(String written, String element) {
+        return "Axolotl has no arrays, so no `" + written + ".class`; to read a JSON array, ask for a list with a type token, "
+                + "such as Jackson's `TypeReference<List<" + element + ">>() {}`";
+    }
+
+    /** `List<Item>.class`, at its `.`: a class literal names a class, which has no type arguments. */
+    private static String genericClassLiteral(List<Token> tokens, int dot) {
+        int depth = 0;
+        int open = dot - 1;
+        for (; open >= 0; open--) {
+            depth += type(tokens, open) == AxolotlLexer.GT ? 1 : type(tokens, open) == AxolotlLexer.LT ? -1 : 0;
+            if (depth == 0) {
+                break;
+            }
+        }
+        int name = SourceParser.previousCode(tokens, open);
+        if (open < 0 || type(tokens, name) != AxolotlLexer.IDENTIFIER) {
+            return null;
+        }
+        StringBuilder arguments = new StringBuilder();
+        for (int j = open + 1; j < dot - 1; j++) {
+            if (type(tokens, j) != AxolotlLexer.WS) {
+                arguments.append(text(tokens, j)).append(type(tokens, j) == AxolotlLexer.COMMA ? " " : "");
+            }
+        }
+        String type = text(tokens, name);
+        if (type.equals("Array")) {
+            return arrayClassLiteral(type + "<" + arguments + ">", arguments.toString());
+        }
+        return "a class literal names a class, without type arguments: `" + type + ".class`; for a `" + type + "<" + arguments
+                + ">` itself, ask for it with a type token, such as Jackson's `TypeReference<" + type + "<" + arguments + ">>() {}`";
+    }
+
     /** Indexing, array types and list literals. */
     private static String bracket(List<Token> tokens, int i) {
         int previous = SourceParser.previousCode(tokens, i);
@@ -870,6 +906,9 @@ final class Habits {
         if (afterValue && text(tokens, i + 1).equals("]") && inMainParameters(tokens, i)) {
             return "Axolotl has no arrays, and `fn main()` takes no parameters: it already has `args`, a Java array of `String`; "
                     + "read it as a list with `List.of(args)`";
+        }
+        if (afterValue && text(tokens, i + 1).equals("]") && text(tokens, i + 2).equals(".") && text(tokens, i + 3).equals("class")) {
+            return arrayClassLiteral(before + "[]", typeName(before));
         }
         if (afterValue && (text(tokens, i + 1).equals("]") || text(tokens, SourceParser.previousCode(tokens, previous)).equals("new"))) {
             return "Axolotl has no arrays; use a list, such as `List<" + typeName(before) + ">` or `ArrayList<"

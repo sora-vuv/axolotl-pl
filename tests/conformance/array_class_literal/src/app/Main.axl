@@ -1,0 +1,12 @@
+package app
+
+import com.example.Json
+
+data class Item(val name: String)
+
+// The class of an array, as Java reads a JSON array, and of a generic type.
+fn read(json: Json) {
+    val a = json.read(Array<Item>.class)
+    val b = json.read(Item[].class)
+    val c = json.read(List<Item>.class)
+}
