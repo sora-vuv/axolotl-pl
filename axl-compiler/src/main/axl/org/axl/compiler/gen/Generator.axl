@@ -3515,7 +3515,8 @@ class Generator(
         em.dedent()
         emitBlock(stmt.body())
         val handler = stmt.handler()
-        if (handler == null) {
+        val exit = stmt.exit()
+        if (handler == null && exit == null) {
             em.line(stmt.body().end().line(), "}")
             return
         }
@@ -3524,10 +3525,12 @@ class Generator(
         em.line(stmt.body().end().line(), "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {")
         em.indent()
         keepInterrupt(stmt.body().end().line(), error, stmt.errorType())
-        val inner = withoutParens(handler)
-        if (inner is Expr.Throw) {
+        val inner = if (handler == null) null else withoutParens(handler)
+        if (exit != null) {
+            statement(exit)
+        } else if (inner is Expr.Throw) {
             em.line(startLine(inner), "throw " + exprIn(inner.value(), true) + ";")
-        } else {
+        } else if (handler != null) {
             em.line(startLine(handler), exprIn(handler, true) + ";")
         }
         em.dedent()
@@ -5402,7 +5405,7 @@ private fn leavesThroughJava(stmt: Stmt, inWhen: Boolean, inWrapper: Boolean) ->
         val wrapped = inWrapper || becomesWrapper(stmt)
         leavesThroughJava(stmt.then(), inWhen, wrapped) || (elseBranch != null && leavesThroughJava(elseBranch, inWhen, wrapped))
     }
-    is Stmt.Use -> leavesThroughJava(stmt.body(), inWhen, inWrapper)
+    is Stmt.Use -> leavesThroughJava(stmt.body(), inWhen, inWrapper) || (stmt.exit() != null && leavesThroughJava(stmt.exit()!!, inWhen, inWrapper))
     is Stmt.AttemptExit -> leavesThroughJava(stmt.exit(), inWhen, inWrapper)
     is Stmt.ExprStmt -> armsLeave(stmt.expr(), inWrapper)
     is Stmt.Return -> {

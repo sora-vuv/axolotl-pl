@@ -1094,7 +1094,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
-    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something. */
+    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something or leaves. */
     private void use(Stmt.Use stmt) {
         declaredType = stmt.type();
         expr(stmt.resource());
@@ -1108,22 +1108,27 @@ import org.axl.compiler.ast.TypeRef;
         statements(stmt.body().statements());
         pop();
         final var handler = stmt.handler();
-        if (handler != null) {
+        final var exit = stmt.exit();
+        if (handler != null || exit != null) {
             scope = new Scope(scope, false);
             final var errorName = stmt.errorName();
             final var errorPos = stmt.errorNamePos();
             if (errorName != null && errorPos != null) {
                 declare(errorPos, errorName, Kind.PARAM, caught(stmt.errorType()));
             }
-            final var inner = unparenthesized(handler);
-            if (inner instanceof Expr.Throw inner$1) {
-                allowedThrows.add(inner$1);
-            } else if (!(inner instanceof Expr.Call inner$2) && !(inner instanceof Expr.GenericNew inner$3)) {
-                error(handler.pos(), ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
-                        "a call such as `println(e)`, or `throw IllegalStateException(e)`; to turn the failure into a value, throw there " +
-                        "and handle it where the function is called: `attempt f() else e -> ...`");
+            if (exit != null) {
+                statement(exit);
             }
-            expr(handler);
+            if (handler != null) {
+                final var inner = unparenthesized(handler);
+                if (inner instanceof Expr.Throw inner$1) {
+                    allowedThrows.add(inner$1);
+                } else if (!(inner instanceof Expr.Call inner$2) && !(inner instanceof Expr.GenericNew inner$3)) {
+                    error(handler.pos(), ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
+                            "a call such as `println(e)`, `throw IllegalStateException(e)`, or `return`, `break` or `continue`");
+                }
+                expr(handler);
+            }
             pop();
         }
     }

@@ -3348,7 +3348,8 @@ import org.axl.compiler.check.Whens;
         em.dedent();
         emitBlock(stmt.body());
         final var handler = stmt.handler();
-        if (handler == null) {
+        final var exit = stmt.exit();
+        if (handler == null && exit == null) {
             em.line(stmt.body().end().line(), "}");
             return;
         }
@@ -3357,10 +3358,12 @@ import org.axl.compiler.check.Whens;
         em.line(stmt.body().end().line(), "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {");
         em.indent();
         keepInterrupt(stmt.body().end().line(), error, stmt.errorType());
-        final var inner = withoutParens(handler);
-        if (inner instanceof Expr.Throw inner$1) {
+        final var inner = (handler == null ? null : withoutParens(handler));
+        if (exit != null) {
+            statement(exit);
+        } else if (inner instanceof Expr.Throw inner$1) {
             em.line(startLine(inner$1), "throw " + exprIn(inner$1.value(), true) + ";");
-        } else {
+        } else if (handler != null) {
             em.line(startLine(handler), exprIn(handler, true) + ";");
         }
         em.dedent();
@@ -5280,7 +5283,7 @@ import org.axl.compiler.check.Whens;
                 return leavesThroughJava(stmt$3.then(), inWhen, wrapped) || (elseBranch != null && leavesThroughJava(elseBranch, inWhen, wrapped));
             }
             case Stmt.Use stmt$4 -> {
-                return leavesThroughJava(stmt$4.body(), inWhen, inWrapper);
+                return leavesThroughJava(stmt$4.body(), inWhen, inWrapper) || (stmt$4.exit() != null && leavesThroughJava(Nulls.sure(stmt$4.exit()), inWhen, inWrapper));
             }
             case Stmt.AttemptExit stmt$5 -> {
                 return leavesThroughJava(stmt$5.exit(), inWhen, inWrapper);

@@ -445,9 +445,11 @@ private fn buildVal(ctx: ValStatementContext) -> Stmt.Local {
 private fn buildUse(ctx: UseStatementContext) -> Stmt.Use {
     val param = ctx.handlerParam()
     val handler: Expr? = if (ctx.expression().size() > 1) buildExpr(ctx.expression(1)) else null
+    val exit = ctx.attemptExit()
     val name = ctx.identifier()
     return Stmt.Use(pos(ctx.start), if (name == null) null else pos(name.start), if (name == null) null else nameOf(name), typeOrNull(ctx.type()),
-        buildExpr(ctx.expression(0)), buildBlock(ctx.block()), handlerName(param), handlerNamePos(param), handlerType(param), handler)
+        buildExpr(ctx.expression(0)), buildBlock(ctx.block()), handlerName(param), handlerNamePos(param), handlerType(param), handler,
+        if (exit == null) null else buildExit(exit))
 }
 
 /** `e` of `else e ->` and `else e: IOException ->`; null without a name. */

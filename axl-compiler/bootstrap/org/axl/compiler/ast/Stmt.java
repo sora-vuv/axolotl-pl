@@ -35,9 +35,10 @@ import java.util.List;
     }
     /**
      * `use (val reader = open()) { ... } else e -> handler`: the resource is closed after the block, and the
-     * handler, a call or a `throw`, runs when opening, the block or closing throws. handler is null without `else`;
-     * errorType is the class `else e: IOException ->` catches, null for any `Exception`. name and namePos are null for
-     * `use (hold(lock)) { ... }`, whose block does not need the resource.
+     * handler, a call or a `throw`, runs when opening, the block or closing throws. handler is null without `else` and
+     * for an `else` that leaves the loop or the function, whose Jump or Return is exit; errorType is the class
+     * `else e: IOException ->` catches, null for any `Exception`. name and namePos are null for `use (hold(lock)) { ... }`,
+     * whose block does not need the resource.
      */
     public record Use(
             Pos pos,
@@ -49,7 +50,8 @@ import java.util.List;
             @Nullable String errorName,
             @Nullable Pos errorNamePos,
             @Nullable TypeRef errorType,
-            @Nullable Expr handler) implements Stmt {
+            @Nullable Expr handler,
+            @Nullable Stmt exit) implements Stmt {
         public Use {
             Nulls.param(pos, "pos");
             Nulls.param(resource, "resource");

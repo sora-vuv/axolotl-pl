@@ -208,6 +208,10 @@ class Reads {
                 if (handler != null) {
                     expr(handler)
                 }
+                val exit = s.exit()
+                if (exit != null) {
+                    statement(exit)
+                }
             }
             is Stmt.If -> {
                 expr(s.condition())

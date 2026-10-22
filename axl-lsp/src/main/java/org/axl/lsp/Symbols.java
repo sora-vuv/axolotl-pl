@@ -321,11 +321,15 @@ final class Symbols {
                         out.add(new Symbol(use.name(), Kind.LOCAL, use.namePos(), use.type(), fn, null));
                     }
                     block(use.body(), pos, fn, out);
-                    if (use.handler() != null) {
+                    if (use.handler() != null || use.exit() != null) {
                         if (use.errorName() != null && before(use.errorNamePos(), pos)) {
                             out.add(new Symbol(use.errorName(), Kind.PARAMETER, use.errorNamePos(), use.errorType(), fn, null));
                         }
-                        expr(use.handler(), pos, fn, out);
+                        if (use.handler() != null) {
+                            expr(use.handler(), pos, fn, out);
+                        } else {
+                            statements(List.of(use.exit()), pos, fn, out);
+                        }
                     }
                 }
                 case Stmt.Return ret -> {

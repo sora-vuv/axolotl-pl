@@ -276,6 +276,10 @@ import org.axl.compiler.check.Libraries;
                 if (handler != null) {
                     visit(handler, null);
                 }
+                final var exit = s$6.exit();
+                if (exit != null) {
+                    statement(exit);
+                }
             }
             case Stmt.If s$7 -> {
                 visit(s$7.condition(), null);

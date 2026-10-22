@@ -1148,7 +1148,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return null
     }
 
-    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something. */
+    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something or leaves. */
     private fn use(stmt: Stmt.Use) {
         declaredType = stmt.type()
         expr(stmt.resource())
@@ -1162,22 +1162,27 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         statements(stmt.body().statements())
         pop()
         val handler = stmt.handler()
-        if (handler != null) {
+        val exit = stmt.exit()
+        if (handler != null || exit != null) {
             scope = Scope(scope, false)
             val errorName = stmt.errorName()
             val errorPos = stmt.errorNamePos()
             if (errorName != null && errorPos != null) {
                 declare(errorPos, errorName, Kind.PARAM, caught(stmt.errorType()))
             }
-            val inner = unparenthesized(handler)
-            if (inner is Expr.Throw) {
-                allowedThrows.add(inner)
-            } else if (inner !is Expr.Call && inner !is Expr.GenericNew) {
-                error(handler.pos(), ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
-                    "a call such as `println(e)`, or `throw IllegalStateException(e)`; to turn the failure into a value, throw there " +
-                    "and handle it where the function is called: `attempt f() else e -> ...`")
+            if (exit != null) {
+                statement(exit)
             }
-            expr(handler)
+            if (handler != null) {
+                val inner = unparenthesized(handler)
+                if (inner is Expr.Throw) {
+                    allowedThrows.add(inner)
+                } else if (inner !is Expr.Call && inner !is Expr.GenericNew) {
+                    error(handler.pos(), ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
+                        "a call such as `println(e)`, `throw IllegalStateException(e)`, or `return`, `break` or `continue`")
+                }
+                expr(handler)
+            }
             pop()
         }
     }

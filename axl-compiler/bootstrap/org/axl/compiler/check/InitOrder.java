@@ -604,9 +604,13 @@ import org.axl.compiler.ast.TypeRef;
                 final var name = stmt$8.name();
                 statement(stmt$8.body(), (name == null ? hidden : with(hidden, Set.of(name))), out);
                 final var handler = stmt$8.handler();
+                final var exit = stmt$8.exit();
                 final var errorName = stmt$8.errorName();
                 if (handler != null) {
                     names(handler, (errorName == null ? hidden : with(hidden, Set.of(errorName))), out);
+                }
+                if (exit != null) {
+                    statement(exit, (errorName == null ? hidden : with(hidden, Set.of(errorName))), out);
                 }
             }
             case Stmt.If stmt$9 -> {

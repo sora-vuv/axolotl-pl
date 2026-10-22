@@ -639,7 +639,10 @@ public final class AxlParser implements PsiParser {
         }
     }
 
-    /** The handler of an `attempt` on a line of its own, and a branch of a `when`, may be `break`, `continue` or `return value`. */
+    /**
+     * The handler of an `attempt` on a line of its own or of a `use`, and a branch of a `when`, may be `break`,
+     * `continue` or `return value`.
+     */
     private void exit() {
         PsiBuilder.Marker m = b.mark();
         boolean returns = at(RETURN);
@@ -701,8 +704,8 @@ public final class AxlParser implements PsiParser {
 
     /**
      * `use (val reader = open()) { ... } else e -> handler`: the resource is a local of the block, the
-     * error name a parameter of the handler, which is an expression as the handler of an `attempt`. Without
-     * `val`, the block does not name the resource.
+     * error name a parameter of the handler, which is an expression or an exit as the handler of an `attempt` on a
+     * line of its own. Without `val`, the block does not name the resource.
      */
     private void useStatement() {
         PsiBuilder.Marker m = b.mark();
@@ -718,7 +721,11 @@ public final class AxlParser implements PsiParser {
         block(LBRACE);
         if (consume(ELSE)) {
             handlerParameter();
-            expression();
+            if (at(BREAK) || at(CONTINUE) || at(RETURN)) {
+                exit();
+            } else {
+                expression();
+            }
         }
         m.done(AxlElementTypes.USE);
     }

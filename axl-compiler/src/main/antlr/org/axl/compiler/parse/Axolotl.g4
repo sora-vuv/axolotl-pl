@@ -249,7 +249,7 @@ statement
     | varDecl SEMI?                                         # varStatement
     | RETURN ({sameLine()}? expression)? SEMI?              # returnStatement
     | {_input.LT(1).getText().equals("use")}? IDENTIFIER LPAREN (VAL identifier (COLON type)? ASSIGN)? expression RPAREN block
-      (ELSE handlerParam? expression)?                      # useStatement
+      (ELSE handlerParam? (attemptExit | expression))?      # useStatement
     | BREAK SEMI?                                           # breakStatement
     | CONTINUE SEMI?                                        # continueStatement
     | ifStatement                                           # ifStatementAlt
@@ -278,7 +278,7 @@ handlerParam
     : identifier (COLON type)? ARROW
     ;
 
-// The handler of an `attempt` on a line of its own may leave the loop or the function.
+// The handler of an `attempt` on a line of its own or of a `use` may leave the loop or the function.
 attemptExit
     : BREAK
     | CONTINUE

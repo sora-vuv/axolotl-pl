@@ -195,15 +195,7 @@ final class Mistakes {
                     + "then `if (r is Err) { " + tokens.getText(at, lastOnLine(tokens, at)) + " }`, after which `r.value()` reads the value"
                     : message;
         }
-        return previous.getType() == AxolotlLexer.ARROW && endsUse(tokens, previous)
-                ? "the `else` of `use` is a call or a `throw`, not `" + at.getText() + "`; throw there, and handle the "
-                + "failure where the function is called: `attempt f() else e -> ...`" : null;
-    }
-
-    /** Whether the `->` is the one of `} else e ->`, the handler of a `use`. */
-    private static boolean endsUse(CommonTokenStream tokens, Token arrow) {
-        Token word = before(tokens, before(tokens, arrow));
-        return word != null && word.getType() == AxolotlLexer.ELSE && type(before(tokens, word)) == AxolotlLexer.RBRACE;
+        return null;
     }
 
     private static String identifier(CommonTokenStream tokens, Token at, Token previous) {
