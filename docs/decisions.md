@@ -3,6 +3,7 @@
 One line per decision where the specification is silent or had to be adjusted.
 
 - Comments in the runtime sources are translated to English; the code is otherwise verbatim from the specification.
+- The compiler emits Java source, not bytecode, and javac stays the final type checker. Readable Java keeps a project free to leave Axolotl, lets every annotation processor (Micronaut, MapStruct, JPA metamodel) and Java tool work unchanged, compiles `.axl` and `.java` files of a module together without stubs, and lets javac and NullAway check the translation again. The compiler's own type model grows where it improves messages, null checks and editors, such as the types of lambda parameters; a bytecode backend is reconsidered only for a feature that Java source cannot express, such as non-local returns from inline functions or reified type parameters.
 - Statements end at a newline or `;`. A call `(` and a binary `+`/`-` must be on the same line as the token before them, otherwise they start a new statement.
 - Operator precedence follows Kotlin: `?:` binds tighter than comparisons and looser than `+`/`-`. `?:` is right-associative, so `a ?: b ?: c` evaluates `c` only when `a` and `b` are null.
 - `==` and `!=` are emitted as Java `==` and `!=` (reference equality for objects), keeping the translation one to one; on strings, data classes and other values with their own `equals` they are an error (Error Prone's ReferenceEquality), since such a comparison is never meant and compiled wrong programs.
