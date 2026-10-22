@@ -435,7 +435,7 @@ import org.axl.compiler.check.Whens;
         memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams());
         inPrivateType = classDecl.isPrivate();
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of());
-        final var lifting = Nulls.stream(classDecl.properties()).anyMatch(p -> Lifts.needed(propertyInit(p)));
+        final var lifting = Nulls.stream(classDecl.properties()).anyMatch(p -> !p.isLate() && Lifts.needed(propertyInit(p)));
         final var superArgs = classDecl.superArgs();
         final var inConstructor = !classDecl.parameters().isEmpty() || lifting || (superArgs != null && !superArgs.isEmpty()) ||
                 !classDecl.constructors().isEmpty() ||
@@ -451,7 +451,7 @@ import org.axl.compiler.check.Whens;
         }
         for (final var p : classDecl.properties()) {
             resetCounters();
-            final var initial = (inConstructor ? "" : " = " + propertyCode(p, () -> expr(propertyInit(p))));
+            final var initial = (inConstructor || p.isLate() ? "" : " = " + propertyCode(p, () -> expr(propertyInit(p))));
             em.line(p.pos().line(), field(p, p.annotations()) + initial + ";");
         }
         if (inConstructor) {
@@ -536,8 +536,10 @@ import org.axl.compiler.check.Whens;
         }
         resetCounters();
         for (final var p : classDecl.properties()) {
-            final var stored = nullableType(propertyTypeOf(p));
-            em.line(p.pos().line(), "this." + p.name() + " = " + propertyCode(p, () -> valueCode(p.pos().line(), propertyInit(p), stored)) + ";");
+            if (!p.isLate()) {
+                final var stored = nullableType(propertyTypeOf(p));
+                em.line(p.pos().line(), "this." + p.name() + " = " + propertyCode(p, () -> valueCode(p.pos().line(), propertyInit(p), stored)) + ";");
+            }
         }
         em.dedent();
         em.line(line, "}");
@@ -631,7 +633,29 @@ import org.axl.compiler.check.Whens;
     private String field(Decl.Property p, List<Decl.Annotation> annotated) {
         final var visibility = (p.isPrivate() ? "private" : "public");
         final var modifier = (p.mutable() ? "" : " final");
-        return annotations(annotated) + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name();
+        final var suppresses = annotated.stream().anyMatch(a -> a.name().equals("SuppressWarnings") || a.name().equals("java.lang.SuppressWarnings"));
+        final var late = (p.isLate() && !suppresses ? "@SuppressWarnings(\"" + LATE_INIT + "\") " : "");
+        return annotations(annotated) + late + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name();
+    }
+    private @Nullable String lateProperty(Expr e) {
+        @Nullable String name = null;
+        if (e instanceof Expr.Name e$1 && analysis.fieldNames().contains(e$1)) {
+            name = e$1.name();
+        } else if (e instanceof Expr.Member e$2 && !e$2.safe()) {
+            final var target = e$2.target();
+            if (target instanceof Expr.Name target$3 && target$3.name().equals("this")) {
+                name = e$2.name();
+            }
+        }
+        final var found = name;
+        return (found != null && isLate(found) ? found : null);
+    }
+    private boolean isLate(String name) {
+        final var c = currentClass;
+        return c != null && (Nulls.stream(c.properties()).anyMatch(p -> p.isLate() && p.name().equals(name)));
+    }
+    private String lateRead(String name, String field) {
+        return "Nulls.late(" + field + ", \"" + name + "\", \"" + java.util.Objects.requireNonNull(currentClass).name() + "\")";
     }
     private boolean onParameter(Decl.Annotation a) {
         final var targets = annotationTargets(a);
@@ -2402,12 +2426,17 @@ import org.axl.compiler.check.Whens;
         if (inLambda && analysis.mutableRefs().contains(n)) {
             return copies.getOrDefault(n.name(), n.name());
         }
+        final var late = lateProperty(n) != null;
         final var c = currentClass;
         if (c != null && lambdaDepth > 0 && inPropertyInit && analysis.fieldNames().contains(n)) {
-            return c.name() + ".this." + n.name();
+            final var field = c.name() + ".this." + n.name();
+            return (late ? lateRead(n.name(), field) : field);
         }
         if (analysis.fieldNames().contains(n) && interfaceValues.contains(n.name())) {
             return n.name() + "()";
+        }
+        if (late) {
+            return lateRead(n.name(), n.name());
         }
         final var owner = analysis.superOwners().get(n);
         return (owner == null ? n.name() : owner + ".super");
@@ -3357,6 +3386,12 @@ import org.axl.compiler.check.Whens;
     private String chainCode(Chains.Chain chain, boolean inLambda) {
         passArraysToChain(chain);
         final var steps = chain.steps();
+        final var base = chain.base();
+        if (base instanceof Expr.Name base$1 && base$1.name().equals("this") && !steps.isEmpty() && steps.getFirst().args() == null && !steps.getFirst().safe() &&
+                isLate(steps.getFirst().name())) {
+            final var name = steps.getFirst().name();
+            return chainFrom(lateRead(name, "this." + name), steps, 1, inLambda, startLine(base$1));
+        }
         final var created = constructorStep(chain);
         final var shared = sharedSupertype(chain);
         if (created < 0 && shared != null) {
@@ -3636,16 +3671,20 @@ import org.axl.compiler.check.Whens;
         return analysis.stableNames().contains(name) && !analysis.mutableRefs().contains(name);
     }
     private String assignTarget(int line, Expr target, boolean valueLifts) {
-        if (!(target instanceof Expr.Member target$1) || (!valueLifts && !Lifts.needed(target$1))) {
+        final var late = lateProperty(target);
+        if (late != null) {
+            return (target instanceof Expr.Member target$1 ? "this." + late : late);
+        }
+        if (!(target instanceof Expr.Member target$2) || (!valueLifts && !Lifts.needed(target$2))) {
             return expr(target);
         }
-        final var receiver = lifted(line, target$1.target());
+        final var receiver = lifted(line, target$2.target());
         var code = receiver.code();
         if (valueLifts && !receiver.pure()) {
             code = newTemp();
             em.line(line, "final var " + code + " = " + receiver.code() + ";");
         }
-        return code + "." + target$1.name();
+        return code + "." + target$2.name();
     }
     private List<Lifted> operands(int line, List<Expr> exprs) {
         var last = -1;
@@ -4160,6 +4199,7 @@ import org.axl.compiler.check.Whens;
     }
     private static final Map<String, String> PRIMITIVE_NAMES = Map.of("Int", "int", "Long", "long", "Boolean", "boolean",
             "Double", "double", "Float", "float");
+    private static final String LATE_INIT = "NullAway.Init";
     private static final Map<String, String> BOXED_NAMES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
             "Double", "Double", "Float", "Float");
     public static final String PRIVATE_TYPES = "Private$";

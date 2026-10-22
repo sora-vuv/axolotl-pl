@@ -3,6 +3,7 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.TerminalNode;
@@ -99,6 +100,7 @@ import org.axl.compiler.parse.AxolotlParser.InterfaceDeclContext;
 import org.axl.compiler.parse.AxolotlParser.InterfaceMethodContext;
 import org.axl.compiler.parse.AxolotlParser.IsCheckContext;
 import org.axl.compiler.parse.AxolotlParser.LambdaContext;
+import org.axl.compiler.parse.AxolotlParser.LateMemberContext;
 import org.axl.compiler.parse.AxolotlParser.LambdaParamContext;
 import org.axl.compiler.parse.AxolotlParser.LambdaPrimaryContext;
 import org.axl.compiler.parse.AxolotlParser.LiteralPrimaryContext;
@@ -215,7 +217,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var parameters = new ArrayList<Property>();
         for (final var p : ctx.classParam()) {
             parameters.add(new Property(pos(p.start), pos(p.identifier().start), p.PRIVATE() != null, nameOf(p.identifier()),
-                    buildType(p.type()), null, p.VAR() != null, buildAnnotations(p.annotation())));
+                    buildType(p.type()), null, p.VAR() != null, buildAnnotations(p.annotation()), false));
         }
         final var properties = new ArrayList<Property>();
         final var methods = new ArrayList<Decl.Function>();
@@ -226,9 +228,11 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
             } else if (member instanceof PropertyMemberContext member$2) {
                 properties.add(new Property(pos(member$2.start), pos(member$2.identifier().start), member$2.PRIVATE() != null,
                         nameOf(member$2.identifier()), typeOrNull(member$2.type()), buildExpr(member$2.expression()), member$2.VAR() != null,
-                        buildAnnotations(member$2.annotation())));
-            } else if (member instanceof MethodMemberContext member$3) {
-                methods.add(buildFunction(member$3.functionDecl()));
+                        buildAnnotations(member$2.annotation()), false));
+            } else if (member instanceof LateMemberContext member$3) {
+                properties.add(buildLate(member$3));
+            } else if (member instanceof MethodMemberContext member$4) {
+                methods.add(buildFunction(member$4.functionDecl()));
             } else {
                 throw new IllegalStateException("unknown member " + member.getClass());
             }
@@ -241,6 +245,47 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 primary != null && primary.PRIVATE() != null,
                 (primary == null ? List.of() : buildAnnotations(primary.annotation())));
     }
+    private static Property buildLate(LateMemberContext ctx) {
+        final var name = nameOf(ctx.identifier());
+        final var written = ctx.type();
+        final var example = "`late var " + name + ": " + ((written == null ? "Type" : written.getText().replace("?", ""))) + "`";
+        if (ctx.VAL() != null) {
+            throw new Rejected(pos(ctx.VAL().getSymbol()), "a late property is a `var`, which a framework sets after the object is made; " +
+                    "a `val` is set only by the constructor: " +
+                    example);
+        }
+        if (written == null) {
+            throw new Rejected(pos(ctx.identifier().start), "a late property needs its type, since it has no value to tell it: " + example);
+        }
+        final var type = buildType(written);
+        if (ctx.expression() != null) {
+            throw new Rejected(pos(ctx.expression().start), "a late property has no value until something sets it; with a value, " +
+                    "leave out `late`: `var " +
+                    name +
+                    ": " +
+                    written.getText() +
+                    " = ...`");
+        }
+        if (type.nullable()) {
+            throw new Rejected(pos(written.start), "a late property is not nullable: reading it before it is set fails; a property " +
+                    "that may stay empty is `var " +
+                    name +
+                    ": " +
+                    written.getText() +
+                    " = null`");
+        }
+        if (LATE_PRIMITIVES.contains(type.name())) {
+            throw new Rejected(pos(written.start), "a late property needs a class type: `" + type.name() + "` is 0 or false before it " +
+                    "is set, which reads as a value; give it one: `var " +
+                    name +
+                    ": " +
+                    type.name() +
+                    " = ...`");
+        }
+        return new Property(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, name, type, null, true,
+                buildAnnotations(ctx.annotation()), true);
+    }
+    private static final Set<String> LATE_PRIMITIVES = Set.of("Int", "Long", "Boolean", "Double", "Float");
     private static Decl.Constructor buildConstructor(ConstructorMemberContext ctx) {
         final var value = ctx.functionBody().expression();
         if (value == null) {

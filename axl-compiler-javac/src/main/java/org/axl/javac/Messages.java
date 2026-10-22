@@ -826,6 +826,9 @@ final class Messages {
         if (message.startsWith(ProxiedFields.PREFIX)) {
             return new Translated(ErrorCode.JAVAC, message.substring(ProxiedFields.PREFIX.length()));
         }
+        if (message.startsWith(LateProperties.PREFIX)) {
+            return new Translated(ErrorCode.JAVAC, message.substring(LateProperties.PREFIX.length()));
+        }
         if (message.startsWith(ListAsValues.PREFIX)) {
             return new Translated(ErrorCode.JAVAC, message.substring(ListAsValues.PREFIX.length()));
         }

@@ -1,0 +1,41 @@
+package app
+
+import java.util.List
+import java.util.function.Supplier
+
+// Properties a framework sets after the object is made, as picocli's @Spec or Mockito's @Mock: no `?` and no `!!`.
+class Command {
+    @Injected
+    late var spec: String
+
+    @Injected
+    private late var parent: List<String>
+
+    var runs: Int = 0
+
+    fn describe() -> String = spec + " " + this.spec.length() + " " + parent.size()
+
+    fn rename(name: String) {
+        spec = name
+        this.spec = name + "!"
+        runs += 1
+    }
+
+    fn later() -> String {
+        val upper: Supplier<String> = { -> spec.toUpperCase() }
+        return upper.get()
+    }
+}
+
+fn main() {
+    val command = Command()
+    // A read before it is set names the property.
+    attempt println(command.describe()) else e -> println(e.getMessage())
+    Inject.into(command)
+    println(command.describe())
+    command.rename("renamed")
+    println(command.describe() + " " + command.later())
+    // Setting it from outside is fine.
+    command.spec = "set"
+    println(command.describe())
+}

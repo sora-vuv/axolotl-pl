@@ -50,6 +50,8 @@ import org.axl.compiler.check.Whens
 
 private val PRIMITIVE_NAMES: Map<String, String> = Map.of("Int", "int", "Long", "long", "Boolean", "boolean",
     "Double", "double", "Float", "float")
+// The warning a late property suppresses: NullAway asks a field that is not null to get a value in the constructor.
+private val LATE_INIT: String = "NullAway.Init"
 private val BOXED_NAMES: Map<String, String> = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
     "Double", "Double", "Float", "Float")
 // The buffers that Java's input and output read into and write from.
@@ -505,7 +507,7 @@ class Generator(
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of())
         // Properties are set after the parameters, in the constructor, since they may read them; so are
         // properties whose value needs statements before it.
-        val lifting = classDecl.properties() |> anyMatch { p -> Lifts.needed(propertyInit(p)) }
+        val lifting = classDecl.properties() |> anyMatch { p -> !p.isLate() && Lifts.needed(propertyInit(p)) }
         val superArgs = classDecl.superArgs()
         // Java gives a class without constructors one without parameters, which another constructor would take away.
         val inConstructor = !classDecl.parameters().isEmpty() || lifting || (superArgs != null && !superArgs.isEmpty()) ||
@@ -521,7 +523,7 @@ class Generator(
         }
         for (p in classDecl.properties()) {
             resetCounters()
-            val initial = if (inConstructor) "" else " = " + propertyCode(p, { -> expr(propertyInit(p)) })
+            val initial = if (inConstructor || p.isLate()) "" else " = " + propertyCode(p, { -> expr(propertyInit(p)) })
             em.line(p.pos().line(), field(p, p.annotations()) + initial + ";")
         }
         if (inConstructor) {
@@ -615,8 +617,10 @@ class Generator(
         // One method body: the temporaries of the properties must not clash.
         resetCounters()
         for (p in classDecl.properties()) {
-            val stored = nullableType(propertyTypeOf(p))
-            em.line(p.pos().line(), "this." + p.name() + " = " + propertyCode(p, { -> valueCode(p.pos().line(), propertyInit(p), stored) }) + ";")
+            if (!p.isLate()) {
+                val stored = nullableType(propertyTypeOf(p))
+                em.line(p.pos().line(), "this." + p.name() + " = " + propertyCode(p, { -> valueCode(p.pos().line(), propertyInit(p), stored) }) + ";")
+            }
         }
         em.dedent()
         em.line(line, "}")
@@ -722,8 +726,35 @@ class Generator(
     private fn field(p: Decl.Property, annotated: List<Decl.Annotation>) -> String {
         val visibility = if (p.isPrivate()) "private" else "public"
         val modifier = if (p.mutable()) "" else " final"
-        return annotations(annotated) + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name()
+        // A late property is not null once set, and its reads check that it is; NullAway would ask for a value.
+        // Java takes one `@SuppressWarnings` per declaration.
+        val suppresses = annotated |> anyMatch { a -> a.name().equals("SuppressWarnings") || a.name().equals("java.lang.SuppressWarnings") }
+        val late = if (p.isLate() && !suppresses) "@SuppressWarnings(\"" + LATE_INIT + "\") " else ""
+        return annotations(annotated) + late + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name()
     }
+
+    /** `spec` or `this.spec` of a late property of the class whose code this is, which a read checks; null otherwise. */
+    private fn lateProperty(e: Expr) -> String? {
+        var name: String? = null
+        if (e is Expr.Name && analysis.fieldNames().contains(e)) {
+            name = e.name()
+        } else if (e is Expr.Member && !e.safe()) {
+            val target = e.target()
+            if (target is Expr.Name && target.name().equals("this")) {
+                name = e.name()
+            }
+        }
+        val found = name
+        return if (found != null && isLate(found)) found else null
+    }
+
+    private fn isLate(name: String) -> Boolean {
+        val c = currentClass
+        return c != null && (c.properties() |> anyMatch { p -> p.isLate() && p.name().equals(name) })
+    }
+
+    /** `Nulls.late(spec, "spec", "Ledger")`, which fails with the names when the property is not set yet. */
+    private fn lateRead(name: String, field: String) -> String = "Nulls.late(" + field + ", \"" + name + "\", \"" + currentClass!!.name() + "\")"
 
     /**
      * An annotation of a class parameter goes where its `@Target` allows, as Java does for a record component: on the
@@ -2736,12 +2767,17 @@ class Generator(
         }
         // Java rejects a lambda that reads a final field before it is set, by its name or through
         // `this`; a lambda in a property runs later, when it is set.
+        val late = lateProperty(n) != null
         val c = currentClass
         if (c != null && lambdaDepth > 0 && inPropertyInit && analysis.fieldNames().contains(n)) {
-            return c.name() + ".this." + n.name()
+            val field = c.name() + ".this." + n.name()
+            return if (late) lateRead(n.name(), field) else field
         }
         if (analysis.fieldNames().contains(n) && interfaceValues.contains(n.name())) {
             return n.name() + "()"
+        }
+        if (late) {
+            return lateRead(n.name(), n.name())
         }
         val owner = analysis.superOwners().get(n)
         return if (owner == null) n.name() else owner + ".super"
@@ -3937,6 +3973,12 @@ class Generator(
     private fn chainCode(chain: Chains.Chain, inLambda: Boolean) -> String {
         passArraysToChain(chain)
         val steps = chain.steps()
+        val base = chain.base()
+        if (base is Expr.Name && base.name().equals("this") && !steps.isEmpty() && steps.getFirst().args() == null && !steps.getFirst().safe()
+                && isLate(steps.getFirst().name())) {
+            val name = steps.getFirst().name()
+            return chainFrom(lateRead(name, "this." + name), steps, 1, inLambda, startLine(base))
+        }
         val created = constructorStep(chain)
         val shared = sharedSupertype(chain)
         if (created < 0 && shared != null) {
@@ -4228,6 +4270,11 @@ class Generator(
 
     /** Java evaluates the object of `a.f = v` before `v`, so before a `try` in `v`. */
     private fn assignTarget(line: Int, target: Expr, valueLifts: Boolean) -> String {
+        // Setting a late property does not read it.
+        val late = lateProperty(target)
+        if (late != null) {
+            return if (target is Expr.Member) "this." + late else late
+        }
         if (target !is Expr.Member || (!valueLifts && !Lifts.needed(target))) {
             return expr(target)
         }

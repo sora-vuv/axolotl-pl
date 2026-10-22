@@ -140,6 +140,7 @@ data class EnumDecl(
     val methods: List<Function>
 ) : Decl
 
+/** isLate: `late var spec: CommandSpec`, which has no value until a framework sets it, and no init. */
 data class Property(
     val pos: Pos,
     val namePos: Pos,
@@ -148,7 +149,8 @@ data class Property(
     val type: TypeRef?,
     val init: Expr?,
     val mutable: Boolean,
-    val annotations: List<Annotation>
+    val annotations: List<Annotation>,
+    val isLate: Boolean
 )
 
 /** Whether a function takes that many arguments: as many as its parameters, or with a `vararg` any number for the last. */

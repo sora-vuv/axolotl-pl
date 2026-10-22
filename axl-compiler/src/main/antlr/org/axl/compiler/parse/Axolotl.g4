@@ -196,9 +196,12 @@ classParam
     ;
 
 // `constructor(opt: String?) = this(opt, null)`: another constructor, which passes its values on to the parameters;
-// `constructor` is a word only here.
+// `constructor` is a word only here. `late var spec: CommandSpec` is a property a framework sets after the object is
+// made; `late` is a word only here, and the parser takes `val`, a missing type or a value to say what is wrong.
 classMember
     : annotation* PRIVATE? (VAL | VAR) identifier (COLON type)? ASSIGN expression SEMI?   # propertyMember
+    | annotation* PRIVATE? {_input.LT(1).getText().equals("late") && (_input.LT(2).getType() == VAR || _input.LT(2).getType() == VAL)}?
+      IDENTIFIER (VAL | VAR) identifier (COLON type)? (ASSIGN expression)? SEMI?        # lateMember
     | annotation* PRIVATE? {_input.LT(1).getText().equals("constructor")}? IDENTIFIER
       LPAREN (param (COMMA param)*)? RPAREN functionBody                      # constructorMember
     | functionDecl                                                            # methodMember

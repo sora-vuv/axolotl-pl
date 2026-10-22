@@ -94,12 +94,15 @@ public final class DiagnosticsPlugin implements Plugin {
         task.addTaskListener(privateAccess);
         ProxiedFields proxiedFields = new ProxiedFields(task);
         task.addTaskListener(proxiedFields);
+        LateProperties lateProperties = new LateProperties(task);
+        task.addTaskListener(lateProperties);
         ListAsValues listAsValues = new ListAsValues(task);
         task.addTaskListener(listAsValues);
         task.addTaskListener(new AnalysisEnd(task, () -> {
             rawTypes.report();
             privateAccess.report();
             proxiedFields.report();
+            lateProperties.report();
             listAsValues.report();
             initCycles.report();
             nullChecker.report();

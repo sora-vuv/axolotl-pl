@@ -44,6 +44,12 @@ final class Mistakes {
             return new Placed(at, field ? "a data class cannot change; declare its fields with `val`"
                     : "top-level values cannot change; use `val`, or keep the state in a class");
         }
+        if (at.getType() == AxolotlLexer.IDENTIFIER && at.getText().equals("late")
+                && Set.of(AxolotlLexer.VAL, AxolotlLexer.VAR).contains(type(SourceParser.nextToken(tokens, at)))) {
+            return new Placed(at, "only a property in the braces of a class can be `late`, as in `class Command { late var spec: "
+                    + "CommandSpec }`: frameworks set the fields of objects, while a top-level value, a parameter and a field of a "
+                    + "data class get their values when they are made");
+        }
         if ((at.getType() == AxolotlLexer.VAL || at.getType() == AxolotlLexer.VAR) && inDataClass(tokens, at)) {
             return new Placed(at, dataClassProperty(tokens, at));
         }

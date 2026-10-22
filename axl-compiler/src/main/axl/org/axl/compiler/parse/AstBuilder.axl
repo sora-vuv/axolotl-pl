@@ -2,6 +2,7 @@ package org.axl.compiler.parse
 
 import java.util.ArrayList
 import java.util.List
+import java.util.Set
 import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.Token
 import org.antlr.v4.runtime.tree.TerminalNode
@@ -98,6 +99,7 @@ import org.axl.compiler.parse.AxolotlParser.InterfaceDeclContext
 import org.axl.compiler.parse.AxolotlParser.InterfaceMethodContext
 import org.axl.compiler.parse.AxolotlParser.IsCheckContext
 import org.axl.compiler.parse.AxolotlParser.LambdaContext
+import org.axl.compiler.parse.AxolotlParser.LateMemberContext
 import org.axl.compiler.parse.AxolotlParser.LambdaParamContext
 import org.axl.compiler.parse.AxolotlParser.LambdaPrimaryContext
 import org.axl.compiler.parse.AxolotlParser.LiteralPrimaryContext
@@ -213,7 +215,7 @@ private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {
     val parameters = ArrayList<Property>()
     for (p in ctx.classParam()) {
         parameters.add(Property(pos(p.start), pos(p.identifier().start), p.PRIVATE() != null, nameOf(p.identifier()),
-            buildType(p.type()), null, p.VAR() != null, buildAnnotations(p.annotation())))
+            buildType(p.type()), null, p.VAR() != null, buildAnnotations(p.annotation()), false))
     }
     val properties = ArrayList<Property>()
     val methods = ArrayList<Decl.Function>()
@@ -224,7 +226,9 @@ private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {
         } else if (member is PropertyMemberContext) {
             properties.add(Property(pos(member.start), pos(member.identifier().start), member.PRIVATE() != null,
                 nameOf(member.identifier()), typeOrNull(member.type()), buildExpr(member.expression()), member.VAR() != null,
-                buildAnnotations(member.annotation())))
+                buildAnnotations(member.annotation()), false))
+        } else if (member is LateMemberContext) {
+            properties.add(buildLate(member))
         } else if (member is MethodMemberContext) {
             methods.add(buildFunction(member.functionDecl()))
         } else {
@@ -239,6 +243,41 @@ private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {
         primary != null && primary.PRIVATE() != null,
         if (primary == null) List.of() else buildAnnotations(primary.annotation()))
 }
+
+/**
+ * `late var spec: CommandSpec`: a Java field without a value, which a framework sets by reflection after the object is
+ * made. A `val` is a final field, which only the constructor sets; a primitive is 0 or false from the start, which
+ * would read as a value; a nullable type needs no `late`, since `null` already says that nothing is there.
+ */
+private fn buildLate(ctx: LateMemberContext) -> Property {
+    val name = nameOf(ctx.identifier())
+    val written = ctx.type()
+    val example = "`late var " + name + ": " + (if (written == null) "Type" else written.getText().replace("?", "")) + "`"
+    if (ctx.VAL() != null) {
+        throw Rejected(pos(ctx.VAL().getSymbol()), "a late property is a `var`, which a framework sets after the object is made; " +
+            "a `val` is set only by the constructor: " + example)
+    }
+    if (written == null) {
+        throw Rejected(pos(ctx.identifier().start), "a late property needs its type, since it has no value to tell it: " + example)
+    }
+    val type = buildType(written)
+    if (ctx.expression() != null) {
+        throw Rejected(pos(ctx.expression().start), "a late property has no value until something sets it; with a value, " +
+            "leave out `late`: `var " + name + ": " + written.getText() + " = ...`")
+    }
+    if (type.nullable()) {
+        throw Rejected(pos(written.start), "a late property is not nullable: reading it before it is set fails; a property " +
+            "that may stay empty is `var " + name + ": " + written.getText() + " = null`")
+    }
+    if (LATE_PRIMITIVES.contains(type.name())) {
+        throw Rejected(pos(written.start), "a late property needs a class type: `" + type.name() + "` is 0 or false before it " +
+            "is set, which reads as a value; give it one: `var " + name + ": " + type.name() + " = ...`")
+    }
+    return Property(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, name, type, null, true,
+        buildAnnotations(ctx.annotation()), true)
+}
+
+private val LATE_PRIMITIVES: Set<String> = Set.of("Int", "Long", "Boolean", "Double", "Float")
 
 /** `constructor(a: String) = this(a, 0)`: only a call of `this`, which Java makes the first statement of the constructor. */
 private fn buildConstructor(ctx: ConstructorMemberContext) -> Decl.Constructor {

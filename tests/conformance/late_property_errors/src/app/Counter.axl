@@ -1,0 +1,5 @@
+package app
+
+class Counter {
+    late var count: Int
+}

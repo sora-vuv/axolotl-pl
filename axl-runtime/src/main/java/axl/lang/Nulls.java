@@ -40,6 +40,14 @@ import org.jspecify.annotations.Nullable;
         }
         return value;
     }
+    // A read of a `late var` property, which a framework sets after the object is made: before that it
+    // fails here, naming the property, instead of passing the null on.
+    public static <T> T late(@Nullable T value, String property, String owner) {
+        if (value == null) {
+            throw new IllegalStateException("late property " + property + " of " + owner + " has not been set");
+        }
+        return value;
+    }
     // A `vararg` parameter: the body reads the array Java passes as a list, a copy that the caller can no
     // longer change. Without the parameter checks a null array from Java stays null, as the null of any
     // other parameter does then, so that the function's own checks see it.

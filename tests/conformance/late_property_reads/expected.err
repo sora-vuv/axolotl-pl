@@ -1,0 +1,3 @@
+AXL100 app/Main.axl:9:49: error: `spec` is a late property of `Ledger`, which only the code of `Ledger` reads, as `spec` or `this.spec`, so that a read before it is set fails with its name; read it through a method of `Ledger`
+AXL100 app/Main.axl:19:47: error: `spec` is a late property of `Ledger`, which only the code of `Ledger` reads, as `spec` or `this.spec`, so that a read before it is set fails with its name; read it through a method of `Ledger`
+AXL100 app/Main.axl:26:50: error: `name` of `Service` is read through Spring's proxy, which has its own fields; read it through a method of `Service`

@@ -189,7 +189,8 @@ import java.util.List;
             @Nullable TypeRef type,
             @Nullable Expr init,
             boolean mutable,
-            List<Annotation> annotations) {
+            List<Annotation> annotations,
+            boolean isLate) {
         public Property {
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
