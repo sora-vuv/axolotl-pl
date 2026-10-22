@@ -228,6 +228,8 @@ class Generator(
     var assignedMember: Expr.Member? = null
     // The names read as `x.name` of a value whose type is not known that may be fields of a data class (see readsAccessor).
     val accessorReads: Set<String> = HashSet<String>()
+    // The methods that the code of the package only refers to, which may declare what their bodies throw (see References).
+    val referred: Map<String, List<String>> = HashMap<String, List<String>>()
     var components: Set<String>? = null
     // Untyped locals set from `try`, `?:`, `!!` or a method whose result Java boxes (see isBoxedResult), which Java keeps as
     // the boxed type; also the boxed fields of a data class in its methods.
@@ -1198,7 +1200,7 @@ class Generator(
         val fixed = if (safe && !isStatic && !f.isPrivate()) "final " else ""
         emitDoc(f.pos(), List.of())
         em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +
-            resultType + " " + f.name() + "(" + params + ")" + referenceThrowsOf(f) + " {")
+            resultType + " " + f.name() + "(" + params + ")" + referenceThrowsOf(f, overrides) + " {")
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)
         resultTypeRef = declaredReturn
         localTypes.clear()
@@ -1265,8 +1267,15 @@ class Generator(
         return result ?: List.of()
     }
 
-    private fn referenceThrowsOf(f: Decl.Function) -> String {
-        val thrown = if (f.isPrivate()) referenceThrows.get(f.name()) else null
+    private fn referenceThrowsOf(f: Decl.Function, overrides: Boolean) -> String {
+        if (!f.isPrivate()) {
+            val allowed = options.references().get(file.packageName() ?: "")?.get(f.name())
+            if (allowed != null && !overrides && !inInterface && (f.exprBody() != null || f.body() != null)) {
+                referred.put(f.name(), allowed)
+            }
+            return ""
+        }
+        val thrown = referenceThrows.get(f.name())
         return if (thrown == null) "" else " throws " + String.join(", ", thrown)
     }
 
@@ -5201,7 +5210,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
     val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName() ?: "", file.className(), generator.em.text(),
-        lineMap(sourcePath, generator.em), generator.accessorReads)
+        lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred)
 }
 
 /**

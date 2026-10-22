@@ -1,0 +1,3 @@
+AXL100 app/Controller.axl:9:16: error: this call can throw `InterruptedException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`
+AXL100 app/other/Calls.axl:8:16: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`
+AXL100 app/other/Calls.axl:9:36: error: the function referred to here can throw `IOException`, which the interface expected here does not declare; call it in a lambda that handles it with `attempt ... else e -> ...`

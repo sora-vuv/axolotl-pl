@@ -1,6 +1,7 @@
 package org.axl.compiler;
 
 import java.util.List;
+import java.util.Map;
 import org.axl.compiler.ast.SourceFile;
 
 /**
@@ -19,9 +20,11 @@ import org.axl.compiler.ast.SourceFile;
  *                    generic sealed type from a jar that an `is` narrows
  * @param allOpen     the canonical names of annotations that leave a class open to subclasses that frameworks make,
  *                    besides those of Spring and Micronaut that always do, and of classes to leave open
+ * @param references  by package, the functions and methods that the files of their package only refer to, with the
+ *                    checked exceptions that the Java interfaces they are referred to as allow (see References)
  */
 public record Options(boolean inlineElvis, boolean paramChecks, JavaTypes javaTypes, boolean draft, List<SourceFile> siblings,
-                      JavaClasses classes, List<String> allOpen) {
+                      JavaClasses classes, List<String> allOpen, Map<String, Map<String, List<String>>> references) {
 
     public static final Options DEFAULT = new Options(false);
 
@@ -30,26 +33,30 @@ public record Options(boolean inlineElvis, boolean paramChecks, JavaTypes javaTy
     }
 
     public Options(boolean inlineElvis, boolean paramChecks) {
-        this(inlineElvis, paramChecks, null, false, List.of(), ReflectedClasses.JDK, List.of());
+        this(inlineElvis, paramChecks, null, false, List.of(), ReflectedClasses.JDK, List.of(), Map.of());
     }
 
     public Options withJavaTypes(JavaTypes types) {
-        return new Options(inlineElvis, paramChecks, types, false, siblings, classes, allOpen);
+        return new Options(inlineElvis, paramChecks, types, false, siblings, classes, allOpen, references);
     }
 
     public Options asDraft() {
-        return new Options(inlineElvis, paramChecks, javaTypes, true, siblings, classes, allOpen);
+        return new Options(inlineElvis, paramChecks, javaTypes, true, siblings, classes, allOpen, references);
     }
 
     public Options withSiblings(List<SourceFile> files) {
-        return new Options(inlineElvis, paramChecks, javaTypes, draft, files, classes, allOpen);
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, files, classes, allOpen, references);
     }
 
     public Options withClasses(JavaClasses readable) {
-        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, readable, allOpen);
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, readable, allOpen, references);
     }
 
     public Options withAllOpen(List<String> annotations) {
-        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, classes, List.copyOf(annotations));
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, classes, List.copyOf(annotations), references);
+    }
+
+    public Options withReferences(Map<String, Map<String, List<String>>> byPackage) {
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, classes, allOpen, Map.copyOf(byPackage));
     }
 }

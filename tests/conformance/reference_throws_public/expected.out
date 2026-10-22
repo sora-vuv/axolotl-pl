@@ -1,0 +1,7 @@
+slept for /slow
+ok /slow
+NoSuchFileException /read
+plain /plain
+ok /plain
+failed: NoSuchFileException
+plain direct

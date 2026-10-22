@@ -1,0 +1,15 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+class Controller(val delay: Long) {
+    // Also called in its package: it cannot pass the exception on.
+    fn slow(ctx: String) {
+        Thread.sleep(delay)
+    }
+
+    fn read(ctx: String) {
+        println(Files.readString(Path.of(ctx)))
+    }
+}

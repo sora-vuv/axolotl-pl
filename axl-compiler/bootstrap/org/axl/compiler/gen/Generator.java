@@ -115,6 +115,7 @@ import org.axl.compiler.check.Whens;
     public final HashMap<String, TypeRef> elementTypes;
     public Expr.@Nullable Member assignedMember;
     public final Set<String> accessorReads;
+    public final Map<String, List<String>> referred;
     public @Nullable Set<String> components;
     public final HashSet<String> boxedLocals;
     public final HashSet<String> collectionLocals;
@@ -187,6 +188,7 @@ import org.axl.compiler.check.Whens;
         this.elementTypes = new HashMap<String, TypeRef>();
         this.assignedMember = null;
         this.accessorReads = new HashSet<String>();
+        this.referred = new HashMap<String, List<String>>();
         this.components = null;
         this.boxedLocals = new HashSet<String>();
         this.collectionLocals = new HashSet<String>();
@@ -1122,7 +1124,7 @@ import org.axl.compiler.check.Whens;
                 "(" +
                 params +
                 ")" +
-                referenceThrowsOf(f) +
+                referenceThrowsOf(f, overrides) +
                 " {");
         returnType = (declaredReturn == null ? null : nullableType(declaredReturn));
         resultTypeRef = declaredReturn;
@@ -1187,8 +1189,15 @@ import org.axl.compiler.check.Whens;
         }
         return Nulls.<List<String>>or(result, () -> List.of());
     }
-    private String referenceThrowsOf(Decl.Function f) {
-        final var thrown = (f.isPrivate() ? referenceThrows.get(f.name()) : null);
+    private String referenceThrowsOf(Decl.Function f, boolean overrides) {
+        if (!f.isPrivate()) {
+            final var allowed = Nulls.map(options.references().get(Nulls.or(file.packageName(), () -> "")), $n1 -> $n1.get(f.name()));
+            if (allowed != null && !overrides && !inInterface && (f.exprBody() != null || f.body() != null)) {
+                referred.put(f.name(), allowed);
+            }
+            return "";
+        }
+        final var thrown = referenceThrows.get(f.name());
         return (thrown == null ? "" : " throws " + String.join(", ", thrown));
     }
     /**
@@ -5032,7 +5041,7 @@ import org.axl.compiler.check.Whens;
         final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.or(file.packageName(), () -> ""), file.className(), generator.em.text(),
-                lineMap(sourcePath, generator.em), generator.accessorReads);
+                lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred);
     }
     /**
      * Java source in which the values in `probed` are `var` locals of the method

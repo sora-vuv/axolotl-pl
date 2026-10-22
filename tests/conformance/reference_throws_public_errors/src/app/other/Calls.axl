@@ -1,0 +1,11 @@
+package app.other
+
+import java.util.function.Consumer
+import app.Controller
+
+// What `read` declares has to be handled where it is called, and allowed where it is referred to.
+fn direct(controller: Controller) {
+    controller.read("x")
+    val reader: Consumer<String> = controller::read
+    reader.accept("y")
+}

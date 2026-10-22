@@ -108,6 +108,8 @@ final class Messages {
     private static final Pattern VAR_INITIALIZER = Pattern.compile("^cannot infer type for local variable (\\w+); \\(variable initializer is '(void|null)'\\)$");
     private static final Pattern WRONG_TRY_ARGUMENT = Pattern.compile("^wrong arguments for `(?:propagate|unwrap)`: expected \\(.*\\), got \\((.+)\\)$");
     private static final Pattern LAMBDA_INITIALIZER = Pattern.compile("^cannot infer type for local variable (\\w+); \\((lambda expression|method reference) needs an explicit target-type\\)$");
+    // A function that declares what its body throws, referred to where an interface that does not declare it is expected.
+    private static final Pattern INCOMPATIBLE_THROWN = Pattern.compile("^incompatible thrown types ([\\w.$, ]+) in functional expression$");
     private static final Pattern UNREPORTED = Pattern.compile("^unreported exception ([\\w.$]+); must be caught or declared to be thrown$");
     // Only the `close()` of the resource of a `use` throws; javac names the resource variable after the plain message.
     private static final Pattern UNREPORTED_CLOSE = Pattern.compile("^unreported exception ([\\w.$]+); must be caught or declared "
@@ -1591,6 +1593,13 @@ final class Messages {
             // Inside `attempt` the call is already wrapped; javac only gives up on it because the call returns nothing.
             return Attempt.in(text) != null ? throwsIt + "; `attempt` catches it only around a call that returns a value"
                     : throwsIt + NOT_PASSED_ON;
+        }
+        Matcher thrownTypes = INCOMPATIBLE_THROWN.matcher(message);
+        if (thrownTypes.find()) {
+            String thrown = Stream.of(thrownTypes.group(1).split(",")).map(t -> "`" + axlType(t.strip()) + "`")
+                    .collect(Collectors.joining(" and "));
+            return "the function referred to here can throw " + thrown + ", which the interface expected here does not "
+                    + "declare; call it in a lambda that handles it with `attempt ... else e -> ...`";
         }
         if (message.equals("static methods cannot be annotated with @Override")) {
             return "`@Override` goes on a method of a class that overrides one, such as `toString`; a function of a file overrides nothing";

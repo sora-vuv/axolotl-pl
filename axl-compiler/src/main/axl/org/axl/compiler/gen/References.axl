@@ -8,6 +8,7 @@ import java.util.Map
 import org.axl.compiler.JavaClasses
 import org.axl.compiler.ast.Decl
 import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.Import
 import org.axl.compiler.ast.SourceFile
 import org.axl.compiler.ast.Stmt
 import org.axl.compiler.ast.TypeRef
@@ -17,9 +18,10 @@ import org.axl.compiler.check.Libraries
  * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
  * interfaces whose method declares checked exceptions are expected, such as Spring's `RowMapper`, declares them in
  * Java: javac then checks each reference against its interface, as it checks the lambda that would stand there.
- * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on.
+ * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on. targets are the
+ * functions whose references are followed.
  */
-class References(val file: SourceFile, val classes: JavaClasses) {
+class References(val file: SourceFile, val classes: JavaClasses, val targets: List<Decl.Function>) {
 
     // The names called anywhere in the file, and the names referred to where the interface is not known.
     val called: HashSet<String> = HashSet<String>()
@@ -91,10 +93,30 @@ class References(val file: SourceFile, val classes: JavaClasses) {
     }
 
     private fn member(p: Decl.Property) {
-        val type = p.type()
+        val type = p.type() ?: resultOf(p.init())
         if (type != null) {
             types.put(p.name(), type)
         }
+    }
+
+    /**
+     * `Router()`, or `Javalin.create()`: the class created, or the class a static method of a library returns when all its
+     * overloads that take as many arguments agree.
+     */
+    private fn resultOf(init: Expr?) -> TypeRef? {
+        if (init !is Expr.Call) {
+            return null
+        }
+        val target = init.target()
+        if (target == null && Character.isUpperCase(init.name().charAt(0))) {
+            return TypeRef(init.pos(), init.name(), List.of(), false)
+        }
+        if (target !is Expr.Name || !Character.isUpperCase(target.name().charAt(0)) || types.containsKey(target.name())) {
+            return null
+        }
+        val library = Libraries.classNamed(file, classes, target.name())
+        val result = if (library == null) null else classes.result(library.name(), init.name(), init.args().size())
+        return if (result == null || !result.contains(".")) null else TypeRef(init.pos(), result, List.of(), false)
     }
 
     private fn params(params: List<Expr.Param>) {
@@ -226,7 +248,7 @@ class References(val file: SourceFile, val classes: JavaClasses) {
         when (s) {
             is Stmt.Local -> {
                 visit(s.init(), slotOf(s.type()))
-                val type = s.type()
+                val type = s.type() ?: resultOf(s.init())
                 if (type != null) {
                     types.put(s.name(), type)
                 }
@@ -288,11 +310,18 @@ class References(val file: SourceFile, val classes: JavaClasses) {
         }
     }
 
-    /** The class whose methods a call reaches: a class named before the dot, a name of a written type, or the class created. */
+    /**
+     * The class whose methods a call reaches: a class named before the dot, a name of a written type, the class created,
+     * or the class of a function the file imports, as `post` of `import fn io.javalin.apibuilder.ApiBuilder.post`.
+     */
     private fn ownerOf(call: Expr.Call) -> String? {
         val target = call.target()
         if (target == null) {
-            return if (Character.isUpperCase(call.name().charAt(0))) call.name() else null
+            if (Character.isUpperCase(call.name().charAt(0))) {
+                return call.name()
+            }
+            val imported = file.imports() |> filter { i -> i.kind() == Import.Kind.FN && i.simpleName().equals(call.name()) } |> first
+            return if (imported == null) null else imported.name().substring(0, imported.name().lastIndexOf("."))
         }
         if (target !is Expr.Name) {
             return null
@@ -315,10 +344,10 @@ class References(val file: SourceFile, val classes: JavaClasses) {
         allowed.put(name, if (before == null) here else before |> filter { x -> here.contains(x) })
     }
 
-    /** The number of parameters of the private functions and methods of that name, or null when they differ or there is none. */
+    /** The number of parameters of the target functions and methods of that name, or null when they differ or there is none. */
     private fn arityOf(name: String) -> Int? {
         val counts = HashSet<Int>()
-        for (f in privateFunctions(file)) {
+        for (f in targets) {
             if (f.name().equals(name)) {
                 counts.add(f.params().size())
             }
@@ -393,7 +422,7 @@ private fn privateFunctions(file: SourceFile) -> List<Decl.Function> {
 
 /** The checked exceptions each private function or method that the file only refers to declares, by name; none for the others. */
 fn referenceThrows(file: SourceFile, classes: JavaClasses) -> Map<String, List<String>> {
-    val references = References(file, classes)
+    val references = References(file, classes, privateFunctions(file))
     references.visitFile()
     val result = HashMap<String, List<String>>()
     for (f in privateFunctions(file)) {
@@ -401,6 +430,50 @@ fn referenceThrows(file: SourceFile, classes: JavaClasses) -> Map<String, List<S
         val allowed = references.allowed.get(name)
         if (allowed != null && !allowed.isEmpty() && !references.called.contains(name) && !references.unknown.contains(name)) {
             result.put(name, allowed)
+        }
+    }
+    return result
+}
+
+/**
+ * The checked exceptions that a function or method of the package which its files only refer to may throw, by name: those
+ * that every Java interface it is referred to as allows, such as Javalin's `Handler` for `app.get("/x", controller::show)`.
+ * files are the files of one package. Its Java declares the ones its body throws (see Completions in the javac module), so
+ * that a call from another package handles them as a call of a Java method that declares them.
+ */
+fn packageReferenceThrows(files: List<SourceFile>, classes: JavaClasses) -> Map<String, List<String>> {
+    val targets = ArrayList<Decl.Function>()
+    for (file in files) {
+        for (d in file.decls()) {
+            val functions: List<Decl.Function> = when (d) {
+                is Decl.Function -> List.of(d)
+                is Decl.ClassDecl -> d.methods()
+                is Decl.DataClass -> d.methods()
+                is Decl.EnumDecl -> d.methods()
+                else -> List.of()
+            }
+            targets.addAll(functions |> filter { f -> !f.isPrivate() })
+        }
+    }
+    val called = HashSet<String>()
+    val unknown = HashSet<String>()
+    val allowed = HashMap<String, List<String>>()
+    for (file in files) {
+        val references = References(file, classes, targets)
+        references.visitFile()
+        called.addAll(references.called)
+        unknown.addAll(references.unknown)
+        for (entry in references.allowed.entrySet()) {
+            val before = allowed.get(entry.getKey())
+            val here = entry.getValue()
+            allowed.put(entry.getKey(), if (before == null) here else before |> filter { x -> here.contains(x) })
+        }
+    }
+    val result = HashMap<String, List<String>>()
+    for (entry in allowed.entrySet()) {
+        val name = entry.getKey()
+        if (!entry.getValue().isEmpty() && !called.contains(name) && !unknown.contains(name)) {
+            result.put(name, entry.getValue())
         }
     }
     return result

@@ -1,0 +1,15 @@
+package app
+
+import app.other.Calls
+
+fn main() {
+    val web = Web()
+    val controller = Controller(1L)
+    web.get("/slow", controller::slow)
+    web.get("/read", controller::read)
+    web.get("/plain", controller::plain)
+    println(web.call("/slow"))
+    println(web.call("/read"))
+    println(web.call("/plain"))
+    Calls.direct(controller)
+}

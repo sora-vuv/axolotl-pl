@@ -16,6 +16,7 @@ import org.axl.compiler.ErrorCode;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.gen.References;
 import org.axl.compiler.parse.SourceParser;
 
 /**
@@ -23,8 +24,8 @@ import org.axl.compiler.parse.SourceParser;
  * declarations of the other files of the build as well: an interface a class implements, a data
  * class a pattern takes apart. Top-level values whose type depends on library code are first written
  * as drafts typed `Object`; javac then reads their types with the drafts of the other files on its
- * source path. javac also tells which reads of values the translator could not type are data class fields
- * (see AccessorReads).
+ * source path. javac also tells which reads of values the translator could not type are data class fields,
+ * and what the functions that are only referred to throw (see Completions).
  */
 public final class Translation {
 
@@ -44,6 +45,25 @@ public final class Translation {
             }
         }
         return options.withSiblings(siblings);
+    }
+
+    /** By package, the functions its files only refer to, with what the interfaces they are referred to as allow. */
+    private static Map<String, Map<String, List<String>>> references(List<SourceParser.Result> parsed, Options options) {
+        Map<String, List<SourceFile>> byPackage = new HashMap<>();
+        for (SourceParser.Result result : parsed) {
+            SourceFile file = result.file();
+            if (file != null) {
+                byPackage.computeIfAbsent(file.packageName() == null ? "" : file.packageName(), k -> new ArrayList<>()).add(file);
+            }
+        }
+        Map<String, Map<String, List<String>>> result = new HashMap<>();
+        for (var entry : byPackage.entrySet()) {
+            Map<String, List<String>> referred = References.packageReferenceThrows(entry.getValue(), options.classes());
+            if (!referred.isEmpty()) {
+                result.put(entry.getKey(), referred);
+            }
+        }
+        return result;
     }
 
     /** Two files that declare the same class would overwrite each other's Java. */
@@ -150,7 +170,7 @@ public final class Translation {
             }
             List<Translator.Result> results = translate(inputs, context, options.withClasses(classes), classpath, javaRoots,
                     outputDir, strictNull, trusted, parser);
-            AccessorReads.add(results, classpath, sourcepath(outputDir, javaRoots), outputDir);
+            Completions.add(results, classpath, sourcepath(outputDir, javaRoots), outputDir);
             return results;
         }
     }
@@ -168,6 +188,7 @@ public final class Translation {
         for (Input input : context) {
             parsed.add(parser.apply(input));
         }
+        options = options.withReferences(references(parsed, options));
         for (int i = 0; i < inputs.size(); i++) {
             Input input = inputs.get(i);
             Translator.Result result = Translator.translate(input.sourcePath(), input.displayPath(), input.text(),

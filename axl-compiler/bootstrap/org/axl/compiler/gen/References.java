@@ -9,6 +9,7 @@ import java.util.Map;
 import org.axl.compiler.JavaClasses;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
+import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
@@ -18,21 +19,25 @@ import org.axl.compiler.check.Libraries;
  * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
  * interfaces whose method declares checked exceptions are expected, such as Spring's `RowMapper`, declares them in
  * Java: javac then checks each reference against its interface, as it checks the lambda that would stand there.
- * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on.
+ * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on. targets are the
+ * functions whose references are followed.
  */
 @NullMarked public final class References {
     public final SourceFile file;
     public final JavaClasses classes;
+    public final List<Decl.Function> targets;
     public final HashSet<String> called;
     public final HashSet<String> unknown;
     public final HashMap<String, List<String>> allowed;
     public HashMap<String, TypeRef> types;
     public @Nullable TypeRef result;
-    public References(SourceFile file, JavaClasses classes) {
+    public References(SourceFile file, JavaClasses classes, List<Decl.Function> targets) {
         Nulls.param(file, "file");
         Nulls.param(classes, "classes");
+        Nulls.param(targets, "targets");
         this.file = file;
         this.classes = classes;
+        this.targets = targets;
         this.called = new HashSet<String>();
         this.unknown = new HashSet<String>();
         this.allowed = new HashMap<String, List<String>>();
@@ -102,10 +107,29 @@ import org.axl.compiler.check.Libraries;
         }
     }
     private void member(Decl.Property p) {
-        final var type = p.type();
+        final var type = Nulls.or(p.type(), () -> resultOf(p.init()));
         if (type != null) {
             types.put(p.name(), type);
         }
+    }
+    /**
+     * `Router()`, or `Javalin.create()`: the class created, or the class a static method of a library returns when all its
+     * overloads that take as many arguments agree.
+     */
+    private @Nullable TypeRef resultOf(@Nullable Expr init) {
+        if (!(init instanceof Expr.Call init$1)) {
+            return null;
+        }
+        final var target = init$1.target();
+        if (target == null && Character.isUpperCase(init$1.name().charAt(0))) {
+            return new TypeRef(init$1.pos(), init$1.name(), List.of(), false);
+        }
+        if (!(target instanceof Expr.Name target$2) || !Character.isUpperCase(target$2.name().charAt(0)) || types.containsKey(target$2.name())) {
+            return null;
+        }
+        final var library = Libraries.classNamed(file, classes, target$2.name());
+        final var result = (library == null ? null : classes.result(library.name(), init$1.name(), init$1.args().size()));
+        return (result == null || !result.contains(".") ? null : new TypeRef(init$1.pos(), result, List.of(), false));
     }
     private void params(List<Expr.Param> params) {
         for (final var p : params) {
@@ -248,7 +272,7 @@ import org.axl.compiler.check.Libraries;
         switch (s) {
             case Stmt.Local s$1 -> {
                 visit(s$1.init(), slotOf(s$1.type()));
-                final var type = s$1.type();
+                final var type = Nulls.or(s$1.type(), () -> resultOf(s$1.init()));
                 if (type != null) {
                     types.put(s$1.name(), type);
                 }
@@ -314,11 +338,18 @@ import org.axl.compiler.check.Libraries;
             }
         }
     }
-    /** The class whose methods a call reaches: a class named before the dot, a name of a written type, or the class created. */
+    /**
+     * The class whose methods a call reaches: a class named before the dot, a name of a written type, the class created,
+     * or the class of a function the file imports, as `post` of `import fn io.javalin.apibuilder.ApiBuilder.post`.
+     */
     private @Nullable String ownerOf(Expr.Call call) {
         final var target = call.target();
         if (target == null) {
-            return (Character.isUpperCase(call.name().charAt(0)) ? call.name() : null);
+            if (Character.isUpperCase(call.name().charAt(0))) {
+                return call.name();
+            }
+            final var imported = Nulls.first(Nulls.stream(file.imports()).filter(i -> i.kind() == Import.Kind.FN && i.simpleName().equals(call.name())).iterator());
+            return (imported == null ? null : imported.name().substring(0, imported.name().lastIndexOf(".")));
         }
         if (!(target instanceof Expr.Name target$1)) {
             return null;
@@ -339,10 +370,10 @@ import org.axl.compiler.check.Libraries;
         final var before = allowed.get(name);
         allowed.put(name, (before == null ? here : before.stream().filter(x -> here.contains(x)).toList()));
     }
-    /** The number of parameters of the private functions and methods of that name, or null when they differ or there is none. */
+    /** The number of parameters of the target functions and methods of that name, or null when they differ or there is none. */
     private @Nullable Integer arityOf(String name) {
         final var counts = new HashSet<Integer>();
-        for (final var f : privateFunctions(file)) {
+        for (final var f : targets) {
             if (f.name().equals(name)) {
                 counts.add(f.params().size());
             }
@@ -413,7 +444,7 @@ import org.axl.compiler.check.Libraries;
     public static Map<String, List<String>> referenceThrows(SourceFile file, JavaClasses classes) {
         Nulls.param(file, "file");
         Nulls.param(classes, "classes");
-        final var references = new References(file, classes);
+        final var references = new References(file, classes, privateFunctions(file));
         references.visitFile();
         final var result = new HashMap<String, List<String>>();
         for (final var f : privateFunctions(file)) {
@@ -421,6 +452,51 @@ import org.axl.compiler.check.Libraries;
             final var allowed = references.allowed.get(name);
             if (allowed != null && !allowed.isEmpty() && !references.called.contains(name) && !references.unknown.contains(name)) {
                 result.put(name, allowed);
+            }
+        }
+        return result;
+    }
+    /**
+     * The checked exceptions that a function or method of the package which its files only refer to may throw, by name: those
+     * that every Java interface it is referred to as allows, such as Javalin's `Handler` for `app.get("/x", controller::show)`.
+     * files are the files of one package. Its Java declares the ones its body throws (see Completions in the javac module), so
+     * that a call from another package handles them as a call of a Java method that declares them.
+     */
+    public static Map<String, List<String>> packageReferenceThrows(List<SourceFile> files, JavaClasses classes) {
+        Nulls.param(files, "files");
+        Nulls.param(classes, "classes");
+        final var targets = new ArrayList<Decl.Function>();
+        for (final var file : files) {
+            for (final var d : file.decls()) {
+                final List<Decl.Function> functions = switch (d) {
+                    case Decl.Function d$1 -> List.of(d$1);
+                    case Decl.ClassDecl d$2 -> d$2.methods();
+                    case Decl.DataClass d$3 -> d$3.methods();
+                    case Decl.EnumDecl d$4 -> d$4.methods();
+                    case null, default -> List.of();
+                };
+                targets.addAll(functions.stream().filter(f -> !f.isPrivate()).toList());
+            }
+        }
+        final var called = new HashSet<String>();
+        final var unknown = new HashSet<String>();
+        final var allowed = new HashMap<String, List<String>>();
+        for (final var file : files) {
+            final var references = new References(file, classes, targets);
+            references.visitFile();
+            called.addAll(references.called);
+            unknown.addAll(references.unknown);
+            for (final var entry : references.allowed.entrySet()) {
+                final var before = allowed.get(entry.getKey());
+                final var here = entry.getValue();
+                allowed.put(entry.getKey(), (before == null ? here : before.stream().filter(x -> here.contains(x)).toList()));
+            }
+        }
+        final var result = new HashMap<String, List<String>>();
+        for (final var entry : allowed.entrySet()) {
+            final var name = entry.getKey();
+            if (!entry.getValue().isEmpty() && !called.contains(name) && !unknown.contains(name)) {
+                result.put(name, entry.getValue());
             }
         }
         return result;
