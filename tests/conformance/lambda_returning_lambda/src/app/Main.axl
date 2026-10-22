@@ -1,0 +1,12 @@
+package app
+
+import java.util.List
+import java.util.concurrent.Callable
+
+fn square(n: Int) -> Int = n * n
+
+// A `map` stage whose lambda gives a lambda.
+fn jobs() -> List<Callable<Int>> {
+    val jobs: List<Callable<Int>> = List.of(1, 2, 3) |> map { n -> { -> square(n) } }
+    return jobs
+}

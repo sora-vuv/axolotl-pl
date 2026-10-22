@@ -1251,6 +1251,12 @@ final class Messages {
         if (text.contains("Nulls.or(") && message.endsWith(" is not a functional interface)")) {
             return "the right side of `?:` returns nothing, so it cannot be the value when the left side is null";
         }
+        // `xs |> map { n -> { -> f(n) } }`: Java types the inner lambda by the outer one's result, which is still unknown.
+        if (message.endsWith("(argument mismatch; bad return type in lambda expression; java.lang.Object is not a functional interface)")) {
+            return "a lambda gives a lambda here, and Java cannot tell which interface the inner one is for; make it in a "
+                    + "function whose result type names the interface, such as `fn job(n: Int) -> Callable<Int> = { -> ... }`, "
+                    + "and call that in the lambda";
+        }
         String lambdaBody = NOT_FUNCTIONAL.matcher(message).find() ? returnsLambdaOnly(text, javaLines) : null;
         if (lambdaBody != null) {
             return "a function body in braces comes without `=`: `fn " + lambdaBody + "(...) -> Type { ... }`; after `=`, "
