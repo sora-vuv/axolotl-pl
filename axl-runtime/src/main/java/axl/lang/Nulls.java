@@ -2,7 +2,9 @@ package axl.lang;
 import java.lang.reflect.Array;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -36,6 +38,107 @@ import org.jspecify.annotations.Nullable;
             throw nullParameter(name);
         }
         return value;
+    }
+    // A `vararg` parameter: the body reads the array Java passes as a list, a copy that the caller can no
+    // longer change.
+    public static <T extends @Nullable Object> List<T> varargs(T[] values) {
+        return Collections.unmodifiableList(Arrays.asList(values.clone()));
+    }
+    // A `vararg` parameter of a non-null type, checked as a parameter is: a null array or element from
+    // Java fails on entry, naming it.
+    public static <T> List<T> varargs(T @Nullable [] values, String name) {
+        if (values == null) {
+            throw nullParameter(name);
+        }
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == null) {
+                throw nullParameter(name + "[" + i + "]");
+            }
+        }
+        return List.of(values);
+    }
+    public static List<Integer> varargs(int[] values) {
+        Integer[] boxed = new Integer[values.length];
+        for (int i = 0; i < values.length; i++) {
+            boxed[i] = values[i];
+        }
+        return List.of(boxed);
+    }
+    public static List<Long> varargs(long[] values) {
+        Long[] boxed = new Long[values.length];
+        for (int i = 0; i < values.length; i++) {
+            boxed[i] = values[i];
+        }
+        return List.of(boxed);
+    }
+    public static List<Float> varargs(float[] values) {
+        Float[] boxed = new Float[values.length];
+        for (int i = 0; i < values.length; i++) {
+            boxed[i] = values[i];
+        }
+        return List.of(boxed);
+    }
+    public static List<Double> varargs(double[] values) {
+        Double[] boxed = new Double[values.length];
+        for (int i = 0; i < values.length; i++) {
+            boxed[i] = values[i];
+        }
+        return List.of(boxed);
+    }
+    public static List<Boolean> varargs(boolean[] values) {
+        Boolean[] boxed = new Boolean[values.length];
+        for (int i = 0; i < values.length; i++) {
+            boxed[i] = values[i];
+        }
+        return List.of(boxed);
+    }
+    // `f(*xs)`: the list as the array of a varargs parameter. Called with no values, Java creates `reified`
+    // for the element type it infers from the call, so the array has the class the method expects, also
+    // for a type variable, whose erasure Java uses.
+    @SafeVarargs
+    public static <T extends @Nullable Object> T[] spread(Collection<? extends T> items, T... reified) {
+        return items.toArray(Arrays.copyOf(reified, 0));
+    }
+    // `f(*xs)` for a `vararg` parameter of a primitive type: a null element fails as unboxing it would.
+    public static int[] intArray(Collection<Integer> items) {
+        int[] result = new int[items.size()];
+        int i = 0;
+        for (int item : items) {
+            result[i++] = item;
+        }
+        return result;
+    }
+    public static long[] longArray(Collection<Long> items) {
+        long[] result = new long[items.size()];
+        int i = 0;
+        for (long item : items) {
+            result[i++] = item;
+        }
+        return result;
+    }
+    public static float[] floatArray(Collection<Float> items) {
+        float[] result = new float[items.size()];
+        int i = 0;
+        for (float item : items) {
+            result[i++] = item;
+        }
+        return result;
+    }
+    public static double[] doubleArray(Collection<Double> items) {
+        double[] result = new double[items.size()];
+        int i = 0;
+        for (double item : items) {
+            result[i++] = item;
+        }
+        return result;
+    }
+    public static boolean[] booleanArray(Collection<Boolean> items) {
+        boolean[] result = new boolean[items.size()];
+        int i = 0;
+        for (boolean item : items) {
+            result[i++] = item;
+        }
+        return result;
     }
     // The method is read from the stack only when the check fails, which keeps the call short; the
     // trace then starts at that method, as if it had thrown.

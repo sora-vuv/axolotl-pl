@@ -3,7 +3,9 @@ package axl.lang;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -67,5 +69,34 @@ class NullsTest {
         Map.Entry<String, Integer>[] entries = Nulls.arrayOf(List.of(Map.entry("a", 1)), Map.Entry.class);
         assertEquals(Map.Entry.class, entries.getClass().getComponentType());
         assertEquals(Map.of("a", 1), Map.ofEntries(entries));
+    }
+
+    @Test
+    void varargsCopiesTheArray() {
+        String[] values = {"a", null};
+        List<String> list = Nulls.varargs(values);
+        values[0] = "b";
+        assertEquals(Arrays.asList("a", null), list);
+        assertThrows(UnsupportedOperationException.class, () -> list.add("c"));
+        assertEquals(List.of(1, 2), Nulls.varargs(new int[] {1, 2}));
+        assertEquals(List.of(true), Nulls.varargs(new boolean[] {true}));
+    }
+
+    @Test
+    void checkedVarargsNameTheNull() {
+        assertEquals(List.of("a"), Nulls.varargs(new String[] {"a"}, "ids"));
+        var array = assertThrows(NullPointerException.class, () -> Nulls.varargs((String[]) null, "ids"));
+        assertTrue(array.getMessage().startsWith("parameter ids of "), array.getMessage());
+        var element = assertThrows(NullPointerException.class, () -> Nulls.varargs(new String[] {"a", null}, "ids"));
+        assertTrue(element.getMessage().startsWith("parameter ids[1] of "), element.getMessage());
+    }
+
+    @Test
+    void spreadMakesAnArrayOfTheInferredClass() {
+        String[] strings = Nulls.spread(List.of("a", "b"));
+        assertEquals(String.class, strings.getClass().getComponentType());
+        assertEquals(List.of("a", "b"), List.of(strings));
+        assertEquals(3, Nulls.intArray(List.of(1, 2))[1] + 1);
+        assertEquals(2, Nulls.doubleArray(List.of(1.0, 2.0)).length);
     }
 }
