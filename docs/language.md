@@ -595,6 +595,11 @@ fn doubled(s: String) -> Result<Int, String> {
   on the class, or `use` on an `AutoCloseable` class, needs no `else`. Another checked exception still needs `attempt`.
   The handler of a value `attempt` is one expression; to run statements when it fails, keep the `Result`
   (`val r = attempt ... else e -> e`), then `if (r is Err) { ...; return }`.
+- A private function or method may also throw what a Java interface declares when nothing calls it and every use is a
+  method reference where that interface is expected: `jdbc.query(sql, Main::mapAuthor)` or
+  `val mapper: RowMapper<Author> = Main::mapAuthor`. The compiler must see the interface: a written type, the result
+  type of a function, or the parameter of a Java method or constructor of a class it knows. A chain such as
+  `jdbc.sql(...).query(Main::mapAuthor)` is not covered; use a lambda or an `attempt` there.
 - `@Transactional` rolls back when the method throws; a method that returns `Err` returns normally, so the transaction
   commits whatever it wrote before. Return `Err` before the first write, as checks of the input do, or, after a write,
   mark the transaction for rollback before returning:
@@ -721,6 +726,21 @@ this(names)`. A `vararg` of a type variable gets `@SafeVarargs`, so Java callers
 interface, where Java does not allow it on methods a class can override.
 
 ## Interoperability
+
+A Java method or field whose name is an Axolotl keyword is written in backticks: ``Mockito.`when`(supplier.get())
+.thenReturn("x")``, ``Matchers.`is`("x")``, `` import fn org.mockito.Mockito.`when` ``. Backticks work wherever a name
+stands, so a class can also implement a Java method named `when` with `` fn `when`() ``. They quote only `fn`, `val`,
+`var`, `is`, `when`, `sealed` and `attempt`; any other name is written as it is, and a word that Java reserves too,
+such as `if`, cannot be a name.
+
+A doc comment, `/** ... */`, before a declaration becomes the Javadoc of its Java, which Java callers, IDE hovers and
+tools such as Spring's configuration metadata processor read. A data class documents its fields with `@param` in the
+record's Javadoc, so a comment before a field is enough. Text is carried as written; Javadoc tags such as `@param` and
+`{@link}` keep their meaning.
+
+Jackson's `TypeReference` and Spring's `ParameterizedTypeReference` read the type from an anonymous subclass: write
+`ObjectMapper().readValue(json, TypeReference<List<Book>>() {})` or `retrieve().body(ParameterizedTypeReference<List<Book>>() {})`.
+The braces stay empty; for members, declare a class.
 
 Java code in the same module sees `.axl` files as classes: `util.Parse.doubled("21")`, and works
 with `Result` through `switch` with record patterns:
