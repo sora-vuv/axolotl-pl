@@ -89,13 +89,7 @@ public final class JavacTypes implements JavaTypes {
         if (!sourcepath.isEmpty()) {
             options.addAll(List.of("-sourcepath", join(sourcepath)));
         }
-        JavaFileObject source = new SimpleJavaFileObject(
-                URI.create("string:///" + qualifiedClassName.replace('.', '/') + ".java"), JavaFileObject.Kind.SOURCE) {
-            @Override
-            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-                return javaSource;
-            }
-        };
+        JavaFileObject source = source(qualifiedClassName, withoutOtherBodies(compiler, files, qualifiedClassName, javaSource));
         JavacTask task = (JavacTask) compiler.getTask(null, files, errors, options, null, List.of(source));
         String[] lines = javaSource.split("\n", -1);
         try {
@@ -152,6 +146,61 @@ public final class JavacTypes implements JavaTypes {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static JavaFileObject source(String qualifiedClassName, String javaSource) {
+        return new SimpleJavaFileObject(URI.create("string:///" + qualifiedClassName.replace('.', '/') + ".java"),
+                JavaFileObject.Kind.SOURCE) {
+            @Override
+            public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+                return javaSource;
+            }
+        };
+    }
+
+    /**
+     * The source with the bodies of the methods other than the probe methods and constructors left out, on the same
+     * lines. The types of the probe locals follow from the declarations alone, and javac took most of its time with
+     * the rest, such as the lambdas of tests that call overloaded methods like AssertJ's `assertThat`.
+     */
+    private static String withoutOtherBodies(JavaCompiler compiler, StandardJavaFileManager files, String qualifiedClassName,
+                                             String javaSource) {
+        JavacTask task = (JavacTask) compiler.getTask(null, files, diagnostic -> {}, List.of("-proc:none"), null,
+                List.of(source(qualifiedClassName, javaSource)));
+        List<long[]> bodies = new ArrayList<>();
+        try {
+            Trees trees = Trees.instance(task);
+            for (CompilationUnitTree unit : task.parse()) {
+                new TreePathScanner<Void, Void>() {
+                    @Override
+                    public Void visitMethod(MethodTree method, Void unused) {
+                        String name = method.getName().toString();
+                        if (method.getBody() == null || name.equals("<init>") || name.equals(PROBE_METHOD)
+                                || name.startsWith(PROBE_METHOD + "$")) {
+                            return super.visitMethod(method, unused);
+                        }
+                        long start = trees.getSourcePositions().getStartPosition(unit, method.getBody());
+                        long end = trees.getSourcePositions().getEndPosition(unit, method.getBody());
+                        if (start >= 0 && end > start) {
+                            bodies.add(new long[] {start, end});
+                        }
+                        // The classes declared in the body go with it.
+                        return null;
+                    }
+                }.scan(unit, null);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        StringBuilder result = new StringBuilder();
+        int at = 0;
+        for (long[] body : bodies) {
+            result.append(javaSource, at, (int) body[0]).append("{ throw null;");
+            javaSource.substring((int) body[0], (int) body[1]).chars().filter(c -> c == '\n').forEach(c -> result.append('\n'));
+            result.append('}');
+            at = (int) body[1];
+        }
+        return result.append(javaSource, at, javaSource.length()).toString();
     }
 
     /** The first error javac reports inside an initializer, in Axolotl terms. */
