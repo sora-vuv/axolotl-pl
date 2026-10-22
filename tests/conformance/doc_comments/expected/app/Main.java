@@ -1,0 +1,84 @@
+package app;
+import axl.lang.*;
+import org.jspecify.annotations.*;
+import java.util.List;
+
+@NullMarked public final class Main {
+    private Main() {}
+    /**
+     * A shelf of books.
+     *
+     * Two paragraphs.
+     * @param pageSize Rows per page when the client does not ask for a size.
+     * @param titles The titles,
+     * in order.
+     */
+    public record Shelf(
+            int pageSize,
+            List<String> titles) {
+        public Shelf {
+            Nulls.elements(titles, "titles");
+        }
+    }
+    /**
+     * Only its fields are documented.
+     * @param y The height.
+     */
+    public record Point(int x, int y) {}
+    /** @param value The one field. */
+    public record Bare(int value) {}
+    /** A color. */
+    public enum Color { /** Red, the first. */ RED, /** Green, the second. */ GREEN, BLUE }
+    /** Something with a name. */
+    public interface Named {
+        /** The name. */
+        String name();
+        /** What it says. */
+        String greeting();
+        /** Says hello. */
+        default String hello() {
+            return "hello " + name();
+        }
+    }
+    /** Counts from a start, see C:&#92;users for nothing. */
+    public static final class Counter implements Named {
+        /** The start. */
+        public final int start;
+        /** The count so far. */
+        public int count;
+        public Counter(int start) {
+            this.start = start;
+            this.count = 0;
+        }
+        /** A counter from zero. */
+        public Counter() {
+            this(0);
+        }
+        /**
+         * Adds to the count.
+         * @param by how many
+         * @return the new count
+         */
+        public int add(int by) {
+            count += by;
+            return count;
+        }
+        @Override public String name() {
+            return "counter";
+        }
+        @Override public String greeting() {
+            return "hi";
+        }
+    }
+    /** The answer. */
+    public static final int answer = 42;
+    /** Runs. */
+    public static void main(String[] args) {
+        final var c = new Counter();
+        System.out.println(c.add(2) + answer);
+        System.out.println(c.hello());
+        System.out.println(Color.GREEN);
+        System.out.println(new Shelf(1, List.of("a")));
+        System.out.println(new Point(1, 2).y() + new Bare(3).value());
+    }
+}

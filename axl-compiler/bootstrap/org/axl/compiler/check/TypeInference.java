@@ -15,12 +15,19 @@ import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.TypeRef;
 
+/**
+ * The type of a top-level `val` without a written type, from what the file itself says: literals,
+ * operators, constructors, other values and the result types of its functions. Anything that needs
+ * the classpath is left to javac (see JavaTypes).
+ */
 @NullMarked public final class TypeInference {
     public final SourceFile file;
     public final Map<String, TypeRef> known;
     public final List<SourceFile> siblings;
     public final HashSet<String> inProgress;
+    /** The methods of the class whose properties are being typed: a call without a receiver may be to one. */
     public List<Decl.Function> methods;
+    /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     public @Nullable JavaClasses classes;
     public TypeInference(SourceFile file, Map<String, TypeRef> known, List<SourceFile> siblings) {
         Nulls.param(file, "file");
@@ -105,12 +112,14 @@ import org.axl.compiler.ast.TypeRef;
         final var name = Expr.pathName(e.target());
         return (name == null ? null : new TypeRef(e.pos(), "Class", List.of(simple(name, e.pos())), false));
     }
+    /** The value type of a `Result<T, E>`. */
     private @Nullable TypeRef okType(@Nullable TypeRef result) {
         if (result == null || !(result.name().equals("Result") || result.name().equals("axl.lang.Result")) || result.args().size() != 2) {
             return null;
         }
         return result.args().getFirst();
     }
+    /** The type of two branches when they have the same simple type, such as `Int` and `Int?`. */
     private @Nullable TypeRef common(@Nullable TypeRef a, @Nullable TypeRef b) {
         if (a == null || b == null || !a.name().equals(b.name()) || !a.args().isEmpty() || !b.args().isEmpty()) {
             return null;
@@ -152,6 +161,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return (numbers.indexOf(left.name()) >= numbers.indexOf(right.name()) ? nonNull(left) : nonNull(right));
     }
+    /** `a ?: b` has the type of `b` when both sides agree; otherwise javac decides. */
     private @Nullable TypeRef elvis(Expr.Elvis e) {
         final var left = of(e.left());
         if (isThrow(e.right())) {
@@ -182,6 +192,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** `Parse.number(s)`: what the function of that file of the build returns, when the file is known. */
     private @Nullable TypeRef siblingCall(Expr.Call c) {
         final var target = c.target();
         if (!(target instanceof Expr.Name target$1) || c.safe()) {
@@ -201,6 +212,11 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /**
+     * A type written in another file of the build, with the names that file imports or declares inside its own
+     * class written out where this file does not import them, so that the Java of this file can name it:
+     * `java.util.List<String>` for `List<String>`.
+     */
     private TypeRef asWrittenHere(TypeRef type, SourceFile owner) {
         if (owner.path().equals(file.path())) {
             return type;
@@ -211,6 +227,7 @@ import org.axl.compiler.ast.TypeRef;
         final var written = (qualified == null || imported ? name : qualified);
         return new TypeRef(type.pos(), written, Nulls.stream(type.args()).map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable());
     }
+    /** The qualified name of a type that a file names by its simple name: one it imports or declares inside its own class. */
     private @Nullable String qualifiedIn(String name, SourceFile owner) {
         final var imported = Nulls.first(Nulls.stream(owner.imports()).filter(i -> i.kind() == Import.Kind.TYPE && i.simpleName().equals(name)).iterator());
         if (imported != null) {
@@ -223,6 +240,7 @@ import org.axl.compiler.ast.TypeRef;
         final var packageName = owner.packageName();
         return ((packageName == null ? "" : packageName + ".")) + owner.className() + "." + name;
     }
+    /** The file of the build that declares a type that `typeNamed` found. */
     private SourceFile declaringFile(Decl decl) {
         if (file.decls().contains(decl)) {
             return file;
@@ -239,6 +257,10 @@ import org.axl.compiler.ast.TypeRef;
         final var theirs = other.packageName();
         return (own == null ? Boolean.valueOf(theirs == null) : own.equals(theirs));
     }
+    /**
+     * `p.x()` on a data class or class of the build, `s.length()` on a String, `System.nanoTime()`: what
+     * the receiver's declaration or the JDK's gives, when the receiver's type is known.
+     */
     private @Nullable TypeRef member(Expr.Call c) {
         final var target = c.target();
         if (target == null) {
@@ -255,11 +277,13 @@ import org.axl.compiler.ast.TypeRef;
         final var type = Nulls.or(own, () -> Nulls.or(methodOf(receiver, c), () -> Nulls.or(jdkMethod(receiver, c), () -> classpathMethod(receiver.name(), c))));
         return (type == null || !c.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true));
     }
+    /** `options.columnWidth`: the written type of that field of a data class or class of the build. */
     private @Nullable TypeRef field(Expr.Member m) {
         final var receiver = of(m.target());
         final var type = (receiver == null ? null : fieldOf(receiver, m.name()));
         return (type == null || !m.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true));
     }
+    /** The written result of the one method of that name and arity of a type of the build, with the receiver's type arguments. */
     private @Nullable TypeRef methodOf(TypeRef receiver, Expr.Call c) {
         final var decl = typeNamed(receiver.name());
         if (decl == null) {
@@ -287,6 +311,7 @@ import org.axl.compiler.ast.TypeRef;
         final var type = named.getFirst().returnType();
         return (type == null ? null : Implementations.substitute(asWrittenHere(type, declaringFile(decl)), params, receiver.args()));
     }
+    /** The field a data class or class of the build gives under this name, with the receiver's type arguments. */
     private @Nullable TypeRef fieldOf(TypeRef receiver, String name) {
         final var decl = typeNamed(receiver.name());
         if (decl == null) {
@@ -318,6 +343,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** A few methods of the types every program uses, typed as javac types them. */
     private @Nullable TypeRef jdkMethod(TypeRef receiver, Expr.Call c) {
         final var name = c.name();
         final var owner = simpleName(receiver.name());
@@ -384,6 +410,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** `System.nanoTime()`, `Math.max(a, b)`, `Integer.parseInt(s)`, `Instant.now()`: the JDK's static methods every program uses. */
     private @Nullable TypeRef staticCall(String owner, Expr.Call c) {
         final var name = c.name();
         final var pos = c.pos();
@@ -467,6 +494,10 @@ import org.axl.compiler.ast.TypeRef;
         }
         return classpathMethod(owner, c);
     }
+    /**
+     * `reader.read()`, `Byte.toUnsignedInt(b)`: a method of a class of the classpath whose overloads of that
+     * arity agree on a primitive result, which cannot be null. Other results keep the nullness Java gives them.
+     */
     private @Nullable TypeRef classpathMethod(String owner, Expr.Call c) {
         final var known = classes;
         if (known == null || typeNamed(owner) != null) {
@@ -477,6 +508,7 @@ import org.axl.compiler.ast.TypeRef;
         final var type = (result == null ? null : PRIMITIVE_RESULTS.get(result));
         return (type == null ? null : simple(type, c.pos()));
     }
+    /** `List.of(1, 2)` is a `List<Int>` when every element has that type. */
     private @Nullable TypeRef elementsOf(String owner, List<Expr> args, Pos pos) {
         @Nullable TypeRef element = null;
         for (final var arg : args) {
@@ -504,6 +536,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** The fields of a data class, or the parameters and typed properties of a class, as read by `x.name()`. */
     private List<Expr.Param> fieldsOf(Decl decl) {
         switch (decl) {
             case Decl.DataClass decl$1 -> {
@@ -554,6 +587,7 @@ import org.axl.compiler.ast.TypeRef;
         return d instanceof Decl.DataClass d$1 || d instanceof Decl.ClassDecl d$2 || d instanceof Decl.Interface d$3 || d instanceof Decl.EnumDecl d$4;
     }
     private static final List<String> comparisons = List.of("==", "!=", "<", "<=", ">", ">=", "&&", "||");
+    /** Infers every untyped top-level value it can; the result maps value names to types. */
     public static void inferAll(SourceFile file, Map<String, TypeRef> known) {
         Nulls.param(file, "file");
         Nulls.param(known, "known");
@@ -567,17 +601,23 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** The type of an expression of the file as far as the file alone tells, or null. */
     public static @Nullable TypeRef typeOf(SourceFile file, Expr expr) {
         Nulls.param(file, "file");
         Nulls.param(expr, "expr");
         return new TypeInference(file, new HashMap<String, TypeRef>(), List.of()).of(expr);
     }
+    /** The type of an expression, also through the functions of the other files of the build. */
     public static @Nullable TypeRef typeOf(SourceFile file, List<SourceFile> siblings, Expr expr) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
         Nulls.param(expr, "expr");
         return new TypeInference(file, new HashMap<String, TypeRef>(), siblings).of(expr);
     }
+    /**
+     * The parameters and properties of a class with their types, written or told by their values, which
+     * may read the parameters and the properties set before them: `val upper = label.toUpperCase()`.
+     */
     public static Map<String, TypeRef> propertyTypes(SourceFile file, List<SourceFile> siblings, Decl.@Nullable ClassDecl c) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -626,12 +666,14 @@ import org.axl.compiler.ast.TypeRef;
     private static TypeRef simple(String name, Pos pos) {
         return new TypeRef(pos, name, new ArrayList<TypeRef>(), false);
     }
+    /** `attempt X else Y` is a `Result<T, E>` when the types of `X` and `Y` are known. */
     private static @Nullable TypeRef resultOf(@Nullable TypeRef value, @Nullable TypeRef error, Pos pos) {
         if (value == null || error == null) {
             return null;
         }
         return new TypeRef(pos, "Result", List.of(value, error), false);
     }
+    /** `attempt X else e -> throw Y` has the type of `X`. */
     private static boolean throwsInstead(Expr.Attempt a) {
         return isThrow(a.handler());
     }

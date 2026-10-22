@@ -4,6 +4,7 @@ import org.jspecify.annotations.*;
 
 @NullMarked public final class Main {
     private Main() {}
+    /** The type of these Results is known to javac only: an attempt around a Java call, a function of another file. */
     public static int viaIf(String a) {
         Nulls.param(a, "a");
         final var x = Result.attempt(() -> Integer.parseInt(a), $ex1 -> -1);

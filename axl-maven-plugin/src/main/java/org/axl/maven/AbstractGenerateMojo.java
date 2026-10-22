@@ -416,7 +416,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         }
         project.setContextValue(GENERATED_ROOTS, roots);
         project.getProperties().setProperty(ERROR_PRONE_PROPERTY, JavaCompilation.MULTIPLE_NULLNESS_OFF
-                + (checkJava ? "" : " -XepExcludedPaths:" + JavaCompilation.outsidePattern(roots)));
+                + " " + JavaCompilation.JAVADOC_OFF + (checkJava ? "" : " -XepExcludedPaths:" + JavaCompilation.outsidePattern(roots)));
     }
 
     private static Map<String, Path> axlFiles(Path sources) throws IOException {

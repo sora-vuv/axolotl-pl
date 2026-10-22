@@ -6,6 +6,21 @@ import java.util.Set;
 import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.TypeRef;
 
+/**
+ * Facts about names the generator relies on.
+ *
+ * implicitIt: lambdas without parameters whose body uses `it`.
+ * mutableRefs: references to `var` locals.
+ * stableNames: references to locals, parameters and top-level values of the file, which no call can
+ * change while an expression is evaluated.
+ * staticNames: references that are not Axolotl declarations: Java classes and packages.
+ * fieldNames: references to the parameters and properties of a class, the fields of a data class or an enum and
+ * the values of an interface, by name in their methods.
+ * mapResultTypes: element type of the list each `mapResult` stage builds.
+ * superOwners: the `super` of a call of a default method, with the interface it reaches it through: `Notes.super`.
+ * spreads: the lists after `*` in calls, with the type of the `vararg` parameter's values: a primitive such as `Int`, the
+ * qualified class whose array the method takes, or an empty string where Java infers it.
+ */
 @NullMarked public record Analysis(
         Set<Expr.Name> mutableRefs,
         Set<Expr.Lambda> implicitIt,

@@ -9,5 +9,6 @@ import java.util.List;
         Nulls.param(name, "name");
         Nulls.elements(args, "args");
     }
+    /** The name of the type argument `*`, Java's `?`. */
     public static final String ANY = "*";
 }

@@ -5,6 +5,7 @@ import org.axl.compiler.ast.Expr;
 
 @NullMarked public final class Lifts {
     private Lifts() {}
+    /** Operands that become statements of their own. */
     public static boolean hoisted(Expr expr) {
         Nulls.param(expr, "expr");
         return needed(expr) || Chains.hasSafeStep(expr);

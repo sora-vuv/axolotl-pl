@@ -84,8 +84,8 @@ public final class Formatter {
     /** The tree without positions, with the imports in the order the formatter sorts them. */
     private static String shape(SourceFile file) {
         List<Import> imports = file.imports().stream().sorted(Comparator.comparing(Import::name)).toList();
-        SourceFile unplaced = new SourceFile(file.path(), file.className(), null, file.packageName(), imports, file.decls());
-        return POSITION.matcher(unplaced.toString()).replaceAll("Pos");
+        String unplaced = file.packageName() + " " + imports + " " + file.decls();
+        return POSITION.matcher(unplaced).replaceAll("Pos");
     }
 
     /** The Java with its imports sorted, or the errors without their positions. */

@@ -296,6 +296,43 @@ class Generator(
         }
     }
 
+    /**
+     * The doc comment of the declaration that starts at pos as its Javadoc, for Java callers and the tools that read it.
+     * A record documents its components with `@param`. The lines map to the line of the declaration, where a warning
+     * about the Javadoc belongs.
+     */
+    private fn emitDoc(pos: Pos, fields: List<Expr.Param>) {
+        val lines = ArrayList<String>()
+        val doc = file.docs().get(pos)
+        if (doc != null) {
+            lines.addAll(doc.lines().toList())
+        }
+        for (f in fields) {
+            val field = file.docs().get(f.pos())
+            if (field != null) {
+                lines.addAll(("@param " + f.name() + " " + field).lines().toList())
+            }
+        }
+        if (lines.isEmpty()) {
+            return
+        }
+        if (lines.size() == 1) {
+            em.line(pos.line(), "/** " + lines.getFirst() + " */")
+            return
+        }
+        em.line(pos.line(), "/**")
+        for (line in lines) {
+            em.line(pos.line(), if (line.isEmpty()) " *" else " * " + line)
+        }
+        em.line(pos.line(), " */")
+    }
+
+    /** The doc comment of a declaration on one line, for an enum constant among the others. */
+    private fn inlineDoc(pos: Pos) -> String {
+        val doc = file.docs().get(pos)
+        return if (doc == null) "" else "/** " + String.join(" ", doc.lines().toList()) + " */ "
+    }
+
     private fn resetCounters() {
         tempCount = 0
         nullCount = 0
@@ -351,6 +388,7 @@ class Generator(
         val marked = "@NullMarked " + annotations(fileType.annotations())
         val typeParams = headerTypeParams(typeParamsOf(fileType))
         val supertypes = supertypesOf(fileType) |> map { t -> headerType(t) }
+        emitDoc(fileType.pos(), if (fileType is Decl.DataClass) fileType.fields() else List.of())
         if (fileType is Decl.DataClass) {
             em.line(line, marked + "public record " + fileType.name() + typeParamList(typeParams) + "(" +
                 parameters(fileType.fields(), line, boxedFieldsOf(fileType)) + ")" +
@@ -381,6 +419,7 @@ class Generator(
     }
 
     private fn emitClass(classDecl: Decl.ClassDecl) {
+        emitDoc(classDecl.pos(), List.of())
         em.line(classDecl.pos().line(), annotations(classDecl.annotations()) + typeModifiers(classDecl, "static " + classModifiers(classDecl)) + " " + classDecl.name() +
             typeParamList(classDecl.typeParams()) + supertypeList(classDecl, classDecl.supertypes()) + " {")
         emitClassMembers(classDecl)
@@ -431,6 +470,7 @@ class Generator(
         val line = e.pos().line()
         val head = annotations(e.annotations()) + typeModifiers(e, "enum") + " " + e.name() +
             typeList(" implements ", e.supertypes())
+        emitDoc(e.pos(), List.of())
         if (e.fields().isEmpty() && e.methods().isEmpty()) {
             em.line(line, head + " { " + constantList(e) + " }")
             return
@@ -466,7 +506,8 @@ class Generator(
         while (i < e.constants().size()) {
             val arguments = e.arguments().get(i)
             val args = arguments |> map { a -> expr(a) }
-            texts.add(e.constants().get(i) + (if (arguments.isEmpty()) "" else "(" + String.join(", ", args) + ")"))
+            texts.add(inlineDoc(e.constantPositions().get(i)) + e.constants().get(i) +
+                (if (arguments.isEmpty()) "" else "(" + String.join(", ", args) + ")"))
             i += 1
         }
         return String.join(", ", texts)
@@ -479,6 +520,7 @@ class Generator(
         }
         val line = e.pos().line()
         for (f in e.fields()) {
+            emitDoc(f.pos(), List.of())
             em.line(f.pos().line(), annotations(f.annotations()) + "public final " + javaType(memberType(f)) + " " + f.name() + ";")
         }
         em.line(line, e.name() + "(" + parameters(e.fields(), line) + ") {")
@@ -518,12 +560,14 @@ class Generator(
         constructorOnly = Reads.constructorOnly(classDecl, file, options.siblings(), required)
         for (p in classDecl.parameters()) {
             if (!constructorOnly.contains(p.name())) {
+                emitDoc(p.pos(), List.of())
                 em.line(p.pos().line(), field(p, p.annotations() |> filter { a -> onField(a) }) + ";")
             }
         }
         for (p in classDecl.properties()) {
             resetCounters()
             val initial = if (inConstructor || p.isLate()) "" else " = " + propertyCode(p, { -> expr(propertyInit(p)) })
+            emitDoc(p.pos(), List.of())
             em.line(p.pos().line(), field(p, p.annotations()) + initial + ";")
         }
         if (inConstructor) {
@@ -629,6 +673,7 @@ class Generator(
             val visibility = if (k.isPrivate()) "private " else "public "
             val rest = if (k.vararg()) k.params().getLast() else null
             val safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams())
+            emitDoc(k.pos(), List.of())
             em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + classDecl.name() + "(" +
                 parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name() + "$") + ") {")
             em.indent()
@@ -785,6 +830,7 @@ class Generator(
         val head = annotations(dataClass.annotations()) + typeModifiers(dataClass, "record") + " " + dataClass.name() +
             typeParamList(dataClass.typeParams()) + "(" + parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) + ")" +
             typeList(" implements ", dataClass.supertypes())
+        emitDoc(dataClass.pos(), dataClass.fields())
         if (dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
             em.line(line, head + " {}")
             return
@@ -913,6 +959,7 @@ class Generator(
         val line = iface.pos().line()
         val head = annotations(iface.annotations()) + typeModifiers(iface, (interfaceModifier(iface) + " interface").trim()) + " " + iface.name() +
             typeParamList(iface.typeParams()) + typeList(" extends ", iface.supertypes()) + permits(iface)
+        emitDoc(iface.pos(), List.of())
         if (iface.members().isEmpty() && iface.methods().isEmpty()) {
             em.line(line, head + " {}")
             return
@@ -925,6 +972,7 @@ class Generator(
     private fn emitRequiredValues(iface: Decl.Interface) {
         em.indent()
         for (member in iface.members()) {
+            emitDoc(member.pos(), List.of())
             em.line(member.pos().line(), javaType(memberType(member)) + " " + member.name() + "();")
         }
         for (method in iface.methods()) {
@@ -932,6 +980,7 @@ class Generator(
             val resultType = if (returnType == null) "void" else javaType(returnType)
             if (!Implementations.hasBody(method)) {
                 val rest = if (method.vararg()) method.params().getLast().name() else null
+                emitDoc(method.pos(), List.of())
                 em.line(method.pos().line(), annotations(method.annotations()) + typeParams(method.typeParams()) + resultType + " " +
                     method.name() + "(" + parameters(method.params(), method.pos().line(), Set.of(), rest) + ");")
             }
@@ -1034,6 +1083,7 @@ class Generator(
         val type = if (declared != null) javaType(declared) else valueTypes.getOrDefault(value.name(), "Object")
         val line = value.pos().line()
         val head = annotations(value.annotations()) + visibility(value) + " static final " + type + " " + value.name()
+        emitDoc(value.pos(), List.of())
         em.line(line, joined(head, " = ", fieldValue(declared, value.init(), { -> expr(value.init()) }), line, startLine(value.init())) + ";")
     }
 
@@ -1081,6 +1131,7 @@ class Generator(
         val safe = rest != null && !overridable && !reifiable(Decl.elementType(rest), f.typeParams())
         val safeVarargs = if (safe) "@SafeVarargs " else ""
         val fixed = if (safe && !isStatic && !f.isPrivate()) "final " else ""
+        emitDoc(f.pos(), List.of())
         em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +
             resultType + " " + f.name() + "(" + params + ") {")
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)

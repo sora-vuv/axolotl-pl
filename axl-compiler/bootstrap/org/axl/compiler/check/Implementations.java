@@ -23,17 +23,20 @@ import org.axl.compiler.ast.TypeRef;
             Nulls.param(message, "message");
         }
     }
+    /** A value a type gives, with where it is declared. */
     public record Given(Pos pos, @Nullable TypeRef type) {
         public Given {
             Nulls.param(pos, "pos");
         }
     }
+    /** An interface a type implements, with the types it writes for the interface's type parameters. */
     public record Implemented(Decl.Interface iface, List<TypeRef> args) {
         public Implemented {
             Nulls.param(iface, "iface");
             Nulls.elements(args, "args");
         }
     }
+    /** A method of an interface the type implements, or of the type itself when from is null. */
     public record Inherited(Decl.Function method, @Nullable Implemented from) {
         public Inherited {
             Nulls.param(method, "method");
@@ -94,6 +97,10 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /**
+     * A type that implements a sealed interface of another package of the build: Java lets only the types of the
+     * interface's package implement it.
+     */
     public static List<Mismatch> foreignSealed(SourceFile file, List<SourceFile> siblings) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -137,6 +144,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** The name with its package, as written or as an import gives it; null for a name of the file's own package. */
     private static @Nullable String qualifiedName(SourceFile file, String name) {
         if (name.contains(".")) {
             return name;
@@ -148,6 +156,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** `app.Shape` for the type of the file `Shape.axl`, `app.Shapes.Shape` for one nested in the class of `Shapes.axl`. */
     public static String javaName(SourceFile file, Decl decl) {
         Nulls.param(file, "file");
         Nulls.param(decl, "decl");
@@ -171,6 +180,12 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /**
+     * A class or data class gives a method with the name, as many parameters, and types that fit the interface's; it
+     * inherits one that has a default, or overrides it by the same rules. A method of the name whose parameter types
+     * Java tells apart is an overload when another method implements the interface's, or implements another method of
+     * the interfaces; otherwise it is taken as the implementation, with the wrong types.
+     */
     private static void implementation(Decl c, List<Decl.Function> methods, Decl.Function method, Implemented implemented,
             List<Inherited> interfaceMethods, boolean hasDefault, List<Mismatch> problems) {
         final var iface = implemented.iface();
@@ -251,6 +266,7 @@ import org.axl.compiler.ast.TypeRef;
             i += 1;
         }
     }
+    /** The field of a data class or an enum, or the parameter or property of a class, of that name. */
     private static Expr.@Nullable Param propertyNamed(Decl c, String name) {
         switch (c) {
             case Decl.DataClass c$1 -> {
@@ -294,6 +310,7 @@ import org.axl.compiler.ast.TypeRef;
                     "`"));
         }
     }
+    /** The values the interfaces of the build among the supertypes require. */
     public static List<Expr.Param> requiredValues(SourceFile file, List<SourceFile> siblings, List<TypeRef> supertypes) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -304,6 +321,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return values;
     }
+    /** `T` of `interface Repository<T>` is `User` in `class Users : Repository<User>`. */
     public static TypeRef substitute(TypeRef type, List<Decl.TypeParam> params, List<TypeRef> args) {
         Nulls.param(type, "type");
         Nulls.param(params, "params");
@@ -322,12 +340,17 @@ import org.axl.compiler.ast.TypeRef;
         final var substituted = Nulls.stream(type.args()).map(Nulls.asGiven(a -> substitute(a, params, args))).toList();
         return new TypeRef(type.pos(), type.name(), substituted, type.nullable());
     }
+    /**
+     * A method an interface requires, with where it has a type variable, which Java boxes an `Int` for; method is null for
+     * one of a Java interface.
+     */
     public record RequiredMethod(String name, List<Boolean> boxedParams, boolean boxedResult, @Nullable Inherited method) {
         public RequiredMethod {
             Nulls.param(name, "name");
             Nulls.elements(boxedParams, "boxedParams");
         }
     }
+    /** Whether the method of a class is the one required: the name, as many parameters, and the same types where known. */
     public static boolean isRequired(RequiredMethod r, Decl.Function f) {
         Nulls.param(r, "r");
         Nulls.param(f, "f");
@@ -335,6 +358,7 @@ import org.axl.compiler.ast.TypeRef;
         return r.name().equals(f.name()) && r.boxedParams().size() == f.params().size() &&
                 (method == null || sameParameters(new Inherited(f, null), method));
     }
+    /** The methods the interfaces among the supertypes require: those of the build and those of Java classes that can be read. */
     public static List<RequiredMethod> requiredMethods(SourceFile file, List<SourceFile> siblings, JavaClasses classes, List<TypeRef> supertypes) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -372,6 +396,11 @@ import org.axl.compiler.ast.TypeRef;
     private static boolean isTypeVariable(List<String> names, @Nullable TypeRef type) {
         return type != null && type.args().isEmpty() && names.contains(type.name());
     }
+    /**
+     * The fields of a data class that give a method whose result is a type variable, `val key: Int` for `fn key() -> K`
+     * of `Keyed<Int>`. A record's accessor returns the type of its field and Java allows no second `key()`, so the
+     * field is an `Integer` in Java.
+     */
     public static Set<String> boxedFields(SourceFile file, List<SourceFile> siblings, JavaClasses classes, Decl.DataClass dataClass) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -389,6 +418,11 @@ import org.axl.compiler.ast.TypeRef;
         return result;
     }
     private static final Set<String> PRIMITIVES = Set.of("Int", "Long", "Boolean", "Float", "Double");
+    /**
+     * Whether Java gives the box of the result of the method of a type of the build: one that implements a method
+     * whose result is a type variable, `e.key()` on `data class Entry(val key: Int) : Keyed<Int>`, or one an interface
+     * declares so, `k.key()` on a `Keyed<Int>`.
+     */
     public static boolean boxedResult(SourceFile file, List<SourceFile> siblings, JavaClasses classes, TypeRef type, String method, int arity) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -404,12 +438,14 @@ import org.axl.compiler.ast.TypeRef;
         return requiredMethods(found.file(), siblings, classes, supertypes).stream()
                 .anyMatch(r -> r.name().equals(method) && r.boxedParams().size() == arity && r.boxedResult());
     }
+    /** A declaration with the file that declares it. */
     public record Located(SourceFile file, Decl decl) {
         public Located {
             Nulls.param(file, "file");
             Nulls.param(decl, "decl");
         }
     }
+    /** The data class, class or interface of the build a type name means in the file: its own, its package's or an imported one. */
     public static @Nullable Located typeNamed(SourceFile file, List<SourceFile> siblings, String name) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -435,10 +471,15 @@ import org.axl.compiler.ast.TypeRef;
     private static boolean isImplementer(Decl decl) {
         return decl instanceof Decl.DataClass decl$1 || decl instanceof Decl.ClassDecl decl$2 || decl instanceof Decl.Interface decl$3;
     }
+    /** A method of an interface with a body is a default method; one without is required of each implementation. */
     public static boolean hasBody(Decl.Function f) {
         Nulls.param(f, "f");
         return f.exprBody() != null || f.body() != null;
     }
+    /**
+     * The supertypes, among those written, through which a type inherits a default method of the build with the name and
+     * as many parameters: `super.add(x)` calls it as Java's `Notes.super.add(x)`.
+     */
     public static List<TypeRef> defaultsThrough(SourceFile file, List<SourceFile> siblings, List<TypeRef> supertypes, String name, int arity) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -456,6 +497,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return result;
     }
+    /** What the interfaces require or give: the values, which are methods without parameters, and the methods. */
     public record Overridable(Set<String> values, List<Inherited> methods) {
         public Overridable {
             Nulls.elements(values, "values");
@@ -481,12 +523,18 @@ import org.axl.compiler.ast.TypeRef;
         }
         return new Overridable(values, methods);
     }
+    /** Whether the method implements or overrides one of the interfaces, so that Java gets `@Override`. */
     public static boolean overrides(Decl.Function f, Overridable overridable) {
         Nulls.param(f, "f");
         Nulls.param(overridable, "overridable");
         return (f.params().isEmpty() && overridable.values().contains(f.name())) ||
                 (overridable.methods().stream().anyMatch(m -> m.method().name().equals(f.name()) && sameParameters(new Inherited(f, null), m)));
     }
+    /**
+     * Whether two methods take parameters Java does not tell apart: the same types once `?` and type arguments are left
+     * out, with `Int?` as `Integer`, a type parameter of the method as its bound, and a type variable of an interface as the
+     * type argument the implementing type writes, which Java boxes, so that `Int` there is `Integer` on both sides.
+     */
     public static boolean sameParameters(Inherited a, Inherited b) {
         Nulls.param(a, "a");
         Nulls.param(b, "b");
@@ -505,6 +553,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return true;
     }
+    /** The parameter types as Java tells methods apart, see sameParameters, with a type variable of the interface boxed. */
     public static List<String> parameterTypes(Inherited m) {
         Nulls.param(m, "m");
         final var variables = typeVariables(m);
@@ -516,6 +565,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return result;
     }
+    /** For each parameter, whether its type is a type variable of the interface. */
     private static List<Boolean> typeVariables(Inherited m) {
         final var from = m.from();
         final List<String> names = (from == null ? List.of() : Nulls.stream(from.iface().typeParams()).map(Nulls.nonNull(p -> p.name())).toList());
@@ -530,6 +580,7 @@ import org.axl.compiler.ast.TypeRef;
         final var seen = (from == null ? type : substitute(type, from.iface().typeParams(), from.args()));
         return erasedName(seen, m.method().typeParams(), boxed);
     }
+    /** `Int` is `int` and `Int?` `Integer`, a type parameter its bound or `Object`, a class its simple name. */
     public static String erasedName(TypeRef type, List<Decl.TypeParam> typeParams, boolean boxed) {
         Nulls.param(type, "type");
         Nulls.param(typeParams, "typeParams");
@@ -543,6 +594,10 @@ import org.axl.compiler.ast.TypeRef;
         final var name = (simple.equals("Integer") ? "Int" : simple);
         return (PRIMITIVES.contains(name) && (boxed || type.nullable() || !simple.equals(name)) ? "java.lang." + name : name);
     }
+    /**
+     * The interfaces among the supertypes declared in the file or in another file of the build in the
+     * same package, with the interfaces they extend and the type arguments each gets.
+     */
     private static List<Implemented> interfaces(SourceFile file, List<SourceFile> siblings, List<TypeRef> supertypes, Set<String> seen) {
         final var result = new ArrayList<Implemented>();
         for (final var type : supertypes) {
@@ -579,6 +634,7 @@ import org.axl.compiler.ast.TypeRef;
         final var theirs = other.packageName();
         return (own == null ? Boolean.valueOf(theirs == null) : own.equals(theirs));
     }
+    /** A value may be narrower than required, `String` for `String?`, but its type arguments must match. */
     private static boolean fits(TypeRef given, TypeRef required) {
         if (given.nullable() && !required.nullable()) {
             return false;
@@ -617,6 +673,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return withMethods(given, c.methods());
     }
+    /** A method without parameters gives the value as well. */
     private static Map<String, Given> withMethods(Map<String, Given> given, List<Decl.Function> methods) {
         for (final var m : methods) {
             if (m.params().isEmpty()) {

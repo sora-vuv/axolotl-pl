@@ -3,6 +3,7 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
@@ -142,10 +143,12 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
 
 @NullMarked public final class AstBuilder {
     private AstBuilder() {}
-    public static SourceFile build(String path, String className, CompilationUnitContext ctx) {
+    /** docs: the text of each doc comment by the position of the token after it. */
+    public static SourceFile build(String path, String className, CompilationUnitContext ctx, Map<Pos, String> docs) {
         Nulls.param(path, "path");
         Nulls.param(className, "className");
         Nulls.param(ctx, "ctx");
+        Nulls.param(docs, "docs");
         final var packageDecl = ctx.packageDecl();
         final @Nullable Pos packagePos = (packageDecl == null ? null : pos(packageDecl.start));
         final @Nullable String packageName = (packageDecl == null ? null : packageDecl.qualifiedName().getText());
@@ -160,7 +163,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 decls.add(decl);
             }
         }
-        return new SourceFile(path, className, packagePos, packageName, imports, decls);
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
     }
     public static Pos pos(Token token) {
         Nulls.param(token, "token");
@@ -211,7 +214,8 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var arguments = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> buildArguments(c.arguments()))).toList();
         return new EnumDecl(pos(enumeration.start), pos(enumeration.identifier().start), enumeration.PRIVATE() != null,
                 nameOf(enumeration.identifier()), constants, buildAnnotations(enumeration.annotation()), buildFields(enumeration.field()),
-                arguments, buildTypes(enumeration.type()), Nulls.stream(enumeration.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList());
+                arguments, buildTypes(enumeration.type()), Nulls.stream(enumeration.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(),
+                Nulls.stream(enumeration.enumConstant()).map(Nulls.nonNull(c -> pos(c.start))).toList());
     }
     private static Decl.ClassDecl buildClass(ClassDeclContext ctx) {
         final var parameters = new ArrayList<Property>();
@@ -245,6 +249,11 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 primary != null && primary.PRIVATE() != null,
                 (primary == null ? List.of() : buildAnnotations(primary.annotation())));
     }
+    /**
+     * `late var spec: CommandSpec`: a Java field without a value, which a framework sets by reflection after the object is
+     * made. A `val` is a final field, which only the constructor sets; a primitive is 0 or false from the start, which
+     * would read as a value; a nullable type needs no `late`, since `null` already says that nothing is there.
+     */
     private static Property buildLate(LateMemberContext ctx) {
         final var name = nameOf(ctx.identifier());
         final var written = ctx.type();
@@ -286,6 +295,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 buildAnnotations(ctx.annotation()), true);
     }
     private static final Set<String> LATE_PRIMITIVES = Set.of("Int", "Long", "Boolean", "Double", "Float");
+    /** `constructor(a: String) = this(a, 0)`: only a call of `this`, which Java makes the first statement of the constructor. */
     private static Decl.Constructor buildConstructor(ConstructorMemberContext ctx) {
         final var value = ctx.functionBody().expression();
         if (value == null) {
@@ -304,6 +314,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         return new Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
                 call$1.args(), call$1.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()));
     }
+    /** `: Thread(name)` or `: Thread()`: a `(` after the colon, as the class parameters' `(` comes before it. */
     private static boolean hasSuperArgs(ClassDeclContext ctx) {
         final var colon = ctx.COLON();
         if (colon == null) {
@@ -334,6 +345,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         }
         return Nulls.stream(ctx.typeParam()).map(Nulls.nonNull(p -> new Decl.TypeParam(pos(p.start), nameOf(p.identifier()), typeOrNull(p.type())))).toList();
     }
+    /** A method of an interface: a function without a body, which each implementation writes, or a default method with one. */
     private static Decl.Function buildSignature(InterfaceMethodContext ctx) {
         final var body = ctx.functionBody();
         final var bodyExpr = Nulls.map(body, $n1 -> $n1.expression());
@@ -343,6 +355,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 (bodyBlock == null ? null : buildBlock(bodyBlock)), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
                 hasVararg(ctx.param()));
     }
+    /** A `vararg` parameter's type is the list its body reads. */
     private static List<Expr.Param> buildParams(List<ParamContext> contexts) {
         final var params = new ArrayList<Expr.Param>();
         for (final var p : contexts) {
@@ -352,6 +365,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         }
         return params;
     }
+    /** Whether the last parameter is `vararg`, which only the last can be, as in Java. */
     private static boolean hasVararg(List<ParamContext> contexts) {
         final var marked = contexts.stream().filter(p -> p.IDENTIFIER() != null).toList();
         if (marked.size() > 1) {
@@ -467,6 +481,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         return new Stmt.Use(pos(ctx.start), (name == null ? null : pos(name.start)), (name == null ? null : nameOf(name)), typeOrNull(ctx.type()),
                 buildExpr(ctx.expression(0)), buildBlock(ctx.block()), handlerName(param), handlerNamePos(param), handlerType(param), handler);
     }
+    /** `e` of `else e ->` and `else e: IOException ->`; null without a name. */
     private static @Nullable String handlerName(@Nullable HandlerParamContext ctx) {
         return (ctx == null ? null : nameOf(ctx.identifier()));
     }
@@ -577,6 +592,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var operands = Nulls.stream(ctx.prefixExpression()).map(Nulls.asGiven(p -> buildPrefix(p))).toList();
         return leftFold(ctx, operands);
     }
+    /** Operators are the terminal children between the operand subtrees. */
     private static Expr leftFold(ParserRuleContext ctx, List<Expr> operands) {
         final var operators = new ArrayList<String>();
         for (final var child : ctx.children) {
@@ -687,6 +703,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         }
         return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null);
     }
+    /** The arguments of a call, with the list of `*xs` last. */
     private static List<Expr> callArguments(CallSuffixContext call) {
         final var spread = call.spread();
         if (spread == null) {
@@ -765,6 +782,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final List<Stmt> body = (blockCtx != null ? buildStatements(blockCtx.statement()) : List.of(armStatement(arm)));
         return new Arm(pos(arm.start), conditions, body, blockCtx != null);
     }
+    /** The one statement of an arm without braces: its value, or a jump, a `return` or an assignment, statements elsewhere too. */
     private static Stmt armStatement(WhenArmContext arm) {
         final var returnWord = arm.RETURN();
         if (returnWord != null) {

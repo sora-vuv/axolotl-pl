@@ -9,6 +9,7 @@ import org.axl.compiler.ast.Stmt.Return;
 
 @NullMarked public final class Whens {
     private Whens() {}
+    /** The arm's statements with its value, the last expression, returned: `return when (x) {...}`. */
     public static List<Stmt> returning(Expr.Arm arm) {
         Nulls.param(arm, "arm");
         final var statements = new ArrayList<Stmt>(arm.body());

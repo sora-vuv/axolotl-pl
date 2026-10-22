@@ -112,7 +112,7 @@ class GenerateMojoTest {
 
     @Test
     void keepsErrorProneToTheGeneratedJavaUnlessCheckJava(@TempDir Path tmp) throws Exception {
-        String off = "-Xep:MultipleNullnessAnnotations:OFF ";
+        String off = "-Xep:MultipleNullnessAnnotations:OFF -Xep:InvalidBlockTag:OFF -Xep:InvalidInlineTag:OFF -Xep:InvalidParam:OFF -Xep:MissingSummary:OFF ";
         Path base = tmp.resolve("my project");
         Files.writeString(Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl"),
                 "package app\n\nfn a() -> Int = 1\n");

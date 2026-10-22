@@ -4,6 +4,7 @@ import org.jspecify.annotations.*;
 import java.util.HashMap;
 import java.util.Map;
 
+/** The type of this file: a store of settings, with the functions of the file as its static methods. */
 @NullMarked public interface Store {
     @Nullable String get(String key);
     void put(String key, String value);

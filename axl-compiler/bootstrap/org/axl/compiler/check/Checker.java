@@ -23,6 +23,10 @@ import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
 
+/**
+ * Name and placement rules that need no types: scopes, shadowing, where `try` may appear,
+ * mandatory type annotations. Also records what the generator needs to know about names.
+ */
 @NullMarked public final class Checker {
     public final SourceFile file;
     public final List<SourceFile> siblings;
@@ -38,6 +42,7 @@ import org.axl.compiler.ast.TypeRef;
     public final HashSet<String> typeNames;
     public final IdentityHashMap<Expr.When, Boolean> whenResults;
     public int valueWhenDepth;
+    /** Loops around the statement being checked, within the current function or lambda. */
     public int loopDepth;
     public int expressionLambdas;
     public int conditionalDepth;
@@ -45,7 +50,9 @@ import org.axl.compiler.ast.TypeRef;
     public final IdentityHashMap<Expr.Stage, TypeRef> mapResultTypes;
     public Scope scope;
     public Decl.@Nullable Function current;
+    /** Type parameters of the enclosing declarations without a bound, or with a nullable one: their values may be null. */
     public Set<String> openTypeParams;
+    /** The type parameters of the type whose methods are being checked, which a method's must not hide. */
     public List<String> enclosingTypeParams;
     public @Nullable Stmt lastInLambda;
     public final HashMap<Pos, String> createdTypes;
@@ -53,12 +60,18 @@ import org.axl.compiler.ast.TypeRef;
     public int lambdaDepth;
     public int safeTailDepth;
     public int attemptDepth;
+    /** Inside the methods of a class that implements a Java interface, where `Integer` is Java's box. */
     public boolean integerAllowed;
+    /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     public boolean valueStage;
     public Decl.@Nullable ClassDecl currentClass;
+    /** The supertypes of the type whose methods are being checked, whose default methods `super` reaches. */
     public List<TypeRef> currentSupertypes;
+    /** Inside the methods of a data class, an enum or an interface. */
     public boolean inBodyMethods;
+    /** The values of the interface whose methods are being checked. */
     public List<String> interfaceValues;
+    /** The methods of the class or data class whose body is being checked. */
     public List<Decl.Function> currentMethods;
     public @Nullable TypeRef declaredType;
     public final IdentityHashMap<Expr, String> spreads;
@@ -152,6 +165,7 @@ import org.axl.compiler.ast.TypeRef;
             error(mismatch.pos(), ErrorCode.SYNTAX, mismatch.message());
         }
     }
+    /** `main-file` and `2d shapes` as `MainFile` and `Shapes2d`, or null when nothing usable is left. */
     private @Nullable String classNameLike(String name) {
         final var sb = new StringBuilder();
         for (final var part : Pattern.compile("[^A-Za-z0-9]+").splitAsStream(name).toList()) {
@@ -166,6 +180,7 @@ import org.axl.compiler.ast.TypeRef;
         final var result = sb.substring(digits) + sb.substring(0, digits);
         return (result.isEmpty() || !Character.isLetter(result.charAt(0)) || RESERVED.contains(result) || CLASS_RESERVED.contains(result) ? null : result);
     }
+    /** `fn main() -> Int` compiles, but `axl run` and Java look for a main that gives nothing. */
     private void checkMainSignature(Decl.Function f) {
         final var result = f.returnType();
         if (f.name().equals("main") && f.params().isEmpty() && !f.isPrivate() && result != null) {
@@ -173,6 +188,10 @@ import org.axl.compiler.ast.TypeRef;
                     "a `main` with a result type does not start the program; remove `-> " + result.name() + "`"));
         }
     }
+    /**
+     * `fn equal(obj: Object?)` compiles as a method of its own, and the class keeps the `equals` of `Object`; a class
+     * that has both may mean them both.
+     */
     private void checkObjectMethodNames(List<Decl.Function> methods) {
         for (final var m : methods) {
             final var meant = objectMethodLike(m);
@@ -273,6 +292,7 @@ import org.axl.compiler.ast.TypeRef;
     private boolean hasMain() {
         return Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && isMain(d$1));
     }
+    /** The type a file is shares its Java class with the values and functions of the file. */
     private void checkFileTypeMembers() {
         for (final var decl : file.decls()) {
             if (decl instanceof Decl.ClassDecl decl$1 && decl$1.name().equals(file.className())) {
@@ -295,6 +315,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** The functions of the file become static methods of its interface, next to the methods it requires. */
     private void interfaceFileMembers(Decl.Interface iface) {
         for (final var decl : file.decls()) {
             if (decl instanceof Decl.Function decl$1 && hasSignatureLike(iface, decl$1)) {
@@ -461,6 +482,10 @@ import org.axl.compiler.ast.TypeRef;
         currentClass = null;
         currentMethods = List.of();
     }
+    /**
+     * picocli's `@Option`, Spring's `@Autowired` and Mockito's `@Mock` set the field by reflection once the object is built,
+     * also a final one, so a `val` would change. On a class parameter they are constructor injection, which is right.
+     */
     private void setByReflection(Decl.Property p) {
         final var a = (p.mutable() ? null : Frameworks.setByReflection(file, p.annotations()));
         if (a != null) {
@@ -469,6 +494,10 @@ import org.axl.compiler.ast.TypeRef;
                     "declare it with `var`"));
         }
     }
+    /**
+     * `constructor(a: String) = this(a, 0)`: `this(...)` sees the constructor's own parameters only, since Java runs it
+     * before the fields are set. Java tells constructors apart by the erased types of their parameters.
+     */
     private void constructors(Decl.ClassDecl c) {
         final var taken = new HashMap<String, Integer>();
         final var primary = new ArrayList<@Nullable TypeRef>();
@@ -526,11 +555,16 @@ import org.axl.compiler.ast.TypeRef;
         }
         constructorCycles(c);
     }
+    /** `1`, `1 or 2`, `1, 2 or 3`: the parameter counts, each once, in order. */
     private String arities(List<Integer> counts) {
         final var texts = counts.stream().distinct().sorted(java.util.Comparator.naturalOrder()).map(Nulls.asGiven(n -> "" + n)).toList();
         return (texts.size() == 1 ? texts.getFirst() :
                 String.join(", ", texts.subList(0, texts.size() - 1)) + " or " + texts.getLast());
     }
+    /**
+     * Constructors whose `this(...)` leads back to themselves never set the class's parameters. Where several constructors
+     * take as many values, Java picks one by the types, and javac reports a cycle through it.
+     */
     private void constructorCycles(Decl.ClassDecl c) {
         final var targets = new HashMap<Pos, Decl.Constructor>();
         for (final var k : c.constructors()) {
@@ -558,6 +592,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** `@Deprecated private `: what a constructor carries before its keyword. */
     private String headerText(Decl.Constructor k) {
         final var sb = new StringBuilder();
         for (final var a : k.annotations()) {
@@ -565,6 +600,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return sb.toString() + ((k.isPrivate() ? "private " : ""));
     }
+    /** The parameter types as Java tells methods apart: `Int` is `int` and `Int?` `Integer`, a type parameter its bound. */
     private String erasure(List<@Nullable TypeRef> types, Decl.ClassDecl c) {
         final var erased = new ArrayList<String>();
         for (final var type : types) {
@@ -583,6 +619,7 @@ import org.axl.compiler.ast.TypeRef;
         final var boxed = BOXES.get(simple);
         return (boxed != null && type.nullable() ? boxed : simple);
     }
+    /** The parameter types of a method of an interface as Java tells overloads apart, see erasure. */
     private String interfaceErasure(Decl.Function m, Decl.Interface iface) {
         final var typeParams = new ArrayList<Decl.TypeParam>(m.typeParams());
         typeParams.addAll(iface.typeParams());
@@ -593,6 +630,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return String.join(",", erased);
     }
+    /** The open type parameters inside a declaration with these parameters; `T : Object` closes a `T` of the class. */
     private Set<String> openTypeParams(List<Decl.TypeParam> params) {
         final var result = new HashSet<String>(openTypeParams);
         for (final var p : params) {
@@ -608,6 +646,7 @@ import org.axl.compiler.ast.TypeRef;
     private boolean isOpenTypeParam(TypeRef type) {
         return type.args().isEmpty() && openTypeParams.contains(type.name());
     }
+    /** The methods of a data class see its fields by name, like the methods of a class. */
     private void dataClassMethods(Decl.DataClass data) {
         for (final var m : data.methods()) {
             if (m.params().isEmpty() && (Nulls.stream(data.fields()).anyMatch(f -> f.name().equals(m.name())))) {
@@ -619,6 +658,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         bodyMethods(data.fields(), data.typeParams(), data.supertypes(), data.methods(), data.methods());
     }
+    /** The methods of an enum see its fields by name, as a data class's do; Java's `Enum` keeps its own methods. */
     private void enumMethods(Decl.EnumDecl e) {
         for (final var m : e.methods()) {
             if (ENUM_METHODS.contains(m.name() + "/" + m.params().size())) {
@@ -628,6 +668,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         bodyMethods(e.fields(), List.of(), e.supertypes(), e.methods(), e.methods());
     }
+    /** methods are those with a body, which read the fields by name; all are the methods a bare call may mean. */
     private void bodyMethods(List<Expr.Param> fields, List<Decl.TypeParam> typeParams, List<TypeRef> supertypes,
             List<Decl.Function> methods, List<Decl.Function> all) {
         if (methods.isEmpty()) {
@@ -661,6 +702,7 @@ import org.axl.compiler.ast.TypeRef;
     private boolean declaresType(String name) {
         return Nulls.stream(file.decls()).anyMatch(d -> isTypeDecl(d) && d.name().equals(name));
     }
+    /** The written type of a property, or the one its value tells: `val items = ArrayList<String>()`. */
     private @Nullable TypeRef propertyType(Decl.Property p) {
         final var written = p.type();
         if (written != null) {
@@ -668,6 +710,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return TypeInference.propertyTypes(file, siblings, currentClass).get(p.name());
     }
+    /** `<T>` and `<K : Comparable<K>>`: names of types, distinct and new in this file. */
     private void typeParams(Decl decl) {
         final List<Decl.TypeParam> params = switch (decl) {
             case Decl.DataClass decl$1 -> decl$1.typeParams();
@@ -738,6 +781,10 @@ import org.axl.compiler.ast.TypeRef;
             writtenType(member.type(), false);
         }
     }
+    /**
+     * The methods of an interface: signatures, which each implementation writes, and methods with a body, Java's default
+     * methods, which read the values of the interface by name and call its other methods.
+     */
     private void interfaceMethods(Decl.Interface iface) {
         final var values = Nulls.stream(iface.members()).map(Nulls.asGiven(m -> m.name())).toList();
         final var seen = new HashSet<String>();
@@ -925,6 +972,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** `for (i in 0 until n step 2)`: the variable is the `Int` or `Long` of the bounds and the step, which the body cannot assign. */
     private void countLoop(Stmt.Count stmt) {
         final var parts = new ArrayList<Expr>(List.of(stmt.from(), stmt.to()));
         final var step = stmt.step();
@@ -960,6 +1008,7 @@ import org.axl.compiler.ast.TypeRef;
         loopDepth = loopDepth - 1;
         pop();
     }
+    /** The type of a bound or step as far as the code tells: literals, typed locals and parameters, values and functions. */
     private @Nullable String countPartType(Expr e) {
         final var inner = unparenthesized(e);
         if (inner instanceof Expr.Literal inner$1 && inner$1.text().startsWith("'")) {
@@ -1043,6 +1092,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something. */
     private void use(Stmt.Use stmt) {
         declaredType = stmt.type();
         expr(stmt.resource());
@@ -1075,6 +1125,7 @@ import org.axl.compiler.ast.TypeRef;
             pop();
         }
     }
+    /** `break` and `continue` belong to the loop around them, in the same function and outside a `when` value. */
     private void jump(Stmt.Jump stmt) {
         final var word = (stmt.isBreak() ? "break" : "continue");
         if (loopDepth == 0) {
@@ -1140,10 +1191,12 @@ import org.axl.compiler.ast.TypeRef;
             expr(e);
         }
     }
+    /** A call on a line of its own of functions of the build that all return a `Result`. */
     private boolean dropsResult(Expr.Call c) {
         final var called = calledFunctions(c);
         return !called.isEmpty() && (called.stream().allMatch(f -> returnsResult(f)));
     }
+    /** The functions of the build with that name and number of parameters that the call may run; empty when the receiver does not tell. */
     private List<Decl.Function> calledFunctions(Expr.Call c) {
         final var target = c.target();
         if (c.safe()) {
@@ -1193,6 +1246,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** The functions of the file whose class has that name, `Parse` in this package or `util.Parse`. */
     private List<Decl.Function> functionsOfFile(String name, Expr.Call c) {
         final var dot = name.lastIndexOf('.');
         final var packageName = (dot < 0 ? file.packageName() : name.substring(0, dot));
@@ -1206,6 +1260,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return List.of();
     }
+    /** A data class, class or interface of this file or of another file of the package. */
     private @Nullable Decl typeOfBuild(String name) {
         for (final var decl : file.decls()) {
             if (decl.name().equals(name) && isTypeDecl(decl)) {
@@ -1225,6 +1280,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** On a line of its own `attempt` becomes a `try`, so its call and its handler must be statements in Java. */
     private void attemptStatementShape(Expr.Attempt a) {
         attemptBodyShape(a.body());
         final var handler = unparenthesized(a.handler());
@@ -1240,6 +1296,7 @@ import org.axl.compiler.ast.TypeRef;
                     "`attempt conn.commit() else e -> ...`; to use a value, keep the result in a `val`");
         }
     }
+    /** `attempt send() else e -> continue`: the exit runs in the `catch`, so it leaves what a statement there would. */
     private void attemptExit(Stmt.AttemptExit stmt) {
         attemptBodyShape(stmt.body());
         lambdaDepth = lambdaDepth + 1;
@@ -1256,6 +1313,7 @@ import org.axl.compiler.ast.TypeRef;
         statement(stmt.exit());
         pop();
     }
+    /** `else e: IOException ->`: the class a handler catches, as a `catch` names it. */
     private @Nullable TypeRef caught(@Nullable TypeRef type) {
         if (type == null) {
             return null;
@@ -1293,10 +1351,12 @@ import org.axl.compiler.ast.TypeRef;
         }
         return "cannot assign to the top-level value `" + name + "`; top-level values cannot change";
     }
+    /** A `try` in one of the two allowed statement positions. */
     private void statementTry(Expr.Try t) {
         checkTryPlace(t.pos(), "`try`");
         expr(t.inner());
     }
+    /** `try` and `mapResult` return from the function, so they need one that returns `Result`. */
     private void checkTryPlace(Pos pos, String what) {
         final var isTry = what.equals("`try`");
         if (conditionalDepth > 0) {
@@ -1486,6 +1546,7 @@ import org.axl.compiler.ast.TypeRef;
             entityConstructor(e);
         }
     }
+    /** The constructor without parameters that an entity gets is JPA's, which sets the fields after it; Axolotl code passes them. */
     private void entityConstructor(Expr.Call c) {
         if (!Character.isUpperCase(c.name().charAt(0)) || functionExists(c.name())) {
             return;
@@ -1503,6 +1564,10 @@ import org.axl.compiler.ast.TypeRef;
                     ")`");
         }
     }
+    /**
+     * `f(a, *rest)`: the elements of the list are the values of the `vararg` parameter of a function or constructor of the
+     * build, or of the varargs parameter of a Java method, whose array the generated code makes from the list.
+     */
     private void spreadArgument(Expr.Call c) {
         final var list = c.args().getLast();
         final var callees = callees(c);
@@ -1538,14 +1603,23 @@ import org.axl.compiler.ast.TypeRef;
                     "(...)` calls is not known here; give the value it is called on a type");
         }
     }
+    /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
     private @Nullable String className(SourceFile declaring, String name) {
         final var found = Implementations.typeNamed(declaring, siblings, name);
         return (found != null ? Implementations.javaName(found.file(), found.decl()) : Nulls.map(Libraries.classNamed(declaring, classes, name), $n1 -> $n1.name()));
     }
+    /**
+     * The class Java creates the array of a list after `*` of, written out for a class without type parameters: inferred
+     * from the list, `List<Circle>` would give a `Circle[]` where the method takes `Shape...`, which Java takes as one value.
+     */
     private String witness(@Nullable String className) {
         final var shape = (className == null || !className.contains(".") ? null : classes.shape(className));
         return (className != null && className.contains(".") && (shape == null || shape.typeParameters().isEmpty()) ? className : "");
     }
+    /**
+     * The methods of a Java class that `Type.f(...)`, `java.nio.file.Paths.get(...)`, `value.f(...)` or `make().f(...)` may
+     * call, where the code tells the class.
+     */
     private List<JavaClasses.Signature> librarySignatures(Expr.Call c) {
         final var target = c.target();
         final var typeName = (target == null || c.safe() ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)));
@@ -1553,6 +1627,7 @@ import org.axl.compiler.ast.TypeRef;
         return (library == null ? List.of() : Nulls.stream(classes.signatures(library.name(), c.name()))
                 .filter(s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1)).toList());
     }
+    /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */
     private @Nullable String libraryClass(Expr target) {
         final var path = Expr.pathName(target);
         if (path == null) {
@@ -1562,6 +1637,11 @@ import org.axl.compiler.ast.TypeRef;
         final var written = Nulls.map(symbol, $n1 -> $n1.type());
         return (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.box(Nulls.map(written, $n2 -> $n2.name())))));
     }
+    /**
+     * The class of the value of a call that a chain goes on from, as `joiner()` in `joiner().append(*parts)`: the class a
+     * constructor creates, the result type written on the functions of the build that the call runs, or the result of the
+     * Java methods of the receiver's class. A name of a type of the build or a canonical Java name; null when not known.
+     */
     private @Nullable String resultClass(Expr.Call c) {
         final var target = c.target();
         if (c.safe()) {
@@ -1595,10 +1675,15 @@ import org.axl.compiler.ast.TypeRef;
         final var result = (library == null ? null : classes.result(library.name(), c.name(), c.args().size()));
         return (result == null || !result.contains(".") || result.endsWith("]") ? null : result);
     }
+    /** Whether the written result of a function is a value of the class of that name, not of a type parameter of its own. */
     private boolean returnsClass(Decl.Function f, String name) {
         final var result = f.returnType();
         return result != null && !result.nullable() && result.name().equals(name) && (Nulls.stream(f.typeParams()).noneMatch(p -> p.name().equals(name)));
     }
+    /**
+     * `f(names)` for `fn f(vararg names: String)`: a list is not one of the values there, as Java would say too. A lone
+     * `null` would be the whole array in Java, not one value.
+     */
     private void varargValue(Expr.Call c) {
         final var arg = (c.args().isEmpty() ? null : c.args().getLast());
         final var lone = arg != null && isNull(arg);
@@ -1628,11 +1713,13 @@ import org.axl.compiler.ast.TypeRef;
                     "`");
         }
     }
+    /** Whether a list can be one value of the `vararg` parameter: it takes `Object`, a type variable or a type not known here. */
     private boolean takesList(Callee k) {
         final var element = Decl.elementType(k.params().getLast());
         return !element.args().isEmpty() || k.typeParams().contains(element.name()) ||
                 !(VALUE_TYPES.contains(element.name()) || typeOfBuild(element.name()) != null);
     }
+    /** A value the code shows is a collection: a name of that type, `List.of(...)` or a new collection. */
     private boolean isCollection(Expr e) {
         if (e instanceof Expr.Name e$1) {
             final var symbol = localLookup(e$1.name());
@@ -1647,6 +1734,11 @@ import org.axl.compiler.ast.TypeRef;
         return e instanceof Expr.Call e$4 && target instanceof Expr.Name target$5 && (target$5.name().equals("List") || target$5.name().equals("Set")) &&
                 (e$4.name().equals("of") || e$4.name().equals("copyOf"));
     }
+    /**
+     * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
+     * known. A value's methods are those of its written type's class, also generic or of another package; a call's are
+     * those of the class of its result (see resultClass).
+     */
     private List<Callee> callees(Expr.Call c) {
         final var arity = c.args().size();
         final var target = c.target();
@@ -1687,6 +1779,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f)))).toList();
     }
+    /** The type parameters a function's parameters may name: its own and its type's. */
     private List<String> typeParamNames(Decl.Function f, List<String> outer) {
         final var names = new ArrayList<String>(outer);
         names.addAll(Nulls.stream(f.typeParams()).map(Nulls.nonNull(p -> p.name())).toList());
@@ -1708,6 +1801,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** The file of the build that declares a function, as one of its own or as a method of one of its types. */
     private SourceFile declaringFile(Decl.Function f) {
         for (final var candidate : siblings) {
             if (declares(candidate, f)) {
@@ -1722,6 +1816,11 @@ import org.axl.compiler.ast.TypeRef;
                 (d instanceof Decl.Interface d$3 && d$3.methods().contains(f)) ||
                 (d instanceof Decl.EnumDecl d$4 && d$4.methods().contains(f)));
     }
+    /**
+     * `super.read()` runs the method of the Java class that the class extends, as a method that overrides it needs; javac
+     * reports a method that class does not have. Axolotl classes, data classes and enums extend none. `super.add(x)` runs
+     * the method with a body of the one interface of the build it implements that has one, as Java's `Notes.super.add(x)`.
+     */
     private void superCall(Expr.Name target, Expr.Call call) {
         staticNames.add(target);
         final var c = currentClass;
@@ -1744,6 +1843,7 @@ import org.axl.compiler.ast.TypeRef;
                     here);
         }
     }
+    /** A value is never called with `(...)`, so `add(add)` calls the function or method `add` that a local hides. */
     private boolean functionExists(String name) {
         if ((currentMethods.stream().anyMatch(f -> f.name().equals(name))) ||
                 (functionsIn(file.decls()).stream().anyMatch(f -> f.name().equals(name))) ||
@@ -1757,6 +1857,7 @@ import org.axl.compiler.ast.TypeRef;
         final var library = Libraries.classNamed(file, classes, supertype.name());
         return library != null && !classes.signatures(library.name(), name).isEmpty();
     }
+    /** The body and the handler of `attempt` run inside lambdas. */
     private void attemptExpr(Expr.Attempt e) {
         lambdaDepth = lambdaDepth + 1;
         attemptDepth = attemptDepth + 1;
@@ -1782,6 +1883,7 @@ import org.axl.compiler.ast.TypeRef;
         attemptDepth = attemptDepth - 1;
         lambdaDepth = lambdaDepth - 1;
     }
+    /** The arms are checked as the statements they become in the places where a `when` stands. */
     private void whenExpr(Expr.When w) {
         final var result = whenResults.get(w);
         final var gives = result == null;
@@ -1812,6 +1914,7 @@ import org.axl.compiler.ast.TypeRef;
         valueWhenDepth = outerDepth;
         pop();
     }
+    /** Java would give such a value a type like `Object & Serializable`, which no Axolotl type names. */
     private void checkBranchTypes(Pos pos, String construct, List<Expr> branches) {
         final var types = new LinkedHashSet<String>();
         for (final var b : branches) {
@@ -1827,6 +1930,7 @@ import org.axl.compiler.ast.TypeRef;
                     "`; give every branch the same type");
         }
     }
+    /** Java cannot give a type to a value that is null in every branch. */
     private void checkAllNull(Pos pos, String construct, List<Expr> branches) {
         if (branches.size() > 1 && (branches.stream().allMatch(b -> isNull(b)))) {
             error(pos, ErrorCode.SYNTAX, "every branch of this " + construct + " gives `null`; write `null` instead");
@@ -1882,6 +1986,7 @@ import org.axl.compiler.ast.TypeRef;
             statements(body);
         }
     }
+    /** The branch as it was meant: statements, then the `if` whose branches end with the values that go nowhere. */
     private void armWithIfOfValues(List<Stmt> body) {
         scope = new Scope(scope, false);
         for (final var stmt : body.subList(0, body.size() - 1)) {
@@ -1890,6 +1995,7 @@ import org.axl.compiler.ast.TypeRef;
         valueIf(body.getLast());
         pop();
     }
+    /** Each branch of the `if` is checked as a branch of the `when`: its last expression is a value, not a statement. */
     private void valueIf(Stmt stmt) {
         if (stmt instanceof Stmt.If stmt$1) {
             expr(stmt$1.condition());
@@ -1905,9 +2011,11 @@ import org.axl.compiler.ast.TypeRef;
     private boolean endsWithValue(List<Stmt> body) {
         return !body.isEmpty() && body.getLast() instanceof Stmt.ExprStmt;
     }
+    /** A branch that leaves with `break`, `continue` or `return` gets the error about leaving the `when`, which says it all. */
     private boolean endsWithJump(List<Stmt> body) {
         return !body.isEmpty() && (body.getLast() instanceof Stmt.Jump || body.getLast() instanceof Stmt.Return);
     }
+    /** `if (c) { Err("x") } else { Ok(v) }` as the last statement: its branches end with values that go nowhere. */
     private boolean endsWithIfOfValues(List<Stmt> body) {
         if (body.isEmpty()) {
             return false;
@@ -1925,6 +2033,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return elseBranch instanceof Stmt.Block elseBranch$2 && endsWithPlainValue(elseBranch$2.statements());
     }
+    /** A last statement that is an expression, such as `Ok(v)`, which would be the value of a branch. */
     private boolean endsWithPlainValue(List<Stmt> body) {
         if (body.isEmpty()) {
             return false;
@@ -1932,6 +2041,7 @@ import org.axl.compiler.ast.TypeRef;
         final var last = body.getLast();
         return last instanceof Stmt.ExprStmt last$1 && !(last$1.expr() instanceof Expr.Throw);
     }
+    /** All but the last statement are statements; the last is the value. */
     private void valueArm(List<Stmt> body) {
         scope = new Scope(scope, false);
         var i = 0;
@@ -1995,6 +2105,7 @@ import org.axl.compiler.ast.TypeRef;
         final var text = Nulls.map(c.constant(), $n1 -> $n1.text());
         return "true".equals(text) || "false".equals(text);
     }
+    /** Whether the constants are all the constants of an enum of this file, which leaves nothing for `else`. */
     private boolean coversEnum(Expr.When w) {
         final var named = new HashSet<String>();
         for (final var arm : w.arms()) {
@@ -2072,6 +2183,7 @@ import org.axl.compiler.ast.TypeRef;
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`" + name + "` ends a pipe and must be its last stage");
         }
     }
+    /** `map { if (c) Ok(x) else Err(e) }`: Java finds no common type for the branches without the element type. */
     private void mapToResults(Expr.Stage stage, Expr.Lambda lambda, @Nullable TypeRef declared) {
         final var body = lambda.body();
         final var last = (body.size() == 1 ? body.getFirst() : null);
@@ -2089,6 +2201,7 @@ import org.axl.compiler.ast.TypeRef;
                     "element type: declare the result as `val name: List<Result<T, E>> = ...`");
         }
     }
+    /** The loop of `mapResult` needs the element type of the list it builds. */
     private void mapResult(Expr.Stage stage, Expr.Lambda lambda, @Nullable TypeRef declared) {
         checkTryPlace(stage.pos(), "`mapResult`");
         final var body = lambda.body();
@@ -2159,6 +2272,7 @@ import org.axl.compiler.ast.TypeRef;
             scope.names.put("it", new Symbol(Kind.PARAM, l.pos(), null));
         }
     }
+    /** The expression of a body that is nothing else, other than a `try`. */
     private @Nullable Expr onlyExpression(List<Stmt> body) {
         if (body.size() != 1) {
             return null;
@@ -2175,6 +2289,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return body.getLast();
     }
+    /** A local, parameter or lambda parameter; file-level names do not count. */
     private @Nullable Symbol localLookup(String name) {
         @Nullable Scope s = scope;
         while (s != null && !s.fileScope) {
@@ -2235,6 +2350,7 @@ import org.axl.compiler.ast.TypeRef;
         final var f = current;
         return f != null && isMain(f);
     }
+    /** A name whose written type has no `?` holds a value. */
     private void warnNeverNull(Expr target, String fix) {
         if (!(target instanceof Expr.Name target$1)) {
             return;
@@ -2246,6 +2362,7 @@ import org.axl.compiler.ast.TypeRef;
                     "`" + target$1.name() + "` has the type `" + written.name() + "`, which is never null; " + fix));
         }
     }
+    /** Nullness is written as `?`; the values of an annotation are constants, as in Java. */
     private void annotations(List<Decl.Annotation> list) {
         for (final var a : list) {
             final var simple = a.name().substring(a.name().lastIndexOf('.') + 1);
@@ -2260,6 +2377,10 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /**
+     * An annotation of a nullness package by its import or qualified name. One without an import is JSpecify's, which
+     * the generated Java imports, or unknown.
+     */
     private boolean isNullness(String name) {
         if (!NULLNESS_ANNOTATIONS.contains(name.substring(name.lastIndexOf('.') + 1))) {
             return false;
@@ -2285,6 +2406,7 @@ import org.axl.compiler.ast.TypeRef;
             annotationArg(element);
         }
     }
+    /** `.class` follows a type name: `String.class`, `java.util.List.class`, `Shapes.Circle.class`. */
     private void classLiteral(Expr.ClassLiteral e) {
         final var path = Expr.pathName(e.target());
         final var target = e.target();
@@ -2296,6 +2418,7 @@ import org.axl.compiler.ast.TypeRef;
             staticNames.add(target$1);
         }
     }
+    /** `s == null` on a name that is never null is always false. */
     private void nullComparison(Expr.Binary e) {
         if (!e.op().equals("==") && !e.op().equals("!=")) {
             return;
@@ -2307,6 +2430,7 @@ import org.axl.compiler.ast.TypeRef;
             warnNeverNull(e.right(), "this comparison is always " + always);
         }
     }
+    /** `int`, `void` and `Integer` are Java's names, which Java accepts in the generated code too. */
     private void writtenType(@Nullable TypeRef type, boolean isResult) {
         if (type == null) {
             return;
@@ -2379,8 +2503,13 @@ import org.axl.compiler.ast.TypeRef;
     private static final Set<String> VALUE_TYPES = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Character");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
             "TreeSet", "Collection");
+    /**
+     * The parameters of a function or constructor of the build that a call may run, with the type parameters of it and of its
+     * type, and the file that declares it, whose imports tell what the types of the parameters are.
+     */
     @SuppressWarnings("EffectivelyPrivate") private record Callee(List<Expr.Param> params, boolean vararg, List<String> typeParams, SourceFile file) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
+    /** type is the written type of a local, or null. */
     public record Symbol(Kind kind, Pos pos, @Nullable TypeRef type) {
         public Symbol {
             Nulls.param(kind, "kind");
@@ -2424,6 +2553,11 @@ import org.axl.compiler.ast.TypeRef;
         final var constant = c.constant();
         return constant != null && constant.text().equals("null");
     }
+    /**
+     * A lone `attempt` whose handler does something, a call or a `throw`, is a statement: `{ -> attempt
+     * conn.commit() else e -> log(e) }` is the body of a Runnable. In a pipe stage that gives a value, such
+     * as `map`, it is the value instead.
+     */
     public static boolean isAttemptStatement(Expr e, boolean valueStage) {
         Nulls.param(e, "e");
         final var inner = unparenthesized(e);
@@ -2433,6 +2567,7 @@ import org.axl.compiler.ast.TypeRef;
         final var handler = unparenthesized(inner$1.handler());
         return handler instanceof Expr.Call handler$2 || handler instanceof Expr.GenericNew handler$3 || handler instanceof Expr.Throw handler$4;
     }
+    /** An `if` or `when` with an `Ok(...)` or `Err(...)` branch, also in an `else if` or a nested `if`. */
     private static boolean buildsResult(Expr e) {
         final var inner = unparenthesized(e);
         if (inner instanceof Expr.Conditional inner$1) {
@@ -2455,12 +2590,14 @@ import org.axl.compiler.ast.TypeRef;
     private static boolean isTypeDecl(Decl decl) {
         return decl instanceof Decl.DataClass decl$1 || decl instanceof Decl.Interface decl$2 || decl instanceof Decl.ClassDecl decl$3 || decl instanceof Decl.EnumDecl decl$4;
     }
+    /** The method of `Object` with the same parameters whose name is one letter or the case away from the method's, or null. */
     private static @Nullable String objectMethodLike(Decl.Function m) {
         final var type = (m.params().size() == 1 ? m.params().getFirst().type() : null);
         final var takesObject = type != null && (type.name().equals("Object") || type.name().equals("java.lang.Object"));
         final List<String> candidates = (m.params().isEmpty() ? List.of("toString", "hashCode") : (takesObject ? List.of("equals") : List.of()));
         return Nulls.first(candidates.stream().filter(c -> !c.equals(m.name()) && (c.equalsIgnoreCase(m.name()) || oneEditApart(c, m.name()))).iterator());
     }
+    /** Whether one letter changed, added or removed turns one name into the other. */
     private static boolean oneEditApart(String a, String b) {
         if (Math.abs(a.length() - b.length()) > 1) {
             return false;
@@ -2515,6 +2652,7 @@ import org.axl.compiler.ast.TypeRef;
     private static Expr unparenthesized(Expr e) {
         return (e instanceof Expr.Paren e$1 ? unparenthesized(e$1.inner()) : e);
     }
+    /** Whether an expression can stand as a statement: it calls something or creates an object. */
     private static boolean doesSomething(Expr e) {
         switch (e) {
             case Expr.Paren e$1 -> {

@@ -187,6 +187,11 @@ public class AxlPlugin implements Plugin<Project> {
             errorprone.check("LoopOverCharArray", CheckSeverity.OFF);
             // Takes Bean Validation's `@NotNull` on a nullable field for a nullness annotation (see JavaCompilation).
             errorprone.check("MultipleNullnessAnnotations", CheckSeverity.OFF);
+            // Misread the Javadoc that doc comments become, see JavaCompilation.JAVADOC_OFF.
+            errorprone.check("InvalidBlockTag", CheckSeverity.OFF);
+            errorprone.check("InvalidInlineTag", CheckSeverity.OFF);
+            errorprone.check("InvalidParam", CheckSeverity.OFF);
+            errorprone.check("MissingSummary", CheckSeverity.OFF);
             errorprone.option("NullAway:JSpecifyMode", "true");
             errorprone.option("NullAway:OnlyNullMarked", "true");
         });

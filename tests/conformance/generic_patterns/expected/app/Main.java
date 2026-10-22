@@ -7,6 +7,7 @@ import app.Options.Some;
 
 @NullMarked public final class Main {
     private Main() {}
+    /** The type of `parsed` comes from another file, so the translator does not know its arguments. */
     public static String show(String s) {
         Nulls.param(s, "s");
         final var parsed = Options.parse(s);

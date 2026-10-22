@@ -1,6 +1,7 @@
 package org.axl.compiler.ast
 
 import java.util.List
+import java.util.Map
 
 /** packageName is null when the file has no package clause. */
 data class SourceFile(
@@ -9,5 +10,7 @@ data class SourceFile(
     val packagePos: Pos?,
     val packageName: String?,
     val imports: List<Import>,
-    val decls: List<Decl>
+    val decls: List<Decl>,
+    /** The text of each doc comment by where the declaration it documents starts. */
+    val docs: Map<Pos, String>
 )

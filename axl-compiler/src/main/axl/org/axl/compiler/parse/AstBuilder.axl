@@ -2,6 +2,7 @@ package org.axl.compiler.parse
 
 import java.util.ArrayList
 import java.util.List
+import java.util.Map
 import java.util.Set
 import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.Token
@@ -141,7 +142,8 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext
 
 /* Turns an ANTLR parse tree without syntax errors into the AST. */
 
-fn build(path: String, className: String, ctx: CompilationUnitContext) -> SourceFile {
+/** docs: the text of each doc comment by the position of the token after it. */
+fn build(path: String, className: String, ctx: CompilationUnitContext, docs: Map<Pos, String>) -> SourceFile {
     val packageDecl = ctx.packageDecl()
     val packagePos: Pos? = if (packageDecl == null) null else pos(packageDecl.start)
     val packageName: String? = if (packageDecl == null) null else packageDecl.qualifiedName().getText()
@@ -156,7 +158,7 @@ fn build(path: String, className: String, ctx: CompilationUnitContext) -> Source
             decls.add(decl)
         }
     }
-    return SourceFile(path, className, packagePos, packageName, imports, decls)
+    return SourceFile(path, className, packagePos, packageName, imports, decls, docs)
 }
 
 fn pos(token: Token) -> Pos = Pos(token.getLine(), token.getCharPositionInLine() + 1)
@@ -208,7 +210,8 @@ private fn buildEnum(enumeration: EnumDeclContext) -> Decl.EnumDecl {
     val arguments = enumeration.enumConstant() |> map { c -> buildArguments(c.arguments()) }
     return EnumDecl(pos(enumeration.start), pos(enumeration.identifier().start), enumeration.PRIVATE() != null,
         nameOf(enumeration.identifier()), constants, buildAnnotations(enumeration.annotation()), buildFields(enumeration.field()),
-        arguments, buildTypes(enumeration.type()), enumeration.functionDecl() |> map { f -> buildFunction(f) })
+        arguments, buildTypes(enumeration.type()), enumeration.functionDecl() |> map { f -> buildFunction(f) },
+        enumeration.enumConstant() |> map { c -> pos(c.start) })
 }
 
 private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {

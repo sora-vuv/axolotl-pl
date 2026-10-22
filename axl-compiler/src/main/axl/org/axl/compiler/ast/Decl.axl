@@ -137,7 +137,9 @@ data class EnumDecl(
     /** The interfaces after the colon. */
     val supertypes: List<TypeRef>,
     /** The methods after the constants, which read the fields by name as a data class's do. */
-    val methods: List<Function>
+    val methods: List<Function>,
+    /** Where each constant starts, in the order of the constants. */
+    val constantPositions: List<Pos>
 ) : Decl
 
 /** isLate: `late var spec: CommandSpec`, which has no value until a framework sets it, and no init. */

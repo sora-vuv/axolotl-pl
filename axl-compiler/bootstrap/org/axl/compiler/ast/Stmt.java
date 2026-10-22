@@ -5,6 +5,7 @@ import java.util.List;
 
 @NullMarked public sealed interface Stmt {
     Pos pos();
+    /** `val` or `var`; type is null when it is left to javac. */
     public record Local(
             Pos pos,
             Pos namePos,
@@ -32,6 +33,12 @@ import java.util.List;
             Nulls.param(pos, "pos");
         }
     }
+    /**
+     * `use (val reader = open()) { ... } else e -> handler`: the resource is closed after the block, and the
+     * handler, a call or a `throw`, runs when opening, the block or closing throws. handler is null without `else`;
+     * errorType is the class `else e: IOException ->` catches, null for any `Exception`. name and namePos are null for
+     * `use (hold(lock)) { ... }`, whose block does not need the resource.
+     */
     public record Use(
             Pos pos,
             @Nullable Pos namePos,
@@ -49,11 +56,16 @@ import java.util.List;
             Nulls.param(body, "body");
         }
     }
+    /** `break` or `continue`, inside a loop. */
     public record Jump(Pos pos, boolean isBreak) implements Stmt {
         public Jump {
             Nulls.param(pos, "pos");
         }
     }
+    /**
+     * `attempt call() else e -> exit` on a line of its own, where exit, a Jump or a Return, leaves the loop or the
+     * function when the call throws. errorName and errorNamePos are null without `e ->`, errorType without `e: T ->`.
+     */
     public record AttemptExit(
             Pos pos,
             Expr body,
@@ -67,6 +79,7 @@ import java.util.List;
             Nulls.param(exit, "exit");
         }
     }
+    /** elseBranch is null, a Block or another If. */
     public record If(Pos pos, Expr condition, Block then, @Nullable Stmt elseBranch) implements Stmt {
         public If {
             Nulls.param(pos, "pos");
@@ -81,6 +94,7 @@ import java.util.List;
             Nulls.param(body, "body");
         }
     }
+    /** `for (name in iterable) { ... }`. */
     public record For(Pos pos, Pos namePos, String name, Expr iterable, Block body) implements Stmt {
         public For {
             Nulls.param(pos, "pos");
@@ -90,6 +104,10 @@ import java.util.List;
             Nulls.param(body, "body");
         }
     }
+    /**
+     * `for (name in from until to step by) { ... }`: kind is `until`, `..` or `downTo`, and step is null without
+     * `step`. Java counts with a plain `for`, without a range object.
+     */
     public record Count(
             Pos pos,
             Pos namePos,

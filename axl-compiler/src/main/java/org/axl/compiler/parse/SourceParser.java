@@ -2,6 +2,7 @@ package org.axl.compiler.parse;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,6 +26,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
 import org.axl.compiler.LargeStack;
+import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 
 public final class SourceParser {
@@ -183,6 +185,45 @@ public final class SourceParser {
                 ? all.get(previousCode(all, dot)).getText() + "." : "";
         return "backticks quote only a name that is an Axolotl keyword, such as Mockito's `when`; write this one as it is: `"
                 + owner + name + "`";
+    }
+
+    /**
+     * The doc comments by the position of the token after each, where the declaration they document starts: their text
+     * without the delimiters and the `*` that starts a line. Java reads a backslash before `u` as an escape, also in a comment.
+     */
+    private static Map<Pos, String> docComments(List<Token> tokens) {
+        Map<Pos, String> docs = new HashMap<>();
+        String doc = null;
+        for (Token token : tokens) {
+            if (token.getType() == AxolotlLexer.BLOCK_COMMENT) {
+                doc = token.getText().startsWith("/**") && !token.getText().equals("/**/") ? docText(token.getText()) : null;
+            } else if (token.getChannel() == Token.DEFAULT_CHANNEL) {
+                if (doc != null && !doc.isEmpty()) {
+                    docs.put(new Pos(token.getLine(), token.getCharPositionInLine() + 1), doc.replace("\\u", "&#92;u"));
+                }
+                doc = null;
+            }
+        }
+        return docs;
+    }
+
+    private static String docText(String comment) {
+        List<String> lines = new ArrayList<>();
+        for (String line : comment.substring(3, comment.length() - 2).split("\n", -1)) {
+            String text = line.stripLeading();
+            if (text.startsWith("*")) {
+                text = text.substring(1);
+                text = text.startsWith(" ") ? text.substring(1) : text;
+            }
+            lines.add(text.stripTrailing());
+        }
+        while (!lines.isEmpty() && lines.getFirst().isEmpty()) {
+            lines.removeFirst();
+        }
+        while (!lines.isEmpty() && lines.getLast().isEmpty()) {
+            lines.removeLast();
+        }
+        return String.join("\n", lines);
     }
 
     private static boolean closesBracket(List<Token> all, int i) {
@@ -982,7 +1023,7 @@ public final class SourceParser {
             }
         }
         try {
-            return new Result(AstBuilder.build(path, className, tree), diagnostics);
+            return new Result(AstBuilder.build(path, className, tree, docComments(tokens.getTokens())), diagnostics);
         } catch (Rejected e) {
             diagnostics.add(AxlDiagnostic.error(path, e.pos.line(), e.pos.column(), ErrorCode.SYNTAX, e.getMessage()));
             return new Result(null, diagnostics);

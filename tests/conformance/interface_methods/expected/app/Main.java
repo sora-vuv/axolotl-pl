@@ -6,6 +6,7 @@ import java.util.List;
 
 @NullMarked public final class Main {
     private Main() {}
+    /** What a store of notes gives: values and methods that each implementation writes. */
     public interface Notes {
         String name();
         int add(String text);

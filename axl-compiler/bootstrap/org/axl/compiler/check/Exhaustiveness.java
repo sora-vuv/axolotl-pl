@@ -13,6 +13,7 @@ import org.axl.compiler.ast.TypeRef;
 
 @NullMarked public final class Exhaustiveness {
     private Exhaustiveness() {}
+    /** The constants of an enum of the package that the `when` names some of but not all, or null. */
     public static @Nullable String missingConstants(Expr.When w, SourceFile file, List<SourceFile> siblings) {
         Nulls.param(w, "w");
         Nulls.param(file, "file");
@@ -30,6 +31,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** What to add to a `when` whose `is` branches test classes that implement an interface of the package, or null. */
     public static @Nullable String typesProblem(Expr.When w, SourceFile file, List<SourceFile> siblings) {
         Nulls.param(w, "w");
         Nulls.param(file, "file");
@@ -45,6 +47,11 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /**
+     * What to add to a `when` whose `is` branches test classes of the classpath that a sealed type of the
+     * classpath permits, or null. A class the build declares is left to typesProblem, even when an older
+     * build of it is on the classpath.
+     */
     public static @Nullable String libraryTypesProblem(Expr.When w, SourceFile file, List<SourceFile> siblings, JavaClasses classes) {
         Nulls.param(w, "w");
         Nulls.param(file, "file");
@@ -72,7 +79,9 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** An enum of the classpath, `DayOfWeek`, and the constants a `when` names with its name, `DayOfWeek.MONDAY`. */
     @SuppressWarnings("EffectivelyPrivate") private record LibraryEnum(String name, List<String> constants, Set<String> named) {}
+    /** The enum of the classpath whose constants are all the `when` names, or null. */
     private static @Nullable LibraryEnum libraryEnum(Expr.When w, SourceFile file, JavaClasses classes) {
         @Nullable String prefix = null;
         final var named = new HashSet<String>();
@@ -97,6 +106,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return new LibraryEnum(name, library.shape().constants(), named);
     }
+    /** Whether the `when` names every constant of an enum of the classpath, which leaves nothing for `else`. */
     public static boolean coversLibraryEnum(Expr.When w, SourceFile file, JavaClasses classes) {
         Nulls.param(w, "w");
         Nulls.param(file, "file");
@@ -104,6 +114,7 @@ import org.axl.compiler.ast.TypeRef;
         final var e = libraryEnum(w, file, classes);
         return e != null && e.named().containsAll(e.constants());
     }
+    /** The constants of an enum of the classpath that the `when` names some of but not all, or null. */
     public static @Nullable String missingLibraryConstants(Expr.When w, SourceFile file, JavaClasses classes) {
         Nulls.param(w, "w");
         Nulls.param(file, "file");
@@ -128,6 +139,7 @@ import org.axl.compiler.ast.TypeRef;
     private static List<String> implementationsOf(String name, SourceFile file, List<SourceFile> siblings) {
         return declsOf(file, siblings).stream().filter(d -> extendsType(d, name)).map(Nulls.nonNull(d -> nameOf(d))).toList();
     }
+    /** The declarations of the file and of the other files of its package, which a `when` may name as well. */
     public static List<Decl> declsOf(SourceFile file, List<SourceFile> siblings) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -194,6 +206,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return names;
     }
+    /** The types the `is` branches test, as written. */
     private static List<String> writtenTypes(Expr.When w) {
         final var names = new ArrayList<String>();
         for (final var arm : w.arms()) {

@@ -14,13 +14,22 @@ import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.check.TypeInference;
 
+/**
+ * The names some code reads: as a name, as a name inside a lambda it writes, and as the member of a value. Whether a
+ * private class parameter needs a field depends on where it is read.
+ */
 @NullMarked public final class Reads {
     public final Set<String> names = new HashSet<String>();
     public final Set<String> inLambdas = new HashSet<String>();
     public final Set<String> members = new HashSet<String>();
     public final Set<String> assigned = new HashSet<String>();
     public int lambdas = 0;
+    /** Whether the lambdas Java gets for `?:`, `?.` and `attempt` count as lambdas too. */
     public boolean expansions = false;
+    /**
+     * When set, `members` holds only the member reads that may be of this class: through `this` in its own code,
+     * or through a value whose type is the class or not known. file and siblings are the build being read.
+     */
     public Decl.@Nullable ClassDecl memberOf = null;
     public @Nullable SourceFile file = null;
     public List<SourceFile> siblings = List.of();
@@ -127,6 +136,7 @@ import org.axl.compiler.check.TypeInference;
             }
         }
     }
+    /** `other.limit` may read the parameter `limit` of the class `memberOf` when `other` is one, or may be. */
     private boolean readsMember(Expr.Member e) {
         final var c = memberOf;
         final var inFile = file;
@@ -251,6 +261,7 @@ import org.axl.compiler.check.TypeInference;
             }
         }
     }
+    /** The type of a local's value, when member reads are resolved; null otherwise or when not known. */
     private @Nullable TypeRef localType(Expr init) {
         final var inFile = file;
         if (memberOf == null || inFile == null) {
@@ -326,6 +337,7 @@ import org.axl.compiler.check.TypeInference;
             }
         }
     }
+    /** The members of a class or data class with their types, which its code reads by name. */
     private static Map<String, TypeRef> ownerTypesOf(Decl d, SourceFile file, List<SourceFile> siblings) {
         final var types = new HashMap<String, TypeRef>();
         if (d instanceof Decl.ClassDecl d$1) {
@@ -340,6 +352,14 @@ import org.axl.compiler.check.TypeInference;
         }
         return types;
     }
+    /**
+     * The private `val` parameters of a class that only its constructor reads, in the values of properties and of the
+     * superclass: they need no field, which Error Prone would report as never read. A parameter keeps its field when a
+     * method, a lambda written in a property or another constructor reads its name, when a file of the build reads a
+     * member of that name through `this` in the class or through a value that is or may be of the class (javac then
+     * reports a read from outside the class as private), when an interface requires a value of that name, when it carries
+     * annotations, which Java puts on the field, and when nothing reads it, which Error Prone reports.
+     */
     public static Set<String> constructorOnly(Decl.ClassDecl c, SourceFile file, List<SourceFile> siblings, Set<String> required) {
         Nulls.param(c, "c");
         Nulls.param(file, "file");

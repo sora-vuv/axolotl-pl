@@ -1,0 +1,86 @@
+package app
+
+import java.util.List
+
+// Doc comments become the Javadoc of the generated declarations; a data class documents its fields with `@param`.
+
+/**
+ * A shelf of books.
+ *
+ * Two paragraphs.
+ */
+data class Shelf(
+    /** Rows per page when the client does not ask for a size. */
+    val pageSize: Int,
+    /**
+     * The titles,
+     * in order.
+     */
+    val titles: List<String>
+)
+
+/** Only its fields are documented. */
+data class Point(val x: Int, /** The height. */ val y: Int)
+
+data class Bare(/** The one field. */ val value: Int)
+
+/** A color. */
+enum Color {
+    /** Red, the first. */
+    RED,
+    /**
+     * Green,
+     * the second.
+     */
+    GREEN,
+    BLUE
+}
+
+/** Something with a name. */
+interface Named {
+    /** The name. */
+    val name: String
+
+    /** What it says. */
+    fn greeting() -> String
+
+    /** Says hello. */
+    fn hello() -> String = "hello " + name
+}
+
+/** Counts from a start, see C:\users for nothing. */
+class Counter(/** The start. */ val start: Int) : Named {
+    /** The count so far. */
+    var count: Int = 0
+
+    /** A counter from zero. */
+    constructor() = this(0)
+
+    /**
+     * Adds to the count.
+     * @param by how many
+     * @return the new count
+     */
+    fn add(by: Int) -> Int {
+        count += by
+        return count
+    }
+
+    fn name() -> String = "counter"
+
+    fn greeting() -> String = "hi"
+}
+
+/** The answer. */
+val answer: Int = 42
+
+/** Runs. */
+fn main() {
+    /** Not a doc of anything. */
+    val c = Counter()
+    println(c.add(2) + answer)
+    println(c.hello())
+    println(Color.GREEN)
+    println(Shelf(1, List.of("a")))
+    println(Point(1, 2).y() + Bare(3).value())
+}

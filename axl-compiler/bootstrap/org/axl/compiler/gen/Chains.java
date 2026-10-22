@@ -7,6 +7,7 @@ import org.axl.compiler.ast.Expr;
 
 @NullMarked public final class Chains {
     private Chains() {}
+    /** args is null for a field access. */
     public record Step(String name, @Nullable List<Expr> args, boolean safe, int line) {
         public Step {
             Nulls.param(name, "name");

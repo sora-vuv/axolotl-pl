@@ -8,6 +8,7 @@ import org.jspecify.annotations.*;
         Nulls.param(s, "s");
         return Result.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
     }
+    /** Type tests inside an `if` body: a static check of the Java once crashed on the pattern variables. */
     public static String run(boolean flag, String s) {
         Nulls.param(s, "s");
         if (flag) {

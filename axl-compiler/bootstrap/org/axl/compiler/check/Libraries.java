@@ -10,12 +10,14 @@ import org.axl.compiler.ast.SourceFile;
 
 @NullMarked public final class Libraries {
     private Libraries() {}
+    /** A class the translator can read, with the canonical name it was found by. */
     public record Library(String name, ClassShape shape) {
         public Library {
             Nulls.param(name, "name");
             Nulls.param(shape, "shape");
         }
     }
+    /** The class a name written in a file stands for, or null when no class of that name can be read. */
     public static @Nullable Library classNamed(SourceFile file, JavaClasses classes, String name) {
         Nulls.param(file, "file");
         Nulls.param(classes, "classes");
@@ -28,6 +30,7 @@ import org.axl.compiler.ast.SourceFile;
         }
         return null;
     }
+    /** What Java would look up: the import of the first name, a class of the package of the file, or of `java.lang`. */
     private static List<String> candidates(SourceFile file, String name) {
         final var dot = name.indexOf(".");
         final var head = (dot < 0 ? name : name.substring(0, dot));

@@ -31,6 +31,8 @@ final class Columns {
     // A `catch (Exception e)` of `else e ->` sets the interrupt flag again: a line the .axl line has no part of.
     // The check of a parameter that Java code may pass null to, which the signature on the .axl line stands for.
     private static final Pattern PARAMETER_CHECK = Pattern.compile("^\\s*Nulls\\.param\\([\\w$]+, \"[\\w$]+\"\\);$");
+    // The Javadoc the generator writes from a doc comment, on lines of the declaration's .axl line.
+    private static final Pattern JAVADOC = Pattern.compile("^\\s*(?:/\\*\\*(?: .* \\*/)?|\\*(?: .*)?|\\*/)$");
     private static final Pattern KEPT_INTERRUPT = Pattern.compile("^\\s*if \\(\\w+ instanceof InterruptedException\\) Thread\\.currentThread\\(\\)\\.interrupt\\(\\);$");
 
     private Columns() {}
@@ -192,7 +194,8 @@ final class Columns {
     private static boolean counted(String[] javaLines, int line) {
         String javaText = javaLines[line - 1];
         return !JAVA_SIGNATURE.matcher(javaText).matches() && !KEPT_INTERRUPT.matcher(javaText).matches()
-                && !PARAMETER_CHECK.matcher(javaText).matches() && !splitSignature(javaLines, line);
+                && !JAVADOC.matcher(javaText).matches() && !PARAMETER_CHECK.matcher(javaText).matches()
+                && !splitSignature(javaLines, line);
     }
 
     /** Parameters on a line of their own: a signature split where an annotation stays on the line above the `fn`. */

@@ -13,6 +13,11 @@ import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
 
+/**
+ * Top-level values are static fields set in declaration order, so a value that reads a later one,
+ * directly or through functions of the file, sees null or zero. The properties of a class are set in
+ * order in its constructor, after its parameters, and the same holds for them.
+ */
 @NullMarked public final class InitOrder {
     public final SourceFile file;
     public final HashSet<String> visited;
@@ -103,6 +108,11 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /**
+     * Names an expression reads when it runs, following calls into functions of the file.
+     *
+     * hidden: parameters and locals in scope, which are not the top-level values of the same name.
+     */
     private void names(Expr expr, Set<String> hidden, Set<String> out) {
         switch (expr) {
             case Expr.Name expr$1 -> {
@@ -207,6 +217,10 @@ import org.axl.compiler.ast.TypeRef;
             method(c, "toString", out);
         }
     }
+    /**
+     * The class of this file an expression has: an object it creates, a parameter, local or top-level
+     * value, an element of a collection or a function result of that class.
+     */
     private Decl.@Nullable ClassDecl classOf(Expr e, Set<String> hidden) {
         final var created = constructed(e);
         if (created != null) {
@@ -248,6 +262,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** The type name of the elements of a collection: a parameter, local or value, or `List.of(a, ...)`. */
     private @Nullable String elementOf(Expr e, Set<String> hidden) {
         final var inner = unparenthesized(e);
         if (inner instanceof Expr.Name inner$1) {
@@ -273,6 +288,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** Remembers or forgets what a parameter or local holds, as a later one of the same name hides it. */
     private void track(String name, @Nullable String type, @Nullable String element) {
         if (type == null) {
             classes.remove(name);
@@ -285,6 +301,7 @@ import org.axl.compiler.ast.TypeRef;
             elements.put(name, element);
         }
     }
+    /** The class of this file that an expression creates an object of, if it is a constructor call. */
     private Decl.@Nullable ClassDecl constructed(Expr e) {
         final var inner = unparenthesized(e);
         if (inner instanceof Expr.Call inner$1 && inner$1.target() == null) {
@@ -323,6 +340,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** Creating an object runs the initializers of its properties. */
     private void constructor(Decl.ClassDecl c, Set<String> out) {
         if (!visited.add("new " + c.name())) {
             return;
@@ -377,6 +395,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** A lambda or function reference passed to a call is likely called by it. */
     private void arguments(String callee, List<Expr> args, Set<String> hidden, Set<String> out) {
         for (final var arg : args) {
             final var inner = unparenthesized(arg);
@@ -395,6 +414,10 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /**
+     * A call in the class of the file of a name that both a method and a function of the file take as many arguments:
+     * AXL010 rejects the pair, and which one the call means is not known.
+     */
     private boolean isAmbiguous(Expr.Call call) {
         final var c = owner;
         final var arity = call.args().size();
@@ -402,6 +425,7 @@ import org.axl.compiler.ast.TypeRef;
                 (Nulls.stream(c.methods()).anyMatch(m -> m.name().equals(call.name()) && m.params().size() == arity)) &&
                 (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && d$1.name().equals(call.name()) && d$1.params().size() == arity));
     }
+    /** What calling `this::m`, `Main::m` or `box::m` runs, where the box has a class of this file. */
     private void calledRef(Expr.MethodRef ref, Set<String> hidden, Set<String> out) {
         if (isThisClass(ref.target()) || isThis(ref.target())) {
             function(ref.name(), out);
@@ -438,6 +462,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** A value or property initializer, which sees none of the locals of the code that reads it. */
     private void calledValue(Expr init, Set<String> out) {
         final var outerClasses = classes;
         final var outerElements = elements;
@@ -451,6 +476,7 @@ import org.axl.compiler.ast.TypeRef;
         classes = outerClasses;
         elements = outerElements;
     }
+    /** element: the type name of the single parameter, as in a stage of a pipe over a collection. */
     private void lambdaBody(Expr.Lambda lambda, Set<String> hidden, Set<String> out, @Nullable String element) {
         final var outerClasses = classes;
         final var outerElements = elements;
@@ -516,6 +542,7 @@ import org.axl.compiler.ast.TypeRef;
         classes = outerClasses;
         elements = outerElements;
     }
+    /** `Main.names` and `app.Main.names` name a value of this file too. */
     private boolean isThisClass(Expr target) {
         final var text = dotted(target);
         if (text == null) {
@@ -525,6 +552,7 @@ import org.axl.compiler.ast.TypeRef;
         final var qualified = (packageName.isEmpty() ? file.className() : packageName + "." + file.className());
         return text.equals(file.className()) || text.equals(qualified);
     }
+    /** A local hides the value of the same name from its declaration to the end of its block. */
     private void statements(List<Stmt> statements, Set<String> hidden, Set<String> out) {
         final var scope = new HashSet<String>(hidden);
         for (final var stmt : statements) {
@@ -616,18 +644,21 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
     }
+    /** A value and a later value it reads while it is initialized. */
     public record Problem(Decl.Value value, String later) {
         public Problem {
             Nulls.param(value, "value");
             Nulls.param(later, "later");
         }
     }
+    /** A property of a class and a later property it reads while it is initialized. */
     public record PropertyProblem(Decl.Property property, String later, @Nullable Kept kept) {
         public PropertyProblem {
             Nulls.param(property, "property");
             Nulls.param(later, "later");
         }
     }
+    /** A method reference, `this::count`, passed to a constructor, `Rule`, which may or may not run it. */
     public record Kept(String ref, String callee) {
         public Kept {
             Nulls.param(ref, "ref");
@@ -644,6 +675,7 @@ import org.axl.compiler.ast.TypeRef;
     }
     private static final Set<String> ELEMENT_GETTERS = Set.of("get", "getFirst", "getLast", "first", "last");
     private static final Set<String> SAME_ELEMENTS = Set.of("filter", "sorted", "distinct", "peek", "limit", "skip", "takeWhile", "dropWhile");
+    /** The last type argument, which is the element of a list or set and the value of a map. */
     private static @Nullable String elementName(TypeRef type) {
         return (type.args().isEmpty() ? null : type.args().get(type.args().size() - 1).name());
     }

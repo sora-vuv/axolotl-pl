@@ -46,6 +46,15 @@ public final class JavaCompilation {
     public static final String MULTIPLE_NULLNESS_OFF = "-Xep:MultipleNullnessAnnotations:OFF";
 
     /**
+     * A doc comment becomes the Javadoc of the generated declaration. Error Prone's checks of its tags take text that is
+     * fine in Axolotl for a tag, such as a line that starts with `@Transactional`, and do not know that the parameter of
+     * a `vararg` is named with a `$` in Java; a data class whose fields alone are documented has a Javadoc of `@param`
+     * tags without a summary.
+     */
+    public static final String JAVADOC_OFF = "-Xep:InvalidBlockTag:OFF -Xep:InvalidInlineTag:OFF -Xep:InvalidParam:OFF "
+            + "-Xep:MissingSummary:OFF";
+
+    /**
      * The plugin argument; NullAway only checks classes annotated with {@code @NullMarked}. `f() == f()`
      * is only a warning, since the two calls can give different values, and `import fn` is meant to
      * import a static method by its plain name, which BadImport would flag. InlineMeSuggester asks for
@@ -54,12 +63,13 @@ public final class JavaCompilation {
      * an error again when it is not inside `attempt`, which handles the failure (see Messages).
      * AlreadyChecked crashes on the `var` of a record pattern, `x instanceof Ok(var v)`, inside an `if`.
      * LoopOverCharArray asks for `charAt` in place of `for (c in s.toCharArray())`, Axolotl's only loop over
-     * the characters of a string. For MultipleNullnessAnnotations, see {@link #MULTIPLE_NULLNESS_OFF}.
+     * the characters of a string. For MultipleNullnessAnnotations, see {@link #MULTIPLE_NULLNESS_OFF}, and for the checks
+     * of Javadoc {@link #JAVADOC_OFF}.
      */
     public static final String ERROR_PRONE_PLUGIN = "-Xplugin:ErrorProne -Xep:NullAway:ERROR -Xep:NarrowingCompoundAssignment:ERROR "
             + "-Xep:ReferenceEquality:ERROR -Xep:IdentityBinaryExpression:WARN -Xep:AlwaysThrows:WARN -Xep:AlreadyChecked:OFF -Xep:BadImport:OFF "
             + "-Xep:InlineMeSuggester:OFF -Xep:LoopOverCharArray:OFF -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:OnlyNullMarked=true "
-            + MULTIPLE_NULLNESS_OFF;
+            + MULTIPLE_NULLNESS_OFF + " " + JAVADOC_OFF;
 
     public record Outcome(boolean success, List<Diagnostic<? extends JavaFileObject>> diagnostics) {}
 

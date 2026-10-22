@@ -8,6 +8,10 @@ import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.check.Analysis;
 
+/**
+ * Finds `var` locals referenced inside the lambdas that `?:`, `?.` and `attempt` expand to.
+ * Java lambdas only capture effectively final variables, so those need a final copy.
+ */
 @NullMarked public final class Captures {
     public final Analysis analysis;
     public final LinkedHashSet<String> names;
@@ -195,6 +199,7 @@ import org.axl.compiler.check.Analysis;
         Nulls.param(analysis, "analysis");
         return capturedIn(expr, analysis, false);
     }
+    /** rootElvisInlined: a `?:` at the root expands without a lambda. */
     public static List<String> capturedIn(Expr expr, Analysis analysis, boolean rootElvisInlined) {
         Nulls.param(expr, "expr");
         Nulls.param(analysis, "analysis");
@@ -207,6 +212,7 @@ import org.axl.compiler.check.Analysis;
         }
         return new ArrayList<String>(captures.names);
     }
+    /** The call of an `attempt` that leaves: its exit is a statement of its own, which copies what it needs itself. */
     public static List<String> inAttemptCall(Expr body, Analysis analysis) {
         Nulls.param(body, "body");
         Nulls.param(analysis, "analysis");
@@ -214,6 +220,7 @@ import org.axl.compiler.check.Analysis;
         captures.visit(body, true);
         return new ArrayList<String>(captures.names);
     }
+    /** An `attempt` that becomes a Java `try`: its body and handler are no lambdas, so only nested ones count. */
     public static List<String> inTryCatch(Expr.Attempt a, Analysis analysis) {
         Nulls.param(a, "a");
         Nulls.param(analysis, "analysis");
@@ -222,6 +229,7 @@ import org.axl.compiler.check.Analysis;
         captures.visit(a.handler(), false);
         return new ArrayList<String>(captures.names);
     }
+    /** A safe chain used as a statement expands to `if` checks, so only nested lambdas count. */
     public static List<String> inStatementChain(Chains.Chain chain, Analysis analysis) {
         Nulls.param(chain, "chain");
         Nulls.param(analysis, "analysis");

@@ -1,0 +1,4 @@
+package app
+
+/** The settings, the type of its file. */
+data class Settings(/** The port. */ val port: Int)
