@@ -80,6 +80,8 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
     private final JCDiagnostic.Factory factory;
     private final JavaFileManager fileManager;
     private final List<DiagnosticsPlugin.Root> roots;
+    // The sources of the source sets this one compiles against, read only for the imports that messages name.
+    private final List<DiagnosticsPlugin.Root> context;
     private OtherFiles otherFiles;
     private final Map<Path, Mapping> mappings = new HashMap<>();
     private final Set<String> reported = new HashSet<>();
@@ -89,23 +91,26 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
     // The Error Prone checks whose first warning has named them.
     private final Set<String> namedChecks = new HashSet<>();
 
-    AxlDiagnosticHandler(Context context, List<DiagnosticsPlugin.Root> roots) {
+    AxlDiagnosticHandler(Context context, List<DiagnosticsPlugin.Root> roots, List<DiagnosticsPlugin.Root> contextRoots) {
         this.log = Log.instance(context);
         this.factory = JCDiagnostic.Factory.instance(context);
         this.fileManager = context.get(JavaFileManager.class);
         this.roots = roots;
+        this.context = contextRoots;
         install(log);
         withColumns(log);
     }
 
     /**
      * The other generated files, read at the first error, so that a message about a type of another .axl file names the
-     * import it needs, as the `axl` command does.
+     * import it needs, as the `axl` command does; also a type of the main sources that a test uses.
      */
     private OtherFiles otherFiles() {
         if (otherFiles == null) {
             List<GeneratedSource> sources = new ArrayList<>();
-            for (DiagnosticsPlugin.Root root : roots) {
+            List<DiagnosticsPlugin.Root> all = new ArrayList<>(roots);
+            all.addAll(context);
+            for (DiagnosticsPlugin.Root root : all) {
                 try {
                     sources.addAll(GeneratedSources.load(root.generated(), root.sources(), Path::toString));
                 } catch (IOException | UncheckedIOException e) {

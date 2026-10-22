@@ -19,6 +19,11 @@ public final class DiagnosticsPlugin implements Plugin {
 
     public static final String NAME = "AxlDiagnostics";
     public static final String STRICT = "strict";
+    /**
+     * Marks the generated Java and .axl directories of a source set that this one compiles against, such as main for
+     * test: an unknown name declared there gets the import it needs, as one of the compiled files does.
+     */
+    public static final String CONTEXT = "context:";
 
     /** A directory of generated Java and the .axl source directory it was generated from. */
     public record Root(Path generated, Path sources) {
@@ -26,6 +31,11 @@ public final class DiagnosticsPlugin implements Plugin {
         /** File URIs do not escape `=`, which separates the two directories. */
         public String argument() {
             return uri(generated) + "=" + uri(sources);
+        }
+
+        /** The argument for the sources of another source set that this one compiles against, see {@link #CONTEXT}. */
+        public String contextArgument() {
+            return CONTEXT + argument();
         }
 
         private static String uri(Path dir) {
@@ -50,16 +60,19 @@ public final class DiagnosticsPlugin implements Plugin {
     @Override
     public void init(JavacTask task, String... args) {
         List<Root> roots = new ArrayList<>();
+        List<Root> context = new ArrayList<>();
         boolean strict = false;
         for (String arg : args) {
             if (arg.equals(STRICT)) {
                 strict = true;
+            } else if (arg.startsWith(CONTEXT)) {
+                context.add(Root.parse(arg.substring(CONTEXT.length())));
             } else {
                 roots.add(Root.parse(arg));
             }
         }
         if (!roots.isEmpty()) {
-            new AxlDiagnosticHandler(((BasicJavacTask) task).getContext(), roots);
+            new AxlDiagnosticHandler(((BasicJavacTask) task).getContext(), roots, context);
         }
         NullAwayReports nullAwayReports = nullAwayReports(task);
         if (nullAwayReports != null) {

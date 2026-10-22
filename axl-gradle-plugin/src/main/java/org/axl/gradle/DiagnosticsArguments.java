@@ -7,6 +7,7 @@ import org.axl.javac.DiagnosticsPlugin;
 import org.axl.javac.SharedPlugins;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.Internal;
@@ -26,6 +27,10 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
     @Internal
     public abstract ConfigurableFileCollection getSourceDirs();
 
+    /** The arguments for the source sets this one compiles against, such as main for test (see DiagnosticsPlugin.CONTEXT). */
+    @Internal
+    public abstract ListProperty<String> getContext();
+
     @Input
     public abstract Property<Boolean> getStrictNull();
 
@@ -38,6 +43,9 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
         Path generated = getGeneratedDir().get().getAsFile().toPath();
         for (File sources : getSourceDirs()) {
             option.append(' ').append(new DiagnosticsPlugin.Root(generated, sources.toPath()).argument());
+        }
+        for (String context : getContext().get()) {
+            option.append(' ').append(context);
         }
         if (getStrictNull().get()) {
             option.append(" strict");

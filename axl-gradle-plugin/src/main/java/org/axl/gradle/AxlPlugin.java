@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import net.ltgt.gradle.errorprone.CheckSeverity;
 import net.ltgt.gradle.errorprone.ErrorProneOptions;
 import net.ltgt.gradle.errorprone.ErrorPronePlugin;
+import org.axl.javac.DiagnosticsPlugin;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
@@ -144,6 +145,9 @@ public class AxlPlugin implements Plugin<Project> {
             DiagnosticsArguments diagnostics = project.getObjects().newInstance(DiagnosticsArguments.class);
             diagnostics.getGeneratedDir().set(generate.flatMap(GenerateAxlTask::getOutputDir));
             diagnostics.getSourceDirs().from(sources.getSourceDirectories());
+            diagnostics.getContext().set(project.provider(() -> LspSources.of(project, sourceSet).dependencyGenerated.entrySet()
+                    .stream().map(e -> new DiagnosticsPlugin.Root(e.getValue().toPath(), e.getKey().toPath()).contextArgument())
+                    .toList()));
             diagnostics.getStrictNull().set(axl.getStrictNull());
             diagnostics.getFork().set(project.provider(() -> compile.getOptions().isFork()));
             compile.getOptions().getCompilerArgumentProviders().add(diagnostics);

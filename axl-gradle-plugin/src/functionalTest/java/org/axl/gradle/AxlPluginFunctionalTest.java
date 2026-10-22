@@ -300,6 +300,16 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void namesTheImportOfATypeOfTheMainSourcesInTests() throws IOException {
+        Files.writeString(project.resolve("core/src/main/axl/core/Shapes.axl"), "package core\n\ndata class Circle(val radius: Double)\n");
+        Path test = Files.writeString(project.resolve("core/src/test/axl/core/ShapeChecks.axl"),
+                "package core\n\nfn make() -> Circle = Circle(2.0)\n");
+        BuildResult result = gradle(":core:compileTestJava").buildAndFail();
+        assertTrue(result.getOutput().contains(test.toAbsolutePath() + ":3:14: error: unknown type `Circle`; it is declared in "
+                + "core/Shapes.axl: `import core.Shapes.Circle` [AXL100]"), result.getOutput());
+    }
+
+    @Test
     void reportsTranslationErrorsWithAxlPath() throws IOException {
         Path main = project.resolve("app/src/main/axl/app/Main.axl");
         Files.writeString(main, Files.readString(main).replace("fn main() {", "fn main() {\n    return try title(\"x\")"));

@@ -1,7 +1,9 @@
 package org.axl.gradle;
 
 import java.io.File;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -23,6 +25,8 @@ final class LspSources {
     final Set<File> axl = new LinkedHashSet<>();
     /** The .axl of the dependencies alone, which the generate task reads for their declarations. */
     final Set<File> dependencyAxl = new LinkedHashSet<>();
+    /** The Java generated from each .axl directory of the dependencies, where javac's messages find their declarations. */
+    final Map<File, File> dependencyGenerated = new LinkedHashMap<>();
     final Set<File> java = new LinkedHashSet<>();
     final Set<File> javaSourcepath = new LinkedHashSet<>();
     final Set<File> classpath = new LinkedHashSet<>();
@@ -54,6 +58,8 @@ final class LspSources {
         axl.addAll(axlDirs(sourceSet));
         dependencyAxl.addAll(axlDirs(sourceSet));
         javaSourcepath.addAll(javaDirs(project, sourceSet));
+        File generated = project.getLayout().getBuildDirectory().dir("generated/axl/" + sourceSet.getName()).get().getAsFile();
+        axlDirs(sourceSet).forEach(dir -> dependencyGenerated.put(dir, generated));
     }
 
     private static Set<File> axlDirs(SourceSet sourceSet) {
