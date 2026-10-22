@@ -1,0 +1,12 @@
+package app
+
+import org.springframework.stereotype.Component
+
+// Java may extend a class that Spring subclasses; Axolotl may not, as it may not extend any of its classes.
+@Component
+class Base(val name: String)
+
+class Same(val name: String) : Base(name)
+
+class Animal(val name: String)
+class Puppy(val name: String) : Animal(name)

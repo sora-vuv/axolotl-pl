@@ -422,6 +422,11 @@ import org.axl.compiler.ast.TypeRef;
             if (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.name().equals(parent.name()))) {
                 error(parent.pos(), ErrorCode.SYNTAX, "an interface takes no `()`: `: " + parent.name() + "`");
             }
+            final var extended = Implementations.typeNamed(file, siblings, parent.name());
+            if (extended != null && (extended.decl() instanceof Decl.ClassDecl || extended.decl() instanceof Decl.DataClass)) {
+                error(parent.pos(), ErrorCode.SYNTAX, "`" + parent.name() + "` is written in Axolotl and cannot be extended; " +
+                        "keep one in a property and give both an interface");
+            }
             exprs(superArgs);
         }
         for (final var p : c.properties()) {

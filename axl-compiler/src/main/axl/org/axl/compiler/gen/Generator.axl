@@ -154,6 +154,8 @@ class Generator(
     // them, and its type variables that may stand for a nullable type.
     var inPrivateType: Boolean = false
     var nullableVariables: Set<String> = Set.of()
+    // Whether frameworks may subclass the class whose methods are being emitted, see Frameworks.
+    var inOpenClass: Boolean = false
 
     // Whether the private types of an interface's file are being emitted, in the class that holds them; see emitFile.
     var holding: Boolean = false
@@ -347,7 +349,7 @@ class Generator(
                 typeList(" extends ", supertypes) + permits(fileType) + " {")
             emitRequiredValues(fileType)
         } else if (fileType is Decl.ClassDecl) {
-            em.line(line, marked + "public final class " + fileType.name() + typeParamList(typeParams) +
+            em.line(line, marked + "public " + classModifiers(fileType) + " " + fileType.name() + typeParamList(typeParams) +
                 supertypeList(fileType, supertypes) + " {")
             emitClassMembers(fileType)
         } else if (fileType is Decl.EnumDecl) {
@@ -365,10 +367,23 @@ class Generator(
     }
 
     private fn emitClass(classDecl: Decl.ClassDecl) {
-        em.line(classDecl.pos().line(), annotations(classDecl.annotations()) + typeModifiers(classDecl, "static final class") + " " + classDecl.name() +
+        em.line(classDecl.pos().line(), annotations(classDecl.annotations()) + typeModifiers(classDecl, "static " + classModifiers(classDecl)) + " " + classDecl.name() +
             typeParamList(classDecl.typeParams()) + supertypeList(classDecl, classDecl.supertypes()) + " {")
         emitClassMembers(classDecl)
         em.line(classDecl.pos().line(), "}")
+    }
+
+    /**
+     * A class is final, except one that frameworks subclass, which Java code may then extend too; under a sealed
+     * interface it is `non-sealed`, which Java requires of a class that is not final there.
+     */
+    private fn classModifiers(classDecl: Decl.ClassDecl) -> String {
+        if (!Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())) {
+            return "final class"
+        }
+        val underSealed = Exhaustiveness.declsOf(file, options.siblings())
+            |> anyMatch { d -> d is Decl.Interface && d.isSealed() && extendsInterface(classDecl.supertypes(), d.name()) }
+        return if (underSealed) "non-sealed class" else "class"
     }
 
     /** The visibility before the modifiers of a type nested in the class of the file, which a held type does without. */
@@ -469,7 +484,9 @@ class Generator(
         val outerPrivate = inPrivateType
         val outerVariables = nullableVariables
         val outerMembers = memberTypes
+        val outerOpen = inOpenClass
         currentClass = classDecl
+        inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())
         currentMethods = classDecl.methods()
         memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams())
         inPrivateType = classDecl.isPrivate()
@@ -515,6 +532,7 @@ class Generator(
         memberTypes = outerMembers
         inPrivateType = outerPrivate
         nullableVariables = outerVariables
+        inOpenClass = outerOpen
         em.dedent()
     }
 
@@ -712,6 +730,8 @@ class Generator(
         val outerVariables = nullableVariables
         val outerBoxed = boxedFields
         val outerMembers = memberTypes
+        val outerOpen = inOpenClass
+        inOpenClass = false
         overridden = Implementations.overridable(file, options.siblings(), supertypes)
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), supertypes)
         boxedFields = boxed
@@ -730,6 +750,7 @@ class Generator(
         boxedFields = outerBoxed
         inPrivateType = outerPrivate
         nullableVariables = outerVariables
+        inOpenClass = outerOpen
     }
 
     private fn emitInterface(iface: Decl.Interface) {
@@ -899,8 +920,9 @@ class Generator(
         val overrides = Implementations.overrides(f, overridden) || overridesObject(f)
         val override = if (!isStatic && !written && overrides) "@Override " else ""
         // Java callers get no unchecked warning for a `vararg` of a type variable; it allows the annotation on a method no
-        // class can override, which a default method is not.
-        val safe = rest != null && !(inInterface && !f.isPrivate()) && !reifiable(Decl.elementType(rest), f.typeParams())
+        // class can override, which a default method is not, nor a method of a class that a framework's proxy overrides.
+        val overridable = (inInterface || inOpenClass) && !isStatic && !f.isPrivate()
+        val safe = rest != null && !overridable && !reifiable(Decl.elementType(rest), f.typeParams())
         val safeVarargs = if (safe) "@SafeVarargs " else ""
         val fixed = if (safe && !isStatic && !f.isPrivate()) "final " else ""
         em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +

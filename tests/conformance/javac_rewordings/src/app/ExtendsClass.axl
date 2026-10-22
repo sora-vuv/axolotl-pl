@@ -2,4 +2,3 @@ package app
 
 class Animal(val name: String)
 class Dog(val name: String) : Animal
-class Puppy(val name: String) : Animal(name)

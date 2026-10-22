@@ -79,6 +79,7 @@ import org.axl.compiler.check.Whens;
     public Set<String> constructorOnly;
     public boolean inPrivateType;
     public Set<String> nullableVariables;
+    public boolean inOpenClass;
     public boolean holding;
     public String elseLabel;
     public boolean inPropertyInit;
@@ -138,6 +139,7 @@ import org.axl.compiler.check.Whens;
         this.constructorOnly = Set.of();
         this.inPrivateType = false;
         this.nullableVariables = Set.of();
+        this.inOpenClass = false;
         this.holding = false;
         this.elseLabel = "default";
         this.inPropertyInit = false;
@@ -303,7 +305,7 @@ import org.axl.compiler.check.Whens;
                     " {");
             emitRequiredValues(fileType$2);
         } else if (fileType instanceof Decl.ClassDecl fileType$3) {
-            em.line(line, marked + "public final class " + fileType$3.name() + typeParamList(typeParams) +
+            em.line(line, marked + "public " + classModifiers(fileType$3) + " " + fileType$3.name() + typeParamList(typeParams) +
                     supertypeList(fileType$3, supertypes) +
                     " {");
             emitClassMembers(fileType$3);
@@ -321,12 +323,20 @@ import org.axl.compiler.check.Whens;
         em.indent();
     }
     private void emitClass(Decl.ClassDecl classDecl) {
-        em.line(classDecl.pos().line(), annotations(classDecl.annotations()) + typeModifiers(classDecl, "static final class") + " " + classDecl.name() +
+        em.line(classDecl.pos().line(), annotations(classDecl.annotations()) + typeModifiers(classDecl, "static " + classModifiers(classDecl)) + " " + classDecl.name() +
                 typeParamList(classDecl.typeParams()) +
                 supertypeList(classDecl, classDecl.supertypes()) +
                 " {");
         emitClassMembers(classDecl);
         em.line(classDecl.pos().line(), "}");
+    }
+    private String classModifiers(Decl.ClassDecl classDecl) {
+        if (!Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())) {
+            return "final class";
+        }
+        final var underSealed = Nulls.stream(Exhaustiveness.declsOf(file, options.siblings()))
+                .anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.isSealed() && extendsInterface(classDecl.supertypes(), d$1.name()));
+        return (underSealed ? "non-sealed class" : "class");
     }
     private String typeModifiers(Decl decl, String modifiers) {
         return (holding ? modifiers : typeVisibility(decl, decl.annotations()) + " " + modifiers);
@@ -415,7 +425,9 @@ import org.axl.compiler.check.Whens;
         final var outerPrivate = inPrivateType;
         final var outerVariables = nullableVariables;
         final var outerMembers = memberTypes;
+        final var outerOpen = inOpenClass;
         currentClass = classDecl;
+        inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen());
         currentMethods = classDecl.methods();
         memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams());
         inPrivateType = classDecl.isPrivate();
@@ -459,6 +471,7 @@ import org.axl.compiler.check.Whens;
         memberTypes = outerMembers;
         inPrivateType = outerPrivate;
         nullableVariables = outerVariables;
+        inOpenClass = outerOpen;
         em.dedent();
     }
     private Map<String, TypeRef> fieldTypes(List<Expr.Param> fields) {
@@ -638,6 +651,8 @@ import org.axl.compiler.check.Whens;
         final var outerVariables = nullableVariables;
         final var outerBoxed = boxedFields;
         final var outerMembers = memberTypes;
+        final var outerOpen = inOpenClass;
+        inOpenClass = false;
         overridden = Implementations.overridable(file, options.siblings(), supertypes);
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), supertypes);
         boxedFields = boxed;
@@ -656,6 +671,7 @@ import org.axl.compiler.check.Whens;
         boxedFields = outerBoxed;
         inPrivateType = outerPrivate;
         nullableVariables = outerVariables;
+        inOpenClass = outerOpen;
     }
     private void emitInterface(Decl.Interface iface) {
         final var line = iface.pos().line();
@@ -812,7 +828,8 @@ import org.axl.compiler.check.Whens;
         final var written = Nulls.stream(f.annotations()).anyMatch(a -> a.name().equals("Override"));
         final var overrides = Implementations.overrides(f, overridden) || overridesObject(f);
         final var override = (!isStatic && !written && overrides ? "@Override " : "");
-        final var safe = rest != null && !(inInterface && !f.isPrivate()) && !reifiable(Decl.elementType(rest), f.typeParams());
+        final var overridable = (inInterface || inOpenClass) && !isStatic && !f.isPrivate();
+        final var safe = rest != null && !overridable && !reifiable(Decl.elementType(rest), f.typeParams());
         final var safeVarargs = (safe ? "@SafeVarargs " : "");
         final var fixed = (safe && !isStatic && !f.isPrivate() ? "final " : "");
         em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +

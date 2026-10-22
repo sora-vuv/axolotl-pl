@@ -1,0 +1,87 @@
+package org.axl.compiler.gen
+
+import java.util.HashSet
+import java.util.List
+import java.util.Set
+import org.axl.compiler.JavaClasses
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.Import
+import org.axl.compiler.ast.SourceFile
+
+/*
+ * What frameworks need of the Java class of an Axolotl class: Spring gives some annotations their behaviour through
+ * a subclass, a proxy or an enhanced `@Configuration` class, which a final class does not allow; JPA creates an
+ * entity through a constructor without arguments. Axolotl code still cannot extend the class.
+ */
+
+// The kotlin-spring preset and the other annotations Spring implements with a proxy, also when an annotation
+// carries one of them, as `@Service`, `@Repository` and `@Configuration` carry `@Component`.
+private val OPEN_ANNOTATIONS: Set<String> = Set.of(
+    "org.springframework.stereotype.Component",
+    "org.springframework.transaction.annotation.Transactional",
+    "jakarta.transaction.Transactional",
+    "org.springframework.scheduling.annotation.Async",
+    "org.springframework.cache.annotation.Cacheable",
+    "org.springframework.cache.annotation.CachePut",
+    "org.springframework.cache.annotation.CacheEvict",
+    "org.springframework.cache.annotation.Caching",
+    "org.springframework.validation.annotation.Validated",
+    "org.springframework.retry.annotation.Retryable",
+    "org.springframework.resilience.annotation.Retryable",
+    "org.springframework.security.access.prepost.PreAuthorize",
+    "org.springframework.security.access.prepost.PostAuthorize",
+    "org.springframework.security.access.annotation.Secured",
+    "org.springframework.boot.test.context.SpringBootTest")
+
+private val ENTITY_ANNOTATIONS: Set<String> = Set.of(
+    "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
+    "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass")
+
+// The annotations of java.lang, which a file uses without an import.
+private val JAVA_LANG: Set<String> = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings")
+
+/** Whether the class or one of its methods carries an annotation of the preset or of `extra`, the build's own. */
+fn isOpen(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses, extra: List<String>) -> Boolean {
+    val wanted = HashSet<String>(OPEN_ANNOTATIONS)
+    wanted.addAll(extra)
+    return carries(file, c.annotations(), classes, wanted) || (c.methods() |> anyMatch { m -> carries(file, m.annotations(), classes, wanted) })
+}
+
+/** A class JPA creates and fills: an entity, an embeddable or a mapped superclass. */
+fn isEntity(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses) -> Boolean = carries(file, c.annotations(), classes, ENTITY_ANNOTATIONS)
+
+private fn carries(file: SourceFile, annotations: List<Decl.Annotation>, classes: JavaClasses, wanted: Set<String>) -> Boolean {
+    val seen = HashSet<String>()
+    return annotations |> anyMatch { a -> standsFor(qualifiedAnnotation(file, a.name()), classes, wanted, seen) }
+}
+
+/** The annotation is wanted, or the annotations on its type are, read from the classpath. */
+private fn standsFor(name: String, classes: JavaClasses, wanted: Set<String>, seen: Set<String>) -> Boolean {
+    if (wanted.contains(name)) {
+        return true
+    }
+    if (name.startsWith("java.lang.") || !seen.add(name)) {
+        return false
+    }
+    return classes.annotations(name) |> anyMatch { a -> standsFor(a, classes, wanted, seen) }
+}
+
+/** `@Service` imported, `@org.springframework.stereotype.Service`, or one of the file's package or of java.lang. */
+private fn qualifiedAnnotation(file: SourceFile, name: String) -> String {
+    val dot = name.indexOf(".")
+    val first = if (dot < 0) name else name.substring(0, dot)
+    for (imp in file.imports()) {
+        if (imp.kind() == Import.Kind.TYPE && imp.simpleName().equals(first)) {
+            return imp.name() + name.substring(first.length())
+        }
+    }
+    if (dot >= 0) {
+        return name
+    }
+    val pkg = file.packageName()
+    if (JAVA_LANG.contains(name)) {
+        return "java.lang." + name
+    }
+    return if (pkg == null) name else pkg + "." + name
+}
+

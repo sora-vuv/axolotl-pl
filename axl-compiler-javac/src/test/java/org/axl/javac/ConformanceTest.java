@@ -32,6 +32,7 @@ import org.junit.jupiter.api.TestFactory;
  * `expected/` with the exact generated .java files, `expected.err` with the expected errors
  * (`CODE file:line:column: error: message`, one per line), `expected.out` with the output of the
  * `main` class named in `case.properties`, which may also set `inlineElvis=true`, `strictNull=true`, `paramChecks=false`,
+ * `allOpen=<annotations>`, the canonical names, separated by commas, of annotations that open a class,
  * `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
  * as a jar when `classpathJar=true` is set as well, and `javacOptions=<options>`, which javac gets. `expected.warn`
  * holds the expected warnings as `expected.err` the errors; an empty one expects none.
@@ -81,7 +82,8 @@ class ConformanceTest {
         AxlBuild.Result result = new AxlBuild(src, generated, classes)
                 .display(p -> src.relativize(p).toString().replace('\\', '/'))
                 .options(new Options(Boolean.parseBoolean(props.getProperty("inlineElvis")),
-                        Boolean.parseBoolean(props.getProperty("paramChecks", "true"))))
+                        Boolean.parseBoolean(props.getProperty("paramChecks", "true")))
+                        .withAllOpen(Stream.of(props.getProperty("allOpen", "").split(",")).filter(a -> !a.isEmpty()).toList()))
                 .strictNull(Boolean.parseBoolean(props.getProperty("strictNull")))
                 .classpath(classpath)
                 .javacOptions(Stream.of(props.getProperty("javacOptions", "").split(" ")).filter(o -> !o.isEmpty()).toList())

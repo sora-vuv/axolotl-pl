@@ -17,9 +17,11 @@ import org.axl.compiler.ast.SourceFile;
  *                    such as the fields of a generic data class a `when` takes apart, or what a function returns
  * @param classes     the classes of the JDK, the classpath and Java sources, such as the type parameters of a
  *                    generic sealed type from a jar that an `is` narrows
+ * @param allOpen     the canonical names of annotations that leave a class open to subclasses that frameworks make,
+ *                    besides those of Spring that always do
  */
 public record Options(boolean inlineElvis, boolean paramChecks, JavaTypes javaTypes, boolean draft, List<SourceFile> siblings,
-                      JavaClasses classes) {
+                      JavaClasses classes, List<String> allOpen) {
 
     public static final Options DEFAULT = new Options(false);
 
@@ -28,22 +30,26 @@ public record Options(boolean inlineElvis, boolean paramChecks, JavaTypes javaTy
     }
 
     public Options(boolean inlineElvis, boolean paramChecks) {
-        this(inlineElvis, paramChecks, null, false, List.of(), ReflectedClasses.JDK);
+        this(inlineElvis, paramChecks, null, false, List.of(), ReflectedClasses.JDK, List.of());
     }
 
     public Options withJavaTypes(JavaTypes types) {
-        return new Options(inlineElvis, paramChecks, types, false, siblings, classes);
+        return new Options(inlineElvis, paramChecks, types, false, siblings, classes, allOpen);
     }
 
     public Options asDraft() {
-        return new Options(inlineElvis, paramChecks, javaTypes, true, siblings, classes);
+        return new Options(inlineElvis, paramChecks, javaTypes, true, siblings, classes, allOpen);
     }
 
     public Options withSiblings(List<SourceFile> files) {
-        return new Options(inlineElvis, paramChecks, javaTypes, draft, files, classes);
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, files, classes, allOpen);
     }
 
     public Options withClasses(JavaClasses readable) {
-        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, readable);
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, readable, allOpen);
+    }
+
+    public Options withAllOpen(List<String> annotations) {
+        return new Options(inlineElvis, paramChecks, javaTypes, draft, siblings, classes, List.copyOf(annotations));
     }
 }

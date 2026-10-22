@@ -501,6 +501,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             if (file.decls() |> anyMatch { d -> d is Decl.Interface && d.name().equals(parent.name()) }) {
                 error(parent.pos(), ErrorCode.SYNTAX, "an interface takes no `()`: `: " + parent.name() + "`")
             }
+            // A class that frameworks subclass is not final in Java, so javac would let it be extended.
+            val extended = Implementations.typeNamed(file, siblings, parent.name())
+            if (extended != null && (extended.decl() is Decl.ClassDecl || extended.decl() is Decl.DataClass)) {
+                error(parent.pos(), ErrorCode.SYNTAX, "`" + parent.name() + "` is written in Axolotl and cannot be extended; " +
+                    "keep one in a property and give both an interface")
+            }
             // Java runs them before the properties are set, so only the parameters are at hand.
             exprs(superArgs)
         }
