@@ -64,6 +64,7 @@ import org.axl.compiler.check.Whens;
     public int patternCount;
     public final IdentityHashMap<Expr, String> arrayArguments;
     public final Set<Expr> genericArrayArguments;
+    public final HashMap<String, String> varargReads;
     public final Set<Stmt> lastContinues;
     public Overridable overridden;
     public List<RequiredMethod> requiredMethods;
@@ -122,6 +123,7 @@ import org.axl.compiler.check.Whens;
         this.patternCount = 0;
         this.arrayArguments = new IdentityHashMap<Expr, String>();
         this.genericArrayArguments = Collections.newSetFromMap(new IdentityHashMap<Expr, Boolean>());
+        this.varargReads = new HashMap<String, String>();
         this.lastContinues = Collections.newSetFromMap(new IdentityHashMap<Stmt, Boolean>());
         this.overridden = new Overridable(Set.of(), List.of());
         this.requiredMethods = List.of();
@@ -522,18 +524,27 @@ import org.axl.compiler.check.Whens;
         for (final var k : classDecl.constructors()) {
             final var start = k.pos().line();
             final var visibility = (k.isPrivate() ? "private " : "public ");
-            em.line(start, annotations(k.annotations()) + visibility + classDecl.name() + "(" + parameters(k.params(), start) + ") {");
+            final var rest = (k.vararg() ? k.params().getLast() : null);
+            final var safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams());
+            em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + classDecl.name() + "(" +
+                    parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name() + "$")) +
+                    ") {");
             em.indent();
             resetCounters();
             localTypes.clear();
             final var pending = new LinkedHashSet<String>();
+            final var checks = !k.isPrivate() && !inPrivateType;
             for (final var p : k.params()) {
                 localTypes.put(p.name(), p.type());
-                if (!k.isPrivate() && !inPrivateType && isChecked(memberType(p), false, nullableVariables)) {
+                if (checks && isChecked(memberType(p), false, nullableVariables) && (rest == null || !p.name().equals(rest.name()))) {
                     pending.add(p.name());
                 }
             }
+            if (rest != null) {
+                varargReads.put(rest.name(), varargList(rest, checks, false, nullableVariables));
+            }
             final var args = Nulls.stream(k.args()).map(Nulls.asGiven(a -> delegatedArgument(a, pending))).toList();
+            varargReads.clear();
             em.line(k.thisPos().line(), "this(" + String.join(", ", args) + ");");
             emitParamChecks(start, new ArrayList<String>(pending));
             em.dedent();
@@ -669,10 +680,11 @@ import org.axl.compiler.check.Whens;
             final var returnType = method.returnType();
             final var resultType = (returnType == null ? "void" : javaType(returnType));
             if (!Implementations.hasBody(method)) {
+                final var rest = (method.vararg() ? method.params().getLast().name() : null);
                 em.line(method.pos().line(), annotations(method.annotations()) + typeParams(method.typeParams()) + resultType + " " +
                         method.name() +
                         "(" +
-                        parameters(method.params(), method.pos().line()) +
+                        parameters(method.params(), method.pos().line(), Set.of(), rest) +
                         ");");
             }
         }
@@ -789,7 +801,9 @@ import org.axl.compiler.check.Whens;
     private void emitFunction(Decl.Function f, boolean isStatic) {
         final var required = (isStatic ? null : Nulls.first(requiredMethods.stream().filter(r -> Implementations.isRequired(r, f)).iterator()));
         final var boxed = boxedParameters(f, required);
-        final var params = (isStatic && isMain(f) ? "String[] args" : parameters(f.params(), f.pos().line(), boxed));
+        final var rest = (f.vararg() ? f.params().getLast() : null);
+        final var params = (isStatic && isMain(f) ? "String[] args" :
+                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name() + "$")));
         final var declaredReturn = f.returnType();
         final var resultType = (declaredReturn == null ? "void" :
                 (required != null && required.boxedResult() ? boxedType(declaredReturn) :
@@ -798,7 +812,11 @@ import org.axl.compiler.check.Whens;
         final var written = Nulls.stream(f.annotations()).anyMatch(a -> a.name().equals("Override"));
         final var overrides = Implementations.overrides(f, overridden) || overridesObject(f);
         final var override = (!isStatic && !written && overrides ? "@Override " : "");
-        em.line(f.pos().line(), override + annotations(f.annotations()) + modifier + typeParams(f.typeParams()) + resultType +
+        final var safe = rest != null && !(inInterface && !f.isPrivate()) && !reifiable(Decl.elementType(rest), f.typeParams());
+        final var safeVarargs = (safe ? "@SafeVarargs " : "");
+        final var fixed = (safe && !isStatic && !f.isPrivate() ? "final " : "");
+        em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +
+                resultType +
                 " " +
                 f.name() +
                 "(" +
@@ -817,12 +835,17 @@ import org.axl.compiler.check.Whens;
             localTypes.put(p.name(), p.type());
         }
         em.indent();
-        if (!f.isPrivate() && (isStatic || !inPrivateType)) {
-            final var variables = nullableVariablesOf(f.typeParams(), nullableVariables);
-            final var own = ownChecks(f, (isStatic ? List.of() : currentMethods));
+        final var variables = nullableVariablesOf(f.typeParams(), nullableVariables);
+        final var checks = !f.isPrivate() && (isStatic || !inPrivateType);
+        final Set<String> own = (checks ? ownChecks(f, (isStatic ? List.of() : currentMethods)) : Set.of());
+        if (checks) {
             final var checked = Nulls.stream(f.params()).filter(p -> isChecked(memberType(p), boxed.contains(p.name()), variables) && !own.contains(p.name()))
                     .map(Nulls.asGiven(p -> p.name())).toList();
-            emitParamChecks(f.pos().line(), checked);
+            emitParamChecks(f.pos().line(), Nulls.stream(checked).filter(name -> rest == null || !name.equals(rest.name())).toList());
+        }
+        if (rest != null) {
+            final var list = varargList(rest, checks && !own.contains(rest.name()), boxed.contains(rest.name()), variables);
+            em.line(f.pos().line(), listType(rest) + " " + rest.name() + " = " + list + ";");
         }
         final var exprBody = f.exprBody();
         final var body = f.body();
@@ -857,6 +880,27 @@ import org.axl.compiler.check.Whens;
             return false;
         }
         return !type.args().isEmpty() || !variables.contains(type.name());
+    }
+    private String varargList(Expr.Param p, boolean checked, boolean boxed, Set<String> variables) {
+        final var array = p.name() + "$";
+        if (!checked || !options.paramChecks()) {
+            return "Nulls.varargs(" + array + ")";
+        }
+        return (isChecked(Decl.elementType(p), boxed, variables) ? "Nulls.varargs(" + array + ", \"" + p.name() + "\")" :
+                "Nulls.varargs(Nulls.param(" + array + ", \"" + p.name() + "\"))");
+    }
+    private String listType(Expr.Param p) {
+        final var type = memberType(p);
+        final var imported = Nulls.stream(file.imports()).anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(type.name()));
+        return javaType((imported ? new TypeRef(type.pos(), "List", type.args(), false) : type));
+    }
+    private boolean reifiable(TypeRef element, List<Decl.TypeParam> typeParams) {
+        final var own = memberTypes.get("this");
+        final var variables = new HashSet<String>(typeParams.stream().map(Nulls.nonNull(p -> p.name())).toList());
+        if (own != null) {
+            variables.addAll(Nulls.stream(own.args()).map(Nulls.nonNull(a -> a.name())).toList());
+        }
+        return (Nulls.stream(element.args()).allMatch(a -> a.name().equals(TypeRef.ANY))) && !variables.contains(element.name());
     }
     private Set<String> nullableVariablesOf(List<Decl.TypeParam> typeParams, Set<String> outer) {
         final var result = new HashSet<String>(outer);
@@ -2111,6 +2155,10 @@ import org.axl.compiler.check.Whens;
         return exprIn(e, false);
     }
     private String exprIn(Expr e, boolean inLambda) {
+        final var spread = analysis.spreads().get(e);
+        if (spread != null) {
+            return spreadCode(spread, exprCode(e, inLambda));
+        }
         final var element = arrayArguments.get(e);
         final var code = exprCode(e, inLambda);
         return (element == null ? code :
@@ -2187,7 +2235,18 @@ import org.axl.compiler.check.Whens;
             }
         }
     }
+    private String spreadCode(String element, String code) {
+        final var primitive = PRIMITIVE_NAMES.get(element);
+        final var inLang = element.startsWith("java.lang.") && element.indexOf('.', "java.lang.".length()) < 0;
+        final var named = (inLang ? element.substring("java.lang.".length()) : element);
+        final var helper = (primitive != null ? "Nulls." + primitive + "Array" : (element.isEmpty() ? "Nulls.spread" : "Nulls.<" + named + ">spread"));
+        return helper + "(" + code + ")";
+    }
     private String nameCode(Expr.Name n, boolean inLambda) {
+        final var list = varargReads.get(n.name());
+        if (list != null) {
+            return list;
+        }
         final var known = smart.get(n.name());
         if (known != null) {
             return (known.startsWith("@") || known.startsWith("!") ? known.substring(known.lastIndexOf(":") + 1) : known);
@@ -2384,12 +2443,14 @@ import org.axl.compiler.check.Whens;
     }
     private List<Expr> widenedArgs(Expr.Call c) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(c.name()) && decl$1.params().size() == c.args().size()) {
+            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(c.name()) && Decl.takes(decl$1, c.args().size()) && !c.spread()) {
                 final var params = decl$1.params();
                 final var args = new ArrayList<Expr>();
                 var i = 0;
-                while (i < params.size()) {
-                    args.add(widened(c.args().get(i), params.get(i).type()));
+                while (i < c.args().size()) {
+                    final var values = decl$1.vararg() && i >= params.size() - 1;
+                    final var target = (values ? Decl.elementType(params.getLast()) : params.get(i).type());
+                    args.add(widened(c.args().get(i), target));
                     i += 1;
                 }
                 return args;
@@ -3141,8 +3202,8 @@ import org.axl.compiler.check.Whens;
         }
         final var arity = c.args().size();
         final var methods = currentMethods.stream().filter(m -> m.name().equals(c.name())).toList();
-        final var method = methods.stream().anyMatch(m -> m.params().size() == arity);
-        final var function = Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && d$1.name().equals(c.name()) && d$1.params().size() == arity);
+        final var method = methods.stream().anyMatch(m -> Decl.takes(m, arity));
+        final var function = Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && d$1.name().equals(c.name()) && Decl.takes(d$1, arity));
         return !methods.isEmpty() && !method && function;
     }
     private String chainCode(Chains.Chain chain, boolean inLambda) {
@@ -3296,7 +3357,7 @@ import org.axl.compiler.check.Whens;
                 case Decl.EnumDecl decl$5 -> decl$5.methods();
                 case null, default -> List.of();
             };
-            final var named = methods.stream().filter(m -> m.name().equals(call$1.name()) && m.params().size() == arity).toList();
+            final var named = methods.stream().filter(m -> m.name().equals(call$1.name()) && Decl.takes(m, arity)).toList();
             return !named.isEmpty() && (named.stream().allMatch(m -> m.returnType() == null));
         }
         final var library = Libraries.classNamed(file, options.classes(), type.name());
@@ -3453,6 +3514,10 @@ import org.axl.compiler.check.Whens;
             final var e = exprs.get(k);
             final var at = Math.max(line, startLine(e));
             var operand = (k < last && takesTypeFromTarget(e) ? withArgumentsFirst(at, e) : lifted(at, e));
+            final var spread = analysis.spreads().get(e);
+            if (spread != null && Lifts.needed(e)) {
+                operand = new Lifted(spreadCode(spread, operand.code()), operand.pure());
+            }
             if ((k < last && !operand.pure()) || Chains.hasSafeStep(e)) {
                 final var temp = newTemp();
                 em.line(at, "final var " + temp + " = " + operand.code() + ";");
@@ -4152,13 +4217,18 @@ import org.axl.compiler.check.Whens;
         return parameters(params, declarationLine, Set.of());
     }
     private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed) {
+        return parameters(params, declarationLine, boxed, null);
+    }
+    private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName) {
         final var sb = new StringBuilder();
         var previous = declarationLine;
         var i = 0;
         while (i < params.size()) {
             final var p = params.get(i);
-            final var type = (boxed.contains(p.name()) ? boxedType(memberType(p)) : javaType(memberType(p)));
-            final var code = annotations(p.annotations()) + type + " " + p.name();
+            final var values = varargName != null && i == params.size() - 1;
+            final var written = (values ? Decl.elementType(p) : memberType(p));
+            final var type = ((boxed.contains(p.name()) ? boxedType(written) : javaType(written))) + ((values ? "..." : ""));
+            final var code = annotations(p.annotations()) + type + " " + ((varargName != null && values ? varargName : Nulls.box(p.name())));
             if (p.pos().line() > previous) {
                 sb.append((i > 0 ? "," : "")).append(Emitter.continued(p.pos().line(), code));
                 previous = p.pos().line();

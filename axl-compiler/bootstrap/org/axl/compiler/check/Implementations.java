@@ -224,8 +224,18 @@ import org.axl.compiler.ast.TypeRef;
                     signature(method) +
                     "`"));
         }
+        if (own.vararg() != method.vararg()) {
+            final var last = own.params().getLast();
+            problems.add(new Mismatch(last.pos(), "the parameter `" + last.name() + "` is " + ((own.vararg() ? "" : "not ")) +
+                    "`vararg` here, but the interface `" +
+                    iface.name() +
+                    "` requires `" +
+                    signature(method) +
+                    "`"));
+        }
+        final var compared = (own.vararg() == method.vararg() ? own.params().size() : own.params().size() - 1);
         var i = 0;
-        while (i < own.params().size()) {
+        while (i < compared) {
             final var givenParam = own.params().get(i).type();
             final var declaredParam = method.params().get(i).type();
             final @Nullable TypeRef requiredParam = (declaredParam == null ? null : substitute(declaredParam, iface.typeParams(), implemented.args()));
@@ -261,7 +271,11 @@ import org.axl.compiler.ast.TypeRef;
         }
     }
     private static String signature(Decl.Function method) {
-        final var params = Nulls.stream(method.params()).map(Nulls.asGiven(p -> p.name() + ": " + text(Nulls.sure(p.type())))).toList();
+        final var params = new ArrayList<String>(Nulls.stream(method.params()).map(Nulls.nonNull(p -> p.name() + ": " + text(Nulls.sure(p.type())))).toList());
+        if (method.vararg()) {
+            final var last = method.params().getLast();
+            params.set(params.size() - 1, "vararg " + last.name() + ": " + text(Decl.elementType(last)));
+        }
         final var returnType = method.returnType();
         return "fn " + method.name() + "(" + String.join(", ", params) + ")" + ((returnType == null ? "" : " -> " + text(returnType)));
     }
@@ -335,7 +349,10 @@ import org.axl.compiler.ast.TypeRef;
             }
             for (final var method : iface.methods()) {
                 if (!method.isPrivate()) {
-                    final var params = Nulls.stream(method.params()).map(Nulls.asGiven(p -> isTypeVariable(names, p.type()))).toList();
+                    final var params = new ArrayList<Boolean>(Nulls.stream(method.params()).map(Nulls.nonNull(p -> isTypeVariable(names, p.type()))).toList());
+                    if (method.vararg()) {
+                        params.set(params.size() - 1, isTypeVariable(names, Decl.elementType(method.params().getLast())));
+                    }
                     result.add(new RequiredMethod(method.name(), params, isTypeVariable(names, method.returnType()), new Inherited(method, implemented)));
                 }
             }
