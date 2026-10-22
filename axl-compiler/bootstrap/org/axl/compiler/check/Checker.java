@@ -1721,7 +1721,13 @@ import org.axl.compiler.ast.TypeRef;
         if (handler instanceof Expr.Throw handler$1) {
             allowedThrows.add(handler$1);
         }
-        expr(e.handler());
+        if (handler instanceof Expr.Lambda handler$2 && !handler$2.arrow()) {
+            error(handler$2.pos(), ErrorCode.SYNTAX, "the handler of `attempt` is one expression, the error of the `Result`, " +
+                    "not a block; to run statements when it fails, keep the `Result`: `val r = attempt ... else e -> e`, then " +
+                    "`if (r is Err) { ...; return }` and `r.value()` after it");
+        } else {
+            expr(e.handler());
+        }
         pop();
         attemptDepth = attemptDepth - 1;
         lambdaDepth = lambdaDepth - 1;

@@ -1837,7 +1837,14 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (handler is Expr.Throw) {
             allowedThrows.add(handler)
         }
-        expr(e.handler())
+        // `else e -> { ...; return null }` as Kotlin or Java's `catch` would have it, which is a lambda here.
+        if (handler is Expr.Lambda && !handler.arrow()) {
+            error(handler.pos(), ErrorCode.SYNTAX, "the handler of `attempt` is one expression, the error of the `Result`, " +
+                "not a block; to run statements when it fails, keep the `Result`: `val r = attempt ... else e -> e`, then " +
+                "`if (r is Err) { ...; return }` and `r.value()` after it")
+        } else {
+            expr(e.handler())
+        }
         pop()
         attemptDepth = attemptDepth - 1
         lambdaDepth = lambdaDepth - 1
