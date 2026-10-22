@@ -32,8 +32,9 @@ import org.junit.jupiter.api.TestFactory;
  * `expected/` with the exact generated .java files, `expected.err` with the expected errors
  * (`CODE file:line:column: error: message`, one per line), `expected.out` with the output of the
  * `main` class named in `case.properties`, which may also set `inlineElvis=true`, `strictNull=true`, `paramChecks=false`,
- * and `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
- * as a jar when `classpathJar=true` is set as well.
+ * `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
+ * as a jar when `classpathJar=true` is set as well, and `javacOptions=<options>`, which javac gets. `expected.warn`
+ * holds the expected warnings as `expected.err` the errors; an empty one expects none.
  */
 class ConformanceTest {
 
@@ -83,6 +84,7 @@ class ConformanceTest {
                         Boolean.parseBoolean(props.getProperty("paramChecks", "true"))))
                 .strictNull(Boolean.parseBoolean(props.getProperty("strictNull")))
                 .classpath(classpath)
+                .javacOptions(Stream.of(props.getProperty("javacOptions", "").split(" ")).filter(o -> !o.isEmpty()).toList())
                 .run();
 
         List<String> errors = result.diagnostics().stream().filter(AxlDiagnostic::isError)
@@ -94,6 +96,13 @@ class ConformanceTest {
         } else {
             assertEquals(List.of(), errors);
             assertTrue(result.success());
+        }
+
+        Path expectedWarn = dir.resolve("expected.warn");
+        if (Files.exists(expectedWarn)) {
+            List<String> warnings = result.diagnostics().stream().filter(d -> !d.isError())
+                    .map(d -> d.code().id() + " " + d.format()).toList();
+            assertEquals(nonBlankLines(Files.readString(expectedWarn)), warnings);
         }
 
         checkGolden(dir, result, Files.exists(expectedErr));
