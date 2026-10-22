@@ -1,0 +1,2 @@
+AXL104 app/Main.axl:6:13: error: `rows` would be nullable because `current` comes from Java code without nullness annotations; write its type: `val rows: Rows = ...!!`, or `Rows?` if it may be null, or trust the package
+AXL104 app/Main.axl:8:5: error: `names` would be nullable because `names` comes from Java code without nullness annotations; write its type: `val names: List<String> = ...!!`, or `List<String>?` if it may be null, or trust the package

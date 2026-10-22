@@ -128,7 +128,11 @@ public final class JavacTypes implements JavaTypes {
                                 if (nullable) {
                                     nullableLocals.add(trees.getElement(path));
                                 }
-                                types.put(variable.getName().toString(), nullable ? NULLABLE + type : type);
+                                String unannotated = nullable ? unannotatedMember(trees, new TreePath(path, variable.getInitializer()))
+                                        : null;
+                                types.put(variable.getName().toString(), unannotated != null
+                                        ? UNANNOTATED + unannotated + ":" + Messages.axlType(type) + ":" + NULLABLE + type
+                                        : nullable ? NULLABLE + type : type);
                             } else if (variable.getInitializer() != null) {
                                 String reason = reason(trees, unit, variable.getInitializer(), errors, lines);
                                 if (reason != null) {
@@ -208,6 +212,28 @@ public final class JavacTypes implements JavaTypes {
             case MemberSelectTree m -> declaredNullable(trees.getElement(path)) || hasNullableType(trees, path);
             default -> false;
         };
+    }
+
+    /**
+     * The name of the method or field of Java code without nullness annotations whose value the initializer is, when
+     * only strict null mode makes it nullable; null otherwise.
+     */
+    private String unannotatedMember(Trees trees, TreePath path) {
+        ExpressionTree expression = (ExpressionTree) path.getLeaf();
+        if (expression instanceof ParenthesizedTree p) {
+            return unannotatedMember(trees, new TreePath(path, p.getExpression()));
+        }
+        if (!(expression instanceof MethodInvocationTree || expression instanceof MemberSelectTree) || hasNullableType(trees, path)) {
+            return null;
+        }
+        Element element = trees.getElement(path);
+        if (element == null || !strictNull || !PlatformValues.isPlatform(element, trusted)) {
+            return null;
+        }
+        TypeMirror type = element instanceof ExecutableElement method ? method.getReturnType() : element.asType();
+        boolean declared = PlatformValues.isNullable(element, type)
+                || element instanceof ExecutableElement method && PlatformValues.returnsNullByContract(method);
+        return declared ? null : element.getSimpleName().toString();
     }
 
     /** `xs.get(0)` on a `List<String?>`: the type argument's annotation reaches the result. */

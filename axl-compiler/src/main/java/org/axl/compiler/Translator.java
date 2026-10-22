@@ -96,7 +96,7 @@ public final class Translator {
         }
         Map<String, String> valueTypes = new HashMap<>();
         Map<String, AxlDiagnostic> reasons = new HashMap<>();
-        Set<String> unknown = inferValueTypes(file, analysis, options, valueTypes, reasons, displayPath, text);
+        Set<String> unknown = inferValueTypes(file, analysis, options, valueTypes, reasons, diagnostics, displayPath, text);
         if (!unknown.isEmpty() && !options.draft()) {
             for (Decl decl : file.decls()) {
                 if (decl instanceof Decl.Value value && unknown.contains(value.name())) {
@@ -131,7 +131,7 @@ public final class Translator {
      */
     private static Set<String> inferValueTypes(SourceFile file, Analysis analysis, Options options,
                                                Map<String, String> valueTypes, Map<String, AxlDiagnostic> reasons,
-                                               String displayPath, String text) {
+                                               List<AxlDiagnostic> diagnostics, String displayPath, String text) {
         Map<String, TypeRef> inferred = new HashMap<>();
         TypeInference.inferAll(file, inferred);
         inferred.forEach((name, type) -> valueTypes.put(name, Generator.javaType(type)));
@@ -155,6 +155,16 @@ public final class Translator {
             } else if (type != null && options.draft() && type.replace(JavaTypes.NULLABLE, "").equals("Object")) {
                 // The value may read a draft of another file, typed `Object` only until its own type is known.
                 continue;
+            } else if (type != null && type.startsWith(JavaTypes.UNANNOTATED)) {
+                // In strict null mode a nullable type nobody wrote would move the error to every use of the value.
+                String[] parts = type.substring(JavaTypes.UNANNOTATED.length()).split(":", 3);
+                valueTypes.put(name, javaType(parts[2], file));
+                unknown.remove(name);
+                Decl.Value value = valueNamed(file, name);
+                diagnostics.add(AxlDiagnostic.error(displayPath, value.namePos().line(), value.namePos().column(), ErrorCode.STRICT_NULL,
+                        "`" + name + "` would be nullable because `" + parts[0] + "` comes from Java code without nullness "
+                                + "annotations; write its type: `val " + name + ": " + parts[1] + " = ...!!`, or `" + parts[1]
+                                + "?` if it may be null, or trust the package"));
             } else if (type != null) {
                 valueTypes.put(name, javaType(type, file));
                 unknown.remove(name);
