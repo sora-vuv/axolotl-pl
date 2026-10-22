@@ -78,6 +78,7 @@ final class LocalCompiler implements Compiler {
                 .nullChecks(job.nullChecks())
                 .checkJava(job.checkJava())
                 .strictNull(job.strictNull())
+                .trust(job.trusted())
                 .options(new Options(job.inlineElvis(), job.paramChecks()).withAllOpen(job.allOpen()));
     }
 

@@ -411,6 +411,9 @@ class AxlPluginFunctionalTest {
                 "val home = System.getenv(\"HOME\")\n    println(home.length())"));
         BuildResult result = gradle(":app:compileJava").buildAndFail();
         assertTrue(result.getOutput().contains(main.toAbsolutePath() + ":8:18: error: `home` may be null"), result.getOutput());
+
+        Files.writeString(build, Files.readString(build) + "\naxl {\n    trustedPackages = listOf(\"java.lang.System\")\n}\n");
+        gradle(":app:compileJava").build();
     }
 
     @Test
@@ -503,6 +506,7 @@ class AxlPluginFunctionalTest {
         String json = Files.readString(project.resolve("core/build/axl/axl.json"));
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/axl"))), json);
         assertTrue(json.contains("\"strictNull\": false"), json);
+        assertTrue(json.contains("\"trustedPackages\": []"), json);
         assertTrue(json.contains("\"allOpen\": [\"core.Proxied\"]"), json);
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/java"))), json);
         assertTrue(json.contains("axl-runtime"), json);

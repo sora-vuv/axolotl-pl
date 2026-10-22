@@ -44,4 +44,10 @@ public abstract class AxlExtension {
 
     /** Treats values from Java code without nullness annotations as nullable. */
     public abstract Property<Boolean> getStrictNull();
+
+    /**
+     * In strict null mode, the packages, classes or members, such as `com.fasterxml.jackson` or `picocli`, whose
+     * methods count as annotated non-null, except where they say `@Nullable`.
+     */
+    public abstract ListProperty<String> getTrustedPackages();
 }

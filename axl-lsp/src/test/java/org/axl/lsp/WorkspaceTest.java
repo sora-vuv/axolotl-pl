@@ -566,6 +566,26 @@ class WorkspaceTest {
     }
 
     @Test
+    void trustsThePackagesOfTrustedPackagesInStrictMode() throws Exception {
+        Path java = Files.createDirectories(project.resolve("src/main/java/app"));
+        Files.writeString(java.resolve("Spec.java"), "package app;\n\npublic class Spec {\n"
+                + "    public String name() {\n        return \"s\";\n    }\n}\n");
+        Path description = Files.writeString(project.resolve("axl.json"),
+                "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], \"strictNull\": true}");
+        workspace.open(List.of(project));
+        String main = open("Main.axl", "package app\n\nfn name(s: Spec) -> String = s.name()\n");
+        workspace.saved(main);
+        assertEquals(1, published.get(main).size(), String.valueOf(published.get(main)));
+
+        Files.writeString(description, "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], "
+                + "\"strictNull\": true, \"trustedPackages\": [\"app.Spec\"]}");
+        workspace.open(List.of(project));
+        open("Main.axl", "package app\n\nfn name(s: Spec) -> String = s.name() + \"\"\n");
+        workspace.saved(main);
+        assertEquals(List.of(), published.get(main));
+    }
+
+    @Test
     void publishesTheErrorsOfJavaSources() throws Exception {
         Path java = Files.createDirectories(project.resolve("src/main/java/app")).resolve("Helper.java");
         Files.writeString(java, "package app;\n\npublic class Helper {\n    int z = \"s\";\n}\n");
@@ -897,7 +917,8 @@ class WorkspaceTest {
         // Only this compiler's directory: other tests and builds share the temporary directory.
         ModuleCompiler compiler = new ModuleCompiler();
         compiler.close();
-        compiler.compile(new Module(project, List.of(), List.of(), List.of(), List.of(), false, List.of()), List.of(), Map.of());
+        compiler.compile(new Module(project, List.of(), List.of(), List.of(), List.of(), false, List.of(), List.of()), List.of(),
+                Map.of());
         assertFalse(Files.exists(compiler.work()));
     }
 

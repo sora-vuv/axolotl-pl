@@ -515,6 +515,17 @@ class CliTest {
     }
 
     @Test
+    void strictNullTrustsThePackagesOfTrust(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Main.axl"), "package app\n\nfn name(s: Spec) -> String = s.name()\n");
+        Files.writeString(src.resolve("Spec.java"), "package app;\n\npublic class Spec {\n"
+                + "    public String name() {\n        return \"s\";\n    }\n}\n");
+        assertEquals(1, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("strict").toString(), "--strict-null"));
+        assertEquals(0, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("trusted").toString(), "--strict-null",
+                "--trust", "org.other,app"), err.toString());
+    }
+
+    @Test
     void rejectsMissingSourceDirectoriesAndFiles(@TempDir Path tmp) throws Exception {
         assertEquals(2, axl("build", tmp.resolve("missing").toString(), "-d", tmp.resolve("out").toString()));
         assertEquals(2, axl("check", tmp.resolve("missing").toString()));

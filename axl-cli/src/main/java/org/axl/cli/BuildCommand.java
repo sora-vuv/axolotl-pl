@@ -47,6 +47,11 @@ final class BuildCommand implements Callable<Integer> {
             "By default public functions and constructors check them on entry."})
     boolean noParamChecks;
 
+    @Option(names = "--trust", split = ",", paramLabel = "<package>", description = {
+            "In strict null mode, trust the methods of this package, class or member as if they were annotated non-null,",
+            "except where they say @Nullable; repeatable or separated by commas."})
+    List<String> trusted = new ArrayList<>();
+
     @Option(names = "--all-open", split = ",", paramLabel = "<annotation>", description = {
             "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make;",
             "a canonical name, repeatable or separated by commas. Spring's proxied annotations always do."})
@@ -66,7 +71,8 @@ final class BuildCommand implements Callable<Integer> {
         Paths.warnAboutTooDeep(List.of(sourceDir));
         Path generated = generatedDir != null ? generatedDir : classesDir;
         var job = new CompileJob(CompileJob.Kind.BUILD, List.of(sourceDir), null, generated, classesDir, classpath,
-                !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, !noSmap, Paths.workingDirectory());
+                !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, trusted, !noSmap,
+                Paths.workingDirectory());
         return main.compiler().compile(job).success() ? 0 : 1;
     }
 }

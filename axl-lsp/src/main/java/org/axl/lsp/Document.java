@@ -83,7 +83,7 @@ final class Document {
     static Options options(Module module, Path drafts) {
         List<Path> sourcepath = new ArrayList<>(List.of(drafts));
         sourcepath.addAll(module.sourcepath());
-        return new Options(false).withJavaTypes(new JavacTypes(module.classpath(), sourcepath, module.strictNull()))
+        return new Options(false).withJavaTypes(new JavacTypes(module.classpath(), sourcepath, module.strictNull(), module.trustedPackages()))
                 .withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath())).withAllOpen(module.allOpen());
     }
 

@@ -82,6 +82,10 @@ public abstract class GenerateAxlTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getStrictNull();
 
+    /** The packages, classes and members strict null mode trusts as if they were annotated non-null. */
+    @Input
+    public abstract ListProperty<String> getTrustedPackages();
+
     /** Classpath and Java sources, for the types of top-level values that depend on them. */
     @Classpath
     public abstract ConfigurableFileCollection getClasspath();
@@ -197,7 +201,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
         List<Path> classpath = getClasspath().getFiles().stream().map(File::toPath).toList();
         List<Path> javaRoots = getJavaSourceDirs().getFiles().stream().map(File::toPath).toList();
         for (Translator.Result result : Translation.run(inputs, context, options, classpath, javaRoots, out,
-                getStrictNull().get())) {
+                getStrictNull().get(), getTrustedPackages().get())) {
             diagnostics.addAll(result.diagnostics());
         }
         getLogger().info("Translated {} .axl file(s)", inputs.size());

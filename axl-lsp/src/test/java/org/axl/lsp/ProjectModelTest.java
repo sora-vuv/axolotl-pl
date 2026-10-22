@@ -19,7 +19,7 @@ class ProjectModelTest {
         Path jar = root.resolve("libs/a.jar").toAbsolutePath();
         Files.writeString(module.resolve("build/axl/axl.json"), """
                 {"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["%s"], "strictNull": true,
-                 "allOpen": ["com.example.Proxied"]}
+                 "trustedPackages": ["picocli"], "allOpen": ["com.example.Proxied"]}
                 """.formatted(jar.toString().replace("\\", "\\\\")));
         Files.createDirectories(module.resolve("src/main/axl/core"));
 
@@ -31,6 +31,7 @@ class ProjectModelTest {
         assertEquals(List.of(jar), found.classpath());
         assertTrue(found.strictNull());
         assertEquals(List.of("com.example.Proxied"), found.allOpen());
+        assertEquals(List.of("picocli"), found.trustedPackages());
     }
 
     @Test
@@ -51,6 +52,7 @@ class ProjectModelTest {
         assertEquals(List.of(root.resolve("src/test/axl"), root.resolve("src/main/axl")), test.axlRoots());
         assertEquals(2, test.classpath().size());
         assertEquals(List.of(), test.allOpen());
+        assertEquals(List.of(), test.trustedPackages());
     }
 
     @Test

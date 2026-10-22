@@ -95,11 +95,13 @@ final class ModuleCompiler {
         classpath.addAll(module.classpath());
         JavaCompilation.Outcome outcome;
         try {
-            outcome = JavaCompilation.compile(sources, classpath, classes, module.javaSourcepathOptions(), nullChecks, module.strictNull());
+            outcome = JavaCompilation.compile(sources, classpath, classes, module.javaSourcepathOptions(), nullChecks, module.strictNull(),
+                    module.trustedPackages(), List.of());
         } catch (IllegalStateException e) {
             // Started without the JVM options Error Prone needs: plain javac still finds type errors.
             nullChecks = false;
-            outcome = JavaCompilation.compile(sources, classpath, classes, module.javaSourcepathOptions(), false, module.strictNull());
+            outcome = JavaCompilation.compile(sources, classpath, classes, module.javaSourcepathOptions(), false, module.strictNull(),
+                    module.trustedPackages(), List.of());
         }
         var translator = new DiagnosticTranslator(generated, ModuleCompiler::uri).classpath(module.classpath());
         for (var d : outcome.diagnostics()) {

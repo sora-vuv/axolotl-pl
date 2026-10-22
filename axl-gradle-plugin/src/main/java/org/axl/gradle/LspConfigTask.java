@@ -63,6 +63,9 @@ public abstract class LspConfigTask extends DefaultTask {
     public abstract Property<Boolean> getStrictNull();
 
     @Input
+    public abstract ListProperty<String> getTrustedPackages();
+
+    @Input
     public abstract ListProperty<String> getAllOpen();
 
     @OutputFile
@@ -83,6 +86,7 @@ public abstract class LspConfigTask extends DefaultTask {
                 + "      \"javaSourcepath\": " + array(module.getJavaSourcepath()) + ",\n"
                 + "      \"classpath\": " + array(module.getClasspath()) + ",\n"
                 + "      \"strictNull\": " + getStrictNull().get() + ",\n"
+                + "      \"trustedPackages\": " + array(getTrustedPackages().get()) + ",\n"
                 + "      \"allOpen\": " + array(getAllOpen().get()) + "\n"
                 + "    }";
     }

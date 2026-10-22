@@ -605,8 +605,8 @@ final class Workspace {
                     files.add(file);
                 }
             }
-            List<Translator.Result> results = Translation.run(inputs, new Options(false).withAllOpen(module.allOpen()), module.classpath(),
-                    module.sourcepath(), dir, module.strictNull());
+            List<Translator.Result> results = Translation.run(inputs, List.of(), new Options(false).withAllOpen(module.allOpen()),
+                    module.classpath(), module.sourcepath(), dir, module.strictNull(), module.trustedPackages());
             Options options = Document.options(module, dir);
             for (int i = 0; i < results.size(); i++) {
                 Translator.Result result = results.get(i);

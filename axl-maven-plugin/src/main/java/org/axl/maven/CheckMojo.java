@@ -50,6 +50,10 @@ public class CheckMojo extends AbstractMojo {
     @Parameter(property = "axl.strictNull", defaultValue = "false")
     boolean strictNull;
 
+    /** In strict null mode, the packages, classes or members whose methods count as annotated non-null. */
+    @Parameter(property = "axl.trustedPackages")
+    List<String> trustedPackages = new ArrayList<>();
+
     @Parameter(property = "axl.skip", defaultValue = "false")
     boolean skip;
 
@@ -68,7 +72,8 @@ public class CheckMojo extends AbstractMojo {
             Path generatedRoot = outputDirectory.toPath().toAbsolutePath().normalize();
             List<Path> unchecked = checkJava ? List.of()
                     : sources.stream().filter(p -> !p.toAbsolutePath().normalize().startsWith(generatedRoot)).toList();
-            JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, classes, List.of(), nullAway, strictNull, unchecked);
+            JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, classes, List.of(), nullAway, strictNull,
+                    trustedPackages, unchecked);
             var translator = new DiagnosticTranslator(generated, Path::toString).classpath(classpath);
             boolean failed = false;
             for (var d : outcome.diagnostics()) {

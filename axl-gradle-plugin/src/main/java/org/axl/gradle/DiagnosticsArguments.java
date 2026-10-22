@@ -34,6 +34,9 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
     @Input
     public abstract Property<Boolean> getStrictNull();
 
+    @Input
+    public abstract ListProperty<String> getTrustedPackages();
+
     @Internal
     public abstract Property<Boolean> getFork();
 
@@ -49,6 +52,9 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
         }
         if (getStrictNull().get()) {
             option.append(" strict");
+            if (!getTrustedPackages().get().isEmpty()) {
+                option.append(' ').append(DiagnosticsPlugin.trustArgument(getTrustedPackages().get()));
+            }
         }
         return getFork().get() ? List.of(option.toString(), "-XD" + SharedPlugins.OPTION) : List.of(option.toString());
     }

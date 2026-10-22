@@ -152,6 +152,20 @@ class GenerateMojoTest {
     }
 
     @Test
+    void passesTheTrustedPackagesOfStrictModeToJavac(@TempDir Path base) throws Exception {
+        Files.writeString(Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl"),
+                "package app\n\nfn a() -> Int = 1\n");
+        GenerateMojo mojo = mojo(base);
+        mojo.strictNull = true;
+        mojo.trustedPackages = List.of("picocli", "com.fasterxml.jackson");
+        mojo.execute();
+        mojo.execute();
+        String option = mojo.project.getProperties().getProperty("axl.javacPlugin");
+        assertTrue(option.endsWith(" strict trust=picocli,com.fasterxml.jackson") && option.indexOf("trust=") == option.lastIndexOf("trust="),
+                option);
+    }
+
+    @Test
     void namesAFileThatIsNotUtf8(@TempDir Path base) throws Exception {
         Path file = Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl");
         Files.write(file, new byte[] {'f', 'n', ' ', (byte) 0xff});

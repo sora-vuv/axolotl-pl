@@ -47,6 +47,7 @@ public class AxlPlugin implements Plugin<Project> {
         axl.getAllOpen().convention(List.of());
         axl.getSmap().convention(true);
         axl.getStrictNull().convention(false);
+        axl.getTrustedPackages().convention(List.of());
 
         // Public .axl functions use axl.lang types, so consumers of a library need the runtime to compile.
         project.getPluginManager().withPlugin("java-library", plugin ->
@@ -81,6 +82,7 @@ public class AxlPlugin implements Plugin<Project> {
                 task.getModules().add(module);
             }
             task.getStrictNull().set(axl.getStrictNull());
+            task.getTrustedPackages().set(axl.getTrustedPackages());
             task.getAllOpen().set(axl.getAllOpen());
             task.getOutputFile().set(project.getLayout().getBuildDirectory().file("axl/axl.json"));
         });
@@ -104,6 +106,7 @@ public class AxlPlugin implements Plugin<Project> {
                     task.getParamChecks().set(axl.getParamChecks());
                     task.getAllOpen().set(axl.getAllOpen());
                     task.getStrictNull().set(axl.getStrictNull());
+                    task.getTrustedPackages().set(axl.getTrustedPackages());
                     task.getOutputDir().set(project.getLayout().getBuildDirectory().dir("generated/axl/" + name));
                     task.getClasspath().from(sourceSet.getCompileClasspath());
                     java.io.File generatedRoot = project.getLayout().getBuildDirectory().dir("generated/axl").get().getAsFile();
@@ -149,6 +152,7 @@ public class AxlPlugin implements Plugin<Project> {
                     .stream().map(e -> new DiagnosticsPlugin.Root(e.getValue().toPath(), e.getKey().toPath()).contextArgument())
                     .toList()));
             diagnostics.getStrictNull().set(axl.getStrictNull());
+            diagnostics.getTrustedPackages().set(axl.getTrustedPackages());
             diagnostics.getFork().set(project.provider(() -> compile.getOptions().isFork()));
             compile.getOptions().getCompilerArgumentProviders().add(diagnostics);
 

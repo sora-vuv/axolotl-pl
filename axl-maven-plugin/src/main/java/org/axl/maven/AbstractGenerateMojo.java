@@ -71,6 +71,13 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
     @Parameter(property = "axl.strictNull", defaultValue = "false")
     boolean strictNull;
 
+    /**
+     * In strict null mode, the packages, classes or members, such as `com.fasterxml.jackson` or `picocli`, whose
+     * methods count as annotated non-null, except where they say `@Nullable`.
+     */
+    @Parameter(property = "axl.trustedPackages")
+    List<String> trustedPackages = new ArrayList<>();
+
     /** `--release` for compilation; sets `maven.compiler.release` unless the project defines it. */
     @Parameter(property = "axl.javaRelease", defaultValue = "21")
     int javaRelease;
@@ -222,7 +229,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
             context.add(new Translation.Input(file.getKey(), contextFiles.get(file.getKey()).toString(), file.getValue()));
         }
         List<Translator.Result> results = Translation.run(inputs, context, new Options(inlineElvis, paramChecks).withAllOpen(allOpen), classpath, javaRoots,
-                output, strictNull);
+                output, strictNull, trustedPackages);
         for (int i = 0; i < results.size(); i++) {
             Translator.Result result = results.get(i);
             diagnostics.addAll(result.diagnostics());
@@ -323,7 +330,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
 
     private String environment(List<Path> classpath, List<Path> javaRoots, List<Path> contextDirs) throws IOException {
         StringBuilder sb = new StringBuilder("inlineElvis=" + inlineElvis + " paramChecks=" + paramChecks + " allOpen=" + allOpen
-                + " strictNull=" + strictNull + " plugin=" + pluginVersion);
+                + " strictNull=" + strictNull + " trustedPackages=" + trustedPackages + " plugin=" + pluginVersion);
         for (Path dir : contextDirs) {
             sb.append('\n').append(dir);
             if (Files.isDirectory(dir)) {
@@ -382,7 +389,13 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         if (strictNull && !option.endsWith(" strict") && !option.contains(" strict ")) {
             option += " strict";
         }
-        project.getProperties().setProperty(DIAGNOSTICS_PROPERTY, option);
+        // The roots are URIs, which escape spaces.
+        List<String> words = Stream.of(option.split(" ")).filter(w -> !w.startsWith(DiagnosticsPlugin.TRUST))
+                .collect(Collectors.toCollection(ArrayList::new));
+        if (strictNull && !trustedPackages.isEmpty()) {
+            words.add(DiagnosticsPlugin.trustArgument(trustedPackages));
+        }
+        project.getProperties().setProperty(DIAGNOSTICS_PROPERTY, String.join(" ", words));
     }
 
     /**

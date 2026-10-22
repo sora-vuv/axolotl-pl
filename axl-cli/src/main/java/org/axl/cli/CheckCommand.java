@@ -43,6 +43,11 @@ final class CheckCommand implements Callable<Integer> {
             "By default public functions and constructors check them on entry."})
     boolean noParamChecks;
 
+    @Option(names = "--trust", split = ",", paramLabel = "<package>", description = {
+            "In strict null mode, trust the methods of this package, class or member as if they were annotated non-null,",
+            "except where they say @Nullable; repeatable or separated by commas."})
+    List<String> trusted = new ArrayList<>();
+
     @Option(names = "--all-open", split = ",", paramLabel = "<annotation>", description = {
             "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make;",
             "a canonical name, repeatable or separated by commas. Spring's proxied annotations always do."})
@@ -58,8 +63,8 @@ final class CheckCommand implements Callable<Integer> {
         Path work = WorkDirectories.create(WorkDirectories.CHECK);
         try {
             var job = new CompileJob(CompileJob.Kind.CHECK, sourceDirs, null, work.resolve("generated"),
-                    work.resolve("classes"), classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, false,
-                    Paths.workingDirectory());
+                    work.resolve("classes"), classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen,
+                    trusted, false, Paths.workingDirectory());
             return main.compiler().compile(job).success() ? 0 : 1;
         } finally {
             WorkDirectories.delete(work);
