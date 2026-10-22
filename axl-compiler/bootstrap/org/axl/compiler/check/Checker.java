@@ -431,6 +431,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         for (final var p : c.properties()) {
             annotations(p.annotations());
+            setByReflection(p);
             final var type = propertyType(p);
             if (type == null) {
                 final var keyword = (p.mutable() ? "var " : "val ");
@@ -459,6 +460,14 @@ import org.axl.compiler.ast.TypeRef;
         openTypeParams = outerOpen;
         currentClass = null;
         currentMethods = List.of();
+    }
+    private void setByReflection(Decl.Property p) {
+        final var a = (p.mutable() ? null : Frameworks.setByReflection(file, p.annotations()));
+        if (a != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.ASSIGN_TO_VAL,
+                    "`@" + a.name() + "` sets `" + p.name() + "` by reflection after the object is built, which changes a `val`; " +
+                    "declare it with `var`"));
+        }
     }
     private void constructors(Decl.ClassDecl c) {
         final var taken = new HashMap<String, Integer>();

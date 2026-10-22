@@ -1,0 +1,7 @@
+AXL008 app/Main.axl:14:5: warning: `@Option` sets `count` by reflection after the object is built, which changes a `val`; declare it with `var`
+AXL008 app/Main.axl:17:5: warning: `@CommandLine.Parameters` sets `files` by reflection after the object is built, which changes a `val`; declare it with `var`
+AXL008 app/Main.axl:25:5: warning: `@Autowired` sets `clock` by reflection after the object is built, which changes a `val`; declare it with `var`
+AXL008 app/Main.axl:28:5: warning: `@Inject` sets `other` by reflection after the object is built, which changes a `val`; declare it with `var`
+AXL100 app/Main.axl:28:5: warning: Fields annotated with @Inject should not be manually assigned to, as they should be initialized by a framework. Remove the assignment if a framework is being used, or the annotation if one isn't (Error Prone check UnnecessaryAssignment; @SuppressWarnings("UnnecessaryAssignment") turns it off)
+AXL008 app/Main.axl:36:5: warning: `@Mock` sets `clock` by reflection after the object is built, which changes a `val`; declare it with `var`
+AXL100 app/Main.axl:36:5: warning: Fields annotated with @Mock should not be manually assigned to, as they should be initialized by a framework. Remove the assignment if a framework is being used, or the annotation if one isn't

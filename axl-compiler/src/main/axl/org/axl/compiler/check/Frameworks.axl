@@ -37,6 +37,18 @@ private val ENTITY_ANNOTATIONS: Set<String> = Set.of(
     "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
     "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass")
 
+// Annotations whose framework sets the field by reflection once the object is built, a final field too: picocli's
+// options and parameters, Spring's and Jakarta's field injection, and the mocks of Mockito and Spring's tests.
+private val SET_BY_REFLECTION: Set<String> = Set.of(
+    "picocli.CommandLine.Option",
+    "picocli.CommandLine.Parameters",
+    "org.springframework.beans.factory.annotation.Autowired",
+    "org.springframework.beans.factory.annotation.Value",
+    "jakarta.inject.Inject",
+    "javax.inject.Inject",
+    "org.mockito.Mock",
+    "org.springframework.test.context.bean.override.mockito.MockitoBean")
+
 // The annotations of java.lang, which a file uses without an import.
 private val JAVA_LANG: Set<String> = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings")
 
@@ -49,6 +61,16 @@ fn isOpen(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses, extra: List
 
 /** A class JPA creates and fills: an entity, an embeddable or a mapped superclass. */
 fn isEntity(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses) -> Boolean = carries(file, c.annotations(), classes, ENTITY_ANNOTATIONS)
+
+/** The annotation of a property whose framework sets the field by reflection, or null. */
+fn setByReflection(file: SourceFile, annotations: List<Decl.Annotation>) -> Decl.Annotation? {
+    for (a in annotations) {
+        if (SET_BY_REFLECTION.contains(qualifiedAnnotation(file, a.name()))) {
+            return a
+        }
+    }
+    return null
+}
 
 private fn carries(file: SourceFile, annotations: List<Decl.Annotation>, classes: JavaClasses, wanted: Set<String>) -> Boolean {
     val seen = HashSet<String>()

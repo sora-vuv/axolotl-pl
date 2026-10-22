@@ -30,6 +30,15 @@ import org.axl.compiler.ast.SourceFile;
     private static final Set<String> ENTITY_ANNOTATIONS = Set.of(
             "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
             "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass");
+    private static final Set<String> SET_BY_REFLECTION = Set.of(
+            "picocli.CommandLine.Option",
+            "picocli.CommandLine.Parameters",
+            "org.springframework.beans.factory.annotation.Autowired",
+            "org.springframework.beans.factory.annotation.Value",
+            "jakarta.inject.Inject",
+            "javax.inject.Inject",
+            "org.mockito.Mock",
+            "org.springframework.test.context.bean.override.mockito.MockitoBean");
     private static final Set<String> JAVA_LANG = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings");
     public static boolean isOpen(SourceFile file, Decl.ClassDecl c, JavaClasses classes, List<String> extra) {
         Nulls.param(file, "file");
@@ -45,6 +54,16 @@ import org.axl.compiler.ast.SourceFile;
         Nulls.param(c, "c");
         Nulls.param(classes, "classes");
         return carries(file, c.annotations(), classes, ENTITY_ANNOTATIONS);
+    }
+    public static Decl.@Nullable Annotation setByReflection(SourceFile file, List<Decl.Annotation> annotations) {
+        Nulls.param(file, "file");
+        Nulls.param(annotations, "annotations");
+        for (final var a : annotations) {
+            if (SET_BY_REFLECTION.contains(qualifiedAnnotation(file, a.name()))) {
+                return a;
+            }
+        }
+        return null;
     }
     private static boolean carries(SourceFile file, List<Decl.Annotation> annotations, JavaClasses classes, Set<String> wanted) {
         final var seen = new HashSet<String>();

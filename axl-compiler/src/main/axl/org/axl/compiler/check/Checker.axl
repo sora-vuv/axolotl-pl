@@ -518,6 +518,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         for (p in c.properties()) {
             annotations(p.annotations())
+            setByReflection(p)
             val type = propertyType(p)
             if (type == null) {
                 val keyword = if (p.mutable()) "var " else "val "
@@ -547,6 +548,19 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         openTypeParams = outerOpen
         currentClass = null
         currentMethods = List.of()
+    }
+
+    /**
+     * picocli's `@Option`, Spring's `@Autowired` and Mockito's `@Mock` set the field by reflection once the object is built,
+     * also a final one, so a `val` would change. On a class parameter they are constructor injection, which is right.
+     */
+    private fn setByReflection(p: Decl.Property) {
+        val a = if (p.mutable()) null else Frameworks.setByReflection(file, p.annotations())
+        if (a != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.ASSIGN_TO_VAL,
+                "`@" + a.name() + "` sets `" + p.name() + "` by reflection after the object is built, which changes a `val`; " +
+                    "declare it with `var`"))
+        }
     }
 
     /**
