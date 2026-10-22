@@ -270,10 +270,43 @@ public final class AxlParser implements PsiParser {
             consume(SEMI);
         } else if (atConstructor(word)) {
             constructor(m);
+        } else if (atLate(word)) {
+            lateVariable(m);
+            consume(SEMI);
         } else {
             m.drop();
             skip("`val`, `var`, `fn` or `constructor` expected");
         }
+    }
+
+    /** `late var` after `private` when word is 1: `late` is a word only before the `var` of a property of a class. */
+    private boolean atLate(int word) {
+        PsiBuilder.Marker probe = b.mark();
+        for (int i = 0; i < word; i++) {
+            b.advanceLexer();
+        }
+        boolean found = at(IDENTIFIER) && "late".equals(b.getTokenText())
+                && (b.lookAhead(1) == AxlTokenTypes.of(VAR) || b.lookAhead(1) == AxlTokenTypes.of(VAL));
+        probe.rollbackTo();
+        return found;
+    }
+
+    /** `late var spec: CommandSpec`: a property without a value, which a framework sets; the compiler says what is wrong. */
+    private void lateVariable(PsiBuilder.Marker m) {
+        consume(PRIVATE);
+        if (at(IDENTIFIER)) {
+            b.remapCurrentToken(AxlTokenTypes.CONTEXTUAL_KEYWORD);
+        }
+        b.advanceLexer();
+        b.advanceLexer();
+        expect(IDENTIFIER, "name expected");
+        if (consume(COLON)) {
+            type();
+        }
+        if (consume(ASSIGN)) {
+            expression();
+        }
+        m.done(AxlElementTypes.VARIABLE);
     }
 
     /** `constructor(` after `private` when word is 1: `constructor` is a word only at the start of a member of a class. */

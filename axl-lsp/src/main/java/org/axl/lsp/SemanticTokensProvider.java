@@ -268,7 +268,7 @@ final class SemanticTokensProvider {
 
     /**
      * `data` before `class`, `in` in `for (x in xs)`, `use` before `(val` or parentheses a block follows, `vararg` before
-     * the name of a parameter, and `constructor(` starting a member of a
+     * the name of a parameter, `late` before the `var` of a property, and `constructor(` starting a member of a
      * class or after the annotations or `private` of a class's own constructor; all are ordinary names elsewhere.
      */
     private static boolean isContextualKeyword(List<? extends Token> tokens, int index, Token next, Token previous) {
@@ -288,6 +288,10 @@ final class SemanticTokensProvider {
         }
         if (text.equals("in")) {
             return isLoopIn(tokens, index);
+        }
+        if (text.equals("late")) {
+            return next != null && next.getLine() == tokens.get(index).getLine()
+                    && (next.getType() == AxolotlLexer.VAR || next.getType() == AxolotlLexer.VAL);
         }
         if (text.equals("vararg")) {
             int name = nextIndex(tokens, index);

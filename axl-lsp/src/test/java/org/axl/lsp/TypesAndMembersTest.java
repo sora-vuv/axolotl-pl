@@ -599,6 +599,32 @@ class TypesAndMembersTest {
     }
 
     @Test
+    void hoversColorsAndCompletesLateProperties() throws Exception {
+        String text = """
+                package app
+
+                class Command {
+                    late var spec: String
+
+                    fn name() -> String = spec + this.spec
+                }
+
+                fn main() {
+                    val late = 1
+                    println(late)
+                }
+                """;
+        String uri = open("Main.axl", text);
+        assertEquals(List.of(), published.get(uri).stream().map(Diagnostic::getMessage).toList());
+        assertContains(hoverAt(uri, text, "String = |spec"), "late var spec: String");
+        assertTrue(labelsAt(uri, text, "|    fn name").contains("late"));
+        assertFalse(labelsAt(uri, text, "|    val late").contains("late"));
+        List<String> tokens = WorkspaceTest.semanticTokens(workspace.document(uri));
+        assertTrue(tokens.contains("3:4:4:keyword") && !tokens.contains("9:8:4:keyword") && !tokens.contains("10:12:4:keyword"),
+                tokens.toString());
+    }
+
+    @Test
     void outlinesFieldsNamedLikeLettersOfVal() throws Exception {
         String uri = open("P.axl", "package app\n\ndata class P(val a: Int, val l: Int, val v: String)\n\ninterface I { val a: Int }\n");
         List<DocumentSymbol> symbols = new Outline(workspace).symbols(uri);

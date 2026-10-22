@@ -177,7 +177,8 @@ final class Declarations {
 
     private static Found property(Document document, Decl.Property property, Decl.ClassDecl owner) {
         String type = property.type() == null ? "" : ": " + Hovers.typeText(property.type());
-        String text = (property.isPrivate() ? "private " : "") + (property.mutable() ? "var " : "val ") + property.name() + type;
+        String text = (property.isPrivate() ? "private " : "") + (property.isLate() ? "late " : "") + (property.mutable() ? "var " : "val ")
+                + property.name() + type;
         return new Found(document, property.namePos(), text, property.isPrivate() ? owner : null);
     }
 

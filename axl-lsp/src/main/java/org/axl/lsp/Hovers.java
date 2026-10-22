@@ -103,10 +103,18 @@ final class Hovers {
                 if (symbol.kind() == Symbols.Kind.PARAMETER && fn != null && fn.vararg() && fn.params().getLast().pos().equals(symbol.pos())) {
                     yield vararg(fn.params().getLast());
                 }
-                String keyword = symbol.kind() == Symbols.Kind.VARIABLE ? "var " : symbol.kind() == Symbols.Kind.LOCAL ? "val " : "";
+                String keyword = symbol.kind() == Symbols.Kind.VARIABLE ? (isLate(document, symbol) ? "late var " : "var ")
+                        : symbol.kind() == Symbols.Kind.LOCAL ? "val " : "";
                 yield keyword + symbol.name() + ": " + type(document, symbol);
             }
         };
+    }
+
+    /** A `late var` property of a class of the document. */
+    private static boolean isLate(Document document, Symbols.Symbol symbol) {
+        return document.ast != null && document.ast.decls().stream().filter(d -> d instanceof Decl.ClassDecl)
+                .flatMap(d -> ((Decl.ClassDecl) d).properties().stream())
+                .anyMatch(p -> p.isLate() && p.namePos().equals(symbol.pos()));
     }
 
     private String type(Document document, Symbols.Symbol symbol) {

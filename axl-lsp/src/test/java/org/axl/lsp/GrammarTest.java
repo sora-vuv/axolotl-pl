@@ -70,6 +70,13 @@ class GrammarTest {
     }
 
     @Test
+    void highlightsLateBeforeAProperty() {
+        assertEquals("storage.modifier.axl", scope("keywords", "late var spec: CommandSpec", 0));
+        assertNull(scope("keywords", "val late = 1", 4));
+        assertNull(scope("keywords", "println(late)", 8));
+    }
+
+    @Test
     void readsTheFieldsOfAnEnumWithItsHeader() {
         for (JsonElement element : REPOSITORY.getAsJsonObject("declarations").getAsJsonArray("patterns")) {
             JsonObject pattern = element.getAsJsonObject();

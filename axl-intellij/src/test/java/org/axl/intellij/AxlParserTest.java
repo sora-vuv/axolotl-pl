@@ -167,7 +167,8 @@ public class AxlParserTest extends BasePlatformTestCase {
                 "attempt_exits/src/app/Main", "private_class_parameters/src/app/Main",
                 "attempt_typed_handler/src/app/Main", "class_constructors/src/app/Main", "class_constructors/src/app/Opt",
                 "primary_constructors/src/app/Main", "enum_methods/src/app/Main", "enum_methods/src/app/Predefined",
-                "use_without_name/src/app/Main", "constructor_chains/src/app/Main", "super_calls/src/app/Main")) {
+                "use_without_name/src/app/Main", "constructor_chains/src/app/Main", "super_calls/src/app/Main",
+                "late_properties/src/app/Main", "late_property_reads/src/app/Main")) {
             String text = Files.readString(Path.of("..", "tests", "conformance", name + ".axl"));
             PsiFile file = myFixture.configureByText("Case.axl", text);
             assertNull(name, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
@@ -567,6 +568,26 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertEquals(List.of(false, false, false, true), named.methods().stream().map(AxlFunction::isAbstract).toList());
         assertTrue(named.methods().get(2).isPrivate());
         assertNotNull(named.methods().get(1).body());
+    }
+
+    public void testReadsLateProperties() {
+        PsiFile file = myFixture.configureByText("Command.axl", """
+                package app
+
+                class Command {
+                    late var spec: String
+                    private late var parent: Command
+
+                    fn name() -> String = spec
+                }
+
+                fn late(late: Int) -> Int = late
+                """);
+        assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+        AxlTypeDeclaration command = PsiTreeUtil.findChildOfType(file, AxlTypeDeclaration.class);
+        assertEquals(List.of("spec", "parent"), command.fields().stream().map(AxlVariable::getName).toList());
+        assertEquals(List.of("late", "late"), PsiTreeUtil.findChildrenOfType(file, PsiElement.class).stream()
+                .filter(e -> e.getNode().getElementType() == AxlTokenTypes.CONTEXTUAL_KEYWORD).map(PsiElement::getText).toList());
     }
 
     public void testReadsVarargParametersAndSpreadArguments() {
