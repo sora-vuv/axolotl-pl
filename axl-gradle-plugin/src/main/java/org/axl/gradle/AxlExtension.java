@@ -1,5 +1,6 @@
 package org.axl.gradle;
 
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 
 /** The `axl { }` block. */
@@ -28,6 +29,12 @@ public abstract class AxlExtension {
      * from Java fails there and names the parameter.
      */
     public abstract Property<Boolean> getParamChecks();
+
+    /**
+     * The canonical names of annotations that leave a class open to the subclasses frameworks make, also through
+     * the annotations that carry them; Spring's proxied annotations, such as `@Component` and `@Transactional`, always do.
+     */
+    public abstract ListProperty<String> getAllOpen();
 
     /**
      * Makes compiled classes name the .axl file and its lines in stack traces and debuggers, and adds

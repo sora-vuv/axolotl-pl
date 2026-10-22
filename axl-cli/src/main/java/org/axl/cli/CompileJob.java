@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  */
 record CompileJob(Kind kind, List<Path> sourceDirs, @Nullable Path file, Path generatedDir, Path classesDir,
                   List<Path> classpath, boolean nullChecks, boolean checkJava, boolean strictNull, boolean inlineElvis,
-                  boolean paramChecks, boolean smap, Path workingDirectory) {
+                  boolean paramChecks, List<String> allOpen, boolean smap, Path workingDirectory) {
 
     enum Kind { CHECK, BUILD, RUN }
 
@@ -31,7 +31,7 @@ record CompileJob(Kind kind, List<Path> sourceDirs, @Nullable Path file, Path ge
      */
     CompileJob resolved() {
         return new CompileJob(kind, sourceDirs, file, workingDirectory.resolve(generatedDir), workingDirectory.resolve(classesDir),
-                resolve(classpath), nullChecks, checkJava, strictNull, inlineElvis, paramChecks, smap, workingDirectory);
+                resolve(classpath), nullChecks, checkJava, strictNull, inlineElvis, paramChecks, allOpen, smap, workingDirectory);
     }
 
     List<Path> resolve(List<Path> paths) {
@@ -59,6 +59,10 @@ record CompileJob(Kind kind, List<Path> sourceDirs, @Nullable Path file, Path ge
         out.writeBoolean(strictNull);
         out.writeBoolean(inlineElvis);
         out.writeBoolean(paramChecks);
+        out.writeInt(allOpen.size());
+        for (String annotation : allOpen) {
+            writeString(out, annotation);
+        }
         out.writeBoolean(smap);
         writeString(out, workingDirectory.toString());
     }
@@ -69,7 +73,16 @@ record CompileJob(Kind kind, List<Path> sourceDirs, @Nullable Path file, Path ge
         String file = readString(in);
         return new CompileJob(kind, sourceDirs, file.isEmpty() ? null : Path.of(file), Path.of(readString(in)),
                 Path.of(readString(in)), readPaths(in), in.readBoolean(), in.readBoolean(), in.readBoolean(),
-                in.readBoolean(), in.readBoolean(), in.readBoolean(), Path.of(readString(in)));
+                in.readBoolean(), in.readBoolean(), readStrings(in), in.readBoolean(), Path.of(readString(in)));
+    }
+
+    private static List<String> readStrings(DataInputStream in) throws IOException {
+        int size = in.readInt();
+        List<String> strings = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            strings.add(readString(in));
+        }
+        return strings;
     }
 
     private static void writePaths(DataOutputStream out, List<Path> paths) throws IOException {

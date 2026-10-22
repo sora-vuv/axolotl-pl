@@ -419,6 +419,24 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void allOpenLeavesClassesOpen() throws IOException {
+        Files.writeString(project.resolve("core/src/main/axl/core/Service.axl"),
+                "package core\n\n@Proxied\nclass Service {\n    fn name() -> String = \"s\"\n}\n");
+        Files.createDirectories(project.resolve("core/src/main/java/core"));
+        Files.writeString(project.resolve("core/src/main/java/core/Proxied.java"), "package core;\n\n"
+                + "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\npublic @interface Proxied {}\n");
+        Path generated = project.resolve("core/build/generated/axl/main/core/Service.java");
+        gradle(":core:generateAxl").build();
+        assertTrue(Files.readString(generated).contains("@Proxied public final class Service"), Files.readString(generated));
+
+        Path build = project.resolve("core/build.gradle.kts");
+        Files.writeString(build, Files.readString(build) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n}\n");
+        BuildResult result = gradle(":core:compileJava").build();
+        assertEquals(TaskOutcome.SUCCESS, result.task(":core:generateAxl").getOutcome());
+        assertTrue(Files.readString(generated).contains("@Proxied public class Service"), Files.readString(generated));
+    }
+
+    @Test
     void addsSmapAndShowsAxlLinesInFailedTests() throws IOException {
         Files.writeString(project.resolve("core/src/main/axl/core/Numbers.axl"),
                 "package core\n\nfn number(text: String) -> Int {\n    return Integer.parseInt(text)\n}\n"

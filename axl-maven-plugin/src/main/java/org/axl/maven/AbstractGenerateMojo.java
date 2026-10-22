@@ -60,6 +60,13 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
     @Parameter(property = "axl.paramChecks", defaultValue = "true")
     boolean paramChecks = true;
 
+    /**
+     * The canonical names of annotations that leave a class open to the subclasses frameworks make, also through
+     * the annotations that carry them; Spring's proxied annotations, such as `@Component` and `@Transactional`, always do.
+     */
+    @Parameter(property = "axl.allOpen")
+    List<String> allOpen = new ArrayList<>();
+
     /** Treat values from Java code without nullness annotations as nullable. */
     @Parameter(property = "axl.strictNull", defaultValue = "false")
     boolean strictNull;
@@ -214,7 +221,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         for (Map.Entry<String, String> file : readAll(contextFiles).entrySet()) {
             context.add(new Translation.Input(file.getKey(), contextFiles.get(file.getKey()).toString(), file.getValue()));
         }
-        List<Translator.Result> results = Translation.run(inputs, context, new Options(inlineElvis, paramChecks), classpath, javaRoots,
+        List<Translator.Result> results = Translation.run(inputs, context, new Options(inlineElvis, paramChecks).withAllOpen(allOpen), classpath, javaRoots,
                 output, strictNull);
         for (int i = 0; i < results.size(); i++) {
             Translator.Result result = results.get(i);
@@ -315,8 +322,8 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
     }
 
     private String environment(List<Path> classpath, List<Path> javaRoots, List<Path> contextDirs) throws IOException {
-        StringBuilder sb = new StringBuilder("inlineElvis=" + inlineElvis + " paramChecks=" + paramChecks + " strictNull=" + strictNull
-                + " plugin=" + pluginVersion);
+        StringBuilder sb = new StringBuilder("inlineElvis=" + inlineElvis + " paramChecks=" + paramChecks + " allOpen=" + allOpen
+                + " strictNull=" + strictNull + " plugin=" + pluginVersion);
         for (Path dir : contextDirs) {
             sb.append('\n').append(dir);
             if (Files.isDirectory(dir)) {

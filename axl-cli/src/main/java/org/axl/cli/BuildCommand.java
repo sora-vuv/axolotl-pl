@@ -47,6 +47,11 @@ final class BuildCommand implements Callable<Integer> {
             "By default public functions and constructors check them on entry."})
     boolean noParamChecks;
 
+    @Option(names = "--all-open", split = ",", paramLabel = "<annotation>", description = {
+            "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make;",
+            "a canonical name, repeatable or separated by commas. Spring's proxied annotations always do."})
+    List<String> allOpen = new ArrayList<>();
+
     @Option(names = "--no-smap", description = {
             "Keep the line numbers of the generated .java files in the classes.",
             "By default the classes name the .axl file and its lines in stack traces and debuggers."})
@@ -61,7 +66,7 @@ final class BuildCommand implements Callable<Integer> {
         Paths.warnAboutTooDeep(List.of(sourceDir));
         Path generated = generatedDir != null ? generatedDir : classesDir;
         var job = new CompileJob(CompileJob.Kind.BUILD, List.of(sourceDir), null, generated, classesDir, classpath,
-                !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, !noSmap, Paths.workingDirectory());
+                !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, !noSmap, Paths.workingDirectory());
         return main.compiler().compile(job).success() ? 0 : 1;
     }
 }

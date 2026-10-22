@@ -43,6 +43,11 @@ final class CheckCommand implements Callable<Integer> {
             "By default public functions and constructors check them on entry."})
     boolean noParamChecks;
 
+    @Option(names = "--all-open", split = ",", paramLabel = "<annotation>", description = {
+            "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make;",
+            "a canonical name, repeatable or separated by commas. Spring's proxied annotations always do."})
+    List<String> allOpen = new ArrayList<>();
+
     @Override
     public Integer call() throws Exception {
         if (!sourceDirs.stream().allMatch(Paths::isDirectory) || !Paths.haveSources(sourceDirs)) {
@@ -53,7 +58,7 @@ final class CheckCommand implements Callable<Integer> {
         Path work = WorkDirectories.create(WorkDirectories.CHECK);
         try {
             var job = new CompileJob(CompileJob.Kind.CHECK, sourceDirs, null, work.resolve("generated"),
-                    work.resolve("classes"), classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, false,
+                    work.resolve("classes"), classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, false,
                     Paths.workingDirectory());
             return main.compiler().compile(job).success() ? 0 : 1;
         } finally {

@@ -346,4 +346,18 @@ class GenerateMojoTest {
         assertEquals("Translated 1 of 1 .axl file(s)", messages.getLast());
         assertFalse(Files.readString(generated).contains("Nulls.param"), Files.readString(generated));
     }
+
+    @Test
+    void leavesClassesOpenForTheAnnotationsOfAllOpen(@TempDir Path base) throws Exception {
+        Path sources = Files.createDirectories(base.resolve("src/main/axl/app"));
+        Files.writeString(sources.resolve("Service.axl"), "package app\n\n@Deprecated\nclass Service {\n    fn name() -> String = \"s\"\n}\n");
+        Path generated = base.resolve("target/generated-sources/axl/app/Service.java");
+        mojo(base).execute();
+        assertTrue(Files.readString(generated).contains("@Deprecated public final class Service"), Files.readString(generated));
+        GenerateMojo open = mojo(base);
+        open.allOpen = List.of("java.lang.Deprecated");
+        open.execute();
+        assertEquals("Translated 1 of 1 .axl file(s)", messages.getLast());
+        assertTrue(Files.readString(generated).contains("@Deprecated public class Service"), Files.readString(generated));
+    }
 }

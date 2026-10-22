@@ -57,6 +57,11 @@ final class RunCommand implements Callable<Integer> {
             "By default public functions and constructors check them on entry."})
     boolean noParamChecks;
 
+    @Option(names = "--all-open", split = ",", paramLabel = "<annotation>", description = {
+            "Leave classes with this annotation, or with one it carries, open to the subclasses frameworks make;",
+            "a canonical name, repeatable or separated by commas. Spring's proxied annotations always do."})
+    List<String> allOpen = new ArrayList<>();
+
     @Override
     public Integer call() throws Exception {
         if (!Files.isRegularFile(file)) {
@@ -78,7 +83,7 @@ final class RunCommand implements Callable<Integer> {
         }
         Path work = WorkDirectories.create(WorkDirectories.RUN);
         var job = new CompileJob(CompileJob.Kind.RUN, List.of(), file, work.resolve("generated"), work.resolve("classes"),
-                classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, false, Paths.workingDirectory());
+                classpath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, false, Paths.workingDirectory());
         CompileJob.Result result = main.compiler().compile(job);
         if (!result.success()) {
             return 1;

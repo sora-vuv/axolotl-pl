@@ -397,6 +397,20 @@ class CliTest {
     }
 
     @Test
+    void buildLeavesClassesOpenForTheAnnotationsOfAllOpen(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Main.axl"), "package app\n\n@Proxied\nclass Service {\n    fn name() -> String = \"s\"\n}\n");
+        Files.writeString(src.resolve("Proxied.java"), "package app;\n\n"
+                + "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\npublic @interface Proxied {}\n");
+        assertEquals(0, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("final").toString(),
+                "-s", tmp.resolve("final-gen").toString()), err.toString());
+        assertTrue(Files.readString(tmp.resolve("final-gen/app/Main.java")).contains("@Proxied public static final class Service"));
+        assertEquals(0, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("open").toString(),
+                "-s", tmp.resolve("open-gen").toString(), "--all-open", "app.Proxied,app.Other"), err.toString());
+        assertTrue(Files.readString(tmp.resolve("open-gen/app/Main.java")).contains("@Proxied public static class Service"));
+    }
+
+    @Test
     void retraceLeavesTracesThatNameAxlFilesAsTheyAre(@TempDir Path tmp) throws Exception {
         assertEquals(0, axl("build", CASES.resolve("hello/src").toString(), "-d", tmp.resolve("classes").toString(),
                 "-s", tmp.resolve("gen").toString()));

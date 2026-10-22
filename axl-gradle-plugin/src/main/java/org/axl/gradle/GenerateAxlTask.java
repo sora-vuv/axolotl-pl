@@ -32,6 +32,7 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.file.FileType;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Classpath;
@@ -72,6 +73,10 @@ public abstract class GenerateAxlTask extends DefaultTask {
 
     @Input
     public abstract Property<Boolean> getParamChecks();
+
+    /** The annotations that leave a class open, besides Spring's. */
+    @Input
+    public abstract ListProperty<String> getAllOpen();
 
     /** Types top-level values inferred from Java code without nullness annotations as nullable. */
     @Input
@@ -188,7 +193,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
     /** The unchanged files are read for their declarations but not written. */
     private void translate(List<Translation.Input> inputs, List<Translation.Input> context, Path out,
                            List<AxlDiagnostic> diagnostics) throws IOException {
-        Options options = new Options(getInlineElvis().get(), getParamChecks().get());
+        Options options = new Options(getInlineElvis().get(), getParamChecks().get()).withAllOpen(getAllOpen().get());
         List<Path> classpath = getClasspath().getFiles().stream().map(File::toPath).toList();
         List<Path> javaRoots = getJavaSourceDirs().getFiles().stream().map(File::toPath).toList();
         for (Translator.Result result : Translation.run(inputs, context, options, classpath, javaRoots, out,

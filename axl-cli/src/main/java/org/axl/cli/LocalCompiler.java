@@ -78,7 +78,7 @@ final class LocalCompiler implements Compiler {
                 .nullChecks(job.nullChecks())
                 .checkJava(job.checkJava())
                 .strictNull(job.strictNull())
-                .options(new Options(job.inlineElvis(), job.paramChecks()));
+                .options(new Options(job.inlineElvis(), job.paramChecks()).withAllOpen(job.allOpen()));
     }
 
     private static void report(List<AxlDiagnostic> diagnostics) {

@@ -43,6 +43,7 @@ public class AxlPlugin implements Plugin<Project> {
         axl.getJavaRelease().convention(21);
         axl.getInlineElvis().convention(false);
         axl.getParamChecks().convention(true);
+        axl.getAllOpen().convention(List.of());
         axl.getSmap().convention(true);
         axl.getStrictNull().convention(false);
 
@@ -99,6 +100,7 @@ public class AxlPlugin implements Plugin<Project> {
                     task.getContextSources().from(project.provider(() -> LspSources.of(project, sourceSet).dependencyAxl));
                     task.getInlineElvis().set(axl.getInlineElvis());
                     task.getParamChecks().set(axl.getParamChecks());
+                    task.getAllOpen().set(axl.getAllOpen());
                     task.getStrictNull().set(axl.getStrictNull());
                     task.getOutputDir().set(project.getLayout().getBuildDirectory().dir("generated/axl/" + name));
                     task.getClasspath().from(sourceSet.getCompileClasspath());
