@@ -1,0 +1,15 @@
+package app
+
+import java.util.function.Consumer
+
+fn take(c: Consumer<String?>) {
+    c.accept(null)
+}
+
+// The parameter of a lambda gets the `?` of the type argument it comes from.
+fn main() {
+    take({ s -> println(s.length()) })
+    take({ s -> println(s?.length() ?: 0) })
+    val c: Consumer<String?> = { s -> println(s.isEmpty()) }
+    take(c)
+}

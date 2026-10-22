@@ -1086,8 +1086,11 @@ final class NullChecker implements TaskListener {
                 Shape fromCall = i < passed.size() ? passed.get(i) : Shape.NONE;
                 Shape fromType = i < declared.size() ? declared.get(i) : Shape.NONE;
                 shapes.put(element, fromCall.or(fromType).nonNull());
+                // NullAway sees the `?` of a parameter written with its type, not that of the type argument it comes
+                // from; the function of `a?.b` gets `a` only when it is not null.
+                boolean written = annotatedNullable(lambda.getParameters().get(i).getType()) || afterSafeCall(path);
                 state.put(element, element.asType().getKind().isPrimitive() ? Origin.NONE
-                        : fromType.nullable() ? Origin.DECLARED : fromCall.nullable() ? Origin.HIDDEN
+                        : fromType.nullable() && written ? Origin.DECLARED : fromType.nullable() || fromCall.nullable() ? Origin.HIDDEN
                         : openTypeVariable(element.asType()) && !afterSafeCall(path) ? Origin.OPEN
                         : fromJava || fromCall.fromJava() ? Origin.PLATFORM : Origin.NONE);
             }
