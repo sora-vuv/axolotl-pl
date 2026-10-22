@@ -1,0 +1,13 @@
+package app
+
+import lib.Jdbc
+
+// The messages quote the code as it is written, not the Java it becomes.
+fn message(result: Result<Int, Exception>) -> String {
+    if (result is Err) {
+        return result.error().getMessage().trim()
+    }
+    return ""
+}
+
+fn one(jdbc: Jdbc) -> Int = jdbc.queryForObject("select 1", Int.class)

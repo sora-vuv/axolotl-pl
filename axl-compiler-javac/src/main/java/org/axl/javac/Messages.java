@@ -751,7 +751,30 @@ final class Messages {
             return new Translated(translated.code(), "`sorted` needs elements that can be compared, and these cannot; "
                     + "say how to order them: `sorted { a, b -> ... }`");
         }
-        return new Translated(translated.code(), hideGenerated(translated.message()));
+        return new Translated(translated.code(), hideGenerated(resultBindings(translated.message(), javaLines, javaLine)));
+    }
+
+    /**
+     * `r$1` of `r instanceof Err(var r$1)` stands for the author's `r.error()`, and of `Ok(var r$1)` for `r.value()`; the
+     * nearest such test before the line binds it.
+     */
+    private static String resultBindings(String message, String[] javaLines, int javaLine) {
+        Matcher bindings = GENERATED_BINDING.matcher(message);
+        String result = message;
+        while (bindings.find()) {
+            String binding = bindings.group();
+            Pattern test = Pattern.compile("\\b(Ok|Err)\\b[^()]*\\(var " + Pattern.quote(binding) + "\\)");
+            for (int i = Math.min(javaLine, javaLines.length) - 1; i >= 0; i--) {
+                Matcher found = test.matcher(javaLines[i]);
+                if (found.find()) {
+                    String accessor = found.group(1).equals("Ok") ? ".value()" : ".error()";
+                    result = result.replaceAll(Pattern.quote(binding) + "(?![\\w$])",
+                            Matcher.quoteReplacement(binding.substring(0, binding.indexOf('$')) + accessor));
+                    break;
+                }
+            }
+        }
+        return result;
     }
 
     private static final Pattern NESTED_TYPE = Pattern.compile("^\\s*(?:(?:public|private|sealed|non-sealed|static|final)\\s+)*"
@@ -931,8 +954,8 @@ final class Messages {
                         + "collection; check it for null first or give a default with `?:`");
             }
             if (!narrowable(value, javaLines)) {
-                return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "`" + value + "` may be null: copy it to a `val` "
-                        + "and check that, or use `?.`, `?:` or `!!`");
+                return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "`" + axlValue(value) + "` may be null: copy it to a "
+                        + "`val` and check that, or use `?.`, `?:` or `!!`");
             }
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "value `" + value
                     + "` may be null: use `?.`, `?:` or check `if (" + value + " != null)`");
@@ -1042,11 +1065,17 @@ final class Messages {
         if (!unboxed.find() || GENERATED.matcher(unboxed.group(1)).find()) {
             return "a value that may be null is used as a number or boolean; give a default with `?:`";
         }
-        String value = unboxed.group(1).replaceAll("^\\((.*)\\)$", "$1");
-        Pattern condition = Pattern.compile("(?:\\b(?:if|while) \\(|!|&&|\\|\\|)\\s*" + Pattern.quote(value) + "\\s*(?:\\)|&&|\\|\\||$)");
+        String java = unboxed.group(1).replaceAll("^\\((.*)\\)$", "$1");
+        Pattern condition = Pattern.compile("(?:\\b(?:if|while) \\(|!|&&|\\|\\|)\\s*" + Pattern.quote(java) + "\\s*(?:\\)|&&|\\|\\||$)");
         boolean flag = condition.matcher(text).find();
+        String value = axlValue(java);
         return "`" + value + "` may be null, but it is used as a " + (flag ? "boolean" : "number") + "; give a default with "
                 + "`?:`, as in `(" + value + (flag ? " ?: false)`" : " ?: 0)`");
+    }
+
+    /** A value as the author wrote it, which javac prints as the generated Java: `Int.class`, not `Integer.class`. */
+    private static String axlValue(String java) {
+        return java.replaceAll("\\bInteger\\.class\\b", "Int.class").replaceAll("\\bnew (?=[A-Z])", "");
     }
 
     /** `b.label = a`, with the property's name and declared type. */
