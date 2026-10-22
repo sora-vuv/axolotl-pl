@@ -22,6 +22,16 @@ import java.util.Set;
             Nulls.param(items, "items");
         }
     }
+    public record Optional(@Nullable List<String> tags, @Nullable Map<String, String> labels, @Nullable List<@Nullable String> notes) {
+        public Optional {
+            if (tags != null) {
+                Nulls.elements(tags, "tags");
+            }
+            if (labels != null) {
+                Nulls.entries(labels, "labels", true, true);
+            }
+        }
+    }
     public record Strict<T>(List<T> items) {
         public Strict {
             Nulls.elements(items, "items");

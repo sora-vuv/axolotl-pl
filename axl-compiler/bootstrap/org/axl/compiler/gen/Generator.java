@@ -673,7 +673,9 @@ import org.axl.compiler.check.Whens;
         }
         final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
         final var boxed = boxedFieldsOf(dataClass);
-        return Nulls.stream(dataClass.fields()).filter(f -> isChecked(memberType(f), boxed.contains(f.name()), variables)).map(Nulls.nonNull(f -> f.name())).toList();
+        return Nulls.stream(dataClass.fields()).filter(f -> isChecked(memberType(f), boxed.contains(f.name()), variables) ||
+                (options.paramChecks() && memberType(f).nullable() && elementCheck(memberType(f), f.name(), variables) != null))
+                .map(Nulls.nonNull(f -> f.name())).toList();
     }
     private @Nullable String elementCheck(TypeRef type, String name, Set<String> variables) {
         final var args = type.args();
@@ -709,7 +711,16 @@ import org.axl.compiler.check.Whens;
             em.indent();
             for (final var f : dataClass.fields()) {
                 if (checked.contains(f.name())) {
-                    em.line(line, Nulls.<String>or(elementCheck(memberType(f), f.name(), variables), () -> paramCheck(f.name())) + ";");
+                    final var elements = elementCheck(memberType(f), f.name(), variables);
+                    if (elements != null && memberType(f).nullable()) {
+                        em.line(line, "if (" + f.name() + " != null) {");
+                        em.indent();
+                        em.line(line, elements + ";");
+                        em.dedent();
+                        em.line(line, "}");
+                    } else {
+                        em.line(line, Nulls.<String>or(elements, () -> paramCheck(f.name())) + ";");
+                    }
                 }
             }
             em.dedent();

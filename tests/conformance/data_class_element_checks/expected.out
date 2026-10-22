@@ -5,3 +5,7 @@ parameter ids[0] of the Request constructor must not be null
 parameter tags of the Request constructor must not be null
 created Box[items=[a, null]]
 parameter items[1] of the Strict constructor must not be null
+created Optional[tags=null, labels=null, notes=null]
+created Optional[tags=[a], labels={k=v}, notes=[a, null]]
+parameter tags[1] of the Optional constructor must not be null
+parameter labels[k] of the Optional constructor must not be null

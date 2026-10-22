@@ -27,6 +27,12 @@ public final class Requests {
         lines.add(attempt(() -> new Main.Request("t", null, Map.of(), List.of(), Set.of())));
         lines.add(attempt(() -> new Main.Box<>(withNull)));
         lines.add(attempt(() -> new Main.Strict<>(withNull)));
+        Map<String, String> nullLabel = new HashMap<>();
+        nullLabel.put("k", null);
+        lines.add(attempt(() -> new Main.Optional(null, null, null)));
+        lines.add(attempt(() -> new Main.Optional(List.of("a"), Map.of("k", "v"), withNull)));
+        lines.add(attempt(() -> new Main.Optional(withNull, null, null)));
+        lines.add(attempt(() -> new Main.Optional(null, nullLabel, null)));
         return lines;
     }
 

@@ -10,6 +10,9 @@ import org.axl.compiler.ast.Expr;
     public record Step(String name, @Nullable List<Expr> args, boolean safe, int line) {
         public Step {
             Nulls.param(name, "name");
+            if (args != null) {
+                Nulls.elements(args, "args");
+            }
         }
     }
     public record Chain(Expr base, List<Step> steps) {

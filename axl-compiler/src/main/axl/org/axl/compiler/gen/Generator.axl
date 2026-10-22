@@ -765,14 +765,19 @@ class Generator(
         em.line(line, "}")
     }
 
-    /** The fields a Java caller of a public data class's constructor could pass null for. */
+    /**
+     * The fields a Java caller of a public data class's constructor could pass null for, and the nullable collections it
+     * could pass a null element in.
+     */
     private fn checkedFields(dataClass: Decl.DataClass) -> List<String> {
         if (dataClass.isPrivate()) {
             return List.of()
         }
         val variables = nullableVariablesOf(dataClass.typeParams(), Set.of())
         val boxed = boxedFieldsOf(dataClass)
-        return dataClass.fields() |> filter { f -> isChecked(memberType(f), boxed.contains(f.name()), variables) } |> map { f -> f.name() }
+        return dataClass.fields() |> filter { f -> isChecked(memberType(f), boxed.contains(f.name()), variables) ||
+            (options.paramChecks() && memberType(f).nullable() && elementCheck(memberType(f), f.name(), variables) != null) } |>
+            map { f -> f.name() }
     }
 
     /**
@@ -818,7 +823,16 @@ class Generator(
             em.indent()
             for (f in dataClass.fields()) {
                 if (checked.contains(f.name())) {
-                    em.line(line, (elementCheck(memberType(f), f.name(), variables) ?: paramCheck(f.name())) + ";")
+                    val elements = elementCheck(memberType(f), f.name(), variables)
+                    if (elements != null && memberType(f).nullable()) {
+                        em.line(line, "if (" + f.name() + " != null) {")
+                        em.indent()
+                        em.line(line, elements + ";")
+                        em.dedent()
+                        em.line(line, "}")
+                    } else {
+                        em.line(line, (elements ?: paramCheck(f.name())) + ";")
+                    }
                 }
             }
             em.dedent()

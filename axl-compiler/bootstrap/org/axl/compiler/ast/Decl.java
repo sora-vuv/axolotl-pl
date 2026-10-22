@@ -133,6 +133,9 @@ import java.util.List;
             Nulls.elements(supertypes, "supertypes");
             Nulls.elements(annotations, "annotations");
             Nulls.elements(typeParams, "typeParams");
+            if (superArgs != null) {
+                Nulls.elements(superArgs, "superArgs");
+            }
             Nulls.elements(constructors, "constructors");
             Nulls.elements(constructorAnnotations, "constructorAnnotations");
         }
