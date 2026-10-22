@@ -3,5 +3,7 @@ ok /slow
 NoSuchFileException /read
 plain /plain
 ok /plain
+slept for /once
+ok /once
 failed: NoSuchFileException
 plain direct

@@ -163,7 +163,7 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
                     visit(target, null)
                 }
                 val owner = ownerOf(e)
-                val method = if (target == null) "<init>" else e.name()
+                val method = if (target == null && Character.isUpperCase(e.name().charAt(0))) "<init>" else e.name()
                 var i = 0
                 for (a in e.args()) {
                     visit(a, if (owner == null) null else Slot(null, owner, method, e.args().size(), i))

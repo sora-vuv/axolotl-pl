@@ -16,6 +16,13 @@ public final class Web {
         routes.put(path, handler);
     }
 
+    /** A handler called on its own, as Javalin's `ApiBuilder` functions take one. */
+    public static String once(String path, Handler handler) {
+        Web web = new Web();
+        web.get(path, handler);
+        return web.call(path);
+    }
+
     public String call(String path) {
         try {
             routes.get(path).handle(path);

@@ -2,6 +2,7 @@ package app;
 import axl.lang.*;
 import org.jspecify.annotations.*;
 import app.other.Calls;
+import static app.Web.once;
 
 @NullMarked public final class Main {
     private Main() {}
@@ -14,6 +15,7 @@ import app.other.Calls;
         System.out.println(web.call("/slow"));
         System.out.println(web.call("/read"));
         System.out.println(web.call("/plain"));
+        System.out.println(once("/once", controller::slow));
         Calls.direct(controller);
     }
 }

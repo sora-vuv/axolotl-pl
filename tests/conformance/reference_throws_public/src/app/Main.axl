@@ -1,6 +1,7 @@
 package app
 
 import app.other.Calls
+import fn app.Web.once
 
 fn main() {
     val web = Web()
@@ -11,5 +12,6 @@ fn main() {
     println(web.call("/slow"))
     println(web.call("/read"))
     println(web.call("/plain"))
+    println(once("/once", controller::slow))
     Calls.direct(controller)
 }

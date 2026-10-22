@@ -178,7 +178,7 @@ import org.axl.compiler.check.Libraries;
                     visit(target, null);
                 }
                 final var owner = ownerOf(e$4);
-                final var method = (target == null ? "<init>" : e$4.name());
+                final var method = (target == null && Character.isUpperCase(e$4.name().charAt(0)) ? "<init>" : e$4.name());
                 var i = 0;
                 for (final var a : e$4.args()) {
                     visit(a, (owner == null ? null : new Slot(null, owner, method, e$4.args().size(), i)));
