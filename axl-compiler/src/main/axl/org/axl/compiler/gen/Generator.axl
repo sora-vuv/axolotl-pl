@@ -221,7 +221,7 @@ class Generator(
     val elementTypes: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
     // The member an assignment sets, which stays a Java field so that javac reports it.
     var assignedMember: Expr.Member? = null
-    // Untyped locals set from `try`, `?:` or a method whose result Java boxes (see isBoxedResult), which Java keeps as
+    // Untyped locals set from `try`, `?:`, `!!` or a method whose result Java boxes (see isBoxedResult), which Java keeps as
     // the boxed type; also the boxed fields of a data class in its methods.
     val boxedLocals: HashSet<String> = HashSet<String>()
     // Untyped locals set from `List.of(...)`, a new collection or a pipe, whose element type the code may not tell.
@@ -1647,7 +1647,7 @@ class Generator(
         } else {
             collectionLocals.remove(local.name())
         }
-        val unwrapped = whole is Expr.Try || whole is Expr.Elvis || isBoxedResult(whole)
+        val unwrapped = whole is Expr.Try || whole is Expr.Elvis || whole is Expr.NotNull || isBoxedResult(whole)
         if (declared == null && unwrapped) {
             boxedLocals.add(local.name())
         } else {

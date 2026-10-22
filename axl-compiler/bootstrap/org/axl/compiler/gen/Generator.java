@@ -1566,7 +1566,7 @@ import org.axl.compiler.check.Whens;
         } else {
             collectionLocals.remove(local.name());
         }
-        final var unwrapped = whole instanceof Expr.Try whole$8 || whole instanceof Expr.Elvis whole$9 || isBoxedResult(whole);
+        final var unwrapped = whole instanceof Expr.Try whole$8 || whole instanceof Expr.Elvis whole$9 || whole instanceof Expr.NotNull whole$10 || isBoxedResult(whole);
         if (declared == null && unwrapped) {
             boxedLocals.add(local.name());
         } else {

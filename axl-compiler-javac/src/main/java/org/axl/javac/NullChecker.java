@@ -994,10 +994,10 @@ final class NullChecker implements TaskListener {
                 if (equality) {
                     // `==` unboxes only when the other side is a primitive.
                     if (isPrimitive(binary.getRightOperand())) {
-                        checkUnboxing(binary.getLeftOperand(), true);
+                        checkComparedUnboxing(binary.getLeftOperand());
                     }
                     if (isPrimitive(binary.getLeftOperand())) {
-                        checkUnboxing(binary.getRightOperand(), true);
+                        checkComparedUnboxing(binary.getRightOperand());
                     }
                 } else if (!concatenation) {
                     checkUnboxing(binary.getLeftOperand(), true);
@@ -1924,6 +1924,16 @@ final class NullChecker implements TaskListener {
             }
         }
 
+        /** `m.get("a") == 1`, which Java unboxes, as language.md says: the advice is the same as for two boxed numbers. */
+        private void checkComparedUnboxing(ExpressionTree value) {
+            TypeMirror type = typeOf(value);
+            if (unwrap(value) instanceof SwitchExpressionTree || type == null || !BOXES.contains(erasedName(type))) {
+                checkUnboxing(value, true);
+            } else {
+                reportValue(value, value, true, ", but `==` would compare it as a number", ErrorProneMessages.NULLABLE_EQUALITY);
+            }
+        }
+
         /** The values the branches of a switch expression give, without those of switches nested in them. */
         private List<ExpressionTree> yielded(SwitchExpressionTree tree) {
             return tree.getCases().stream().flatMap(c -> yielded(c).stream()).toList();
@@ -2605,7 +2615,7 @@ final class NullChecker implements TaskListener {
             Origin origin = origin(value);
             boolean checked = nullAwayChecks && !switchedBoxes.contains(narrowable(value));
             if (checked && origin == Origin.DECLARED && mayChange(value)) {
-                String changing = !checkedForNull(value) ? UNCHECKED_FIX
+                String changing = !checkedForNull(value) ? (fix.equals(FIX) ? UNCHECKED_FIX : fix)
                         : reassigned.contains(element(receiver(value))) ? REASSIGNED_FIX : CHANGING_FIX;
                 return report(at, origin, false, describe(value) + problem + "; " + changing);
             }

@@ -19,6 +19,9 @@ final class ErrorProneMessages {
 
     static final String REFERENCE_EQUALITY = "`==` tests whether both sides are the same object, not whether they are equal; "
             + "compare them with `a.equals(b)`";
+    /** What to write for `==` on a number that may be null: language.md gives the same advice. */
+    static final String NULLABLE_EQUALITY = "compare with `java.util.Objects.equals(a, b)`, which takes null, or give a "
+            + "default with `?:`";
     static final String BOXED_EQUALITY = "`==` compares these numbers as objects, not by value, since they may be null; "
             + "use `java.util.Objects.equals(a, b)`";
     static final String BOXED_CHARACTER_EQUALITY = "`==` compares these characters as objects, not by value, since they may be "

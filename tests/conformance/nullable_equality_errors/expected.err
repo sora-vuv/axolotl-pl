@@ -1,0 +1,4 @@
+AXL102 app/Main.axl:6:67: error: `m.get("a")` may be null, but `==` would compare it as a number; compare with `java.util.Objects.equals(a, b)`, which takes null, or give a default with `?:`, as in `(m.get("a") ?: 0)`
+AXL102 app/Main.axl:6:84: error: `n` may be null, but `==` would compare it as a number; compare with `java.util.Objects.equals(a, b)`, which takes null, or give a default with `?:`, as in `(n ?: 0)`
+AXL100 app/Main.axl:6:96: error: `==` compares these numbers as objects, not by value, since they may be null; use `java.util.Objects.equals(a, b)`
+AXL102 app/Main.axl:10:12: error: `found` may be null, but `==` would compare it as a number; compare with `java.util.Objects.equals(a, b)`, which takes null, or give a default with `?:`, as in `(found ?: 0)`

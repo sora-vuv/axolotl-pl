@@ -1072,9 +1072,13 @@ final class Messages {
             return "a value that may be null is used as a number or boolean; give a default with `?:`";
         }
         String java = unboxed.group(1).replaceAll("^\\((.*)\\)$", "$1");
+        String value = axlValue(java);
+        if (Pattern.compile(Pattern.quote(java) + "\\s*[!=]=|[!=]=\\s*" + Pattern.quote(java)).matcher(text).find()) {
+            return "`" + value + "` may be null, but `==` would compare it as a number; " + ErrorProneMessages.NULLABLE_EQUALITY
+                    + ", as in `(" + value + " ?: 0)`";
+        }
         Pattern condition = Pattern.compile("(?:\\b(?:if|while) \\(|!|&&|\\|\\|)\\s*" + Pattern.quote(java) + "\\s*(?:\\)|&&|\\|\\||$)");
         boolean flag = condition.matcher(text).find();
-        String value = axlValue(java);
         return "`" + value + "` may be null, but it is used as a " + (flag ? "boolean" : "number") + "; give a default with "
                 + "`?:`, as in `(" + value + (flag ? " ?: false)`" : " ?: 0)`");
     }
