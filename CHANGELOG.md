@@ -442,3 +442,11 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 - The types, functions and values of the other files of a package are named without an import. A type or value that two files of the package declare needs an import that says which one is meant. **Changed Java:** a file imports the declarations of its package that it names.
 - A parameter with a default value gets a message that shows the overload or `constructor` to write.
 - Docs: a tour of the language for Java developers (`tour.md`); `language.md` ordered by construct, with a syntax table and a table of how members are read and called; framework rules on their own page (`frameworks.md`) and the null lists in a reference (`null-safety.md`).
+- The `lateinit` message points to `late var`; `s[0]` on a `String` suggests `s.charAt(0)`; a reserved field name such as `short` is reported once also when the enum or data class has methods, and suggests `shortName` / `longName` for `short` / `long`.
+- A missing import of a type used both as a type and as a value (`Map<K, V>` and `Map.of()`) is reported once per file.
+- A `use` whose `close()` throws a checked exception gets only the message asking for `else`; the calls in its block are no longer reported, since that `else` handles them.
+- A checked exception in a lambda says that the method of the lambda's interface (such as `Runnable.run`) does not declare it, and shows `attempt ... else e -> throw IllegalStateException(e)`.
+- Where an `attempt` gives a `Result` but a plain value is expected, the message shows `else e -> throw ...` and `(attempt ... else e -> e).getOrElse(fallback)`.
+- A class's own code may read the late property of another object of that class, `other.name`, which is checked as `name` is. In a class that frameworks may proxy it stays an error (AXL100), reported once.
+- The null message for a nullable data class field read as `d.nick` quotes it as written and says that `if (d.nick != null)` narrows it.
+- After a syntax message, the parser's follow-on error on the next line is no longer reported.

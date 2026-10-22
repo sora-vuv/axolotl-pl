@@ -577,8 +577,9 @@ object (see [Frameworks](frameworks.md#fields-that-frameworks-set)). Java sees a
 initializer. Reading it before it is set throws
 `IllegalStateException: late property spec of Ledger has not been set`; once set, it is not null, also in strict mode.
 
-Common errors: the class's own code reads it as `spec` or `this.spec`; another object's late property, also of the
-same class, is read through a method of its class (AXL100). It must be a `var` with a written, non-nullable class type
+The class's own code reads it as `spec`, `this.spec`, or on another object of the class as `other.spec` (as in
+`equals`), each checked the same way. Common errors: other code reads it through a method of the class (AXL100); in a
+class that frameworks may proxy, `other.spec` is an error too, since the other object may be a proxy. It must be a `var` with a written, non-nullable class type
 and no value: a `val` is final and only the constructor sets it; `Int`, `Long`, `Boolean`, `Double` and `Float` would
 read as 0 or false before they are set; a `T?` property needs no `late`. Top-level values, class parameters and data
 class fields cannot be late, since they get their values when they are made. `late` is a word only before `var` in a
@@ -695,7 +696,8 @@ fn doubled(s: String) -> Result<Int, String> {
   `if (r is Ok) { return }` it is an `Err` and `r.error()` reads the error, as in the `else` branch of such an `if`.
   (`r` must be a `val` or a parameter.)
 - A `Result` also has `isOk()`, `isErr()`, `map({ v -> ... })`, which changes the value of an `Ok`,
-  `mapErr({ e -> ... })`, which changes the error, and `getOrElse(fallback)`.
+  `mapErr({ e -> ... })`, which changes the error, and `getOrElse(fallback)`:
+  `(attempt X else e -> e).getOrElse(fallback)` gives the value of `X` or `fallback` when it fails.
 - `attempt X else e -> throw Y` gives the value of `X` itself, not a `Result`: a failure of `X` is
   a bug here, so `Y`, a `RuntimeException`, is thrown instead. This is how a Java method that
   declares a checked exception is called where no `Result` is wanted, such as in a test:
