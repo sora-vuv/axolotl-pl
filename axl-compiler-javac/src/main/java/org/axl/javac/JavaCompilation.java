@@ -38,6 +38,14 @@ public final class JavaCompilation {
             .toList();
 
     /**
+     * MultipleNullnessAnnotations matches annotations by simple name, so Bean Validation's `@NotNull` on a nullable field,
+     * `@NotNull val year: Int?`, conflicts with JSpecify's `@Nullable` for it: its `@Target` includes TYPE_USE, and javac
+     * puts such an annotation on the type also before a qualified name, where the JLS would keep it on the declaration
+     * alone. The generated Java has no other nullness annotations than JSpecify's, since the checker rejects the others.
+     */
+    public static final String MULTIPLE_NULLNESS_OFF = "-Xep:MultipleNullnessAnnotations:OFF";
+
+    /**
      * The plugin argument; NullAway only checks classes annotated with {@code @NullMarked}. `f() == f()`
      * is only a warning, since the two calls can give different values, and `import fn` is meant to
      * import a static method by its plain name, which BadImport would flag. InlineMeSuggester asks for
@@ -46,11 +54,12 @@ public final class JavaCompilation {
      * an error again when it is not inside `attempt`, which handles the failure (see Messages).
      * AlreadyChecked crashes on the `var` of a record pattern, `x instanceof Ok(var v)`, inside an `if`.
      * LoopOverCharArray asks for `charAt` in place of `for (c in s.toCharArray())`, Axolotl's only loop over
-     * the characters of a string.
+     * the characters of a string. For MultipleNullnessAnnotations, see {@link #MULTIPLE_NULLNESS_OFF}.
      */
     public static final String ERROR_PRONE_PLUGIN = "-Xplugin:ErrorProne -Xep:NullAway:ERROR -Xep:NarrowingCompoundAssignment:ERROR "
             + "-Xep:ReferenceEquality:ERROR -Xep:IdentityBinaryExpression:WARN -Xep:AlwaysThrows:WARN -Xep:AlreadyChecked:OFF -Xep:BadImport:OFF "
-            + "-Xep:InlineMeSuggester:OFF -Xep:LoopOverCharArray:OFF -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:OnlyNullMarked=true";
+            + "-Xep:InlineMeSuggester:OFF -Xep:LoopOverCharArray:OFF -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:OnlyNullMarked=true "
+            + MULTIPLE_NULLNESS_OFF;
 
     public record Outcome(boolean success, List<Diagnostic<? extends JavaFileObject>> diagnostics) {}
 

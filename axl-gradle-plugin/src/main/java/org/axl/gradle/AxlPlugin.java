@@ -170,6 +170,8 @@ public class AxlPlugin implements Plugin<Project> {
             errorprone.check("InlineMeSuggester", CheckSeverity.OFF);
             // Asks for `charAt` in place of `for (c in s.toCharArray())`, the only loop over the characters of a string.
             errorprone.check("LoopOverCharArray", CheckSeverity.OFF);
+            // Takes Bean Validation's `@NotNull` on a nullable field for a nullness annotation (see JavaCompilation).
+            errorprone.check("MultipleNullnessAnnotations", CheckSeverity.OFF);
             errorprone.option("NullAway:JSpecifyMode", "true");
             errorprone.option("NullAway:OnlyNullMarked", "true");
         });

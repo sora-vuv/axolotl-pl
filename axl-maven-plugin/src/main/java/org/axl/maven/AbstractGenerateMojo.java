@@ -388,6 +388,8 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
     /**
      * Keeps Error Prone and NullAway to the generated Java of every execution so far: the hand-written
      * Java of a mixed module keeps the warnings of plain javac, which a migration would otherwise drown in.
+     * The property also turns off the checks that the pom's list of the docs does not, so that a pom written
+     * for an earlier version gets them too.
      */
     private void addErrorProneRoot(Path output) {
         @SuppressWarnings("unchecked")
@@ -398,8 +400,8 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
             roots.add(root);
         }
         project.setContextValue(GENERATED_ROOTS, roots);
-        project.getProperties().setProperty(ERROR_PRONE_PROPERTY,
-                checkJava ? "" : "-XepExcludedPaths:" + JavaCompilation.outsidePattern(roots));
+        project.getProperties().setProperty(ERROR_PRONE_PROPERTY, JavaCompilation.MULTIPLE_NULLNESS_OFF
+                + (checkJava ? "" : " -XepExcludedPaths:" + JavaCompilation.outsidePattern(roots)));
     }
 
     private static Map<String, Path> axlFiles(Path sources) throws IOException {

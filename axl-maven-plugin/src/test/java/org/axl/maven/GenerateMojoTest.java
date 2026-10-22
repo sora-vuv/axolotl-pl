@@ -112,14 +112,15 @@ class GenerateMojoTest {
 
     @Test
     void keepsErrorProneToTheGeneratedJavaUnlessCheckJava(@TempDir Path tmp) throws Exception {
+        String off = "-Xep:MultipleNullnessAnnotations:OFF ";
         Path base = tmp.resolve("my project");
         Files.writeString(Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl"),
                 "package app\n\nfn a() -> Int = 1\n");
         GenerateMojo mojo = mojo(base);
         mojo.execute();
         String args = mojo.project.getProperties().getProperty("axl.errorProneArgs");
-        assertTrue(args.startsWith("-XepExcludedPaths:") && !args.contains(" "), args);
-        Pattern excluded = Pattern.compile(args.substring("-XepExcludedPaths:".length()));
+        assertTrue(args.startsWith(off + "-XepExcludedPaths:") && !args.substring(off.length()).contains(" "), args);
+        Pattern excluded = Pattern.compile(args.substring((off + "-XepExcludedPaths:").length()));
         Path generated = base.resolve("target/generated-sources/axl/app/A.java").toRealPath();
         assertFalse(excluded.matcher(generated.toUri().getPath()).matches(), args);
         assertTrue(excluded.matcher(base.resolve("src/main/java/app/B.java").toAbsolutePath().toUri().getPath()).matches(), args);
@@ -129,14 +130,14 @@ class GenerateMojoTest {
         extra.project = mojo.project;
         extra.outputDirectory = base.resolve("target/generated-sources/extra").toFile();
         extra.execute();
-        excluded = Pattern.compile(mojo.project.getProperties().getProperty("axl.errorProneArgs").substring("-XepExcludedPaths:".length()));
+        excluded = Pattern.compile(mojo.project.getProperties().getProperty("axl.errorProneArgs").substring((off + "-XepExcludedPaths:").length()));
         assertFalse(excluded.matcher(generated.toUri().getPath()).matches());
         assertFalse(excluded.matcher(base.resolve("target/generated-sources/extra/app/A.java").toRealPath().toUri().getPath()).matches());
 
         GenerateMojo checkingJava = mojo(base);
         checkingJava.checkJava = true;
         checkingJava.execute();
-        assertEquals("", checkingJava.project.getProperties().getProperty("axl.errorProneArgs"));
+        assertEquals(off.strip(), checkingJava.project.getProperties().getProperty("axl.errorProneArgs"));
     }
 
     @Test
