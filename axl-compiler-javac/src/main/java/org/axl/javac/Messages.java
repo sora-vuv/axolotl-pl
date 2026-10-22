@@ -188,6 +188,7 @@ final class Messages {
     private static final String UNKNOWN_TYPE = "unknown type `";
     private static final Pattern OBJECT_MEMBER = Pattern.compile("^`\\w+` of type `Object` has no (?:method|field) ");
     private static final String UNKNOWN_NAME = "unknown name `";
+    private static final String ADD_IMPORT = "`; add `import ";
     // The build adds where a type of another file is declared, to an unknown type and to an unknown name alike.
     static final String DECLARED_IN = "`; it is declared in ";
     // What the resource of a `use` throws, which a `use` is told once.
@@ -335,13 +336,12 @@ final class Messages {
         Map<String, Long> uses = new HashMap<>();
         for (AxlDiagnostic d : sorted) {
             if (oncePerFile(d.message())) {
-                uses.merge(d.file() + "\n" + d.message(), 1L, Long::sum);
+                uses.merge(onceKey(d), 1L, Long::sum);
             }
         }
         List<AxlDiagnostic> result = new ArrayList<>();
         for (AxlDiagnostic d : sorted) {
-            String key = d.file() + "\n" + d.message();
-            Long count = uses.remove(key);
+            Long count = uses.remove(onceKey(d));
             if (!oncePerFile(d.message()) || count != null && count == 1) {
                 result.add(d);
             } else if (count != null) {
@@ -354,7 +354,14 @@ final class Messages {
     }
 
     private static boolean oncePerFile(String message) {
-        return message.startsWith(UNKNOWN_TYPE) || message.startsWith(UNKNOWN_NAME) && message.contains(DECLARED_IN);
+        return message.startsWith(UNKNOWN_TYPE)
+                || message.startsWith(UNKNOWN_NAME) && (message.contains(DECLARED_IN) || message.contains(ADD_IMPORT));
+    }
+
+    /** A type used as a type and as a value, `Map<K, V>` and `Map.of()`, needs the same import, so the uses count as one. */
+    private static String onceKey(AxlDiagnostic d) {
+        String message = d.message().startsWith(UNKNOWN_NAME) ? UNKNOWN_TYPE + d.message().substring(UNKNOWN_NAME.length()) : d.message();
+        return d.file() + "\n" + message;
     }
 
     /** Whether the error only follows from another error of the same file, which already explains the mistake. */

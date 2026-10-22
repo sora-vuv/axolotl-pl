@@ -1,0 +1,6 @@
+package app
+
+// A missing import is reported once, whether the type is written as a type or used as a value.
+data class Room(val exits: Map<String, String>)
+
+fn rooms() -> List<Room> = List.of(Room(Map.of("n", "hall")), Room(Map.of("s", "yard")), Room(Map.of()))
