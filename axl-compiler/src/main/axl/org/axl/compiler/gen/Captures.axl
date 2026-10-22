@@ -58,7 +58,7 @@ class Captures(val analysis: Analysis) {
             is Expr.When -> {
                 visit(expr.subject(), inLambda)
                 // Outside a lambda the statements of the arms are emitted, and so copied, one by one.
-                if (lambdaBodies > 0) {
+                if (lambdaBodies > 0 || inLambda) {
                     for (arm in expr.arms()) {
                         statements(arm.body(), inLambda)
                     }

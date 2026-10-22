@@ -237,6 +237,8 @@ final class Messages {
     private static final String LAMBDA_BLOCK_VALUE = "a lambda with several statements gives its value with `return`";
     private static final Pattern LAMBDA_OPEN = Pattern.compile("(\\{)[\\w\\s,]*->\\s*$");
     private static final Pattern SAFE_CALL_TEMPORARY = Pattern.compile("final var (\\$n\\d+) = .*;");
+    // `final var $e1 = f(x);` or `final var v$e1 = ...;`: the subject of a `when`, which its switch reads.
+    private static final Pattern SUBJECT_TEMPORARY = Pattern.compile("final var \\w*\\$e\\d+ = .*;");
     private static final String UNKNOWN_IMPORTED_CLASS = "` in this import; check the spelling";
     private static final Pattern RETURNED_NAME = Pattern.compile("^\\s*return (\\w+);$");
     private static final String GENERATED_VALUE = "the result of `value()` may be null: its type is a type argument written with `?`";
@@ -2435,6 +2437,25 @@ final class Messages {
             if (i < javaLines.length && javaLines[i].strip().startsWith("}")) {
                 return "a lambda whose body is a `?.` call of a method without a result gives no value, but a value is "
                         + "expected here; add `return` and a value after the call";
+            }
+        }
+        // `{ n -> when (n) { 1 -> f(1) else -> f(2) } }`: a `when` whose branches are calls is the lambda's statement.
+        int first = javaLine;
+        while (first < javaLines.length && SUBJECT_TEMPORARY.matcher(javaLines[first].strip()).matches()) {
+            first++;
+        }
+        if (first < javaLines.length && javaLines[first].strip().startsWith("switch (")) {
+            int depth = 0;
+            int i = first;
+            do {
+                for (char c : STRING_LITERAL.matcher(javaLines[i]).replaceAll("\"\"").toCharArray()) {
+                    depth += c == '{' ? 1 : c == '}' ? -1 : 0;
+                }
+                i++;
+            } while (depth > 0 && i < javaLines.length);
+            if (i < javaLines.length && javaLines[i].strip().startsWith("}")) {
+                return "a lambda whose only statement is a `when` with a call in each branch runs it as a statement, which "
+                        + "gives no value; to give the value of the calls, write `return when ...`";
             }
         }
         String last = null;

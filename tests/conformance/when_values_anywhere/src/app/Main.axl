@@ -1,0 +1,74 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.function.Function
+
+enum Level { LOW, HIGH }
+
+sealed interface Shape
+data class Circle(val r: Double) : Shape
+data class Square(val side: Double) : Shape
+
+// A property and a top-level value may be a `when`, typed by its branches.
+class Alarm(val level: Level) {
+    val label = when (level) {
+        Level.LOW -> "low"
+        Level.HIGH -> "high"
+    }
+}
+
+val top = when (2) {
+    1 -> "one"
+    else -> "many"
+}
+
+fn twice(n: Long) -> Long = n * 2L
+
+fn describe(s: Shape?, n: Long) -> String {
+    val pre = if (s == null) "none" else when (s) {
+        is Circle -> "circle " + s.r()
+        is Square -> "square"
+    }
+    val size = if (n > 10L) { "big" } else if (n > 0L) { "small" } else { "none" }
+    return pre + " " + size + " " + when (n) { 0L -> "zero" else -> "some" }
+}
+
+fn main() {
+    val xs = List.of(Level.LOW, Level.HIGH)
+    // A lone `when` is the value of the lambda, or its statement when each branch runs a call.
+    val names = xs |> map { when (it) {
+        Level.LOW -> "low"
+        Level.HIGH -> "high"
+    } }
+    println(names)
+    xs |> forEach { when (it) {
+        Level.LOW -> println("is low")
+        Level.HIGH -> println("is high")
+    } }
+    val sorted = ArrayList<Level>(xs)
+    sorted.sort({ a, b -> when (a) { Level.LOW -> -1 else -> b.compareTo(a) } })
+    println(sorted)
+    val code: Function<Level, String> = { l -> "level " + when (l) { Level.LOW -> 1 else -> 2 } }
+    println(code.apply(Level.HIGH))
+    val signs = List.of(-1, 0, 1) |> map { if (it > 0) { "+" } else if (it < 0) { "-" } else { "0" } }
+    println(signs)
+    val doubled = List.of(1L, 2L, 3L) |> map { when (twice(it)) { 2L -> "two" 4L -> "four" else -> "more" } }
+    println(doubled)
+    println(Alarm(Level.HIGH).label)
+    println(top)
+    println(describe(Circle(1.0), 12L))
+    println(describe(null, 0L))
+    // After `?.`, in `attempt` and in a branch of an `if`, the `when` runs only where it is reached.
+    val sb: StringBuilder? = StringBuilder()
+    var count = 2
+    count += 1
+    sb?.append(when (count) { 3 -> "three" else -> "other" })
+    println(sb)
+    val r = attempt when (count) { 3 -> Integer.parseInt("x") else -> 1 } else e -> "bad"
+    println(r)
+    val c = count > 2
+    val bound = if (c) when (val v = twice(3L)) { 6L -> "six " + v else -> "other" } else "none"
+    println(bound)
+    println(if (count > 2) { "yes" } else { "no" })
+}

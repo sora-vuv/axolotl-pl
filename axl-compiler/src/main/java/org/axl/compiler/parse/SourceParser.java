@@ -679,10 +679,6 @@ public final class SourceParser {
             return comparison ? "`" + previous.getText() + "` needs a value after it"
                     : "the declaration is not finished at the end of this line";
         }
-        if (at != null && at.getType() == AxolotlParser.BLOCK_START) {
-            return "an `if` that gives a value takes expressions after `if (...)` and `else`, not braces: "
-                    + "`if (c) a else b`; braces make an `if` a statement";
-        }
         String token = at == null ? "" : at.getText();
         String guess = at == null ? null : keywordLike(at);
         if (guess != null) {

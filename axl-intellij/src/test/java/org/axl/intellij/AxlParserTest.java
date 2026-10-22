@@ -64,10 +64,11 @@ public class AxlParserTest extends BasePlatformTestCase {
         }
     }
 
-    public void testExplainsIfsWithBracesWhereAValueIsWantedAndWithoutWhereAStatementIs() {
+    public void testExplainsStatementsInTheBracesOfAnIfValueAndAnIfStatementWithoutBraces() {
         Map<String, String> messages = Map.of(
                 "fn f(c: Boolean) {\n    if (c) println(\"a\") else println(\"b\")\n}\n", "an `if` statement needs braces",
-                "fn f(c: Boolean) -> Int = if (c) { 1 } else 2\n", "an `if` that gives a value takes expressions");
+                "fn f(c: Boolean) -> Int = if (c) {\n    println(\"a\")\n    1\n} else 2\n",
+                "the braces of an `if` that gives a value hold the value alone");
         messages.forEach((body, message) -> {
             PsiFile file = myFixture.configureByText("If.axl", "package app\n\n" + body);
             assertNull(body, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));

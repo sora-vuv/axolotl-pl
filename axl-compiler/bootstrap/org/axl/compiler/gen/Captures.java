@@ -77,7 +77,7 @@ import org.axl.compiler.check.Analysis;
             }
             case Expr.When expr$15 -> {
                 visit(expr$15.subject(), inLambda);
-                if (lambdaBodies > 0) {
+                if (lambdaBodies > 0 || inLambda) {
                     for (final var arm : expr$15.arms()) {
                         statements(arm.body(), inLambda);
                     }

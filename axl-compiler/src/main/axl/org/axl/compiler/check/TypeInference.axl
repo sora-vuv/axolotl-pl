@@ -12,6 +12,7 @@ import org.axl.compiler.ast.Expr
 import org.axl.compiler.ast.Import
 import org.axl.compiler.ast.Pos
 import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.ast.Stmt
 import org.axl.compiler.ast.TypeRef
 
 /**
@@ -57,10 +58,30 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         is Expr.GenericNew -> if (expr.typeArgs().isEmpty()) null else TypeRef(expr.pos(), expr.type(), expr.typeArgs(), false)
         is Expr.NotNull -> nonNull(of(expr.target()))
         is Expr.Conditional -> common(of(expr.then()), of(expr.otherwise()))
+        is Expr.When -> whenType(expr)
         is Expr.Try -> okType(of(expr.inner()))
         is Expr.ClassLiteral -> classOf(expr)
         is Expr.Attempt -> if (throwsInstead(expr)) of(expr.body()) else resultOf(of(expr.body()), of(expr.handler()), expr.pos())
         else -> null
+    }
+
+    /** The type of a `when` whose branches end with values of the same simple type; a `throw` gives none. */
+    private fn whenType(w: Expr.When) -> TypeRef? {
+        var type: TypeRef? = null
+        for (arm in w.arms()) {
+            val last = if (arm.body().isEmpty()) null else arm.body().getLast()
+            if (last !is Stmt.ExprStmt) {
+                return null
+            }
+            if (!isThrow(last.expr())) {
+                val value = of(last.expr())
+                type = if (type == null || value == null) value else common(type, value)
+                if (type == null) {
+                    return null
+                }
+            }
+        }
+        return type
     }
 
     private fn classOf(e: Expr.ClassLiteral) -> TypeRef? {

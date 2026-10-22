@@ -93,6 +93,7 @@ import org.axl.compiler.parse.AxolotlParser.FunctionDeclContext;
 import org.axl.compiler.parse.AxolotlParser.GenericConstructorContext;
 import org.axl.compiler.parse.AxolotlParser.HandlerParamContext;
 import org.axl.compiler.parse.AxolotlParser.IdentifierContext;
+import org.axl.compiler.parse.AxolotlParser.IfBranchContext;
 import org.axl.compiler.parse.AxolotlParser.IfPrimaryContext;
 import org.axl.compiler.parse.AxolotlParser.IfStatementContext;
 import org.axl.compiler.parse.AxolotlParser.IfStatementAltContext;
@@ -750,15 +751,39 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         }
     }
     private static Expr buildConditional(IfPrimaryContext ctx) {
-        final var thenExpr = buildExpr(ctx.expression(1));
-        final var otherwise = buildExpr(ctx.expression(2));
-        for (final var branch : List.of(thenExpr, otherwise)) {
-            if (branch instanceof Expr.Lambda branch$1) {
-                throw new Rejected(branch$1.pos(), "an `if` that gives a value takes expressions after `if (...)` and `else`, " +
-                        "not braces; put a lambda in parentheses");
+        return new Conditional(pos(ctx.start), buildExpr(ctx.expression()), branchValue(ctx.ifBranch(0)), branchValue(ctx.ifBranch(1)));
+    }
+    /** `a` or `{ a }`: braces hold the value alone, or an `if` statement whose braces do. */
+    private static Expr branchValue(IfBranchContext ctx) {
+        final var block = ctx.block();
+        if (block == null) {
+            final var value = buildExpr(ctx.expression());
+            if (value instanceof Expr.Lambda value$1) {
+                throw new Rejected(value$1.pos(), "a lambda as a branch of an `if` that gives a value goes in parentheses: " +
+                        "`if (c) ({ x -> x }) else other`");
             }
+            return value;
         }
-        return new Conditional(pos(ctx.start), buildExpr(ctx.expression(0)), thenExpr, otherwise);
+        final var value = blockValue(block);
+        if (value == null) {
+            throw new Rejected(pos(block.start), "the braces of an `if` that gives a value hold the value alone, `if (c) { a } " +
+                    "else { b }`; do the rest before the `if`, or in a branch of a `when`");
+        }
+        return value;
+    }
+    private static @Nullable Expr blockValue(BlockContext block) {
+        final var statements = block.statement();
+        final var only = (statements.size() == 1 ? statements.getFirst() : null);
+        if (only instanceof ExpressionStatementContext only$1) {
+            return buildExpr(only$1.expression());
+        }
+        return (only instanceof IfStatementAltContext only$2 ? ifValue(only$2.ifStatement()) : null);
+    }
+    private static @Nullable Expr ifValue(IfStatementContext ctx) {
+        final var nested = ctx.ifStatement();
+        final var then = blockValue(ctx.block(0));
+        final var otherwise = (nested != null ? ifValue(nested) : Nulls.box((ctx.block().size() > 1 ? blockValue(ctx.block(1)) : null)));
+        return (then == null || otherwise == null ? null : new Conditional(pos(ctx.start), buildExpr(ctx.expression()), then, otherwise));
     }
     private static Expr buildGenericNew(GenericConstructorContext ctx) {
         final var typeArgs = Nulls.stream(ctx.typeArgs().type()).map(Nulls.asGiven(t -> buildType(t))).toList();
@@ -802,6 +827,10 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var op = arm.assignOp();
         if (op != null) {
             return assignment(pos(arm.postfixExpression().start), arm.postfixExpression(), op, arm.expression());
+        }
+        final var ifCtx = arm.ifStatement();
+        if (ifCtx != null) {
+            return buildIf(ifCtx);
         }
         return new ExprStmt(pos(arm.expression().start), buildExpr(arm.expression()));
     }

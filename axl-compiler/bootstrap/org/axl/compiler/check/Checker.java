@@ -44,7 +44,6 @@ import org.axl.compiler.ast.TypeRef;
     public int valueWhenDepth;
     /** Loops around the statement being checked, within the current function or lambda. */
     public int loopDepth;
-    public int expressionLambdas;
     public int conditionalDepth;
     public final Set<Expr.Throw> allowedThrows;
     public final IdentityHashMap<Expr.Stage, TypeRef> mapResultTypes;
@@ -59,7 +58,6 @@ import org.axl.compiler.ast.TypeRef;
     public final HashSet<Pos> collections;
     public int lambdaDepth;
     public int safeTailDepth;
-    public int attemptDepth;
     /** Inside the methods of a class that implements a Java interface, where `Integer` is Java's box. */
     public boolean integerAllowed;
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
@@ -94,7 +92,6 @@ import org.axl.compiler.ast.TypeRef;
         this.whenResults = new IdentityHashMap<Expr.When, Boolean>();
         this.valueWhenDepth = -1;
         this.loopDepth = 0;
-        this.expressionLambdas = 0;
         this.conditionalDepth = 0;
         this.allowedThrows = Collections.newSetFromMap(new IdentityHashMap<Expr.Throw, Boolean>());
         this.mapResultTypes = new IdentityHashMap<Expr.Stage, TypeRef>();
@@ -107,7 +104,6 @@ import org.axl.compiler.ast.TypeRef;
         this.collections = new HashSet<Pos>();
         this.lambdaDepth = 0;
         this.safeTailDepth = 0;
-        this.attemptDepth = 0;
         this.integerAllowed = false;
         this.valueStage = false;
         this.currentClass = null;
@@ -1307,9 +1303,7 @@ import org.axl.compiler.ast.TypeRef;
     private void attemptExit(Stmt.AttemptExit stmt) {
         attemptBodyShape(stmt.body());
         lambdaDepth = lambdaDepth + 1;
-        attemptDepth = attemptDepth + 1;
         expr(stmt.body());
-        attemptDepth = attemptDepth - 1;
         lambdaDepth = lambdaDepth - 1;
         scope = new Scope(scope, false);
         final var errorName = stmt.errorName();
@@ -1868,7 +1862,6 @@ import org.axl.compiler.ast.TypeRef;
     /** The body and the handler of `attempt` run inside lambdas. */
     private void attemptExpr(Expr.Attempt e) {
         lambdaDepth = lambdaDepth + 1;
-        attemptDepth = attemptDepth + 1;
         expr(e.body());
         scope = new Scope(scope, false);
         final var errorName = e.errorName();
@@ -1888,7 +1881,6 @@ import org.axl.compiler.ast.TypeRef;
             expr(e.handler());
         }
         pop();
-        attemptDepth = attemptDepth - 1;
         lambdaDepth = lambdaDepth - 1;
     }
     /** The arms are checked as the statements they become in the places where a `when` stands. */
@@ -1896,7 +1888,6 @@ import org.axl.compiler.ast.TypeRef;
         final var result = whenResults.get(w);
         final var gives = result == null;
         final var returns = result != null && result;
-        checkWhenPlace(w, gives);
         expr(w.subject());
         scope = new Scope(scope, false);
         final var bindingName = w.bindingName();
@@ -1955,53 +1946,17 @@ import org.axl.compiler.ast.TypeRef;
         }
         return values;
     }
-    private void checkWhenPlace(Expr.When w, boolean gives) {
-        if (!gives) {
-            return;
-        }
-        if (current == null) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value must be inside a function");
-        } else if (conditionalDepth > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be inside an `if` that gives a value");
-        } else if (expressionLambdas > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be inside a lambda of one expression; " +
-                    "give the lambda statements and write `return when ...`");
-        } else if (attemptDepth > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be inside `attempt`; " +
-                    "compute it in a `val` first");
-        } else if (safeTailDepth > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be an argument after `?.`; " +
-                    "compute it in a `val` first");
-        }
-    }
     private void checkArm(Expr.Arm arm, boolean gives, boolean returns) {
-        if ((gives || returns) && endsWithIfOfValues(arm.body())) {
-            final var use = (returns ? "is returned" : "gives a value");
-            final var alternative = (returns ? ", or `return` in each of its branches" : "");
-            error(arm.body().getLast().pos(), ErrorCode.SYNTAX, "this `if` ends a branch of a `when` that " + use + ", so the " +
-                    "branch gives no value; write the `if` as a value, `if (c) a else b` without braces" +
-                    alternative);
-            armWithIfOfValues(arm.body());
-            return;
-        }
+        final var ifTail = !arm.body().isEmpty() && Whens.ifValues(arm.body().getLast()) != null;
         final List<Stmt> body = (returns ? Whens.returning(arm) : arm.body());
-        if (gives && !endsWithValue(arm.body()) && !endsWithJump(arm.body())) {
+        if (gives && !endsWithValue(arm.body()) && !ifTail && !endsWithJump(arm.body())) {
             error(arm.pos(), ErrorCode.SYNTAX, "each branch of a `when` that gives a value ends with the value");
         }
-        if (gives) {
-            valueArm(body);
+        if (gives || (returns && ifTail)) {
+            valueArm(arm.body());
         } else {
             statements(body);
         }
-    }
-    /** The branch as it was meant: statements, then the `if` whose branches end with the values that go nowhere. */
-    private void armWithIfOfValues(List<Stmt> body) {
-        scope = new Scope(scope, false);
-        for (final var stmt : body.subList(0, body.size() - 1)) {
-            statement(stmt);
-        }
-        valueIf(body.getLast());
-        pop();
     }
     /** Each branch of the `if` is checked as a branch of the `when`: its last expression is a value, not a statement. */
     private void valueIf(Stmt stmt) {
@@ -2023,44 +1978,21 @@ import org.axl.compiler.ast.TypeRef;
     private boolean endsWithJump(List<Stmt> body) {
         return !body.isEmpty() && (body.getLast() instanceof Stmt.Jump || body.getLast() instanceof Stmt.Return);
     }
-    /** `if (c) { Err("x") } else { Ok(v) }` as the last statement: its branches end with values that go nowhere. */
-    private boolean endsWithIfOfValues(List<Stmt> body) {
-        if (body.isEmpty()) {
-            return false;
-        }
-        final var last = body.getLast();
-        return last instanceof Stmt.If last$1 && branchesGiveValues(last$1);
-    }
-    private boolean branchesGiveValues(Stmt.If ifStmt) {
-        final var elseBranch = ifStmt.elseBranch();
-        if (elseBranch == null || !endsWithPlainValue(ifStmt.then().statements())) {
-            return false;
-        }
-        if (elseBranch instanceof Stmt.If elseBranch$1) {
-            return branchesGiveValues(elseBranch$1);
-        }
-        return elseBranch instanceof Stmt.Block elseBranch$2 && endsWithPlainValue(elseBranch$2.statements());
-    }
-    /** A last statement that is an expression, such as `Ok(v)`, which would be the value of a branch. */
-    private boolean endsWithPlainValue(List<Stmt> body) {
-        if (body.isEmpty()) {
-            return false;
-        }
-        final var last = body.getLast();
-        return last instanceof Stmt.ExprStmt last$1 && !(last$1.expr() instanceof Expr.Throw);
-    }
-    /** All but the last statement are statements; the last is the value. */
+    /** All but the last statement are statements; the last is the value, or an `if` whose branches end with the values. */
     private void valueArm(List<Stmt> body) {
         scope = new Scope(scope, false);
         var i = 0;
         while (i < body.size()) {
             final var stmt = body.get(i);
-            if (i == body.size() - 1 && stmt instanceof Stmt.ExprStmt stmt$1) {
+            final var last = i == body.size() - 1;
+            if (last && stmt instanceof Stmt.ExprStmt stmt$1) {
                 final var value = stmt$1.expr();
                 if (value instanceof Expr.Throw value$2) {
                     allowedThrows.add(value$2);
                 }
                 expr(value);
+            } else if (last && Whens.ifValues(stmt) != null) {
+                valueIf(stmt);
             } else {
                 statement(stmt);
             }
@@ -2240,26 +2172,22 @@ import org.axl.compiler.ast.TypeRef;
         if (lone instanceof Expr.Attempt lone$1 && isAttemptStatement(lone$1, valueStage)) {
             attemptStatementShape(lone$1);
             statements(body);
-        } else if (single != null) {
-            expressionLambdas = expressionLambdas + 1;
+        } else if (single != null && !isWhenStatement(single, valueStage)) {
             if (single instanceof Expr.Throw single$2) {
                 allowedThrows.add(single$2);
             }
             expr(single);
-            expressionLambdas = expressionLambdas - 1;
         } else {
             final var outerLast = lastInLambda;
-            final var outerExpressionLambdas = expressionLambdas;
-            final var outerAttempts = attemptDepth;
             final var outerSafeTails = safeTailDepth;
-            expressionLambdas = 0;
-            attemptDepth = 0;
             safeTailDepth = 0;
             lastInLambda = lastOf(body);
-            statements(body);
+            if (isIfValue(body, valueStage)) {
+                valueIf(body.getFirst());
+            } else {
+                statements(body);
+            }
             lastInLambda = outerLast;
-            expressionLambdas = outerExpressionLambdas;
-            attemptDepth = outerAttempts;
             safeTailDepth = outerSafeTails;
         }
         loopDepth = outerLoops;
@@ -2623,6 +2551,31 @@ import org.axl.compiler.ast.TypeRef;
         }
         final var handler = unparenthesized(inner$1.handler());
         return handler instanceof Expr.Call handler$2 || handler instanceof Expr.GenericNew handler$3 || handler instanceof Expr.Throw handler$4;
+    }
+    /**
+     * A lone `when` whose branches run calls or statements is a statement: `{ x -> when (x) { is Circle -> draw(x) else ->
+     * skip(x) } }` is the body of a Consumer. In a pipe stage that gives a value, or when a branch ends with a value that does
+     * nothing on its own, such as `"low"`, it is the value.
+     */
+    public static boolean isWhenStatement(Expr e, boolean valueStage) {
+        Nulls.param(e, "e");
+        final var inner = unparenthesized(e);
+        return !valueStage && inner instanceof Expr.When inner$1 && (Nulls.stream(inner$1.arms()).allMatch(a -> runsStatements(a.body())));
+    }
+    /** A lone `if` whose branches end with values, `{ x -> if (x > 0) { "a" } else { "b" } }`, is the value as a lone `when` is. */
+    public static boolean isIfValue(List<Stmt> body, boolean valueStage) {
+        Nulls.param(body, "body");
+        final var values = (body.size() == 1 ? Whens.ifValues(body.getFirst()) : null);
+        return values != null && (valueStage || !(Nulls.stream(values).allMatch(v -> runsStatements(List.of(v)))));
+    }
+    private static boolean runsStatements(List<Stmt> body) {
+        final var last = (body.isEmpty() ? null : body.getLast());
+        if (!(last instanceof Stmt.ExprStmt last$1)) {
+            return true;
+        }
+        final var value = unparenthesized(last$1.expr());
+        final var call = value instanceof Expr.Call value$2 && Character.isLowerCase(value$2.name().charAt(0));
+        return call || value instanceof Expr.Throw value$3 || value instanceof Expr.Attempt value$4 || isWhenStatement(value, false);
     }
     /** An `if` or `when` with an `Ok(...)` or `Err(...)` branch, also in an `else if` or a nested `if`. */
     private static boolean buildsResult(Expr e) {

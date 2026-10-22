@@ -13,6 +13,7 @@ import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
 
 /**
@@ -94,19 +95,40 @@ import org.axl.compiler.ast.TypeRef;
             case Expr.Conditional expr$12 -> {
                 return common(of(expr$12.then()), of(expr$12.otherwise()));
             }
-            case Expr.Try expr$13 -> {
-                return okType(of(expr$13.inner()));
+            case Expr.When expr$13 -> {
+                return whenType(expr$13);
             }
-            case Expr.ClassLiteral expr$14 -> {
-                return classOf(expr$14);
+            case Expr.Try expr$14 -> {
+                return okType(of(expr$14.inner()));
             }
-            case Expr.Attempt expr$15 -> {
-                return (throwsInstead(expr$15) ? of(expr$15.body()) : resultOf(of(expr$15.body()), of(expr$15.handler()), expr$15.pos()));
+            case Expr.ClassLiteral expr$15 -> {
+                return classOf(expr$15);
+            }
+            case Expr.Attempt expr$16 -> {
+                return (throwsInstead(expr$16) ? of(expr$16.body()) : resultOf(of(expr$16.body()), of(expr$16.handler()), expr$16.pos()));
             }
             default -> {
                 return null;
             }
         }
+    }
+    /** The type of a `when` whose branches end with values of the same simple type; a `throw` gives none. */
+    private @Nullable TypeRef whenType(Expr.When w) {
+        @Nullable TypeRef type = null;
+        for (final var arm : w.arms()) {
+            final var last = (arm.body().isEmpty() ? null : arm.body().getLast());
+            if (!(last instanceof Stmt.ExprStmt last$1)) {
+                return null;
+            }
+            if (!isThrow(last$1.expr())) {
+                final var value = of(last$1.expr());
+                type = (type == null || value == null ? value : common(type, value));
+                if (type == null) {
+                    return null;
+                }
+            }
+        }
+        return type;
     }
     private @Nullable TypeRef classOf(Expr.ClassLiteral e) {
         final var name = Expr.pathName(e.target());

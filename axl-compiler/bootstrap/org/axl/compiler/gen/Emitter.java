@@ -49,6 +49,17 @@ import java.util.List;
         }
         return sb.toString();
     }
+    /** Renders what was emitted as an expression: its first line continues the line it is written on. */
+    public String inlined() {
+        final var parts = Arrays.asList(out.toString().split("\n"));
+        final var sb = new StringBuilder(parts.getFirst());
+        var index = 1;
+        while (index < parts.size()) {
+            sb.append(continuation(lines.get(index), parts.get(index)));
+            index += 1;
+        }
+        return sb.toString();
+    }
     public String text() {
         return out.toString();
     }

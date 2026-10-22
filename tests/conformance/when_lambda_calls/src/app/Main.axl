@@ -1,0 +1,11 @@
+package app
+
+import java.util.function.Function
+
+fn compute(n: Int) -> Int = n + 1
+
+// Each branch is a call, so the lone `when` is the lambda's statement, which a Function cannot be.
+fn main() {
+    val h: Function<Int, Int> = { n -> when (n) { 1 -> compute(1) else -> compute(2) } }
+    println(h.apply(1))
+}

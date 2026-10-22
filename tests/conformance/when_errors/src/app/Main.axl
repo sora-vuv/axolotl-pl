@@ -37,23 +37,12 @@ fn returns(shape: Shape) -> Int {
     return n
 }
 
-val top = when (1) {
-    1 -> "x"
-    else -> "y"
-}
-
 fn lambda(xs: java.util.List<Shape>) {
     xs |> forEach { when (it) { is Circle -> println(1) } }
 }
 
 fn numbers(n: Int) -> String = when (n) {
     1 -> "one"
-}
-
-fn guarded(n: Int) -> Result<String, String> = attempt when (n) { 0 -> "zero" else -> "n" } else e -> "error"
-
-fn appended(sb: StringBuilder?, n: Int) {
-    sb?.append(when (n) { 0 -> "zero" else -> "n" })
 }
 
 fn empty() -> Int = when (1) { }

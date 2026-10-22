@@ -98,8 +98,11 @@ private val INTERRUPT_CATCHERS: Set<String> = Set.of("Exception", "Throwable", "
 private val UNCHECKED_ROOTS: Set<String> = Set.of("java.lang.RuntimeException", "java.lang.Error")
 private val CATCH_ALL: Set<String> = Set.of("java.lang.Exception", "java.lang.Throwable")
 
-/** Where a `when` stands: what its branches do with their value. */
-enum WhenForm { STATEMENT, RESULT, VALUE }
+/**
+ * Where a `when` stands: what its branches do with their value. An EXPRESSION is a value inside an expression that
+ * cannot be split into statements, such as a lambda of one expression: a switch expression without statements before it.
+ */
+enum WhenForm { STATEMENT, RESULT, VALUE, EXPRESSION }
 
 /** Code of an expression whose `try`s and `mapResult`s were moved into statements before it. */
 data class Lifted(val code: String, val pure: Boolean)
@@ -230,6 +233,10 @@ class Generator(
     var nestedValues: Int = 0
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     var valueStage: Boolean = false
+    // Inside a `when` written in one of the lambdas that `?.`, `?:` and `attempt` expand to, whose `var`s are copies.
+    var readsCopies: Boolean = false
+    // The values of the `if`s that end branches of a `when`, `if (c) { a } else { b }`, with what the `when` does with them.
+    val ifTails: IdentityHashMap<Stmt, WhenForm> = IdentityHashMap<Stmt, WhenForm>()
 
     fn emitFile() {
         val packageName = file.packageName() ?: ""
@@ -1733,7 +1740,12 @@ class Generator(
         val line = exprStmt.pos().line()
         val e = withoutParens(exprStmt.expr())
         val condition = runsWhen(e)
-        if (e is Expr.When) {
+        val tail = ifTails.remove(exprStmt)
+        if (tail == WhenForm.RESULT) {
+            returnStatement(Return(exprStmt.pos(), exprStmt.expr()))
+        } else if (tail != null) {
+            emitYield(exprStmt)
+        } else if (e is Expr.When) {
             emitWhen(line, e, "", WhenForm.STATEMENT)
         } else if (e is Expr.Throw) {
             withCopies(line, e.value(), { -> em.line(line, "throw " + lifted(line, e.value()).code() + ";") })
@@ -2010,8 +2022,9 @@ class Generator(
         val bindingName = w.bindingName()
         val subjectType = typeOf(w.subject())
         val byIndex = switchesByIndex(w, subjectType)
+        val gives = form == WhenForm.VALUE || form == WhenForm.EXPRESSION
         withCopies(line, w.subject(), { ->
-            if (bindingName != null || byIndex) {
+            if (bindingName != null || (byIndex && (form != WhenForm.EXPRESSION || !isPure(w.subject())))) {
                 val name = (bindingName ?: "") + "$e" + newPattern()
                 em.line(line, "final var " + name + " = " + lifted(line, w.subject()).code() + ";")
                 subject.add(name)
@@ -2030,7 +2043,7 @@ class Generator(
         em.indent()
         val outerValues = whenValues
         val outerElse = elseLabel
-        whenValues = if (form == WhenForm.VALUE) armValues(w) else List.of()
+        whenValues = if (gives) armValues(w) else List.of()
         elseLabel = elseLabelOf(w, subjectType, byIndex)
         val outerSubject = subjectTypeOf
         subjectTypeOf = subjectType
@@ -2056,6 +2069,39 @@ class Generator(
         }
         em.dedent()
         em.line(w.end().line(), if (form == WhenForm.VALUE) "};" else "}")
+    }
+
+    /**
+     * A `when` inside an expression that is not split into statements: a lambda of one expression, a branch of an `if`
+     * value, what `?.`, `?:` and `attempt` run in a lambda, or the value of a top-level `val`. It is a Java switch
+     * expression; one that needs statements for its subject is wrapped in a switch whose block holds them.
+     */
+    private fn inlineWhen(w: Expr.When, inLambda: Boolean) -> String {
+        val line = w.pos().line()
+        val subject = w.subject()
+        val statements = w.bindingName() != null || (switchesByIndex(w, typeOf(subject)) && !isPure(subject)) ||
+            !Captures.capturedIn(subject, analysis).isEmpty()
+        val outer = em
+        val outerCopied = readsCopies
+        em = Emitter()
+        readsCopies = readsCopies || inLambda
+        if (statements) {
+            em.line(line, "switch (0) {")
+            em.indent()
+            em.line(line, "default -> {")
+            em.indent()
+            emitWhen(line, w, "yield ", WhenForm.VALUE)
+            em.dedent()
+            em.line(w.end().line(), "}")
+            em.dedent()
+            em.line(w.end().line(), "}")
+        } else {
+            emitWhen(line, w, "", WhenForm.EXPRESSION)
+        }
+        val code = em.inlined()
+        em = outer
+        readsCopies = outerCopied
+        return code
     }
 
     /**
@@ -2188,7 +2234,7 @@ class Generator(
     private fn emitBranch(arm: Expr.Arm, label: String, narrowing: Map<String, String>, form: WhenForm) {
         val line = arm.pos().line()
         val single = singleExpression(arm)
-        if (form == WhenForm.VALUE && single != null) {
+        if ((form == WhenForm.VALUE || form == WhenForm.EXPRESSION) && single != null) {
             if (single is Expr.Throw && !Lifts.needed(single.value())) {
                 em.line(line, label + " -> throw " + narrowedValue(narrowing, { -> expr(single.value()) }) + ";")
                 return
@@ -2208,21 +2254,31 @@ class Generator(
 
     private fn emitArmBody(arm: Expr.Arm, form: WhenForm) {
         val body = if (form == WhenForm.RESULT) Whens.returning(arm) else arm.body()
+        val tails = if (form == WhenForm.STATEMENT || body.isEmpty()) null else Whens.ifValues(body.getLast())
+        if (tails != null) {
+            for (tail in tails) {
+                ifTails.put(tail, form)
+            }
+        }
         var i = 0
         while (i < body.size()) {
             val stmt = body.get(i)
             val last = i == body.size() - 1
-            if (form == WhenForm.VALUE && last && stmt is Stmt.ExprStmt && stmt.expr() !is Expr.Throw) {
-                val valueLine = stmt.pos().line()
-                withCopies(valueLine, stmt.expr(), { ->
-                    val code = lifted(valueLine, stmt.expr()).code()
-                    em.line(valueLine, "yield " + boxedBranch(code, stmt.expr(), whenValues) + ";")
-                })
+            if ((form == WhenForm.VALUE || form == WhenForm.EXPRESSION) && last && stmt is Stmt.ExprStmt && stmt.expr() !is Expr.Throw) {
+                emitYield(stmt)
             } else {
                 statement(stmt)
             }
             i += 1
         }
+    }
+
+    private fn emitYield(stmt: Stmt.ExprStmt) {
+        val valueLine = stmt.pos().line()
+        withCopies(valueLine, stmt.expr(), { ->
+            val code = lifted(valueLine, stmt.expr()).code()
+            em.line(valueLine, "yield " + boxedBranch(code, stmt.expr(), whenValues) + ";")
+        })
     }
 
     private fn emitFor(loop: Stmt.For) {
@@ -2858,7 +2914,7 @@ class Generator(
             pipeCode(exprIn(e.source(), inLambda), e.source(), e.stages(), { a -> exprIn(a, inLambda) }, target, whole, local)
         }
         is Expr.Try -> throw IllegalStateException("try at " + e.pos() + " should have been lifted")
-        is Expr.When -> throw IllegalStateException("when at " + e.pos() + " should have been lifted")
+        is Expr.When -> inlineWhen(e, inLambda)
     }
 
     /** `*xs` as the array Java takes for a `vararg` parameter: of a primitive type, of the class named, or the one Java infers. */
@@ -2880,7 +2936,7 @@ class Generator(
             // A taken-apart `Ok` or `Err` is still the `Result` where it is used whole.
             return if (known.startsWith("@") || known.startsWith("!")) known.substring(known.lastIndexOf(":") + 1) else known
         }
-        if (inLambda && analysis.mutableRefs().contains(n)) {
+        if ((inLambda || readsCopies) && analysis.mutableRefs().contains(n)) {
             return copies.getOrDefault(n.name(), n.name())
         }
         // Java rejects a lambda that reads a final field before it is set, by its name or through
@@ -4308,7 +4364,8 @@ class Generator(
     /** The body of a lambda that becomes a Java lambda with an expression body. */
     private fn javaExpression(l: Expr.Lambda) -> Expr? {
         val single = lambdaExpression(l.body())
-        return if (single != null && !Checker.isAttemptStatement(single, valueStage) && !safeCallWithoutResult(single)) single else null
+        return if (single != null && !Checker.isAttemptStatement(single, valueStage) && !Checker.isWhenStatement(single, valueStage) &&
+            !safeCallWithoutResult(single)) single else null
     }
 
     private fn lambdaCodeIn(l: Expr.Lambda) -> String {
@@ -4330,6 +4387,13 @@ class Generator(
         returnType = null
         em = Emitter()
         em.indent()
+        // `{ x -> if (x > 0) { "a" } else { "b" } }` returns the value of the branch taken.
+        val tails = if (Checker.isIfValue(body, valueStage)) Whens.ifValues(body.getFirst()) else null
+        if (tails != null) {
+            for (tail in tails) {
+                ifTails.put(tail, WhenForm.RESULT)
+            }
+        }
         emitStatements(body)
         val block = em.embedded()
         em = outer
@@ -5543,14 +5607,17 @@ private fn testsType(c: Expr.Cond, subjectType: TypeRef) -> Boolean {
     return type != null && type.name().equals(subjectType.name())
 }
 
-/** The value each branch of a `when` gives: its last expression, unless it throws. */
+/** The value each branch of a `when` gives: its last expression, unless it throws, or those of the `if` that ends it. */
 private fn armValues(w: Expr.When) -> List<Expr> {
     val values = ArrayList<Expr>()
     for (arm in w.arms()) {
         val body = arm.body()
         val last = if (body.isEmpty()) null else body.getLast()
+        val tails = if (last == null) null else Whens.ifValues(last)
         if (last is Stmt.ExprStmt && last.expr() !is Expr.Throw) {
             values.add(last.expr())
+        } else if (tails != null) {
+            values.addAll(tails |> map { t -> t.expr() })
         }
     }
     return values

@@ -163,7 +163,6 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     var valueWhenDepth: Int = -1
     /** Loops around the statement being checked, within the current function or lambda. */
     var loopDepth: Int = 0
-    var expressionLambdas: Int = 0
     // Inside the branches of an `if` that gives a value.
     var conditionalDepth: Int = 0
     val allowedThrows: Set<Expr.Throw> = Collections.newSetFromMap(IdentityHashMap<Expr.Throw, Boolean>())
@@ -181,7 +180,6 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     val collections: HashSet<Pos> = HashSet<Pos>()
     var lambdaDepth: Int = 0
     var safeTailDepth: Int = 0
-    var attemptDepth: Int = 0
     /** Inside the methods of a class that implements a Java interface, where `Integer` is Java's box. */
     var integerAllowed: Boolean = false
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
@@ -1362,9 +1360,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn attemptExit(stmt: Stmt.AttemptExit) {
         attemptBodyShape(stmt.body())
         lambdaDepth = lambdaDepth + 1
-        attemptDepth = attemptDepth + 1
         expr(stmt.body())
-        attemptDepth = attemptDepth - 1
         lambdaDepth = lambdaDepth - 1
         scope = Scope(scope, false)
         val errorName = stmt.errorName()
@@ -1903,7 +1899,6 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     /** The body and the handler of `attempt` run inside lambdas. */
     private fn attemptExpr(e: Expr.Attempt) {
         lambdaDepth = lambdaDepth + 1
-        attemptDepth = attemptDepth + 1
         expr(e.body())
         scope = Scope(scope, false)
         val errorName = e.errorName()
@@ -1924,7 +1919,6 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             expr(e.handler())
         }
         pop()
-        attemptDepth = attemptDepth - 1
         lambdaDepth = lambdaDepth - 1
     }
 
@@ -1933,7 +1927,6 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val result = whenResults.get(w)
         val gives = result == null
         val returns = result != null && result
-        checkWhenPlace(w, gives)
         expr(w.subject())
         scope = Scope(scope, false)
         val bindingName = w.bindingName()
@@ -1995,54 +1988,18 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return values
     }
 
-    private fn checkWhenPlace(w: Expr.When, gives: Boolean) {
-        if (!gives) {
-            return
-        }
-        if (current == null) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value must be inside a function")
-        } else if (conditionalDepth > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be inside an `if` that gives a value")
-        } else if (expressionLambdas > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be inside a lambda of one expression; " +
-                "give the lambda statements and write `return when ...`")
-        } else if (attemptDepth > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be inside `attempt`; " +
-                "compute it in a `val` first")
-        } else if (safeTailDepth > 0) {
-            error(w.pos(), ErrorCode.SYNTAX, "a `when` that gives a value cannot be an argument after `?.`; " +
-                "compute it in a `val` first")
-        }
-    }
-
     private fn checkArm(arm: Expr.Arm, gives: Boolean, returns: Boolean) {
-        if ((gives || returns) && endsWithIfOfValues(arm.body())) {
-            val use = if (returns) "is returned" else "gives a value"
-            val alternative = if (returns) ", or `return` in each of its branches" else ""
-            error(arm.body().getLast().pos(), ErrorCode.SYNTAX, "this `if` ends a branch of a `when` that " + use + ", so the " +
-                "branch gives no value; write the `if` as a value, `if (c) a else b` without braces" + alternative)
-            armWithIfOfValues(arm.body())
-            return
-        }
+        // `if (c) { a } else { b }` at the end gives `a` or `b`, as a value of its own would.
+        val ifTail = !arm.body().isEmpty() && Whens.ifValues(arm.body().getLast()) != null
         val body = if (returns) Whens.returning(arm) else arm.body()
-        if (gives && !endsWithValue(arm.body()) && !endsWithJump(arm.body())) {
+        if (gives && !endsWithValue(arm.body()) && !ifTail && !endsWithJump(arm.body())) {
             error(arm.pos(), ErrorCode.SYNTAX, "each branch of a `when` that gives a value ends with the value")
         }
-        if (gives) {
-            valueArm(body)
+        if (gives || (returns && ifTail)) {
+            valueArm(arm.body())
         } else {
             statements(body)
         }
-    }
-
-    /** The branch as it was meant: statements, then the `if` whose branches end with the values that go nowhere. */
-    private fn armWithIfOfValues(body: List<Stmt>) {
-        scope = Scope(scope, false)
-        for (stmt in body.subList(0, body.size() - 1)) {
-            statement(stmt)
-        }
-        valueIf(body.getLast())
-        pop()
     }
 
     /** Each branch of the `if` is checked as a branch of the `when`: its last expression is a value, not a statement. */
@@ -2064,47 +2021,21 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     /** A branch that leaves with `break`, `continue` or `return` gets the error about leaving the `when`, which says it all. */
     private fn endsWithJump(body: List<Stmt>) -> Boolean = !body.isEmpty() && (body.getLast() is Stmt.Jump || body.getLast() is Stmt.Return)
 
-    /** `if (c) { Err("x") } else { Ok(v) }` as the last statement: its branches end with values that go nowhere. */
-    private fn endsWithIfOfValues(body: List<Stmt>) -> Boolean {
-        if (body.isEmpty()) {
-            return false
-        }
-        val last = body.getLast()
-        return last is Stmt.If && branchesGiveValues(last)
-    }
-
-    private fn branchesGiveValues(ifStmt: Stmt.If) -> Boolean {
-        val elseBranch = ifStmt.elseBranch()
-        if (elseBranch == null || !endsWithPlainValue(ifStmt.then().statements())) {
-            return false
-        }
-        if (elseBranch is Stmt.If) {
-            return branchesGiveValues(elseBranch)
-        }
-        return elseBranch is Stmt.Block && endsWithPlainValue(elseBranch.statements())
-    }
-
-    /** A last statement that is an expression, such as `Ok(v)`, which would be the value of a branch. */
-    private fn endsWithPlainValue(body: List<Stmt>) -> Boolean {
-        if (body.isEmpty()) {
-            return false
-        }
-        val last = body.getLast()
-        return last is Stmt.ExprStmt && last.expr() !is Expr.Throw
-    }
-
-    /** All but the last statement are statements; the last is the value. */
+    /** All but the last statement are statements; the last is the value, or an `if` whose branches end with the values. */
     private fn valueArm(body: List<Stmt>) {
         scope = Scope(scope, false)
         var i = 0
         while (i < body.size()) {
             val stmt = body.get(i)
-            if (i == body.size() - 1 && stmt is Stmt.ExprStmt) {
+            val last = i == body.size() - 1
+            if (last && stmt is Stmt.ExprStmt) {
                 val value = stmt.expr()
                 if (value is Expr.Throw) {
                     allowedThrows.add(value)
                 }
                 expr(value)
+            } else if (last && Whens.ifValues(stmt) != null) {
+                valueIf(stmt)
             } else {
                 statement(stmt)
             }
@@ -2298,28 +2229,24 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             // `{ -> attempt conn.commit() else e -> log(e) }` runs the call; its try is the body of the lambda.
             attemptStatementShape(lone)
             statements(body)
-        } else if (single != null) {
+        } else if (single != null && !isWhenStatement(single, valueStage)) {
             // A lambda of one expression returns its value, so the expression need not do anything.
-            expressionLambdas = expressionLambdas + 1
             if (single is Expr.Throw) {
                 allowedThrows.add(single)
             }
             expr(single)
-            expressionLambdas = expressionLambdas - 1
         } else {
             val outerLast = lastInLambda
-            val outerExpressionLambdas = expressionLambdas
-            val outerAttempts = attemptDepth
             val outerSafeTails = safeTailDepth
             // The statements of a block lambda are written in a method body of their own.
-            expressionLambdas = 0
-            attemptDepth = 0
             safeTailDepth = 0
             lastInLambda = lastOf(body)
-            statements(body)
+            if (isIfValue(body, valueStage)) {
+                valueIf(body.getFirst())
+            } else {
+                statements(body)
+            }
             lastInLambda = outerLast
-            expressionLambdas = outerExpressionLambdas
-            attemptDepth = outerAttempts
             safeTailDepth = outerSafeTails
         }
         loopDepth = outerLoops
@@ -2607,7 +2534,32 @@ fn isAttemptStatement(e: Expr, valueStage: Boolean) -> Boolean {
     return handler is Expr.Call || handler is Expr.GenericNew || handler is Expr.Throw
 }
 
-/** An `if` or `when` with a branch `Ok(...)` or `Err(...)`, which Java cannot type on its own. */
+/**
+ * A lone `when` whose branches run calls or statements is a statement: `{ x -> when (x) { is Circle -> draw(x) else ->
+ * skip(x) } }` is the body of a Consumer. In a pipe stage that gives a value, or when a branch ends with a value that does
+ * nothing on its own, such as `"low"`, it is the value.
+ */
+fn isWhenStatement(e: Expr, valueStage: Boolean) -> Boolean {
+    val inner = unparenthesized(e)
+    return !valueStage && inner is Expr.When && (inner.arms() |> allMatch { a -> runsStatements(a.body()) })
+}
+
+/** A lone `if` whose branches end with values, `{ x -> if (x > 0) { "a" } else { "b" } }`, is the value as a lone `when` is. */
+fn isIfValue(body: List<Stmt>, valueStage: Boolean) -> Boolean {
+    val values = if (body.size() == 1) Whens.ifValues(body.getFirst()) else null
+    return values != null && (valueStage || !(values |> allMatch { v -> runsStatements(List.of(v)) }))
+}
+
+private fn runsStatements(body: List<Stmt>) -> Boolean {
+    val last = if (body.isEmpty()) null else body.getLast()
+    if (last !is Stmt.ExprStmt) {
+        return true
+    }
+    val value = unparenthesized(last.expr())
+    val call = value is Expr.Call && Character.isLowerCase(value.name().charAt(0))
+    return call || value is Expr.Throw || value is Expr.Attempt || isWhenStatement(value, false)
+}
+
 /** An `if` or `when` with an `Ok(...)` or `Err(...)` branch, also in an `else if` or a nested `if`. */
 private fn buildsResult(e: Expr) -> Boolean {
     val inner = unparenthesized(e)

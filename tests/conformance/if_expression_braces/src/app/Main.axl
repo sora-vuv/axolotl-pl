@@ -1,6 +1,6 @@
 package app
 
-fn braces(n: Int) -> Int {
-    val f = if (n > 0) 1 else { 2 }
-    return n
+fn pick(n: Int) -> Object {
+    val f = if (n > 0) ({ x: Int -> x }) else { x: Int -> x + 1 }
+    return f
 }

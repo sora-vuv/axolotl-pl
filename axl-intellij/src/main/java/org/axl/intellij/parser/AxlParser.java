@@ -1093,8 +1093,8 @@ public final class AxlParser implements PsiParser {
     }
 
     /**
-     * `= if (c) { 1 } else 2`: the grammar accepts it as a value, so that the translator can explain
-     * that braces make an `if` a statement.
+     * `= if (c) { 1 } else { 2 }`: a value whose braces hold the value alone, or, after `->` of a `when` branch, an
+     * `if` statement whose branches may end with the values of the `when`.
      */
     private PsiBuilder.Marker ifWithBraces() {
         PsiBuilder.Marker m = b.mark();

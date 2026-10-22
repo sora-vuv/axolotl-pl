@@ -92,6 +92,7 @@ import org.axl.compiler.parse.AxolotlParser.FunctionDeclContext
 import org.axl.compiler.parse.AxolotlParser.GenericConstructorContext
 import org.axl.compiler.parse.AxolotlParser.HandlerParamContext
 import org.axl.compiler.parse.AxolotlParser.IdentifierContext
+import org.axl.compiler.parse.AxolotlParser.IfBranchContext
 import org.axl.compiler.parse.AxolotlParser.IfPrimaryContext
 import org.axl.compiler.parse.AxolotlParser.IfStatementContext
 import org.axl.compiler.parse.AxolotlParser.IfStatementAltContext
@@ -704,16 +705,42 @@ private fn buildPrimary(ctx: PrimaryContext) -> Expr = when (ctx) {
     else -> throw IllegalStateException("unknown primary " + ctx.getClass())
 }
 
-private fn buildConditional(ctx: IfPrimaryContext) -> Expr {
-    val thenExpr = buildExpr(ctx.expression(1))
-    val otherwise = buildExpr(ctx.expression(2))
-    for (branch in List.of(thenExpr, otherwise)) {
-        if (branch is Expr.Lambda) {
-            throw Rejected(branch.pos(), "an `if` that gives a value takes expressions after `if (...)` and `else`, " +
-                "not braces; put a lambda in parentheses")
+private fn buildConditional(ctx: IfPrimaryContext) -> Expr =
+    Conditional(pos(ctx.start), buildExpr(ctx.expression()), branchValue(ctx.ifBranch(0)), branchValue(ctx.ifBranch(1)))
+
+/** `a` or `{ a }`: braces hold the value alone, or an `if` statement whose braces do. */
+private fn branchValue(ctx: IfBranchContext) -> Expr {
+    val block = ctx.block()
+    if (block == null) {
+        val value = buildExpr(ctx.expression())
+        if (value is Expr.Lambda) {
+            throw Rejected(value.pos(), "a lambda as a branch of an `if` that gives a value goes in parentheses: " +
+                "`if (c) ({ x -> x }) else other`")
         }
+        return value
     }
-    return Conditional(pos(ctx.start), buildExpr(ctx.expression(0)), thenExpr, otherwise)
+    val value = blockValue(block)
+    if (value == null) {
+        throw Rejected(pos(block.start), "the braces of an `if` that gives a value hold the value alone, `if (c) { a } " +
+            "else { b }`; do the rest before the `if`, or in a branch of a `when`")
+    }
+    return value
+}
+
+private fn blockValue(block: BlockContext) -> Expr? {
+    val statements = block.statement()
+    val only = if (statements.size() == 1) statements.getFirst() else null
+    if (only is ExpressionStatementContext) {
+        return buildExpr(only.expression())
+    }
+    return if (only is IfStatementAltContext) ifValue(only.ifStatement()) else null
+}
+
+private fn ifValue(ctx: IfStatementContext) -> Expr? {
+    val nested = ctx.ifStatement()
+    val then = blockValue(ctx.block(0))
+    val otherwise = if (nested != null) ifValue(nested) else if (ctx.block().size() > 1) blockValue(ctx.block(1)) else null
+    return if (then == null || otherwise == null) null else Conditional(pos(ctx.start), buildExpr(ctx.expression()), then, otherwise)
 }
 
 private fn buildGenericNew(ctx: GenericConstructorContext) -> Expr {
@@ -761,6 +788,10 @@ private fn armStatement(arm: WhenArmContext) -> Stmt {
     val op = arm.assignOp()
     if (op != null) {
         return assignment(pos(arm.postfixExpression().start), arm.postfixExpression(), op, arm.expression())
+    }
+    val ifCtx = arm.ifStatement()
+    if (ifCtx != null) {
+        return buildIf(ifCtx)
     }
     return ExprStmt(pos(arm.expression().start), buildExpr(arm.expression()))
 }

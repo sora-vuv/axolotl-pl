@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:9:35: error: a lambda whose only statement is a `when` with a call in each branch runs it as a statement, which gives no value; to give the value of the calls, write `return when ...`

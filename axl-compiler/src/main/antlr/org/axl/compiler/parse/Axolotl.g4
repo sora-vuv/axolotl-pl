@@ -55,9 +55,10 @@ tokens { BLOCK_START }
         }
     }
 
-    // `if (c) a else b` gives a value; `if (c) { ... }` is a statement. Telling them apart by the
-    // token after the condition keeps the parser from reading a whole `if` to find out.
-    private boolean ifExpressionAhead() {
+    // Where a statement may stand, `if (c) { ... }` is a statement; elsewhere, as in `val x = if (c) { 1 } else { 2 }`,
+    // it gives a value. Telling them apart by the token after the condition keeps the parser from reading a whole `if`
+    // as both to find out.
+    private boolean ifStatementAhead() {
         if (_input.LT(1).getType() != IF || _input.LT(2).getType() != LPAREN) {
             return false;
         }
@@ -68,7 +69,8 @@ tokens { BLOCK_START }
                 case LPAREN -> depth++;
                 case RPAREN -> {
                     if (--depth == 0) {
-                        return _input.LT(i + 1).getType() != LBRACE;
+                        int next = _input.LT(i + 1).getType();
+                        return next == LBRACE || next == BLOCK_START;
                     }
                 }
                 case Token.EOF -> {
@@ -258,7 +260,7 @@ statement
     | FOR LPAREN identifier {_input.LT(1).getText().equals("in")}? IDENTIFIER expression RPAREN block   # forStatement
     | ATTEMPT expression ELSE handlerParam? attemptExit SEMI?   # attemptExitStatement
     | postfixExpression assignOp expression SEMI?           # assignStatement
-    | expression SEMI?                                      # expressionStatement
+    | {!ifStatementAhead()}? expression SEMI?               # expressionStatement
     | SEMI                                                  # emptyStatement
     ;
 
@@ -378,7 +380,13 @@ primary
     | LPAREN expression RPAREN                                      # parenPrimary
     | lambda                                                        # lambdaPrimary
     | whenExpression                                                # whenPrimary
-    | {ifExpressionAhead()}? IF LPAREN expression RPAREN expression ELSE expression   # ifPrimary
+    | IF LPAREN expression RPAREN ifBranch ELSE ifBranch     # ifPrimary
+    ;
+
+// `if (c) { a } else { b }` is `if (c) a else b`: braces around the value alone.
+ifBranch
+    : block
+    | expression
     ;
 
 // `when (x) { is Circle -> x.radius(); 1, 2 -> "few"; else -> { ... } }`
@@ -387,9 +395,11 @@ whenExpression
     ;
 
 // After `->` a block or a value; a jump, a `return` or an assignment, statements elsewhere, also stand in a `when` statement.
+// An `if` with braces is a statement, whose branches may end with the values of a `when` that gives one.
 whenArm
     : (whenCondition (COMMA whenCondition)* | ELSE) ARROW
-      (block | BREAK | CONTINUE | RETURN ({sameLine()}? expression)? | postfixExpression assignOp expression | expression) SEMI?
+      (block | ifStatement | BREAK | CONTINUE | RETURN ({sameLine()}? expression)? | postfixExpression assignOp expression
+      | {!ifStatementAhead()}? expression) SEMI?
     ;
 
 whenCondition

@@ -56,6 +56,18 @@ class Emitter {
         return sb.toString()
     }
 
+    /** Renders what was emitted as an expression: its first line continues the line it is written on. */
+    fn inlined() -> String {
+        val parts = Arrays.asList(out.toString().split("\n"))
+        val sb = StringBuilder(parts.getFirst())
+        var index = 1
+        while (index < parts.size()) {
+            sb.append(continuation(lines.get(index), parts.get(index)))
+            index += 1
+        }
+        return sb.toString()
+    }
+
     fn text() -> String = out.toString()
 
     /** The .axl line of each Java line, 0 for none. */

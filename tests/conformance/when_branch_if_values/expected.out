@@ -1,0 +1,10 @@
+positive
+negative
+positive, half 4
+none few many
+Ok[value=5]
+Ok[value=1]
+Err[error=unknown b]
+first
+second
+other
