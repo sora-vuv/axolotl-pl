@@ -266,7 +266,7 @@ public final class ReflectedClasses implements JavaClasses {
         List<Annotation> giving = new ArrayList<>(List.of(method.getAnnotations()));
         giving.addAll(List.of(method.getAnnotatedReturnType().getAnnotations()));
         // In a null-marked class a parameter without @Nullable does not take null.
-        boolean takesNull = named(taking, NULLABLE) || !named(taking, NON_NULL) && !nullMarked(method.getDeclaringClass());
+        boolean takesNull = named(taking, NULLABLE) || !named(taking, NON_NULL) && !nullMarked(method);
         if (!takesNull || named(giving, Set.of("Nullable"))) {
             return null;
         }
@@ -280,8 +280,16 @@ public final class ReflectedClasses implements JavaClasses {
         return annotations.stream().anyMatch(a -> names.contains(a.annotationType().getSimpleName()));
     }
 
-    private static boolean nullMarked(Class<?> type) {
+    /** The innermost `@NullMarked` or `@NullUnmarked` around the method decides. */
+    private static boolean nullMarked(Method method) {
+        if (named(List.of(method.getAnnotations()), Set.of("NullUnmarked"))) {
+            return false;
+        }
+        Class<?> type = method.getDeclaringClass();
         for (Class<?> c = type; c != null; c = c.getEnclosingClass()) {
+            if (named(List.of(c.getAnnotations()), Set.of("NullUnmarked"))) {
+                return false;
+            }
             if (named(List.of(c.getAnnotations()), Set.of("NullMarked"))) {
                 return true;
             }

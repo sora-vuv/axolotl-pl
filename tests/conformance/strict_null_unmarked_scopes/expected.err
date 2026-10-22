@@ -1,0 +1,2 @@
+AXL104 app/Main.axl:7:36: error: the result of `name(false)` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:9:38: error: the result of `name(false)` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`

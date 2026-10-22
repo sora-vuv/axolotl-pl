@@ -3030,12 +3030,7 @@ final class NullChecker implements TaskListener {
     }
 
     private static boolean isNullMarked(Element element) {
-        for (Element e = element; e != null; e = e.getEnclosingElement()) {
-            if (PlatformValues.hasAnnotation(e.getAnnotationMirrors(), "NullMarked")) {
-                return true;
-            }
-        }
-        return false;
+        return PlatformValues.nullMarked(element);
     }
 
     private boolean isRuntime(Element element) {

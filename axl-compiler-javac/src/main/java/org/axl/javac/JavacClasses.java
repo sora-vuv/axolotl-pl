@@ -403,7 +403,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         TypeMirror returned = method.getReturnType();
         // In a null-marked scope a parameter without @Nullable does not take null.
         boolean takesNull = annotated(first, taken, Set.of("Nullable", "CheckForNull"))
-                || !annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull")) && !nullMarked(method);
+                || !annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull")) && !PlatformValues.nullMarked(method);
         if (!takesNull || annotated(method, returned, Set.of("Nullable"))) {
             return null;
         }
@@ -418,15 +418,6 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private static boolean annotated(Element element, TypeMirror type, Set<String> names) {
         return names.stream().anyMatch(n -> PlatformValues.hasAnnotation(element.getAnnotationMirrors(), n)
                 || PlatformValues.hasAnnotation(type.getAnnotationMirrors(), n));
-    }
-
-    private static boolean nullMarked(Element element) {
-        for (Element e = element; e != null; e = e.getEnclosingElement()) {
-            if (PlatformValues.hasAnnotation(e.getAnnotationMirrors(), "NullMarked")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private TypeElement typeNamed(String qualifiedName) {

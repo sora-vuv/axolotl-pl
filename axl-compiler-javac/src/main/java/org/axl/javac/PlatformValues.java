@@ -144,10 +144,10 @@ final class PlatformValues {
     }
 
     /**
-     * Axolotl's runtime, `Objects.requireNonNull`, code in a `@NullMarked` scope, and the stream
-     * operations pipes expand to state or guarantee their nullness. So do the methods of a package with
-     * Spring's `@NonNullApi` and the fields of one with `@NonNullFields`, which make what is not `@Nullable`
-     * non-null.
+     * Axolotl's runtime, `Objects.requireNonNull`, code in a `@NullMarked` scope (but not in a `@NullUnmarked`
+     * one inside it), and the stream operations pipes expand to state or guarantee their nullness. So do the
+     * methods of a package with Spring's `@NonNullApi` and the fields of one with `@NonNullFields`, which make
+     * what is not `@Nullable` non-null.
      */
     static boolean trusted(Element element) {
         for (Element e = element; e != null; e = e.getEnclosingElement()) {
@@ -163,11 +163,27 @@ final class PlatformValues {
                     && element.getSimpleName().contentEquals("stream")) {
                 return true;
             }
+            if (hasAnnotation(e.getAnnotationMirrors(), "NullUnmarked")) {
+                return false;
+            }
             if (hasAnnotation(e.getAnnotationMirrors(), "NullMarked")) {
                 return true;
             }
             if (e instanceof PackageElement && hasQualified(e.getAnnotationMirrors(),
                     element.getKind() == ElementKind.FIELD ? "org.springframework.lang.NonNullFields" : "org.springframework.lang.NonNullApi")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the declaration is in a `@NullMarked` scope: the innermost `@NullMarked` or `@NullUnmarked` decides. */
+    static boolean nullMarked(Element element) {
+        for (Element e = element; e != null; e = e.getEnclosingElement()) {
+            if (hasAnnotation(e.getAnnotationMirrors(), "NullUnmarked")) {
+                return false;
+            }
+            if (hasAnnotation(e.getAnnotationMirrors(), "NullMarked")) {
                 return true;
             }
         }
