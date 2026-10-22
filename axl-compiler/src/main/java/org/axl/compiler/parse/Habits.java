@@ -712,8 +712,12 @@ final class Habits {
                     + "need no object";
             case "final" -> "a `val` cannot change already; remove `final`";
             case "const" -> "Axolotl has no `const`; a top-level `val` is already constant, so remove `const`";
-            case "lateinit" -> "Axolotl has no `lateinit`; give the `var` a value, or make it nullable: "
-                    + "`var x: T? = null`";
+            case "lateinit" -> {
+                int next = SourceParser.nextCode(tokens, i);
+                String declaration = type(tokens, next) == AxolotlLexer.VAR ? source(tokens, next, lineEnd(tokens, next)) : "var x: T";
+                yield "Axolotl has no `lateinit`; write `late " + declaration + "` for a property that a framework or a setup "
+                        + "method sets after the object is made, or give the `var` a value";
+            }
             case "override" -> "Axolotl has no `override`; remove it";
             default -> "a class cannot be extended in Axolotl; remove `" + word + "`";
         };

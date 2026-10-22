@@ -20,7 +20,7 @@ AXL001 app/GenericFunction.axl:5:4: error: the type parameters go after the name
 AXL001 app/InfixTo.axl:4:23: error: Axolotl has no `to`; a map takes keys and values in turn: `Map.of("a", 1)`
 AXL001 app/InitBlock.axl:4:5: error: a class has no `init` block; give each property its value where it is declared
 AXL001 app/InterfaceParentheses.axl:4:23: error: an interface takes no `()`: `: I`
-AXL001 app/Lateinit.axl:4:5: error: Axolotl has no `lateinit`; give the `var` a value, or make it nullable: `var x: T? = null`
+AXL001 app/Lateinit.axl:4:5: error: Axolotl has no `lateinit`; write `late var name: String` for a property that a framework or a setup method sets after the object is made, or give the `var` a value
 AXL001 app/LoopLabel.axl:6:10: error: Axolotl has no labels such as `outer@`; `break` and `continue` work on the loop around them, and to leave an outer loop, move the loops into a function and `return` from it
 AXL001 app/LoopLabel.axl:9:25: error: Axolotl has no labels; `continue` works on the loop around it, so remove `@outer`; to leave an outer loop, move the loops into a function and `return` from it
 AXL001 app/NamedArguments.axl:6:24: error: Axolotl has no named arguments; pass the values in the order of the parameters
