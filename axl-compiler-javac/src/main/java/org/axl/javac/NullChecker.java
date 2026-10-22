@@ -60,6 +60,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -123,6 +124,11 @@ final class NullChecker implements TaskListener {
     // which passes null for a missing value.
     private static final Set<String> COLLECTION_CALLBACKS = Set.of("forEach", "removeIf", "replaceAll", "computeIfAbsent",
             "computeIfPresent", "merge");
+    // Trusted JDK methods that call their function with null: `handle` and `whenComplete` give the result or the
+    // exception and null for the other, `compute` gives null for a missing value.
+    private static final Set<String> NULL_PASSING = Set.of("java.util.concurrent.CompletableFuture.handle",
+            "java.util.concurrent.CompletableFuture.handleAsync", "java.util.concurrent.CompletableFuture.whenComplete",
+            "java.util.concurrent.CompletableFuture.whenCompleteAsync", "java.util.Map.compute");
     // JDK methods that take null for a type argument without `?` and then return what they were given.
     private static final Set<String> NULL_ARGUMENT_ALLOWED = Set.of("java.util.Optional.orElse",
             "java.util.Map.getOrDefault");
@@ -1076,12 +1082,12 @@ final class NullChecker implements TaskListener {
             LambdaExpressionTree lambda = (LambdaExpressionTree) path.getLeaf();
             List<Shape> passed = passedShapes(path);
             List<Shape> declared = parameterShapes(trees.getTypeMirror(path), Map.of());
-            boolean fromJava = strict && passedToJava(path);
             for (int i = 0; i < lambda.getParameters().size(); i++) {
                 Element element = trees.getElement(new TreePath(path, lambda.getParameters().get(i)));
                 if (element == null) {
                     continue;
                 }
+                boolean fromJava = strict && passedToJava(path, i);
                 inferredLocals.add(element);
                 Shape fromCall = i < passed.size() ? passed.get(i) : Shape.NONE;
                 Shape fromType = i < declared.size() ? declared.get(i) : Shape.NONE;
@@ -1167,9 +1173,9 @@ final class NullChecker implements TaskListener {
             List<Shape> passed = passedShapes(getCurrentPath());
             List<Shape> written = parameterShapes(target, Map.of());
             List<? extends TypeMirror> parameterTypes = ((ExecutableType) types.asMemberOf(target, sam)).getParameterTypes();
-            boolean fromJava = strict && passedToJava(getCurrentPath());
             List<Origin> origins = new ArrayList<>();
             for (int i = 0; i < sam.getParameters().size(); i++) {
+                boolean fromJava = strict && passedToJava(getCurrentPath(), i);
                 Shape fromCall = i < passed.size() ? passed.get(i) : Shape.NONE;
                 Shape fromType = i < written.size() ? written.get(i) : Shape.NONE;
                 origins.add(fromCall.nullable() ? Origin.HIDDEN : fromType.nullable() ? Origin.DECLARED
@@ -1345,10 +1351,6 @@ final class NullChecker implements TaskListener {
             return sam.getParameterTypes().stream().map(p -> shapeOf(p, own)).toList();
         }
 
-        /**
-         * A lambda or method reference that Java code without nullness annotations calls: passed to such
-         * a method, or kept in a value of a JDK functional interface type.
-         */
         /** `a?.m()` becomes `Nulls.map(a, $n1 -> $n1.m())`, whose function only gets `a` when it is not null. */
         private boolean afterSafeCall(TreePath function) {
             TreePath parent = function.getParentPath();
@@ -1359,23 +1361,48 @@ final class NullChecker implements TaskListener {
                     && callee.getSimpleName().contentEquals("map") && declaredIn(callee, "axl.lang.Nulls");
         }
 
-        private boolean passedToJava(TreePath function) {
+        /**
+         * Whether Java code without nullness annotations may call a lambda or method reference with null as the
+         * parameter at the index. The functional interface's method decides when it says its parameter is not
+         * null, with an annotation or in a `@NullMarked` scope; otherwise the method the function is passed to
+         * decides, which gives the interface its type arguments in a `@NullMarked` scope or is trusted. A function
+         * kept in a value of an interface type that is not trusted, such as a JDK one, may reach any Java code.
+         */
+        private boolean passedToJava(TreePath function, int index) {
             TreePath parent = function.getParentPath();
             while (parent.getLeaf() instanceof ParenthesizedTree) {
                 parent = parent.getParentPath();
             }
             TypeMirror type = trees.getTypeMirror(function);
-            boolean javaType = type instanceof DeclaredType declared && !PlatformValues.trusted(declared.asElement());
+            ExecutableElement sam = type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement iface
+                    ? functionalMethod(iface) : null;
+            if (sam != null && index < sam.getParameters().size() && nonNullParameter(sam.getParameters().get(index))) {
+                return false;
+            }
+            boolean javaType = type instanceof DeclaredType declared && !PlatformValues.trustedType(declared.asElement(), trusted);
             if (parent.getLeaf() instanceof MethodInvocationTree || parent.getLeaf() instanceof NewClassTree) {
                 Element method = trees.getElement(parent);
-                if (method != null && declaredIn(method, "java.util.Optional")
-                        && OPTIONAL_COMBINATORS.contains(method.getSimpleName().toString()) || collectionCallback(method)) {
+                if (method == null) {
+                    return false;
+                }
+                if (declaredIn(method, "java.util.Optional") && OPTIONAL_COMBINATORS.contains(method.getSimpleName().toString())
+                        || collectionCallback(method)) {
                     return false;
                 }
                 // An Axolotl function may hand a parameter of a JDK interface type on to Java code.
-                return method != null && (!PlatformValues.trusted(method) || isAxolotlCode(method) && javaType);
+                if (isAxolotlCode(method) && generated(method)) {
+                    return javaType;
+                }
+                return !PlatformValues.trustedCallee(method, trusted)
+                        || method instanceof ExecutableElement callee && isOneOf(callee, NULL_PASSING);
             }
             return javaType;
+        }
+
+        /** A declaration of the generated code of this build, written in Axolotl. */
+        private boolean generated(Element element) {
+            TreePath path = trees.getPath(element);
+            return path != null && isGenerated(path.getCompilationUnit());
         }
 
         /** `counts.forEach({ key, value -> ... })` on a JDK map or collection, see COLLECTION_CALLBACKS. */
@@ -3010,6 +3037,18 @@ final class NullChecker implements TaskListener {
 
     private static boolean nonNullAnnotated(TypeMirror type) {
         return Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(type.getAnnotationMirrors(), n));
+    }
+
+    /** `@NonNull String`, or `String` in a `@NullMarked` scope; a type variable there takes what its type argument says. */
+    private static boolean nonNullParameter(VariableElement parameter) {
+        TypeMirror type = parameter.asType();
+        List<? extends AnnotationMirror> annotations = parameter.getAnnotationMirrors();
+        if (nonNullAnnotated(type)
+                || Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(annotations, n))) {
+            return true;
+        }
+        return PlatformValues.nullMarked(parameter) && !(type instanceof TypeVariable) && !nullableAnnotated(type)
+                && !PlatformValues.hasAnnotation(annotations, "Nullable");
     }
 
     /** `T` without a bound is `T extends @Nullable Object` in the generated code: it stands for `String?` as well as `String`. */

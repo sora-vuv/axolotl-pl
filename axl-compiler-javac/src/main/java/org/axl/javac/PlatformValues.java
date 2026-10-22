@@ -48,6 +48,20 @@ final class PlatformValues {
     }
 
     /**
+     * Whether strict mode trusts what a method passes to the functions it is given, as it trusts what a method
+     * returns: code in a `@NullMarked` scope and the other declarations of {@link #trusted}, what the build trusts,
+     * and the JDK and library methods trusted for their results. Fluent methods are trusted only for what they return.
+     */
+    static boolean trustedCallee(Element method, Collection<String> trusted) {
+        return trusted(method) || trustedLibrary(method) || named(trusted, method) || neverNull(method);
+    }
+
+    /** A class that states its nullness or that the build trusts with its package or name. */
+    static boolean trustedType(Element type, Collection<String> trusted) {
+        return trusted(type) || type instanceof TypeElement element && JavaNullness.named(trusted, element.getQualifiedName().toString(), "");
+    }
+
+    /**
      * `builder.addModule(m)`, `reader.with(schema)`, `assertThat(x).isEqualTo(y)`: an instance method that returns
      * its own class, or the type parameter a builder or an assertion declares for itself (`B extends Builder<B>`),
      * gives back the receiver or a changed copy. Getters and finders of the same class, such as `getParent`,

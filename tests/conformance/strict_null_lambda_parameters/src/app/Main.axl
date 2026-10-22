@@ -1,0 +1,37 @@
+package app
+
+import java.util.Comparator
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import lib.marked.Builder
+import lib.trusted.Router
+import lib.web.App
+
+data class Author(val id: Long, val name: String)
+
+// A @NullMarked signature gives the JDK interface a type argument without @Nullable: the parameter is not null.
+fn marked(b: Builder) -> Builder = b.headers({ h -> h.append("x") }).status({ code -> code.intValue() == 404 })
+
+// `Consumer<@Nullable String>`: the parameter may be null.
+fn nullable(b: Builder) -> Builder = b.fallback({ s -> println(s.length()) })
+
+// A parameter annotated `@NotNull` on the interface's method, or one in a @NullMarked scope, whoever calls it.
+fn annotated(app: App) -> App = app.on("/x", { ctx -> ctx.append("x") }).notify({ value -> println(value.length()) })
+
+// The JDK's trusted methods: the type arguments written in Axolotl say what the functions get.
+fn sorted(authors: List<Author>) -> List<Author> = authors |> sorted(Comparator.comparing(Author::name))
+
+fn future(f: CompletableFuture<String>) -> CompletableFuture<Int> = f.thenApply({ s -> s.length() })
+
+// `handle` gives null for the result when the future failed, and for the exception when it did not.
+fn handled(f: CompletableFuture<String>) -> CompletableFuture<Int> = f.handle({ s, e -> s.length() })
+
+// A trusted package.
+fn trusted() {
+    Router.route({ s -> println(s.length()) })
+}
+
+// Java code without nullness annotations may still pass null.
+fn untrusted(app: App) {
+    app.listen({ m -> println(m.length()) }).each({ s -> println(s.length()) })
+}
