@@ -118,7 +118,20 @@ final class JavaToAxolotl {
             "&&", "||");
     private static final Set<String> ASSIGNMENTS = Set.of("=", "+=", "-=", "*=", "/=", "%=");
     // Nullness annotations other than `Nullable` say what Axolotl code says anyway.
-    private static final Set<String> NULLNESS = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked");
+    private static final Set<String> NULLNESS = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked");
+    // Where nullness annotations come from, as the translator knows them; Bean Validation's `@NotNull` is a check at run
+    // time, which `?` does not replace.
+    private static final Set<String> NULLNESS_PACKAGES = Set.of("org.jspecify.annotations", "org.jetbrains.annotations",
+            "javax.annotation", "jakarta.annotation", "org.checkerframework.checker.nullness.qual",
+            "org.checkerframework.checker.nullness.compatqual", "android.annotation", "androidx.annotation",
+            "android.support.annotation", "org.springframework.lang", "lombok", "edu.umd.cs.findbugs.annotations",
+            "org.eclipse.jdt.annotation", "reactor.util.annotation");
+    // Annotations whose framework sets the field after it makes the object, which Axolotl writes as a `late var`.
+    private static final Set<String> INJECTING = Set.of("org.mockito.Mock", "org.springframework.beans.factory.annotation.Autowired",
+            "jakarta.inject.Inject", "javax.inject.Inject", "com.google.inject.Inject",
+            "org.springframework.boot.test.mock.mockito.MockBean",
+            "org.springframework.test.context.bean.override.mockito.MockitoBean", "picocli.CommandLine.Spec",
+            "picocli.CommandLine.ParentCommand");
 
     private final StringBuilder out = new StringBuilder();
     private PsiJavaFile source;
@@ -201,7 +214,7 @@ final class JavaToAxolotl {
                 if (imp.isOnDemand()) {
                     throw new Unsupported("on-demand imports have no Axolotl form");
                 }
-                if (NULLNESS.contains(imp.getQualifiedName().substring(imp.getQualifiedName().lastIndexOf('.') + 1))) {
+                if (isNullness(imp.getQualifiedName())) {
                     // The generated Java has its own: another `Nullable` would replace JSpecify's.
                     continue;
                 }
@@ -543,10 +556,14 @@ final class JavaToAxolotl {
         return field;
     }
 
-    /** A field with an initializer; Java runs initializers before the constructor, so they cannot read other fields. */
+    /**
+     * A field with an initializer; Java runs initializers before the constructor, so they cannot read other fields. A field
+     * that a framework sets, such as `@Mock private Foo foo;`, is a `late var`.
+     */
     private void property(PsiField field, PsiClass type) {
         if (field.getInitializer() == null) {
-            throw new Unsupported("a field the constructor does not set needs an initializer");
+            lateProperty(field, type);
+            return;
         }
         boolean readsFields = PsiTreeUtil.findChildrenOfType(field.getInitializer(), PsiReferenceExpression.class).stream()
                 .anyMatch(ref -> ref.resolve() instanceof PsiField other && !other.hasModifierProperty(PsiModifier.STATIC));
@@ -558,6 +575,18 @@ final class JavaToAxolotl {
                 .append(field.hasModifierProperty(PsiModifier.FINAL) ? "val " : "var ")
                 .append(name(field.getName())).append(": ").append(type(field, type)).append(" = ")
                 .append(expression(field.getInitializer())).append("\n");
+    }
+
+    private void lateProperty(PsiField field, PsiClass type) {
+        String written = type(field, type);
+        if (field.hasModifierProperty(PsiModifier.FINAL) || field.getType() instanceof PsiPrimitiveType || written.endsWith("?")
+                || field.getModifierList() == null || Arrays.stream(field.getModifierList().getAnnotations())
+                        .noneMatch(a -> INJECTING.contains(a.getQualifiedName()))) {
+            throw new Unsupported("a field the constructor does not set needs an initializer");
+        }
+        leadingComments(field);
+        out.append("    ").append(annotations(field, "\n    ")).append(visibility(field)).append("late var ")
+                .append(name(field.getName())).append(": ").append(written).append("\n");
     }
 
     private String supertypes(PsiClassType[] types) {
@@ -683,7 +712,7 @@ final class JavaToAxolotl {
 
     private static boolean isNullableObject(PsiClassType bound) {
         return bound.getCanonicalText().equals("java.lang.Object")
-                && Arrays.stream(bound.getAnnotations()).anyMatch(a -> simpleName(a).equals("Nullable"));
+                && Arrays.stream(bound.getAnnotations()).anyMatch(JavaToAxolotl::isNullable);
     }
 
     /**
@@ -695,7 +724,7 @@ final class JavaToAxolotl {
         StringBuilder result = new StringBuilder();
         PsiModifierList list = owner.getModifierList();
         for (PsiAnnotation annotation : list == null ? PsiAnnotation.EMPTY_ARRAY : list.getAnnotations()) {
-            if (!NULLNESS.contains(simpleName(annotation))) {
+            if (!isNullness(annotation)) {
                 result.append(annotation(annotation)).append(separator);
             }
         }
@@ -1174,18 +1203,32 @@ final class JavaToAxolotl {
     /** Whether a declaration's annotations say its value may be null; its other annotations are kept. */
     private static boolean nullable(PsiModifierListOwner owner) {
         return owner.getModifierList() != null
-                && Arrays.stream(owner.getModifierList().getAnnotations()).anyMatch(a -> simpleName(a).equals("Nullable"));
+                && Arrays.stream(owner.getModifierList().getAnnotations()).anyMatch(JavaToAxolotl::isNullable);
+    }
+
+    private static boolean isNullable(PsiAnnotation annotation) {
+        return simpleName(annotation).equals("Nullable") && isNullness(annotation);
+    }
+
+    private static boolean isNullness(PsiAnnotation annotation) {
+        return isNullness(String.valueOf(annotation.getQualifiedName()));
+    }
+
+    /** A nullness annotation by its qualified name; one that does not resolve has no package to tell it by. */
+    private static boolean isNullness(String qualifiedName) {
+        int dot = qualifiedName.lastIndexOf('.');
+        return NULLNESS.contains(qualifiedName.substring(dot + 1))
+                && (dot < 0 || NULLNESS_PACKAGES.contains(qualifiedName.substring(0, dot)));
     }
 
     /** Whether the annotations of a type argument say it may be null; other annotations have no Axolotl form there. */
     private static boolean nullable(PsiAnnotation[] annotations) {
         boolean nullable = false;
         for (PsiAnnotation annotation : annotations) {
-            String name = simpleName(annotation);
-            if (!NULLNESS.contains(name)) {
-                throw new Unsupported("annotations of type arguments have no Axolotl form: @" + name);
+            if (!isNullness(annotation)) {
+                throw new Unsupported("annotations of type arguments have no Axolotl form: @" + simpleName(annotation));
             }
-            nullable |= name.equals("Nullable");
+            nullable |= isNullable(annotation);
         }
         return nullable;
     }

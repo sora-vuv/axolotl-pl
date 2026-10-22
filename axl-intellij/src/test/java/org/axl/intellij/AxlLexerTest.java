@@ -2,12 +2,14 @@ package org.axl.intellij;
 
 import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.HighlighterIterator;
+import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import java.util.ArrayList;
 import java.util.List;
+import org.axl.intellij.highlight.AxlSyntaxHighlighter;
 import org.axl.intellij.lexer.AxlLexer;
 import org.axl.intellij.lexer.AxlTokenTypes;
 
@@ -34,6 +36,17 @@ public class AxlLexerTest extends BasePlatformTestCase {
         myFixture.getEditor().getCaretModel().moveToOffset(myFixture.getEditor().getDocument().getText().indexOf("}\n"));
         myFixture.type("*/");
         assertHighlightingMatchesFreshLexing();
+    }
+
+    public void testTellsDocCommentsFromBlockComments() {
+        List<String> tokens = lex("/** Doc. */\n/* Plain. */\n/**/\nfn `when`() = 1\n");
+        assertTrue(tokens.toString(), tokens.containsAll(List.of("DOC_COMMENT[0,11)", "BLOCK_COMMENT[12,24)", "BLOCK_COMMENT[25,29)",
+                "IDENTIFIER[33,39)")));
+        assertEquals(List.of(AxlSyntaxHighlighter.DOC_COMMENT),
+                List.of(new AxlSyntaxHighlighter().getTokenHighlights(AxlTokenTypes.DOC_COMMENT)));
+        PsiFile file = myFixture.configureByText("Doc.axl", "package app\n\n/** Doubles. */\nfn twice(x: Int) -> Int = 2 * x\n");
+        assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+        assertEquals("/** Doubles. */", PsiTreeUtil.findChildOfType(file, PsiComment.class).getText());
     }
 
     public void testHighlightsTheKeywordsOfClassesEnumsAndThrow() {

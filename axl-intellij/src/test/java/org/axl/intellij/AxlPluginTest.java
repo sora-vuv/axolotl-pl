@@ -147,6 +147,25 @@ public class AxlPluginTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(myFixture.getEditor().getDocument().getText().contains("sealed"));
     }
 
+    public void testCompletesANameLikeAKeywordInBackticks() {
+        myFixture.addFileToProject("app/Stubs.java", """
+                package app;
+
+                public final class Stubs {
+                    public static String when(Object call) { return ""; }
+                }
+                """);
+        myFixture.configureByText("Main.axl", "package app\n\nfn f() -> String = Stubs.wh<caret>\n");
+        myFixture.completeBasic();
+        assertTrue(myFixture.getEditor().getDocument().getText(),
+                myFixture.getEditor().getDocument().getText().contains("= Stubs.`when`"));
+        myFixture.configureByText("Rule.axl", "package app\n\nfn `is`(x: Int) -> Boolean = x > 0\n\nfn f() -> Boolean = i<caret>\n");
+        myFixture.completeBasic();
+        java.util.List<String> names = myFixture.getLookupElementStrings();
+        assertTrue(String.valueOf(names), names == null ? myFixture.getEditor().getDocument().getText().contains("= `is`")
+                : names.contains("`is`"));
+    }
+
     public void testCompletesVarargBeforeAParameter() {
         myFixture.configureByText("Join.axl", "package app\n\nfn join(separator: String, <caret>) -> String = separator\n");
         myFixture.completeBasic();

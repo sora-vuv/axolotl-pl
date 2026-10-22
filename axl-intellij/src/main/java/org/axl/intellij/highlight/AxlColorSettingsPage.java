@@ -18,6 +18,7 @@ public final class AxlColorSettingsPage implements ColorSettingsPage {
         new AttributesDescriptor("Number", AxlSyntaxHighlighter.NUMBER),
         new AttributesDescriptor("Comments//Line comment", AxlSyntaxHighlighter.LINE_COMMENT),
         new AttributesDescriptor("Comments//Block comment", AxlSyntaxHighlighter.BLOCK_COMMENT),
+        new AttributesDescriptor("Comments//Doc comment", AxlSyntaxHighlighter.DOC_COMMENT),
         new AttributesDescriptor("Operators//Null-safe operators ?. and ?:", AxlSyntaxHighlighter.NULL_OPERATOR),
         new AttributesDescriptor("Operators//Other operators", AxlSyntaxHighlighter.OPERATOR),
         new AttributesDescriptor("Braces and parentheses//Braces", AxlSyntaxHighlighter.BRACES),
@@ -46,7 +47,7 @@ public final class AxlColorSettingsPage implements ColorSettingsPage {
                 package app
                 import fn util.Parse.doubled
 
-                /* Greets a user. */
+                /** Greets a user. */
                 fn <fn>greet</fn>(name: String?) -> String =
                     "Hello, " + (name?.trim() ?: "stranger")
 
@@ -59,6 +60,7 @@ public final class AxlColorSettingsPage implements ColorSettingsPage {
                 enum <type>Color</type> { <const>RED</const>, <const>GREEN</const> }
 
                 class <type>Counter</type>(val name: String, var step: Int) {
+                    /* Starts at zero. */
                     var count: Int = 0
                     fn next() -> Int {
                         count += step

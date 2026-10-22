@@ -25,16 +25,18 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The options of a translation in the IDE: the types of top-level values and the classes of the module's
- * classpath from the IDE's Java model, and the other .axl files of the module parsed, whose declarations
+ * classpath from the IDE's Java model, the other .axl files of the module parsed, whose declarations
  * the translator reads as the build does, such as the values of an interface a class implements or a
- * generic sealed type.
+ * generic sealed type, and the build's own options for the module.
  */
 public final class TranslationOptions {
 
     private TranslationOptions() {}
 
     public static Options of(AxlFile file) {
-        return new Options(false).withJavaTypes(new PsiJavaTypes(file)).withSiblings(siblingsOf(file)).withClasses(PsiJavaClasses.of(file));
+        BuildOptions build = BuildOptions.of(file);
+        return new Options(false).withJavaTypes(new PsiJavaTypes(file, build.strictNull(), build.trustedPackages()))
+                .withSiblings(siblingsOf(file)).withClasses(PsiJavaClasses.of(file)).withAllOpen(build.allOpen());
     }
 
     /**

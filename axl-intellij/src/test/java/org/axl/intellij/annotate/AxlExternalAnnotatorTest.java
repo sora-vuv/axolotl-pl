@@ -36,6 +36,15 @@ public class AxlExternalAnnotatorTest extends LightJavaCodeInsightFixtureTestCas
         }
     }
 
+    public void testChecksWithTheOptionsOfTheBuild() {
+        VirtualFile main = myFixture.addFileToProject("app/Main.axl", "package app\n").getVirtualFile();
+        assertEquals(List.of(), AxlExternalAnnotator.optionsOf(main));
+        myFixture.addFileToProject("target/axl/axl.json", "{\"sourceRoots\": [\"app\"], \"strictNull\": true, "
+                + "\"trustedPackages\": [\"picocli\", \"lib.Legacy\"], \"allOpen\": [\"app.Proxied\"]}");
+        assertEquals(List.of("--strict-null", "--trust", "picocli,lib.Legacy", "--all-open", "app.Proxied"),
+                AxlExternalAnnotator.optionsOf(main));
+    }
+
     public void testChecksATestWithTheTestAndProductionRoots() throws IOException {
         VirtualFile main = myFixture.addFileToProject("app/Main.axl", "package app\n").getVirtualFile();
         VirtualFile tests = myFixture.getTempDirFixture().findOrCreateDir("tests");

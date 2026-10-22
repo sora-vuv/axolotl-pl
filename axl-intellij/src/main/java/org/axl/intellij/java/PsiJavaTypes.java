@@ -8,12 +8,14 @@ import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiConditionalExpression;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiExpression;
+import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.PsiIntersectionType;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiLambdaExpression;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiLocalVariable;
+import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiModifierListOwner;
@@ -27,21 +29,43 @@ import com.intellij.psi.util.PsiTreeUtil;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.axl.compiler.JavaTypes;
 import org.axl.intellij.psi.AxlFile;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Types of top-level values from the IDE's Java model instead of javac, so no build is needed. The
- * results follow the build's javac version: the same type text and the same nullable marker.
+ * results follow the build's javac version: the same type text and the same nullable marker, also in
+ * strict null mode.
  */
 public final class PsiJavaTypes implements JavaTypes {
 
+    // As the build's messages write a Java type in Axolotl: `String?`, `Int`, `List<String>`, `ByteArray`.
+    private static final Pattern NULLABLE_TYPE = Pattern.compile("@(?:org\\.jspecify\\.annotations\\.)?Nullable ([\\w.]+(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)");
+    private static final Pattern QUALIFIED_TYPE = Pattern.compile("\\b(?:java\\.lang|axl\\.lang)\\.([A-Z]\\w*)");
+    private static final Pattern PRIMITIVE = Pattern.compile("\\b(int|long|boolean|float|double|char|Integer)\\b");
+    private static final Pattern BUFFER = Pattern.compile("\\b(byte|char)\\[]");
+
     private final AxlFile context;
+    private final boolean strictNull;
+    private final List<String> trusted;
 
     public PsiJavaTypes(AxlFile context) {
+        this(context, false, List.of());
+    }
+
+    /**
+     * strictNull: values from Java code without nullness annotations are typed nullable; trusted: the packages, classes
+     * and members strict null mode trusts as if they were annotated non-null.
+     */
+    public PsiJavaTypes(AxlFile context, boolean strictNull, List<String> trusted) {
         this.context = context;
+        this.strictNull = strictNull;
+        this.trusted = List.copyOf(trusted);
     }
 
     /**
@@ -78,7 +102,10 @@ public final class PsiJavaTypes implements JavaTypes {
                     if (nullable) {
                         nullableLocals.add(local);
                     }
-                    types.put(local.getName(), nullable ? NULLABLE + type : type);
+                    String unannotated = nullable ? unannotatedMember(local.getInitializer()) : null;
+                    types.put(local.getName(), unannotated != null
+                            ? UNANNOTATED + unannotated + ":" + axlType(type) + ":" + NULLABLE + type
+                            : nullable ? NULLABLE + type : type);
                 }
             }
         }
@@ -98,7 +125,7 @@ public final class PsiJavaTypes implements JavaTypes {
     }
 
     /** Whether an initializer may be null as far as its declarations say, as the javac version decides. */
-    private static boolean isNullable(PsiExpression expression, Set<PsiVariable> nullableLocals) {
+    private boolean isNullable(PsiExpression expression, Set<PsiVariable> nullableLocals) {
         return switch (expression) {
             case PsiParenthesizedExpression p -> isNullable(p.getExpression(), nullableLocals);
             case PsiConditionalExpression c -> isNullable(c.getThenExpression(), nullableLocals)
@@ -114,7 +141,7 @@ public final class PsiJavaTypes implements JavaTypes {
         };
     }
 
-    private static boolean isNullableCall(PsiMethodCallExpression call, Set<PsiVariable> nullableLocals) {
+    private boolean isNullableCall(PsiMethodCallExpression call, Set<PsiVariable> nullableLocals) {
         PsiMethod method = call.resolveMethod();
         if (method == null) {
             return false;
@@ -130,11 +157,44 @@ public final class PsiJavaTypes implements JavaTypes {
         return declaredNullable(method);
     }
 
-    private static boolean declaredNullable(PsiModifierListOwner owner) {
+    private boolean declaredNullable(PsiModifierListOwner owner) {
         PsiType type = owner instanceof PsiMethod method ? method.getReturnType()
                 : owner instanceof PsiVariable variable ? variable.getType() : null;
         return owner.getModifierList() != null && hasNullable(owner.getModifierList().getAnnotations())
-                || type != null && hasNullable(type.getAnnotations());
+                || type != null && (hasNullable(type.getAnnotations()) || PsiPlatformValues.isNullable(owner, type))
+                || strictNull && PsiPlatformValues.isPlatform(owner, trusted)
+                || owner instanceof PsiMethod method && PsiPlatformValues.returnsNullByContract(method);
+    }
+
+    /**
+     * The name of the method or field of Java code without nullness annotations whose value the initializer is, when
+     * only strict null mode makes it nullable; null otherwise.
+     */
+    private @Nullable String unannotatedMember(PsiExpression expression) {
+        if (expression instanceof PsiParenthesizedExpression p) {
+            return unannotatedMember(p.getExpression());
+        }
+        PsiElement member = expression instanceof PsiMethodCallExpression call ? call.resolveMethod()
+                : expression instanceof PsiReferenceExpression ref && ref.getQualifierExpression() != null ? ref.resolve() : null;
+        if (!strictNull || hasNullableType(expression) || !(member instanceof PsiMember named) || !PsiPlatformValues.isPlatform(member, trusted)) {
+            return null;
+        }
+        PsiType type = member instanceof PsiMethod method ? method.getReturnType() : ((PsiField) member).getType();
+        boolean declared = type != null && PsiPlatformValues.isNullable(named, type)
+                || member instanceof PsiMethod method && PsiPlatformValues.returnsNullByContract(method);
+        return declared ? null : named.getName();
+    }
+
+    /** A Java type as the build's messages write it in Axolotl. */
+    static String axlType(String javaType) {
+        String type = NULLABLE_TYPE.matcher(javaType.strip()).replaceAll("$1?");
+        type = QUALIFIED_TYPE.matcher(type).replaceAll("$1").replaceAll("\\b[a-z]\\w*(?:\\.[a-z]\\w*)*\\.(?=[A-Z])", "");
+        type = BUFFER.matcher(type).replaceAll(m -> m.group(1).equals("byte") ? "ByteArray" : "CharArray");
+        return PRIMITIVE.matcher(type).replaceAll(m -> switch (m.group(1)) {
+            case "int", "Integer" -> "Int";
+            case "char" -> "Character";
+            default -> Character.toUpperCase(m.group(1).charAt(0)) + m.group(1).substring(1);
+        }).replace(",", ", ").replace(",  ", ", ");
     }
 
     /** `xs.get(0)` on a `List<String?>`: the type argument's annotation reaches the result. */

@@ -22,6 +22,8 @@ public final class AxlTokenTypes {
     public static final IElementType IDENTIFIER = of(AxolotlLexer.IDENTIFIER);
     public static final IElementType LINE_COMMENT = of(AxolotlLexer.LINE_COMMENT);
     public static final IElementType BLOCK_COMMENT = of(AxolotlLexer.BLOCK_COMMENT);
+    // A block comment that starts with `/**`, which the generated Java keeps as Javadoc; a block comment to the compiler's lexer.
+    public static final IElementType DOC_COMMENT = new IElementType("DOC_COMMENT", AxlLanguage.INSTANCE);
     public static final IElementType STRING = of(AxolotlLexer.STRING_LITERAL);
     public static final IElementType CHAR = of(AxolotlLexer.CHAR_LITERAL);
     public static final IElementType INT = of(AxolotlLexer.INT_LITERAL);
@@ -36,7 +38,7 @@ public final class AxlTokenTypes {
     public static final IElementType CONTEXTUAL_KEYWORD = new IElementType("CONTEXTUAL_KEYWORD", AxlLanguage.INSTANCE);
 
     public static final TokenSet WHITESPACE = TokenSet.create(TokenType.WHITE_SPACE);
-    public static final TokenSet COMMENTS = TokenSet.create(LINE_COMMENT, BLOCK_COMMENT);
+    public static final TokenSet COMMENTS = TokenSet.create(LINE_COMMENT, BLOCK_COMMENT, DOC_COMMENT);
     public static final TokenSet STRINGS = TokenSet.create(STRING, CHAR);
     public static final TokenSet NUMBERS = TokenSet.create(INT, FLOAT);
     public static final TokenSet KEYWORDS = TokenSet.create(of(AxolotlLexer.PACKAGE), of(AxolotlLexer.IMPORT),

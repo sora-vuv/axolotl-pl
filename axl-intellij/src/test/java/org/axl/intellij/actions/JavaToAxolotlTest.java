@@ -298,6 +298,62 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(nested, nested.contains("interface Store {\n    fn get(key: String) -> String\n    fn put(key: String, value: String)\n}\n"));
     }
 
+    public void testDropsOnlyTheAnnotationsOfNullnessPackages() {
+        myFixture.addFileToProject("jakarta/validation/constraints/NotNull.java",
+                "package jakarta.validation.constraints;\npublic @interface NotNull {}\n");
+        myFixture.addFileToProject("org/checkerframework/checker/nullness/qual/NonNull.java",
+                "package org.checkerframework.checker.nullness.qual;\npublic @interface NonNull {}\n");
+        myFixture.addFileToProject("org/springframework/lang/Nullable.java",
+                "package org.springframework.lang;\npublic @interface Nullable {}\n");
+        String axl = convert("Checks.java", """
+                package util;
+                import jakarta.validation.constraints.NotNull;
+                import org.checkerframework.checker.nullness.qual.NonNull;
+                import org.springframework.lang.Nullable;
+                public final class Checks {
+                    public static String greet(@NotNull String name, @NonNull String title, @Nullable String suffix) {
+                        return title + name + suffix;
+                    }
+                }
+                """);
+        assertTrue(axl, axl.contains("import jakarta.validation.constraints.NotNull\n"));
+        assertFalse(axl, axl.contains("checkerframework"));
+        assertFalse(axl, axl.contains("springframework"));
+        assertTrue(axl, axl.contains("fn greet(@NotNull name: String, title: String, suffix: String?) -> String {"));
+    }
+
+    public void testWritesTheFieldsAFrameworkSetsAsLateProperties() {
+        myFixture.addFileToProject("org/mockito/Mock.java", "package org.mockito;\npublic @interface Mock {}\n");
+        myFixture.addFileToProject("org/springframework/beans/factory/annotation/Autowired.java",
+                "package org.springframework.beans.factory.annotation;\npublic @interface Autowired {}\n");
+        myFixture.addFileToProject("picocli/CommandLine.java",
+                "package picocli;\npublic class CommandLine {\n    public @interface Spec {}\n}\n");
+        String axl = convert("Wiring.java", """
+                package util;
+                import java.util.List;
+                import org.mockito.Mock;
+                import org.springframework.beans.factory.annotation.Autowired;
+                import picocli.CommandLine;
+                public class Wiring {
+                    @Mock
+                    private List<String> names;
+                    @Autowired
+                    public StringBuilder out;
+                    @CommandLine.Spec
+                    private Object spec;
+                    public int count() {
+                        return names.size() + out.length() + spec.hashCode();
+                    }
+                }
+                """);
+        assertTrue(axl, axl.contains("    @Mock\n    private late var names: List<String>\n"));
+        assertTrue(axl, axl.contains("    @Autowired\n    late var out: StringBuilder\n"));
+        assertTrue(axl, axl.contains("    @Spec\n    private late var spec: Object\n"));
+        assertRefused("Primitive.java", "package util;\nimport org.mockito.Mock;\npublic class Primitive {\n    @Mock int n;\n}\n");
+        assertRefused("Final.java", "package util;\nimport org.mockito.Mock;\npublic class Final {\n    @Mock final String s;\n}\n");
+        assertRefused("Plain.java", "package util;\npublic class Plain {\n    String s;\n}\n");
+    }
+
     public void testRefusesInterfacesWithMethodsThatHaveNoAxolotlForm() {
         assertRefused("Static.java", "package util;\npublic interface Static {\n    static int one() { return 1; }\n}\n");
         assertRefused("Checked.java", "package util;\npublic interface Checked {\n    void close() throws java.io.IOException;\n}\n");

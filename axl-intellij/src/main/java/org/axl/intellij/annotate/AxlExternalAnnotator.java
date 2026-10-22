@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.axl.intellij.java.BuildOptions;
 import org.axl.intellij.java.TranslationOptions;
 import org.axl.intellij.psi.AxlFile;
 import org.axl.intellij.psi.AxlImport;
@@ -65,6 +66,7 @@ public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnn
         List<String> command = new ArrayList<>(AxlServer.command(module, "org.axl.cli.Main"));
         command.add("check");
         command.addAll(sourceRoots(module, virtualFile));
+        command.addAll(optionsOf(virtualFile));
         String classpath = String.join(File.pathSeparator,
                 OrderEnumerator.orderEntries(module).withoutSdk().withoutModuleSourceEntries().recursively().getPathsList().getPathList());
         if (!classpath.isEmpty()) {
@@ -72,6 +74,22 @@ public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnn
             command.add(classpath);
         }
         return new Request(module, virtualFile.getPath(), command, VirtualFileManager.getInstance().getModificationCount());
+    }
+
+    /** The build's own options for the file, as `axl check` takes them. */
+    static List<String> optionsOf(VirtualFile file) {
+        BuildOptions options = BuildOptions.of(file);
+        List<String> result = new ArrayList<>();
+        if (options.strictNull()) {
+            result.add("--strict-null");
+        }
+        if (!options.trustedPackages().isEmpty()) {
+            result.addAll(List.of("--trust", String.join(",", options.trustedPackages())));
+        }
+        if (!options.allOpen().isEmpty()) {
+            result.addAll(List.of("--all-open", String.join(",", options.allOpen())));
+        }
+        return result;
     }
 
     /** The source roots to check with a file: those whose other files the translation in the IDE reads. */

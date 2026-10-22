@@ -52,7 +52,14 @@ public final class AxlLexer extends LexerBase {
 
     @Override
     public IElementType getTokenType() {
-        return token == null || token.getType() == Token.EOF ? null : AxlTokenTypes.of(token.getType());
+        if (token == null || token.getType() == Token.EOF) {
+            return null;
+        }
+        // `/**/` is an empty block comment, not the start of a doc comment.
+        if (token.getType() == AxolotlLexer.BLOCK_COMMENT && token.getText().startsWith("/**") && token.getText().length() > 4) {
+            return AxlTokenTypes.DOC_COMMENT;
+        }
+        return AxlTokenTypes.of(token.getType());
     }
 
     @Override

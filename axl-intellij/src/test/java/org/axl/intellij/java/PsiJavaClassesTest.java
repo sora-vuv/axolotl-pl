@@ -139,6 +139,116 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(java, java.contains("@Service public class Accounts"));
     }
 
+    public void testReadsResultsValidatorsTargetsAndExceptionsAsJavacDoes() {
+        myFixture.addClass("package org.jspecify.annotations; public @interface NullMarked {}");
+        myFixture.addClass("package checks; public @interface NonNull {}");
+        myFixture.addClass("""
+                package checks;
+
+                public final class Checks {
+                    public static <T> T notNull(T value, String message) { return value; }
+
+                    public static String text(String value) { return value; }
+
+                    public static String trimmed(@NonNull String value) { return value; }
+
+                    public static int count(int value) { return value; }
+
+                    public static String[] parts(String text) { return new String[0]; }
+                }
+                """);
+        myFixture.addFileToProject("marked/package-info.java", "@org.jspecify.annotations.NullMarked\npackage marked;\n");
+        myFixture.addClass("package marked; public final class Checks { public static <T> T notNull(T value) { return value; } }");
+        myFixture.addClass("""
+                package marks;
+
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+                import static java.lang.annotation.ElementType.PARAMETER;
+
+                @Target({ElementType.FIELD, ElementType.METHOD})
+                public @interface Both {}
+
+                @Target(PARAMETER)
+                @interface Param {}
+
+                @interface Anywhere {}
+                """);
+        myFixture.addClass("""
+                package io;
+
+                import java.io.FileNotFoundException;
+                import java.io.IOException;
+
+                public interface Source {
+                    String read() throws IOException, FileNotFoundException;
+
+                    void reset() throws InterruptedException;
+
+                    void skip(int count) throws IllegalStateException;
+                }
+                """);
+        myFixture.addClass("""
+                package io;
+
+                public abstract class Base {
+                    public abstract Object next() throws java.io.IOException;
+
+                    public final void close() throws java.io.IOException {}
+                }
+                """);
+        myFixture.addClass("""
+                package io;
+
+                public class Narrow extends Base {
+                    @Override
+                    public String next() throws java.io.FileNotFoundException { return ""; }
+                }
+                """);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        assertInstanceOf(classes, PsiJavaClasses.class);
+        assertEquals("", classes.validated("checks.Checks", "notNull", 2));
+        assertEquals("java.lang.String", classes.validated("checks.Checks", "text", 1));
+        assertNull(classes.validated("checks.Checks", "trimmed", 1));
+        assertNull(classes.validated("checks.Checks", "count", 1));
+        assertNull(classes.validated("marked.Checks", "notNull", 1));
+        assertEquals("java.lang.String", classes.result("checks.Checks", "text", 1));
+        assertEquals("int", classes.result("checks.Checks", "count", 1));
+        assertEquals("java.lang.String[]", classes.result("checks.Checks", "parts", 1));
+        assertNull(classes.result("checks.Checks", "notNull", 2));
+        assertEquals("java.lang.String", classes.result("io.Narrow", "next", 0));
+        assertEquals(List.of("FIELD", "METHOD"), classes.targets("marks.Both"));
+        assertEquals(List.of("PARAMETER"), classes.targets("marks.Param"));
+        assertEquals(JavaClasses.DECLARATIONS, classes.targets("marks.Anywhere"));
+        assertNull(classes.targets("checks.Checks"));
+        assertEquals(List.of("java.io.IOException"), classes.thrown("io.Source", "read", 0));
+        assertEquals(List.of("java.lang.InterruptedException"), classes.thrown("io.Source", "reset", 0));
+        assertEquals(List.of(), classes.thrown("io.Source", "skip", 1));
+        assertNull(classes.thrown("io.Source", "read", 1));
+        assertEquals(List.of("java.io.FileNotFoundException"), classes.thrown("io.Narrow", "next", 0));
+        assertNull(classes.thrown("io.Narrow", "close", 0));
+    }
+
+    public void testPutsTheAnnotationOfAClassParameterWhereItsTargetAllows() {
+        myFixture.addClass("""
+                package marks;
+
+                @java.lang.annotation.Target(java.lang.annotation.ElementType.PARAMETER)
+                public @interface Param {}
+                """);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Form.axl", """
+                package app
+
+                import marks.Param
+
+                class Form(@Param val name: String)
+                """);
+        String java = translation(file);
+        assertTrue(java, java.contains("(@Param String name)"));
+        assertFalse(java, java.contains("@Param public final String name"));
+    }
+
     public void testKeepsTheClassesOfAModuleUntilItsRootsChange() {
         AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
         JavaClasses first = PsiJavaClasses.of(file);
