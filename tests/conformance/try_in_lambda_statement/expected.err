@@ -1,0 +1,1 @@
+AXL006 app/Main.axl:10:17: error: `try` cannot be used in a lambda: it would return from the lambda, not from the function; move the steps into a function that returns `Result` and handle its result in the lambda, as in `when (val r = steps(x)) { is Ok -> ...; is Err -> ... }`, or use `|> mapResult` for a collection

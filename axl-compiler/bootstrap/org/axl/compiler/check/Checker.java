@@ -59,6 +59,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public final HashMap<Pos, String> createdTypes;
     public final HashSet<Pos> collections;
     public int lambdaDepth;
+    public boolean inAttempt;
     public int safeTailDepth;
     /** Inside the methods of a class that implements a Java interface, where `Integer` is Java's box. */
     public boolean integerAllowed;
@@ -105,6 +106,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.createdTypes = new HashMap<Pos, String>();
         this.collections = new HashSet<Pos>();
         this.lambdaDepth = 0;
+        this.inAttempt = false;
         this.safeTailDepth = 0;
         this.integerAllowed = false;
         this.valueStage = false;
@@ -1306,7 +1308,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void attemptExit(Stmt.AttemptExit stmt) {
         attemptBodyShape(stmt.body());
         lambdaDepth = lambdaDepth + 1;
+        final var outerAttempt = inAttempt;
+        inAttempt = true;
         expr(stmt.body());
+        inAttempt = outerAttempt;
         lambdaDepth = lambdaDepth - 1;
         scope = new Scope(scope, false);
         final var errorName = stmt.errorName();
@@ -1371,8 +1376,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "would return from the function in the middle of the `when`; write the `when` as a statement " +
                     "or as `return when ...`");
         } else if (lambdaDepth > 0) {
-            final var message = (isTry ? TRY_IN_LAMBDA :
-                    what + " cannot be used in a lambda: it would return from the lambda, not the function");
+            final var message = (isTry && inAttempt ? TRY_IN_ATTEMPT : (isTry ? TRY_IN_LAMBDA :
+                    what + " cannot be used in a lambda: it would return from the lambda, not the function"));
             error(pos, ErrorCode.TRY_IN_EXPRESSION, message);
         } else if (safeTailDepth > 0) {
             final var message = (isTry ? TRY_AFTER_SAFE_CALL :
@@ -1865,6 +1870,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** The body and the handler of `attempt` run inside lambdas. */
     private void attemptExpr(Expr.Attempt e) {
         lambdaDepth = lambdaDepth + 1;
+        final var outerAttempt = inAttempt;
+        inAttempt = true;
         expr(e.body());
         scope = new Scope(scope, false);
         final var errorName = e.errorName();
@@ -1884,6 +1891,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             expr(e.handler());
         }
         pop();
+        inAttempt = outerAttempt;
         lambdaDepth = lambdaDepth - 1;
     }
     /** The arms are checked as the statements they become in the places where a `when` stands. */
@@ -2163,6 +2171,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void lambdaExpr(Expr.Lambda l, boolean takesElement) {
         scope = new Scope(scope, false);
         lambdaDepth = lambdaDepth + 1;
+        final var outerAttempt = inAttempt;
+        inAttempt = false;
         final var outerLoops = loopDepth;
         loopDepth = 0;
         for (final var p : l.params()) {
@@ -2194,6 +2204,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             safeTailDepth = outerSafeTails;
         }
         loopDepth = outerLoops;
+        inAttempt = outerAttempt;
         lambdaDepth = lambdaDepth - 1;
         pop();
     }
@@ -2440,8 +2451,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
         diagnostics.add(AxlDiagnostic.error(file.path(), pos.line(), pos.column(), code, message));
     }
     public static final String TRY_IN_LAMBDA =
-            "`try` cannot be used in a lambda or `attempt`: it would not return from the function; move it into a `val` first, " +
-            "or use `|> mapResult` for a collection";
+            "`try` cannot be used in a lambda: it would return from the lambda, not from the function; move the steps into a " +
+            "function that returns `Result` and handle its result in the lambda, as in `when (val r = steps(x)) { is Ok -> ...; " +
+            "is Err -> ... }`, or use `|> mapResult` for a collection";
+    public static final String TRY_IN_ATTEMPT =
+            "`try` cannot be used in `attempt`: it would not return from the function; move it into a `val` before the `attempt`";
     public static final String TRY_AFTER_SAFE_CALL =
             "`try` after `?.` runs only for a non-null value; move `try` into a separate `val`";
     public static final String RETURN_TRY =
