@@ -9,8 +9,8 @@ static methods. This page describes the language; the exact Java for each constr
 ```axl
 package util                      // required in every file
 import java.util.List             // a type
-import fn util.Strings.shout      // a function (static method)
-import val util.Config.limit      // a value (static field)
+import fn text.Strings.shout      // a function of another package (static method)
+import val config.Config.limit    // a value of another package (static field)
 
 fn twice(n: Int) -> Int = n * 2   // expression body
 private fn log(text: String) {    // no result type: void
@@ -32,9 +32,14 @@ an entry point.
 
 Three functions need no import: `println(x)` and `print(x)` write to the standard output, with and
 without a line end, and `readLine()` reads the next line of the standard input, or `null` at its end. A method or
-function of the same name in scope (of the class, inherited from a Java class, of the file or imported with `import fn`)
+function of the same name in scope (of the class, inherited from a Java class, of the file, of another file of the package or imported with `import fn`)
 takes precedence over them.
 `Ok(v)`, `Err(e)` and the type `Result` need none either.
+
+The types, functions and values of the other files of the package need no import. The file's own declarations come
+first, then its imports, then the other files of the package; a type of the package hides one of `java.lang` of the
+same name. A type or value that two files of the package declare needs an import that says which one is meant;
+functions of one name in several files are overloads. A `private` declaration stays in its file.
 
 ## Types
 
@@ -85,7 +90,8 @@ Axolotl has no bounded wildcards (`? extends T`, `? super T`). A parameter that 
 - `if (c) { ... } else if (d) { ... } else { ... }`, `while (c) { ... }`, `return e`.
 - `use (val reader = Files.newBufferedReader(path)) { ... } else e -> println(e)` opens a resource for the
   block and closes it after, also when the block throws. The `else` handles what opening, the block or
-  `close()` throws, a call or a `throw`; it is needed when `close()` declares a checked exception. Without it, the error names the resource whose `close()` throws: `close()` of `BufferedReader` can
+  `close()` throws: a call, a `throw`, or `return`, `break` or `continue`, as the `else` of an `attempt` on a line of
+  its own; it is needed when `close()` declares a checked exception. Without it, the error names the resource whose `close()` throws: `close()` of `BufferedReader` can
   throw `IOException`. `use (hold(lock)) { ... }` holds a resource that the block does not read, such as a lock or a
   scope: `hold` is your own function that gives an `AutoCloseable`, such as `fn hold(lock: Lock) -> Locked {
   lock.lock(); return Locked(lock) }` with `class Locked(private val lock: Lock) : AutoCloseable { fn close() {
@@ -128,7 +134,10 @@ Lambdas are written in braces: `{ x -> x + 1 }`, `{ a, b -> a.compareTo(b) }`. W
 `it` is the parameter if the body uses it: `{ it > 0 }`; `{ -> run() }` takes no parameters. Inside
 a lambda that has `it`, a nested lambda without an arrow reads that `it`; otherwise `it` belongs to
 the innermost lambda that uses it. A lambda with several statements gives its value with `return`:
-`{ s -> val t = s.trim(); return t.length() }`; only a lambda of one expression gives that expression's value.
+`{ s -> val t = s.trim(); return t.length() }`; a lambda of one expression gives that expression's value, also a `when`
+or an `if` with braces alone in it. When each branch of such a `when` or `if` ends with a call, it is the lambda's
+statement, as `forEach` needs, except in a pipe stage that gives a value such as `map`; write `return when ...` to return
+the value of the calls.
 A lambda parameter takes its type from the call. Where Java cannot tell it, as in
 `Comparator.comparing({ p -> p.city() }).thenComparing(...)`, write the type: `{ p: Person -> p.city() }`, or use a
 method reference, `Person::city`.
@@ -146,13 +155,15 @@ data class Circle(val name: String, val radius: Double) : Shape
 data class Square(val name: String, val side: Double, val label: String?) : Shape
 ```
 
-A `data class` is an immutable Java record: its fields are read with `circle.radius()` and it has
+A `data class` is an immutable Java record: its fields are read like any property, `circle.radius` (Java code calls the
+accessor `circle.radius()`, which Axolotl code may call too), and it has
 `equals`, `hashCode` and `toString`. An `interface` lists the values its implementations provide;
 `sealed` limits the implementations to the package, the file and the other files of its package, so that a `when` can
 cover them all. A type declared in a file of its own name, such as `data class InsertDelta(...) : Delta` in `InsertDelta.axl`,
 keeps the Java name `app.InsertDelta`, and the interface names it with Java's `permits`. Type names start
 with a capital letter, and `Circle("c", 2.0)` creates one. They are nested in the class of their file
-(`Shapes.axl` makes `Shapes.Circle`), so other files import them as `import app.Shapes.Circle`.
+(`Shapes.axl` makes `Shapes.Circle`); files of other packages import them as `import app.Shapes.Circle`, and the files
+of its package name them directly.
 Functions over a record are plain functions that take it: `fn area(c: Circle) -> Double = ...`;
 a body with methods is for the interfaces the data class implements.
 
@@ -228,8 +239,8 @@ and is created like a data class: `Counter("c", 1)`; it may implement interfaces
 `Long`, `Double` or `Boolean` as the type argument and in the methods, as for your own interfaces: `class Doubler :
 Function<Int, Int> { fn apply(x: Int) -> Int = x * 2 }`. The same holds for a generic interface from a library on the
 classpath or from your own Java files, since the compiler reads their signatures. A property
-without a written type may be initialized by a method of its class that has a written result type (`val total = compute()`),
-or by a field, a property or a method with a written result of another class of the build (`val width = options.columnWidth`).
+without a written type gets the type of its value, as a top-level `val` does, also when it comes from a Java call:
+`private val pattern = Pattern.compile(regex)`.
 Every parameter of a class is a property and is written with `val` or `var`: `class Dice(seed: Long) { val random =
 Random(seed) }` is rejected, write `class Dice(val seed: Long)`. `private` before a parameter keeps it inside the class:
 `class Opt(val name: String?, private val description: String?)` makes `description` a private field that the class's
@@ -367,8 +378,9 @@ The methods every Java enum has, such as `name()` and `ordinal()`, cannot be red
 
 ## `if` as a value and `throw`
 
-`if (c) a else b` gives `a` or `b`; both branches are expressions (not braces, which start a lambda),
-and `try` and `when` that give values cannot be in them. After `if`, a value whose type was tested
+`if (c) a else b` gives `a` or `b`; a branch may also hold the value alone in braces, `if (c) { a } else { b }`.
+Statements before the value go before the `if`, or in a branch of a `when`. `try` cannot be in the branches; a `when`
+that gives a value can. After `if`, a value whose type was tested
 is narrowed as in a statement.
 
 ```axl
@@ -389,7 +401,7 @@ fn describe(shape: Shape) -> String {
     if (shape !is Circle) {
         return "not round"
     }
-    return "radius " + shape.radius()
+    return "radius " + shape.radius
 }
 ```
 
@@ -405,7 +417,7 @@ subject of a `when`: `when (val value = first.value())`.
 
 ```axl
 fn area(shape: Shape) -> Double = when (shape) {
-    is Circle -> 3.14 * shape.radius() * shape.radius()
+    is Circle -> 3.14 * shape.radius * shape.radius
     is Square -> shape.side() * shape.side()
 }
 
@@ -425,11 +437,13 @@ value cannot be left with any of them. Branches with `is` must cover a sealed in
 sealed types and enums may be declared in the build or come from the classpath.
 Constants are literals, negative numbers or names of constants such as `Color.RED`; a `Long`, `Double` or
 `Boolean` subject is compared branch by branch. A subject that may be null goes to `else`, or to a
-`null ->` branch, which may also stand next to `is` branches. A `when` stands as a statement, after `return` or as
-the body of a function, or gives a value (`val x = when ...`); only the last form cannot contain `try` or
-`return`, and none of them can be the single expression of a lambda or of a top-level value. A `when`
-that gives a value cannot be the value of a class property, an argument after `?.` or part of a top-level
-value or the body of an `attempt`; compute it in a function instead. A lambda written as a branch of an `if` value needs
+`null ->` branch, which may also stand next to `is` branches. A `when` stands as a statement, after `return`, as
+the body of a function, or gives a value wherever an expression stands: in a `val`, an argument, a lambda, a branch of
+an `if`, a class property or a top-level value. One that gives a value cannot contain `try`, `return`, `break` or
+`continue`. A branch may also end with an `if` whose branches end with the values: `else -> if (n < 0) { "negative" }
+else { "positive" }`. Exhaustiveness is checked against the types and constants the build compiles with: a subtype or
+an enum constant that a library adds later reaches the `when` only at run time, where Java throws
+`MatchException`. A lambda written as a branch of an `if` value needs
 parentheses: `if (c) ({ -> 1 }) else other`.
 
 ## Null safety
@@ -462,8 +476,17 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   `Deque`, `put`, `remove`, `putIfAbsent` and `replace` of a `Map` (the previous value) and its
   `computeIfPresent` (for a missing key), the navigation methods of `NavigableMap` and `NavigableSet`
   (`ceiling`, `firstEntry`, ...), `AtomicReference.get`, `getAndSet`, `getAndUpdate`, `getAcquire`,
-  `getPlain`, `compareAndExchange` and the like, and `ThreadLocal.get`. A top-level `val` inferred
-  from one of them is nullable.
+  `getPlain`, `compareAndExchange` and the like, and `ThreadLocal.get`, and the JDK methods documented to return null in
+  normal use: `System.getenv` and `getProperty`, `Integer.getInteger`, `BufferedReader.readLine` and
+  `Console.readLine` (at the end of the input), `getResource` of `Class` and `ClassLoader`, `getAnnotation`,
+  `getSuperclass` and `getEnumConstants`, `File.list`, `listFiles` and `getParent`, `Path.getFileName`, `getParent`
+  and `getRoot`, `Files.probeContentType`, the parts of `URI` and `URL`, `ResultSet.getString` and the other object
+  getters of `ResultSet`, and `Throwable.getMessage` and `getCause`, which are null for an exception made without them
+  (`e.getMessage() ?: e.toString()`). A top-level `val` inferred from one of them is nullable.
+- `?:` binds looser than `+`: `"Hello, " + name ?: "x"` applies `?:` to the whole text, which is never null (AXL018
+  warns); write `"Hello, " + (name ?: "x")`. A value that may be null cannot be joined into a string with `+`, which
+  would write `null`: give a default with `?:`, or write `String.valueOf(x)` when the text `null` is meant. A value of a
+  type parameter `T` is shown as it is.
 - JDK methods that throw on null do not take a value that may be null: `"abc".contains(x)`,
   `concat`, `startsWith`, `compareTo`, `StringBuilder(x)`, `TreeMap.get(x)`, `List.of("a").contains(x)`,
   `PriorityQueue.add(x)`, `Hashtable.put(k, x)`, `Pattern.compile(x)`, `Path.of(x)` and `String.format(x)`
@@ -482,10 +505,10 @@ trusted to be non-null, as NullAway does. Strict null mode (`axl { strictNull = 
 `-Daxl.strictNull=true`, `axl build --strict-null`) treats such values as `T?` instead:
 
 ```axl
-val home = System.getenv("HOME")
-println(home.length())              // AXL104: `home` may be null
-println(home?.length() ?: 0)        // fine
-println(System.getenv("HOME")!!.length())   // fine: the check is explicit
+val name = Legacy.userName()                // unannotated Java
+println(name.length())              // AXL104: `name` may be null
+println(name?.length() ?: 0)        // fine
+println(Legacy.userName()!!.length())   // fine: the check is explicit
 ```
 
 Such a value may not be dereferenced, unboxed, passed to an Axolotl parameter, returned from an
@@ -632,7 +655,8 @@ fn doubled(s: String) -> Result<Int, String> {
 - `==` on strings, data classes and other values that define their own equality is an error: it would
   compare the objects, not their values; write `a.equals(b)`. `==` on numbers, booleans and enum constants
   compares the values, also for numbers taken from a collection, such as `xs.get(0) == xs.get(1)` on a
-  `List<Int>`; nullable ones (`Int?`, `Map.get`) are an error: write `java.util.Objects.equals(a, b)`.
+  `List<Int>`; nullable ones (`Int?`, `Map.get`) are an error: compare with `java.util.Objects.equals(a, b)`, which
+  takes null, or give a default with `?:`. A number taken out with `!!` is compared by value.
 - `attempt X else e -> throw Y` gives the value of `X` itself, not a `Result`: a failure of `X` is
   a bug here, so `Y`, a `RuntimeException`, is thrown instead. This is how a Java method that
   declares a checked exception is called where no `Result` is wanted, such as in a test:
@@ -715,7 +739,7 @@ numbers |> forEach { println(it) }
 | `mapResult { }` | Maps every element to a `Result`; the first `Err` is returned from the function. |
 
 `filter { it is Circle }` keeps the circles and the elements after it are `Circle`s: `shapes |> filter { it is
-Circle } |> map { it.radius() }` is a `List<Double>`, and `filter { it is Circle }` alone is a `List<Circle>`.
+Circle } |> map { it.radius }` is a `List<Double>`, and `filter { it is Circle }` alone is a `List<Circle>`.
 `Ok`, `Err` and a generic data class keep the type arguments of the elements: `results |> filter { it is Ok }
 |> map { it.value() }` on a `List<Result<Int, String>>` is a `List<Int>`.
 A pipe stored in a typed `val` or returned from a function may give a supertype of what `map` gives:

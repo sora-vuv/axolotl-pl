@@ -65,6 +65,9 @@ fn main() {
 }
 ```
 
+The parentheses around `name?.trim() ?: "stranger"` are needed: `?:` binds looser than `+`, and a value that may be
+null cannot be joined into a string, so the compiler asks for them.
+
 Run it:
 
 ```
@@ -115,12 +118,10 @@ fn describe(text: String) -> String {
 ```
 
 `attempt` turns the exception of `parseInt` into an `Err`; `try` unwraps an `Ok` or returns the
-`Err` from `parsePort`. Functions of other files are imported with `import fn`; update `Main.axl`:
+`Err` from `parsePort`. Functions of other files of the package need no import; update `Main.axl`:
 
 ```axl
 package app
-
-import fn app.Ports.describe
 
 fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 
