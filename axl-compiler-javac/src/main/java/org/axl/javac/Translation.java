@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
@@ -112,26 +113,38 @@ public final class Translation {
     public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
                                               List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted)
             throws IOException {
+        return run(inputs, context, options, classpath, javaRoots, outputDir, strictNull, trusted, Translation::parse);
+    }
+
+    /**
+     * parser: gives each file as {@link Translator#parse} does, such as from the parses of an earlier build of a
+     * build tool that keeps them; the translation does not change the trees.
+     */
+    public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
+                                              List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted,
+                                              Function<Input, SourceParser.Result> parser) throws IOException {
         if (inputs.isEmpty()) {
             return List.of();
         }
         // The classes of the classpath and of the Java sources are read when a type test or a Java interface asks.
         try (JavacClasses classes = new JavacClasses(classpath, javaRoots)) {
-            return translate(inputs, context, options.withClasses(classes), classpath, javaRoots, outputDir, strictNull, trusted);
+            return translate(inputs, context, options.withClasses(classes), classpath, javaRoots, outputDir, strictNull, trusted,
+                    parser);
         }
     }
 
     private static List<Translator.Result> translate(List<Input> inputs, List<Input> context, Options options,
                                                      List<Path> classpath, List<Path> javaRoots, Path outputDir,
-                                                     boolean strictNull, List<String> trusted) throws IOException {
+                                                     boolean strictNull, List<String> trusted,
+                                                     Function<Input, SourceParser.Result> parser) throws IOException {
         List<Translator.Result> results = new ArrayList<>();
         // Every file is parsed once, for its own translations and as a sibling of the others.
         List<SourceParser.Result> parsed = new ArrayList<>();
         for (Input input : inputs) {
-            parsed.add(parse(input));
+            parsed.add(parser.apply(input));
         }
         for (Input input : context) {
-            parsed.add(parse(input));
+            parsed.add(parser.apply(input));
         }
         for (int i = 0; i < inputs.size(); i++) {
             Input input = inputs.get(i);

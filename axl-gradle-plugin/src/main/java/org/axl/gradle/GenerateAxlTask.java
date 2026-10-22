@@ -29,7 +29,6 @@ import org.axl.compiler.LineMap;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
-import org.axl.compiler.parse.SourceParser;
 import org.axl.javac.Translation;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -190,8 +189,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
     private static Map<Translation.Input, SourceFile> parseAll(List<Translation.Input> sources) {
         Map<Translation.Input, SourceFile> result = new HashMap<>();
         for (Translation.Input source : sources) {
-            result.put(source, SourceParser.parse(source.sourcePath(), Translator.className(source.sourcePath()),
-                    source.text()).file());
+            result.put(source, ParsedSources.parse(source).file());
         }
         return result;
     }
@@ -213,7 +211,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
         List<Path> classpath = getClasspath().getFiles().stream().map(File::toPath).toList();
         List<Path> javaRoots = getJavaSourceDirs().getFiles().stream().map(File::toPath).toList();
         for (Translator.Result result : Translation.run(inputs, context, options, classpath, javaRoots, out,
-                getStrictNull().get(), getTrustedPackages().get())) {
+                getStrictNull().get(), getTrustedPackages().get(), ParsedSources::parse)) {
             diagnostics.addAll(result.diagnostics());
             if (result.unit() != null) {
                 markLineMap(out, result.unit());

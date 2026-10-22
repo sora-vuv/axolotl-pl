@@ -222,6 +222,18 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void aFileChangedBackIsTranslatedFromItsText() throws IOException {
+        // The daemon keeps the parses of earlier builds.
+        Path source = Files.createDirectories(project.resolve("core/src/main/axl/extra")).resolve("Extra.axl");
+        Path extra = project.resolve("core/build/generated/axl/main/extra/Extra.java");
+        for (String value : List.of("1", "2", "1")) {
+            Files.writeString(source, "package extra\n\nfn extra() -> Int = " + value + "\n");
+            gradle(":core:generateAxl").build();
+            assertTrue(Files.readString(extra).contains("return " + value + ";"), Files.readString(extra));
+        }
+    }
+
+    @Test
     void changingAFileRetranslatesItsPackage() throws IOException {
         Path core = project.resolve("core/src/main/axl/core");
         Path greeter = core.resolve("Greeter.axl");
