@@ -322,7 +322,8 @@ public final class PsiJavaClasses implements JavaClasses {
         PsiType returned = method.getReturnType();
         // In a null-marked scope a parameter without @Nullable does not take null.
         boolean takesNull = PsiPlatformValues.annotated(first, taken, Set.of("Nullable", "CheckForNull"))
-                || !PsiPlatformValues.annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull")) && !nullMarked(method);
+                || !PsiPlatformValues.annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull"))
+                && !PsiPlatformValues.nullMarked(method);
         if (!takesNull || returned == null || PsiPlatformValues.annotated(method, returned, Set.of("Nullable"))
                 || !(taken instanceof PsiClassType takenType) || !(returned instanceof PsiClassType returnedType)) {
             return null;
@@ -334,11 +335,6 @@ public final class PsiJavaClasses implements JavaClasses {
         return takenClass instanceof PsiTypeParameter ? "" : takenClass.getQualifiedName();
     }
 
-    /** Whether the method, a class around it, its package or its Java module is `@NullMarked`. */
-    private static boolean nullMarked(PsiMethod method) {
-        return PsiPlatformValues.scopes(method).stream()
-                .anyMatch(scope -> PsiPlatformValues.named(PsiPlatformValues.annotationsOn(scope), Set.of("NullMarked")));
-    }
 
     /** The constants of the annotation type's `@Target`, every declaration without one; null for another class. */
     private static @Nullable List<String> targetsOf(PsiClass cls) {

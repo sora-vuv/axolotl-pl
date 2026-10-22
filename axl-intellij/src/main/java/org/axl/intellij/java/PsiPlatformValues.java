@@ -153,9 +153,9 @@ final class PsiPlatformValues {
     }
 
     /**
-     * Axolotl's runtime, `Objects.requireNonNull`, code in a `@NullMarked` scope, and the stream operations pipes expand to
-     * state or guarantee their nullness. So do the methods of a package with Spring's `@NonNullApi` and the fields of one
-     * with `@NonNullFields`, which make what is not `@Nullable` non-null.
+     * Axolotl's runtime, `Objects.requireNonNull`, code in a `@NullMarked` scope (but not in a `@NullUnmarked` one inside
+     * it), and the stream operations pipes expand to state or guarantee their nullness. So do the methods of a package
+     * with Spring's `@NonNullApi` and the fields of one with `@NonNullFields`, which make what is not `@Nullable` non-null.
      */
     private static boolean trusted(PsiMember member) {
         PsiClass owner = member.getContainingClass();
@@ -171,8 +171,24 @@ final class PsiPlatformValues {
         }
         String nonNull = member instanceof PsiField ? "org.springframework.lang.NonNullFields" : "org.springframework.lang.NonNullApi";
         for (PsiModifierListOwner scope : scopes(member)) {
+            if (named(annotationsOn(scope), Set.of("NullUnmarked"))) {
+                return false;
+            }
             if (named(annotationsOn(scope), Set.of("NullMarked"))
                     || scope instanceof PsiPackage && Arrays.stream(annotationsOn(scope)).anyMatch(a -> a.hasQualifiedName(nonNull))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the member is in a `@NullMarked` scope: the innermost `@NullMarked` or `@NullUnmarked` decides. */
+    static boolean nullMarked(PsiMember member) {
+        for (PsiModifierListOwner scope : scopes(member)) {
+            if (named(annotationsOn(scope), Set.of("NullUnmarked"))) {
+                return false;
+            }
+            if (named(annotationsOn(scope), Set.of("NullMarked"))) {
                 return true;
             }
         }
