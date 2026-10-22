@@ -745,8 +745,9 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             return
         }
         scope = Scope(scope, false)
+        // The declaration of each field has checked its name and type already.
         for (f in fields) {
-            declare(f.pos(), f.name(), Kind.FIELD, f.type())
+            scope.names.put(f.name(), Symbol(Kind.FIELD, f.pos(), f.type()))
         }
         val outerMethods = currentMethods
         val outerOpen = openTypeParams

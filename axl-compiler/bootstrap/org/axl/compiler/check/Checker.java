@@ -676,7 +676,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         scope = new Scope(scope, false);
         for (final var f : fields) {
-            declare(f.pos(), f.name(), Kind.FIELD, f.type());
+            scope.names.put(f.name(), new Symbol(Kind.FIELD, f.pos(), f.type()));
         }
         final var outerMethods = currentMethods;
         final var outerOpen = openTypeParams;
