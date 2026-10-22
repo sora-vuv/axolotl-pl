@@ -87,7 +87,8 @@ in one execution; otherwise `smap` finds no line maps and adds no SMAP. The same
    with both directories as file URIs in which `=` is written `%3D`.
    `axl:generate` also sets `axl.errorProneArgs` to an `-XepExcludedPaths` option that keeps Error Prone and NullAway to
    `target/generated-sources/axl` and the other output directories of the plugin, so the module's hand-written Java keeps the
-   warnings of plain javac; with `checkJava` it is empty. Without `${axl.errorProneArgs}` Error Prone checks all the Java of
+   warnings of plain javac. It also carries `-Xep:MultipleNullnessAnnotations:OFF`, so with `checkJava` it is that option
+   alone. Without `${axl.errorProneArgs}` Error Prone checks all the Java of
    the module.
    That javac plugin reports every error in generated code at the `.axl` file and line:
    ```

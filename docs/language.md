@@ -302,7 +302,12 @@ the parameter only, since Spring would inject the field again; JPA's `@Id` and `
 the field. `${...}` in annotation arguments is left to the framework without a warning. Nullness is not an annotation
 but part of the type, so the nullness annotations of JSpecify, JetBrains, JSR-305 (`javax.annotation`), Jakarta, the
 Checker Framework, Android, Spring (`org.springframework.lang`), Lombok, SpotBugs, Eclipse and Reactor are rejected in
-favor of `T?`; Bean Validation's `@NotNull` is a check at run time and is accepted.
+favor of `T?`; Bean Validation's `@NotNull` is a check at run time and is accepted. On a nullable field its `@Target`
+puts it on the type next to `@Nullable`, which Error Prone's MultipleNullnessAnnotations would report; the plugins and
+`axl` turn that check off for generated code. picocli's `@Option` and `@Parameters`, Spring's `@Autowired` and
+`@Value`, `@Inject`, Mockito's `@Mock` and Spring's `@MockitoBean` set a field by reflection once the object is built,
+also a final one: on a `val` property they get a warning, so declare such a property with `var`, or take the value as a
+class parameter where the framework supports constructor injection.
 
 Spring gives some annotations their behaviour through a subclass of the class: a CGLIB proxy for `@Transactional`,
 `@Cacheable`, `@Async`, `@Validated`, `@Retryable`, `@PreAuthorize`, `@Secured` and `@Repository`'s exception
@@ -314,7 +319,9 @@ Gradle and Maven plugins add your own. Axolotl code still cannot extend such a c
 proxy is a subclass object with fields of its own, left at 0 or null, that passes method calls on to the bean. Reading or
 setting a property of such a class from outside it (`svc.calls`, `svc.calls = 0`) is therefore an error: read and set the
 state through methods, such as `fn calls() -> Int = calls` next to `var calls`, or the `calls()` that an interface's
-`val calls: Int` gives. Inside the class the properties stay fields. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
+`val calls: Int` gives. Inside the class only `this` is sure to be the object itself: another object of the class, such
+as the `other` of `equals` or `compareTo`, may be a proxy too, so `other.balance` is an error there as well; call a
+method of it, `other.balance()`. The message names the annotation that opened a class of `allOpen`. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
 parameters that JPA calls before it sets the fields. Axolotl code cannot call it, and the class stays final, so lazy
 associations are loaded eagerly. Do not add `@Entity` to `allOpen`: Hibernate's lazy proxies would answer field reads
 with null.
@@ -527,7 +534,8 @@ and one that gives a default for null, such as `requireNonNullElse` or `nullToEm
 first properties check its parameters the same way for the constructor:
 `class Str(private val text: String) { private val string: String = Objects.requireNonNull(text, "string is null") }`.
 The constructor of a public data class also checks the elements of its `List`, `Set` and `Collection` fields and the
-keys and values of its `Map` fields whose types do not take null: `parameter tags[1] of the Request constructor must
+keys and values of its `Map` fields whose types do not take null, also for a nullable collection field when it is
+there: `parameter tags[1] of the Request constructor must
 not be null`. A deserializer such as Jackson builds the record through this constructor, so `["a", null]` for a
 `List<String>` and a missing `String` field fail there; Spring answers 400. Nested collections are not scanned. A
 missing `Int`, `Long`, `Boolean` or `Double` field is not null but 0 or false, which Jackson decides:
@@ -569,6 +577,12 @@ fn doubled(s: String) -> Result<Int, String> {
   on the class, or `use` on an `AutoCloseable` class, needs no `else`. Another checked exception still needs `attempt`.
   The handler of a value `attempt` is one expression; to run statements when it fails, keep the `Result`
   (`val r = attempt ... else e -> e`), then `if (r is Err) { ...; return }`.
+- `@Transactional` rolls back when the method throws; a method that returns `Err` returns normally, so the transaction
+  commits whatever it wrote before. Return `Err` before the first write, as checks of the input do, or, after a write,
+  mark the transaction for rollback before returning:
+  `TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()` (from
+  `org.springframework.transaction.interceptor`). A failure that should always undo the writes can also be thrown, and
+  caught outside the transactional method.
 - `==` on strings, data classes and other values that define their own equality is an error: it would
   compare the objects, not their values; write `a.equals(b)`. `==` on numbers, booleans and enum constants
   compares the values, also for numbers taken from a collection, such as `xs.get(0) == xs.get(1)` on a
@@ -680,6 +694,8 @@ vararg parts: String) -> String = String.join(separator, parts)`. Callers write 
 and Java callers write the same or pass a `String[]`. In the body `parts` is a `List<String>`, a copy that cannot be
 changed. To pass the elements of a list, write `join("-", *parts)`; a list given without `*` is an error where the
 values cannot be lists. The same `*` passes a list to the varargs of a Java method: `String.format("%s-%s", *values)`.
+The method must be known: the receiver's type is written, it is created by a constructor, or it is the result of a
+function with a written result type or of a Java method whose overloads agree on it.
 `vararg xs: Int` is Java's `int...`. A lone `null` is an error, since Java would take it as the whole array;
 `vararg xs: String?` takes null values. Only one parameter, the last, can be `vararg`; class parameters, data class
 fields and lambda parameters cannot. A class takes values one by one with `constructor(vararg names: String) =
