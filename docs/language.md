@@ -294,8 +294,15 @@ Spring see what they expect. The arguments are constants, as in Java: literals, 
 `Color.RED`, `String.class` (`Int.class` is `Integer.class`), `name = value`, and `{ a, b }` for an
 array. `@Override` is allowed and otherwise added where a method overrides one of `Object`; a method one letter
 or the case away from `equals`, `hashCode` or `toString` with their parameters, such as `fn equal(obj: Object?)`,
-overrides nothing and gets a warning. Nullness
-is not an annotation but part of the type, so `@Nullable` and `@NonNull` are rejected in favor of `T?`.
+overrides nothing and gets a warning. On a class parameter, `class Svc(@Qualifier("fast") private val store: Store)`,
+an annotation goes where its `@Target` allows: on the constructor parameter, and also on the field when it may stand
+there, as Java does for a record component. So Spring's `@Qualifier`, Jackson's `@JsonProperty` and Bean Validation's
+constraints are seen by constructor injection, deserialization and validation. Spring's `@Autowired` and `@Value` go on
+the parameter only, since Spring would inject the field again; JPA's `@Id` and `@Column`, which take no parameter, go on
+the field. `${...}` in annotation arguments is left to the framework without a warning. Nullness is not an annotation
+but part of the type, so the nullness annotations of JSpecify, JetBrains, JSR-305 (`javax.annotation`), Jakarta, the
+Checker Framework, Android, Spring (`org.springframework.lang`), Lombok, SpotBugs, Eclipse and Reactor are rejected in
+favor of `T?`; Bean Validation's `@NotNull` is a check at run time and is accepted.
 
 Spring gives some annotations their behaviour through a subclass of the class: a CGLIB proxy for `@Transactional`,
 `@Cacheable`, `@Async`, `@Validated`, `@Retryable`, `@PreAuthorize`, `@Secured` and `@Repository`'s exception
@@ -456,7 +463,8 @@ Such code says nothing about the nullness of its type arguments either. A class 
 `@Nullable` (`Result<@Nullable Void, String>`).
 
 Trusted in strict mode: static final fields of the JDK such as `System.out`, constants, the Axolotl
-runtime, code in a `@NullMarked` scope, the stream operations that pipes expand to, what a JDK class
+runtime, code in a `@NullMarked` scope, the methods of a package annotated with Spring's `@NonNullApi` and the
+fields of one with `@NonNullFields` (Spring 6 annotates its own packages so) except where `@Nullable` says otherwise, the stream operations that pipes expand to, what a JDK class
 gives out of a type argument written in Axolotl without `?`, such as `get` on an `ArrayList<String>`,
 and the JDK methods whose specification never returns null although nothing in the code says so:
 
@@ -551,6 +559,14 @@ fn doubled(s: String) -> Result<Int, String> {
   UncheckedIOException(e)`. The same holds for the handler and the exits of an `attempt` statement and for the `else` of
   `use`. Without a class, the handler takes any `Exception`. A typed handler catches its class also where the code does not
   declare it, on a line of its own as in a value, since Axolotl code passes checked exceptions on undeclared.
+- A method that overrides or implements a Java method may throw what that method declares, as Java's could:
+  `fn doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)` of a
+  `OncePerRequestFilter` calls `chain.doFilter(request, response)`, which throws `IOException` and `ServletException`,
+  and `fn mapRow(rs: ResultSet, rowNum: Int)` of a `RowMapper` calls `rs.getLong("id")`. The exceptions pass on
+  undeclared and unchanged, so Spring sees them as it would from Java; the method itself declares nothing, so calling it
+  on the class, or `use` on an `AutoCloseable` class, needs no `else`. Another checked exception still needs `attempt`.
+  The handler of a value `attempt` is one expression; to run statements when it fails, keep the `Result`
+  (`val r = attempt ... else e -> e`), then `if (r is Err) { ...; return }`.
 - `==` on strings, data classes and other values that define their own equality is an error: it would
   compare the objects, not their values; write `a.equals(b)`. `==` on numbers, booleans and enum constants
   compares the values, also for numbers taken from a collection, such as `xs.get(0) == xs.get(1)` on a
