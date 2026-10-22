@@ -1,5 +1,6 @@
 package org.axl.intellij.java;
 
+import com.intellij.codeInsight.daemon.impl.analysis.JavaModuleGraphUtil;
 import com.intellij.lang.java.JavaLanguage;
 import com.intellij.openapi.application.ex.ApplicationManagerEx;
 import com.intellij.openapi.module.Module;
@@ -12,17 +13,30 @@ import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootModificationTracker;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.CommonClassNames;
+import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
+import com.intellij.psi.PsiAnnotationMemberValue;
+import com.intellij.psi.PsiArrayInitializerMemberValue;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassOwner;
 import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElementFinder;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiJavaCodeReferenceElement;
+import com.intellij.psi.PsiJavaModule;
+import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
+import com.intellij.psi.PsiModifierListOwner;
+import com.intellij.psi.PsiPackage;
+import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiRecordComponent;
+import com.intellij.psi.PsiReferenceExpression;
+import com.intellij.psi.PsiSubstitutor;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.PsiTypeParameterListOwner;
@@ -31,6 +45,8 @@ import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.CachedValue;
 import com.intellij.psi.util.CachedValueProvider;
 import com.intellij.psi.util.CachedValuesManager;
+import com.intellij.psi.util.InheritanceUtil;
+import com.intellij.psi.util.MethodSignatureUtil;
 import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
 import java.util.ArrayList;
@@ -41,6 +57,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.axl.compiler.JavaClasses;
@@ -61,11 +78,15 @@ public final class PsiJavaClasses implements JavaClasses {
 
     private final Project project;
     private final GlobalSearchScope scope;
-    // An empty Optional is a class that cannot be read, which the map cannot hold as null.
+    // An empty Optional is a null answer, which the maps cannot hold.
     private final Map<String, Optional<ClassShape>> shapes = new ConcurrentHashMap<>();
-    private final Map<String, List<MethodShape>> methods = new ConcurrentHashMap<>();
-    private final Map<String, List<Signature>> signatures = new ConcurrentHashMap<>();
-    private final Map<String, List<String>> annotations = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<MethodShape>>> methods = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<Signature>>> signatures = new ConcurrentHashMap<>();
+    private final Map<String, Optional<String>> results = new ConcurrentHashMap<>();
+    private final Map<String, Optional<String>> validated = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<String>>> annotations = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<String>>> targets = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<String>>> thrown = new ConcurrentHashMap<>();
 
     private PsiJavaClasses(Module module, boolean tests) {
         this.project = module.getProject();
@@ -88,71 +109,67 @@ public final class PsiJavaClasses implements JavaClasses {
 
     @Override
     public @Nullable ClassShape shape(String qualifiedName) {
-        Optional<ClassShape> known = shapes.get(qualifiedName);
-        if (known != null) {
-            return known.orElse(null);
-        }
-        Optional<ClassShape> read = read(() -> {
-            PsiClass cls = find(qualifiedName);
-            return Optional.ofNullable(cls == null ? ReflectedClasses.JDK.shape(qualifiedName) : shapeOf(cls));
-        });
-        if (read == null) {
-            return ReflectedClasses.JDK.shape(qualifiedName);
-        }
-        shapes.put(qualifiedName, read);
-        return read.orElse(null);
+        return answer(shapes, qualifiedName, qualifiedName, PsiJavaClasses::shapeOf, jdk -> jdk.shape(qualifiedName));
     }
 
     @Override
     public List<MethodShape> methods(String qualifiedName) {
-        List<MethodShape> known = methods.get(qualifiedName);
-        if (known != null) {
-            return known;
-        }
-        List<MethodShape> read = read(() -> {
-            PsiClass cls = find(qualifiedName);
-            return cls == null ? ReflectedClasses.JDK.methods(qualifiedName) : methodsOf(cls);
-        });
-        if (read == null) {
-            return ReflectedClasses.JDK.methods(qualifiedName);
-        }
-        methods.put(qualifiedName, read);
-        return read;
+        return answer(methods, qualifiedName, qualifiedName, PsiJavaClasses::methodsOf, jdk -> jdk.methods(qualifiedName));
     }
 
     @Override
     public List<Signature> signatures(String qualifiedName, String name) {
-        String key = qualifiedName + "#" + name;
-        List<Signature> known = signatures.get(key);
-        if (known != null) {
-            return known;
-        }
-        List<Signature> read = read(() -> {
-            PsiClass cls = find(qualifiedName);
-            return cls == null ? ReflectedClasses.JDK.signatures(qualifiedName, name) : signaturesOf(cls, name);
-        });
-        if (read == null) {
-            return ReflectedClasses.JDK.signatures(qualifiedName, name);
-        }
-        signatures.put(key, read);
-        return read;
+        return answer(signatures, qualifiedName + "#" + name, qualifiedName, cls -> signaturesOf(cls, name),
+                jdk -> jdk.signatures(qualifiedName, name));
+    }
+
+    @Override
+    public @Nullable String result(String qualifiedName, String name, int arity) {
+        return answer(results, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> resultOf(cls, name, arity),
+                jdk -> jdk.result(qualifiedName, name, arity));
+    }
+
+    @Override
+    public @Nullable String validated(String qualifiedName, String name, int arity) {
+        return answer(validated, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> validatedOf(cls, name, arity),
+                jdk -> jdk.validated(qualifiedName, name, arity));
     }
 
     @Override
     public List<String> annotations(String qualifiedName) {
-        List<String> known = annotations.get(qualifiedName);
+        return answer(annotations, qualifiedName, qualifiedName, PsiJavaClasses::annotationsOf, jdk -> jdk.annotations(qualifiedName));
+    }
+
+    @Override
+    public @Nullable List<String> targets(String qualifiedName) {
+        return answer(targets, qualifiedName, qualifiedName, PsiJavaClasses::targetsOf, jdk -> jdk.targets(qualifiedName));
+    }
+
+    @Override
+    public @Nullable List<String> thrown(String qualifiedName, String name, int arity) {
+        return answer(thrown, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> thrownOf(cls, name, arity),
+                jdk -> jdk.thrown(qualifiedName, name, arity));
+    }
+
+    /**
+     * The answer kept under the key, or read from the class in the model, or from the IDE's JDK when the model does
+     * not have it. While the indexes are being built it is read from the JDK and not kept.
+     */
+    private <T> @Nullable T answer(Map<String, Optional<T>> answers, String key, String qualifiedName,
+                                   Function<PsiClass, T> fromModel, Function<JavaClasses, T> fromJdk) {
+        Optional<T> known = answers.get(key);
         if (known != null) {
-            return known;
+            return known.orElse(null);
         }
-        List<String> read = read(() -> {
+        Optional<T> read = read(() -> {
             PsiClass cls = find(qualifiedName);
-            return cls == null ? ReflectedClasses.JDK.annotations(qualifiedName) : annotationsOf(cls);
+            return Optional.ofNullable(cls == null ? fromJdk.apply(ReflectedClasses.JDK) : fromModel.apply(cls));
         });
         if (read == null) {
-            return ReflectedClasses.JDK.annotations(qualifiedName);
+            return fromJdk.apply(ReflectedClasses.JDK);
         }
-        annotations.put(qualifiedName, read);
-        return read;
+        answers.put(key, read);
+        return read.orElse(null);
     }
 
     /**
@@ -268,6 +285,198 @@ public final class PsiJavaClasses implements JavaClasses {
         return found;
     }
 
+    /** As javac reads it: the one result type of the public methods that may take that many arguments. */
+    private static @Nullable String resultOf(PsiClass cls, String name, int arity) {
+        String result = null;
+        for (PsiMethod method : members(cls, name)) {
+            int count = method.getParameterList().getParametersCount();
+            if (!method.hasModifierProperty(PsiModifier.PUBLIC) || count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                continue;
+            }
+            PsiType returned = method.getReturnType();
+            if (returned == null || method.isVarArgs() || isTypeVariable(returned, method)) {
+                return null;
+            }
+            String found = erased(returned, method);
+            if (result != null && !result.equals(found)) {
+                return null;
+            }
+            result = found;
+        }
+        return result;
+    }
+
+    private static @Nullable String validatedOf(PsiClass cls, String name, int arity) {
+        String result = null;
+        for (PsiMethod method : members(cls, name)) {
+            int count = method.getParameterList().getParametersCount();
+            if (!method.hasModifierProperty(PsiModifier.PUBLIC) || !method.hasModifierProperty(PsiModifier.STATIC)
+                    || count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                continue;
+            }
+            String found = count == 0 ? null : validatedType(method);
+            if (found == null || result != null && !result.equals(found)) {
+                return null;
+            }
+            result = found;
+        }
+        return result;
+    }
+
+    /** The class a method returns when that is the type of its first parameter, "" for a type variable, or null. */
+    private static @Nullable String validatedType(PsiMethod method) {
+        PsiParameter first = method.getParameterList().getParameters()[0];
+        PsiType taken = first.getType();
+        PsiType returned = method.getReturnType();
+        // In a null-marked scope a parameter without @Nullable does not take null.
+        boolean takesNull = annotated(first, taken, Set.of("Nullable", "CheckForNull"))
+                || !annotated(first, taken, Set.of("NonNull", "NotNull", "Nonnull")) && !nullMarked(method);
+        if (!takesNull || returned == null || annotated(method, returned, Set.of("Nullable"))
+                || !(taken instanceof PsiClassType takenType) || !(returned instanceof PsiClassType returnedType)) {
+            return null;
+        }
+        PsiClass takenClass = takenType.resolve();
+        if (takenClass == null || !method.getManager().areElementsEquivalent(takenClass, returnedType.resolve())) {
+            return null;
+        }
+        return takenClass instanceof PsiTypeParameter ? "" : takenClass.getQualifiedName();
+    }
+
+    private static boolean annotated(PsiModifierListOwner owner, PsiType type, Set<String> names) {
+        return named(annotationsOn(owner), names) || named(type.getAnnotations(), names);
+    }
+
+    /** Whether one of the annotations has one of the simple names, which is told without resolving it. */
+    private static boolean named(PsiAnnotation[] annotations, Set<String> names) {
+        for (PsiAnnotation annotation : annotations) {
+            PsiJavaCodeReferenceElement reference = annotation.getNameReferenceElement();
+            if (reference != null && reference.getReferenceName() != null && names.contains(reference.getReferenceName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the method, a class around it, its package or its Java module is `@NullMarked`. */
+    private static boolean nullMarked(PsiMethod method) {
+        PsiClass outermost = null;
+        for (PsiMember member = method; member != null; member = member.getContainingClass()) {
+            if (named(annotationsOn(member), Set.of("NullMarked"))) {
+                return true;
+            }
+            if (member instanceof PsiClass cls) {
+                outermost = cls;
+            }
+        }
+        if (outermost != null && outermost.getContainingFile() instanceof PsiClassOwner file) {
+            PsiPackage pkg = JavaPsiFacade.getInstance(method.getProject()).findPackage(file.getPackageName());
+            if (pkg != null && named(annotationsOn(pkg), Set.of("NullMarked"))) {
+                return true;
+            }
+        }
+        PsiJavaModule module = JavaModuleGraphUtil.findDescriptorByElement(method);
+        return module != null && named(annotationsOn(module), Set.of("NullMarked"));
+    }
+
+    private static PsiAnnotation[] annotationsOn(PsiModifierListOwner owner) {
+        PsiModifierList modifiers = owner.getModifierList();
+        return modifiers == null ? PsiAnnotation.EMPTY_ARRAY : modifiers.getAnnotations();
+    }
+
+    /** The constants of the annotation type's `@Target`, every declaration without one; null for another class. */
+    private static @Nullable List<String> targetsOf(PsiClass cls) {
+        if (!cls.isAnnotationType()) {
+            return null;
+        }
+        PsiModifierList modifiers = cls.getModifierList();
+        PsiAnnotation target = modifiers == null ? null : modifiers.findAnnotation("java.lang.annotation.Target");
+        if (target == null) {
+            return DECLARATIONS;
+        }
+        // `@Target(FIELD)` holds one constant, `@Target({FIELD, METHOD})` a list of them.
+        PsiAnnotationMemberValue value = target.findDeclaredAttributeValue(null);
+        PsiAnnotationMemberValue[] constants = value instanceof PsiArrayInitializerMemberValue list ? list.getInitializers()
+                : value == null ? PsiAnnotationMemberValue.EMPTY_ARRAY : new PsiAnnotationMemberValue[] {value};
+        List<String> result = new ArrayList<>();
+        for (PsiAnnotationMemberValue constant : constants) {
+            if (constant instanceof PsiReferenceExpression reference && reference.getReferenceName() != null) {
+                result.add(reference.getReferenceName());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The checked exceptions that all the overridable methods of that name and arity declare, without one whose
+     * superclass is among them; null when there is no such method.
+     */
+    private static @Nullable List<String> thrownOf(PsiClass cls, String name, int arity) {
+        List<PsiClass> common = null;
+        for (PsiMethod method : members(cls, name)) {
+            if (method.getParameterList().getParametersCount() != arity || method.hasModifierProperty(PsiModifier.STATIC)
+                    || method.hasModifierProperty(PsiModifier.PRIVATE) || method.hasModifierProperty(PsiModifier.FINAL)) {
+                continue;
+            }
+            List<PsiClass> checked = Arrays.stream(method.getThrowsList().getReferencedTypes()).map(PsiClassType::resolve)
+                    .filter(c -> c != null && !(c instanceof PsiTypeParameter) && c.getQualifiedName() != null
+                            && !InheritanceUtil.isInheritor(c, CommonClassNames.JAVA_LANG_RUNTIME_EXCEPTION)
+                            && !InheritanceUtil.isInheritor(c, CommonClassNames.JAVA_LANG_ERROR))
+                    .toList();
+            // An override may only throw what each method it may override declares.
+            common = common == null ? checked : common.stream().filter(c -> sameNamed(checked, c)).toList();
+        }
+        if (common == null) {
+            return null;
+        }
+        List<String> result = new ArrayList<>();
+        for (PsiClass exception : common) {
+            boolean covered = common.stream().anyMatch(o -> !Objects.equals(o.getQualifiedName(), exception.getQualifiedName())
+                    && exception.isInheritor(o, true));
+            if (!covered && !result.contains(exception.getQualifiedName())) {
+                result.add(exception.getQualifiedName());
+            }
+        }
+        return result;
+    }
+
+    private static boolean sameNamed(List<PsiClass> classes, PsiClass cls) {
+        return classes.stream().anyMatch(c -> Objects.equals(c.getQualifiedName(), cls.getQualifiedName()));
+    }
+
+    /**
+     * The methods of that name a class declares or inherits, as javac lists its members: without those another of them
+     * overrides or hides, the private ones of its supertypes and the static ones of the interfaces it extends.
+     */
+    private static List<PsiMethod> members(PsiClass cls, String name) {
+        List<PsiMethod> all = Arrays.stream(cls.findMethodsByName(name, true))
+                .filter(m -> !m.isConstructor() && (m.getContainingClass() == cls || inherited(m))).toList();
+        return all.stream().filter(m -> all.stream().noneMatch(o -> o != m && overrides(o, m))).toList();
+    }
+
+    private static boolean inherited(PsiMethod method) {
+        PsiClass owner = method.getContainingClass();
+        return !method.hasModifierProperty(PsiModifier.PRIVATE)
+                && !(method.hasModifierProperty(PsiModifier.STATIC) && owner != null && owner.isInterface());
+    }
+
+    private static boolean overrides(PsiMethod method, PsiMethod other) {
+        PsiClass owner = method.getContainingClass();
+        PsiClass otherOwner = other.getContainingClass();
+        return owner != null && otherOwner != null && owner.isInheritor(otherOwner, true)
+                && (MethodSignatureUtil.areErasedParametersEqual(method.getSignature(PsiSubstitutor.EMPTY),
+                        other.getSignature(PsiSubstitutor.EMPTY)) ||Arrays.asList(method.findSuperMethods(otherOwner)).contains(other));
+    }
+
+    /** Whether a type names a type parameter of the method or of a class around it. */
+    private static boolean isTypeVariable(PsiType type, PsiMethod method) {
+        for (PsiTypeParameterListOwner owner = method; owner != null; owner = owner.getContainingClass()) {
+            if (typeParameter(type, owner) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * The type parameter of the owner a type names. Only a name such a parameter has is resolved: resolving
      * another one may translate an .axl file, which may be the one asking.
@@ -289,8 +498,7 @@ public final class PsiJavaClasses implements JavaClasses {
             return erased(array.getComponentType(), method) + "[]";
         }
         if (type instanceof PsiClassType classType) {
-            PsiClass owner = method.getContainingClass();
-            if (typeParameter(type, method) != null || owner != null && typeParameter(type, owner) != null) {
+            if (isTypeVariable(type, method)) {
                 return classType.getClassName();
             }
             return qualifiedName(classType);
