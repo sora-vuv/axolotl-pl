@@ -62,7 +62,9 @@ final class Habits {
     /** The message for the token at index i, or null. */
     static String of(List<Token> tokens, int i) {
         Token t = tokens.get(i);
-        if (QUOTABLE_KEYWORDS.contains(t.getType()) && MEMBER_DOTS.contains(type(tokens, SourceParser.previousCode(tokens, i)))) {
+        int previous = SourceParser.previousCode(tokens, i);
+        if (QUOTABLE_KEYWORDS.contains(t.getType()) && MEMBER_DOTS.contains(type(tokens, previous))
+                && tokens.get(previous).getLine() == t.getLine()) {
             return keywordMember(tokens, i);
         }
         return switch (t.getType()) {
