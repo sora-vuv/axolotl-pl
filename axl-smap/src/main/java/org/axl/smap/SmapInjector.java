@@ -30,7 +30,7 @@ public final class SmapInjector {
 
     /**
      * Processes every class that has a line map in generatedDir, together with the classes nested
-     * in it. Classes that were processed before are left alone.
+     * in it. Classes that were processed before are left alone; their line maps are not read.
      *
      * @return the number of class files that were changed
      */
@@ -53,11 +53,15 @@ public final class SmapInjector {
         if (!Files.exists(topLevel)) {
             return 0;
         }
+        String javaName = simpleName(topLevel) + ".java";
+        // The top-level class is rewritten last: when it names the .axl file, so do the other classes of its file.
+        if (!javaName.equals(sourceFile(Files.readAllBytes(topLevel)))) {
+            return 0;
+        }
         LineMap lineMap = LineMap.fromJson(Files.readString(mapFile, StandardCharsets.UTF_8));
         String smap = Smap.rewritten(lineMap).format();
-        String javaName = simpleName(topLevel) + ".java";
         int changed = 0;
-        for (Path classFile : classFilesOf(topLevel)) {
+        for (Path classFile : classFilesOf(topLevel).reversed()) {
             byte[] original = Files.readAllBytes(classFile);
             if (!javaName.equals(sourceFile(original))) {
                 continue;

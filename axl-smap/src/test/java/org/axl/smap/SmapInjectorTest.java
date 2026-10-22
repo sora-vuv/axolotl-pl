@@ -84,6 +84,15 @@ class SmapInjectorTest {
     }
 
     @Test
+    void classesProcessedBeforeAreSkippedWithoutReadingTheirLineMap(@TempDir Path tmp) throws Exception {
+        Fixture fixture = new Fixture(tmp);
+        assertEquals(2, fixture.inject());
+        Files.writeString(fixture.generated.resolve("app/Main.axlmap"), "not a line map");
+
+        assertEquals(0, fixture.inject());
+    }
+
+    @Test
     void nestedClassesGetTheSmapOfTheirFile(@TempDir Path tmp) throws Exception {
         Fixture fixture = new Fixture(tmp);
         fixture.inject();
