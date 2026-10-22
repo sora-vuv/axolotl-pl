@@ -123,11 +123,23 @@ public final class Translation {
     public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
                                               List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted,
                                               Function<Input, SourceParser.Result> parser) throws IOException {
-        if (inputs.isEmpty()) {
-            return List.of();
-        }
         // The classes of the classpath and of the Java sources are read when a type test or a Java interface asks.
-        try (JavacClasses classes = new JavacClasses(classpath, javaRoots)) {
+        return run(inputs, context, options, classpath, javaRoots, outputDir, strictNull, trusted, parser,
+                new JavacClasses(classpath, javaRoots));
+    }
+
+    /**
+     * classes: the classes of the classpath and the Java sources, such as kept from an earlier build of the same ones
+     * with the answers it gave; it is closed at the end, which releases the compiler and keeps the answers.
+     */
+    public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
+                                              List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted,
+                                              Function<Input, SourceParser.Result> parser, JavacClasses classes)
+            throws IOException {
+        try (classes) {
+            if (inputs.isEmpty()) {
+                return List.of();
+            }
             return translate(inputs, context, options.withClasses(classes), classpath, javaRoots, outputDir, strictNull, trusted,
                     parser);
         }

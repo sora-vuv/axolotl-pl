@@ -503,6 +503,35 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void changedJavaAnnotationsAreReadAgain() throws IOException {
+        // The daemon keeps what the translation read of the classes while they stay the same.
+        Path build = project.resolve("core/build.gradle.kts");
+        Files.writeString(build, Files.readString(build) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n}\n");
+        Path appBuild = project.resolve("app/build.gradle.kts");
+        Files.writeString(appBuild, Files.readString(appBuild) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n}\n");
+        Path java = Files.createDirectories(project.resolve("core/src/main/java/core"));
+        Files.writeString(java.resolve("Proxied.java"), "package core;\n\n"
+                + "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\npublic @interface Proxied {}\n");
+        Path audited = java.resolve("Audited.java");
+        String annotation = "@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)\npublic @interface Audited {}\n";
+        Files.writeString(audited, "package core;\n\n" + annotation);
+        String service = "@Audited\nclass Service {\n    fn name() -> String = \"s\"\n}\n";
+        Files.writeString(project.resolve("core/src/main/axl/core/Service.axl"), "package core\n\n" + service);
+        Files.writeString(project.resolve("app/src/main/axl/app/Service.axl"), "package app\n\nimport core.Audited\n\n" + service);
+        Path inCore = project.resolve("core/build/generated/axl/main/core/Service.java");
+        Path inApp = project.resolve("app/build/generated/axl/main/app/Service.java");
+        gradle(":app:generateAxl").build();
+        assertTrue(Files.readString(inCore).contains("public final class Service"), Files.readString(inCore));
+        assertTrue(Files.readString(inApp).contains("public final class Service"), Files.readString(inApp));
+
+        // A Java source of the module, and the classes of another project.
+        Files.writeString(audited, "package core;\n\n@Proxied\n" + annotation);
+        gradle(":app:generateAxl").build();
+        assertTrue(Files.readString(inCore).contains("@Audited public class Service"), Files.readString(inCore));
+        assertTrue(Files.readString(inApp).contains("@Audited public class Service"), Files.readString(inApp));
+    }
+
+    @Test
     void theProxiedFieldMessageNamesWhatAllOpenLists() throws IOException {
         Files.writeString(project.resolve("core/src/main/axl/core/Service.axl"),
                 "package core\n\n@Audited\nclass Service {\n    var calls: Int = 0\n}\n\nfn calls(s: Service) -> Int = s.calls\n");

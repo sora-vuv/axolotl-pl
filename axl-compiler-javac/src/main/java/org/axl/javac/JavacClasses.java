@@ -39,6 +39,7 @@ import org.axl.compiler.JavaClasses;
  * Reads the classes of the JDK, of the jars and class directories of a classpath, and of Java sources
  * through javac, which opens them as it does for a compilation. The compiler starts with the first
  * question and is released by {@link #close}, or after each question when it is made by {@link #perQuestion}.
+ * The answers stay after {@link #close}; a new question starts the compiler again.
  */
 public final class JavacClasses implements JavaClasses, AutoCloseable {
 

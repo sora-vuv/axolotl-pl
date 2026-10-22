@@ -211,7 +211,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
         List<Path> classpath = getClasspath().getFiles().stream().map(File::toPath).toList();
         List<Path> javaRoots = getJavaSourceDirs().getFiles().stream().map(File::toPath).toList();
         for (Translator.Result result : Translation.run(inputs, context, options, classpath, javaRoots, out,
-                getStrictNull().get(), getTrustedPackages().get(), ParsedSources::parse)) {
+                getStrictNull().get(), getTrustedPackages().get(), ParsedSources::parse, KeptClasses.of(out, classpath, javaRoots))) {
             diagnostics.addAll(result.diagnostics());
             if (result.unit() != null) {
                 markLineMap(out, result.unit());
