@@ -12,6 +12,7 @@ import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootModificationTracker;
 import com.intellij.openapi.util.Key;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassType;
@@ -20,6 +21,7 @@ import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifier;
+import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeParameter;
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -62,6 +65,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private final Map<String, Optional<ClassShape>> shapes = new ConcurrentHashMap<>();
     private final Map<String, List<MethodShape>> methods = new ConcurrentHashMap<>();
     private final Map<String, List<Signature>> signatures = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> annotations = new ConcurrentHashMap<>();
 
     private PsiJavaClasses(Module module, boolean tests) {
         this.project = module.getProject();
@@ -134,6 +138,23 @@ public final class PsiJavaClasses implements JavaClasses {
         return read;
     }
 
+    @Override
+    public List<String> annotations(String qualifiedName) {
+        List<String> known = annotations.get(qualifiedName);
+        if (known != null) {
+            return known;
+        }
+        List<String> read = read(() -> {
+            PsiClass cls = find(qualifiedName);
+            return cls == null ? ReflectedClasses.JDK.annotations(qualifiedName) : annotationsOf(cls);
+        });
+        if (read == null) {
+            return ReflectedClasses.JDK.annotations(qualifiedName);
+        }
+        annotations.put(qualifiedName, read);
+        return read;
+    }
+
     /**
      * The translator asks on a thread of its own while its caller holds the read lock, so the model is read
      * in a read action of this thread; it cannot wait for a pending write action, which waits for the caller,
@@ -182,6 +203,12 @@ public final class PsiJavaClasses implements JavaClasses {
         List<String> components = Arrays.stream(cls.getRecordComponents()).map(PsiRecordComponent::getName).toList();
         List<String> constants = Arrays.stream(cls.getFields()).filter(f -> f instanceof PsiEnumConstant).map(PsiField::getName).toList();
         return new ClassShape(cls.isInterface(), typeParameters, supertypes, components, permitted(cls), constants);
+    }
+
+    private static List<String> annotationsOf(PsiClass cls) {
+        PsiModifierList modifiers = cls.getModifierList();
+        return modifiers == null ? List.of()
+                : Arrays.stream(modifiers.getAnnotations()).map(PsiAnnotation::getQualifiedName).filter(Objects::nonNull).toList();
     }
 
     /** The supertype with, where it is written with a type parameter of the class, the name of that parameter. */

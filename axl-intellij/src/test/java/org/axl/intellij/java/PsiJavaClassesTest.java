@@ -122,6 +122,23 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(java, java.contains("public Long size()"));
     }
 
+    public void testLeavesOpenAClassWhoseAnnotationCarriesComponent() {
+        myFixture.addClass("package org.springframework.stereotype; public @interface Component {}");
+        myFixture.addClass("package org.springframework.stereotype; @Component public @interface Service {}");
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Accounts.axl", """
+                package app
+
+                import org.springframework.stereotype.Service
+
+                @Service
+                class Accounts {
+                    fn count() -> Int = 0
+                }
+                """);
+        String java = translation(file);
+        assertTrue(java, java.contains("@Service public class Accounts"));
+    }
+
     public void testKeepsTheClassesOfAModuleUntilItsRootsChange() {
         AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
         JavaClasses first = PsiJavaClasses.of(file);
