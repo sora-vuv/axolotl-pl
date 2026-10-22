@@ -124,7 +124,11 @@ Main::mapAuthor)`, may do the same. See [Checked exceptions](language.md#checked
 ## Strict null mode and libraries
 
 [Strict null mode](language.md#java-code-without-nullness-annotations) trusts packages annotated with Spring's
-`@NonNullApi` and `@NonNullFields`, as it trusts `@NullMarked` code; Spring 6 annotates its own packages so. It also
+`@NonNullApi` and `@NonNullFields`, as it trusts `@NullMarked` code: Spring 6 annotates its own packages with the first,
+Spring 7, Spring Boot 4 and Spring Data 4 with JSpecify's `@NullMarked`, so a Spring Boot 4 service needs no setting
+for Spring itself. Lambdas get non-null parameters from Spring 7's signatures (`headers(Consumer<HttpHeaders>)`,
+`onStatus(Predicate<HttpStatusCode>, ...)`) and from parameters annotated `@NotNull`, as in Javalin's `Handler`.
+`@NullUnmarked` parts of Spring (`WebTestClient.BodySpec`) are not trusted. It also
 trusts SLF4J's `LoggerFactory`, AssertJ's assertions, Mockito's and BDDMockito's mocks, stubs and verifications, and
 JUnit's `assertThrows`, `assertThrowsExactly` and `assertInstanceOf`. Jackson and picocli are not trusted, since
 `JsonNode.get`, `readValue` of `null` and unset option getters return null; a project that wants them trusted names

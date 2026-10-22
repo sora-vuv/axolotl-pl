@@ -67,7 +67,9 @@ interface is not checked, since `contains(null)` throws only for some implementa
 annotations as `T?`, except what it trusts:
 
 - static final fields of the JDK such as `System.out`, constants, and the Axolotl runtime;
-- code in a `@NullMarked` scope, and members annotated `@NonNull`, `@NotNull` or `@Nonnull`;
+- code in a `@NullMarked` scope, where the innermost `@NullMarked` or `@NullUnmarked` of the method, its classes and
+  its package decides (Spring 7, Spring Boot 4, Spring Data 4, Micrometer and JUnit 6 mark all their packages), and
+  members annotated `@NonNull`, `@NotNull` or `@Nonnull`;
 - the methods of a package annotated with Spring's `@NonNullApi` and the fields of one with `@NonNullFields` (Spring 6
   annotates its own packages so), except where `@Nullable` says otherwise;
 - fluent methods: instance methods that return their own class or their builder's self type, such as the steps of
@@ -110,3 +112,14 @@ null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System
 `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`, `Path.getParent`. Jackson and picocli are not
 trusted by default: `JsonNode.get`, `readValue` of `null` and unset option getters return null. Name them with
 `trustedPackages` to trust them (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
+
+The parameters of lambdas and method references are not null when the functional interface's method annotates them
+so or is in a `@NullMarked` scope. Otherwise they follow the type arguments when the method that receives the
+function is trusted: a `@NullMarked` signature such as Spring's `headers(Consumer<HttpHeaders>)`, `trustedPackages`,
+or the JDK methods above (`CompletableFuture.thenApply`, `Comparator.comparing`). `CompletableFuture`'s `handle` and
+`whenComplete`, which give null for the result or the exception, and `Map.compute`, which gives null for a missing
+value, keep nullable parameters. A lambda kept in a value of an interface of a trusted package is trusted too.
+
+In both modes, JSpecify's `@NonNull` on the use of a type variable takes null out of it: `@NonNull T single()` of
+Spring's `MappedQuerySpec<@Nullable T>` gives a value that is not null, as does `Optional<@NonNull T> optional()`,
+while `list()` gives elements that may be null.

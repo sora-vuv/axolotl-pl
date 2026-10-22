@@ -282,7 +282,8 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - `a ?: b` is `a` unless it is null, then `b`; `b` is evaluated only when needed. `?: throw NotFound(id)` throws instead;
   `return` cannot be the fallback of `?:`, so keep the value in a `val` and check it.
 - `a!!` is `a` when it is not null and throws `NullPointerException` otherwise, at the `!!`.
-- After `if (x != null)`, an early `return` or inside `&&`/`||`, a local, a parameter or a `val`
+- After `if (x != null)`, an early `return`, inside `&&`/`||`, or after `x!!` (also later in the same expression:
+  `r!!.statusCode() + " " + r.body()`), a local, a parameter (also of a lambda) or a `val`
   property (also `a.b` when each step is a `val` or a data class field and the local `a` is not assigned again) is
   known to be non-null.
 - A local written with a type without `?` cannot hold a value that may be null, and a lambda passed
@@ -338,12 +339,17 @@ println(Legacy.userName()!!.length())   // fine: the check is explicit
 Such a value may not be dereferenced, unboxed, passed to an Axolotl parameter, returned from an
 Axolotl function or stored where the type is written without `?` until it is checked. A top-level
 `val` without a written type whose value comes straight from such a call or field is an error at its declaration; write
-`val log: Logger = ...!!`, `Logger?`, or trust the package. A lambda that unannotated Java code calls gets nullable
-parameters (also when an Axolotl function hands it on as a parameter of a JDK interface type), and
-a method reference passed to such code must accept null: not `Main::print` with a parameter without
+`val log: Logger = ...!!`, `Logger?`, or trust the package. A lambda passed to unannotated, untrusted Java code
+gets nullable parameters, as does one an Axolotl function hands on as a parameter of a JDK interface type or one kept
+in a value of such a type. A lambda parameter is not null when the interface's method says so (`handle(@NotNull
+Context ctx)` of Javalin's `Handler`, or an interface in a `@NullMarked` scope), and takes the type argument when the
+method that receives the lambda is `@NullMarked` or trusted: `headers(Consumer<HttpHeaders>)` of Spring gives an
+`HttpHeaders`, a `Consumer<@Nullable X>` an `X?`, `thenApply` on a `CompletableFuture<String>` a `String`. A method
+reference passed to untrusted code must accept null: not `Main::print` with a parameter without
 `?`, `String::length` or `ys::add` on an `ArrayList<String>`.
 
-Strict mode trusts constants, the Axolotl runtime, code in a `@NullMarked` scope, the JDK methods whose
+Strict mode trusts constants, the Axolotl runtime, code in a `@NullMarked` scope (not a class or method marked
+`@NullUnmarked` inside it), the JDK methods whose
 specification never returns null, fluent methods, a few test and logging libraries, and what the build trusts with
 `--trust <package>` or `trustedPackages` (a package and its subpackages, a class and its nested classes, or
 `Class.member`; `@Nullable` still wins). What a JDK class gives out of a type argument written in Axolotl without `?`,
