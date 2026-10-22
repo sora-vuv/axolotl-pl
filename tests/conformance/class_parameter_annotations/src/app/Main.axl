@@ -1,0 +1,45 @@
+package app
+
+import com.fasterxml.jackson.annotation.JsonProperty
+import jakarta.persistence.Id
+import jakarta.validation.constraints.NotBlank
+import java.lang.reflect.AnnotatedElement
+import java.util.List
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
+
+// An annotation goes on the constructor parameter, the field or both, as its @Target allows; Spring's injecting ones
+// stay on the parameter, where constructor injection reads them.
+class Service(
+    @Value("greeting") private val greeting: String,
+    @Qualifier("fast") val store: String,
+    @Autowired(required = false) private val other: String?,
+    @NotBlank @JsonProperty("full_name") val name: String,
+    @Id var id: Long,
+    @Marker val tag: String
+) {
+    fn describe() -> String = greeting + " " + other + " " + id
+}
+
+// A property of the body is a field only.
+class Counter(val start: Int) {
+    @Marker
+    var count: Int = start
+}
+
+fn names(element: AnnotatedElement) -> List<String> = List.of(element.getAnnotations()) |> map { it.annotationType().getSimpleName() }
+
+fn main() {
+    val constructor = List.of(Service.class.getConstructors()).get(0)
+    for (p in List.of(constructor.getParameters())) {
+        println("parameter " + names(p))
+    }
+    for (f in List.of(Service.class.getDeclaredFields())) {
+        println("field " + f.getName() + " " + names(f))
+    }
+    for (f in List.of(Counter.class.getDeclaredFields())) {
+        println("field " + f.getName() + " " + names(f))
+    }
+    println(Service("hello", "fast", null, "n", 1L, "t").describe())
+}

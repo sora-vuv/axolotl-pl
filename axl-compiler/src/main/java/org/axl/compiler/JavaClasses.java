@@ -12,6 +12,10 @@ import java.util.List;
  */
 public interface JavaClasses {
 
+    /** Where an annotation type without {@code @Target} may stand: every declaration, no type use. */
+    List<String> DECLARATIONS = List.of("ANNOTATION_TYPE", "CONSTRUCTOR", "FIELD", "LOCAL_VARIABLE", "METHOD", "MODULE",
+            "PACKAGE", "PARAMETER", "RECORD_COMPONENT", "TYPE", "TYPE_PARAMETER");
+
     /**
      * A supertype of a class, with for each of its type arguments the name of the type parameter of the
      * class written there, or an empty string for any other type.
@@ -97,5 +101,14 @@ public interface JavaClasses {
      */
     default List<String> annotations(String qualifiedName) {
         return List.of();
+    }
+
+    /**
+     * Where an annotation type may stand, as the names of the {@code ElementType} constants of its {@code @Target}, every
+     * declaration for one without; null when it cannot be read or is not an annotation type. The translator puts an
+     * annotation of a class parameter on the constructor parameter, the field or both.
+     */
+    default List<String> targets(String qualifiedName) {
+        return null;
     }
 }

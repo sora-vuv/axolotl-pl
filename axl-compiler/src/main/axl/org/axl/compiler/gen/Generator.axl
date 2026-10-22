@@ -63,6 +63,10 @@ private val PRIMITIVE_TYPES: Set<String> = Set.of("int", "long", "short", "byte"
 // The collections whose elements a data class checks, see elementCheck.
 private val COLLECTION_TYPES: Set<String> = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet")
 
+// Annotations that make Spring inject what they stand on, a field too.
+private val INJECTING_ANNOTATIONS: Set<String> = Set.of("org.springframework.beans.factory.annotation.Autowired",
+    "org.springframework.beans.factory.annotation.Value")
+
 // Stages that keep the elements as they are without reading them.
 private val ORDER_STAGES: Set<String> = Set.of("distinct", "limit", "skip")
 
@@ -510,13 +514,13 @@ class Generator(
         constructorOnly = Reads.constructorOnly(classDecl, file, options.siblings(), required)
         for (p in classDecl.parameters()) {
             if (!constructorOnly.contains(p.name())) {
-                em.line(p.pos().line(), field(p) + ";")
+                em.line(p.pos().line(), field(p, p.annotations() |> filter { a -> onField(a) }) + ";")
             }
         }
         for (p in classDecl.properties()) {
             resetCounters()
             val initial = if (inConstructor) "" else " = " + propertyCode(p, { -> expr(propertyInit(p)) })
-            em.line(p.pos().line(), field(p) + initial + ";")
+            em.line(p.pos().line(), field(p, p.annotations()) + initial + ";")
         }
         if (inConstructor) {
             emitConstructor(classDecl)
@@ -576,7 +580,9 @@ class Generator(
 
     private fn emitConstructor(classDecl: Decl.ClassDecl) {
         val line = classDecl.pos().line()
-        val params = classDecl.parameters() |> map { p -> javaType(propertyTypeOf(p)) + " " + p.name() }
+        val params = classDecl.parameters() |> map { p ->
+            annotations(p.annotations() |> filter { a -> onParameter(a) }) + javaType(propertyTypeOf(p)) + " " + p.name()
+        }
         val access = if (classDecl.privateConstructor()) "private " else "public "
         em.line(line, annotations(classDecl.constructorAnnotations()) + access + classDecl.name() + "(" +
             String.join(", ", params) + ") {")
@@ -708,10 +714,34 @@ class Generator(
         return null
     }
 
-    private fn field(p: Decl.Property) -> String {
+    private fn field(p: Decl.Property, annotated: List<Decl.Annotation>) -> String {
         val visibility = if (p.isPrivate()) "private" else "public"
         val modifier = if (p.mutable()) "" else " final"
-        return annotations(p.annotations()) + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name()
+        return annotations(annotated) + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name()
+    }
+
+    /**
+     * An annotation of a class parameter goes where its `@Target` allows, as Java does for a record component: on the
+     * constructor parameter, on the field, or on both. One that cannot be read stays on the field.
+     */
+    private fn onParameter(a: Decl.Annotation) -> Boolean {
+        val targets = annotationTargets(a)
+        return targets != null && targets.contains("PARAMETER")
+    }
+
+    /** Spring injects a field with `@Autowired` or `@Value` once more after the constructor, so these stay on the parameter. */
+    private fn onField(a: Decl.Annotation) -> Boolean {
+        val library = Libraries.classNamed(file, options.classes(), a.name())
+        val targets = if (library == null) null else options.classes().targets(library.name())
+        if (library == null || targets == null || !targets.contains("PARAMETER")) {
+            return true
+        }
+        return targets.contains("FIELD") && !INJECTING_ANNOTATIONS.contains(library.name())
+    }
+
+    private fn annotationTargets(a: Decl.Annotation) -> List<String>? {
+        val library = Libraries.classNamed(file, options.classes(), a.name())
+        return if (library == null) null else options.classes().targets(library.name())
     }
 
     private fn emitDataClass(dataClass: Decl.DataClass) {

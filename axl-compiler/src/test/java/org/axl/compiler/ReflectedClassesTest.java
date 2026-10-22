@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +28,18 @@ class ReflectedClassesTest {
         }
     }
 
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface Plain {}
+
     private final JavaClasses classes = ReflectedClasses.JDK;
+
+    @Test
+    void readsTheTargetsOfAnAnnotationType() {
+        assertEquals(List.of("TYPE"), classes.targets("java.lang.FunctionalInterface"));
+        assertTrue(classes.targets("java.lang.SafeVarargs").containsAll(List.of("CONSTRUCTOR", "METHOD")));
+        assertEquals(JavaClasses.DECLARATIONS, classes.targets("org.axl.compiler.ReflectedClassesTest.Plain"));
+        assertNull(classes.targets("java.lang.String"));
+    }
 
     @Test
     void readsTheTypeParametersAndSupertypesOfAJdkClass() {

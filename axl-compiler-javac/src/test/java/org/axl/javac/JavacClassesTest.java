@@ -39,6 +39,9 @@ class JavacClassesTest {
             assertEquals("", classes.validated("java.util.Objects", "requireNonNull", 2));
             assertNull(classes.validated("java.util.Objects", "toString", 1));
             assertNull(classes.validated("java.lang.String", "valueOf", 1));
+            assertEquals(List.of("TYPE"), classes.targets("java.lang.FunctionalInterface"));
+            assertTrue(classes.targets("java.lang.SafeVarargs").containsAll(List.of("CONSTRUCTOR", "METHOD")));
+            assertNull(classes.targets("java.lang.String"));
         }
     }
 

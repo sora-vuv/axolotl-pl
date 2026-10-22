@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -47,6 +49,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, String> results = new HashMap<>();
     private final Map<String, String> validated = new HashMap<>();
     private final Map<String, List<String>> annotations = new HashMap<>();
+    private final Map<String, List<String>> targets = new HashMap<>();
     private final boolean keepOpen;
     private StandardJavaFileManager files;
     private Elements elements;
@@ -117,6 +120,14 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             annotations.put(qualifiedName, readAnnotations(qualifiedName));
         }
         return annotations.get(qualifiedName);
+    }
+
+    @Override
+    public synchronized List<String> targets(String qualifiedName) {
+        if (!targets.containsKey(qualifiedName)) {
+            targets.put(qualifiedName, readTargets(qualifiedName));
+        }
+        return targets.get(qualifiedName);
     }
 
     @Override
@@ -292,6 +303,36 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
                     .map(m -> ((TypeElement) m.getAnnotationType().asElement()).getQualifiedName().toString()).toList();
         } catch (RuntimeException e) {
             return List.of();
+        } finally {
+            release();
+        }
+    }
+
+    private List<String> readTargets(String qualifiedName) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null || type.getKind() != ElementKind.ANNOTATION_TYPE) {
+                return null;
+            }
+            for (AnnotationMirror annotation : type.getAnnotationMirrors()) {
+                TypeElement annotationType = (TypeElement) annotation.getAnnotationType().asElement();
+                if (annotationType.getQualifiedName().contentEquals("java.lang.annotation.Target")) {
+                    List<String> result = new ArrayList<>();
+                    for (AnnotationValue value : annotation.getElementValues().values()) {
+                        // `@Target(FIELD)` holds one constant, `@Target({FIELD, METHOD})` a list of them.
+                        List<?> constants = value.getValue() instanceof List<?> list ? list : List.of(value);
+                        for (Object constant : constants) {
+                            if (((AnnotationValue) constant).getValue() instanceof VariableElement element) {
+                                result.add(element.getSimpleName().toString());
+                            }
+                        }
+                    }
+                    return result;
+                }
+            }
+            return DECLARATIONS;
+        } catch (RuntimeException e) {
+            return null;
         } finally {
             release();
         }

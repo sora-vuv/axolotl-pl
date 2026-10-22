@@ -1,6 +1,7 @@
 package org.axl.compiler;
 
 import java.lang.annotation.Annotation;
+import java.lang.annotation.Target;
 import java.lang.reflect.Executable;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
@@ -10,6 +11,7 @@ import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -200,6 +202,16 @@ public final class ReflectedClasses implements JavaClasses {
         } catch (LinkageError | TypeNotPresentException | java.lang.annotation.AnnotationFormatError e) {
             return List.of();
         }
+    }
+
+    @Override
+    public List<String> targets(String qualifiedName) {
+        Class<?> type = load(qualifiedName);
+        if (type == null || !type.isAnnotation()) {
+            return null;
+        }
+        Target target = type.getAnnotation(Target.class);
+        return target == null ? DECLARATIONS : Arrays.stream(target.value()).map(Enum::name).toList();
     }
 
     /** The class a method returns when that is the type of its first parameter, "" for a type variable, or null. */
