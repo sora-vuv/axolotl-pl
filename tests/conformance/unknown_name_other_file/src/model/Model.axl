@@ -1,3 +1,3 @@
-package app
+package model
 
 enum Level(val code: Int) { LOW(1), HIGH(9) }

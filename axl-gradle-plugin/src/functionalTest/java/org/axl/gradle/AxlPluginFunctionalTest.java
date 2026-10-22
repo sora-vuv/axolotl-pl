@@ -245,6 +245,23 @@ class AxlPluginFunctionalTest {
                 failed.getOutput());
     }
 
+    @Test
+    void changingAFileRetranslatesTheFilesOfItsPackageThatNameItsDeclarations() throws IOException {
+        Path core = project.resolve("core/src/main/axl/core");
+        Path shapes = core.resolve("Shapes.axl");
+        Files.writeString(shapes, "package core\n\nfn area(n: Int) -> Int = n * n\n");
+        Files.writeString(core.resolve("Sizes.axl"), "package core\n\nfn size(n: Int) -> Int = area(n) + 1\n");
+        gradle(":core:compileJava").build();
+        Path generated = project.resolve("core/build/generated/axl/main/core/Sizes.java");
+        assertTrue(Files.readString(generated).contains("import static core.Shapes.area;"));
+
+        // The unchanged file names the function without an import in the file it moved to.
+        Files.writeString(shapes, "package core\n\nfn other() -> Int = 1\n");
+        Files.writeString(core.resolve("Areas.axl"), "package core\n\nfn area(n: Int) -> Int = n * n\n");
+        gradle(":core:compileJava").build();
+        assertTrue(Files.readString(generated).contains("import static core.Areas.area;"));
+    }
+
     private static final String OPTIONS = """
             package core
 
@@ -301,12 +318,18 @@ class AxlPluginFunctionalTest {
 
     @Test
     void namesTheImportOfATypeOfTheMainSourcesInTests() throws IOException {
-        Files.writeString(project.resolve("core/src/main/axl/core/Shapes.axl"), "package core\n\ndata class Circle(val radius: Double)\n");
+        Path shapes = project.resolve("core/src/main/axl/core/Shapes.axl");
+        Files.writeString(shapes, "package core\n\ndata class Circle(val radius: Double)\n");
         Path test = Files.writeString(project.resolve("core/src/test/axl/core/ShapeChecks.axl"),
                 "package core\n\nfn make() -> Circle = Circle(2.0)\n");
+        // The tests of the package name it without an import, those of another package import it.
+        gradle(":core:compileTestJava").build();
+        Files.delete(shapes);
+        Files.writeString(Files.createDirectories(project.resolve("core/src/main/axl/geometry")).resolve("Shapes.axl"),
+                "package geometry\n\ndata class Circle(val radius: Double)\n");
         BuildResult result = gradle(":core:compileTestJava").buildAndFail();
         assertTrue(result.getOutput().contains(test.toAbsolutePath() + ":3:14: error: unknown type `Circle`; it is declared in "
-                + "core/Shapes.axl: `import core.Shapes.Circle` [AXL100]"), result.getOutput());
+                + "geometry/Shapes.axl: `import geometry.Shapes.Circle` [AXL100]"), result.getOutput());
     }
 
     @Test

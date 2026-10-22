@@ -1,4 +1,4 @@
-package expr
+package ast
 
 sealed interface Expr
 data class Num(val v: Int) : Expr

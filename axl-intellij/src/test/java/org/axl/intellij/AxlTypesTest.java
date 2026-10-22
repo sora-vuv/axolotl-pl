@@ -750,6 +750,40 @@ public class AxlTypesTest extends LightJavaCodeInsightFixtureTestCase {
         assertSame(counterType.fields().get(2), resolveAt("k.|count"));
     }
 
+    public void testResolvesTheDeclarationsOfTheOtherFilesOfThePackageWithoutImports() {
+        AxlFile shapes = (AxlFile) myFixture.addFileToProject("app/Shapes.axl", """
+                package app
+
+                sealed interface Shape
+                data class Circle(val r: Double) : Shape
+
+                fn area(s: Shape) -> Double = 3.0
+
+                private fn secret() -> Double = 1.0
+                """);
+        AxlFile main = (AxlFile) myFixture.addFileToProject("app/Main.axl", """
+                package app
+
+                fn main() {
+                    val c: Shape = Circle(1.0)
+                    println(area(c) + secret())
+                }
+                """);
+        myFixture.configureFromExistingVirtualFile(main.getVirtualFile());
+        assertSame(shapes.typeDeclarations().getFirst(), resolveAt("val c: |Shape").getNavigationElement());
+        assertSame(shapes.typeDeclarations().get(1), resolveAt("= |Circle(1.0)").getNavigationElement());
+        assertSame(shapes.functions().getFirst(), resolveAt("println(|area(c)"));
+        int secret = main.getText().indexOf("secret()");
+        assertNull(myFixture.getFile().findReferenceAt(secret).resolve());
+        String java = Translator.translate(main.sourcePath(), main.getName(), main.getText(), TranslationOptions.of(main)).unit().javaSource();
+        assertTrue(java, java.contains("import app.Shapes.Circle;") && java.contains("import static app.Shapes.area;"));
+        myFixture.configureByText("Complete.axl", "package app\n\nfn other() {\n    <caret>\n}\n");
+        myFixture.completeBasic();
+        List<String> names = myFixture.getLookupElementStrings();
+        assertNotNull(names);
+        assertTrue(names.toString(), names.containsAll(List.of("Shape", "Circle", "area")) && !names.contains("secret"));
+    }
+
     public void testFindsAndRenamesMemberAccesses() {
         AxlFile counter = (AxlFile) myFixture.configureByText("Counter.axl", COUNTER);
         AxlTypeDeclaration counterType = counter.typeDeclarations().getFirst();

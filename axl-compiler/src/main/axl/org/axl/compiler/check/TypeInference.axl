@@ -213,19 +213,32 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         return TypeRef(type.pos(), written, type.args() |> map { a -> asWrittenHere(a, owner) }, type.nullable())
     }
 
-    /** The qualified name of a type that a file names by its simple name: one it imports or declares inside its own class. */
+    /**
+     * The qualified name of a type that a file names by its simple name: one it imports, declares inside its own class or
+     * finds in another file of its package.
+     */
     private fn qualifiedIn(name: String, owner: SourceFile) -> String? {
         val imported = owner.imports() |> filter { i -> i.kind() == Import.Kind.TYPE && i.simpleName().equals(name) } |> first
         if (imported != null) {
             return imported.name()
         }
-        val nested = !name.equals(owner.className()) && (owner.decls() |> anyMatch { d -> isType(d) && d.name().equals(name) })
-        if (!nested) {
+        val files = ArrayList<SourceFile>(siblings)
+        files.add(file)
+        val declaring = if (nestsType(owner, name, true)) owner
+            else files |> filter { s -> !s.path().equals(owner.path()) && sameName(s.packageName(), owner.packageName()) &&
+                nestsType(s, name, false) } |> first
+        // A type of this file needs no package.
+        if (declaring == null || (!declaring.path().equals(owner.path()) && declaring.path().equals(file.path()))) {
             return null
         }
-        val packageName = owner.packageName()
-        return (if (packageName == null) "" else packageName + ".") + owner.className() + "." + name
+        val packageName = declaring.packageName()
+        return (if (packageName == null) "" else packageName + ".") + declaring.className() + "." + name
     }
+
+    private fn nestsType(source: SourceFile, name: String, own: Boolean) -> Boolean =
+        !name.equals(source.className()) && (source.decls() |> anyMatch { d -> isType(d) && d.name().equals(name) && (own || !d.isPrivate()) })
+
+    private fn sameName(a: String?, b: String?) -> Boolean = if (a == null) b == null else a.equals(b)
 
     /** The file of the build that declares a type that `typeNamed` found. */
     private fn declaringFile(decl: Decl) -> SourceFile {

@@ -22,6 +22,8 @@ import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
+import static org.axl.compiler.check.Frameworks.setByReflection;
+import static org.axl.compiler.check.Implementations.erasedName;
 
 /**
  * Name and placement rules that need no types: scopes, shadowing, where `try` may appear,
@@ -1214,12 +1216,13 @@ import org.axl.compiler.ast.TypeRef;
             if (!topLevel.isEmpty()) {
                 return topLevel;
             }
-            final var imported = Nulls.stream(file.imports()).filter(i -> i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())).toList();
-            if (imported.isEmpty()) {
-                return List.of();
+            final var imported = new ArrayList<Decl.Function>();
+            for (final var i : file.imports()) {
+                if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+                    imported.addAll(functionsOfFile(i.name().substring(0, i.name().lastIndexOf('.')), c));
+                }
             }
-            final var path = imported.getFirst().name();
-            return functionsOfFile(path.substring(0, path.lastIndexOf('.')), c);
+            return imported;
         }
         if (!(target instanceof Expr.Name target$1)) {
             return List.of();

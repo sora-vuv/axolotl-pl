@@ -1275,12 +1275,14 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             if (!topLevel.isEmpty()) {
                 return topLevel
             }
-            val imported = file.imports() |> filter { i -> i.kind() == Import.Kind.FN && i.simpleName().equals(c.name()) }
-            if (imported.isEmpty()) {
-                return List.of()
+            // Functions of a name from several files of the package are overloads.
+            val imported = ArrayList<Decl.Function>()
+            for (i in file.imports()) {
+                if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+                    imported.addAll(functionsOfFile(i.name().substring(0, i.name().lastIndexOf('.')), c))
+                }
             }
-            val path = imported.getFirst().name()
-            return functionsOfFile(path.substring(0, path.lastIndexOf('.')), c)
+            return imported
         }
         if (target !is Expr.Name) {
             return List.of()

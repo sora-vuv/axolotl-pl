@@ -1,0 +1,16 @@
+package app
+
+sealed interface Shape
+data class Circle(val r: Double) : Shape
+data class Square(val side: Double) : Shape
+
+enum Level { LOW, HIGH }
+
+val unit = 1.0
+
+fn area(s: Shape) -> Double = when (s) {
+    is Circle -> 3.0 * s.r() * s.r() * unit
+    is Square -> s.side() * s.side()
+}
+
+fn twice(n: Int) -> Int = n * 2

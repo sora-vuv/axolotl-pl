@@ -79,8 +79,8 @@ final class Completions {
         List<CompletionItem> items = new ArrayList<>();
         if (parsed != null) {
             Map<String, Symbols.Symbol> names = new LinkedHashMap<>();
-            List<Symbols.Symbol> visible = Outline.inDeclaration(parsed, pos) ? Symbols.visibleAt(parsed.ast, pos)
-                    : Symbols.topLevelSymbols(parsed.ast);
+            List<Symbols.Symbol> visible = Outline.inDeclaration(parsed, pos) ? Symbols.visibleAt(parsed.withPackage(), pos)
+                    : Symbols.topLevelSymbols(parsed.withPackage());
             visible.stream().filter(s -> !typeOnly || isType(s)).forEach(s -> names.put(s.name(), s));
             for (Symbols.Symbol symbol : names.values()) {
                 CompletionItem item = new CompletionItem(symbol.name());

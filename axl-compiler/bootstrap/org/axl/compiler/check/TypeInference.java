@@ -15,6 +15,7 @@ import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
+import static org.axl.compiler.check.Implementations.typeNamed;
 
 /**
  * The type of a top-level `val` without a written type, from what the file itself says: literals,
@@ -249,18 +250,32 @@ import org.axl.compiler.ast.TypeRef;
         final var written = (qualified == null || imported ? name : qualified);
         return new TypeRef(type.pos(), written, Nulls.stream(type.args()).map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable());
     }
-    /** The qualified name of a type that a file names by its simple name: one it imports or declares inside its own class. */
+    /**
+     * The qualified name of a type that a file names by its simple name: one it imports, declares inside its own class or
+     * finds in another file of its package.
+     */
     private @Nullable String qualifiedIn(String name, SourceFile owner) {
         final var imported = Nulls.first(Nulls.stream(owner.imports()).filter(i -> i.kind() == Import.Kind.TYPE && i.simpleName().equals(name)).iterator());
         if (imported != null) {
             return imported.name();
         }
-        final var nested = !name.equals(owner.className()) && (Nulls.stream(owner.decls()).anyMatch(d -> isType(d) && d.name().equals(name)));
-        if (!nested) {
+        final var files = new ArrayList<SourceFile>(siblings);
+        files.add(file);
+        final var declaring = (nestsType(owner, name, true) ? owner :
+                Nulls.first(files.stream().filter(s -> !s.path().equals(owner.path()) && sameName(s.packageName(), owner.packageName()) &&
+                nestsType(s, name, false))
+                .iterator()));
+        if (declaring == null || (!declaring.path().equals(owner.path()) && declaring.path().equals(file.path()))) {
             return null;
         }
-        final var packageName = owner.packageName();
-        return ((packageName == null ? "" : packageName + ".")) + owner.className() + "." + name;
+        final var packageName = declaring.packageName();
+        return ((packageName == null ? "" : packageName + ".")) + declaring.className() + "." + name;
+    }
+    private boolean nestsType(SourceFile source, String name, boolean own) {
+        return !name.equals(source.className()) && (Nulls.stream(source.decls()).anyMatch(d -> isType(d) && d.name().equals(name) && (own || !d.isPrivate())));
+    }
+    private boolean sameName(@Nullable String a, @Nullable String b) {
+        return (a == null ? b == null : a.equals(b));
     }
     /** The file of the build that declares a type that `typeNamed` found. */
     private SourceFile declaringFile(Decl decl) {

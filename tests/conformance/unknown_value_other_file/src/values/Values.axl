@@ -1,4 +1,4 @@
-package app
+package values
 
 val NULL = "nothing"
 val EMPTY_NAME = ""

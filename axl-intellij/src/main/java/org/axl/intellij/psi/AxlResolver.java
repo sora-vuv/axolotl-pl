@@ -5,8 +5,10 @@ import com.intellij.psi.CommonClassNames;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiPackage;
@@ -98,6 +100,12 @@ public final class AxlResolver {
             PsiClass owner = findClass(place, qualified.substring(0, Math.max(0, qualified.lastIndexOf('.'))));
             return owner == null ? List.of() : overloadsFor(place, members(owner, name));
         }
+        if (!inImport) {
+            List<PsiElement> inPackage = declaredInPackage(file, name);
+            if (!inPackage.isEmpty()) {
+                return inPackage.getFirst() instanceof AxlFunction ? overloadsFor(place, inPackage) : inPackage;
+            }
+        }
         String pkg = file.packageName();
         String builtin = BUILTIN_TYPES.get(name);
         for (String candidate : List.of(builtin != null ? builtin : pkg.isEmpty() ? name : pkg + "." + name,
@@ -109,6 +117,46 @@ public final class AxlResolver {
         }
         PsiPackage found = JavaPsiFacade.getInstance(place.getProject()).findPackage(name);
         return found == null ? List.of() : List.of(found);
+    }
+
+    /**
+     * The declarations of the other .axl files of a file's package with the name, which the file names without an import:
+     * the functions of the name, which are overloads, or the one type or value. None when two files declare a type or
+     * value of the name, which an import chooses.
+     */
+    private static List<PsiElement> declaredInPackage(AxlFile file, String name) {
+        List<PsiElement> functions = new ArrayList<>();
+        List<PsiElement> others = new ArrayList<>();
+        for (PsiElement declared : packageDeclarations(file)) {
+            if (declared instanceof AxlNamedElement named && name.equals(named.getName())) {
+                (declared instanceof AxlFunction ? functions : others).add(declared);
+            }
+        }
+        return !functions.isEmpty() ? functions : others.size() == 1 ? others : List.of();
+    }
+
+    /** The functions, values and types that the other .axl files of a file's package declare and do not keep private. */
+    static List<PsiElement> packageDeclarations(AxlFile file) {
+        Set<PsiFile> files = new LinkedHashSet<>();
+        PsiDirectory own = file.getOriginalFile().getContainingDirectory();
+        if (own != null) {
+            files.addAll(List.of(own.getFiles()));
+        }
+        PsiPackage pkg = JavaPsiFacade.getInstance(file.getProject()).findPackage(file.packageName());
+        for (PsiDirectory directory : pkg == null ? new PsiDirectory[0] : pkg.getDirectories(file.getResolveScope())) {
+            files.addAll(List.of(directory.getFiles()));
+        }
+        List<PsiElement> result = new ArrayList<>();
+        for (PsiFile other : files) {
+            if (other instanceof AxlFile axl && !axl.equals(file.getOriginalFile()) && axl.packageName().equals(file.packageName())) {
+                List<PsiElement> declared = new ArrayList<>(axl.functions());
+                declared.addAll(axl.values());
+                declared.addAll(axl.typeDeclarations());
+                declared.stream().filter(d -> d.getNode().findChildByType(AxlTokenTypes.of(AxolotlLexer.PRIVATE)) == null)
+                        .forEach(result::add);
+            }
+        }
+        return result;
     }
 
     /** The innermost lambda without a parameter list, whose single parameter is `it`. */
@@ -403,6 +451,7 @@ public final class AxlResolver {
             result.addAll(file.values());
             result.addAll(file.typeDeclarations());
             result.addAll(file.imports());
+            result.addAll(packageDeclarations(file));
         }
         return result;
     }

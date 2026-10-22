@@ -14,6 +14,7 @@ import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.Options;
+import org.axl.compiler.SamePackage;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Pos;
@@ -63,11 +64,13 @@ final class Document {
         }
         this.tokens = indexed(new AxolotlLexer(CharStreams.fromString(text)).getAllTokens());
         String className = Translator.className(path.getFileName().toString());
-        this.ast = SourceParser.parse(uri, className, text).file();
-        this.module = project.moduleOf(path, packageName());
+        SourceFile parsed = SourceParser.parse(uri, className, text).file();
+        this.module = project.moduleOf(path, parsed != null && parsed.packageName() != null ? parsed.packageName() : "");
         Path root = module.axlRootOf(path);
         this.sourcePath = (root != null ? root.relativize(path) : path.getFileName()).toString().replace('\\', '/');
         this.options = options(module, drafts.apply(module)).withSiblings(siblings.of(module, path));
+        // The declarations of the other files of the package that the file names are its imports too.
+        this.ast = parsed == null ? null : SamePackage.withImports(parsed, options.siblings(), text).file();
         this.translation = Translator.translate(sourcePath, uri, text, options);
     }
 
@@ -283,6 +286,11 @@ final class Document {
 
     String packageName() {
         return ast != null && ast.packageName() != null ? ast.packageName() : "";
+    }
+
+    /** The file with the declarations of the other files of its package that it may name, as completion offers them. */
+    SourceFile withPackage() {
+        return ast == null ? null : SamePackage.withAllImports(ast, options.siblings());
     }
 
     /** Whether the file has top-level values without a written type, which javac types from other files. */

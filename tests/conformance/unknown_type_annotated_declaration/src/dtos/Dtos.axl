@@ -1,4 +1,6 @@
-package app
+package dtos
+
+import app.Marker
 
 @Marker
 data class ItemView(val id: Long)

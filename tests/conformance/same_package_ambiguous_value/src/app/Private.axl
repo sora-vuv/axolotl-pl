@@ -1,0 +1,4 @@
+package app
+
+// A private function of another file is not visible.
+fn total() -> Int = count()

@@ -1506,12 +1506,21 @@ class Generator(
                 return own
             }
             val functions = functionsOf(file, name, arity)
-            val imported = importedOwner(name)
-            if (!functions.isEmpty() || imported == null) {
+            // Functions of a name from several files of the package are overloads.
+            val owners = file.imports() |> filter { i -> i.kind() == Import.Kind.FN && i.simpleName().equals(name) } |>
+                map { i -> i.name().substring(0, i.name().lastIndexOf(".")) }
+            if (!functions.isEmpty() || owners.isEmpty()) {
                 return functions
             }
-            val sibling = options.siblings() |> filter { s -> qualifiedClassName(s).equals(imported) } |> first
-            return if (sibling == null) null else functionsOf(sibling, name, arity)
+            val siblings = options.siblings() |> filter { s -> owners.contains(qualifiedClassName(s)) }
+            if (siblings.isEmpty()) {
+                return null
+            }
+            val imported = ArrayList<Decl.Function>()
+            for (sibling in siblings) {
+                imported.addAll(functionsOf(sibling, name, arity))
+            }
+            return imported
         }
         if (owner.equals(file.className())) {
             return functionsOf(file, name, arity)

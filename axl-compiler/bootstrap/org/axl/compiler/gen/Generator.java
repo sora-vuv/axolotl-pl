@@ -1406,12 +1406,20 @@ import org.axl.compiler.check.Whens;
                 return own;
             }
             final var functions = functionsOf(file, name, arity);
-            final var imported = importedOwner(name);
-            if (!functions.isEmpty() || imported == null) {
+            final var owners = Nulls.stream(file.imports()).filter(i -> i.kind() == Import.Kind.FN && i.simpleName().equals(name))
+                    .map(Nulls.asGiven(i -> i.name().substring(0, i.name().lastIndexOf(".")))).toList();
+            if (!functions.isEmpty() || owners.isEmpty()) {
                 return functions;
             }
-            final var sibling = Nulls.first(Nulls.stream(options.siblings()).filter(s -> qualifiedClassName(s).equals(imported)).iterator());
-            return (sibling == null ? null : functionsOf(sibling, name, arity));
+            final var siblings = Nulls.stream(options.siblings()).filter(s -> owners.contains(qualifiedClassName(s))).toList();
+            if (siblings.isEmpty()) {
+                return null;
+            }
+            final var imported = new ArrayList<Decl.Function>();
+            for (final var sibling : siblings) {
+                imported.addAll(functionsOf(sibling, name, arity));
+            }
+            return imported;
         }
         if (owner.equals(file.className())) {
             return functionsOf(file, name, arity);

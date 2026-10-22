@@ -1,0 +1,6 @@
+package app
+
+// Two files of the package declare `Item`: an import says which one is meant.
+fn main() {
+    println(Item(1))
+}

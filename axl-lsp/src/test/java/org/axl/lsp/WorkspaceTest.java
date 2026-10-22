@@ -393,6 +393,38 @@ class WorkspaceTest {
     }
 
     @Test
+    void namesTheDeclarationsOfTheOtherFilesOfThePackageWithoutImports() throws Exception {
+        Path shapes = project.resolve("src/main/axl/app/Shapes.axl");
+        Files.writeString(shapes, """
+                package app
+
+                sealed interface Shape
+                data class Circle(val r: Double) : Shape
+
+                fn area(s: Shape) -> Double = when (s) {
+                    is Circle -> 3.0 * s.r() * s.r()
+                }
+                """);
+        workspace.open(List.of(project));
+        String uri = open("Main.axl", """
+                package app
+
+                fn main() {
+                    val c: Shape = Circle(1.0)
+                    println(area(c))
+                }
+                """);
+        workspace.saved(uri);
+        assertEquals(List.of(), published.get(uri));
+        List<Location> function = new Definitions(workspace).definition(uri, 4, 13);
+        assertEquals(List.of(shapes.toUri().toString()), function.stream().map(Location::getUri).toList());
+        assertEquals(new Position(5, 3), function.getFirst().getRange().getStart());
+        List<Location> type = new Definitions(workspace).definition(uri, 3, 13);
+        assertEquals(List.of(new Position(2, 17)), type.stream().map(l -> l.getRange().getStart()).toList());
+        assertTrue(labels(new Completions(workspace).complete(uri, 4, 4)).containsAll(List.of("Shape", "Circle", "area")));
+    }
+
+    @Test
     void readsTheCompiledClassesOfTheClasspath() throws Exception {
         Path library = Files.createDirectories(project.resolve("library/src/lib"));
         Files.writeString(library.resolve("Options.axl"), """

@@ -12,6 +12,7 @@ import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
+import static org.axl.compiler.check.Libraries.classNamed;
 
 /**
  * Top-level values are static fields set in declaration order, so a value that reads a later one,

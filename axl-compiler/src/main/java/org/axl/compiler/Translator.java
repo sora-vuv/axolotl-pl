@@ -78,7 +78,9 @@ public final class Translator {
         if (parsed.file() == null) {
             return new Result(null, diagnostics);
         }
-        SourceFile file = parsed.file();
+        SamePackage.Result visible = SamePackage.withImports(parsed.file(), options.siblings(), text);
+        SourceFile file = visible.file();
+        diagnostics.addAll(visible.diagnostics());
         String directory = sourcePath.contains("/") ? sourcePath.substring(0, sourcePath.lastIndexOf('/')).replace('/', '.') : null;
         if (directory != null && file.packageName() != null && !directory.equals(file.packageName())) {
             diagnostics.add(AxlDiagnostic.warning(displayPath, file.packagePos().line(), packageNameColumn(file, text),

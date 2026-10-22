@@ -53,9 +53,9 @@ final class OtherFiles {
             return "read the field `" + privateField.group(1) + "` of the data class `" + privateField.group(2)
                     + "` with parentheses: `" + privateField.group(1) + "()`";
         }
-        String file = privateField.find(0) ? declaringFile(privateField.group(2)) : null;
-        if (file != null) {
-            return message.replaceFirst("that file$", file + ".axl");
+        List<String> files = privateField.find(0) ? declaringFile(privateField.group(2)) : List.of();
+        if (!files.isEmpty()) {
+            return message.replaceFirst("that file$", files.getFirst() + ".axl");
         }
         Matcher noMember = NO_MEMBER.matcher(message);
         if (noMember.find() && isPrivate(noMember.group(1), noMember.group(2))) {
@@ -67,26 +67,25 @@ final class OtherFiles {
         }
         Matcher unknownFunction = UNKNOWN_FUNCTION.matcher(message);
         if (unknownFunction.find()) {
-            String declaring = declaringFunction(unknownFunction.group(2));
-            return declaring == null ? message : unknownFunction.group(1) + "; it is declared in " + declaring + ".axl: "
-                    + "`import fn " + declaring.replace('/', '.') + "." + unknownFunction.group(2) + "`";
+            List<String> declaring = declaringFunction(unknownFunction.group(2), "public");
+            List<String> hidden = declaringFunction(unknownFunction.group(2), "private");
+            return !declaring.isEmpty() ? unknownFunction.group(1) + declaredIn(declaring, "import fn ", unknownFunction.group(2))
+                    : !hidden.isEmpty() ? unknownFunction.group(1) + "; the one in " + hidden.getFirst() + ".axl is private to that file"
+                    : message;
         }
         Matcher unknownType = UNKNOWN_TYPE.matcher(message);
-        String typeFile = unknownType.find() ? declaringFile(unknownType.group(1)) : null;
-        if (typeFile != null) {
-            return "unknown type `" + unknownType.group(1) + Messages.DECLARED_IN + typeFile + ".axl: `import "
-                    + typeFile.replace('/', '.') + "." + unknownType.group(1) + "`";
+        List<String> typeFiles = unknownType.find() ? declaringFile(unknownType.group(1)) : List.of();
+        if (!typeFiles.isEmpty()) {
+            return "unknown type `" + unknownType.group(1) + "`" + declaredIn(typeFiles, "import ", unknownType.group(1));
         }
         Matcher unknownName = UNKNOWN_NAME.matcher(message);
-        String nameFile = unknownName.find() ? declaringFile(unknownName.group(1)) : null;
-        if (nameFile != null) {
-            return "unknown name `" + unknownName.group(1) + Messages.DECLARED_IN + nameFile + ".axl: `import "
-                    + nameFile.replace('/', '.') + "." + unknownName.group(1) + "`";
+        List<String> nameFiles = unknownName.find() ? declaringFile(unknownName.group(1)) : List.of();
+        if (!nameFiles.isEmpty()) {
+            return "unknown name `" + unknownName.group(1) + "`" + declaredIn(nameFiles, "import ", unknownName.group(1));
         }
-        String valueFile = unknownName.find(0) ? declaringValue(unknownName.group(1)) : null;
-        if (valueFile != null) {
-            return "unknown name `" + unknownName.group(1) + Messages.DECLARED_IN + valueFile + ".axl: `import val "
-                    + valueFile.replace('/', '.') + "." + unknownName.group(1) + "`";
+        List<String> valueFiles = unknownName.find(0) ? declaringValue(unknownName.group(1)) : List.of();
+        if (!valueFiles.isEmpty()) {
+            return "unknown name `" + unknownName.group(1) + "`" + declaredIn(valueFiles, "import val ", unknownName.group(1));
         }
         String unknown = unknownName.find(0) ? unknownName.group(1) : unknownType.find(0) ? unknownType.group(1) : null;
         // The JDK's class of that name, such as `java.util.List`, comes before the nested annotations of a library.
@@ -106,6 +105,20 @@ final class OtherFiles {
             }
         }
         return Messages.outOfBoundsOf(message, this::typeParameters);
+    }
+
+    /**
+     * `; it is declared in app/Shapes.axl: `import app.Shapes.Shape``, from the .axl paths without extension of the files
+     * that declare the name; when several do, the import says which one is meant.
+     */
+    private static String declaredIn(List<String> files, String keyword, String name) {
+        String first = "`" + keyword + files.getFirst().replace('/', '.') + "." + name + "`";
+        if (files.size() == 1) {
+            return Messages.DECLARED_IN.substring(1) + files.getFirst() + ".axl: " + first;
+        }
+        List<String> paths = files.stream().map(f -> f + ".axl").toList();
+        return Messages.DECLARED_IN.substring(1) + String.join(", ", paths.subList(0, paths.size() - 1)) + " and "
+                + paths.getLast() + "; import the one meant: " + first;
     }
 
     /**
@@ -173,19 +186,19 @@ final class OtherFiles {
                 .anyMatch(found -> found.find() && component.matcher(found.group(1)).find());
     }
 
-    /** The .axl path without extension of the file of the build that declares the type, or null. */
-    private String declaringFile(String type) {
+    /** The .axl paths without extension of the files of the build that declare the type. */
+    private List<String> declaringFile(String type) {
         Pattern nested = Pattern.compile(NESTED + "(?:record|class|interface|enum) "
                 + Pattern.quote(type) + "\\b", Pattern.MULTILINE);
         return sources.stream().map(GeneratedSource::unit).filter(u -> nested.matcher(u.javaSource()).find())
-                .map(u -> u.qualifiedName().replace('.', '/')).findFirst().orElse(null);
+                .map(u -> u.qualifiedName().replace('.', '/')).toList();
     }
 
-    /** A public top-level value of a file of the build, given as the path of the file without extension. */
-    private String declaringValue(String name) {
+    /** The files of the build with a public top-level value of the name, as paths without extension. */
+    private List<String> declaringValue(String name) {
         Pattern declaration = Pattern.compile("^    public static (?:final )?[^=(]*\\b" + Pattern.quote(name) + "\\s*[=;]", Pattern.MULTILINE);
         return sources.stream().map(GeneratedSource::unit).filter(u -> declaration.matcher(u.javaSource()).find())
-                .map(u -> u.qualifiedName().replace('.', '/')).findFirst().orElse(null);
+                .map(u -> u.qualifiedName().replace('.', '/')).toList();
     }
 
     /** The declaration line of a nested type, and its body when it has one. */
@@ -197,11 +210,11 @@ final class OtherFiles {
         return java.substring(declaration.start(), end < 0 ? java.length() : end);
     }
 
-    /** A public function of a file of the build, given as the path of the file without extension. */
-    private String declaringFunction(String name) {
-        Pattern declaration = Pattern.compile("^    public static [^=(]*\\b" + Pattern.quote(name) + "\\(", Pattern.MULTILINE);
+    /** The files of the build with a function of the name, public or private, as paths without extension. */
+    private List<String> declaringFunction(String name, String visibility) {
+        Pattern declaration = Pattern.compile("^    " + visibility + " static [^=(]*\\b" + Pattern.quote(name) + "\\(", Pattern.MULTILINE);
         return sources.stream().map(GeneratedSource::unit).filter(u -> declaration.matcher(u.javaSource()).find())
-                .map(u -> u.qualifiedName().replace('.', '/')).findFirst().orElse(null);
+                .map(u -> u.qualifiedName().replace('.', '/')).toList();
     }
 
     private String similarMember(String fileClass, String member) {
