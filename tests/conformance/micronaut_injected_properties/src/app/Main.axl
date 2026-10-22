@@ -1,0 +1,37 @@
+package app
+
+import io.micronaut.context.annotation.Property
+import io.micronaut.context.annotation.Value
+import java.lang.reflect.AnnotatedElement
+import java.util.List
+
+// Micronaut injects a class parameter through the constructor, and would inject a field with the annotation once more.
+class Greeter(@Value("${greeting:hello}") val greeting: String, @Property(name = "punctuation") var punctuation: String) {
+    fn greet(name: String) -> String = greeting + ", " + name + punctuation
+}
+
+// Micronaut leaves a final field as it is, so these keep their values without a word.
+class Settings {
+    @Value("${zone:UTC}")
+    val zone: String = "unset"
+
+    @Property(name = "retries")
+    val retries: Int = 0
+
+    @Value("${region:eu}")
+    var region: String = "unset"
+}
+
+fn names(element: AnnotatedElement) -> List<String> = List.of(element.getAnnotations()) |> map { it.annotationType().getSimpleName() }
+
+fn main() {
+    val constructor = List.of(Greeter.class.getConstructors()).get(0)
+    for (p in List.of(constructor.getParameters())) {
+        println("parameter " + names(p))
+    }
+    for (f in List.of(Greeter.class.getDeclaredFields())) {
+        println("field " + f.getName() + " " + names(f))
+    }
+    val settings = Settings()
+    println(Greeter("hi", "!").greet("ann") + " " + settings.zone + " " + settings.retries + " " + settings.region)
+}

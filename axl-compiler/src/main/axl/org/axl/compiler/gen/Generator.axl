@@ -65,9 +65,10 @@ private val PRIMITIVE_TYPES: Set<String> = Set.of("int", "long", "short", "byte"
 // The collections whose elements a data class checks, see elementCheck.
 private val COLLECTION_TYPES: Set<String> = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet")
 
-// Annotations that make Spring inject what they stand on, a field too.
+// Annotations that make Spring or Micronaut inject what they stand on, a field too.
 private val INJECTING_ANNOTATIONS: Set<String> = Set.of("org.springframework.beans.factory.annotation.Autowired",
-    "org.springframework.beans.factory.annotation.Value")
+    "org.springframework.beans.factory.annotation.Value", "io.micronaut.context.annotation.Value",
+    "io.micronaut.context.annotation.Property")
 
 // Stages that keep the elements as they are without reading them.
 private val ORDER_STAGES: Set<String> = Set.of("distinct", "limit", "skip")
@@ -812,7 +813,10 @@ class Generator(
         return targets != null && targets.contains("PARAMETER")
     }
 
-    /** Spring injects a field with `@Autowired` or `@Value` once more after the constructor, so these stay on the parameter. */
+    /**
+     * Spring injects a field with `@Autowired` or `@Value` once more after the constructor, and Micronaut one with its
+     * `@Value` or `@Property`, so these stay on the parameter.
+     */
     private fn onField(a: Decl.Annotation) -> Boolean {
         val library = Libraries.classNamed(file, options.classes(), a.name())
         val targets = if (library == null) null else options.classes().targets(library.name())

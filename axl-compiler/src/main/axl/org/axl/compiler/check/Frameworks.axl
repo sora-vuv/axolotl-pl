@@ -57,13 +57,16 @@ private val ENTITY_ANNOTATIONS: Set<String> = Set.of(
     "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
     "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass")
 
-// Annotations whose framework sets the field by reflection once the object is built, a final field too: picocli's
-// options and parameters, Spring's and Jakarta's field injection, and the mocks of Mockito and Spring's tests.
+// Annotations whose framework sets the field once the object is built: picocli's options and parameters, Spring's,
+// Micronaut's and Jakarta's field injection, and the mocks of Mockito and Spring's tests. Most set a final field too,
+// by reflection; Micronaut skips it.
 private val SET_BY_REFLECTION: Set<String> = Set.of(
     "picocli.CommandLine.Option",
     "picocli.CommandLine.Parameters",
     "org.springframework.beans.factory.annotation.Autowired",
     "org.springframework.beans.factory.annotation.Value",
+    "io.micronaut.context.annotation.Value",
+    "io.micronaut.context.annotation.Property",
     "jakarta.inject.Inject",
     "javax.inject.Inject",
     "org.mockito.Mock",

@@ -490,8 +490,9 @@ import org.axl.compiler.ast.TypeRef;
         final var a = (p.mutable() ? null : Frameworks.setByReflection(file, p.annotations()));
         if (a != null) {
             diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.ASSIGN_TO_VAL,
-                    "`@" + a.name() + "` sets `" + p.name() + "` by reflection after the object is built, which changes a `val`; " +
-                    "declare it with `var`"));
+                    "`@" + a.name() + "` sets `" + p.name() + "` after the object is built, which a `val` does not allow: " +
+                    "Spring, picocli and Mockito change the final field anyway, Micronaut leaves it as it was; " +
+                    "declare it with `var` or `late var`"));
         }
     }
     /**

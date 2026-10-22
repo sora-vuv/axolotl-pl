@@ -47,6 +47,8 @@ import org.axl.compiler.ast.SourceFile;
             "picocli.CommandLine.Parameters",
             "org.springframework.beans.factory.annotation.Autowired",
             "org.springframework.beans.factory.annotation.Value",
+            "io.micronaut.context.annotation.Value",
+            "io.micronaut.context.annotation.Property",
             "jakarta.inject.Inject",
             "javax.inject.Inject",
             "org.mockito.Mock",

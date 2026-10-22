@@ -4701,7 +4701,8 @@ import org.axl.compiler.check.Whens;
     private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet");
     private static final Set<String> INJECTING_ANNOTATIONS = Set.of("org.springframework.beans.factory.annotation.Autowired",
-            "org.springframework.beans.factory.annotation.Value");
+            "org.springframework.beans.factory.annotation.Value", "io.micronaut.context.annotation.Value",
+            "io.micronaut.context.annotation.Property");
     private static final Set<String> ORDER_STAGES = Set.of("distinct", "limit", "skip");
     private static final Set<String> FALLBACKS = Set.of("requireNonNullElse", "requireNonNullElseGet", "firstNonNull",
             "nullToEmpty", "defaultIfNull", "defaultString");

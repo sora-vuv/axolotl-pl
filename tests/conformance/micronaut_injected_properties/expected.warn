@@ -1,0 +1,2 @@
+AXL008 app/Main.axl:15:5: warning: `@Value` sets `zone` after the object is built, which a `val` does not allow: Spring, picocli and Mockito change the final field anyway, Micronaut leaves it as it was; declare it with `var` or `late var`
+AXL008 app/Main.axl:18:5: warning: `@Property` sets `retries` after the object is built, which a `val` does not allow: Spring, picocli and Mockito change the final field anyway, Micronaut leaves it as it was; declare it with `var` or `late var`
