@@ -23,6 +23,8 @@ final class OtherFiles {
     private static final Pattern NO_FIELD = Pattern.compile("^(?:`\\w+` of type )?`(?:[\\w.]+\\.)?(\\w+)(?:<.*>)?` has no field `(\\w+)`$");
     private static final Pattern NO_METHOD = Pattern.compile("^(`(\\w+)` of type `(?:[\\w.]+\\.)?(\\w+)(?:<.*>)?` has no method `(\\w+)\\(\\)`)(?:;.*)?$");
     private static final Pattern PRIVATE_FIELD = Pattern.compile("^`(\\w+)` is private to `(?:[\\w.]+\\.)?(\\w+)` and can only be used in that file$");
+    // A type nested in the class of its file, after the annotations it carries: `    @Serdeable public record ItemList(`.
+    private static final String NESTED = "^    (?:@.*? )?(?:public |private )?(?:static |sealed |non-sealed |final )*";
 
     private final Collection<GeneratedSource> sources;
     private ClasspathTypes classpath = new ClasspathTypes(List.of());
@@ -127,7 +129,7 @@ final class OtherFiles {
 
     /** The type parameters of a generic type of the build, as its Java declares them, or null. */
     private String typeParameters(String type) {
-        Pattern declaration = Pattern.compile("^    (?:public |private )?(?:static |sealed |final )*(?:record|class|interface) "
+        Pattern declaration = Pattern.compile(NESTED + "(?:record|class|interface) "
                 + Pattern.quote(type) + "<", Pattern.MULTILINE);
         for (GeneratedSource source : sources) {
             String java = source.unit().javaSource();
@@ -141,7 +143,7 @@ final class OtherFiles {
 
     /** Whether a type of the build has a method without parameters of this name, such as a field of a data class. */
     private boolean hasAccessor(String type, String member) {
-        Pattern declaration = Pattern.compile("^    (?:public |private )?(?:static |sealed |final )*(?:record|class|interface) "
+        Pattern declaration = Pattern.compile(NESTED + "(?:record|class|interface) "
                 + Pattern.quote(type) + "\\b.*$", Pattern.MULTILINE);
         Pattern accessor = Pattern.compile("\\b" + Pattern.quote(member) + "\\(\\)|[\\w>\\]] " + Pattern.quote(member) + "[,)]");
         return sources.stream().map(s -> s.unit().javaSource()).anyMatch(java -> {
@@ -152,7 +154,7 @@ final class OtherFiles {
 
     /** Whether a class of the build has a property of this name, which its Java has as a field. */
     private boolean hasField(String type, String property) {
-        Pattern declaration = Pattern.compile("^    (?:public |private )?(?:static |final )*class " + Pattern.quote(type) + "\\b.*$",
+        Pattern declaration = Pattern.compile(NESTED + "class " + Pattern.quote(type) + "\\b.*$",
                 Pattern.MULTILINE);
         Pattern field = Pattern.compile("^\\s+(?:public |private )?(?:final )?[\\w.<>?, @\\[\\]]+ " + Pattern.quote(property) + ";$",
                 Pattern.MULTILINE);
@@ -164,7 +166,7 @@ final class OtherFiles {
 
     /** Whether a data class of the build has a field of this name. */
     private boolean hasComponent(String type, String field) {
-        Pattern header = Pattern.compile("^    (?:public |private )?(?:static |final )*record " + Pattern.quote(type)
+        Pattern header = Pattern.compile(NESTED + "record " + Pattern.quote(type)
                 + "\\b(?:<.*?>)?\\((.*)\\)", Pattern.MULTILINE);
         Pattern component = Pattern.compile("(?:^|,)[^,]*\\b" + Pattern.quote(field) + "\\s*(?:,|$)");
         return sources.stream().map(s -> header.matcher(s.unit().javaSource()))
@@ -173,7 +175,7 @@ final class OtherFiles {
 
     /** The .axl path without extension of the file of the build that declares the type, or null. */
     private String declaringFile(String type) {
-        Pattern nested = Pattern.compile("^    (?:public |private )?(?:static |sealed |final )*(?:record|class|interface|enum) "
+        Pattern nested = Pattern.compile(NESTED + "(?:record|class|interface|enum) "
                 + Pattern.quote(type) + "\\b", Pattern.MULTILINE);
         return sources.stream().map(GeneratedSource::unit).filter(u -> nested.matcher(u.javaSource()).find())
                 .map(u -> u.qualifiedName().replace('.', '/')).findFirst().orElse(null);
@@ -217,7 +219,7 @@ final class OtherFiles {
     /** The .axl path without extension of the file in the package that declares the type, such as `model/Shapes`. */
     private String declaring(String packagePrefix, String type) {
         String packageName = packagePrefix.isEmpty() ? "" : packagePrefix.substring(0, packagePrefix.length() - 1);
-        Pattern nested = Pattern.compile("^    (?:public |private )?(?:static |sealed |final )*(?:record|class|interface|enum) "
+        Pattern nested = Pattern.compile(NESTED + "(?:record|class|interface|enum) "
                 + Pattern.quote(type) + "\\b", Pattern.MULTILINE);
         return sources.stream().map(GeneratedSource::unit)
                 .filter(u -> u.packageName().equals(packageName) && nested.matcher(u.javaSource()).find())
