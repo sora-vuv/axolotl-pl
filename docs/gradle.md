@@ -58,7 +58,7 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   JSR-45 SMAP for debuggers (see [debugging](debugging.md)).
 - Registers `axlLspConfig`, which writes `build/axl/axl.json` for [the language server](lsp.md):
   a module for every source set, with its `.axl` and Java source directories, its compile
-  classpath and `strictNull`. A source set that compiles against another, as `test` does against
+  classpath, `strictNull` and `allOpen`. A source set that compiles against another, as `test` does against
   `main`, or against another project of the build, also gets that one's `.axl` directories, so the
   editor sees their edits before a build, and its Java directories as `javaSourcepath`, read where
   newer than its classes but compiled only by its own build. It is not part of the build; run it

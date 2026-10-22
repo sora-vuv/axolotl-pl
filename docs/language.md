@@ -310,9 +310,11 @@ translation, and an enhanced class for `@Configuration`. A class that carries on
 it `@Service`, `@Repository`, `@Controller`, `@RestController` and `@Configuration`), `jakarta.transaction.Transactional`
 or `@SpringBootTest`, on itself or on one of its methods, is therefore not final in the generated Java; annotations that
 carry one of them count too. `--all-open com.example.Proxied` (repeatable, or separated by commas) and `allOpen` in the
-Gradle and Maven plugins add your own. Axolotl code still cannot extend such a class; Java code and frameworks can. Read
-the state of a proxied bean through its methods: a property read from outside reads the proxy's own field, which is null
-or 0. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
+Gradle and Maven plugins add your own. Axolotl code still cannot extend such a class; Java code and frameworks can. Spring's
+proxy is a subclass object with fields of its own, left at 0 or null, that passes method calls on to the bean. Reading or
+setting a property of such a class from outside it (`svc.calls`, `svc.calls = 0`) is therefore an error: read and set the
+state through methods, such as `fn calls() -> Int = calls` next to `var calls`, or the `calls()` that an interface's
+`val calls: Int` gives. Inside the class the properties stay fields. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
 parameters that JPA calls before it sets the fields. Axolotl code cannot call it, and the class stays final, so lazy
 associations are loaded eagerly. Do not add `@Entity` to `allOpen`: Hibernate's lazy proxies would answer field reads
 with null.
