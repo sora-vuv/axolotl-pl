@@ -361,7 +361,7 @@ import org.axl.compiler.check.Whens;
     }
     private void emitFileType(Decl fileType) {
         final var line = fileType.pos().line();
-        final var marked = "@NullMarked " + annotations(fileType.annotations());
+        final var marked = "@NullMarked " + annotations(Nulls.stream(fileType.annotations()).map(Nulls.nonNull(a -> headerAnnotation(a))).toList());
         final var typeParams = headerTypeParams(typeParamsOf(fileType));
         final var supertypes = supertypesOf(fileType).stream().map(Nulls.asGiven(t -> headerType(t))).toList();
         emitDoc(fileType.pos(), (fileType instanceof Decl.DataClass fileType$1 ? fileType$1.fields() : List.of()));
@@ -436,6 +436,43 @@ import org.axl.compiler.check.Whens;
                 (Nulls.stream(file.decls()).anyMatch(d -> isTypeDecl(d) && !isHeld(d) && d.name().equals(type.name())));
         return new TypeRef(type.pos(), (nested ? file.className() + "." + type.name() : type.name()),
                 Nulls.stream(type.args()).map(Nulls.nonNull(t -> headerType(t))).toList(), type.nullable());
+    }
+    /**
+     * An annotation of the type the file is named after, whose arguments name the other types of the file as Java names them
+     * there, outside the class they are nested in: `@RegisterConstructorMapper(TaskDao.Summary.class)`.
+     */
+    private Decl.Annotation headerAnnotation(Decl.Annotation a) {
+        return new Decl.Annotation(a.pos(), a.name(), Nulls.stream(a.args()).map(Nulls.nonNull(arg -> headerArgument(arg))).toList());
+    }
+    private Decl.AnnotationArg headerArgument(Decl.AnnotationArg arg) {
+        final var value = arg.value();
+        return new Decl.AnnotationArg(arg.name(), (value == null ? null : headerValue(value)), Nulls.stream(arg.elements()).map(Nulls.nonNull(e -> headerArgument(e))).toList());
+    }
+    private Expr headerValue(Expr e) {
+        switch (e) {
+            case Expr.Name e$1 -> {
+                return (headerType(new TypeRef(e$1.pos(), e$1.name(), List.of(), false)).name().equals(e$1.name()) ? e$1 :
+                        new Name(e$1.pos(), file.className() + "." + e$1.name()));
+            }
+            case Expr.Member e$2 -> {
+                return new Expr.Member(e$2.pos(), headerValue(e$2.target()), e$2.name(), e$2.safe());
+            }
+            case Expr.ClassLiteral e$3 -> {
+                return new Expr.ClassLiteral(e$3.pos(), headerValue(e$3.target()));
+            }
+            case Expr.Unary e$4 -> {
+                return new Unary(e$4.pos(), e$4.op(), headerValue(e$4.operand()));
+            }
+            case Expr.Binary e$5 -> {
+                return new Binary(e$5.pos(), e$5.op(), headerValue(e$5.left()), headerValue(e$5.right()));
+            }
+            case Expr.Paren e$6 -> {
+                return new Paren(e$6.pos(), headerValue(e$6.inner()));
+            }
+            default -> {
+                return e;
+            }
+        }
     }
     private List<Decl.TypeParam> headerTypeParams(List<Decl.TypeParam> params) {
         return params.stream().map(Nulls.nonNull(p -> headerTypeParam(p))).toList();

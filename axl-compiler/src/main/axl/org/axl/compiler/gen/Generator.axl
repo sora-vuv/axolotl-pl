@@ -409,7 +409,7 @@ class Generator(
 
     private fn emitFileType(fileType: Decl) {
         val line = fileType.pos().line()
-        val marked = "@NullMarked " + annotations(fileType.annotations())
+        val marked = "@NullMarked " + annotations(fileType.annotations() |> map { a -> headerAnnotation(a) })
         val typeParams = headerTypeParams(typeParamsOf(fileType))
         val supertypes = supertypesOf(fileType) |> map { t -> headerType(t) }
         emitDoc(fileType.pos(), if (fileType is Decl.DataClass) fileType.fields() else List.of())
@@ -481,6 +481,29 @@ class Generator(
             (file.decls() |> anyMatch { d -> isTypeDecl(d) && !isHeld(d) && d.name().equals(type.name()) })
         return TypeRef(type.pos(), if (nested) file.className() + "." + type.name() else type.name(),
             type.args() |> map { t -> headerType(t) }, type.nullable())
+    }
+
+    /**
+     * An annotation of the type the file is named after, whose arguments name the other types of the file as Java names them
+     * there, outside the class they are nested in: `@RegisterConstructorMapper(TaskDao.Summary.class)`.
+     */
+    private fn headerAnnotation(a: Decl.Annotation) -> Decl.Annotation =
+        Decl.Annotation(a.pos(), a.name(), a.args() |> map { arg -> headerArgument(arg) })
+
+    private fn headerArgument(arg: Decl.AnnotationArg) -> Decl.AnnotationArg {
+        val value = arg.value()
+        return Decl.AnnotationArg(arg.name(), if (value == null) null else headerValue(value), arg.elements() |> map { e -> headerArgument(e) })
+    }
+
+    private fn headerValue(e: Expr) -> Expr = when (e) {
+        is Expr.Name -> if (headerType(TypeRef(e.pos(), e.name(), List.of(), false)).name().equals(e.name())) e
+            else Name(e.pos(), file.className() + "." + e.name())
+        is Expr.Member -> Expr.Member(e.pos(), headerValue(e.target()), e.name(), e.safe())
+        is Expr.ClassLiteral -> Expr.ClassLiteral(e.pos(), headerValue(e.target()))
+        is Expr.Unary -> Unary(e.pos(), e.op(), headerValue(e.operand()))
+        is Expr.Binary -> Binary(e.pos(), e.op(), headerValue(e.left()), headerValue(e.right()))
+        is Expr.Paren -> Paren(e.pos(), headerValue(e.inner()))
+        else -> e
     }
 
     private fn headerTypeParams(params: List<Decl.TypeParam>) -> List<Decl.TypeParam> = params |> map { p -> headerTypeParam(p) }
