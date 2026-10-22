@@ -64,6 +64,7 @@ final class Messages {
     private static final Pattern EXTENDING_CLASS = Pattern.compile("\\bclass (\\w+)(?:<.*?>)? extends ([\\w.]+(?:<.*?>)?)(?: implements .*)? \\{$");
     private static final Pattern NOT_APPLICABLE = Pattern.compile(
             "^(?:method|constructor) (\\w+) in \\w+ .+? cannot be applied to given types;+ required: (.+?); found: (.+?); reason");
+    private static final Pattern RECORD_COMPONENT = Pattern.compile("^(\\w+)" + RecordComponents.COMPONENT + "([\\w.$]+)$");
     private static final Pattern PRIVATE_ACCESS = Pattern.compile("^(\\w+)(\\(.*\\))? has private access in ([\\w.$]+)$");
     private static final Pattern NO_SUITABLE = Pattern.compile("^no suitable (?:method|constructor) found for (\\w+)\\((.*?)\\);");
     private static final Pattern CANDIDATE = Pattern.compile(
@@ -1381,6 +1382,12 @@ final class Messages {
         if (message.equals("recursive constructor invocation")) {
             return "this constructor leads back to itself through `this(...)`, so the class's parameters are never set; let "
                     + "one of the constructors it reaches pass its values to the class's parameters";
+        }
+        Matcher component = RECORD_COMPONENT.matcher(message);
+        if (component.find()) {
+            String name = component.group(1);
+            return "read the field `" + name + "` of `" + simpleNames(component.group(2)) + "` with parentheses, `" + name
+                    + "()`, or import `" + component.group(2) + "` so that the translator knows its fields";
         }
         Matcher privateAccess = PRIVATE_ACCESS.matcher(message);
         if (privateAccess.find()) {
