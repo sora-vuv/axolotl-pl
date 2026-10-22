@@ -1,0 +1,8 @@
+package app
+
+fn join(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+fn main() {
+    println(join("-", 1))
+    println(join("-", "a", 2))
+}

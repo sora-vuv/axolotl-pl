@@ -1285,8 +1285,8 @@ final class Messages {
                 return "`" + notApplicable.group(1) + "(" + argumentList(notApplicable.group(2)) + ")` is private to `"
                         + notApplicable.group(1) + "`; only the code of `" + notApplicable.group(1) + "` can use it";
             }
-            return "wrong arguments for `" + notApplicable.group(1) + "`: expected (" + argumentList(notApplicable.group(2))
-                    + "), got (" + argumentList(notApplicable.group(3)) + ")";
+            return "wrong arguments for `" + notApplicable.group(1) + "`: expected (" + expectedArguments(notApplicable.group(2),
+                    message.contains("reason: varargs mismatch")) + "), got (" + argumentList(notApplicable.group(3)) + ")";
         }
         Matcher beforeConstructor = BEFORE_CONSTRUCTOR.matcher(message);
         if (beforeConstructor.find() && text.strip().startsWith("this(")) {
@@ -2727,6 +2727,19 @@ final class Messages {
             return "";
         }
         return String.join(", ", splitTopLevel(javac).stream().map(Messages::argumentType).toList());
+    }
+
+    /** The parameters javac requires; those of a varargs method end with the values, `vararg String`, not an array. */
+    private static String expectedArguments(String javac, boolean varargs) {
+        if (javac.equals("no arguments")) {
+            return "";
+        }
+        List<String> types = new ArrayList<>(splitTopLevel(javac).stream().map(Messages::argumentType).toList());
+        String last = types.isEmpty() ? "" : types.getLast();
+        if (varargs && last.endsWith("[]")) {
+            types.set(types.size() - 1, "vararg " + last.substring(0, last.length() - 2));
+        }
+        return String.join(", ", types);
     }
 
     /** An argument of javac's list: a type, or a lambda, which javac prints with its middle left out. */
