@@ -18,6 +18,7 @@ import com.intellij.psi.PsiConditionalExpression;
 import com.intellij.psi.PsiContinueStatement;
 import com.intellij.psi.PsiDeclarationStatement;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiEllipsisType;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiExpressionList;
@@ -583,8 +584,7 @@ final class JavaToAxolotl {
         out.append("fn ").append(name(method.getName())).append(typeParameters(method)).append("(");
         PsiParameter[] params = method.getParameterList().getParameters();
         for (int i = 0; i < params.length; i++) {
-            out.append(i == 0 ? "" : ", ").append(annotations(params[i], " ")).append(name(params[i].getName())).append(": ")
-                    .append(withNullable(type(params[i].getType()), nullable(params[i])));
+            out.append(i == 0 ? "" : ", ").append(parameter(params[i]));
         }
         out.append(")");
         String returns = type(method.getReturnType());
@@ -593,6 +593,15 @@ final class JavaToAxolotl {
                     : withNullable(returns, nullable(method)));
         }
         out.append("\n");
+    }
+
+    /** `name: Type`, or `vararg name: Type` for Java's `Type... name`, whose values the function reads as a list. */
+    private String parameter(PsiParameter parameter) {
+        PsiType type = parameter.getType();
+        boolean vararg = parameter.isVarArgs() && type instanceof PsiEllipsisType;
+        PsiType values = vararg ? ((PsiEllipsisType) type).getComponentType() : type;
+        return annotations(parameter, " ") + (vararg ? "vararg " : "") + name(parameter.getName()) + ": "
+                + withNullable(type(values), nullable(parameter));
     }
 
     /** A static method as a function, at depth 0; a method of a class, at depth 1. */
@@ -624,8 +633,7 @@ final class JavaToAxolotl {
         if (!main) {
             PsiParameter[] params = method.getParameterList().getParameters();
             for (int i = 0; i < params.length; i++) {
-                out.append(i == 0 ? "" : ", ").append(annotations(params[i], " ")).append(name(params[i].getName())).append(": ")
-                        .append(withNullable(type(params[i].getType()), nullable(params[i])));
+                out.append(i == 0 ? "" : ", ").append(parameter(params[i]));
             }
         }
         out.append(")");
@@ -1093,6 +1101,11 @@ final class JavaToAxolotl {
         }
         if (qualifier instanceof PsiThisExpression self && self.getQualifier() == null) {
             return name(ref.getReferenceName());
+        }
+        // A varargs parameter is a list in Axolotl.
+        if ("length".equals(ref.getReferenceName()) && qualifier instanceof PsiReferenceExpression values
+                && values.resolve() instanceof PsiParameter parameter && parameter.isVarArgs()) {
+            return expression(qualifier) + ".size()";
         }
         return expression(qualifier) + "." + name(ref.getReferenceName());
     }

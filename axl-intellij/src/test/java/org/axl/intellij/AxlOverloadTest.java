@@ -60,6 +60,24 @@ public class AxlOverloadTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(((AxlFile) myFixture.getFile()).functions().get(1), resolveAtCaret());
     }
 
+    public void testResolvesCallsWithMoreValuesToTheVarargOverload() {
+        myFixture.configureByText("V.axl", """
+                package app
+
+                fn f(a: String) -> String = a
+
+                fn f(vararg a: String) -> Int = a.size()
+
+                fn main() {
+                    println(<caret>f("x", "y", "z"))
+                    println(f("x"))
+                }
+                """);
+        assertEquals(((AxlFile) myFixture.getFile()).functions().get(1), resolveAtCaret());
+        assertTrue(((AxlFile) myFixture.getFile()).functions().get(1).isVararg());
+        assertFalse(((AxlFile) myFixture.getFile()).functions().get(0).isVararg());
+    }
+
     public void testResolvesImportedOverloads() {
         myFixture.addFileToProject("util/U.axl", """
                 package util

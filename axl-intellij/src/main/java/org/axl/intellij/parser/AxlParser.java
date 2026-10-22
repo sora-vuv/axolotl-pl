@@ -474,6 +474,11 @@ public final class AxlParser implements PsiParser {
     private void parameter() {
         PsiBuilder.Marker param = b.mark();
         annotations();
+        // `vararg ids: String`: a word only before the name of a parameter.
+        if (at(IDENTIFIER) && "vararg".equals(b.getTokenText()) && b.lookAhead(1) == AxlTokenTypes.of(IDENTIFIER)) {
+            b.remapCurrentToken(AxlTokenTypes.CONTEXTUAL_KEYWORD);
+            b.advanceLexer();
+        }
         if (!expect(IDENTIFIER, "parameter name expected")) {
             param.drop();
             return;
@@ -1298,11 +1303,13 @@ public final class AxlParser implements PsiParser {
         return m;
     }
 
+    /** `(a, b)`, also with the elements of a list as the last values: `(a, *rest)`. */
     private void arguments() {
         PsiBuilder.Marker m = b.mark();
         b.advanceLexer();
-        if (startsExpression()) {
+        if (startsExpression() || at(STAR)) {
             do {
+                consume(STAR);
                 expression();
             } while (consume(COMMA));
         }

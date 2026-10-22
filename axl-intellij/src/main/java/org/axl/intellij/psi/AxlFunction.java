@@ -28,6 +28,12 @@ public final class AxlFunction extends AxlNamedElement {
     }
 
     /** Null when the function returns nothing. */
+    /** Whether the last parameter is `vararg`, Java's `String...`. */
+    public boolean isVararg() {
+        List<AxlVariable> parameters = parameters();
+        return !parameters.isEmpty() && parameters.getLast().isVararg();
+    }
+
     public @Nullable AxlType returnType() {
         return findChildByClass(AxlType.class);
     }

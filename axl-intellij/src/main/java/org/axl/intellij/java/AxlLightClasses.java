@@ -240,7 +240,9 @@ public final class AxlLightClasses {
                 builder.setMethodReturnType(type(method.getReturnType()));
             }
             for (PsiParameter parameter : method.getParameterList().getParameters()) {
-                builder.addParameter(new LightParameter(parameter.getName(), type(parameter.getType()), builder, JavaLanguage.INSTANCE,
+                // The generated `String... ids$` leaves `ids` to the list its body reads.
+                String name = parameter.isVarArgs() ? parameter.getName().replaceFirst("\\$$", "") : parameter.getName();
+                builder.addParameter(new LightParameter(name, type(parameter.getType()), builder, JavaLanguage.INSTANCE,
                         modifiers(parameter), parameter.isVarArgs()));
             }
             PsiElement source = method.isConstructor() ? constructorSource(method, declaration) : methodSource(method, declaration, fileLevel);

@@ -11,6 +11,7 @@ import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.PsiType;
@@ -295,6 +296,19 @@ public class AxlTypesTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(findClass("app.Shapes.Shape").isInterface());
         assertTrue(findClass("app.Shapes.Color").isEnum());
         assertSame(shapes, findClass("app.Shapes.Circle").getContainingClass());
+    }
+
+    public void testJavaSeesVarargParametersAsVarargs() {
+        myFixture.addFileToProject("app/Strings.axl", """
+                package app
+
+                fn join(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+                """);
+        PsiMethod join = findClass("app.Strings").findMethodsByName("join", false)[0];
+        assertTrue(join.isVarArgs());
+        PsiParameter parts = join.getParameterList().getParameters()[1];
+        assertEquals("parts", parts.getName());
+        assertEquals("String...", parts.getType().getPresentableText());
     }
 
     public void testJavaSeesTheMethodsOfAnInterfaceAsAbstractAndTheirImplementations() {

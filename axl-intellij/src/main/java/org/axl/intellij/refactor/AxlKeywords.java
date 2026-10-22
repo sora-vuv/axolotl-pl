@@ -39,6 +39,12 @@ final class AxlKeywords {
 
     static List<String> at(PsiElement position) {
         PsiElement previous = PsiTreeUtil.prevCodeLeaf(position);
+        IElementType before = previous == null ? null : previous.getNode().getElementType();
+        boolean parameterStart = before == AxlTokenTypes.LPAREN || before == of(AxolotlLexer.COMMA);
+        if (parameterStart && PsiTreeUtil.findFirstParent(position, e -> e.getNode() != null
+                && e.getNode().getElementType() == AxlElementTypes.PARAMETER_LIST) != null) {
+            return List.of("vararg");
+        }
         if (previous != null && (BEFORE_EXPRESSION.contains(previous.getNode().getElementType()) || isLoopIn(previous))) {
             return EXPRESSION;
         }

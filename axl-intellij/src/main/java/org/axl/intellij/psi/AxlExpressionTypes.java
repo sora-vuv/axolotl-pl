@@ -190,6 +190,13 @@ final class AxlExpressionTypes {
             return cls == null ? null : factory(variable).createType(cls);
         }
         AxlType narrowed = AxlNarrowing.typeAt(place, variable);
+        if (narrowed == null && variable.isVararg() && variable.type() != null) {
+            // The function reads the values as a list.
+            PsiType element = of(variable.type());
+            PsiClass list = AxlResolver.findClass(variable, "java.util.List");
+            return element == null || list == null ? null
+                    : factory(variable).createType(list, element instanceof PsiPrimitiveType primitive ? primitive.getBoxedType(variable) : element);
+        }
         if (narrowed != null || variable.type() != null) {
             return of(narrowed != null ? narrowed : variable.type());
         }

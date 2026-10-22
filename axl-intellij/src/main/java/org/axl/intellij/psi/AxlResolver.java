@@ -232,7 +232,12 @@ public final class AxlResolver {
     /** The parameter types of a function or method, null for one that does not resolve; null for other elements. */
     private static @Nullable List<PsiType> parameterTypes(PsiElement callable) {
         if (callable instanceof AxlFunction function) {
-            return function.parameters().stream().map(p -> p.type() == null ? null : javaType(p.type())).toList();
+            List<PsiType> types = new ArrayList<>(function.parameters().stream().map(p -> p.type() == null ? null : javaType(p.type())).toList());
+            PsiType values = types.isEmpty() ? null : types.getLast();
+            if (function.isVararg() && values != null) {
+                types.set(types.size() - 1, values.createArrayType());
+            }
+            return types;
         }
         if (callable instanceof PsiMethod method) {
             return Arrays.stream(method.getParameterList().getParameters()).map(PsiParameter::getType).toList();
@@ -241,7 +246,7 @@ public final class AxlResolver {
     }
 
     private static boolean isVarArgs(PsiElement callable) {
-        return callable instanceof PsiMethod method && method.isVarArgs();
+        return callable instanceof PsiMethod method && method.isVarArgs() || callable instanceof AxlFunction function && function.isVararg();
     }
 
     private static boolean isApplicable(PsiElement callable, List<PsiType> arguments, Phase phase) {
@@ -265,7 +270,8 @@ public final class AxlResolver {
             return false;
         }
         for (int i = 0; i < arguments.size(); i++) {
-            PsiType parameter = i < fixed ? parameters.get(i) : ((PsiArrayType) parameters.getLast()).getComponentType();
+            PsiType parameter = i < fixed || !(parameters.getLast() instanceof PsiArrayType array) ? parameters.get(Math.min(i, fixed))
+                    : array.getComponentType();
             if (!accepts(parameter, arguments.get(i), false)) {
                 return false;
             }
@@ -324,7 +330,7 @@ public final class AxlResolver {
         PsiElement name = call ? argument.getFirstChild() : argument;
         PsiElement target = name instanceof AxlReferenceExpression ref && ref.getReference() != null ? ref.getReference().resolve() : null;
         return switch (target) {
-            case AxlVariable variable when !call -> variable.type() == null ? null : javaType(variable.type());
+            case AxlVariable variable when !call -> variable.type() == null || variable.isVararg() ? null : javaType(variable.type());
             case PsiField field when !call -> declaredType(field.getType());
             case AxlFunction function when call -> function.returnType() == null ? null : javaType(function.returnType());
             case PsiMethod method when call -> declaredType(method.getReturnType());

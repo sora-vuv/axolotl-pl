@@ -33,6 +33,12 @@ public final class AxlVariable extends AxlNamedElement {
         return getParent() instanceof AxlFile;
     }
 
+    /** `vararg ids: String`: a parameter that takes any number of values, which its function reads as a list. */
+    public boolean isVararg() {
+        ASTNode word = getNode().findChildByType(AxlTokenTypes.CONTEXTUAL_KEYWORD);
+        return word != null && word.getText().equals("vararg");
+    }
+
     public boolean isMutable() {
         return getNode().findChildByType(AxlTokenTypes.of(AxolotlLexer.VAR)) != null;
     }

@@ -569,6 +569,23 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertNotNull(named.methods().get(1).body());
     }
 
+    public void testReadsVarargParametersAndSpreadArguments() {
+        PsiFile file = myFixture.configureByText("Join.axl", """
+                package app
+
+                fn join(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+                fn vararg(vararg: Int) -> Int = vararg
+
+                fn twice(vararg parts: String) -> String = join("-", *parts) + join("+", "a", *parts)
+                """);
+        assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+        List<AxlFunction> functions = ((AxlFile) file).functions();
+        assertEquals(List.of(true, false, true), functions.stream().map(AxlFunction::isVararg).toList());
+        assertEquals("parts", functions.getFirst().parameters().getLast().getName());
+        assertEquals("vararg", functions.get(1).parameters().getFirst().getName());
+    }
+
     public void testReadsTheInterfacesAndMethodsOfAnEnum() {
         PsiFile file = myFixture.configureByText("Formats.axl", """
                 package app

@@ -147,6 +147,14 @@ public class AxlPluginTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(myFixture.getEditor().getDocument().getText().contains("sealed"));
     }
 
+    public void testCompletesVarargBeforeAParameter() {
+        myFixture.configureByText("Join.axl", "package app\n\nfn join(separator: String, <caret>) -> String = separator\n");
+        myFixture.completeBasic();
+        java.util.List<String> keywords = myFixture.getLookupElementStrings();
+        assertTrue(String.valueOf(keywords), keywords == null ? myFixture.getEditor().getDocument().getText().contains("vararg")
+                : keywords.contains("vararg") && !keywords.contains("if"));
+    }
+
     public void testCompletesOnlyValFnAndPrivateInAnInterface() {
         myFixture.configureByText("Shape.axl", "package app\n\nsealed interface Shape {\n    f<caret>\n}\n");
         myFixture.completeBasic();

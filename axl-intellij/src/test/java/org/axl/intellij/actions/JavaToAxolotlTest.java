@@ -328,6 +328,19 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(axl, axl.contains("    private fn mark() -> String {\n        return \"!\"\n    }\n"));
     }
 
+    public void testConvertsVarargsParameters() {
+        String axl = convert("Strings.java", """
+                package util;
+
+                public final class Strings {
+                    public static int count(String separator, String... parts) {
+                        return parts.length;
+                    }
+                }
+                """);
+        assertTrue(axl, axl.contains("fn count(separator: String, vararg parts: String) -> Int {\n    return parts.size()\n}"));
+    }
+
     public void testConvertsATopLevelRecordAndEnum() {
         assertEquals("package util\n\ndata class Point(val x: Int, val y: Int)\n",
                 convert("Point.java", "package util;\npublic record Point(int x, int y) {}\n"));
