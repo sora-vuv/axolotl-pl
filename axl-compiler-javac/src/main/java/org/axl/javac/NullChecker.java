@@ -2942,7 +2942,8 @@ final class NullChecker implements TaskListener {
     private static Shape shapeOf(TypeMirror type, Map<Element, Shape> bindings) {
         if (type instanceof TypeVariable variable) {
             Shape bound = bindings.getOrDefault(variable.asElement(), Shape.NONE);
-            return nullableAnnotated(type) ? new Shape(true, bound.args()) : bound;
+            // JSpecify's `@NonNull T` is `T` without null, also where `T` stands for a type with `?`.
+            return nullableAnnotated(type) ? new Shape(true, bound.args()) : nonNullAnnotated(type) ? bound.nonNull() : bound;
         }
         if (type instanceof WildcardType wildcard) {
             TypeMirror limit = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
@@ -3002,6 +3003,10 @@ final class NullChecker implements TaskListener {
 
     private static boolean nullableAnnotated(TypeMirror type) {
         return type != null && PlatformValues.hasAnnotation(type.getAnnotationMirrors(), "Nullable");
+    }
+
+    private static boolean nonNullAnnotated(TypeMirror type) {
+        return Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(type.getAnnotationMirrors(), n));
     }
 
     /** `T` without a bound is `T extends @Nullable Object` in the generated code: it stands for `String?` as well as `String`. */
