@@ -1,0 +1,31 @@
+package app
+
+import lib.Interceptor
+import lib.Lookup
+import lib.Namer
+
+// Spring passes null for the exception when the handler did not throw.
+class Timing : Interceptor {
+    fn afterCompletion(request: String, ex: Exception) {
+        println(request)
+    }
+}
+
+class Names : Namer {
+    fn name(definition: String) -> String? = null
+}
+
+// Overrides that keep what the interface says, and one of Java code without nullness annotations, which says nothing.
+class Quiet : Interceptor {
+    fn afterCompletion(request: String, ex: Exception?) {
+        println(request)
+    }
+}
+
+class Fixed : Namer {
+    fn name(definition: String) -> String = definition
+}
+
+class Cache : Lookup {
+    fn find(key: String) -> String? = null
+}

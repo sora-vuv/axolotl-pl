@@ -2094,12 +2094,60 @@ final class NullChecker implements TaskListener {
 
         @Override
         public Void visitMethod(MethodTree method, Void unused) {
+            checkOverride(method);
             // What one function checked says nothing about another.
             Map<Element, Origin> outer = state;
             state = new HashMap<>();
             super.visitMethod(method, unused);
             state = outer;
             return null;
+        }
+
+        /**
+         * `ex: Exception` for the `@Nullable Exception ex` of `HandlerInterceptor.afterCompletion`, which Spring passes
+         * null to, and `-> String?` for a result that null-marked code declares not null, which its callers count on.
+         * NullAway reports the same in Java's words, and not in a file with other errors.
+         */
+        private void checkOverride(MethodTree tree) {
+            if (!(trees.getElement(getCurrentPath()) instanceof ExecutableElement method) || method.getKind() != ElementKind.METHOD
+                    || !(method.getEnclosingElement() instanceof TypeElement owner)) {
+                return;
+            }
+            boolean found = false;
+            for (ExecutableElement inherited : NullAwayReports.overridden(method, owner, elements, types)) {
+                String declaring = inherited.getEnclosingElement().getSimpleName().toString();
+                List<? extends TypeMirror> inheritedTypes = ((ExecutableType) inherited.asType()).getParameterTypes();
+                for (int i = 0; i < method.getParameters().size() && i < inherited.getParameters().size(); i++) {
+                    VariableElement own = method.getParameters().get(i);
+                    VariableElement given = inherited.getParameters().get(i);
+                    boolean nullable = PlatformValues.isNullable(given, given.asType())
+                            || PlatformValues.hasAnnotation(inheritedTypes.get(i).getAnnotationMirrors(), "Nullable");
+                    if (nullable && !own.asType().getKind().isPrimitive() && !PlatformValues.isNullable(own, own.asType())) {
+                        found |= overrideProblem(tree.getParameters().get(i), "the parameter `" + own.getSimpleName() + "` of `"
+                                + method.getSimpleName() + "` may be null in `" + declaring + "`; declare it `" + own.getSimpleName()
+                                + ": " + Messages.axlType(own.asType().toString()) + "?`");
+                    }
+                }
+                TypeMirror result = inherited.getReturnType();
+                if (PlatformValues.isNullable(method, method.getReturnType()) && PlatformValues.trusted(inherited)
+                        && (result.getKind() == TypeKind.DECLARED || result.getKind() == TypeKind.ARRAY)
+                        && !PlatformValues.isNullable(inherited, result)) {
+                    String type = Messages.axlType(method.getReturnType().toString()).replaceFirst("\\?$", "");
+                    found |= overrideProblem(tree, "the result of `" + method.getSimpleName() + "` is not null in `" + declaring
+                            + "`; declare it `-> " + type + "` and return a value that is not null");
+                }
+            }
+            if (found && nullAway != null) {
+                nullAway.overrideChecked(unit.getSourceFile().toUri(), start(unit, tree), end(unit, tree));
+            }
+        }
+
+        /** Reports one problem of an override at a parameter or the method, though it overrides several methods. */
+        private boolean overrideProblem(Tree at, String message) {
+            if (reporting && reports.stream().noneMatch(r -> r.tree() == at && r.unit() == unit)) {
+                reports.add(new Report(PREFIX + message, at, at, unit));
+            }
+            return true;
         }
 
         /** Marks the values known to be non-null where the condition has the given value. */

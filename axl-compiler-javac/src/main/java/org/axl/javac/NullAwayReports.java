@@ -54,11 +54,16 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
     private static final Pattern NULLABLE = Pattern.compile("@(?:[\\w.]+\\.)?Nullable ");
     private static final Pattern OVERRIDE =
             Pattern.compile("^\\[NullAway] .+, but overridden method .+, which has mismatched type parameter nullability");
+    private static final Pattern NULLABILITY_OVERRIDE = Pattern.compile("^\\[NullAway] (?:parameter \\S+ is @NonNull, but "
+            + "parameter in superclass method .+ is @Nullable|method returns @Nullable, but superclass method .+ returns @NonNull)");
 
     private record Reported(URI file, long start) {}
 
     /** An error about a value whose type arguments lack only `?`, which waits for what NullChecker infers for them. */
     private record Held(JCDiagnostic diagnostic, Reported at, Tree value) {}
+
+    /** A method whose override of a parameter's or the result's `?` NullChecker reported. */
+    private record Checked(URI file, long start, long end) {}
 
     private final Trees trees;
     private final Elements elements;
@@ -67,6 +72,8 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
     private final Map<URI, CompilationUnitTree> units = new HashMap<>();
     private final List<Held> held = new ArrayList<>();
     private final Set<Tree> inferred = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<Held> overrides = new ArrayList<>();
+    private final List<Checked> checkedOverrides = new ArrayList<>();
     private boolean errors;
 
     NullAwayReports(BasicJavacTask task) {
@@ -105,6 +112,12 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
                     return;
                 }
             }
+            // NullChecker says in Axolotl's words what NullAway says of an override that changes a `?`, and also in a file
+            // with other errors, which Error Prone skips.
+            if (NULLABILITY_OVERRIDE.matcher(message).find()) {
+                overrides.add(new Held(diagnostic, new Reported(file, start), null));
+                return;
+            }
             // Java code without nullness annotations says nothing about its type arguments, so an override may add `?`.
             if (OVERRIDE.matcher(message.lines().findFirst().orElse("").strip()).matches() && units.containsKey(file)
                     && overridesUnannotated(units.get(file), start)) {
@@ -124,7 +137,15 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
         inferred.add(value);
     }
 
-    /** Reports the held errors whose values NullChecker did not find to have the `?` they need. */
+    /** NullChecker reported that the method between the positions changes the `?` of a method it overrides. */
+    void overrideChecked(URI file, long start, long end) {
+        checkedOverrides.add(new Checked(file, start, end));
+    }
+
+    /**
+     * Reports the held errors whose values NullChecker did not find to have the `?` they need, and those about
+     * overrides that it did not report.
+     */
     void release() {
         for (Held h : held) {
             if (!inferred.contains(h.value())) {
@@ -133,7 +154,16 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
                 prev.report(h.diagnostic());
             }
         }
+        for (Held h : overrides) {
+            if (checkedOverrides.stream().noneMatch(c -> c.file().equals(h.at().file()) && c.start() <= h.at().start()
+                    && h.at().start() <= c.end())) {
+                reported.add(h.at());
+                errors = true;
+                prev.report(h.diagnostic());
+            }
+        }
         held.clear();
+        overrides.clear();
     }
 
     /** Whether javac or a check reported an error so far. */
@@ -219,20 +249,27 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
                 || !(method.getEnclosingElement() instanceof TypeElement owner)) {
             return false;
         }
-        List<ExecutableElement> overridden = new ArrayList<>();
-        collectOverridden(method, owner, owner.asType(), overridden);
+        List<ExecutableElement> overridden = overridden(method, owner, elements, types);
         return !overridden.isEmpty() && overridden.stream().noneMatch(PlatformValues::trusted);
     }
 
-    private void collectOverridden(ExecutableElement method, TypeElement owner, TypeMirror type, List<ExecutableElement> found) {
+    /** The methods of the supertypes of owner that its method overrides. */
+    static List<ExecutableElement> overridden(ExecutableElement method, TypeElement owner, Elements elements, Types types) {
+        List<ExecutableElement> found = new ArrayList<>();
+        collectOverridden(method, owner, owner.asType(), found, elements, types);
+        return found;
+    }
+
+    private static void collectOverridden(ExecutableElement method, TypeElement owner, TypeMirror type, List<ExecutableElement> found,
+                                          Elements elements, Types types) {
         for (TypeMirror supertype : types.directSupertypes(type)) {
             if (types.asElement(supertype) instanceof TypeElement parent) {
                 for (ExecutableElement candidate : ElementFilter.methodsIn(parent.getEnclosedElements())) {
-                    if (elements.overrides(method, candidate, owner)) {
+                    if (elements.overrides(method, candidate, owner) && !found.contains(candidate)) {
                         found.add(candidate);
                     }
                 }
-                collectOverridden(method, owner, supertype, found);
+                collectOverridden(method, owner, supertype, found, elements, types);
             }
         }
     }
