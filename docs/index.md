@@ -41,7 +41,9 @@ and the only library is `axl-runtime`, five small classes.
 
 - [Getting started](getting-started.md) builds a first project in ten minutes.
 - [Installation](install.md) covers Gradle, Maven, the command line and the editors.
+- [A tour of Axolotl](tour.md) shows the language in ten short examples.
 - [The language](language.md) describes every construct.
+- [Frameworks](frameworks.md) covers Spring, Micronaut, JPA, Jackson and the test libraries.
 - [Migrating from Java](migration.md) and [leaving Axolotl](leaving.md) explain how to move code in
   and out.
 - [FAQ](faq.md) answers common questions, most of them about NullAway.

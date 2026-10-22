@@ -205,5 +205,5 @@ value and fails the test if it throws.
 ## Next steps
 
 - Set up your editor: [installation](install.md).
-- Read [the language](language.md) and the [expansion table](expansion.md).
+- Take [the tour](tour.md), then read [the language](language.md) and the [expansion table](expansion.md).
 - Bring existing code over with [migrating from Java](migration.md).

@@ -4,6 +4,7 @@ Axolotl translates to readable Java 21. Every `.axl` file becomes one Java class
 static methods. This page describes the language one construct at a time. Each chapter starts with the basics,
 then the common errors, then the edge cases.
 
+- New to Axolotl? Start with [the tour](tour.md), which shows each construct in one example.
 - [The expansion table](expansion.md) lists the exact Java for each construct.
 - [Frameworks](frameworks.md) covers Spring, Micronaut, JPA, Jackson, Bean Validation, picocli, Mockito and JUnit.
 - [The null-safety reference](null-safety.md) lists the JDK and library methods that the null rules treat specially.
