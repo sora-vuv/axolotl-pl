@@ -1,0 +1,5 @@
+package app
+
+fn change(s: String) {
+    s[0] = 'x'
+}

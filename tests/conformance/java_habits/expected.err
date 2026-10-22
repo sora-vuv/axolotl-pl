@@ -43,6 +43,9 @@ AXL001 app/RawString.axl:4:15: error: Axolotl has no raw strings or text blocks 
 AXL001 app/SplitIndex.axl:5:25: error: Axolotl has no `[]` indexing, and `split` gives a Java array; read it as a list: `List.of(x.split(":")).get(0)`
 AXL001 app/StaticFn.axl:3:1: error: Axolotl has no `static`; remove it: functions and values at the top of a file need no object
 AXL001 app/StaticImport.axl:3:1: error: Axolotl has no `import static`; import a function with `import fn java.lang.Math.max`, and a constant with `import val`
+AXL001 app/StringIndex.axl:3:37: error: Axolotl has no `[]` indexing, and `s` is a `String`; read a character with `charAt`: `s.charAt(0)`
+AXL001 app/StringIndex.axl:7:16: error: Axolotl has no `[]` indexing, and `word` is a `String`; read a character with `charAt`: `word.charAt(1)`
+AXL001 app/StringIndexAssign.axl:4:6: error: Axolotl has no `[]` indexing, and `s` is a `String`, which cannot change; build the new text with a `StringBuilder` and its `setCharAt`
 AXL001 app/SuperWildcard.axl:5:24: error: Axolotl has no bounded wildcards such as `? super String`; write `Comparator<String>`, or `*` for any type
 AXL001 app/Switch.axl:5:5: error: Axolotl has `when` instead of `switch`: `when (n) { 1 -> ... else -> ... }`
 AXL001 app/Synchronized.axl:6:5: error: Axolotl has no `synchronized`; use a class of `java.util.concurrent`, such as `ConcurrentHashMap`, `AtomicInteger` or `ReentrantLock`

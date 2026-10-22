@@ -883,6 +883,13 @@ final class Habits {
         Boolean array = kind == null ? null : !kind.isEmpty();
         String buffer = kind != null && kind.endsWith("Array") ? kind.replace("Array", "Buffer") : null;
         String set = afterValue && type(tokens, previous) == AxolotlLexer.IDENTIFIER ? elementAssignment(tokens, i) : null;
+        if ("String".equals(kind)) {
+            return set != null
+                    ? "Axolotl has no `[]` indexing, and `" + before + "` is a `String`, which cannot change; build the new text with a "
+                    + "`StringBuilder` and its `setCharAt`"
+                    : "Axolotl has no `[]` indexing, and `" + before + "` is a `String`; read a character with `charAt`: `" + before
+                    + ".charAt(" + index + ")`";
+        }
         if (set != null && buffer != null) {
             return "Axolotl has no `[]` indexing, and `" + before + "` is a `" + kind + "`; to change an element, write `" + buffer
                     + ".wrap(" + before + ").put(" + set + ")`, with `import java.nio." + buffer + "`, which writes through to the array";
@@ -951,21 +958,31 @@ final class Habits {
     /**
      * What the local named name, declared before the token at i, holds: `CharArray` or `ByteArray` for a
      * buffer (`CharArray(n)`, `toCharArray()`, `getBytes()`, or a parameter of that type), `array` for
-     * another Java array (`split` or another array-giving method), an empty string for another value,
-     * null when no declaration is found, as for a parameter.
+     * another Java array (`split` or another array-giving method), `String` for a string (a string literal or
+     * a declared `String`), an empty string for another value, null when no declaration is found, as for an
+     * untyped parameter.
      */
     private static String arrayKind(List<Token> tokens, int i, String name) {
         for (int j = i - 1; j >= 0; j--) {
             boolean named = type(tokens, j) == AxolotlLexer.IDENTIFIER && text(tokens, j).equals(name);
             int next = SourceParser.nextCode(tokens, j);
-            if (named && type(tokens, next) == AxolotlLexer.COLON && BUFFERS.contains(text(tokens, SourceParser.nextCode(tokens, next)))) {
-                return text(tokens, SourceParser.nextCode(tokens, next));
+            int typeName = SourceParser.nextCode(tokens, next);
+            if (named && type(tokens, next) == AxolotlLexer.COLON && BUFFERS.contains(text(tokens, typeName))) {
+                return text(tokens, typeName);
+            }
+            if (named && type(tokens, next) == AxolotlLexer.COLON && text(tokens, typeName).equals("String")) {
+                return "String";
             }
             boolean declared = named && type(tokens, next) == AxolotlLexer.ASSIGN
                     && (type(tokens, SourceParser.previousCode(tokens, j)) == AxolotlLexer.VAL
                     || type(tokens, SourceParser.previousCode(tokens, j)) == AxolotlLexer.VAR);
             if (!declared) {
                 continue;
+            }
+            int value = SourceParser.nextCode(tokens, next);
+            if (type(tokens, value) == AxolotlLexer.STRING_LITERAL
+                    && type(tokens, SourceParser.nextCode(tokens, value)) != AxolotlLexer.DOT) {
+                return "String";
             }
             int line = tokens.get(j).getLine();
             for (int k = next; type(tokens, k) != Token.EOF && tokens.get(k).getLine() == line; k = SourceParser.nextCode(tokens, k)) {
