@@ -78,7 +78,7 @@ axl {
     javaRelease = 21     // --release, unless the task sets its own
     inlineElvis = false  // expand statement-level ?: without a lambda
     paramChecks = true   // check non-null parameters of public functions and constructors on entry; false leaves the checks out
-    allOpen = listOf()   // annotations, besides Spring's, whose classes stay open to framework subclasses
+    allOpen = listOf()   // annotations, besides Spring's and Micronaut's, whose classes stay open to framework subclasses, and classes to leave open
     trustedPackages = listOf()   // packages strict null mode trusts, such as "com.fasterxml.jackson"
     smap = true          // classes report .axl files and lines (stack traces, debuggers); false keeps the Java lines
     strictNull = false   // treat values from unannotated Java code as nullable

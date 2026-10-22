@@ -36,7 +36,7 @@ The server looks for module descriptions in the workspace:
 }
 ```
 
-`allOpen` lists the build's own annotations that leave a class open to the subclasses frameworks make, as `--all-open`
+`allOpen` lists the build's own annotations that leave a class open to the subclasses frameworks make, and classes of the build to leave open, as `--all-open`
 and the plugins' `allOpen` do. `trustedPackages` lists what strict null mode trusts, as `--trust` does. `axlLspConfig` and `axl:lsp-config` write it from the build's setting.
 
 A description of several modules lists them under `"modules"`, each with the fields above. A

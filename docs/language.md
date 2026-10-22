@@ -87,7 +87,9 @@ Axolotl has no bounded wildcards (`? extends T`, `? super T`). A parameter that 
   block and closes it after, also when the block throws. The `else` handles what opening, the block or
   `close()` throws, a call or a `throw`; it is needed when `close()` declares a checked exception. Without it, the error names the resource whose `close()` throws: `close()` of `BufferedReader` can
   throw `IOException`. `use (hold(lock)) { ... }` holds a resource that the block does not read, such as a lock or a
-  scope; it is closed the same way, and the `else` works as with a name.
+  scope: `hold` is your own function that gives an `AutoCloseable`, such as `fn hold(lock: Lock) -> Locked {
+  lock.lock(); return Locked(lock) }` with `class Locked(private val lock: Lock) : AutoCloseable { fn close() {
+  lock.unlock() } }`; a constructor call works too. The resource is closed the same way, and the `else` works as with a name.
 - `for (x in xs) { ... }` goes over a `List`, a `Set`, any `Iterable` or an array. `x` is a `val`.
 - `for (i in 0 until n) { ... }` counts from 0 to n - 1, `for (i in 1..n)` from 1 to n and `for (i in n downTo 0)` down to 0,
   each with an optional `step k`, such as `for (k in -d..d step 2)`. Bounds and step are `Int` or `Long`, also where only javac knows their type, such as a chain of
@@ -309,8 +311,8 @@ or the case away from `equals`, `hashCode` or `toString` with their parameters, 
 overrides nothing and gets a warning. On a class parameter, `class Svc(@Qualifier("fast") private val store: Store)`,
 an annotation goes where its `@Target` allows: on the constructor parameter, and also on the field when it may stand
 there, as Java does for a record component. So Spring's `@Qualifier`, Jackson's `@JsonProperty` and Bean Validation's
-constraints are seen by constructor injection, deserialization and validation. Spring's `@Autowired` and `@Value` go on
-the parameter only, since Spring would inject the field again; JPA's `@Id` and `@Column`, which take no parameter, go on
+constraints are seen by constructor injection, deserialization and validation. Spring's `@Autowired` and `@Value`, and
+Micronaut's `@Value` and `@Property`, go on the parameter only, since the framework would inject the field again; JPA's `@Id` and `@Column`, which take no parameter, go on
 the field. `${...}` in annotation arguments is left to the framework without a warning. Nullness is not an annotation
 but part of the type, so the nullness annotations of JSpecify, JetBrains, JSR-305 (`javax.annotation`), Jakarta, the
 Checker Framework, Android, Spring (`org.springframework.lang`), Lombok, SpotBugs, Eclipse and Reactor are rejected in
@@ -318,8 +320,9 @@ favor of `T?`; Bean Validation's `@NotNull` is a check at run time and is accept
 puts it on the type next to `@Nullable`, which Error Prone's MultipleNullnessAnnotations would report; the plugins and
 `axl` turn that check off for generated code. picocli's `@Option` and `@Parameters`, Spring's `@Autowired` and
 `@Value`, `@Inject`, Mockito's `@Mock` and Spring's `@MockitoBean` set a field by reflection once the object is built,
-also a final one: on a `val` property they get a warning, so declare such a property with `var`, or take the value as a
-class parameter where the framework supports constructor injection.
+also a final one; Micronaut's `@Value`, `@Property` and `@Inject` set only a field that is not final and leave a `val` at
+its first value without a word. On a `val` property all of them get a warning: declare such a property with `var` or
+`late var`, or take the value as a class parameter where the framework supports constructor injection.
 
 Spring gives some annotations their behaviour through a subclass of the class: a CGLIB proxy for `@Transactional`,
 `@Cacheable`, `@Async`, `@Validated`, `@Retryable`, `@PreAuthorize`, `@Secured` and `@Repository`'s exception
@@ -327,16 +330,30 @@ translation, and an enhanced class for `@Configuration`. A class that carries on
 it `@Service`, `@Repository`, `@Controller`, `@RestController` and `@Configuration`), `jakarta.transaction.Transactional`
 or `@SpringBootTest`, on itself or on one of its methods, is therefore not final in the generated Java; annotations that
 carry one of them count too. `--all-open com.example.Proxied` (repeatable, or separated by commas) and `allOpen` in the
-Gradle and Maven plugins add your own. Axolotl code still cannot extend such a class; Java code and frameworks can. Spring's
+Gradle and Maven plugins add your own annotations, and classes of the build by name. Axolotl code still cannot extend such a class; Java code and frameworks can. Spring's
 proxy is a subclass object with fields of its own, left at 0 or null, that passes method calls on to the bean. Reading or
 setting a property of such a class from outside it (`svc.calls`, `svc.calls = 0`) is therefore an error: read and set the
 state through methods, such as `fn calls() -> Int = calls` next to `var calls`, or the `calls()` that an interface's
 `val calls: Int` gives. Inside the class only `this` is sure to be the object itself: another object of the class, such
 as the `other` of `equals` or `compareTo`, may be a proxy too, so `other.balance` is an error there as well; call a
-method of it, `other.balance()`. The message names the annotation that opened a class of `allOpen`. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
+method of it, `other.balance()`. The message says what opened a class that Spring did not: an annotation that carries
+Micronaut's `@Around`, such as `@Timed`, an annotation that `allOpen` lists or one that carries it, a class that
+`allOpen` names, or Micronaut's validation. A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
 parameters that JPA calls before it sets the fields. Axolotl code cannot call it, and the class stays final, so lazy
 associations are loaded eagerly. Do not add `@Entity` to `allOpen`: Hibernate's lazy proxies would answer field reads
 with null.
+
+Micronaut gives its advice through a subclass it generates at compile time, whose constructor calls the class's own. A
+class that carries `@Around`, `@Introduction` or an interceptor binding, on itself or on a method and also through other
+annotations (Micronaut's `@Retryable`, `@CircuitBreaker`, `@Cacheable`, `@CachePut`, `@CacheInvalidate`,
+`@Transactional`, `@Validated`, `@Async`, `@Refreshable` and `@MockBean`, and an interceptor's own annotation such as
+`@Timed`), is not final in the generated Java either. Neither is a Micronaut bean, such as a `@Controller` or a
+`@Singleton`, whose methods take or return values with `@Valid` or a constraint such as `@NotBlank`, since Micronaut
+Validation checks them through such a subclass. A class that tests replace with `@MockBean` is proxied when the tests
+compile, after the main classes are made: name it in `allOpen`, `allOpen = listOf("app.Main.Prices")`, or replace it
+with a test `@Factory` method that carries `@Singleton @Replaces(Prices.class)` and returns `Mockito.mock(Prices.class)`,
+which needs no subclass. Build a Micronaut application with `axl` by giving its annotation processors with
+`--processor-path`.
 
 ## Enumerations
 
@@ -558,6 +575,10 @@ not be null`. A deserializer such as Jackson builds the record through this cons
 `List<String>` and a missing `String` field fail there; Spring answers 400. Nested collections are not scanned. A
 missing `Int`, `Long`, `Boolean` or `Double` field is not null but 0 or false, which Jackson decides:
 `spring.jackson.deserialization.fail-on-null-for-primitives=true` rejects both `null` and a missing value.
+Micronaut Serialization leaves empty collections out of the JSON it writes (its default inclusion is `NON_EMPTY`), so
+`Page(List.of(), 0)` becomes `{"count":0}`, and reading it back fails in the constructor; set
+`micronaut.serde.serialization.inclusion: always` in `application.yml`. Java would build the record with a null list
+without a word.
 `--no-param-checks`, or `paramChecks = false` in the Gradle and Maven plugins, leaves the checks out.
 
 ## Errors as values
@@ -604,8 +625,10 @@ fn doubled(s: String) -> Result<Int, String> {
   commits whatever it wrote before. Return `Err` before the first write, as checks of the input do, or, after a write,
   mark the transaction for rollback before returning:
   `TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()` (from
-  `org.springframework.transaction.interceptor`). A failure that should always undo the writes can also be thrown, and
-  caught outside the transactional method.
+  `org.springframework.transaction.interceptor`). With Micronaut, inject `TransactionOperations<Connection>` and mark
+  the transaction before returning `Err`: `transactions.findTransactionStatus().ifPresent({ status ->
+  status.setRollbackOnly() })`. A failure that should always undo the writes can also be thrown, and caught outside
+  the transactional method.
 - `==` on strings, data classes and other values that define their own equality is an error: it would
   compare the objects, not their values; write `a.equals(b)`. `==` on numbers, booleans and enum constants
   compares the values, also for numbers taken from a collection, such as `xs.get(0) == xs.get(1)` on a
