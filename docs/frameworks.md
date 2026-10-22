@@ -1,0 +1,163 @@
+# Frameworks
+
+Axolotl classes are plain Java classes and records, so frameworks see them as they see Java code. A few rules exist
+because frameworks subclass classes, set fields by reflection or build records from JSON. This page collects them;
+[the language](language.md) describes the rest.
+
+## Annotations on class parameters
+
+An annotation of a class parameter, `class Svc(@Qualifier("fast") private val store: Store)`, goes where its
+`@Target` allows: on the constructor parameter, and also on the field when it may stand there, as Java does for a
+record component. So Spring's `@Qualifier`, Jackson's `@JsonProperty` and Bean Validation's constraints are seen by
+constructor injection, deserialization and validation.
+
+- Spring's `@Autowired` and `@Value`, and Micronaut's `@Value` and `@Property`, go on the parameter only, since the
+  framework would inject the field again.
+- JPA's `@Id` and `@Column`, which take no parameter, go on the field.
+- `${...}` in annotation arguments, such as `@Value("${app.zone:UTC}")`, is left to the framework without a string
+  template warning.
+
+## Fields that frameworks set
+
+picocli's `@Option` and `@Parameters`, Spring's `@Autowired` and `@Value`, `@Inject`, Mockito's `@Mock` and Spring's
+`@MockitoBean` set a field by reflection once the object is built, also a final one; Micronaut's `@Value`, `@Property`
+and `@Inject` set only a field that is not final and leave a `val` at its first value without a word. On a `val`
+property all of them get a warning (AXL008): declare such a property with `var` or `late var`, or take the value as a
+class parameter where the framework supports constructor injection.
+
+A [late property](language.md#late-properties), `late var spec: CommandSpec`, is the usual form for values a framework
+sets after it makes the object: picocli's `@Spec`, `@Parameters` and `@ParentCommand`, Mockito's `@Mock`, JUnit's
+`@TempDir` and `@Autowired` fields. It needs no `?` or `!!`.
+
+## Classes that frameworks subclass
+
+An Axolotl class is final in Java, except where a framework needs a subclass.
+
+Spring gives some annotations their behaviour through a subclass of the class: a CGLIB proxy for `@Transactional`,
+`@Cacheable`, `@Async`, `@Validated`, `@Retryable`, `@PreAuthorize`, `@Secured` and `@Repository`'s exception
+translation, and an enhanced class for `@Configuration`. A class that carries one of these, or `@Component` (and through
+it `@Service`, `@Repository`, `@Controller`, `@RestController` and `@Configuration`), `jakarta.transaction.Transactional`
+or `@SpringBootTest`, on itself or on one of its methods, is therefore not final in the generated Java; annotations that
+carry one of them count too.
+
+Micronaut gives its advice through a subclass it generates at compile time, whose constructor calls the class's own. A
+class that carries `@Around`, `@Introduction` or an interceptor binding, on itself or on a method and also through other
+annotations (Micronaut's `@Retryable`, `@CircuitBreaker`, `@Cacheable`, `@CachePut`, `@CacheInvalidate`,
+`@Transactional`, `@Validated`, `@Async`, `@Refreshable` and `@MockBean`, and an interceptor's own annotation such as
+`@Timed`), is not final in the generated Java either. Neither is a Micronaut bean, such as a `@Controller` or a
+`@Singleton`, whose methods take or return values with `@Valid` or a constraint such as `@NotBlank`, since Micronaut
+Validation checks them through such a subclass.
+
+`--all-open com.example.Proxied` (repeatable, or separated by commas), `allOpen` in the Gradle and Maven plugins and
+`"allOpen"` in `axl.json` add your own annotations, and classes of the build by name. Axolotl code still cannot extend
+such a class (AXL001); Java code and frameworks can.
+
+### Proxied fields
+
+Spring's proxy is a subclass object with fields of its own, left at 0 or null, that passes method calls on to the
+bean. Reading or setting a property of such a class from outside it (`svc.calls`, `svc.calls = 0`) is therefore an
+error (AXL100): read and set the state through methods, such as `fn calls() -> Int = calls` next to `var calls`, or
+the `calls()` that an interface's `val calls: Int` gives. Inside the class only `this` is sure to be the object itself:
+another object of the class, such as the `other` of `equals` or `compareTo`, may be a proxy too, so `other.balance` is
+an error there as well; call a method of it, `other.balance()`. The check runs in the javac plugin, so it also covers
+beans whose type only javac knows, such as the result of `getBean`.
+
+The message says what opened a class that Spring did not: an annotation that carries Micronaut's `@Around`, such as
+`@Timed`, an annotation that `allOpen` lists or one that carries it, a class that `allOpen` names, or Micronaut's
+validation.
+
+### Mocked beans in Micronaut tests
+
+A class that tests replace with `@MockBean` is proxied when the tests compile, after the main classes are made: name it
+in `allOpen`, `allOpen = listOf("app.Main.Prices")`, or replace it with a test `@Factory` method that carries
+`@Singleton @Replaces(Prices.class)` and returns `Mockito.mock(Prices.class)`, which needs no subclass.
+
+## JPA entities
+
+A class JPA creates, with `@Entity`, `@Embeddable` or `@MappedSuperclass`, gets a protected constructor without
+parameters that JPA calls before it sets the fields. Axolotl code cannot call it, and the class stays final, so lazy
+associations are loaded eagerly. Do not add `@Entity` to `allOpen`: Hibernate's lazy proxies would answer field reads
+with null.
+
+## JSON: Jackson and Micronaut Serialization
+
+The constructor of a public data class checks its non-null parameters, and the elements of its `List`, `Set` and
+`Collection` fields and the keys and values of its `Map` fields whose types do not take null (see
+[Java code calling Axolotl](language.md#java-code-calling-axolotl)). A deserializer such as Jackson builds the record
+through this constructor, so `["a", null]` for a `List<String>` and a missing `String` field fail there, with
+`parameter tags[1] of the Request constructor must not be null`; Spring answers 400. Java would build the record with
+a null list without a word.
+
+- A missing `Int`, `Long`, `Boolean` or `Double` field is not null but 0 or false, which Jackson decides:
+  `spring.jackson.deserialization.fail-on-null-for-primitives=true` rejects both `null` and a missing value.
+- Micronaut Serialization leaves empty collections out of the JSON it writes (its default inclusion is `NON_EMPTY`),
+  so `Page(List.of(), 0)` becomes `{"count":0}`, and reading it back fails in the constructor; set
+  `micronaut.serde.serialization.inclusion: always` in `application.yml`.
+- Jackson's `TypeReference` and Spring's `ParameterizedTypeReference` are written as anonymous subclasses with empty
+  braces: `TypeReference<List<Book>>() {}` (see [Type tokens](language.md#type-tokens)).
+
+## Bean Validation
+
+Bean Validation's `@NotNull` is a check at run time and is accepted, while the nullness annotations of other libraries
+are rejected in favor of `T?` (see [Nullness annotations](language.md#nullness-annotations)). On a nullable field its
+`@Target` puts it on the type next to `@Nullable`, which Error Prone's MultipleNullnessAnnotations would report; the
+plugins and `axl` turn that check off for generated code.
+
+## Transactions and `Result`
+
+`@Transactional` rolls back when the method throws; a method that returns `Err` returns normally, so the transaction
+commits whatever it wrote before. Return `Err` before the first write, as checks of the input do, or, after a write,
+mark the transaction for rollback before returning:
+`TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()` (from
+`org.springframework.transaction.interceptor`). With Micronaut, inject `TransactionOperations<Connection>` and mark
+the transaction before returning `Err`: `transactions.findTransactionStatus().ifPresent({ status ->
+status.setRollbackOnly() })`. A failure that should always undo the writes can also be thrown, and caught outside
+the transactional method.
+
+## Callbacks that throw checked exceptions
+
+A method that implements a framework's Java method may throw the checked exceptions that method declares:
+`doFilterInternal` of Spring's `OncePerRequestFilter` calls `chain.doFilter(request, response)`, and `mapRow` of a
+`RowMapper` calls `rs.getLong("id")`. A private function used only as a method reference, `jdbc.query(sql,
+Main::mapAuthor)`, may do the same. See [Checked exceptions](language.md#checked-exceptions).
+
+## Strict null mode and libraries
+
+[Strict null mode](language.md#java-code-without-nullness-annotations) trusts packages annotated with Spring's
+`@NonNullApi` and `@NonNullFields`, as it trusts `@NullMarked` code; Spring 6 annotates its own packages so. It also
+trusts SLF4J's `LoggerFactory`, AssertJ's assertions, Mockito's and BDDMockito's mocks, stubs and verifications, and
+JUnit's `assertThrows`, `assertThrowsExactly` and `assertInstanceOf`. Jackson and picocli are not trusted, since
+`JsonNode.get`, `readValue` of `null` and unset option getters return null; a project that wants them trusted names
+them:
+
+```kotlin
+axl {
+    strictNull = true
+    trustedPackages = listOf("com.fasterxml.jackson", "picocli")
+}
+```
+
+`--trust <package>`, Maven's `axl.trustedPackages` and `"trustedPackages"` in `axl.json` do the same. The details are in
+[the null-safety reference](null-safety.md#what-strict-mode-trusts).
+
+## JUnit and Mockito
+
+A class whose methods carry `@Test` is a JUnit test class, and the assertions are imported as functions:
+`import fn org.junit.jupiter.api.Assertions.assertEquals`.
+
+- A nested JUnit class (`@Nested`) cannot be written, because Axolotl has no nested classes; use separate test files,
+  or a Java test class.
+- `Assertions.fail` is not an exit: after it the compiler still wants a value or a `return`. Write
+  `throw AssertionError("...")` instead.
+- A Java method that declares a checked exception is called in a test as
+  `attempt client.send(request, handler) else e -> throw IllegalStateException(e)`, which gives its value and fails
+  the test if it throws.
+- Mockito's `when` is a keyword in Axolotl and is written in backticks: ``Mockito.`when`(supplier.get()).thenReturn("x")``
+  or `` import fn org.mockito.Mockito.`when` ``.
+- Fields set by `@Mock`, `@TempDir` or `@MockitoBean` are `late var` properties.
+
+## Building a Micronaut application with `axl`
+
+`axl build`, `check` and `run` take `--processor-path <path>` and run its annotation processors, such as Micronaut's;
+without them the application has no beans. Processors on `-cp` get a warning. The classes keep their parameter names
+(`-parameters`). See [the command line](install.md#command-line).

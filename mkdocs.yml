@@ -20,6 +20,8 @@ nav:
   - Getting started: getting-started.md
   - Installation: install.md
   - The language: language.md
+  - Frameworks: frameworks.md
+  - Null-safety reference: null-safety.md
   - Expansion rules: expansion.md
   - Migrating from Java: migration.md
   - Leaving Axolotl: leaving.md

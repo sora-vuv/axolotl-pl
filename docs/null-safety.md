@@ -1,0 +1,112 @@
+# Null-safety reference
+
+The rules of null safety are in [the language](language.md#null-safety). This page lists the JDK and library methods
+that those rules treat specially. The lists are kept in the compiler as tables (`PlatformValues` and `NullChecker`),
+because Java's documentation, not its types, says which methods give or reject null; [Decisions](decisions.md)
+explains why.
+
+## JDK methods that may return null
+
+These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level
+`val` inferred from one of them is nullable.
+
+Methods that return null when there is no value:
+
+- `Map.get`, and `put`, `remove`, `putIfAbsent` and `replace` of a `Map` (the previous value) and its
+  `computeIfPresent` (for a missing key);
+- `poll` and `peek` of a `Queue`, `pollFirst`, `peekFirst` and the like of a `Deque`;
+- the navigation methods of `NavigableMap` and `NavigableSet` (`ceiling`, `firstEntry`, ...);
+- `AtomicReference.get`, `getAndSet`, `getAndUpdate`, `getAcquire`, `getPlain`, `compareAndExchange` and the like;
+- `ThreadLocal.get`;
+- `ReferenceQueue.poll` and `CompletionService.poll`.
+
+`getFirst`, `element` and `pop`, which throw instead, are not nullable.
+
+Methods documented to return null in normal use:
+
+- settings: `System.getenv` and `getProperty`, `Integer.getInteger`, `Long.getLong`, `Properties.getProperty`,
+  `System.console`;
+- input that ends: `BufferedReader.readLine` and `Console.readLine` (at the end of the input), `Console.readPassword`,
+  `Scanner.findInLine`, `ZipInputStream.getNextEntry`;
+- resources and reflection: `getResource` and `getResourceAsStream` of `Class` and `ClassLoader`, `getAnnotation`,
+  `getSuperclass`, `getComponentType`, `getEnumConstants`, `getRecordComponents`, `getDeclaringClass`,
+  `getEnclosingClass`, `Package.getImplementationVersion`;
+- files and paths: `File.list`, `listFiles`, `getParent` and `getParentFile`, `Path.getFileName`, `getParent` and
+  `getRoot`, `Files.probeContentType`, `ZipFile.getEntry`, `JarFile.getManifest`, `Attributes.getValue`;
+- URLs: the parts of `URI` and `URL`, `URLConnection.getHeaderField`, `Headers.getFirst`;
+- SQL NULL: `ResultSet.getString` and the other object getters of `ResultSet` (`getObject`, `getBigDecimal`,
+  `getDate`, `getTime`, `getTimestamp`, `getBytes`);
+- exceptions made without a message or cause: `Throwable.getMessage`, `getLocalizedMessage` and `getCause`
+  (`e.getMessage() ?: e.toString()`).
+
+`Matcher.group(n)` is not in the list in the default mode: it is null only for an optional group, which the program's
+own pattern decides. Neither is `Class.getClassLoader`, which is null only for bootstrap classes.
+
+## JDK methods that throw on null
+
+These methods do not take a value that may be null, although their types do not say so:
+
+- the `String` methods that take a string, such as `"abc".contains(x)`, `concat`, `startsWith` and `compareTo`;
+- `String.format(x)` (but not its locale);
+- the `StringBuilder` and `StringBuffer` constructors, `StringBuilder(x)`, and their `indexOf` and `lastIndexOf`;
+- `compareTo` of strings and boxed numbers;
+- `TreeSet`, `ArrayDeque`, `PriorityQueue` (`PriorityQueue.add(x)`), the concurrent queues and deques,
+  `ConcurrentHashMap`, `ConcurrentSkipListMap` and `ConcurrentSkipListSet`, `Hashtable` and `Properties`
+  (`Hashtable.put(k, x)`), and the keys of `TreeMap` (`TreeMap.get(x)`);
+- `Pattern.compile(x)`, `Path.of(x)` and `Paths.get`;
+- `contains`, `indexOf` and `get` of `List.of` and the like when called on the factory directly,
+  `List.of("a").contains(x)`, or on a `val` that holds such a collection.
+
+Method references to these methods are checked the same way, and `collect(Collectors.toCollection(TreeSet::new))`
+does not take nullable elements for a collection whose `add` is in the list. A collection whose static type is an
+interface is not checked, since `contains(null)` throws only for some implementations.
+
+## What strict mode trusts
+
+[Strict null mode](language.md#java-code-without-nullness-annotations) treats a value from Java code without nullness
+annotations as `T?`, except what it trusts:
+
+- static final fields of the JDK such as `System.out`, constants, and the Axolotl runtime;
+- code in a `@NullMarked` scope, and members annotated `@NonNull`, `@NotNull` or `@Nonnull`;
+- the methods of a package annotated with Spring's `@NonNullApi` and the fields of one with `@NonNullFields` (Spring 6
+  annotates its own packages so), except where `@Nullable` says otherwise;
+- fluent methods: instance methods that return their own class or their builder's self type, such as the steps of
+  `JsonMapper.builder()` or an AssertJ chain, but not getters (`get*`), finders (`find*`) or `@Nullable` methods;
+- SLF4J's `LoggerFactory`, AssertJ's assertions (not `catch*` or `actual()`), Mockito's and BDDMockito's mocks, stubs
+  and verifications (not the argument matchers), and JUnit's `assertThrows`, `assertThrowsExactly` and
+  `assertInstanceOf`;
+- what the build trusts with `--trust` or `trustedPackages`: a package and its subpackages, a class and its nested
+  classes, or `Class.member`; `@Nullable` still wins;
+- the stream operations that pipes expand to, and what a JDK class gives out of a type argument written in Axolotl
+  without `?`, such as `get` on an `ArrayList<String>`;
+- and the JDK methods whose specification never returns null although nothing in the code says so:
+    - `toString()`, and the methods of `String`, `StringBuilder`, `CharSequence`, `Math`, `Object`
+      (`getClass`), `Enum` (`name`, `getDeclaringClass`), `Record`, `Runtime`, `Thread.currentThread`,
+      `Throwable.getStackTrace` and the number classes (except `Integer.getInteger` and `Long.getLong`,
+      which read system properties);
+    - the collection factories `List.of`, `Set.of`, `Map.of`, `Map.copyOf`, `Map.entry`, the views and
+      copies `entrySet`, `keySet`, `values`, `subList`, `iterator`, `toArray`, `headMap`, `descendingSet`
+      and the like, `Arrays`, `Collections`, `Optional`, `Objects.requireNonNull`, the combinators of
+      `Comparator`, `Map.Entry` and `java.util.function`, and the results of `Collectors`;
+    - `UUID`, `Locale`, `Random`, `Scanner`, `StringJoiner`, `Base64`, `Executors`, `CompletableFuture`,
+      `Pattern` and `Matcher` (except `group`, which is null for a group that did not match);
+    - the `wrap` and `allocate` factories of the `java.nio` buffers;
+    - `Files` (except `probeContentType` and `getAttribute`), `Path` (except `getFileName`, `getParent`
+      and `getRoot`), `File` (except `getParent`, `getParentFile`, `list` and `listFiles`), `Paths`,
+      `Charset`, `StandardCharsets`, the readers, writers and streams of `java.io` (except
+      `BufferedReader.readLine`), `java.net.http` and the factories of `URI` and `URL`;
+    - `java.time`, `java.text` (except a `parse` at a `ParsePosition`) and `java.math`;
+    - the getters of `Class` and `java.lang.reflect` that always have a value, such as `getName`,
+      `getSimpleName`, `getMethods` and `getDeclaredConstructors`; `getRecordComponents`,
+      `getAnnotation`, `getSuperclass` and `getEnumConstants` are null for a class without them and
+      stay untrusted.
+
+The lambdas given to `forEach`, `removeIf`, `replaceAll`, `computeIfAbsent`, `computeIfPresent` and `merge` of a JDK
+collection or map get the receiver's type arguments as their parameter types, and the functions given to `Optional`'s
+`ifPresent`, `ifPresentOrElse`, `map`, `flatMap`, `filter` and `or` get its value, which is never null.
+
+Everything else from Java code without annotations may be null in strict mode, in particular the methods that give
+null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System.getProperty` and `getenv`,
+`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`, `Path.getParent`. Jackson and picocli are not
+trusted by default: `JsonNode.get`, `readValue` of `null` and unset option getters return null. Name them with
+`trustedPackages` to trust them (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
