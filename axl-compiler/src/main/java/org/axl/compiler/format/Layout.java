@@ -430,7 +430,7 @@ final class Layout {
         }
         if ((tx == BANG || tx == BANGBANG || tx == MINUS || tx == PLUS) && px instanceof AxolotlParser.UnaryExpressionContext
                 || tx == MINUS && px instanceof AxolotlParser.WhenConditionContext
-                || tx == BANG && px instanceof AxolotlParser.IsCheckContext) {
+                || tx == BANG && px instanceof AxolotlParser.IsCheckContext || tx == STAR && px instanceof AxolotlParser.SpreadContext) {
             return 0;
         }
         if (ty == LPAREN) {

@@ -252,8 +252,12 @@ private fn buildConstructor(ctx: ConstructorMemberContext) -> Decl.Constructor {
         throw Rejected(pos(value.start), "a constructor passes its values on to the class's parameters with `this(...)`, " +
             "as in `constructor(name: String) = this(name, 0)`")
     }
+    if (call.spread()) {
+        throw Rejected(call.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
+            "itself, not its elements with `*`")
+    }
     return Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
-        call.args(), call.pos(), buildAnnotations(ctx.annotation()))
+        call.args(), call.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()))
 }
 
 /** `: Thread(name)` or `: Thread()`: a `(` after the colon, as the class parameters' `(` comes before it. */
@@ -278,7 +282,8 @@ private fn buildFunction(ctx: FunctionDeclContext) -> Decl.Function {
     val exprBody: Expr? = if (bodyExpr == null) null else buildExpr(bodyExpr)
     val block: Stmt.Block? = if (bodyBlock == null) null else buildBlock(bodyBlock)
     return Function(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
-        params, typeOrNull(ctx.type()), exprBody, block, buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()))
+        params, typeOrNull(ctx.type()), exprBody, block, buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+        hasVararg(ctx.param()))
 }
 
 private fn buildTypeParams(ctx: TypeParamsContext?) -> List<Decl.TypeParam> {
@@ -295,15 +300,31 @@ private fn buildSignature(ctx: InterfaceMethodContext) -> Decl.Function {
     val bodyBlock = body?.block()
     return Function(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
         buildParams(ctx.param()), typeOrNull(ctx.type()), if (bodyExpr == null) null else buildExpr(bodyExpr),
-        if (bodyBlock == null) null else buildBlock(bodyBlock), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()))
+        if (bodyBlock == null) null else buildBlock(bodyBlock), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+        hasVararg(ctx.param()))
 }
 
+/** A `vararg` parameter's type is the list its body reads. */
 private fn buildParams(contexts: List<ParamContext>) -> List<Expr.Param> {
     val params = ArrayList<Expr.Param>()
     for (p in contexts) {
-        params.add(Param(pos(p.start), nameOf(p.identifier()), buildType(p.type()), buildAnnotations(p.annotation())))
+        val written = buildType(p.type())
+        val type = if (p.IDENTIFIER() == null) written else TypeRef(written.pos(), "java.util.List", List.of(written), false)
+        params.add(Param(pos(p.start), nameOf(p.identifier()), type, buildAnnotations(p.annotation())))
     }
     return params
+}
+
+/** Whether the last parameter is `vararg`, which only the last can be, as in Java. */
+private fn hasVararg(contexts: List<ParamContext>) -> Boolean {
+    val marked = contexts |> filter { p -> p.IDENTIFIER() != null }
+    if (marked.size() > 1) {
+        throw Rejected(pos(marked.get(1).start), "only one parameter can be `vararg`")
+    }
+    if (!marked.isEmpty() && contexts.getLast().IDENTIFIER() == null) {
+        throw Rejected(pos(marked.getFirst().start), "only the last parameter can be `vararg`: it takes all the values after the others")
+    }
+    return !marked.isEmpty()
 }
 
 private fn buildAnnotations(contexts: List<AnnotationContext>) -> List<Decl.Annotation> =
@@ -571,7 +592,7 @@ private fn buildPostfix(ctx: PostfixExpressionContext) -> Expr {
             val memberPos = pos(suffix.identifier().start)
             val safe = suffix.SAFE_DOT() != null
             if (call != null) {
-                current = Call(memberPos, current, member, buildArguments(call.arguments()), safe)
+                current = Call(memberPos, current, member, callArguments(call), safe, call.spread() != null)
                 i += 1
             } else {
                 current = Member(memberPos, current, member, safe)
@@ -607,7 +628,18 @@ private fn namedCall(target: Expr, call: CallSuffixContext) -> Expr {
     if (target !is Expr.Name) {
         throw Rejected(pos(call.start), "only a named function can be called")
     }
-    return Call(target.pos(), null, target.name(), buildArguments(call.arguments()), false)
+    return Call(target.pos(), null, target.name(), callArguments(call), false, call.spread() != null)
+}
+
+/** The arguments of a call, with the list of `*xs` last. */
+private fn callArguments(call: CallSuffixContext) -> List<Expr> {
+    val spread = call.spread()
+    if (spread == null) {
+        return buildArguments(call.arguments())
+    }
+    val args = ArrayList<Expr>(buildArguments(call.arguments()))
+    args.add(buildExpr(spread.expression()))
+    return args
 }
 
 private fn buildArguments(ctx: ArgumentsContext?) -> List<Expr> {

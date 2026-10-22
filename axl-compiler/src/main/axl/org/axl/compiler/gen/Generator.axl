@@ -120,6 +120,8 @@ class Generator(
     val arrayArguments: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
     // Those of them whose element class has type parameters, which a raw `new Map.Entry[0]` would lose.
     val genericArrayArguments: Set<Expr> = Collections.newSetFromMap(IdentityHashMap<Expr, Boolean>())
+    // The `vararg` parameters of the constructor being emitted, with the list each read of one stands for.
+    val varargReads: HashMap<String, String> = HashMap<String, String>()
     // `attempt f() else e -> continue` at the end of a loop's body, whose `continue` Java would call redundant.
     val lastContinues: Set<Stmt> = Collections.newSetFromMap(IdentityHashMap<Stmt, Boolean>())
 
@@ -586,18 +588,27 @@ class Generator(
         for (k in classDecl.constructors()) {
             val start = k.pos().line()
             val visibility = if (k.isPrivate()) "private " else "public "
-            em.line(start, annotations(k.annotations()) + visibility + classDecl.name() + "(" + parameters(k.params(), start) + ") {")
+            val rest = if (k.vararg()) k.params().getLast() else null
+            val safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams())
+            em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + classDecl.name() + "(" +
+                parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name() + "$") + ") {")
             em.indent()
             resetCounters()
             localTypes.clear()
             val pending = LinkedHashSet<String>()
+            val checks = !k.isPrivate() && !inPrivateType
             for (p in k.params()) {
                 localTypes.put(p.name(), p.type())
-                if (!k.isPrivate() && !inPrivateType && isChecked(memberType(p), false, nullableVariables)) {
+                if (checks && isChecked(memberType(p), false, nullableVariables) && (rest == null || !p.name().equals(rest.name()))) {
                     pending.add(p.name())
                 }
             }
+            // Java allows no statement before `this(...)`, so each read of the list makes it from the array.
+            if (rest != null) {
+                varargReads.put(rest.name(), varargList(rest, checks, false, nullableVariables))
+            }
             val args = k.args() |> map { a -> delegatedArgument(a, pending) }
+            varargReads.clear()
             em.line(k.thisPos().line(), "this(" + String.join(", ", args) + ");")
             emitParamChecks(start, ArrayList<String>(pending))
             em.dedent()
@@ -743,8 +754,9 @@ class Generator(
             val returnType = method.returnType()
             val resultType = if (returnType == null) "void" else javaType(returnType)
             if (!Implementations.hasBody(method)) {
+                val rest = if (method.vararg()) method.params().getLast().name() else null
                 em.line(method.pos().line(), annotations(method.annotations()) + typeParams(method.typeParams()) + resultType + " " +
-                    method.name() + "(" + parameters(method.params(), method.pos().line()) + ");")
+                    method.name() + "(" + parameters(method.params(), method.pos().line(), Set.of(), rest) + ");")
             }
         }
         emitDefaultMethods(iface)
@@ -874,7 +886,9 @@ class Generator(
     private fn emitFunction(f: Decl.Function, isStatic: Boolean) {
         val required = if (isStatic) null else requiredMethods |> filter { r -> Implementations.isRequired(r, f) } |> first
         val boxed = boxedParameters(f, required)
-        val params = if (isStatic && isMain(f)) "String[] args" else parameters(f.params(), f.pos().line(), boxed)
+        val rest = if (f.vararg()) f.params().getLast() else null
+        val params = if (isStatic && isMain(f)) "String[] args"
+            else parameters(f.params(), f.pos().line(), boxed, if (rest == null) null else rest.name() + "$")
         val declaredReturn = f.returnType()
         val resultType = if (declaredReturn == null) "void"
             else if (required != null && required.boxedResult()) boxedType(declaredReturn)
@@ -884,8 +898,13 @@ class Generator(
         val written = f.annotations() |> anyMatch { a -> a.name().equals("Override") }
         val overrides = Implementations.overrides(f, overridden) || overridesObject(f)
         val override = if (!isStatic && !written && overrides) "@Override " else ""
-        em.line(f.pos().line(), override + annotations(f.annotations()) + modifier + typeParams(f.typeParams()) + resultType +
-            " " + f.name() + "(" + params + ") {")
+        // Java callers get no unchecked warning for a `vararg` of a type variable; it allows the annotation on a method no
+        // class can override, which a default method is not.
+        val safe = rest != null && !(inInterface && !f.isPrivate()) && !reifiable(Decl.elementType(rest), f.typeParams())
+        val safeVarargs = if (safe) "@SafeVarargs " else ""
+        val fixed = if (safe && !isStatic && !f.isPrivate()) "final " else ""
+        em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +
+            resultType + " " + f.name() + "(" + params + ") {")
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)
         resultTypeRef = declaredReturn
         localTypes.clear()
@@ -899,12 +918,17 @@ class Generator(
             localTypes.put(p.name(), p.type())
         }
         em.indent()
-        if (!f.isPrivate() && (isStatic || !inPrivateType)) {
-            val variables = nullableVariablesOf(f.typeParams(), nullableVariables)
-            val own = ownChecks(f, if (isStatic) List.of() else currentMethods)
+        val variables = nullableVariablesOf(f.typeParams(), nullableVariables)
+        val checks = !f.isPrivate() && (isStatic || !inPrivateType)
+        val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
+        if (checks) {
             val checked = f.params() |> filter { p -> isChecked(memberType(p), boxed.contains(p.name()), variables) && !own.contains(p.name()) } |>
                 map { p -> p.name() }
-            emitParamChecks(f.pos().line(), checked)
+            emitParamChecks(f.pos().line(), checked |> filter { name -> rest == null || !name.equals(rest.name()) })
+        }
+        if (rest != null) {
+            val list = varargList(rest, checks && !own.contains(rest.name()), boxed.contains(rest.name()), variables)
+            em.line(f.pos().line(), listType(rest) + " " + rest.name() + " = " + list + ";")
         }
         val exprBody = f.exprBody()
         val body = f.body()
@@ -949,6 +973,39 @@ class Generator(
             return false
         }
         return !type.args().isEmpty() || !variables.contains(type.name())
+    }
+
+    /**
+     * The list a `vararg` parameter is in the body, from the array Java passes as `ids$`; checked, a null array or element
+     * from Java fails on entry, where the values may not be null.
+     */
+    private fn varargList(p: Expr.Param, checked: Boolean, boxed: Boolean, variables: Set<String>) -> String {
+        val array = p.name() + "$"
+        if (!checked || !options.paramChecks()) {
+            return "Nulls.varargs(" + array + ")"
+        }
+        return if (isChecked(Decl.elementType(p), boxed, variables)) "Nulls.varargs(" + array + ", \"" + p.name() + "\")"
+            else "Nulls.varargs(Nulls.param(" + array + ", \"" + p.name() + "\"))"
+    }
+
+    /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
+    private fn listType(p: Expr.Param) -> String {
+        val type = memberType(p)
+        val imported = file.imports() |> anyMatch { i -> i.kind() == Import.Kind.TYPE && i.name().equals(type.name()) }
+        return javaType(if (imported) TypeRef(type.pos(), "List", type.args(), false) else type)
+    }
+
+    /**
+     * Whether Java keeps the class of the values of `T...` at run time: not for a type variable or a type with arguments, for
+     * which Java callers would create a generic array.
+     */
+    private fn reifiable(element: TypeRef, typeParams: List<Decl.TypeParam>) -> Boolean {
+        val own = memberTypes.get("this")
+        val variables = HashSet<String>(typeParams |> map { p -> p.name() })
+        if (own != null) {
+            variables.addAll(own.args() |> map { a -> a.name() })
+        }
+        return (element.args() |> allMatch { a -> a.name().equals(TypeRef.ANY) }) && !variables.contains(element.name())
     }
 
     /** `T` and `U : T?` may be null; `T : Comparable<T>` is not, as Java's null-marked `T extends Comparable<T>`. */
@@ -2410,6 +2467,10 @@ class Generator(
 
     /** inLambda is true inside the lambdas generated for `?:`, `?.` and `attempt`. */
     private fn exprIn(e: Expr, inLambda: Boolean) -> String {
+        val spread = analysis.spreads().get(e)
+        if (spread != null) {
+            return spreadCode(spread, exprCode(e, inLambda))
+        }
         val element = arrayArguments.get(e)
         val code = exprCode(e, inLambda)
         return if (element == null) code
@@ -2449,7 +2510,15 @@ class Generator(
         is Expr.When -> throw IllegalStateException("when at " + e.pos() + " should have been lifted")
     }
 
+    /** `*xs` as the array Java takes for a `vararg` parameter of that primitive type, or of a class. */
+    private fn spreadCode(primitive: String, code: String) -> String =
+        (if (primitive.isEmpty()) "Nulls.spread" else "Nulls." + PRIMITIVE_NAMES.get(primitive) + "Array") + "(" + code + ")"
+
     private fn nameCode(n: Expr.Name, inLambda: Boolean) -> String {
+        val list = varargReads.get(n.name())
+        if (list != null) {
+            return list
+        }
         val known = smart.get(n.name())
         if (known != null) {
             // A taken-apart `Ok` or `Err` is still the `Result` where it is used whole.
@@ -2693,15 +2762,17 @@ class Generator(
     private fn holdsList(param: String) -> Boolean =
         !param.contains(".") || LIST_SUPERTYPES.contains(param) || param.startsWith("java.util.")
 
-    /** `f(5)` for `fn f(x: Long?)`: Java boxes the 5 as an Integer, which is no Long. */
+    /** `f(5)` for `fn f(x: Long?)`: Java boxes the 5 as an Integer, which is no Long; so for the values of `vararg x: Long?`. */
     private fn widenedArgs(c: Expr.Call) -> List<Expr> {
         for (decl in file.decls()) {
-            if (decl is Decl.Function && decl.name().equals(c.name()) && decl.params().size() == c.args().size()) {
+            if (decl is Decl.Function && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size()) && !c.spread()) {
                 val params = decl.params()
                 val args = ArrayList<Expr>()
                 var i = 0
-                while (i < params.size()) {
-                    args.add(widened(c.args().get(i), params.get(i).type()))
+                while (i < c.args().size()) {
+                    val values = decl.vararg() && i >= params.size() - 1
+                    val target = if (values) Decl.elementType(params.getLast()) else params.get(i).type()
+                    args.add(widened(c.args().get(i), target))
                     i += 1
                 }
                 return args
@@ -3650,8 +3721,8 @@ class Generator(
         }
         val arity = c.args().size()
         val methods = currentMethods |> filter { m -> m.name().equals(c.name()) }
-        val method = methods |> anyMatch { m -> m.params().size() == arity }
-        val function = file.decls() |> anyMatch { d -> d is Decl.Function && d.name().equals(c.name()) && d.params().size() == arity }
+        val method = methods |> anyMatch { m -> Decl.takes(m, arity) }
+        val function = file.decls() |> anyMatch { d -> d is Decl.Function && d.name().equals(c.name()) && Decl.takes(d, arity) }
         return !methods.isEmpty() && !method && function
     }
 
@@ -3833,7 +3904,7 @@ class Generator(
                 is Decl.EnumDecl -> decl.methods()
                 else -> List.of()
             }
-            val named = methods |> filter { m -> m.name().equals(call.name()) && m.params().size() == arity }
+            val named = methods |> filter { m -> m.name().equals(call.name()) && Decl.takes(m, arity) }
             return !named.isEmpty() && (named |> allMatch { m -> m.returnType() == null })
         }
         val library = Libraries.classNamed(file, options.classes(), type.name())
@@ -3978,6 +4049,10 @@ class Generator(
             val e = exprs.get(k)
             val at = Math.max(line, startLine(e))
             var operand = if (k < last && takesTypeFromTarget(e)) withArgumentsFirst(at, e) else lifted(at, e)
+            val spread = analysis.spreads().get(e)
+            if (spread != null && Lifts.needed(e)) {
+                operand = Lifted(spreadCode(spread, operand.code()), operand.pure())
+            }
             if ((k < last && !operand.pure()) || Chains.hasSafeStep(e)) {
                 val temp = newTemp()
                 em.line(at, "final var " + temp + " = " + operand.code() + ";")
@@ -4677,15 +4752,20 @@ private fn annotationValue(e: Expr) -> String = when (e) {
 
 private fn parameters(params: List<Expr.Param>, declarationLine: Int) -> String = parameters(params, declarationLine, Set.of())
 
-/** boxed: the parameters whose type Java boxes, see boxedParameters. */
-private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>) -> String {
+private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>) -> String =
+    parameters(params, declarationLine, boxed, null)
+
+/** boxed: the parameters whose type Java boxes, see boxedParameters; varargName: the Java name of a last `vararg` parameter. */
+private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?) -> String {
     val sb = StringBuilder()
     var previous = declarationLine
     var i = 0
     while (i < params.size()) {
         val p = params.get(i)
-        val type = if (boxed.contains(p.name())) boxedType(memberType(p)) else javaType(memberType(p))
-        val code = annotations(p.annotations()) + type + " " + p.name()
+        val values = varargName != null && i == params.size() - 1
+        val written = if (values) Decl.elementType(p) else memberType(p)
+        val type = (if (boxed.contains(p.name())) boxedType(written) else javaType(written)) + (if (values) "..." else "")
+        val code = annotations(p.annotations()) + type + " " + (if (varargName != null && values) varargName else p.name())
         if (p.pos().line() > previous) {
             sb.append(if (i > 0) "," else "").append(Emitter.continued(p.pos().line(), code))
             previous = p.pos().line()

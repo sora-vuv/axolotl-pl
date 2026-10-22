@@ -47,8 +47,11 @@ fn integerValue(e: Expr) -> BigInteger? {
     return if (text.matches("[0-9]+")) BigInteger(text) else null
 }
 
-/** `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. */
-data class Call(val pos: Pos, val target: Expr?, val name: String, val args: List<Expr>, val safe: Boolean) : Expr
+/**
+ * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is
+ * `*xs`, whose elements are the values of a `vararg` parameter.
+ */
+data class Call(val pos: Pos, val target: Expr?, val name: String, val args: List<Expr>, val safe: Boolean, val spread: Boolean) : Expr
 
 /** `Name<T>(args)` or `Name<>(args)`. */
 data class GenericNew(val pos: Pos, val type: String, val typeArgs: List<TypeRef>, val args: List<Expr>) : Expr

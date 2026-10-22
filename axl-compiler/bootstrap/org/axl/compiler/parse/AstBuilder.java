@@ -252,8 +252,12 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
             throw new Rejected(pos(value.start), "a constructor passes its values on to the class's parameters with `this(...)`, " +
                     "as in `constructor(name: String) = this(name, 0)`");
         }
+        if (call$1.spread()) {
+            throw new Rejected(call$1.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
+                    "itself, not its elements with `*`");
+        }
         return new Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
-                call$1.args(), call$1.pos(), buildAnnotations(ctx.annotation()));
+                call$1.args(), call$1.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()));
     }
     private static boolean hasSuperArgs(ClassDeclContext ctx) {
         final var colon = ctx.COLON();
@@ -276,7 +280,8 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final @Nullable Expr exprBody = (bodyExpr == null ? null : buildExpr(bodyExpr));
         final Stmt.@Nullable Block block = (bodyBlock == null ? null : buildBlock(bodyBlock));
         return new Function(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
-                params, typeOrNull(ctx.type()), exprBody, block, buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()));
+                params, typeOrNull(ctx.type()), exprBody, block, buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+                hasVararg(ctx.param()));
     }
     private static List<Decl.TypeParam> buildTypeParams(@Nullable TypeParamsContext ctx) {
         if (ctx == null) {
@@ -290,14 +295,27 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var bodyBlock = Nulls.map(body, $n2 -> $n2.block());
         return new Function(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
                 buildParams(ctx.param()), typeOrNull(ctx.type()), (bodyExpr == null ? null : buildExpr(bodyExpr)),
-                (bodyBlock == null ? null : buildBlock(bodyBlock)), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()));
+                (bodyBlock == null ? null : buildBlock(bodyBlock)), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+                hasVararg(ctx.param()));
     }
     private static List<Expr.Param> buildParams(List<ParamContext> contexts) {
         final var params = new ArrayList<Expr.Param>();
         for (final var p : contexts) {
-            params.add(new Param(pos(p.start), nameOf(p.identifier()), buildType(p.type()), buildAnnotations(p.annotation())));
+            final var written = buildType(p.type());
+            final var type = (p.IDENTIFIER() == null ? written : new TypeRef(written.pos(), "java.util.List", List.of(written), false));
+            params.add(new Param(pos(p.start), nameOf(p.identifier()), type, buildAnnotations(p.annotation())));
         }
         return params;
+    }
+    private static boolean hasVararg(List<ParamContext> contexts) {
+        final var marked = contexts.stream().filter(p -> p.IDENTIFIER() != null).toList();
+        if (marked.size() > 1) {
+            throw new Rejected(pos(marked.get(1).start), "only one parameter can be `vararg`");
+        }
+        if (!marked.isEmpty() && contexts.getLast().IDENTIFIER() == null) {
+            throw new Rejected(pos(marked.getFirst().start), "only the last parameter can be `vararg`: it takes all the values after the others");
+        }
+        return !marked.isEmpty();
     }
     private static List<Decl.Annotation> buildAnnotations(List<AnnotationContext> contexts) {
         return contexts.stream().map(Nulls.nonNull(a -> new Annotation(pos(a.start), a.qualifiedName().getText(), buildAnnotationArgs(a.annotationArg())))).toList();
@@ -588,7 +606,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 final var memberPos = pos(suffix$1.identifier().start);
                 final var safe = suffix$1.SAFE_DOT() != null;
                 if (call != null) {
-                    current = new Call(memberPos, current, member, buildArguments(call.arguments()), safe);
+                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null);
                     i += 1;
                 } else {
                     current = new Member(memberPos, current, member, safe);
@@ -622,7 +640,16 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (!(target instanceof Expr.Name target$1)) {
             throw new Rejected(pos(call.start), "only a named function can be called");
         }
-        return new Call(target$1.pos(), null, target$1.name(), buildArguments(call.arguments()), false);
+        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null);
+    }
+    private static List<Expr> callArguments(CallSuffixContext call) {
+        final var spread = call.spread();
+        if (spread == null) {
+            return buildArguments(call.arguments());
+        }
+        final var args = new ArrayList<Expr>(buildArguments(call.arguments()));
+        args.add(buildExpr(spread.expression()));
+        return args;
     }
     private static List<Expr> buildArguments(@Nullable ArgumentsContext ctx) {
         if (ctx == null) {

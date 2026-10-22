@@ -13,7 +13,8 @@ import org.axl.compiler.ast.TypeRef;
         Set<Expr.Name> staticNames,
         Set<Expr.Name> fieldNames,
         Map<Expr.Stage, TypeRef> mapResultTypes,
-        Map<Expr.Name, String> superOwners) {
+        Map<Expr.Name, String> superOwners,
+        Map<Expr, String> spreads) {
     public Analysis {
         Nulls.param(mutableRefs, "mutableRefs");
         Nulls.param(implicitIt, "implicitIt");
@@ -22,5 +23,6 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.param(fieldNames, "fieldNames");
         Nulls.param(mapResultTypes, "mapResultTypes");
         Nulls.param(superOwners, "superOwners");
+        Nulls.param(spreads, "spreads");
     }
 }

@@ -59,7 +59,7 @@ import java.util.List;
         }
         return (text.matches("[0-9]+") ? new BigInteger(text) : null);
     }
-    public record Call(Pos pos, @Nullable Expr target, String name, List<Expr> args, boolean safe) implements Expr {
+    public record Call(Pos pos, @Nullable Expr target, String name, List<Expr> args, boolean safe, boolean spread) implements Expr {
         public Call {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");

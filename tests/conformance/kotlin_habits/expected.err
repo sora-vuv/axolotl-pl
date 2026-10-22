@@ -45,4 +45,4 @@ AXL001 app/Typealias.axl:3:1: error: Axolotl has no `typealias`; write the type 
 AXL001 app/UnderscoreParameter.axl:9:35: error: Axolotl has no `_` for a parameter that is not used; name it: `{ k -> ... }`
 AXL001 app/UnderscoreParameter.axl:10:22: error: Axolotl has no `_` for a parameter that is not used; name it: `{ k, v -> ... }`
 AXL001 app/Until.axl:5:19: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
-AXL001 app/Vararg.axl:3:8: error: Axolotl has no `vararg`; take a `List` parameter
+AXL001 app/Vararg.axl:3:11: error: a class parameter or field cannot be `vararg`; declare it as a `List`, and to let a class take the values one by one, add `constructor(vararg xs: ...) = this(xs)`

@@ -21,7 +21,10 @@ data class Annotation(val pos: Pos, val name: String, val args: List<AnnotationA
 /** `name = value` or a bare value; `elements` holds the values of `{ a, b }`, with no value then. */
 data class AnnotationArg(val name: String?, val value: Expr?, val elements: List<AnnotationArg>)
 
-/** Exactly one of exprBody and body is set, except for a method an interface requires, which has neither; returnType is null for void. */
+/**
+ * Exactly one of exprBody and body is set, except for a method an interface requires, which has neither; returnType is null for void.
+ * vararg: the last parameter is `vararg ids: String`, Java's `String... ids`, whose type here is the `List<String>` the body reads.
+ */
 data class Function(
     val pos: Pos,
     val namePos: Pos,
@@ -32,7 +35,8 @@ data class Function(
     val exprBody: Expr?,
     val body: Stmt.Block?,
     val annotations: List<Annotation>,
-    val typeParams: List<TypeParam>
+    val typeParams: List<TypeParam>,
+    val vararg: Boolean
 ) : Decl
 
 /** `T` or `T : Comparable<T>`: a type the declaration works with, whatever it is. */
@@ -105,7 +109,7 @@ data class ClassDecl(
 
 /**
  * `constructor(opt: String?) = this(opt, null)` in a class: another Java constructor, which passes its arguments to
- * the class's parameters. namePos is where `constructor` is, thisPos where the call of `this` is.
+ * the class's parameters. namePos is where `constructor` is, thisPos where the call of `this` is; vararg as for a function.
  */
 data class Constructor(
     val pos: Pos,
@@ -114,7 +118,8 @@ data class Constructor(
     val params: List<Expr.Param>,
     val args: List<Expr>,
     val thisPos: Pos,
-    val annotations: List<Annotation>
+    val annotations: List<Annotation>,
+    val vararg: Boolean
 )
 
 /** An enumeration of constants, with fields each constant gives and methods all of them share. */
@@ -145,3 +150,9 @@ data class Property(
     val mutable: Boolean,
     val annotations: List<Annotation>
 )
+
+/** Whether a function takes that many arguments: as many as its parameters, or with a `vararg` any number for the last. */
+fn takes(f: Function, arity: Int) -> Boolean = f.params().size() == arity || (f.vararg() && arity >= f.params().size() - 1)
+
+/** The type of the values a `vararg` parameter takes: `String` of the `List<String>` it is in the body. */
+fn elementType(vararg: Expr.Param) -> TypeRef = vararg.type()!!.args().getFirst()

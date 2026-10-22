@@ -132,14 +132,14 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn call(c: Expr.Call) -> TypeRef? {
-        val own = methods |> filter { m -> m.name().equals(c.name()) && m.params().size() == c.args().size() }
+        val own = methods |> filter { m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size()) }
         if (!own.isEmpty()) {
             // A type parameter of the method is not a type the property can have.
             return if (own.size() == 1 && own.getFirst().typeParams().isEmpty()) own.getFirst().returnType() else null
         }
         val candidates = ArrayList<Decl.Function>()
         for (decl in file.decls()) {
-            if (decl is Decl.Function && decl.name().equals(c.name()) && decl.params().size() == c.args().size()) {
+            if (decl is Decl.Function && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size())) {
                 candidates.add(decl)
             }
         }
@@ -165,7 +165,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             if (sibling.className().equals(target.name()) && samePackage(sibling)) {
                 val candidates = ArrayList<Decl.Function>()
                 for (decl in sibling.decls()) {
-                    if (decl is Decl.Function && !decl.isPrivate() && decl.name().equals(c.name()) && decl.params().size() == c.args().size()) {
+                    if (decl is Decl.Function && !decl.isPrivate() && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size())) {
                         candidates.add(decl)
                     }
                 }
@@ -275,7 +275,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             is Decl.Interface -> decl.methods()
             else -> List.of()
         }
-        val named = methods |> filter { m -> m.name().equals(c.name()) && m.params().size() == c.args().size() }
+        val named = methods |> filter { m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size()) }
         // A type parameter of the method is not a type the property can have.
         if (named.size() != 1 || !named.getFirst().typeParams().isEmpty()) {
             return null

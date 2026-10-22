@@ -161,13 +161,13 @@ import org.axl.compiler.ast.TypeRef;
         return (right != null && left != null && sameType(left, right) ? right : null);
     }
     private @Nullable TypeRef call(Expr.Call c) {
-        final var own = methods.stream().filter(m -> m.name().equals(c.name()) && m.params().size() == c.args().size()).toList();
+        final var own = methods.stream().filter(m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size())).toList();
         if (!own.isEmpty()) {
             return (own.size() == 1 && own.getFirst().typeParams().isEmpty() ? own.getFirst().returnType() : null);
         }
         final var candidates = new ArrayList<Decl.Function>();
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(c.name()) && decl$1.params().size() == c.args().size()) {
+            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(c.name()) && Decl.takes(decl$1, c.args().size())) {
                 candidates.add(decl$1);
             }
         }
@@ -191,7 +191,7 @@ import org.axl.compiler.ast.TypeRef;
             if (sibling.className().equals(target$1.name()) && samePackage(sibling)) {
                 final var candidates = new ArrayList<Decl.Function>();
                 for (final var decl : sibling.decls()) {
-                    if (decl instanceof Decl.Function decl$2 && !decl$2.isPrivate() && decl$2.name().equals(c.name()) && decl$2.params().size() == c.args().size()) {
+                    if (decl instanceof Decl.Function decl$2 && !decl$2.isPrivate() && decl$2.name().equals(c.name()) && Decl.takes(decl$2, c.args().size())) {
                         candidates.add(decl$2);
                     }
                 }
@@ -280,7 +280,7 @@ import org.axl.compiler.ast.TypeRef;
             case Decl.Interface decl$4 -> decl$4.methods();
             case null, default -> List.of();
         };
-        final var named = methods.stream().filter(m -> m.name().equals(c.name()) && m.params().size() == c.args().size()).toList();
+        final var named = methods.stream().filter(m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size())).toList();
         if (named.size() != 1 || !named.getFirst().typeParams().isEmpty()) {
             return null;
         }

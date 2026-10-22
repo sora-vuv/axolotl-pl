@@ -17,6 +17,7 @@ import org.axl.compiler.ast.TypeRef
  * the values of an interface, by name in their methods.
  * mapResultTypes: element type of the list each `mapResult` stage builds.
  * superOwners: the `super` of a call of a default method, with the interface it reaches it through: `Notes.super`.
+ * spreads: the lists after `*` in calls, with the primitive type of the `vararg` parameter's values or an empty string.
  */
 data class Analysis(
     val mutableRefs: Set<Expr.Name>,
@@ -25,5 +26,6 @@ data class Analysis(
     val staticNames: Set<Expr.Name>,
     val fieldNames: Set<Expr.Name>,
     val mapResultTypes: Map<Expr.Stage, TypeRef>,
-    val superOwners: Map<Expr.Name, String>
+    val superOwners: Map<Expr.Name, String>,
+    val spreads: Map<Expr, String>
 )

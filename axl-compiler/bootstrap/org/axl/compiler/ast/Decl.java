@@ -31,7 +31,8 @@ import java.util.List;
             @Nullable Expr exprBody,
             Stmt.@Nullable Block body,
             List<Annotation> annotations,
-            List<TypeParam> typeParams) implements Decl {
+            List<TypeParam> typeParams,
+            boolean vararg) implements Decl {
         public Function {
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
@@ -143,7 +144,8 @@ import java.util.List;
             List<Expr.Param> params,
             List<Expr> args,
             Pos thisPos,
-            List<Annotation> annotations) {
+            List<Annotation> annotations,
+            boolean vararg) {
         public Constructor {
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
@@ -191,5 +193,13 @@ import java.util.List;
             Nulls.param(name, "name");
             Nulls.param(annotations, "annotations");
         }
+    }
+    public static boolean takes(Function f, int arity) {
+        Nulls.param(f, "f");
+        return f.params().size() == arity || (f.vararg() && arity >= f.params().size() - 1);
+    }
+    public static TypeRef elementType(Expr.Param vararg) {
+        Nulls.param(vararg, "vararg");
+        return java.util.Objects.requireNonNull(vararg.type()).args().getFirst();
     }
 }

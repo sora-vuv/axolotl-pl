@@ -49,6 +49,7 @@ import org.axl.compiler.ast.TypeRef;
     public List<String> enclosingTypeParams;
     public @Nullable Stmt lastInLambda;
     public final HashMap<Pos, String> createdTypes;
+    public final HashSet<Pos> collections;
     public int lambdaDepth;
     public int safeTailDepth;
     public int attemptDepth;
@@ -60,6 +61,7 @@ import org.axl.compiler.ast.TypeRef;
     public List<String> interfaceValues;
     public List<Decl.Function> currentMethods;
     public @Nullable TypeRef declaredType;
+    public final IdentityHashMap<Expr, String> spreads;
     public Checker(SourceFile file, List<SourceFile> siblings, JavaClasses classes) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
@@ -89,6 +91,7 @@ import org.axl.compiler.ast.TypeRef;
         this.enclosingTypeParams = List.of();
         this.lastInLambda = null;
         this.createdTypes = new HashMap<Pos, String>();
+        this.collections = new HashSet<Pos>();
         this.lambdaDepth = 0;
         this.safeTailDepth = 0;
         this.attemptDepth = 0;
@@ -100,6 +103,7 @@ import org.axl.compiler.ast.TypeRef;
         this.interfaceValues = List.of();
         this.currentMethods = List.of();
         this.declaredType = null;
+        this.spreads = new IdentityHashMap<Expr, String>();
     }
     public void run() {
         checkFileName();
@@ -468,7 +472,8 @@ import org.axl.compiler.ast.TypeRef;
             }
             final var arity = k.args().size();
             final var others = Nulls.stream(c.constructors()).filter(o -> !o.pos().equals(k.pos())).map(Nulls.asGiven(o -> o.params().size())).toList();
-            if (arity != c.parameters().size() && !others.contains(arity) && k.params().size() != arity) {
+            final var varargs = Nulls.stream(c.constructors()).anyMatch(o -> o.vararg() && arity >= o.params().size() - 1);
+            if (arity != c.parameters().size() && !others.contains(arity) && k.params().size() != arity && !varargs) {
                 final var names = Nulls.stream(c.parameters()).map(Nulls.asGiven(p -> "`" + p.name() + "`")).toList();
                 final var listed = (names.isEmpty() ? "none" : String.join(", ", names));
                 error(k.thisPos(), ErrorCode.SYNTAX, (others.isEmpty() ?
@@ -488,9 +493,9 @@ import org.axl.compiler.ast.TypeRef;
             pop();
             final var types = new ArrayList<@Nullable TypeRef>();
             for (final var p : k.params()) {
-                types.add(p.type());
+                types.add((k.vararg() && p.equals(k.params().getLast()) ? Decl.elementType(p) : p.type()));
             }
-            final var earlier = taken.putIfAbsent(erasure(types, c), k.namePos().line());
+            final var earlier = taken.putIfAbsent(erasure(types, c) + ((k.vararg() ? "[]" : "")), k.namePos().line());
             if (earlier != null && earlier == 0 && types.isEmpty()) {
                 error(k.namePos(), ErrorCode.DUPLICATE_NAME, "`" + c.name() + "` already has a constructor without " +
                         "parameters; to make it private or annotate it, write it after the class name: `class " +
@@ -990,6 +995,9 @@ import org.axl.compiler.ast.TypeRef;
         if (type == null && init instanceof Expr.Call init$4 && init$4.target() == null && typeOfBuild(init$4.name()) != null) {
             createdTypes.put(stmt.namePos(), init$4.name());
         }
+        if (type == null && !stmt.mutable() && isCollection(init)) {
+            collections.add(stmt.namePos());
+        }
         if (stmt.mutable()) {
             unassigned.put(stmt.namePos(), stmt.name());
         }
@@ -1455,6 +1463,102 @@ import org.axl.compiler.ast.TypeRef;
         if (safeTail) {
             safeTailDepth = safeTailDepth - 1;
         }
+        if (e.spread()) {
+            spreadArgument(e);
+        } else {
+            varargValue(e);
+        }
+    }
+    private void spreadArgument(Expr.Call c) {
+        final var list = c.args().getLast();
+        final var callees = callees(c);
+        final var index = c.args().size() - 1;
+        final var fitting = callees.stream().filter(k -> k.vararg() && k.params().size() - 1 == index).toList();
+        if (!fitting.isEmpty()) {
+            final var element = Decl.elementType(fitting.getFirst().params().getLast());
+            spreads.put(list, (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name()) ? element.name() : ""));
+        } else if (callees.stream().anyMatch(k -> k.vararg())) {
+            error(list.pos(), ErrorCode.SYNTAX, "the list after `*` gives all the values of the `vararg` parameter, so it comes " +
+                    "right after one value for each parameter before that one");
+        } else if (!callees.isEmpty()) {
+            error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` has no `vararg` parameter for the elements of the list after " +
+                    "`*`; pass the list itself");
+        } else {
+            error(list.pos(), ErrorCode.SYNTAX, "`*` passes the elements of a list to the `vararg` parameter of a function or " +
+                    "constructor of this build, which `" +
+                    c.name() +
+                    "(...)` is not known to be; a Java method takes the list itself " +
+                    "where it takes an array");
+        }
+    }
+    private void varargValue(Expr.Call c) {
+        final var arg = (c.args().isEmpty() ? null : c.args().getLast());
+        final var lone = arg != null && isNull(arg);
+        if (arg == null || !(lone || isCollection(arg))) {
+            return;
+        }
+        final var callees = callees(c);
+        final var index = c.args().size() - 1;
+        final var others = callees.stream().filter(k -> !k.vararg() || k.params().size() - 1 != index || (!lone && takesList(k))).toList();
+        if (callees.isEmpty() || !others.isEmpty()) {
+            return;
+        }
+        final var callee = callees.getFirst();
+        final var param = callee.params().getLast().name();
+        if (lone) {
+            final var element = Decl.elementType(callee.params().getLast());
+            final var hint = (element.nullable() || callee.typeParams().contains(element.name()) ?
+                    "; to pass one null value, write `*Collections.singletonList(null)`" : ", which cannot be null");
+            error(arg.pos(), ErrorCode.JAVAC, "a lone `null` would be the whole array of the `vararg` parameter `" + param +
+                    "` in Java, not one of its values" +
+                    hint);
+        } else {
+            final var shown = (arg instanceof Expr.Name arg$1 ? arg$1.name() : "...");
+            error(arg.pos(), ErrorCode.JAVAC, "a list is not one of the values of the `vararg` parameter `" + param +
+                    "`; to pass its elements, write `*" +
+                    shown +
+                    "`");
+        }
+    }
+    private boolean takesList(Callee k) {
+        final var element = Decl.elementType(k.params().getLast());
+        return !element.args().isEmpty() || k.typeParams().contains(element.name()) ||
+                !(VALUE_TYPES.contains(element.name()) || typeOfBuild(element.name()) != null);
+    }
+    private boolean isCollection(Expr e) {
+        if (e instanceof Expr.Name e$1) {
+            final var symbol = localLookup(e$1.name());
+            final var type = Nulls.map(symbol, $n1 -> $n1.type());
+            return (symbol != null && collections.contains(symbol.pos())) ||
+                    (type != null && COLLECTION_TYPES.contains(type.name().substring(type.name().lastIndexOf('.') + 1)));
+        }
+        if (e instanceof Expr.GenericNew e$2) {
+            return COLLECTION_TYPES.contains(e$2.type().substring(e$2.type().lastIndexOf('.') + 1));
+        }
+        final var target = (e instanceof Expr.Call e$3 ? e$3.target() : null);
+        return e instanceof Expr.Call e$4 && target instanceof Expr.Name target$5 && (target$5.name().equals("List") || target$5.name().equals("Set")) &&
+                (e$4.name().equals("of") || e$4.name().equals("copyOf"));
+    }
+    private List<Callee> callees(Expr.Call c) {
+        final var arity = c.args().size();
+        if (c.target() == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
+            final var type = typeOfBuild(c.name());
+            if (!(type instanceof Decl.ClassDecl type$1)) {
+                return List.of();
+            }
+            final var names = Nulls.stream(type$1.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+            final var result = new ArrayList<Callee>();
+            if (type$1.parameters().size() == arity) {
+                result.add(new Callee(Nulls.stream(type$1.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names));
+            }
+            for (final var k : type$1.constructors()) {
+                if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
+                    result.add(new Callee(k.params(), k.vararg(), names));
+                }
+            }
+            return result;
+        }
+        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), Nulls.stream(f.typeParams()).map(Nulls.nonNull(p -> p.name())).toList()))).toList();
     }
     private void superCall(Expr.Name target, Expr.Call call) {
         staticNames.add(target);
@@ -2084,6 +2188,11 @@ import org.axl.compiler.ast.TypeRef;
     private static final Set<String> PACKAGE_ROOTS = Set.of("java", "axl");
     private static final Set<String> BASIC_TYPES = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Char");
     private static final Set<String> NUMBER_TYPES = Set.of("Int", "Long", "Float", "Double");
+    private static final Set<String> PRIMITIVE_ELEMENTS = Set.of("Int", "Long", "Float", "Double", "Boolean");
+    private static final Set<String> VALUE_TYPES = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Character");
+    private static final Set<String> COLLECTION_TYPES = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
+            "TreeSet", "Collection");
+    @SuppressWarnings("EffectivelyPrivate") private record Callee(List<Expr.Param> params, boolean vararg, List<String> typeParams) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
     public record Symbol(Kind kind, Pos pos, @Nullable TypeRef type) {
         public Symbol {
@@ -2122,7 +2231,7 @@ import org.axl.compiler.ast.TypeRef;
         checker.run();
         diagnostics.addAll(checker.diagnostics);
         return new Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-                checker.fieldNames, checker.mapResultTypes, checker.superOwners);
+                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads);
     }
     private static boolean isNullConstant(Expr.Cond c) {
         final var constant = c.constant();
@@ -2266,7 +2375,7 @@ import org.axl.compiler.ast.TypeRef;
         }
     }
     private static List<Decl.Function> functionsNamed(List<Decl.Function> functions, Expr.Call c) {
-        return functions.stream().filter(f -> f.name().equals(c.name()) && f.params().size() == c.args().size()).toList();
+        return functions.stream().filter(f -> f.name().equals(c.name()) && Decl.takes(f, c.args().size())).toList();
     }
     private static List<Decl.Function> functionsIn(List<Decl> decls) {
         final var result = new ArrayList<Decl.Function>();

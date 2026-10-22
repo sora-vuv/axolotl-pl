@@ -222,8 +222,9 @@ functionBody
     | block
     ;
 
+// `vararg ids: String` takes any number of values, which the body reads as a `List<String>`; `vararg` is a word only here.
 param
-    : annotation* identifier COLON type
+    : annotation* ({_input.LT(1).getText().equals("vararg") && _input.LT(2).getType() == IDENTIFIER}? IDENTIFIER)? identifier COLON type
     ;
 
 valDecl
@@ -350,7 +351,7 @@ postfixExpression
     ;
 
 postfixSuffix
-    : {sameLine()}? LPAREN arguments? RPAREN                # callSuffix
+    : {sameLine()}? LPAREN (arguments (COMMA spread)? | spread)? RPAREN   # callSuffix
     | (DOT | SAFE_DOT) identifier                           # memberSuffix
     | DOT CLASS                                             # classSuffix
     | COLONCOLON identifier                                 # methodRefSuffix
@@ -359,6 +360,11 @@ postfixSuffix
 
 arguments
     : expression (COMMA expression)*
+    ;
+
+// `f(a, *rest)`: the elements of a list as the values of a `vararg` parameter.
+spread
+    : STAR expression
     ;
 
 primary

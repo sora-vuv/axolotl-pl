@@ -74,10 +74,10 @@ private fn functionsLike(file: SourceFile, methods: List<Decl.Function>, call: E
         }
     }
     if (!found.isEmpty()) {
-        return found |> filter { m -> m.params().size() == call.args().size() }
+        return found |> filter { m -> Decl.takes(m, call.args().size()) }
     }
     for (decl in file.decls()) {
-        if (decl is Decl.Function && decl.name().equals(call.name()) && decl.params().size() == call.args().size()) {
+        if (decl is Decl.Function && decl.name().equals(call.name()) && Decl.takes(decl, call.args().size())) {
             found.add(decl)
         }
     }

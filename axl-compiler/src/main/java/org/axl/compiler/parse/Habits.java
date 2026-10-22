@@ -368,7 +368,10 @@ final class Habits {
                     + text(tokens, nextIndex) + " is String) { ... }`" : null;
             case "as" -> cast(tokens, i, nextIndex);
             case "to" -> pair(tokens, i, nextIndex);
-            case "vararg" -> next == AxolotlLexer.IDENTIFIER ? "Axolotl has no `vararg`; take a `List` parameter" : null;
+            case "vararg" -> next == AxolotlLexer.VAL || next == AxolotlLexer.VAR
+                    ? "a class parameter or field cannot be `vararg`; declare it as a `List`, and to let a class take the values "
+                    + "one by one, add `constructor(vararg " + text(tokens, SourceParser.nextCode(tokens, nextIndex)) + ": ...) = this("
+                    + text(tokens, SourceParser.nextCode(tokens, nextIndex)) + ")`" : null;
             case "and", "or" -> VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))
                     && VALUE_STARTS.contains(next) ? andOr(tokens, i, next) : null;
             case "xor", "shl", "shr", "ushr" -> VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))

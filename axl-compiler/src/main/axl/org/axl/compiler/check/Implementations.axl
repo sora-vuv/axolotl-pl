@@ -193,8 +193,15 @@ private fn implementation(c: Decl, methods: List<Decl.Function>, method: Decl.Fu
         problems.add(Mismatch(own.namePos(), "`" + own.name() + "` returns `" + returnText(givenReturn) + "` here, but the interface `" +
             iface.name() + "` requires `" + signature(method) + "`"))
     }
+    if (own.vararg() != method.vararg()) {
+        val last = own.params().getLast()
+        problems.add(Mismatch(last.pos(), "the parameter `" + last.name() + "` is " + (if (own.vararg()) "" else "not ") +
+            "`vararg` here, but the interface `" + iface.name() + "` requires `" + signature(method) + "`"))
+    }
+    // A list parameter for a `vararg` one, or the other way round, has been reported.
+    val compared = if (own.vararg() == method.vararg()) own.params().size() else own.params().size() - 1
     var i = 0
-    while (i < own.params().size()) {
+    while (i < compared) {
         val givenParam = own.params().get(i).type()
         val declaredParam = method.params().get(i).type()
         val requiredParam: TypeRef? = if (declaredParam == null) null else substitute(declaredParam, iface.typeParams(), implemented.args())
@@ -221,7 +228,11 @@ private fn propertyNamed(c: Decl, name: String) -> Expr.Param? = when (c) {
 }
 
 private fn signature(method: Decl.Function) -> String {
-    val params = method.params() |> map { p -> p.name() + ": " + text(p.type()!!) }
+    val params = ArrayList<String>(method.params() |> map { p -> p.name() + ": " + text(p.type()!!) })
+    if (method.vararg()) {
+        val last = method.params().getLast()
+        params.set(params.size() - 1, "vararg " + last.name() + ": " + text(Decl.elementType(last)))
+    }
     val returnType = method.returnType()
     return "fn " + method.name() + "(" + String.join(", ", params) + ")" + (if (returnType == null) "" else " -> " + text(returnType))
 }
@@ -286,7 +297,10 @@ fn requiredMethods(file: SourceFile, siblings: List<SourceFile>, classes: JavaCl
         }
         for (method in iface.methods()) {
             if (!method.isPrivate()) {
-                val params = method.params() |> map { p -> isTypeVariable(names, p.type()) }
+                val params = ArrayList<Boolean>(method.params() |> map { p -> isTypeVariable(names, p.type()) })
+                if (method.vararg()) {
+                    params.set(params.size() - 1, isTypeVariable(names, Decl.elementType(method.params().getLast())))
+                }
                 result.add(RequiredMethod(method.name(), params, isTypeVariable(names, method.returnType()), Inherited(method, implemented)))
             }
         }

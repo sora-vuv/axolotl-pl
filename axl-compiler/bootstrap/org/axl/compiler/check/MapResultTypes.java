@@ -69,10 +69,10 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
         if (!found.isEmpty()) {
-            return found.stream().filter(m -> m.params().size() == call.args().size()).toList();
+            return found.stream().filter(m -> Decl.takes(m, call.args().size())).toList();
         }
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(call.name()) && decl$1.params().size() == call.args().size()) {
+            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(call.name()) && Decl.takes(decl$1, call.args().size())) {
                 found.add(decl$1);
             }
         }

@@ -121,6 +121,23 @@ class FormatterTest {
     }
 
     @Test
+    void writesSpreadListsWithoutSpace() {
+        formats("""
+                package app
+
+                fn f(vararg  xs: Int) -> Int = g(1, * xs)*2
+
+                fn g(n: Int, vararg ys: Int) -> Int = n
+                """, """
+                package app
+
+                fn f(vararg xs: Int) -> Int = g(1, *xs) * 2
+
+                fn g(n: Int, vararg ys: Int) -> Int = n
+                """);
+    }
+
+    @Test
     void keepsSignsApartThatWouldJoin() {
         formats("""
                 package app
