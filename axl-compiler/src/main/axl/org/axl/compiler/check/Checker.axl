@@ -520,7 +520,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             annotations(p.annotations())
             setByReflection(p)
             val type = propertyType(p)
-            if (type == null) {
+            // The translator asks the compiler for the type of a value, as for a top-level `val`.
+            if (type == null && p.init() == null) {
                 val keyword = if (p.mutable()) "var " else "val "
                 error(p.pos(), ErrorCode.TYPE_REQUIRED, "a property needs a type: `" + keyword + p.name() + ": Type = ...`")
             }

@@ -1,2 +1,1 @@
-AXL009 app/Account.axl:4:5: error: a property needs a type: `val created: Type = ...`
 AXL008 app/Account.axl:8:9: error: cannot assign to the `val` property `owner`; declare it with `var`

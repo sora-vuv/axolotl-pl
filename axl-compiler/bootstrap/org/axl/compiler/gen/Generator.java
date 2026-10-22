@@ -55,6 +55,7 @@ import org.axl.compiler.check.Whens;
     public final Analysis analysis;
     public final Options options;
     public final Map<String, String> valueTypes;
+    public final Map<String, TypeRef> propertyTypes;
     public final Set<String> probed;
     public final Set<String> declaredFunctions;
     public final Map<String, List<String>> referenceThrows;
@@ -117,16 +118,18 @@ import org.axl.compiler.check.Whens;
     public int nestedValues;
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     public boolean valueStage;
-    public Generator(SourceFile file, Analysis analysis, Options options, Map<String, String> valueTypes, Set<String> probed) {
+    public Generator(SourceFile file, Analysis analysis, Options options, Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes, Set<String> probed) {
         Nulls.param(file, "file");
         Nulls.param(analysis, "analysis");
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
+        Nulls.param(propertyTypes, "propertyTypes");
         Nulls.param(probed, "probed");
         this.file = file;
         this.analysis = analysis;
         this.options = options;
         this.valueTypes = valueTypes;
+        this.propertyTypes = propertyTypes;
         this.probed = probed;
         this.declaredFunctions = declaredFunctionNames(file);
         this.referenceThrows = References.referenceThrows(file, options.classes());
@@ -505,7 +508,8 @@ import org.axl.compiler.check.Whens;
         currentClass = classDecl;
         inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen());
         currentMethods = classDecl.methods();
-        memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams());
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl), classDecl.name(),
+                classDecl.typeParams());
         inPrivateType = classDecl.isPrivate();
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of());
         final var lifting = Nulls.stream(classDecl.properties()).anyMatch(p -> !p.isLate() && Lifts.needed(propertyInit(p)));
@@ -543,6 +547,7 @@ import org.axl.compiler.check.Whens;
             emitFunction(method, false);
         }
         emitAccessors(classDecl);
+        emitPropertyProbe(classDecl);
         overridden = outerOverridden;
         requiredMethods = outerRequired;
         currentSupertypes = outerSupertypes;
@@ -569,6 +574,37 @@ import org.axl.compiler.check.Whens;
         result.put("this", new TypeRef(pos, name, typeParams.stream().map(Nulls.nonNull(p -> new TypeRef(pos, p.name(), List.of(), false))).toList(), false));
         return result;
     }
+    /** The types of a class's members, with those the compiler gave its properties. */
+    private Map<String, TypeRef> withProbed(Map<String, TypeRef> types, Decl.ClassDecl classDecl) {
+        final var result = new HashMap<String, TypeRef>(types);
+        for (final var p : classDecl.properties()) {
+            final var type = propertyTypes.get(classDecl.name() + "." + p.name());
+            if (type != null && !result.containsKey(p.name())) {
+                result.put(p.name(), type);
+            }
+        }
+        return result;
+    }
+    /**
+     * The probe method of a class, `$infer$Name`, which takes the class's parameters and declares the properties whose
+     * types the compiler tells as locals, in their order, so that each may read the ones before it.
+     */
+    private void emitPropertyProbe(Decl.ClassDecl classDecl) {
+        final var properties = Nulls.stream(classDecl.properties()).filter(p -> probed.contains(classDecl.name() + "." + p.name())).toList();
+        if (properties.isEmpty()) {
+            return;
+        }
+        resetCounters();
+        final var params = Nulls.stream(classDecl.parameters()).map(Nulls.asGiven(p -> javaType(propertyTypeOf(p)) + " " + p.name())).toList();
+        em.line(0, "private void " + JavaTypes.PROBE_METHOD + "$" + classDecl.name() + "(" + String.join(", ", params) + ") {");
+        em.indent();
+        for (final var p : properties) {
+            final var init = propertyInit(p);
+            em.line(p.pos().line(), "var " + p.name() + " = " + fieldValue(null, init, () -> expr(init)) + ";");
+        }
+        em.dedent();
+        em.line(0, "}");
+    }
     /** The written type of a property, or the one its value tells, which may read the class's parameters and typed properties. */
     private TypeRef propertyTypeOf(Decl.Property p) {
         final var type = p.type();
@@ -577,10 +613,13 @@ import org.axl.compiler.check.Whens;
         }
         final var init = p.init();
         final @Nullable TypeRef inferred = (init == null ? null : TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name()));
-        if (inferred == null) {
+        final var key = Nulls.or(Nulls.map(currentClass, $n1 -> $n1.name()), () -> "") + "." + p.name();
+        final var probedType = (probed.contains(key) ? new TypeRef(p.pos(), "Object", List.of(), true) : null);
+        final var found = Nulls.or(Nulls.<@Nullable TypeRef>or(inferred, () -> propertyTypes.get(key)), () -> probedType);
+        if (found == null) {
             throw new IllegalStateException("property " + p.name() + " has no type");
         }
-        return inferred;
+        return found;
     }
     private void emitConstructor(Decl.ClassDecl classDecl) {
         final var line = classDecl.pos().line();
@@ -4829,13 +4868,14 @@ import org.axl.compiler.check.Whens;
         }
     }
     public static GeneratedUnit generate(String sourcePath, SourceFile file, Analysis analysis, Options options,
-            Map<String, String> valueTypes) {
+            Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes) {
         Nulls.param(sourcePath, "sourcePath");
         Nulls.param(file, "file");
         Nulls.param(analysis, "analysis");
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
-        final var generator = new Generator(file, analysis, options, valueTypes, Set.of());
+        Nulls.param(propertyTypes, "propertyTypes");
+        final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.or(file.packageName(), () -> ""), file.className(), generator.em.text(),
                 lineMap(sourcePath, generator.em));
@@ -4852,7 +4892,7 @@ import org.axl.compiler.check.Whens;
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
         Nulls.param(probed, "probed");
-        final var generator = new Generator(file, analysis, options, valueTypes, probed);
+        final var generator = new Generator(file, analysis, options, valueTypes, Map.of(), probed);
         generator.emitFile();
         final var name = file.className() + ".axl";
         return new GeneratedUnit(name, Nulls.or(file.packageName(), () -> ""), file.className(), generator.em.text(),

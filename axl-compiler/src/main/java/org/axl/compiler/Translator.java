@@ -11,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Import;
+import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.check.TypeInference;
 import org.axl.compiler.ast.SourceFile;
@@ -95,22 +96,55 @@ public final class Translator {
             return new Result(null, diagnostics);
         }
         Map<String, String> valueTypes = new HashMap<>();
+        Map<String, TypeRef> propertyTypes = new HashMap<>();
         Map<String, AxlDiagnostic> reasons = new HashMap<>();
-        Set<String> unknown = inferValueTypes(file, analysis, options, valueTypes, reasons, diagnostics, displayPath, text);
+        Set<String> unknown = inferValueTypes(file, analysis, options, valueTypes, propertyTypes, reasons, diagnostics,
+                displayPath, text);
         if (!unknown.isEmpty() && !options.draft()) {
-            for (Decl decl : file.decls()) {
-                if (decl instanceof Decl.Value value && unknown.contains(value.name())) {
-                    // An error in the initializer is the real problem; the missing type follows from it.
-                    AxlDiagnostic reason = reasons.get(value.name());
-                    diagnostics.add(reason != null ? reason
-                            : AxlDiagnostic.error(displayPath, value.namePos().line(), value.namePos().column(), ErrorCode.TYPE_REQUIRED,
-                                    "cannot infer the type of `" + value.name() + "`; write it: `val " + value.name() + ": Type = ...`"));
-                }
+            for (String name : unknown) {
+                // An error in the initializer is the real problem; the missing type follows from it.
+                AxlDiagnostic reason = reasons.get(name);
+                Untyped value = untyped(file, name);
+                diagnostics.add(reason != null ? reason
+                        : AxlDiagnostic.error(displayPath, value.namePos().line(), value.namePos().column(), ErrorCode.TYPE_REQUIRED,
+                                "cannot infer the type of `" + value.name() + "`; write it: `" + value.keyword() + value.name()
+                                        + ": Type = ...`"));
             }
+            diagnostics.sort(Comparator.comparingInt(AxlDiagnostic::line).thenComparingInt(AxlDiagnostic::column));
             return new Result(null, diagnostics);
         }
-        unknown.forEach(name -> valueTypes.put(name, "Object"));
-        return new Result(Generator.generate(sourcePath, file, analysis, options, valueTypes), diagnostics, !unknown.isEmpty());
+        for (String name : unknown) {
+            if (name.contains(".")) {
+                propertyTypes.put(name, new TypeRef(untyped(file, name).pos(), "Object", List.of(), false));
+            } else {
+                valueTypes.put(name, "Object");
+            }
+        }
+        return new Result(Generator.generate(sourcePath, file, analysis, options, valueTypes, propertyTypes), diagnostics,
+                !unknown.isEmpty());
+    }
+
+    /**
+     * A top-level value or, named `Class.property`, a class property without a written type whose type the file alone does
+     * not tell.
+     */
+    private record Untyped(Pos pos, Pos namePos, String name, String keyword) {}
+
+    private static Untyped untyped(SourceFile file, String name) {
+        int dot = name.indexOf('.');
+        for (Decl decl : file.decls()) {
+            if (dot < 0 && decl instanceof Decl.Value value && value.name().equals(name)) {
+                return new Untyped(value.pos(), value.namePos(), name, "val ");
+            }
+            if (dot >= 0 && decl instanceof Decl.ClassDecl c && c.name().equals(name.substring(0, dot))) {
+                for (Decl.Property p : c.properties()) {
+                    if (p.name().equals(name.substring(dot + 1))) {
+                        return new Untyped(p.pos(), p.namePos(), p.name(), p.mutable() ? "var " : "val ");
+                    }
+                }
+            }
+        }
+        throw new IllegalStateException("no value " + name);
     }
 
     /** The column of the name after `package`, where the package line is about. */
@@ -126,12 +160,14 @@ public final class Translator {
     }
 
     /**
-     * Fills in the Java types of top-level values without a written type: from the file itself first,
-     * then from the compiler if the options give access to one. Returns the names still unknown.
+     * Fills in the Java types of top-level values and class properties without a written type: from the file itself
+     * first, then from the compiler if the options give access to one. Returns the names still unknown, a property's as
+     * `Class.property`.
      */
     private static Set<String> inferValueTypes(SourceFile file, Analysis analysis, Options options,
-                                               Map<String, String> valueTypes, Map<String, AxlDiagnostic> reasons,
-                                               List<AxlDiagnostic> diagnostics, String displayPath, String text) {
+                                               Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes,
+                                               Map<String, AxlDiagnostic> reasons, List<AxlDiagnostic> diagnostics,
+                                               String displayPath, String text) {
         Map<String, TypeRef> inferred = new HashMap<>();
         TypeInference.inferAll(file, inferred);
         inferred.forEach((name, type) -> valueTypes.put(name, Generator.javaType(type)));
@@ -139,6 +175,14 @@ public final class Translator {
         for (Decl decl : file.decls()) {
             if (decl instanceof Decl.Value value && value.type() == null && !valueTypes.containsKey(value.name())) {
                 unknown.add(value.name());
+            }
+            if (decl instanceof Decl.ClassDecl c) {
+                Map<String, TypeRef> known = TypeInference.propertyTypes(file, options.siblings(), c);
+                for (Decl.Property p : c.properties()) {
+                    if (p.type() == null && p.init() != null && !known.containsKey(p.name())) {
+                        unknown.add(c.name() + "." + p.name());
+                    }
+                }
             }
         }
         if (unknown.isEmpty() || options.javaTypes() == null) {
@@ -149,22 +193,36 @@ public final class Translator {
         Map<String, String> found = options.javaTypes().localTypes(qualified, probe.javaSource());
         for (String name : List.copyOf(unknown)) {
             String type = found.get(name);
+            Untyped value = untyped(file, name);
+            boolean property = name.contains(".");
             if (type != null && type.startsWith(JavaTypes.ERROR)) {
-                reasons.put(name, reason(type.substring(JavaTypes.ERROR.length()), probe.lineMap(), valueNamed(file, name),
-                        displayPath, text));
+                reasons.put(name, reason(type.substring(JavaTypes.ERROR.length()), probe.lineMap(), value, displayPath, text));
             } else if (type != null && options.draft() && type.replace(JavaTypes.NULLABLE, "").equals("Object")) {
                 // The value may read a draft of another file, typed `Object` only until its own type is known.
                 continue;
             } else if (type != null && type.startsWith(JavaTypes.UNANNOTATED)) {
                 // In strict null mode a nullable type nobody wrote would move the error to every use of the value.
                 String[] parts = type.substring(JavaTypes.UNANNOTATED.length()).split(":", 3);
-                valueTypes.put(name, javaType(parts[2], file));
+                TypeRef written = property ? typeRef(parts[2], value.pos()) : null;
+                if (property && written == null) {
+                    continue;
+                }
+                if (property) {
+                    propertyTypes.put(name, written);
+                } else {
+                    valueTypes.put(name, javaType(parts[2], file));
+                }
                 unknown.remove(name);
-                Decl.Value value = valueNamed(file, name);
                 diagnostics.add(AxlDiagnostic.error(displayPath, value.namePos().line(), value.namePos().column(), ErrorCode.STRICT_NULL,
-                        "`" + name + "` would be nullable because `" + parts[0] + "` comes from Java code without nullness "
-                                + "annotations; write its type: `val " + name + ": " + parts[1] + " = ...!!`, or `" + parts[1]
-                                + "?` if it may be null, or trust the package"));
+                        "`" + value.name() + "` would be nullable because `" + parts[0] + "` comes from Java code without nullness "
+                                + "annotations; write its type: `" + value.keyword() + value.name() + ": " + parts[1]
+                                + " = ...!!`, or `" + parts[1] + "?` if it may be null, or trust the package"));
+            } else if (type != null && property) {
+                TypeRef typed = typeRef(type, value.pos());
+                if (typed != null) {
+                    propertyTypes.put(name, typed);
+                    unknown.remove(name);
+                }
             } else if (type != null) {
                 valueTypes.put(name, javaType(type, file));
                 unknown.remove(name);
@@ -173,8 +231,68 @@ public final class Translator {
         return unknown;
     }
 
+    private static final Map<String, String> PRIMITIVES = Map.of("int", "Int", "long", "Long", "boolean", "Boolean",
+            "double", "Double", "float", "Float", "Integer", "Int");
+
+    /**
+     * The type javac gives a probed property, as Axolotl writes it: `java.util.List<Int>`. Null for what it cannot write,
+     * such as an array, a wildcard or a `short`.
+     */
+    static TypeRef typeRef(String java, Pos pos) {
+        String text = java.strip();
+        boolean nullable = text.startsWith(JavaTypes.NULLABLE);
+        if (nullable) {
+            text = text.substring(JavaTypes.NULLABLE.length()).strip();
+        }
+        int open = text.indexOf('<');
+        String name = open < 0 ? text : text.substring(0, open);
+        // A type-use annotation on a qualified name stands before the simple name: java.util.@Nullable List.
+        int annotated = name.indexOf(JavaTypes.NULLABLE);
+        if (annotated >= 0) {
+            nullable = true;
+            name = name.substring(0, annotated) + name.substring(annotated + JavaTypes.NULLABLE.length());
+        }
+        if (name.contains("[") || name.contains("?") || name.contains("@") || name.contains(" ")
+                || Set.of("short", "byte", "char").contains(name)) {
+            return null;
+        }
+        List<TypeRef> args = new ArrayList<>();
+        if (open >= 0) {
+            if (!text.endsWith(">")) {
+                return null;
+            }
+            for (String arg : splitArguments(text.substring(open + 1, text.length() - 1))) {
+                TypeRef parsed = typeRef(arg, pos);
+                if (parsed == null) {
+                    return null;
+                }
+                args.add(parsed);
+            }
+        }
+        return new TypeRef(pos, PRIMITIVES.getOrDefault(name, name), args, nullable);
+    }
+
+    private static List<String> splitArguments(String text) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '<') {
+                depth++;
+            } else if (c == '>') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                parts.add(text.substring(start, i));
+                start = i + 1;
+            }
+        }
+        parts.add(text.substring(start));
+        return parts;
+    }
+
     /** The compiler's reason at the .axl line and name it points at, or at the value when it cannot be placed. */
-    private static AxlDiagnostic reason(String entry, LineMap probeLines, Decl.Value value, String displayPath, String text) {
+    private static AxlDiagnostic reason(String entry, LineMap probeLines, Untyped value, String displayPath, String text) {
         String[] parts = entry.split(":", 3);
         int line = value.pos().line();
         int column = value.pos().column();
@@ -198,11 +316,6 @@ public final class Translator {
         String code = LITERAL.matcher(line).replaceAll(m -> " ".repeat(m.group().length()));
         Matcher matcher = Pattern.compile("(?<![\\w$])" + Pattern.quote(word) + "(?![\\w$])").matcher(code);
         return matcher.find(from) ? matcher.start() : -1;
-    }
-
-    private static Decl.Value valueNamed(SourceFile file, String name) {
-        return file.decls().stream().filter(d -> d instanceof Decl.Value v && v.name().equals(name))
-                .map(Decl.Value.class::cast).findFirst().orElseThrow();
     }
 
     private static String javaType(String probed, SourceFile file) {

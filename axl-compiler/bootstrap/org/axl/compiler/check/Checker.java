@@ -454,7 +454,7 @@ import org.axl.compiler.ast.TypeRef;
             annotations(p.annotations());
             setByReflection(p);
             final var type = propertyType(p);
-            if (type == null) {
+            if (type == null && p.init() == null) {
                 final var keyword = (p.mutable() ? "var " : "val ");
                 error(p.pos(), ErrorCode.TYPE_REQUIRED, "a property needs a type: `" + keyword + p.name() + ": Type = ...`");
             }

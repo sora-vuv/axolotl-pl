@@ -111,7 +111,9 @@ class Generator(
     val options: Options,
     // Java types of top-level values without a written type, by name.
     val valueTypes: Map<String, String>,
-    // Values declared as locals of a probe method instead of fields, for JavaTypes.
+    // Types the compiler gave class properties without a written type, by `Class.property`.
+    val propertyTypes: Map<String, TypeRef>,
+    // Values declared as locals of a probe method instead of fields, for JavaTypes; a property as `Class.property`.
     val probed: Set<String>
 ) {
 
@@ -552,7 +554,8 @@ class Generator(
         currentClass = classDecl
         inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())
         currentMethods = classDecl.methods()
-        memberTypes = withThis(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl.name(), classDecl.typeParams())
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl), classDecl.name(),
+            classDecl.typeParams())
         inPrivateType = classDecl.isPrivate()
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of())
         // Properties are set after the parameters, in the constructor, since they may read them; so are
@@ -592,6 +595,7 @@ class Generator(
             emitFunction(method, false)
         }
         emitAccessors(classDecl)
+        emitPropertyProbe(classDecl)
         overridden = outerOverridden
         requiredMethods = outerRequired
         currentSupertypes = outerSupertypes
@@ -622,19 +626,56 @@ class Generator(
         return result
     }
 
+    /** The types of a class's members, with those the compiler gave its properties. */
+    private fn withProbed(types: Map<String, TypeRef>, classDecl: Decl.ClassDecl) -> Map<String, TypeRef> {
+        val result = HashMap<String, TypeRef>(types)
+        for (p in classDecl.properties()) {
+            val type = propertyTypes.get(classDecl.name() + "." + p.name())
+            if (type != null && !result.containsKey(p.name())) {
+                result.put(p.name(), type)
+            }
+        }
+        return result
+    }
+
+    /**
+     * The probe method of a class, `$infer$Name`, which takes the class's parameters and declares the properties whose
+     * types the compiler tells as locals, in their order, so that each may read the ones before it.
+     */
+    private fn emitPropertyProbe(classDecl: Decl.ClassDecl) {
+        val properties = classDecl.properties() |> filter { p -> probed.contains(classDecl.name() + "." + p.name()) }
+        if (properties.isEmpty()) {
+            return
+        }
+        resetCounters()
+        val params = classDecl.parameters() |> map { p -> javaType(propertyTypeOf(p)) + " " + p.name() }
+        em.line(0, "private void " + JavaTypes.PROBE_METHOD + "$" + classDecl.name() + "(" + String.join(", ", params) + ") {")
+        em.indent()
+        for (p in properties) {
+            val init = propertyInit(p)
+            em.line(p.pos().line(), "var " + p.name() + " = " + fieldValue(null, init, { -> expr(init) }) + ";")
+        }
+        em.dedent()
+        em.line(0, "}")
+    }
+
     /** The written type of a property, or the one its value tells, which may read the class's parameters and typed properties. */
     private fn propertyTypeOf(p: Decl.Property) -> TypeRef {
         val type = p.type()
         if (type != null) {
             return type
         }
-        // The checker accepted the property, so its value tells the type: `val items = ArrayList<String>()`.
+        // The checker accepted the property, so its value tells the type: `val items = ArrayList<String>()`, or the
+        // compiler does: `val pattern = Pattern.compile(regex)`. A probe takes any value until it knows.
         val init = p.init()
         val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name())
-        if (inferred == null) {
+        val key = (currentClass?.name() ?: "") + "." + p.name()
+        val probedType = if (probed.contains(key)) TypeRef(p.pos(), "Object", List.of(), true) else null
+        val found = inferred ?: (propertyTypes.get(key) ?: probedType)
+        if (found == null) {
             throw IllegalStateException("property " + p.name() + " has no type")
         }
-        return inferred
+        return found
     }
 
     private fn emitConstructor(classDecl: Decl.ClassDecl) {
@@ -4999,8 +5040,8 @@ class Generator(
 }
 
 fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: Options,
-            valueTypes: Map<String, String>) -> GeneratedUnit {
-    val generator = Generator(file, analysis, options, valueTypes, Set.of())
+            valueTypes: Map<String, String>, propertyTypes: Map<String, TypeRef>) -> GeneratedUnit {
+    val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName() ?: "", file.className(), generator.em.text(),
         lineMap(sourcePath, generator.em))
@@ -5013,7 +5054,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
  */
 fn probe(file: SourceFile, analysis: Analysis, options: Options, valueTypes: Map<String, String>,
          probed: Set<String>) -> GeneratedUnit {
-    val generator = Generator(file, analysis, options, valueTypes, probed)
+    val generator = Generator(file, analysis, options, valueTypes, Map.of(), probed)
     generator.emitFile()
     val name = file.className() + ".axl"
     return GeneratedUnit(name, file.packageName() ?: "", file.className(), generator.em.text(),
