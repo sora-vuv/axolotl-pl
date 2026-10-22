@@ -69,6 +69,7 @@ import org.axl.compiler.check.Whens;
     public final Set<Stmt> lastContinues;
     public Overridable overridden;
     public List<RequiredMethod> requiredMethods;
+    public List<TypeRef> currentSupertypes;
     public @Nullable TypeRef subjectTypeOf;
     public final IdentityHashMap<Expr, Integer> startLines;
     public Decl.@Nullable ClassDecl currentClass;
@@ -129,6 +130,7 @@ import org.axl.compiler.check.Whens;
         this.lastContinues = Collections.newSetFromMap(new IdentityHashMap<Stmt, Boolean>());
         this.overridden = new Overridable(Set.of(), List.of());
         this.requiredMethods = List.of();
+        this.currentSupertypes = List.of();
         this.subjectTypeOf = null;
         this.startLines = new IdentityHashMap<Expr, Integer>();
         this.currentClass = null;
@@ -444,21 +446,23 @@ import org.axl.compiler.check.Whens;
         constructorOnly = Reads.constructorOnly(classDecl, file, options.siblings(), required);
         for (final var p : classDecl.parameters()) {
             if (!constructorOnly.contains(p.name())) {
-                em.line(p.pos().line(), field(p) + ";");
+                em.line(p.pos().line(), field(p, Nulls.stream(p.annotations()).filter(a -> onField(a)).toList()) + ";");
             }
         }
         for (final var p : classDecl.properties()) {
             resetCounters();
             final var initial = (inConstructor ? "" : " = " + propertyCode(p, () -> expr(propertyInit(p))));
-            em.line(p.pos().line(), field(p) + initial + ";");
+            em.line(p.pos().line(), field(p, p.annotations()) + initial + ";");
         }
         if (inConstructor) {
             emitConstructor(classDecl);
         }
         final var outerOverridden = overridden;
         final var outerRequired = requiredMethods;
+        final var outerSupertypes = currentSupertypes;
         overridden = Implementations.overridable(file, options.siblings(), classDecl.supertypes());
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), classDecl.supertypes());
+        currentSupertypes = classDecl.supertypes();
         for (final var method : classDecl.methods()) {
             resetCounters();
             emitFunction(method, false);
@@ -466,6 +470,7 @@ import org.axl.compiler.check.Whens;
         emitAccessors(classDecl);
         overridden = outerOverridden;
         requiredMethods = outerRequired;
+        currentSupertypes = outerSupertypes;
         constructorOnly = outerConstructorOnly;
         currentClass = outerClass;
         currentMethods = outerMethods;
@@ -502,7 +507,8 @@ import org.axl.compiler.check.Whens;
     }
     private void emitConstructor(Decl.ClassDecl classDecl) {
         final var line = classDecl.pos().line();
-        final var params = Nulls.stream(classDecl.parameters()).map(Nulls.asGiven(p -> javaType(propertyTypeOf(p)) + " " + p.name())).toList();
+        final var params = Nulls.stream(classDecl.parameters()).map(Nulls.asGiven(p ->
+                annotations(Nulls.stream(p.annotations()).filter(a -> onParameter(a)).toList()) + javaType(propertyTypeOf(p)) + " " + p.name())).toList();
         final var access = (classDecl.privateConstructor() ? "private " : "public ");
         em.line(line, annotations(classDecl.constructorAnnotations()) + access + classDecl.name() + "(" +
                 String.join(", ", params) +
@@ -622,10 +628,26 @@ import org.axl.compiler.check.Whens;
         }
         return null;
     }
-    private String field(Decl.Property p) {
+    private String field(Decl.Property p, List<Decl.Annotation> annotated) {
         final var visibility = (p.isPrivate() ? "private" : "public");
         final var modifier = (p.mutable() ? "" : " final");
-        return annotations(p.annotations()) + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name();
+        return annotations(annotated) + visibility + modifier + " " + javaType(propertyTypeOf(p)) + " " + p.name();
+    }
+    private boolean onParameter(Decl.Annotation a) {
+        final var targets = annotationTargets(a);
+        return targets != null && targets.contains("PARAMETER");
+    }
+    private boolean onField(Decl.Annotation a) {
+        final var library = Libraries.classNamed(file, options.classes(), a.name());
+        final var targets = (library == null ? null : options.classes().targets(library.name()));
+        if (library == null || targets == null || !targets.contains("PARAMETER")) {
+            return true;
+        }
+        return targets.contains("FIELD") && !INJECTING_ANNOTATIONS.contains(library.name());
+    }
+    private @Nullable List<String> annotationTargets(Decl.Annotation a) {
+        final var library = Libraries.classNamed(file, options.classes(), a.name());
+        return (library == null ? null : options.classes().targets(library.name()));
     }
     private void emitDataClass(Decl.DataClass dataClass) {
         final var line = dataClass.pos().line();
@@ -707,8 +729,10 @@ import org.axl.compiler.check.Whens;
         final var outerMembers = memberTypes;
         final var outerOpen = inOpenClass;
         inOpenClass = false;
+        final var outerSupertypes = currentSupertypes;
         overridden = Implementations.overridable(file, options.siblings(), supertypes);
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), supertypes);
+        currentSupertypes = supertypes;
         boxedFields = boxed;
         currentMethods = methods;
         memberTypes = members;
@@ -722,6 +746,7 @@ import org.axl.compiler.check.Whens;
         memberTypes = outerMembers;
         overridden = outerOverridden;
         requiredMethods = outerRequired;
+        currentSupertypes = outerSupertypes;
         boxedFields = outerBoxed;
         inPrivateType = outerPrivate;
         nullableVariables = outerVariables;
@@ -920,17 +945,58 @@ import org.axl.compiler.check.Whens;
         }
         final var exprBody = f.exprBody();
         final var body = f.body();
+        final var throwsNothing = exprBody instanceof Expr.Literal exprBody$1 || (body != null && body.statements().isEmpty()) || (exprBody == null && body == null);
+        final List<String> passed = (isStatic || inInterface || throwsNothing ? List.of() : passedOn(f));
+        if (!passed.isEmpty()) {
+            openPassingOn(f.pos().line(), passed);
+        }
         if (exprBody != null) {
             final var line = exprBody.pos().line();
             final Stmt stmt = (declaredReturn == null ? new ExprStmt(exprBody.pos(), exprBody) : new Return(exprBody.pos(), exprBody));
             statement(stmt);
+            closePassingOn(line, passed);
             em.dedent();
             em.line(line, "}");
         } else if (body != null) {
             emitStatements(body.statements());
+            closePassingOn(body.end().line(), passed);
             em.dedent();
             em.line(body.end().line(), "}");
         }
+    }
+    private List<String> passedOn(Decl.Function f) {
+        @Nullable List<String> result = null;
+        for (final var type : currentSupertypes) {
+            final var library = Libraries.classNamed(file, options.classes(), type.name());
+            final var thrown = (library == null ? null : options.classes().thrown(library.name(), f.name(), f.params().size()));
+            final var common = result;
+            if (thrown != null) {
+                result = (common == null ? thrown : common.stream().filter(x -> thrown.contains(x)).toList());
+            }
+        }
+        return Nulls.<List<String>>or(result, () -> List.of());
+    }
+    private void openPassingOn(int line, List<String> passed) {
+        em.line(line, "try {");
+        em.indent();
+        for (final var x : passed) {
+            if (!CATCH_ALL.contains(x)) {
+                em.line(line, "Result.mayThrow(" + x + ".class);");
+            }
+        }
+    }
+    private void closePassingOn(int line, List<String> passed) {
+        if (passed.isEmpty()) {
+            return;
+        }
+        final var error = "$ex" + nextException();
+        em.dedent();
+        em.line(line, "} catch (" + String.join(" | ", passed.stream().map(Nulls.nonNull(x -> passedName(x))).toList()) + " " + error + ") {");
+        em.line(line, "    throw Result.passOn(" + error + ");");
+        em.line(line, "}");
+    }
+    private String passedName(String exception) {
+        return (CATCH_ALL.contains(exception) ? exception.substring("java.lang.".length()) : exception);
     }
     private Set<String> boxedParameters(Decl.Function f, @Nullable RequiredMethod required) {
         final var result = new HashSet<String>();
@@ -4089,6 +4155,8 @@ import org.axl.compiler.check.Whens;
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");
     private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet");
+    private static final Set<String> INJECTING_ANNOTATIONS = Set.of("org.springframework.beans.factory.annotation.Autowired",
+            "org.springframework.beans.factory.annotation.Value");
     private static final Set<String> ORDER_STAGES = Set.of("distinct", "limit", "skip");
     private static final Set<String> FALLBACKS = Set.of("requireNonNullElse", "requireNonNullElseGet", "firstNonNull",
             "nullToEmpty", "defaultIfNull", "defaultString");
