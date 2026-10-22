@@ -32,6 +32,7 @@ public final class AxlBuild {
     private boolean nullChecks = true;
     private boolean checkJava;
     private boolean strictNull;
+    private List<String> trusted = List.of();
     private Options options = Options.DEFAULT;
 
     public AxlBuild(Path sourceDir, Path generatedDir, Path classesDir) {
@@ -75,6 +76,12 @@ public final class AxlBuild {
         return this;
     }
 
+    /** The packages, classes and members strict null mode trusts as if they were annotated non-null. */
+    public AxlBuild trust(List<String> names) {
+        this.trusted = List.copyOf(names);
+        return this;
+    }
+
     public AxlBuild options(Options options) {
         this.options = options;
         return this;
@@ -102,7 +109,7 @@ public final class AxlBuild {
             String sourcePath = root.relativize(axl).toString().replace('\\', '/');
             inputs.add(new Translation.Input(sourcePath, display.apply(axl), read(axl)));
         }
-        List<Translator.Result> results = Translation.run(inputs, options, classpath, sourceDirs, generatedDir, strictNull);
+        List<Translator.Result> results = Translation.run(inputs, List.of(), options, classpath, sourceDirs, generatedDir, strictNull, trusted);
         for (int i = 0; i < results.size(); i++) {
             Translator.Result result = results.get(i);
             diagnostics.addAll(result.diagnostics());
@@ -122,7 +129,7 @@ public final class AxlBuild {
             return new Result(true, diagnostics, generated);
         }
         JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, classesDir, javacOptions, nullChecks, strictNull,
-                checkJava ? List.of() : javaFiles);
+                trusted, checkJava ? List.of() : javaFiles);
         var translator = new DiagnosticTranslator(generated, display).classpath(classpath);
         for (var d : outcome.diagnostics()) {
             AxlDiagnostic translated = translator.translate(d);

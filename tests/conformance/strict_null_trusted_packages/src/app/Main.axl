@@ -1,0 +1,20 @@
+package app
+
+import lib.cli.Spec
+import lib.json.Mapper
+
+// The build trusts the package lib.json, its subpackages, and the member Spec.commandLine.
+fn schema(m: Mapper) -> String = m.readerFor(String.class).schema() + m.version()
+
+fn line(s: Spec) -> String = s.commandLine()
+
+// @Nullable still counts in a trusted package; other members of Spec are not trusted.
+fn found(m: Mapper) -> String = m.find("a")
+
+fn name(s: Spec) -> String = s.name()
+
+val version = Mapper().version()
+
+fn main() {
+    println(version.length())
+}

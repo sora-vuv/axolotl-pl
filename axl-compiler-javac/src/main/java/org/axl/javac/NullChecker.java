@@ -256,14 +256,17 @@ final class NullChecker implements TaskListener {
     private final Types types;
     private final Elements elements;
     private final boolean strict;
+    // The packages, classes and members strict mode trusts as if they were annotated.
+    private final List<String> trusted;
     // Null when NullAway does not run.
     private final NullAwayReports nullAway;
 
-    NullChecker(JavacTask task, boolean strict, NullAwayReports nullAway) {
+    NullChecker(JavacTask task, boolean strict, List<String> trusted, NullAwayReports nullAway) {
         this.trees = Trees.instance(task);
         this.types = task.getTypes();
         this.elements = task.getElements();
         this.strict = strict;
+        this.trusted = trusted;
         this.nullAway = nullAway;
     }
 
@@ -621,7 +624,7 @@ final class NullChecker implements TaskListener {
             Element element = element(e);
             boolean returnsWritten = e instanceof MethodInvocationTree call && element instanceof ExecutableElement method
                     && returnsWrittenTypeArgument(call, method);
-            return PlatformValues.isPlatform(element) && !returnsWritten;
+            return PlatformValues.isPlatform(element, trusted) && !returnsWritten;
         }
 
         /** `b` of `a ?: b`, which becomes `Nulls.or(a, () -> b)`, or null. */
@@ -2040,7 +2043,7 @@ final class NullChecker implements TaskListener {
             if (!(element instanceof ExecutableElement) && openTypeVariable(type)) {
                 return Origin.OPEN;
             }
-            return strict && PlatformValues.isPlatform(element) ? Origin.PLATFORM : Origin.NONE;
+            return strict && PlatformValues.isPlatform(element, trusted) ? Origin.PLATFORM : Origin.NONE;
         }
 
         private Origin origin(ExpressionTree expression) {
@@ -2264,7 +2267,7 @@ final class NullChecker implements TaskListener {
          * annotations wrote are from Java; the JDK does not put nulls into the collections it returns.
          */
         private Shape declaredShape(Element member, TypeMirror type, Map<Element, Shape> bindings) {
-            return strict && PlatformValues.isPlatform(member) && !PlatformValues.isJdk(member)
+            return strict && PlatformValues.isPlatform(member, trusted) && !PlatformValues.isJdk(member)
                     ? shapeFromJava(type, bindings) : shapeOf(type, bindings);
         }
 

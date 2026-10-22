@@ -50,6 +50,7 @@ public final class JavacTypes implements JavaTypes {
     private final List<Path> classpath;
     private final List<Path> sourcepath;
     private final boolean strictNull;
+    private final List<String> trusted;
 
     public JavacTypes(List<Path> classpath, List<Path> sourcepath) {
         this(classpath, sourcepath, false);
@@ -57,7 +58,13 @@ public final class JavacTypes implements JavaTypes {
 
     /** strictNull: values from Java code without nullness annotations are typed nullable. */
     public JavacTypes(List<Path> classpath, List<Path> sourcepath, boolean strictNull) {
+        this(classpath, sourcepath, strictNull, List.of());
+    }
+
+    /** trusted: the packages, classes and members strict null mode trusts as if they were annotated non-null. */
+    public JavacTypes(List<Path> classpath, List<Path> sourcepath, boolean strictNull, List<String> trusted) {
         this.strictNull = strictNull;
+        this.trusted = List.copyOf(trusted);
         this.classpath = new ArrayList<>(RuntimeClasspath.entries());
         this.classpath.addAll(classpath);
         this.sourcepath = sourcepath.stream().filter(Files::isDirectory).toList();
@@ -117,7 +124,7 @@ public final class JavacTypes implements JavaTypes {
                             String type = text(trees.getTypeMirror(path));
                             if (type != null) {
                                 boolean nullable = variable.getInitializer() != null && isNullable(trees,
-                                        new TreePath(path, variable.getInitializer()), strictNull, nullableLocals);
+                                        new TreePath(path, variable.getInitializer()), nullableLocals);
                                 if (nullable) {
                                     nullableLocals.add(trees.getElement(path));
                                 }
@@ -188,17 +195,17 @@ public final class JavacTypes implements JavaTypes {
      * Whether an initializer may be null as far as its declarations say. javac drops type-use
      * annotations from inferred types, so this reads the declarations instead.
      */
-    private static boolean isNullable(Trees trees, TreePath path, boolean strict, Set<Element> nullableLocals) {
+    private boolean isNullable(Trees trees, TreePath path, Set<Element> nullableLocals) {
         ExpressionTree expression = (ExpressionTree) path.getLeaf();
         return switch (expression) {
-            case ParenthesizedTree p -> isNullable(trees, new TreePath(path, p.getExpression()), strict, nullableLocals);
-            case ConditionalExpressionTree c -> isNullable(trees, new TreePath(path, c.getTrueExpression()), strict, nullableLocals)
-                    || isNullable(trees, new TreePath(path, c.getFalseExpression()), strict, nullableLocals);
+            case ParenthesizedTree p -> isNullable(trees, new TreePath(path, p.getExpression()), nullableLocals);
+            case ConditionalExpressionTree c -> isNullable(trees, new TreePath(path, c.getTrueExpression()), nullableLocals)
+                    || isNullable(trees, new TreePath(path, c.getFalseExpression()), nullableLocals);
             case LiteralTree l -> l.getKind() == Tree.Kind.NULL_LITERAL;
-            case MethodInvocationTree call -> isNullableCall(trees, path, call, strict, nullableLocals) || hasNullableType(trees, path);
-            case IdentifierTree i -> declaredNullable(trees.getElement(path), strict) || hasNullableType(trees, path)
+            case MethodInvocationTree call -> isNullableCall(trees, path, call, nullableLocals) || hasNullableType(trees, path);
+            case IdentifierTree i -> declaredNullable(trees.getElement(path)) || hasNullableType(trees, path)
                     || nullableLocals.contains(trees.getElement(path));
-            case MemberSelectTree m -> declaredNullable(trees.getElement(path), strict) || hasNullableType(trees, path);
+            case MemberSelectTree m -> declaredNullable(trees.getElement(path)) || hasNullableType(trees, path);
             default -> false;
         };
     }
@@ -209,8 +216,7 @@ public final class JavacTypes implements JavaTypes {
         return type != null && PlatformValues.hasAnnotation(type.getAnnotationMirrors(), "Nullable");
     }
 
-    private static boolean isNullableCall(Trees trees, TreePath path, MethodInvocationTree call, boolean strict,
-                                          Set<Element> nullableLocals) {
+    private boolean isNullableCall(Trees trees, TreePath path, MethodInvocationTree call, Set<Element> nullableLocals) {
         Element method = trees.getElement(path);
         if (method == null) {
             return false;
@@ -221,17 +227,17 @@ public final class JavacTypes implements JavaTypes {
         if (owner.equals("axl.lang.Nulls") && name.equals("or") && call.getArguments().size() == 2
                 && call.getArguments().get(1) instanceof LambdaExpressionTree lambda
                 && lambda.getBody() instanceof ExpressionTree body) {
-            return isNullable(trees, new TreePath(new TreePath(path, lambda), body), strict, nullableLocals);
+            return isNullable(trees, new TreePath(new TreePath(path, lambda), body), nullableLocals);
         }
-        return declaredNullable(method, strict);
+        return declaredNullable(method);
     }
 
-    private static boolean declaredNullable(Element element, boolean strict) {
+    private boolean declaredNullable(Element element) {
         if (element == null) {
             return false;
         }
         TypeMirror type = element instanceof ExecutableElement method ? method.getReturnType() : element.asType();
-        return PlatformValues.isNullable(element, type) || strict && PlatformValues.isPlatform(element)
+        return PlatformValues.isNullable(element, type) || strictNull && PlatformValues.isPlatform(element, trusted)
                 || element instanceof ExecutableElement method && PlatformValues.returnsNullByContract(method);
     }
 

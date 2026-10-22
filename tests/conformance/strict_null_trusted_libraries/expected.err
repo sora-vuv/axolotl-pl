@@ -1,0 +1,5 @@
+AXL104 app/Main.axl:25:39: error: the result of `catchThrowable()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:27:52: error: the result of `actual()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:29:34: error: the result of `anyString()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:31:25: error: the result of `assertDoesNotThrow()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:33:30: error: the result of `get()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`

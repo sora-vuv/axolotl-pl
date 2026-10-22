@@ -82,6 +82,12 @@ public final class JavaCompilation {
      */
     public static Outcome compile(List<Path> sources, List<Path> classpath, Path classesDir, List<String> extraOptions,
                                   boolean nullChecks, boolean strictNull, List<Path> unchecked) {
+        return compile(sources, classpath, classesDir, extraOptions, nullChecks, strictNull, List.of(), unchecked);
+    }
+
+    /** trusted: the packages, classes and members strict null mode trusts as if they were annotated non-null. */
+    public static Outcome compile(List<Path> sources, List<Path> classpath, Path classesDir, List<String> extraOptions,
+                                  boolean nullChecks, boolean strictNull, List<String> trusted, List<Path> unchecked) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("no Java compiler available: run with a JDK, not a JRE");
@@ -109,7 +115,8 @@ public final class JavaCompilation {
                 options.addAll(List.of("-processorpath", processorPath()));
             }
             if (nullChecks || strictNull) {
-                options.add("-Xplugin:" + DiagnosticsPlugin.NAME + (strictNull ? " " + DiagnosticsPlugin.STRICT : ""));
+                options.add("-Xplugin:" + DiagnosticsPlugin.NAME + (strictNull ? " " + DiagnosticsPlugin.STRICT : "")
+                        + (strictNull && !trusted.isEmpty() ? " " + DiagnosticsPlugin.trustArgument(trusted) : ""));
             }
             options.addAll(extraOptions);
             var units = files.getJavaFileObjectsFromPaths(sources);

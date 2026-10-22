@@ -1,6 +1,7 @@
 package org.axl.javac;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import javax.lang.model.element.AnnotationMirror;
@@ -14,6 +15,7 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 
 /**
  * Which declarations say nothing about null, for strict null mode: their values may be null, as if
@@ -49,8 +51,11 @@ final class PlatformValues {
 
     private PlatformValues() {}
 
-    /** A method or field whose result says nothing about null; locals, classes and constants are not. */
-    static boolean isPlatform(Element element) {
+    /**
+     * A method or field whose result says nothing about null; locals, classes and constants are not. trusted
+     * holds the packages, classes and members the build trusts, whose results are not null unless annotated so.
+     */
+    static boolean isPlatform(Element element, Collection<String> trusted) {
         if (element == null || element.getKind() != ElementKind.METHOD && element.getKind() != ElementKind.FIELD) {
             return false;
         }
@@ -60,10 +65,67 @@ final class PlatformValues {
             return false;
         }
         TypeMirror type = element instanceof ExecutableElement method ? method.getReturnType() : element.asType();
-        if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID || neverNull(element)) {
+        if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID || neverNull(element) || fluent(element)) {
             return false;
         }
-        return !trusted(element) && !annotated(element, type, List.of("NonNull", "NotNull", "Nonnull", "Nullable"));
+        return !trusted(element) && !trustedLibrary(element) && !named(trusted, element)
+                && !annotated(element, type, List.of("NonNull", "NotNull", "Nonnull", "Nullable"));
+    }
+
+    /**
+     * `builder.addModule(m)`, `reader.with(schema)`, `assertThat(x).isEqualTo(y)`: an instance method that returns
+     * its own class, or the type parameter a builder or an assertion declares for itself (`B extends Builder<B>`),
+     * gives back the receiver or a changed copy. Getters and finders of the same class, such as `getParent`,
+     * `getCause` or `findValue`, may give null and are not counted.
+     */
+    private static boolean fluent(Element element) {
+        if (!(element instanceof ExecutableElement method) || method.getModifiers().contains(Modifier.STATIC)
+                || !(method.getEnclosingElement() instanceof TypeElement owner)) {
+            return false;
+        }
+        String name = method.getSimpleName().toString();
+        if (name.startsWith("get") || name.startsWith("find")) {
+            return false;
+        }
+        TypeMirror result = method.getReturnType();
+        if (result instanceof TypeVariable variable) {
+            if (!variable.asElement().getEnclosingElement().equals(owner)) {
+                return false;
+            }
+            result = variable.getUpperBound();
+        }
+        return result instanceof DeclaredType declared && declared.asElement().equals(owner);
+    }
+
+    // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
+    // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
+    // which return null by design), and the JUnit assertions that return the exception or value they checked.
+    private static final Set<String> TRUSTED_LIBRARIES = Set.of("org.slf4j.LoggerFactory", "org.assertj.core.api",
+            "org.mockito.Mockito", "org.mockito.BDDMockito", "org.junit.jupiter.api.Assertions.assertThrows",
+            "org.junit.jupiter.api.Assertions.assertThrowsExactly", "org.junit.jupiter.api.Assertions.assertInstanceOf");
+
+    private static boolean trustedLibrary(Element element) {
+        // AssertJ's `catchThrowable` gives null when nothing is thrown, and `actual()` the value under test.
+        String name = element.getSimpleName().toString();
+        return !name.startsWith("catch") && !name.equals("actual") && named(TRUSTED_LIBRARIES, element);
+    }
+
+    /**
+     * Whether a member is named by one of these: its package or a package above it, its class or a class
+     * around it, or the member itself as `Class.member`.
+     */
+    private static boolean named(Collection<String> names, Element member) {
+        if (names.isEmpty() || !(member.getEnclosingElement() instanceof TypeElement owner)) {
+            return false;
+        }
+        String type = owner.getQualifiedName().toString();
+        String qualified = type + "." + member.getSimpleName();
+        for (String name : names) {
+            if (qualified.equals(name) || type.equals(name) || type.startsWith(name + ".")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // JDK classes none of whose methods return null: strings, numbers, immutable values, factories and

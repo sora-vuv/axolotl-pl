@@ -33,6 +33,7 @@ import org.junit.jupiter.api.TestFactory;
  * (`CODE file:line:column: error: message`, one per line), `expected.out` with the output of the
  * `main` class named in `case.properties`, which may also set `inlineElvis=true`, `strictNull=true`, `paramChecks=false`,
  * `allOpen=<annotations>`, the canonical names, separated by commas, of annotations that open a class,
+ * `trust=<names>`, the packages, classes and members, separated by commas, that strict null mode trusts,
  * `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
  * as a jar when `classpathJar=true` is set as well, and `javacOptions=<options>`, which javac gets. `expected.warn`
  * holds the expected warnings as `expected.err` the errors; an empty one expects none.
@@ -85,6 +86,7 @@ class ConformanceTest {
                         Boolean.parseBoolean(props.getProperty("paramChecks", "true")))
                         .withAllOpen(Stream.of(props.getProperty("allOpen", "").split(",")).filter(a -> !a.isEmpty()).toList()))
                 .strictNull(Boolean.parseBoolean(props.getProperty("strictNull")))
+                .trust(Stream.of(props.getProperty("trust", "").split(",")).filter(n -> !n.isEmpty()).toList())
                 .classpath(classpath)
                 .javacOptions(Stream.of(props.getProperty("javacOptions", "").split(" ")).filter(o -> !o.isEmpty()).toList())
                 .run();

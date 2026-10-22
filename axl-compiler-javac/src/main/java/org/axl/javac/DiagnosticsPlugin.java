@@ -7,13 +7,15 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * javac plugin that reports errors in generated .java files at their .axl lines.
  * Build tools enable it with {@code -Xplugin:AxlDiagnostics <generated-dir>=<axl-dir> ...}. Directories are
  * file URIs, so that paths with spaces survive javac's argument splitting, or plain paths. The plugin
  * also makes the null checks NullAway cannot make; the argument {@code strict} turns on strict null
- * mode (see NullChecker).
+ * mode (see NullChecker), and {@code trust=<names>} names the packages, classes and members it trusts,
+ * separated by commas.
  */
 public final class DiagnosticsPlugin implements Plugin {
 
@@ -24,6 +26,7 @@ public final class DiagnosticsPlugin implements Plugin {
      * test: an unknown name declared there gets the import it needs, as one of the compiled files does.
      */
     public static final String CONTEXT = "context:";
+    public static final String TRUST = "trust=";
 
     /** A directory of generated Java and the .axl source directory it was generated from. */
     public record Root(Path generated, Path sources) {
@@ -62,11 +65,14 @@ public final class DiagnosticsPlugin implements Plugin {
         List<Root> roots = new ArrayList<>();
         List<Root> context = new ArrayList<>();
         boolean strict = false;
+        List<String> trusted = new ArrayList<>();
         for (String arg : args) {
             if (arg.equals(STRICT)) {
                 strict = true;
             } else if (arg.startsWith(CONTEXT)) {
                 context.add(Root.parse(arg.substring(CONTEXT.length())));
+            } else if (arg.startsWith(TRUST)) {
+                trusted.addAll(trustedNames(arg.substring(TRUST.length())));
             } else {
                 roots.add(Root.parse(arg));
             }
@@ -78,7 +84,7 @@ public final class DiagnosticsPlugin implements Plugin {
         if (nullAwayReports != null) {
             new CharacterEquality((BasicJavacTask) task);
         }
-        NullChecker nullChecker = new NullChecker(task, strict, nullAwayReports);
+        NullChecker nullChecker = new NullChecker(task, strict, trusted, nullAwayReports);
         InitCycles initCycles = new InitCycles(task);
         task.addTaskListener(nullChecker);
         task.addTaskListener(initCycles);
@@ -109,6 +115,15 @@ public final class DiagnosticsPlugin implements Plugin {
                 .map(m -> m.isExported("com.sun.tools.javac.util", DiagnosticsPlugin.class.getModule()))
                 .orElse(false);
         return internals && task instanceof BasicJavacTask basic ? new NullAwayReports(basic) : null;
+    }
+
+    /** The argument that trusts these packages, classes and members in strict mode; empty when there are none. */
+    public static String trustArgument(List<String> trusted) {
+        return trusted.isEmpty() ? "" : TRUST + String.join(",", trusted);
+    }
+
+    private static List<String> trustedNames(String text) {
+        return Stream.of(text.split(",")).map(String::strip).filter(n -> !n.isEmpty()).toList();
     }
 
     public static String option(List<Root> roots) {

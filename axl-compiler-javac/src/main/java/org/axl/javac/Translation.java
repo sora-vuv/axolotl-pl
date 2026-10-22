@@ -105,18 +105,25 @@ public final class Translation {
      */
     public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
                                               List<Path> javaRoots, Path outputDir, boolean strictNull) throws IOException {
+        return run(inputs, context, options, classpath, javaRoots, outputDir, strictNull, List.of());
+    }
+
+    /** trusted: the packages, classes and members strict null mode trusts as if they were annotated non-null. */
+    public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
+                                              List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted)
+            throws IOException {
         if (inputs.isEmpty()) {
             return List.of();
         }
         // The classes of the classpath and of the Java sources are read when a type test or a Java interface asks.
         try (JavacClasses classes = new JavacClasses(classpath, javaRoots)) {
-            return translate(inputs, context, options.withClasses(classes), classpath, javaRoots, outputDir, strictNull);
+            return translate(inputs, context, options.withClasses(classes), classpath, javaRoots, outputDir, strictNull, trusted);
         }
     }
 
     private static List<Translator.Result> translate(List<Input> inputs, List<Input> context, Options options,
                                                      List<Path> classpath, List<Path> javaRoots, Path outputDir,
-                                                     boolean strictNull) throws IOException {
+                                                     boolean strictNull, List<String> trusted) throws IOException {
         List<Translator.Result> results = new ArrayList<>();
         // Every file is parsed once, for its own translations and as a sibling of the others.
         List<SourceParser.Result> parsed = new ArrayList<>();
@@ -141,7 +148,7 @@ public final class Translation {
         }
         List<Path> sourcepath = new ArrayList<>(List.of(outputDir));
         sourcepath.addAll(javaRoots);
-        Options typed = options.withJavaTypes(new JavacTypes(classpath, sourcepath, strictNull));
+        Options typed = options.withJavaTypes(new JavacTypes(classpath, sourcepath, strictNull, trusted));
         // A value may depend on a value of another draft, so repeat while types keep being found.
         boolean changed = true;
         while (changed) {
