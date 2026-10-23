@@ -5,6 +5,7 @@ import com.intellij.psi.CommonClassNames;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiArrayInitializerMemberValue;
+import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiAssignmentExpression;
 import com.intellij.psi.PsiBlockStatement;
 import com.intellij.psi.PsiBreakStatement;
@@ -1114,11 +1115,17 @@ final class JavaToAxolotl {
                     && created.getAnonymousClass() == null -> constructorCall(created);
             case PsiPolyadicExpression poly -> {
                 StringBuilder sb = new StringBuilder(expression(poly.getOperands()[0]));
+                PsiExpression previous = poly.getOperands()[0];
                 for (PsiExpression operand : java.util.Arrays.copyOfRange(poly.getOperands(), 1, poly.getOperands().length)) {
                     String operator = poly.getTokenBeforeOperand(operand).getText();
                     if (!OPERATORS.contains(operator)) {
                         throw new Unsupported("unsupported operator: " + operator);
                     }
+                    if ((operator.equals("==") || operator.equals("!=")) && isObject(previous) && isObject(operand)) {
+                        throw new Unsupported("`" + operator + "` on objects compares identity in Java and values in Axolotl; "
+                                + "write `equals` where equal values are meant");
+                    }
+                    previous = operand;
                     sb.append(" ").append(operator).append(" ").append(expression(operand));
                 }
                 yield sb.toString();
@@ -1127,6 +1134,16 @@ final class JavaToAxolotl {
                     prefix.getOperationSign().getText() + expression(prefix.getOperand());
             default -> throw new Unsupported("unsupported expression: " + expression.getText());
         };
+    }
+
+    /** Whether the value is an object whose `==` Java takes for identity: not a primitive, `null` or an enum constant. */
+    private static boolean isObject(PsiExpression e) {
+        PsiType type = e.getType();
+        if (type == null || type instanceof PsiPrimitiveType || PsiTypes.nullType().equals(type)) {
+            return false;
+        }
+        PsiClass cls = type instanceof PsiClassType classType ? classType.resolve() : null;
+        return type instanceof PsiArrayType || cls != null && !cls.isEnum();
     }
 
     /** A name, a pattern variable as the name it tests, or a field of this class without `this`. */

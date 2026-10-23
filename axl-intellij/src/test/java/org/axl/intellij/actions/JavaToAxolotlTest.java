@@ -45,6 +45,18 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
                 + "static int compute() { return B; }"));
     }
 
+    public void testRefusesComparisonsOfObjectsByIdentity() {
+        assertRefused("Strings.java", inClass("public static boolean f(String a, String b) { return a == b; }"));
+        assertRefused("Boxes.java", inClass("public static boolean f(Integer a, Integer b) { return a != b; }"));
+        assertRefused("Arrays.java", inClass("public static boolean f(int[] a, int[] b) { return a == b; }"));
+    }
+
+    public void testKeepsComparisonsOfNumbersEnumsAndNull() {
+        String axl = convert("Compare.java", inClass("public static boolean f(String a, Integer n, java.time.DayOfWeek d) "
+                + "{ return a == null || n == 1 || d == java.time.DayOfWeek.MONDAY; }"));
+        assertTrue(axl, axl.contains("a == null || n == 1 || d == java.time.DayOfWeek.MONDAY"));
+    }
+
     public void testDeclaresVariablesThatHoldNullNullable() {
         String axl = convert("Maybe.java", inClass("""
                 static final String NONE = null;
