@@ -1252,6 +1252,25 @@ class WorkspaceTest {
     }
 
     @Test
+    void classifiesLabelsAndInitAndWhenWithoutASubject() throws Exception {
+        String uri = open("Main.axl", """
+                package app
+
+                data class P(val x: Int, val y: Int) {
+                    init {
+                        if (x < 0) { throw IllegalArgumentException("x") }
+                    }
+                }
+
+                fn f(n: Int) -> P = when { n > 0 -> P(x = n, y = 0); else -> P(0, y = 1) }
+                """);
+        assertEquals(List.of(), workspace.document(uri).diagnostics());
+        List<String> tokens = semanticTokens(workspace.document(uri));
+        assertTrue(tokens.containsAll(List.of("3:4:4:keyword", "8:38:1:parameter", "8:45:1:parameter", "8:66:1:parameter")),
+                tokens.toString());
+    }
+
+    @Test
     void classifiesAnnotationsAsDecoratorsWithoutTheirArguments() throws Exception {
         String uri = open("Main.axl", """
                 package app
@@ -1262,7 +1281,7 @@ class WorkspaceTest {
                 """);
         List<String> tokens = semanticTokens(workspace.document(uri));
         assertTrue(tokens.containsAll(List.of("2:0:1:decorator", "2:1:10:decorator", "3:0:1:decorator", "3:1:4:decorator",
-                "3:6:4:decorator", "3:11:16:decorator", "3:28:5:variable", "3:37:8:string", "4:5:1:decorator", "4:6:10:decorator",
+                "3:6:4:decorator", "3:11:16:decorator", "3:28:5:parameter", "3:37:8:string", "4:5:1:decorator", "4:6:10:decorator",
                 "4:17:1:parameter")), tokens.toString());
     }
 

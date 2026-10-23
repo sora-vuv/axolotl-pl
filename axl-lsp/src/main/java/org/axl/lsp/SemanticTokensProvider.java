@@ -188,6 +188,11 @@ final class SemanticTokensProvider {
         if (names.parameters().contains(index)) {
             return "parameter";
         }
+        // `customer = c` in the parentheses of a call: a label, which names a parameter.
+        if (next != null && next.getType() == AxolotlLexer.ASSIGN && previous != null
+                && (previous.getType() == AxolotlLexer.LPAREN || previous.getType() == AxolotlLexer.COMMA)) {
+            return "parameter";
+        }
         String text = tokens.get(index).getText();
         boolean upperCase = Character.isUpperCase(text.charAt(0));
         // A name in capitals, such as `MAX_SIZE`, is a constant and not a type.

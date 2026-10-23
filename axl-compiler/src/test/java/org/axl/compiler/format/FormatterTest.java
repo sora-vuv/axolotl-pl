@@ -277,6 +277,19 @@ class FormatterTest {
     }
 
     @Test
+    void spacesTheLabelsOfArguments() {
+        formats("""
+                package app
+
+                fn f() = Order(id="1",total =5L)
+                """, """
+                package app
+
+                fn f() = Order(id = "1", total = 5L)
+                """);
+    }
+
+    @Test
     void indentsTheInitBlockOfADataClass() {
         formats("""
                 package app

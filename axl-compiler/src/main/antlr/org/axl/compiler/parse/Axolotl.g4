@@ -368,8 +368,12 @@ postfixSuffix
     | BANGBANG                                              # notNullSuffix
     ;
 
+// `Order(id = "1", customer = c)`: a label names the parameter its value goes to, in the order of the parameters.
 arguments
-    : expression (COMMA expression)*
+    : argumentLabel? expression (COMMA argumentLabel? expression)*
+    ;
+argumentLabel
+    : identifier ASSIGN
     ;
 
 // `f(a, *rest)`: the elements of a list as the values of a `vararg` parameter.

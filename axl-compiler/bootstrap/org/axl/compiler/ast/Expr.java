@@ -95,58 +95,92 @@ import java.util.List;
     }
     /**
      * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is
-     * `*xs`, whose elements are the values of a `vararg` parameter.
+     * `*xs`, whose elements are the values of a `vararg` parameter. labels: for each argument, the `name =` before it, or null.
      */
-    public record Call(Pos pos, @Nullable Expr target, String name, List<Expr> args, boolean safe, boolean spread) implements Expr {
+    public record Call(
+            Pos pos,
+            @Nullable Expr target,
+            String name,
+            List<Expr> args,
+            boolean safe,
+            boolean spread,
+            List<@Nullable Label> labels) implements Expr {
         public Call {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");
             Nulls.elements(args, "args");
+            Nulls.param(labels, "labels");
         }
         public Call withPos(Pos pos) {
-            return new Call(pos, target, name, args, safe, spread);
+            return new Call(pos, target, name, args, safe, spread, labels);
         }
         public Call withTarget(@Nullable Expr target) {
-            return new Call(pos, target, name, args, safe, spread);
+            return new Call(pos, target, name, args, safe, spread, labels);
         }
         public Call withName(String name) {
-            return new Call(pos, target, name, args, safe, spread);
+            return new Call(pos, target, name, args, safe, spread, labels);
         }
         public Call withArgs(List<Expr> args) {
-            return new Call(pos, target, name, args, safe, spread);
+            return new Call(pos, target, name, args, safe, spread, labels);
         }
         public Call withSafe(boolean safe) {
-            return new Call(pos, target, name, args, safe, spread);
+            return new Call(pos, target, name, args, safe, spread, labels);
         }
         public Call withSpread(boolean spread) {
-            return new Call(pos, target, name, args, safe, spread);
+            return new Call(pos, target, name, args, safe, spread, labels);
+        }
+        public Call withLabels(List<@Nullable Label> labels) {
+            return new Call(pos, target, name, args, safe, spread, labels);
+        }
+    }
+    /** `customer =` before an argument: the name of the parameter its value goes to, which the checker compares. */
+    public record Label(Pos pos, String name) {
+        public Label {
+            Nulls.param(pos, "pos");
+            Nulls.param(name, "name");
+        }
+        public Label withPos(Pos pos) {
+            return new Label(pos, name);
+        }
+        public Label withName(String name) {
+            return new Label(pos, name);
         }
     }
     /**
      * `Name<T>(args)` or `Name<>(args)`. anonymous: `TypeReference<List<Book>>() {}`, an anonymous subclass without members,
      * which keeps its type arguments at run time for Jackson's `TypeReference` and Spring's `ParameterizedTypeReference`.
      */
-    public record GenericNew(Pos pos, String type, List<TypeRef> typeArgs, List<Expr> args, boolean anonymous) implements Expr {
+    public record GenericNew(
+            Pos pos,
+            String type,
+            List<TypeRef> typeArgs,
+            List<Expr> args,
+            boolean anonymous,
+            List<@Nullable Label> labels) implements Expr {
         public GenericNew {
             Nulls.param(pos, "pos");
             Nulls.param(type, "type");
             Nulls.elements(typeArgs, "typeArgs");
             Nulls.elements(args, "args");
+            Nulls.param(labels, "labels");
         }
         public GenericNew withPos(Pos pos) {
-            return new GenericNew(pos, type, typeArgs, args, anonymous);
+            return new GenericNew(pos, type, typeArgs, args, anonymous, labels);
         }
         public GenericNew withType(String type) {
-            return new GenericNew(pos, type, typeArgs, args, anonymous);
+            return new GenericNew(pos, type, typeArgs, args, anonymous, labels);
         }
         public GenericNew withTypeArgs(List<TypeRef> typeArgs) {
-            return new GenericNew(pos, type, typeArgs, args, anonymous);
+            return new GenericNew(pos, type, typeArgs, args, anonymous, labels);
         }
         public GenericNew withArgs(List<Expr> args) {
-            return new GenericNew(pos, type, typeArgs, args, anonymous);
+            return new GenericNew(pos, type, typeArgs, args, anonymous, labels);
         }
         public GenericNew withAnonymous(boolean anonymous) {
-            return new GenericNew(pos, type, typeArgs, args, anonymous);
+            return new GenericNew(pos, type, typeArgs, args, anonymous, labels);
+        }
+        public GenericNew withLabels(List<@Nullable Label> labels) {
+            return new GenericNew(pos, type, typeArgs, args, anonymous, labels);
         }
     }
     public record MethodRef(Pos pos, Expr target, String name) implements Expr {

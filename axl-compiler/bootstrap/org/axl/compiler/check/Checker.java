@@ -1610,6 +1610,129 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (target == null && e.args().isEmpty()) {
             entityConstructor(e);
         }
+        checkLabels(e);
+    }
+    /**
+     * `Order(id = "1", customer = c)`: each label names the parameter its value goes to, in the order of the parameters.
+     * What the call runs must be known here: a function, constructor or method of the build, or a Java method or
+     * constructor whose class keeps the names of its parameters, as one compiled with `-parameters` or a Java source does.
+     */
+    private void checkLabels(Expr.Call c) {
+        final var labels = c.labels();
+        final var first = Nulls.first(Nulls.nonNulls(Nulls.stream(labels).filter(l -> l != null)).iterator());
+        if (first == null) {
+            return;
+        }
+        final var target = c.target();
+        if (c.name().equals("copy") && target instanceof Expr.Name target$1 && labeledCopy(c, target$1)) {
+            return;
+        }
+        final var build = callees(c);
+        if (!build.isEmpty()) {
+            compareLabels(c.name(), labels, build.stream().map(Nulls.nonNull(k -> new LabelTarget(Nulls.stream(k.params()).map(Nulls.nonNull(p -> p.name())).toList(), k.vararg()))).toList());
+            return;
+        }
+        if (knownToBuild(c)) {
+            return;
+        }
+        final var library = javaCallables(c);
+        if (library == null) {
+            error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
+                    "cannot be checked; give the value it is called on a type, or leave out the labels");
+            return;
+        }
+        final var named = library.stream().filter(s -> !s.names().isEmpty()).toList();
+        if (named.isEmpty() && !library.isEmpty()) {
+            error(first.pos(), ErrorCode.SYNTAX, "the parameters of `" + c.name() + "` have no names that the build can read, as its " +
+                    "class was compiled without `-parameters`; leave out the labels");
+        } else if (!named.isEmpty()) {
+            compareLabels(c.name(), labels, Nulls.stream(named).map(Nulls.nonNull(s -> new LabelTarget(s.names(), s.varargs()))).toList());
+        }
+    }
+    /** The labels of `Box<String>(value = x)`, as those of the call of a constructor. */
+    private void newLabels(Expr.GenericNew e) {
+        checkLabels(new Expr.Call(e.pos(), null, e.type(), e.args(), false, false, e.labels()));
+    }
+    /** One of the functions a call may run takes the labels; otherwise the first label that does not name its parameter is wrong. */
+    private void compareLabels(String name, List<Expr.@Nullable Label> labels, List<LabelTarget> targets) {
+        if (targets.stream().anyMatch(t -> labelProblem(labels, t) < 0)) {
+            return;
+        }
+        final var target = targets.getFirst();
+        final var i = labelProblem(labels, target);
+        final var label = java.util.Objects.requireNonNull(labels.get(i));
+        final var names = target.names();
+        final var last = names.size() - 1;
+        final var shown = name.substring(name.lastIndexOf('.') + 1);
+        final var message = (target.vararg() && i > last ? "only the first value of the `vararg` parameter `" + names.get(last) +
+                "` takes its label; leave out `" +
+                label.name() +
+                " =` here" :
+                (i > last ? "`" + shown + "` takes " + names.size() + " values, so this one has no parameter to name" :
+                (names.contains(label.name()) ? "the value here goes to `" + names.get(i) + "`, not to `" + label.name() +
+                "`: the arguments of `" +
+                shown +
+                "` keep the order of its parameters, where `" +
+                label.name() +
+                "` comes " +
+                ((names.indexOf(label.name()) < i ? "before" : "after")) +
+                " `" +
+                names.get(i) +
+                "`" :
+                "`" + shown + "` has no parameter `" + label.name() + "`; the value here goes to `" + names.get(i) + "`")));
+        error(label.pos(), ErrorCode.SYNTAX, message);
+    }
+    /** Kotlin's `p.copy(room = next)` on a data class, whose withers change one field each: `p.withRoom(next)`. */
+    private boolean labeledCopy(Expr.Call c, Expr.Name target) {
+        if (!(valueTypeOfBuild(target) instanceof Decl.DataClass)) {
+            return false;
+        }
+        final var withers = new StringBuilder(target.name());
+        for (final var label : c.labels()) {
+            if (label != null) {
+                withers.append(".").append(Decl.witherName(label.name())).append("(...)");
+            }
+        }
+        error(c.pos(), ErrorCode.SYNTAX, "a data class has no `copy`, but each of its fields has a method that returns a copy " +
+                "with that field changed: `" +
+                withers +
+                "`");
+        return true;
+    }
+    /** The data class, class or interface of the build that a name's value is a value of, as its type or creation tells. */
+    private @Nullable Decl valueTypeOfBuild(Expr.Name name) {
+        final var symbol = scope.lookup(name.name());
+        if (symbol == null) {
+            return null;
+        }
+        final var written = symbol.type();
+        final var typeName = (written != null ? Nulls.box(written.name()) : createdTypes.get(symbol.pos()));
+        return (typeName == null ? null : typeOfBuild(typeName));
+    }
+    /** Whether a call runs a function, a constructor or a method of a value of the build, whatever the number of its values. */
+    private boolean knownToBuild(Expr.Call c) {
+        final var target = c.target();
+        if (target == null) {
+            return functionExists(c.name()) || Implementations.typeNamed(file, siblings, c.name()) != null;
+        }
+        return target instanceof Expr.Name target$1 && valueTypeOfBuild(target$1) != null;
+    }
+    /**
+     * The Java methods or constructors that take as many values as a call passes, of the class the code tells: the class
+     * created, or the class or written type of the receiver; null when no class is known.
+     */
+    private @Nullable List<JavaClasses.Signature> javaCallables(Expr.Call c) {
+        final var target = c.target();
+        final var simple = c.name().substring(c.name().lastIndexOf('.') + 1);
+        final var constructor = target == null && Character.isUpperCase(simple.charAt(0));
+        final var typeName = (constructor ? Nulls.box(c.name()) : Nulls.box((target == null ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)))));
+        final var library = (typeName == null ? null : Libraries.classNamed(file, classes, typeName));
+        if (library == null) {
+            return null;
+        }
+        final var arity = c.args().size();
+        return Nulls.stream(classes.signatures(library.name(), (constructor ? "<init>" : c.name())))
+                .filter(s -> s.parameters().size() == arity || (s.varargs() && arity >= s.parameters().size() - 1)).toList();
     }
     /** The constructor without parameters that an entity gets is JPA's, which sets the fields after it; Axolotl code passes them. */
     private void entityConstructor(Expr.Call c) {
@@ -1810,37 +1933,49 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
             final var found = Implementations.typeNamed(file, siblings, c.name());
             final var type = Nulls.map(found, $n1 -> $n1.decl());
-            if (found == null || !(type instanceof Decl.ClassDecl type$1)) {
+            if (found != null && type instanceof Decl.DataClass type$1) {
+                return (type$1.fields().size() != arity ? List.of() :
+                        List.of(new Callee(type$1.fields(), false, Nulls.stream(type$1.typeParams()).map(Nulls.nonNull(p -> p.name())).toList(), found.file())));
+            }
+            if (found == null || !(type instanceof Decl.ClassDecl type$2)) {
                 return List.of();
             }
-            final var names = Nulls.stream(type$1.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+            final var names = Nulls.stream(type$2.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
             final var result = new ArrayList<Callee>();
-            if (type$1.parameters().size() == arity) {
-                result.add(new Callee(Nulls.stream(type$1.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
+            if (type$2.parameters().size() == arity) {
+                result.add(new Callee(Nulls.stream(type$2.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
                         found.file()));
             }
-            for (final var k : type$1.constructors()) {
+            for (final var k : type$2.constructors()) {
                 if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
                     result.add(new Callee(k.params(), k.vararg(), names, found.file()));
                 }
             }
             return result;
         }
-        final var symbol = (target instanceof Expr.Name target$2 && !c.safe() ? scope.lookup(target$2.name()) : null);
+        final var symbol = (target instanceof Expr.Name target$3 && !c.safe() ? scope.lookup(target$3.name()) : null);
         final var written = Nulls.map(symbol, $n2 -> $n2.type());
         final var typeName = (symbol != null ? Nulls.box(Nulls.or(Nulls.map(written, $n3 -> $n3.name()), () -> createdTypes.get(symbol.pos()))) :
-                Nulls.box((target instanceof Expr.Call target$3 && !c.safe() ? resultClass(target$3) : null)));
+                Nulls.box((target instanceof Expr.Call target$4 && !c.safe() ? resultClass(target$4) : null)));
         final var found = (typeName == null ? null : Implementations.typeNamed(file, siblings, typeName));
         final var type = Nulls.map(found, $n4 -> $n4.decl());
         final @Nullable List<Decl.Function> methods = switch (type) {
-            case Decl.ClassDecl type$4 -> type$4.methods();
-            case Decl.DataClass type$5 -> type$5.methods();
-            case Decl.Interface type$6 -> type$6.methods();
+            case Decl.ClassDecl type$5 -> type$5.methods();
+            case Decl.DataClass type$6 -> type$6.methods();
+            case Decl.Interface type$7 -> type$7.methods();
             case null, default -> null;
         };
         if (found != null && methods != null) {
             final var outer = typeParamsOf(found.decl());
-            return functionsNamed(methods, c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file()))).toList();
+            final var result = new ArrayList<Callee>(functionsNamed(methods, c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file()))).toList());
+            if (type instanceof Decl.DataClass type$8 && arity == 1) {
+                for (final var field : type$8.fields()) {
+                    if (Decl.witherName(field.name()).equals(c.name())) {
+                        result.add(new Callee(List.of(field), false, outer, found.file()));
+                    }
+                }
+            }
+            return result;
         }
         return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f)))).toList();
     }
@@ -2526,6 +2661,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "`");
         }
         exprs(e.args());
+        newLabels(e);
     }
     private void error(Pos pos, ErrorCode code, String message) {
         diagnostics.add(AxlDiagnostic.error(file.path(), pos.line(), pos.column(), code, message));
@@ -2591,6 +2727,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
      * type, and the file that declares it, whose imports tell what the types of the parameters are.
      */
     @SuppressWarnings("EffectivelyPrivate") private record Callee(List<Expr.Param> params, boolean vararg, List<String> typeParams, SourceFile file) {}
+    /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
+    @SuppressWarnings("EffectivelyPrivate") private record LabelTarget(List<String> names, boolean vararg) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
     /** type is the written type of a local, or null. */
     public record Symbol(Kind kind, Pos pos, @Nullable TypeRef type) {
@@ -2703,6 +2841,18 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private static boolean isResultCall(Expr e) {
         final var inner = unparenthesized(e);
         return inner instanceof Expr.Call inner$1 && inner$1.target() == null && (inner$1.name().equals("Ok") || inner$1.name().equals("Err"));
+    }
+    /** The index of the first label that does not name the parameter at its place, or -1 when every label does. */
+    private static int labelProblem(List<Expr.@Nullable Label> labels, LabelTarget target) {
+        var i = 0;
+        while (i < labels.size()) {
+            final var label = labels.get(i);
+            if (label != null && (i >= target.names().size() || !label.name().equals(target.names().get(i)))) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
     }
     private static boolean isTypeDecl(Decl decl) {
         return decl instanceof Decl.DataClass decl$1 || decl instanceof Decl.Interface decl$2 || decl instanceof Decl.ClassDecl decl$3 || decl instanceof Decl.EnumDecl decl$4;

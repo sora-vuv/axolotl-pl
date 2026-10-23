@@ -57,6 +57,7 @@ import org.axl.compiler.ast.Stmt.Return;
 import org.axl.compiler.ast.Stmt.While;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.parse.AxolotlParser.AdditiveContext;
+import org.axl.compiler.parse.AxolotlParser.ArgumentLabelContext;
 import org.axl.compiler.parse.AxolotlParser.ArgumentsContext;
 import org.axl.compiler.parse.AxolotlParser.AssignOpContext;
 import org.axl.compiler.parse.AxolotlParser.AssignStatementContext;
@@ -225,7 +226,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     }
     private static Decl.EnumDecl buildEnum(EnumDeclContext enumeration) {
         final var constants = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> nameOf(c.identifier()))).toList();
-        final var arguments = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> buildArguments(c.arguments()))).toList();
+        final var arguments = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> unlabeled(c.arguments(), "the values of an enum constant"))).toList();
         return new EnumDecl(pos(enumeration.start), pos(enumeration.identifier().start), enumeration.PRIVATE() != null,
                 nameOf(enumeration.identifier()), constants, buildAnnotations(enumeration.annotation()), buildFields(enumeration.field()),
                 arguments, buildTypes(enumeration.type()), Nulls.stream(enumeration.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(),
@@ -255,7 +256,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 throw new IllegalStateException("unknown member " + member.getClass());
             }
         }
-        final @Nullable List<Expr> superArgs = (hasSuperArgs(ctx) ? buildArguments(ctx.arguments()) : null);
+        final @Nullable List<Expr> superArgs = (hasSuperArgs(ctx) ? unlabeled(ctx.arguments(), "the arguments of the class a class extends") : null);
         final var primary = ctx.primaryConstructor();
         return new ClassDecl(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
                 parameters, properties, methods, buildTypes(ctx.type()), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
@@ -324,6 +325,13 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (call$1.spread()) {
             throw new Rejected(call$1.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
                     "itself, not its elements with `*`");
+        }
+        final var label = Nulls.first(Nulls.nonNulls(Nulls.stream(call$1.labels()).filter(l -> l != null)).iterator());
+        if (label != null) {
+            throw new Rejected(label.pos(), "`this(...)` passes its values to the class's parameters in their order and takes no " +
+                    "labels; leave out `" +
+                    label.name() +
+                    " =`");
         }
         return new Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
                 call$1.args(), call$1.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()));
@@ -577,7 +585,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr.Stage buildStage(PipeStageContext stage) {
         final var lambdaCtx = stage.lambda();
         final Expr.@Nullable Lambda lambda = (lambdaCtx == null ? null : buildLambda(lambdaCtx));
-        return new Stage(pos(stage.start), nameOf(stage.identifier()), buildArguments(stage.arguments()), lambda);
+        return new Stage(pos(stage.start), nameOf(stage.identifier()), unlabeled(stage.arguments(), "the arguments of a pipe stage"), lambda);
     }
     private static Expr buildDisjunction(DisjunctionContext ctx) {
         final var operands = Nulls.stream(ctx.conjunction()).map(Nulls.asGiven(c -> buildConjunction(c))).toList();
@@ -696,7 +704,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 final var memberPos = pos(suffix$1.identifier().start);
                 final var safe = suffix$1.SAFE_DOT() != null;
                 if (call != null) {
-                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null);
+                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call));
                     i += 1;
                 } else {
                     current = new Member(memberPos, current, member, safe);
@@ -730,7 +738,44 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (!(target instanceof Expr.Name target$1)) {
             throw new Rejected(pos(call.start), "only a named function can be called");
         }
-        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null);
+        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null, callLabels(call));
+    }
+    /** The label of each argument of a call, null for one without; the list after `*` has none. */
+    private static List<Expr.@Nullable Label> callLabels(CallSuffixContext call) {
+        final var labels = new ArrayList<Expr.@Nullable Label>(buildLabels(call.arguments()));
+        if (call.spread() != null) {
+            labels.add(null);
+        }
+        return labels;
+    }
+    private static List<Expr.@Nullable Label> buildLabels(@Nullable ArgumentsContext ctx) {
+        final var labels = new ArrayList<Expr.@Nullable Label>();
+        if (ctx == null) {
+            return labels;
+        }
+        Expr.@Nullable Label pending = null;
+        for (final var child : java.util.Objects.requireNonNull(ctx.children)) {
+            if (child instanceof ArgumentLabelContext child$1) {
+                pending = new Expr.Label(pos(child$1.start), nameOf(child$1.identifier()));
+            } else if (child instanceof ExpressionContext child$2) {
+                labels.add(pending);
+                pending = null;
+            }
+        }
+        return labels;
+    }
+    /** The arguments of what is not a call, which take no labels: the values of an enum constant or a superclass. */
+    private static List<Expr> unlabeled(@Nullable ArgumentsContext ctx, String what) {
+        final var label = (ctx == null ? null : Nulls.first(Nulls.stream(ctx.argumentLabel()).iterator()));
+        if (label != null) {
+            throw new Rejected(pos(label.start), "labels name the parameters of a function or a constructor that a call passes values " +
+                    "to; " +
+                    what +
+                    " take none, so leave out `" +
+                    nameOf(label.identifier()) +
+                    " =`");
+        }
+        return buildArguments(ctx);
     }
     /** The arguments of a call, with the list of `*xs` last. */
     private static List<Expr> callArguments(CallSuffixContext call) {
@@ -814,7 +859,8 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr buildGenericNew(GenericConstructorContext ctx) {
         final var typeArgs = Nulls.stream(ctx.typeArgs().type()).map(Nulls.asGiven(t -> buildType(t))).toList();
         final var path = Nulls.stream(ctx.qualifiedName().identifier()).map(Nulls.asGiven(i -> nameOf(i))).toList();
-        return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null);
+        return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null,
+                buildLabels(ctx.arguments()));
     }
     private static Expr buildWhen(WhenExpressionContext ctx) {
         if (ctx.LPAREN() == null) {

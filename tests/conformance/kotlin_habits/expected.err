@@ -25,7 +25,7 @@ AXL001 app/InterfaceParentheses.axl:4:23: error: an interface takes no `()`: `: 
 AXL001 app/Lateinit.axl:4:5: error: Axolotl has no `lateinit`; write `late var name: String` for a property that a framework or a setup method sets after the object is made, or give the `var` a value
 AXL001 app/LoopLabel.axl:6:10: error: Axolotl has no labels such as `outer@`; `break` and `continue` work on the loop around them, and to leave an outer loop, move the loops into a function and `return` from it
 AXL001 app/LoopLabel.axl:9:25: error: Axolotl has no labels; `continue` works on the loop around it, so remove `@outer`; to leave an outer loop, move the loops into a function and `return` from it
-AXL001 app/NamedArguments.axl:6:24: error: Axolotl has no named arguments; pass the values in the order of the parameters
+AXL001 app/NamedArguments.axl:6:19: error: the value here goes to `name`, not to `greeting`: the arguments of `greet` keep the order of its parameters, where `greeting` comes after `name`
 AXL001 app/NamedRange.axl:6:20: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
 AXL001 app/NotInKotlin.axl:5:44: error: Axolotl has no `!in`; write `!xs.contains(x)`
 AXL001 app/NumberAs.axl:5:15: error: Axolotl has no casts; a `Double` becomes an `Int` with `Double.valueOf(x).intValue()`, which drops the fraction as a cast does, or `Math.toIntExact(Math.round(x))`, which rounds; a `Long` with `Math.toIntExact(x)`
