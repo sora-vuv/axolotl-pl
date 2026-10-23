@@ -105,6 +105,12 @@ final class PlatformValues {
                 method.getParameters().size(), method.getModifiers().contains(Modifier.STATIC), method.isDefault());
     }
 
+    /** `System.getProperty("k", "d")` gives its last argument when it has nothing else to give. */
+    static boolean returnsDefault(ExecutableElement method) {
+        return method.getEnclosingElement() instanceof TypeElement owner
+                && JavaNullness.returnsDefault(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size());
+    }
+
     private static String packageOf(Element element) {
         for (Element e = element; e != null; e = e.getEnclosingElement()) {
             if (e instanceof PackageElement pkg) {

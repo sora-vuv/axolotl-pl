@@ -152,6 +152,12 @@ final class PsiPlatformValues {
                 method.hasModifierProperty(PsiModifier.DEFAULT));
     }
 
+    /** `System.getProperty("k", "d")` gives its last argument when it has nothing else to give. */
+    static boolean returnsDefault(PsiMethod method) {
+        return method.getContainingClass() != null && JavaNullness.returnsDefault(hierarchy(method.getContainingClass()),
+                method.getName(), method.getParameterList().getParametersCount());
+    }
+
     /**
      * Axolotl's runtime, `Objects.requireNonNull`, code in a `@NullMarked` scope (but not in a `@NullUnmarked` one inside
      * it), and the stream operations pipes expand to state or guarantee their nullness. So do the methods of a package

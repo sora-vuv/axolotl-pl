@@ -130,6 +130,10 @@ public final class JavaNullness {
             "java.util.Deque.descendingIterator/0", "java.util.Properties.propertyNames/0",
             "java.util.Properties.stringPropertyNames/0", "java.nio.charset.CharsetEncoder.encode/1",
             "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0");
+    // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
+    // is not null, `getProperty("k", null)` may be. Found through the supertypes.
+    private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
+            "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2");
     // The getters of Class and the reflection classes that the specification makes non-null; the others,
     // such as getAnnotation, getSuperclass, getEnumConstants or getRecordComponents, return null for a class
     // that has no such thing.
@@ -265,6 +269,11 @@ public final class JavaNullness {
             default -> pkg.equals("java.util.function") && (isStatic || isDefault)
                     || pkg.equals("java.lang.reflect") && REFLECTION_GETTERS.contains(name);
         };
+    }
+
+    /** `System.getProperty("k", "d")`, which gives its last argument when the property is missing. */
+    public static boolean returnsDefault(List<String> hierarchy, String name, int arity) {
+        return listed(DEFAULT_LAST, hierarchy, name + "/" + arity);
     }
 
     /** A method that NullAway's models treat as returning null, such as `Map.get`. */

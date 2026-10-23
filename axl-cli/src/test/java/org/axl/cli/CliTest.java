@@ -514,7 +514,7 @@ class CliTest {
         String src = CASES.resolve("strict_null_errors/src").toString();
         assertEquals(0, axl("build", src, "-d", tmp.resolve("lenient").toString()), err.toString());
         assertEquals(1, axl("build", src, "-d", tmp.resolve("strict").toString(), "--strict-null"));
-        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Main.axl:7:18: error: `home` may be null"), err.toString());
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Main.axl:9:18: error: `name` may be null"), err.toString());
     }
 
     @Test

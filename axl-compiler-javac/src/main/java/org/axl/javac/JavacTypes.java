@@ -280,6 +280,10 @@ public final class JavacTypes implements JavaTypes {
             return null;
         }
         Element element = trees.getElement(path);
+        if (expression instanceof MethodInvocationTree call && element instanceof ExecutableElement method
+                && PlatformValues.returnsDefault(method) && !call.getArguments().isEmpty()) {
+            return unannotatedMember(trees, new TreePath(path, call.getArguments().getLast()));
+        }
         if (element == null || !strictNull || !PlatformValues.isPlatform(element, trusted)) {
             return null;
         }
@@ -307,6 +311,11 @@ public final class JavacTypes implements JavaTypes {
                 && call.getArguments().get(1) instanceof LambdaExpressionTree lambda
                 && lambda.getBody() instanceof ExpressionTree body) {
             return isNullable(trees, new TreePath(new TreePath(path, lambda), body), nullableLocals);
+        }
+        // `getProperty("k", "d")` gives the default when the property is missing.
+        if (strictNull && method instanceof ExecutableElement executable && PlatformValues.returnsDefault(executable)
+                && !call.getArguments().isEmpty() && !PlatformValues.isNullable(method, executable.getReturnType())) {
+            return isNullable(trees, new TreePath(path, call.getArguments().getLast()), nullableLocals);
         }
         return declaredNullable(method);
     }

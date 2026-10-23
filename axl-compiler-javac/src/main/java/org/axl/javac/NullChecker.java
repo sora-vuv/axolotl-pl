@@ -2299,6 +2299,10 @@ final class NullChecker implements TaskListener {
                 return Origin.ABSENT;
             }
             Origin declared = unknownOrigin(method);
+            if (declared == Origin.PLATFORM && PlatformValues.returnsDefault(method) && !call.getArguments().isEmpty()) {
+                // `getProperty("k", "d")` gives the default when the property is missing; NullAway does not know that.
+                return origin(call.getArguments().getLast()) == Origin.NONE ? Origin.NONE : Origin.HIDDEN;
+            }
             if (declared == Origin.PLATFORM && returnsWrittenTypeArgument(call, method)) {
                 // `List<String>.get` returns what went in, and a type argument without `?` holds no nulls.
                 declared = Origin.NONE;
@@ -2649,6 +2653,9 @@ final class NullChecker implements TaskListener {
                         : interfaceValue(e, element) || element != null && isAxolotlCode(element) && interfaceMember(e, element)
                         ? "the value `" + element.getSimpleName() + "` of the interface"
                         : "the result of `" + name(e) + "`";
+                if (origin == Origin.HIDDEN && element instanceof ExecutableElement method && PlatformValues.returnsDefault(method)) {
+                    return name + " may be null: it gives its default, the last argument, which may be null";
+                }
                 return switch (origin) {
                     case PLATFORM -> name + " comes from Java code without nullness annotations and may be null";
                     case HIDDEN -> name + " may be null: its type is a type argument written with `?`";

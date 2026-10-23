@@ -1,0 +1,21 @@
+package app
+
+import java.util.Properties
+
+// A default makes the two-argument `getProperty` non-null in strict mode, as it does `Integer.getInteger`.
+fn version(properties: Properties) -> String = properties.getProperty("version", "unknown") + System.getProperty("java.vm.name", "VM")
+
+fn threads() -> Int = Integer.getInteger("threads", 4)
+
+val HOME = System.getProperty("user.home", "/")
+
+fn home() -> Int = HOME.length()
+
+// A default that may be null, and no default, leave the result nullable.
+fn configured(properties: Properties, fallback: String?) -> String = properties.getProperty("version", fallback)
+
+fn missing(properties: Properties) -> String = properties.getProperty("version")
+
+val USER = System.getProperty("user.name", System.getenv("USER"))
+
+fn user() -> Int = USER.length()
