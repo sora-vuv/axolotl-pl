@@ -46,7 +46,8 @@ final class PlatformValues {
         if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID || neverNull(element) || fluent(element)) {
             return false;
         }
-        return !trusted(element) && !trustedLibrary(element) && !named(trusted, element) && !ownCode(element, elements)
+        return !trusted(element) && !trustedLibrary(element) && !argumentMatcher(element) && !named(trusted, element)
+                && !ownCode(element, elements)
                 && !annotated(element, type, List.of("NonNull", "NotNull", "Nonnull", "Nullable"));
     }
 
@@ -110,6 +111,10 @@ final class PlatformValues {
     private static boolean trustedLibrary(Element element) {
         return element.getEnclosingElement() instanceof TypeElement owner
                 && JavaNullness.trustedLibrary(owner.getQualifiedName().toString(), element.getSimpleName().toString());
+    }
+
+    private static boolean argumentMatcher(Element element) {
+        return element.getEnclosingElement() instanceof TypeElement owner && JavaNullness.argumentMatcher(owner.getQualifiedName().toString());
     }
 
     private static boolean named(Collection<String> names, Element member) {

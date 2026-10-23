@@ -8,15 +8,15 @@ import org.slf4j.MDC
 import fn org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import fn org.junit.jupiter.api.Assertions.assertThrows
 
-// The libraries strict mode trusts without being told: SLF4J's loggers, AssertJ's assertions, Mockito's mocks and
-// stubs, and the JUnit assertions that return what they checked.
+// The libraries strict mode trusts without being told: SLF4J's loggers, AssertJ's assertions, Mockito's mocks, stubs
+// and argument matchers, and the JUnit assertions that return what they checked.
 private val log = LoggerFactory.getLogger("app")
 
 fn checks(name: String) {
     log.info("checking")
     Assertions.assertThat(name).isEqualTo("a").extracting("length").isNotNull()
     val repository = Mockito.mock(Mockito.Repository.class)
-    Mockito.verify(repository).find("a")
+    Mockito.verify(repository).find(Mockito.anyString())
     val failure = assertThrows(IllegalStateException.class, { -> throw IllegalStateException() })
     println(failure.getMessage())
 }
@@ -25,8 +25,6 @@ fn checks(name: String) {
 fn caught() -> Throwable = Assertions.catchThrowable({ -> })
 
 fn actual() -> String = Assertions.assertThat("a").actual()
-
-fn matcher() -> String = Mockito.anyString()
 
 fn result() -> String = assertDoesNotThrow({ -> "a" })
 

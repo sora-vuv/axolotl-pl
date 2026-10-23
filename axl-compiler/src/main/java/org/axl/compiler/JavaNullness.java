@@ -274,6 +274,17 @@ public final class JavaNullness {
     }
 
     /**
+     * Mockito's argument matchers, `any()`, `eq(x)`, `anyString()` or `argThat(m)`, return null by design: they only
+     * register a matcher for the stub or verification they are passed to, whose call the mock records without running
+     * it. `!!` would throw, so strict mode takes their results as not null, as the default mode does. The functions
+     * given to `argThat` still get every argument, null too.
+     */
+    public static boolean argumentMatcher(String owner) {
+        return owner.equals("org.mockito.ArgumentMatchers") || owner.equals("org.mockito.AdditionalMatchers")
+                || owner.equals("org.mockito.hamcrest.MockitoHamcrest");
+    }
+
+    /**
      * Whether a member is named by one of these: its package or a package above it, its class or a class
      * around it, or the member itself as `Class.member`.
      */

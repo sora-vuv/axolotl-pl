@@ -61,7 +61,7 @@ final class PsiPlatformValues {
         if (type == null || type instanceof PsiPrimitiveType || neverNull(member) || fluent(member)) {
             return false;
         }
-        return !trusted(member) && !trustedLibrary(member) && !named(trusted, member) && !ownCode(member)
+        return !trusted(member) && !trustedLibrary(member) && !argumentMatcher(member) && !named(trusted, member) && !ownCode(member)
                 && !annotated(member, type, Set.of("NonNull", "NotNull", "Nonnull", "Nullable"));
     }
 
@@ -212,6 +212,11 @@ final class PsiPlatformValues {
         PsiClass owner = member.getContainingClass();
         return owner != null && owner.getQualifiedName() != null && member.getName() != null
                 && JavaNullness.trustedLibrary(owner.getQualifiedName(), member.getName());
+    }
+
+    private static boolean argumentMatcher(PsiMember member) {
+        PsiClass owner = member.getContainingClass();
+        return owner != null && owner.getQualifiedName() != null && JavaNullness.argumentMatcher(owner.getQualifiedName());
     }
 
     private static boolean named(Collection<String> names, PsiMember member) {
