@@ -16,6 +16,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
@@ -2606,7 +2607,27 @@ final class Messages {
             return "type mismatch: expected `" + axlType(expected) + "`, found values of different types; give every "
                     + "branch of the `if` or `?:`, or every element, the same type";
         }
-        return "type mismatch: expected `" + axlType(expected) + "`, found `" + axlType(found) + "`";
+        return "type mismatch: expected `" + axlType(expected) + "`, found `" + axlType(found) + "`" + objectArgument(expected, found);
+    }
+
+    /**
+     * `RestResponse.ResponseBuilder.created(uri).entity(view).build()` is a `RestResponse<Object>`: Java takes `Object`
+     * for the type variable of a generic method that nothing in the call gives, where Java code writes `.<View>created`.
+     */
+    private static String objectArgument(String expected, String found) {
+        String wanted = axlType(expected);
+        String given = axlType(found);
+        int open = wanted.indexOf('<');
+        if (open < 0 || !given.startsWith(wanted.substring(0, open + 1))) {
+            return "";
+        }
+        List<String> wantedArguments = splitTopLevel(typeArgumentList(wanted));
+        List<String> givenArguments = splitTopLevel(typeArgumentList(given));
+        boolean object = wantedArguments.size() == givenArguments.size() && IntStream.range(0, givenArguments.size())
+                .anyMatch(i -> givenArguments.get(i).equals("Object") && !wantedArguments.get(i).equals("Object"));
+        return !object ? "" : "; Java takes `Object` for a type argument that the arguments of a generic call do not give, "
+                + "and Axolotl writes no type arguments on calls: put that call in a `val` with its type written, such as "
+                + "`val builder: Builder<" + String.join(", ", wantedArguments) + "> = Builder.create(...)`, and go on from it";
     }
 
     /** The mismatch at the place javac points at in the Java line text, with how to write an `Int` as a `Long`. */
