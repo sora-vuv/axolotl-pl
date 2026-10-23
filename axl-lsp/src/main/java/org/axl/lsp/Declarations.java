@@ -219,7 +219,8 @@ final class Declarations {
             if (decl instanceof Decl.ClassDecl classDecl && pos.equals(classDecl.constructorPos())) {
                 return new Found(document, pos, Hovers.primaryConstructor(classDecl));
             }
-            List<Decl.Constructor> constructors = decl instanceof Decl.ClassDecl classDecl ? classDecl.constructors() : List.of();
+            List<Decl.Constructor> constructors = decl instanceof Decl.ClassDecl classDecl ? classDecl.constructors()
+                    : decl instanceof Decl.DataClass data ? data.constructors() : List.of();
             for (Decl.Constructor constructor : constructors) {
                 if (constructor.namePos().equals(pos)) {
                     return new Found(document, pos, Hovers.constructor(constructor));

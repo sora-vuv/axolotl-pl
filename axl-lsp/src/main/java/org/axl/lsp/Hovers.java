@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.ast.Decl;
@@ -137,7 +138,8 @@ final class Hovers {
         return switch (decl) {
             case Decl.DataClass data -> visibility + "data class " + data.name() + TypeParameters.text(data.typeParams())
                     + fields(data.fields()) + supertypes(data.supertypes(), false)
-                    + body(data.methods().stream().map(Hovers::signature).toList());
+                    + body(Stream.concat(data.constructors().stream().map(Hovers::constructor),
+                    data.methods().stream().map(Hovers::signature)).toList());
             case Decl.Interface iface -> visibility + (iface.isSealed() ? "sealed " : "") + "interface " + iface.name()
                     + TypeParameters.text(iface.typeParams()) + supertypes(iface.supertypes(), false) + interfaceBody(iface);
             case Decl.ClassDecl classDecl -> visibility + "class " + classDecl.name() + TypeParameters.text(classDecl.typeParams())

@@ -15,7 +15,7 @@ final class Keywords {
     private static final List<String> TOP_LEVEL = List.of("package", "import", "fn", "val", "private", "data", "class",
             "enum", "interface", "sealed");
     private static final List<String> IN_CLASS = List.of("val", "var", "fn", "private", "constructor", "late");
-    private static final List<String> IN_DATA_CLASS = List.of("fn", "private", "init");
+    private static final List<String> IN_DATA_CLASS = List.of("fn", "private", "init", "constructor");
     private static final List<String> IN_INTERFACE = List.of("val", "fn", "private");
     private static final List<String> STATEMENT = List.of("val", "var", "return", "if", "while", "for", "use", "break",
             "continue", "when", "throw", "try", "attempt", "true", "false", "null");

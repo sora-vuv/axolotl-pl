@@ -202,12 +202,17 @@ public final class AxlParser implements PsiParser {
         m.done(AxlElementTypes.DATA_CLASS);
     }
 
-    /** The body of a data class, besides its `init` block, or of an enum after its constants, holds methods only. */
+    /**
+     * The body of a data class holds methods, constructors that pass their values on and an `init` block, which the caller
+     * reads; that of an enum after its constants holds methods only.
+     */
     private void dataClassMember() {
         PsiBuilder.Marker m = b.mark();
         annotations();
         if (at(FN) || at(PRIVATE) && b.lookAhead(1) == AxlTokenTypes.of(FN)) {
             function(m);
+        } else if (atConstructor(at(PRIVATE) ? 1 : 0)) {
+            constructor(m);
         } else {
             m.drop();
             skip("`fn` expected");

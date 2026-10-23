@@ -96,7 +96,7 @@ final class Labels {
             if (decl.namePos().equals(declared)) {
                 return switch (decl) {
                     case Decl.Function fn -> named(document, fn.params(), name);
-                    case Decl.DataClass data -> named(document, data.fields(), name);
+                    case Decl.DataClass data -> dataConstructorParameter(document, data, name, argument);
                     case Decl.ClassDecl classDecl -> constructorParameter(document, classDecl, name, argument);
                     default -> null;
                 };
@@ -113,6 +113,23 @@ final class Labels {
             }
         }
         return null;
+    }
+
+    /** The fields of a data class, or the parameters of its other constructors, of which one with the label's argument first. */
+    private static Pos dataConstructorParameter(Document document, Decl.DataClass data, String name, int argument) {
+        List<Pos> found = new ArrayList<>();
+        List<Pos> atArgument = new ArrayList<>();
+        List<List<Expr.Param>> lists = new ArrayList<>();
+        lists.add(data.fields());
+        data.constructors().forEach(k -> lists.add(k.params()));
+        for (List<Expr.Param> params : lists) {
+            for (int i = 0; i < params.size(); i++) {
+                if (params.get(i).name().equals(name)) {
+                    (i == argument ? atArgument : found).add(document.nameAfter(params.get(i).pos(), name));
+                }
+            }
+        }
+        return !atArgument.isEmpty() ? atArgument.getFirst() : found.isEmpty() ? null : found.getFirst();
     }
 
     /** The parameters of the class's header, or of its other constructors, of which one with the label's argument first. */
