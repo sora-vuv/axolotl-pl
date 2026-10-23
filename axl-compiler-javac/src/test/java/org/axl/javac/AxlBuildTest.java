@@ -696,6 +696,19 @@ class AxlBuildTest {
     }
 
     /** The warnings without the Error Prone check that the first warning of each check names. */
+    @Test
+    void reportsMoreThanTheHundredErrorsJavacShows(@TempDir Path tmp) throws Exception {
+        StringBuilder source = new StringBuilder("package app\n\n");
+        for (int i = 0; i < 120; i++) {
+            source.append("fn f").append(i).append("() -> Int = System.getenv(\"A\").length()\n");
+        }
+        Path src = tmp.resolve("src");
+        Files.createDirectories(src.resolve("app"));
+        Files.writeString(src.resolve("app/Main.axl"), source);
+        AxlBuild.Result result = new AxlBuild(src, tmp.resolve("generated"), tmp.resolve("classes")).run();
+        assertEquals(120, result.diagnostics().stream().filter(AxlDiagnostic::isError).count());
+    }
+
     private static List<String> warnings(Path tmp, String source) throws Exception {
         return warningsWithChecks(tmp, source).stream().map(ErrorProneMessages::withoutSuppression).toList();
     }

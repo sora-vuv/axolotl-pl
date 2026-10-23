@@ -3,6 +3,7 @@ package org.axl.javac;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.Plugin;
 import com.sun.tools.javac.api.BasicJavacTask;
+import com.sun.tools.javac.util.Options;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ public final class DiagnosticsPlugin implements Plugin {
     public static final String CONTEXT = "context:";
     public static final String TRUST = "trust=";
     public static final String OPEN = "open=";
+    private static final String MAX_ERRORS = "-Xmaxerrs";
 
     /** A directory of generated Java and the .axl source directory it was generated from. */
     public record Root(Path generated, Path sources) {
@@ -84,6 +86,9 @@ public final class DiagnosticsPlugin implements Plugin {
         if (!roots.isEmpty()) {
             new AxlDiagnosticHandler(((BasicJavacTask) task).getContext(), roots, context);
         }
+        if (internals() && task instanceof BasicJavacTask basic) {
+            showAllErrors(basic);
+        }
         NullAwayReports nullAwayReports = nullAwayReports(task);
         if (nullAwayReports != null) {
             new CharacterEquality((BasicJavacTask) task);
@@ -119,10 +124,26 @@ public final class DiagnosticsPlugin implements Plugin {
      * at their Java positions. Null without access to javac's internals, which Error Prone needs too.
      */
     private static NullAwayReports nullAwayReports(JavacTask task) {
-        boolean internals = ModuleLayer.boot().findModule("jdk.compiler")
+        return internals() && task instanceof BasicJavacTask basic ? new NullAwayReports(basic) : null;
+    }
+
+    private static boolean internals() {
+        return ModuleLayer.boot().findModule("jdk.compiler")
                 .map(m -> m.isExported("com.sun.tools.javac.util", DiagnosticsPlugin.class.getModule()))
                 .orElse(false);
-        return internals && task instanceof BasicJavacTask basic ? new NullAwayReports(basic) : null;
+    }
+
+    /**
+     * javac shows the first 100 errors and, to a build tool or the `axl` command that collects them, does not say that
+     * more were left out. A file moved to strict null mode can give more, and each of them counts, so they are all shown
+     * unless the build sets `-Xmaxerrs` itself.
+     */
+    private static void showAllErrors(BasicJavacTask task) {
+        Options options = Options.instance(task.getContext());
+        if (!options.isSet(MAX_ERRORS)) {
+            options.put(MAX_ERRORS, String.valueOf(Integer.MAX_VALUE));
+            options.notifyListeners();
+        }
     }
 
     /** The argument that trusts these packages, classes and members in strict mode; empty when there are none. */
