@@ -442,7 +442,8 @@ one. `sealed` limits the implementations to the package, so that a `when` can co
 [Type tests and `when`](#type-tests-and-when)).
 
 Each implementation writes the methods that have no body in the interface (`fn add(text: String) -> Int { ... }`),
-with the same parameter types and a result type that fits: `String` where `String?` is required, never the other way.
+with the same parameter types and a result type that fits: `String` where `String?` is required, never the other way, or a subtype of the required
+result, `ClassName` where `TypeName` is required, as in Java.
 A data class writes them in its body: `data class Money(val cents: Long) : Comparable<Money> { fn compareTo(o: Money) -> Int =
 Long.compare(cents, o.cents) }`. A method without parameters may be given by a data class field of the same name and a
 fitting type, as a record's accessor: `data class Insert(val lines: List<String>) : Delta` gives
@@ -489,8 +490,9 @@ class written in Axolotl cannot be extended, and a class cannot extend one (fram
 
 ### Private parameters
 
-`private` before a parameter keeps it inside the class: `class Opt(val name: String?, private val description:
-String?)` makes `description` a private field that the class's properties and methods read and other code cannot see;
+`private` before a parameter keeps it inside the class and the other types of its file: `class Opt(val name: String?,
+private val description: String?)` makes `description` a private field that the class's properties and methods read,
+as the other types of the file may, and other code cannot see;
 `private var` likewise. The fields of a data class stay public.
 
 ### Constructors
@@ -526,7 +528,8 @@ version still runs (see [Publishing a library](library.md)). Enums and interface
 
 The constructor the class's parameters make may itself be private or carry annotations, written between the class name
 and the parameters: `class Parser private constructor(val partial: Boolean, private val quotes: Boolean?) { constructor() =
-this(true, null) }`, `class Builder @Deprecated constructor()`. Only the class's own code can call a private constructor.
+this(true, null) }`, `class Builder @Deprecated constructor()`. Only the code of the class and of the other types of its file, such as a builder declared next to it, can call a
+private constructor.
 Without a modifier or annotation the keyword is left out. Data classes and enums cannot do this: their constructors are a
 record's and an enum's.
 
@@ -534,7 +537,10 @@ record's and an enum's.
 
 A class may extend a Java class by calling its constructor after the colon: `class NotFound(val id:
 String) : RuntimeException("not found: " + id)`, `class Worker : Thread("worker") { fn run() { ... } }`.
-Its methods override the Java class's by name and parameter types, and interfaces follow after a comma. A method that
+Its methods override the Java class's by name and parameter types, and interfaces follow after a comma. Java's `char`
+is written `Character` there (`fn append(c: Character) -> Appendable` implements `Appendable.append(char)`), a Java
+parameter `List<? extends X>` is written `List<X>` or `List<*>` and the generated Java keeps the wildcard, and the result
+may be a subtype of the Java method's. A method that
 overrides a Java method gets `@Override`, which javac checks; one that overrides nothing although a supertype has a
 method of its name with other parameter types, or of a close name with the same parameters, gets a warning. The
 warning is left out when the method's result could not override the other method's (a `String?` for a `String[]`, a
