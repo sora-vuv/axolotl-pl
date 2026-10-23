@@ -3195,7 +3195,7 @@ class Generator(
             return COLLECTION_NAMES.contains(e.type().substring(e.type().lastIndexOf('.') + 1))
         }
         if (e is Expr.Pipe) {
-            return !(e.stages() |> anyMatch { s -> Checker.TERMINAL_STAGES.contains(s.name()) })
+            return !(e.stages() |> anyMatch { s -> Checker.TERMINAL_STAGES.contains(s.name()) && !s.name().equals("toSet") })
         }
         return isCollectionFactory(e)
     }
@@ -5256,6 +5256,17 @@ class Generator(
             "distinct" -> sb.append(".distinct()")
             "count" -> sb.append(".count()")
             "first" -> sb.insert(0, "Nulls.first(").append(".iterator())")
+            // Each element's list, set or other collection in its place.
+            "flatMap" -> sb.append(".flatMap(Nulls.flat(").append(lambdaText).append("))")
+            // A set and a map keep the order of the elements, as a list does. Their types are known before Java picks an
+            // overload of a call around them, which a collector's would not be.
+            "toSet" -> sb.insert(0, "new java.util.LinkedHashSet<>(").append(".toList())")
+            "groupBy" -> sb.insert(0, "Nulls.groupBy(").append(", ").append(lambdaText).append(")")
+            // An element that is null fails, as `+` does not write a null value as the text `null` either.
+            "join" -> sb.append(".map(Object::toString).collect(java.util.stream.Collectors.joining(")
+                .append(if (stage.args().isEmpty()) "" else arg.apply(stage.args().getFirst())).append("))")
+            // Java picks the `plus` of the elements' type, Int, Long or Double, and the `sum` that gives it, or 0 for none.
+            "sum" -> sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)")
             "map" -> {
                 // `val shapes: List<Shape> = xs |> map { Dot(it) }`: Java lists are invariant, so the stream maps to `Shape`s.
                 val given = analysis.mapResultTypes().get(stage)

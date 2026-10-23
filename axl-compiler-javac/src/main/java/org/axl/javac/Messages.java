@@ -614,6 +614,11 @@ final class Messages {
      * warnings that follow from another one about the .axl file axlSource.
      */
     static boolean ignored(String message, String javaText, String axlSource) {
+        // The error about the overloads of `Nulls.sum` says it for a pipe's `sum`.
+        if (message.startsWith("incompatible types: invalid method reference") && message.contains("found for plus(")
+                && javaText.contains(".reduce(Nulls::plus), 0)")) {
+            return true;
+        }
         Matcher unused = UNUSED_LOCAL.matcher(message);
         if (!unused.find()) {
             return ignored(message);
@@ -1430,6 +1435,14 @@ final class Messages {
         Matcher noSuitable = NO_SUITABLE.matcher(message);
         if (noSuitable.find() && noSuitable.group(1).matches("println|print") && splitTopLevel(noSuitable.group(2)).size() > 1) {
             return "`" + noSuitable.group(1) + "` takes one value; join them with `+`, as in `println(a + \" \" + b)`";
+        }
+        // `|> sum` is `Nulls.sum(stream.reduce(Nulls::plus), 0)`, whose overloads take Integer, Long and Double elements.
+        if (noSuitable.find(0) && noSuitable.group(1).equals("sum") && text.contains(".reduce(Nulls::plus), 0)")
+                && noSuitable.group(2).contains("Optional<")) {
+            String total = noSuitable.group(2);
+            String elements = simpleNames(axlType(total.substring(total.indexOf("Optional<") + "Optional<".length(), total.lastIndexOf('>'))));
+            return "`sum` adds `Int`, `Long` or `Double` elements, and these are `" + elements + "`; for others, reduce the "
+                    + "stream, as in `xs.stream().reduce(BigDecimal.ZERO, { a, b -> a.add(b) })`";
         }
         // The source of a pipe whose type the translator does not know is passed to Nulls.stream.
         if (noSuitable.find(0) && noSuitable.group(1).equals("stream") && message.contains("axl.lang.Nulls.")

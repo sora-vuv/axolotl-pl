@@ -3072,7 +3072,7 @@ import org.axl.compiler.check.Whens;
             return COLLECTION_NAMES.contains(e$1.type().substring(e$1.type().lastIndexOf('.') + 1));
         }
         if (e instanceof Expr.Pipe e$2) {
-            return !(Nulls.stream(e$2.stages()).anyMatch(s -> Checker.TERMINAL_STAGES.contains(s.name())));
+            return !(Nulls.stream(e$2.stages()).anyMatch(s -> Checker.TERMINAL_STAGES.contains(s.name()) && !s.name().equals("toSet")));
         }
         return isCollectionFactory(e);
     }
@@ -5038,6 +5038,22 @@ import org.axl.compiler.check.Whens;
             }
             case "first" -> {
                 sb.insert(0, "Nulls.first(").append(".iterator())");
+            }
+            case "flatMap" -> {
+                sb.append(".flatMap(Nulls.flat(").append(lambdaText).append("))");
+            }
+            case "toSet" -> {
+                sb.insert(0, "new java.util.LinkedHashSet<>(").append(".toList())");
+            }
+            case "groupBy" -> {
+                sb.insert(0, "Nulls.groupBy(").append(", ").append(lambdaText).append(")");
+            }
+            case "join" -> {
+                sb.append(".map(Object::toString).collect(java.util.stream.Collectors.joining(")
+                        .append((stage.args().isEmpty() ? "" : arg.apply(stage.args().getFirst()))).append("))");
+            }
+            case "sum" -> {
+                sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)");
             }
             case "map" -> {
                 final var given = analysis.mapResultTypes().get(stage);

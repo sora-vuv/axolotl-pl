@@ -2141,12 +2141,14 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var noArguments = STAGES_WITHOUT_ARGUMENTS.contains(name);
         final var known = STAGES_WITH_LAMBDA.contains(name) || STAGES_WITH_ARGUMENT.contains(name) ||
                 noArguments ||
-                name.equals("sorted");
+                name.equals("sorted") ||
+                name.equals("join");
         if (!known) {
-            error(stage.pos(), ErrorCode.PIPE_STAGE, "unknown pipe stage `" + name + "`; use filter, map, mapResult, peek, " +
-                    "sorted, distinct, limit, skip, forEach, anyMatch, allMatch, noneMatch, count or first; for a sum, a maximum, " +
-                    "text or a reduction use the stream: `xs.stream().mapToInt({ n -> n }).sum()`, `.max(..)`, " +
-                    "`.collect(Collectors.joining(\",\"))`, `.reduce(..)`, `.flatMap(..)`");
+            error(stage.pos(), ErrorCode.PIPE_STAGE, "unknown pipe stage `" + name + "`; use filter, map, flatMap, mapResult, " +
+                    "peek, sorted, distinct, limit, skip, forEach, anyMatch, allMatch, noneMatch, count, first, toSet, join, " +
+                    "groupBy or sum; for a maximum or another reduction use the stream: `xs.stream().max(..)`, `.reduce(..)`");
+        } else if (name.equals("join") && (hasLambda || stage.args().size() > 1)) {
+            error(stage.pos(), ErrorCode.PIPE_STAGE, "`join` takes the separator, if any: `|> join(\", \")`");
         } else if (STAGES_WITH_LAMBDA.contains(name) && (!hasLambda || !stage.args().isEmpty())) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`" + name + "` takes a lambda: `|> " + name + " { ... }`");
         } else if (STAGES_WITH_ARGUMENT.contains(name) && (hasLambda || stage.args().size() != 1)) {
@@ -2494,11 +2496,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public static final String RETURN_TRY =
             "`return try e` makes no sense: `try` unwraps the value, but the function returns `Result`; write `return e`";
     public static final String TRY_NEEDS_RESULT = "`try` can only be used in a function that returns `Result`";
-    private static final Set<String> STAGES_WITH_LAMBDA = Set.of("filter", "map", "peek", "mapResult", "forEach",
-            "anyMatch", "allMatch", "noneMatch");
+    private static final Set<String> STAGES_WITH_LAMBDA = Set.of("filter", "map", "flatMap", "peek", "mapResult", "forEach",
+            "anyMatch", "allMatch", "noneMatch", "groupBy");
     private static final Set<String> STAGES_WITH_ARGUMENT = Set.of("limit", "skip");
-    private static final Set<String> STAGES_WITHOUT_ARGUMENTS = Set.of("distinct", "count", "first");
-    public static final Set<String> TERMINAL_STAGES = Set.of("forEach", "anyMatch", "allMatch", "noneMatch", "count", "first");
+    private static final Set<String> STAGES_WITHOUT_ARGUMENTS = Set.of("distinct", "count", "first", "toSet", "sum");
+    public static final Set<String> TERMINAL_STAGES = Set.of("forEach", "anyMatch", "allMatch", "noneMatch", "count", "first", "toSet", "join",
+            "groupBy", "sum");
     private static final Set<String> RESERVED = Set.of(
             "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
             "continue", "default", "do", "double", "enum", "extends", "final", "finally", "float", "for",

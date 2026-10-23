@@ -25,8 +25,8 @@ final class Completions {
     private static final List<String> PRELUDE = List.of("println", "print", "readLine", "Ok", "Err");
     private static final List<String> BUILTIN_TYPES = List.of("Int", "Long", "Float", "Double", "Boolean", "Result", "ByteArray",
             "CharArray");
-    static final List<String> PIPE_STAGES = List.of("filter", "map", "mapResult", "peek", "sorted", "distinct", "limit",
-            "skip", "forEach", "anyMatch", "allMatch", "noneMatch", "count", "first");
+    static final List<String> PIPE_STAGES = List.of("filter", "map", "flatMap", "mapResult", "peek", "sorted", "distinct",
+            "limit", "skip", "forEach", "anyMatch", "allMatch", "noneMatch", "count", "first", "toSet", "join", "groupBy", "sum");
     private static final Set<Integer> DOTS = Set.of(AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.COLONCOLON);
     private static final Set<Integer> QUIET = Set.of(AxolotlLexer.STRING_LITERAL, AxolotlLexer.CHAR_LITERAL,
             AxolotlLexer.LINE_COMMENT, AxolotlLexer.BLOCK_COMMENT);
