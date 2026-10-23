@@ -195,6 +195,8 @@ class Generator(
     var nullableVariables: Set<String> = Set.of()
     // Those of the function being emitted, with the class's.
     var functionVariables: Set<String> = Set.of()
+    // Whether the function being emitted is an `equals`, where `this == other` tests identity, as it would never end otherwise.
+    var inEquals: Boolean = false
     // Whether frameworks may subclass the class whose methods are being emitted, see Frameworks.
     var inOpenClass: Boolean = false
 
@@ -1397,6 +1399,7 @@ class Generator(
         em.indent()
         val variables = nullableVariablesOf(f.typeParams(), nullableVariables)
         functionVariables = variables
+        inEquals = f.name().equals("equals") && f.params().size() == 1
         val checks = !f.isPrivate() && (isStatic || !inPrivateType)
         val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
         if (checks) {
@@ -1432,6 +1435,7 @@ class Generator(
         }
         varargReads.clear()
         functionVariables = Set.of()
+        inEquals = false
     }
 
     /**
@@ -3467,6 +3471,9 @@ class Generator(
     /** `a == b` that calls `equals`, see Equality. */
     private fn comparesValues(b: Expr.Binary) -> Boolean {
         if (!b.op().equals("==") && !b.op().equals("!=")) {
+            return false
+        }
+        if (inEquals && (isName(b.left(), "this") || isName(b.right(), "this"))) {
             return false
         }
         val equality = equality()

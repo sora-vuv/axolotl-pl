@@ -101,6 +101,7 @@ import org.axl.compiler.check.Whens;
     public boolean inPrivateType;
     public Set<String> nullableVariables;
     public Set<String> functionVariables;
+    public boolean inEquals;
     public boolean inOpenClass;
     public boolean holding;
     public String elseLabel;
@@ -178,6 +179,7 @@ import org.axl.compiler.check.Whens;
         this.inPrivateType = false;
         this.nullableVariables = Set.of();
         this.functionVariables = Set.of();
+        this.inEquals = false;
         this.inOpenClass = false;
         this.holding = false;
         this.elseLabel = "default";
@@ -1330,6 +1332,7 @@ import org.axl.compiler.check.Whens;
         em.indent();
         final var variables = nullableVariablesOf(f.typeParams(), nullableVariables);
         functionVariables = variables;
+        inEquals = f.name().equals("equals") && f.params().size() == 1;
         final var checks = !f.isPrivate() && (isStatic || !inPrivateType);
         final Set<String> own = (checks ? ownChecks(f, (isStatic ? List.of() : currentMethods)) : Set.of());
         if (checks) {
@@ -1364,6 +1367,7 @@ import org.axl.compiler.check.Whens;
         }
         varargReads.clear();
         functionVariables = Set.of();
+        inEquals = false;
     }
     /**
      * The checked exceptions that the Java methods a method overrides declare, which its body may throw as Java's could:
@@ -3329,6 +3333,9 @@ import org.axl.compiler.check.Whens;
     /** `a == b` that calls `equals`, see Equality. */
     private boolean comparesValues(Expr.Binary b) {
         if (!b.op().equals("==") && !b.op().equals("!=")) {
+            return false;
+        }
+        if (inEquals && (isName(b.left(), "this") || isName(b.right(), "this"))) {
             return false;
         }
         final var equality = equality();
