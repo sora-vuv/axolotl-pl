@@ -52,9 +52,12 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
                 package app
 
                 import java.util.List
+                import java.util.Map
                 import lib.Texts
 
                 val name = Texts.join(List.of("a"))
+
+                val key = Map.entry("k", 1).getKey()
 
                 val own = Own.name()
 

@@ -5,6 +5,7 @@ import com.intellij.openapi.application.ex.ApplicationManagerEx;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiConditionalExpression;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiExpression;
@@ -22,6 +23,7 @@ import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiParenthesizedExpression;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiType;
+import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.PsiVariable;
 import com.intellij.psi.SmartPointerManager;
 import com.intellij.psi.impl.source.resolve.FileContextUtil;
@@ -159,7 +161,27 @@ public final class PsiJavaTypes implements JavaTypes {
                 && !PsiPlatformValues.isNullable(method, method.getReturnType())) {
             return isNullable(arguments[arguments.length - 1], nullableLocals);
         }
+        if (returnsWrittenTypeArgument(call, method)) {
+            return PsiPlatformValues.isNullable(method, method.getReturnType()) || PsiPlatformValues.returnsNullByContract(method);
+        }
         return declaredNullable(method);
+    }
+
+    /**
+     * `Map.entry("k", 1).getKey()`: a JDK class gives back what went in, so a method that returns a type variable of its
+     * class is as nullable as the type argument the receiver's type writes there, as the javac version takes it. A
+     * wildcard or a raw type says nothing.
+     */
+    private static boolean returnsWrittenTypeArgument(PsiMethodCallExpression call, PsiMethod method) {
+        PsiExpression receiver = call.getMethodExpression().getQualifierExpression();
+        if (!(method.getReturnType() instanceof PsiClassType result) || !(result.resolve() instanceof PsiTypeParameter variable)
+                || method.getContainingClass() == null || !method.getContainingClass().equals(variable.getOwner())
+                || !PsiPlatformValues.isJdk(method) || receiver == null
+                || receiver instanceof PsiReferenceExpression ref && ref.resolve() instanceof PsiClass
+                || receiver.getType() instanceof PsiClassType declared && declared.isRaw()) {
+            return false;
+        }
+        return call.getType() instanceof PsiClassType;
     }
 
     private boolean declaredNullable(PsiModifierListOwner owner) {

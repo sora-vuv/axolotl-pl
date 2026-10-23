@@ -240,7 +240,7 @@ final class PsiPlatformValues {
                 && JavaNullness.named(names, owner.getQualifiedName(), member.getName());
     }
 
-    private static boolean isJdk(PsiMember member) {
+    static boolean isJdk(PsiMember member) {
         PsiClass owner = member.getContainingClass();
         String pkg = owner == null ? null : PsiUtil.getPackageName(owner);
         return pkg != null && (pkg.startsWith("java.") || pkg.startsWith("javax."));
