@@ -152,9 +152,10 @@ annotationValue
 
 // `data class Point(val x: Int, val y: Int) : Shape`; `data` is a word only here.
 // A body holds methods only, for the interfaces the data class implements, such as `Comparable`.
+// The fields of a data class, an enum or a class may end with a comma, as a list written one per line does in Kotlin.
 dataClassDecl
     : annotation* PRIVATE? {_input.LT(1).getText().equals("data")}? IDENTIFIER CLASS identifier typeParams?
-      LPAREN (field (COMMA field)*)? RPAREN (COLON type (COMMA type)*)? (LBRACE functionDecl* RBRACE)?
+      LPAREN (field (COMMA field)* COMMA?)? RPAREN (COLON type (COMMA type)*)? (LBRACE functionDecl* RBRACE)?
     ;
 // `<T>` or `<K, V : Comparable<V>>`: the type parameters of a type or a function.
 typeParams
@@ -171,7 +172,7 @@ field
 // `enum Planet(val mass: Double) { MERCURY(3.3e23), EARTH(5.97e24) }`: fields, given by each constant.
 // Methods follow the constants, after an optional `;`, as in a data class body; the supertypes are interfaces.
 enumDecl
-    : annotation* PRIVATE? ENUM identifier (LPAREN field (COMMA field)* RPAREN)? (COLON type (COMMA type)*)?
+    : annotation* PRIVATE? ENUM identifier (LPAREN field (COMMA field)* COMMA? RPAREN)? (COLON type (COMMA type)*)?
       LBRACE (enumConstant (COMMA enumConstant)* COMMA?)? SEMI? functionDecl* RBRACE
     ;
 enumConstant
@@ -181,7 +182,7 @@ enumConstant
 // A class with state: constructor parameters and properties are fields, functions are methods.
 // `: Thread()` extends the Java class Thread, passing the arguments to its constructor; `: Runnable` implements.
 classDecl
-    : annotation* PRIVATE? CLASS identifier typeParams? (primaryConstructor? LPAREN (classParam (COMMA classParam)*)? RPAREN)?
+    : annotation* PRIVATE? CLASS identifier typeParams? (primaryConstructor? LPAREN (classParam (COMMA classParam)* COMMA?)? RPAREN)?
       (COLON type (LPAREN arguments? RPAREN)? (COMMA type)*)?
       (LBRACE classMember* RBRACE)?
     ;

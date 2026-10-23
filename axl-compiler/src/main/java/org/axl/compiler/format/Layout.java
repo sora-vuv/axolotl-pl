@@ -407,6 +407,10 @@ final class Layout {
         if (ty == COMMA || ty == SEMI && tx != ARROW && tx != LBRACE) {
             return 0;
         }
+        // The comma after the last parameter of a class: `(val a: Int,)`.
+        if (tx == COMMA && ty == RPAREN) {
+            return 0;
+        }
         if (tx == COMMA || tx == SEMI) {
             return 1;
         }

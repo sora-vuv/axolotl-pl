@@ -53,6 +53,33 @@ class FormatterTest {
     }
 
     @Test
+    void keepsTheCommaAfterTheLastFieldOfAClass() {
+        formats("""
+                package app
+
+                data class Order(
+                    val id: String,
+                    val total: Int,
+                )
+
+                enum Size(val cm: Int , ) {
+                    SMALL(1)
+                }
+                """, """
+                package app
+
+                data class Order(
+                    val id: String,
+                    val total: Int,
+                )
+
+                enum Size(val cm: Int,) {
+                    SMALL(1)
+                }
+                """);
+    }
+
+    @Test
     void putsBracesAsTheDocumentationDoes() {
         formats("""
                 package app
