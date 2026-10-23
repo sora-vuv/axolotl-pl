@@ -27,31 +27,31 @@ import java.util.List;
     }
     public static Result<LocalDate, BadDate> parseDate(String text) {
         Nulls.param(text, "text");
-        return Result.attempt(() -> LocalDate.parse(text), e -> new BadDate(text));
+        return Attempts.attempt(() -> LocalDate.parse(text), e -> new BadDate(text));
     }
     public static Result<LocalDate, Problem> checked(String text) {
         Nulls.param(text, "text");
         final var $t1 = parseDate(text);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var date = Result.unwrap($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var date = Attempts.unwrap($t1);
         return (date.getYear() < 2000 ? new Err<>(new TooEarly(date)) : new Ok<>(date));
     }
     public static Result<Integer, String> number(String text) {
         Nulls.param(text, "text");
-        return Result.attempt(() -> Integer.parseInt(text), e -> "not a number: " + text);
+        return Attempts.attempt(() -> Integer.parseInt(text), e -> "not a number: " + text);
     }
     public static Result<Integer, Problem> mapped(String text) {
         Nulls.param(text, "text");
         final var $t1 = number(text).mapErr(m -> new BadDate(m));
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var n = Result.unwrap($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var n = Attempts.unwrap($t1);
         return new Ok<>(n);
     }
     public static Result<Integer, Problem> attempted(String text) {
         Nulls.param(text, "text");
-        final var $t1 = Result.attempt(() -> Integer.parseInt(text), e -> new BadDate(text));
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var n = Result.unwrap($t1);
+        final var $t1 = Attempts.attempt(() -> Integer.parseInt(text), e -> new BadDate(text));
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var n = Attempts.unwrap($t1);
         return new Ok<>(n);
     }
     public static Result<List<LocalDate>, Problem> dates(List<String> texts) {
@@ -59,8 +59,8 @@ import java.util.List;
         final java.util.List<LocalDate> $p1 = new java.util.ArrayList<>();
         for (final var it : texts) {
             final var $t1 = parseDate(it);
-            if ($t1.isErr()) return Result.propagate($t1);
-            $p1.add(Result.<LocalDate>unwrap($t1));
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            $p1.add(Attempts.<LocalDate>unwrap($t1));
         }
         final var parsed = $p1;
         return new Ok<>(parsed);
@@ -68,8 +68,8 @@ import java.util.List;
     public static Result<Integer, Object> widened(String text) {
         Nulls.param(text, "text");
         final var $t1 = number(text);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var n = Result.unwrap($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var n = Attempts.unwrap($t1);
         return new Ok<>(n);
     }
     public static Result<String, FileNotFoundException> open(String name) {
@@ -79,8 +79,8 @@ import java.util.List;
     public static Result<Integer, IOException> read(String name) {
         Nulls.param(name, "name");
         final var $t1 = open(name);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var found = Result.unwrap($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var found = Attempts.unwrap($t1);
         return new Ok<>(found.length());
     }
     public static void main(String[] args) {

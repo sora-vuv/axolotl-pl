@@ -9,8 +9,8 @@ import org.jspecify.annotations.*;
     }
     public static Result<Integer, String> run() {
         final var $t1 = sbRes();
-        if ($t1.isErr()) return Result.propagate($t1);
-        (Result.unwrap($t1)).setLength(1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        (Attempts.unwrap($t1)).setLength(1);
         return new Ok<>(0);
     }
     public static void main(String[] args) {

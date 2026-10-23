@@ -14,12 +14,12 @@ import lib.Rows;
             Nulls.param(request, "request");
             Nulls.param(chain, "chain");
             try {
-                Result.mayThrow(lib.ServletException.class);
-                Result.mayThrow(java.io.IOException.class);
+                Attempts.mayThrow(lib.ServletException.class);
+                Attempts.mayThrow(java.io.IOException.class);
                 System.out.println("filtering " + request);
                 chain.doFilter(request);
             } catch (lib.ServletException | java.io.IOException $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -27,10 +27,10 @@ import lib.Rows;
         @Override public Long mapRow(Rows rs, int rowNum) {
             Nulls.param(rs, "rs");
             try {
-                Result.mayThrow(java.sql.SQLException.class);
+                Attempts.mayThrow(java.sql.SQLException.class);
                 return rs.getLong("id") + rowNum;
             } catch (java.sql.SQLException $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -43,7 +43,7 @@ import lib.Rows;
                 Thread.sleep(millis);
                 return 42;
             } catch (Exception $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -52,7 +52,7 @@ import lib.Rows;
             try {
                 System.out.println("closed");
             } catch (Exception $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -61,7 +61,7 @@ import lib.Rows;
         System.out.println(filter.run("a", Chain.printing()));
         System.out.println(filter.run("b", Chain.failing()));
         System.out.println(new IdMapper().mapRow(new Rows(5L), 1));
-        final var failed = Result.attempt(() -> new IdMapper().mapRow(new Rows(-1L), 0), e -> e.getClass().getSimpleName() + ": " + Nulls.or(e.getMessage(), () -> ""));
+        final var failed = Attempts.attempt(() -> new IdMapper().mapRow(new Rows(-1L), 0), e -> e.getClass().getSimpleName() + ": " + Nulls.or(e.getMessage(), () -> ""));
         System.out.println(failed);
         System.out.println(new Job(1L).call());
         try (var t = new Tracker()) {

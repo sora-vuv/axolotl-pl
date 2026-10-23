@@ -14,8 +14,8 @@ import org.jspecify.annotations.*;
         @Nullable CharSequence $t1 = s;
         if (java.util.Objects.isNull($t1)) {
             final var $t2 = sb();
-            if ($t2.isErr()) return Result.propagate($t2);
-            $t1 = Result.unwrap($t2);
+            if ($t2.isErr()) return Attempts.propagate($t2);
+            $t1 = Attempts.unwrap($t2);
         }
         final CharSequence cs = $t1;
         return new Ok<>(cs.toString());
@@ -24,8 +24,8 @@ import org.jspecify.annotations.*;
         @Nullable Integer $t1 = Nulls.map(s, $n1 -> $n1.length());
         if (java.util.Objects.isNull($t1)) {
             final var $t2 = none();
-            if ($t2.isErr()) return Result.propagate($t2);
-            $t1 = Result.unwrap($t2);
+            if ($t2.isErr()) return Attempts.propagate($t2);
+            $t1 = Attempts.unwrap($t2);
         }
         final int n = $t1;
         return new Ok<>(n);

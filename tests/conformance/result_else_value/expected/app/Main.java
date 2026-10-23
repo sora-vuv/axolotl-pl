@@ -10,11 +10,11 @@ import org.jspecify.annotations.*;
     }
     public static String describe(Result<Integer, String> r) {
         Nulls.param(r, "r");
-        return (r instanceof Err(var r$1) ? "error " + r$1 : "value " + Result.unwrap(r));
+        return (r instanceof Err(var r$1) ? "error " + r$1 : "value " + Attempts.unwrap(r));
     }
     public static String flipped(Result<Integer, String> r) {
         Nulls.param(r, "r");
-        return (r instanceof Ok(var r$1) ? "value " + r$1 : "error " + Result.unwrapError(r));
+        return (r instanceof Ok(var r$1) ? "value " + r$1 : "error " + Attempts.unwrapError(r));
     }
     public static void main(String[] args) {
         System.out.println(describe(parse("")));

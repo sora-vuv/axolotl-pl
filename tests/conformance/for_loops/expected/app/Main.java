@@ -21,8 +21,8 @@ import java.util.Map;
     public static Result<Integer, String> lengths() {
         var count = 0;
         final var $t1 = names();
-        if ($t1.isErr()) return Result.propagate($t1);
-        for (final var name : Result.unwrap($t1)) {
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        for (final var name : Attempts.unwrap($t1)) {
             count += name.length();
         }
         return new Ok<>(count);

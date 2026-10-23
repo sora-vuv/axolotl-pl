@@ -20,8 +20,8 @@ import org.jspecify.annotations.*;
         do {
             if (s != null) {
                 final var $t1 = ok(s);
-                if ($t1.isErr()) return Result.propagate($t1);
-                if (Result.unwrap($t1)) {
+                if ($t1.isErr()) return Attempts.propagate($t1);
+                if (Attempts.unwrap($t1)) {
                     return new Ok<>(s.length());
                 }
             }
@@ -33,8 +33,8 @@ import org.jspecify.annotations.*;
         while (true) {
             if (!(s != null)) break;
             final var $t1 = more(s);
-            if ($t1.isErr()) return Result.propagate($t1);
-            if (!(Result.unwrap($t1))) break;
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            if (!(Attempts.unwrap($t1))) break;
             s = s + "x";
         }
         return new Ok<>(Nulls.<String>or(s, () -> "none"));
@@ -44,8 +44,8 @@ import org.jspecify.annotations.*;
             return new Ok<>(0);
         }
         final var $t1 = bad(s);
-        if ($t1.isErr()) return Result.propagate($t1);
-        if (Result.unwrap($t1)) {
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        if (Attempts.unwrap($t1)) {
             return new Ok<>(0);
         }
         return new Ok<>(s.length());
@@ -54,8 +54,8 @@ import org.jspecify.annotations.*;
         do {
             if (!(s == null)) {
                 final var $t1 = bad(s);
-                if ($t1.isErr()) return Result.propagate($t1);
-                if (!(Result.unwrap($t1))) {
+                if ($t1.isErr()) return Attempts.propagate($t1);
+                if (!(Attempts.unwrap($t1))) {
                     if (s.length() > 2) {
                         System.out.println("long " + s.length());
                     } else {

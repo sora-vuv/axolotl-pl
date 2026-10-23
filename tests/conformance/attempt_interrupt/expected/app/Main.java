@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
     }
     public static boolean value() {
         Thread.currentThread().interrupt();
-        final var taken = Result.attempt(() -> new LinkedBlockingQueue<Integer>().take(), e -> -1);
+        final var taken = Attempts.attempt(() -> new LinkedBlockingQueue<Integer>().take(), e -> -1);
         return taken instanceof Err(var taken$1) && interrupted();
     }
     public static int waitLong() {
@@ -50,16 +50,16 @@ import java.util.concurrent.TimeUnit;
     }
     public static boolean rethrown() {
         Thread.currentThread().interrupt();
-        final var slept = Result.attempt(() -> waitLong(), e -> Nulls.or(e.getMessage(), () -> ""));
+        final var slept = Attempts.attempt(() -> waitLong(), e -> Nulls.or(e.getMessage(), () -> ""));
         return slept instanceof Err(var slept$1) && interrupted();
     }
     public static int take() {
-        final var taken = Result.orThrow(() -> new LinkedBlockingQueue<Integer>().take(), e -> new IllegalStateException(e));
+        final var taken = Attempts.orThrow(() -> new LinkedBlockingQueue<Integer>().take(), e -> new IllegalStateException(e));
         return taken;
     }
     public static boolean thrown() {
         Thread.currentThread().interrupt();
-        final var taken = Result.attempt(() -> take(), e -> Nulls.or(e.getMessage(), () -> ""));
+        final var taken = Attempts.attempt(() -> take(), e -> Nulls.or(e.getMessage(), () -> ""));
         return taken instanceof Err(var taken$1) && interrupted();
     }
     public static boolean exit() {
@@ -102,7 +102,7 @@ import java.util.concurrent.TimeUnit;
             throw new IllegalStateException(e);
         }
         pool.shutdownNow();
-        final var stopped = Result.attempt(() -> pool.awaitTermination(5L, TimeUnit.SECONDS), e -> false);
+        final var stopped = Attempts.attempt(() -> pool.awaitTermination(5L, TimeUnit.SECONDS), e -> false);
         System.out.println("worker stopped " + stopped.getOrElse(false));
     }
 }

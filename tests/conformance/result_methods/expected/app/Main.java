@@ -6,7 +6,7 @@ import org.jspecify.annotations.*;
     private Main() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
     }
     public static void main(String[] args) {
         final var good = parse("20");

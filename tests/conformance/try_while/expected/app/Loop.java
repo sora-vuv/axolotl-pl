@@ -14,19 +14,19 @@ import org.jspecify.annotations.*;
         var i = 0;
         while (true) {
             final var $t1 = below(i, limit);
-            if ($t1.isErr()) return Result.propagate($t1);
-            if (!(Result.unwrap($t1))) break;
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            if (!(Attempts.unwrap($t1))) break;
             i += 1;
         }
         final var $t2 = below(i, limit);
-        if ($t2.isErr()) return Result.propagate($t2);
-        if (Result.unwrap($t2)) {
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        if (Attempts.unwrap($t2)) {
             return new Err<>("unreachable");
         } else {
             if (i > 2) {
                 final var $t3 = below(i, 9);
-                if ($t3.isErr()) return Result.propagate($t3);
-                if (Result.unwrap($t3)) {
+                if ($t3.isErr()) return Attempts.propagate($t3);
+                if (Attempts.unwrap($t3)) {
                     return new Ok<>(i * 10);
                 }
             }

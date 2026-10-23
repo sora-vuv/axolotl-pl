@@ -36,14 +36,14 @@ import org.junit.jupiter.params.ParameterizedTest;
     }
     @Test public void catchesMissingFile() throws Exception {
         try {
-            Result.mayThrow(NoSuchFileException.class);
+            Attempts.mayThrow(NoSuchFileException.class);
             Files.readString(Path.of("/no/such/file"));
         } catch (NoSuchFileException e) {
             System.out.println("missing");
         }
         Nulls.late(reader, "reader", "ReaderTest").close();
         try {
-            Result.mayThrow(NoSuchFileException.class);
+            Attempts.mayThrow(NoSuchFileException.class);
             Nulls.late(reader, "reader", "ReaderTest").readLine();
         } catch (NoSuchFileException e) {
             System.out.println("missing");

@@ -2712,7 +2712,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             "var", "yield", "sealed", "true", "false", "null",
             "package", "import", "if", "else", "while", "return", "try");
     private static final Set<String> CLASS_RESERVED = Set.of("record", "permits");
-    private static final Set<String> GENERATED_CODE_CLASSES = Set.of("Nulls", "Result", "Ok", "Err", "System", "Nullable",
+    private static final Set<String> GENERATED_CODE_CLASSES = Set.of("Nulls", "Attempts", "Result", "Ok", "Err", "System", "Nullable",
             "NullMarked", "String", "Integer", "Long", "Double", "Boolean", "Object", "Exception");
     private static final Set<String> OBJECT_METHODS = Set.of("toString/0", "hashCode/0", "equals/1", "getClass/0",
             "notify/0", "notifyAll/0", "wait/0", "wait/1", "wait/2", "clone/0", "finalize/0");
@@ -2734,7 +2734,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             "Object", "Integer", "Character", "Number", "Byte", "Short", "Float", "Void", "Math", "Exception",
             "RuntimeException", "Throwable", "Error", "Iterable", "Comparable", "Runnable", "CharSequence", "StringBuilder",
             "Override", "Record", "Enum", "Class", "Thread", "NullMarked", "Nullable", "ByteArray", "CharArray");
-    private static final Set<String> GENERATED_CODE_RECEIVERS = Set.of("System", "Nulls", "Result");
+    private static final Set<String> GENERATED_CODE_RECEIVERS = Set.of("System", "Nulls", "Attempts", "Result");
     private static final Set<String> PACKAGE_ROOTS = Set.of("java", "axl");
     private static final Set<String> BASIC_TYPES = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Char");
     private static final Set<String> NUMBER_TYPES = Set.of("Int", "Long", "Float", "Double");

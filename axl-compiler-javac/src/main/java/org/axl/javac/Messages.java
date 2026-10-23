@@ -33,7 +33,7 @@ final class Messages {
     private static final Pattern IMPORTED_CLASS = Pattern.compile("^import ([\\w.]+);$");
     private static final Pattern STATIC_IMPORT = Pattern.compile("^import static ([\\w.]+)\\.\\w+;$");
     private static final Pattern CONSTRAINTS = Pattern.compile("incompatible equality constraints (.+)$");
-    private static final Pattern TRY_CHECK = Pattern.compile("^if \\((\\$t\\d+)\\.isErr\\(\\)\\) return Result\\.propagate\\(\\1\\);$");
+    private static final Pattern TRY_CHECK = Pattern.compile("^if \\((\\$t\\d+)\\.isErr\\(\\)\\) return Attempts\\.propagate\\(\\1\\);$");
     private static final Pattern NO_IS_ERR = Pattern.compile("^cannot find symbol; symbol: method isErr\\(\\); location: variable \\$t\\d+ of type (.+)$");
     private static final Pattern MAP_RESULT_ELEMENT = Pattern.compile(
             "^incompatible types: (?:axl\\.lang\\.)?Result<(.+?),.+> cannot be converted to (?:axl\\.lang\\.)?Result<(.+),\\?>$");
@@ -130,7 +130,7 @@ final class Messages {
     // The arrays Axolotl creates with `ByteArray(n)` and `CharArray(n)`.
     private static final Pattern BUFFER = Pattern.compile("\\b(byte|char)\\[]");
     private static final Pattern GENERATED = Pattern.compile(
-            "\\$(?:t|n|c|p|ex)\\d+|\\bNulls\\.|\\bResult\\.(?:unwrap|propagate|attempt)\\b|^(?:unwrap|propagate)\\(\\)$|requireNonNull");
+            "\\$(?:t|n|c|p|ex)\\d+|\\bNulls\\.|\\bAttempts\\.(?:unwrap|propagate|attempt)\\b|^(?:unwrap|propagate)\\(\\)$|requireNonNull");
     private static final Pattern SUGGESTION = Pattern.compile(";? ?(?:Did you mean |\\(Note: ).*$");
     // `is` becomes a type pattern in a switch or after instanceof.
     private static final Pattern TYPE_PATTERN = Pattern.compile("\\bcase [\\w.<>]+(?:<[?, ]+>)? \\w+(?:\\$\\d+)? ->|\\binstanceof\\b");
@@ -330,10 +330,10 @@ final class Messages {
         if (javaText.contains("Nulls.or(")) {
             return ELVIS_FALLBACK;
         }
-        if (javaText.contains("Result.attempt(")) {
+        if (javaText.contains("Attempts.attempt(")) {
             return ATTEMPT_FALLBACK;
         }
-        return javaText.contains("Result.unwrap(") || javaText.contains("Result.propagate(") ? TRY : null;
+        return javaText.contains("Attempts.unwrap(") || javaText.contains("Attempts.propagate(") ? TRY : null;
     }
 
     /** The Java line of a translated message: javac reports a missing `return` at the end of the function, not at `-> Void`. */
@@ -724,13 +724,13 @@ final class Messages {
     }
 
     /**
-     * `Result.attempt(() -> value, e -> error)` or `Result.orThrow(...)` in a Java line, with the text of
+     * `Attempts.attempt(() -> value, e -> error)` or `Attempts.orThrow(...)` in a Java line, with the text of
      * both lambda bodies and where the value, the comma, the error and the closing parenthesis are (0-based).
      * The class of `else e: IOException ->` follows the error as a third argument, which the error ends before.
      */
     record Attempt(String value, String error, int valueStart, int comma, int errorStart, int end) {
 
-        private static final Pattern CALL = Pattern.compile("\\bResult\\.(?:<[^>]*>)?(?:attempt|orThrow)\\(\\(\\) -> ");
+        private static final Pattern CALL = Pattern.compile("\\bAttempts\\.(?:<[^>]*>)?(?:attempt|orThrow)\\(\\(\\) -> ");
         private static final Pattern ERROR_LAMBDA = Pattern.compile("^\\s*\\(?(\\w+)\\)? -> ");
 
         static Attempt in(String javaText) {
@@ -926,7 +926,7 @@ final class Messages {
         if (message.startsWith(NullChecker.RAW_PREFIX)) {
             return new Translated(ErrorCode.JAVAC, message.substring(NullChecker.RAW_PREFIX.length()));
         }
-        if (text.contains("Result.propagate(") || text.contains("Result.unwrap(") || text.contains("Result.<")) {
+        if (text.contains("Attempts.propagate(") || text.contains("Attempts.unwrap(") || text.contains("Attempts.<")) {
             Translated tryProblem = tryProblem(message, text, javaLines, javaLine);
             if (tryProblem != null) {
                 return tryProblem;
@@ -1372,7 +1372,7 @@ final class Messages {
         }
         if (message.startsWith("incompatible types: inferred type does not conform to upper bound(s)")) {
             Matcher inferred = INFERRED.matcher(message);
-            if (inferred.find() && text.contains("Result.unwrap(")) {
+            if (inferred.find() && text.contains("Attempts.unwrap(")) {
                 return tryOperand(splitTopLevel(inferred.group(2)).stream().filter(t -> !t.equals("java.lang.Object"))
                         .findFirst().orElse(inferred.group(2)), inferred.group(1), axlText);
             }
@@ -1381,7 +1381,7 @@ final class Messages {
         Matcher noInstance = NO_INSTANCE.matcher(message);
         if (noInstance.find()) {
             String expected = axlType(noInstance.group(3));
-            if (noInstance.group(2).startsWith("axl.lang.Result") && text.contains("Result.attempt(")) {
+            if (noInstance.group(2).startsWith("axl.lang.Result") && text.contains("Attempts.attempt(")) {
                 return "`attempt` gives a `Result`, but `" + expected + "` is expected" + ATTEMPT_VALUE;
             }
             List<String> variables = List.of(noInstance.group(1).split(","));
@@ -2763,7 +2763,7 @@ final class Messages {
 
     /** The mismatch at the place javac points at in the Java line text, with how to write an `Int` as a `Long`. */
     private static String mismatch(String expected, String found, String text, long javaColumn, String axlText) {
-        if (text.contains("Result.attempt(") && axlType(found).contains("Result<") && !axlType(expected).contains("Result")) {
+        if (text.contains("Attempts.attempt(") && axlType(found).contains("Result<") && !axlType(expected).contains("Result")) {
             return mismatch(expected, found) + ": `attempt` gives a `Result`" + ATTEMPT_VALUE;
         }
         String rest = javaColumn <= 0 || javaColumn > text.length() ? "" : text.substring((int) javaColumn - 1);
@@ -2956,7 +2956,7 @@ final class Messages {
      */
     private static Translated tryProblem(String message, String text, String[] javaLines, int javaLine) {
         boolean check = TRY_CHECK.matcher(text.strip()).matches();
-        String construct = check && javaLine < javaLines.length && javaLines[javaLine].contains(".add(Result.<")
+        String construct = check && javaLine < javaLines.length && javaLines[javaLine].contains(".add(Attempts.<")
                 ? "mapResult" : "try";
         if (check) {
             Translated errorType = tryErrorType(message, construct, javaLines, javaLine);
@@ -2965,7 +2965,7 @@ final class Messages {
             }
         }
         Matcher element = MAP_RESULT_ELEMENT.matcher(message);
-        if (text.contains(".add(Result.<") && element.find()) {
+        if (text.contains(".add(Attempts.<") && element.find()) {
             return new Translated(ErrorCode.JAVAC, "`mapResult` gives `" + axlType(element.group(1))
                     + "` values here, but the list holds `" + axlType(element.group(2)) + "`");
         }
@@ -2992,7 +2992,7 @@ final class Messages {
     }
 
     /**
-     * `Result.propagate` takes an error of the function's error type or a subtype of it, so another error
+     * `Attempts.propagate` takes an error of the function's error type or a subtype of it, so another error
      * type fails inference there: as a lower bound of `E`, or as a second equality constraint.
      */
     private static Translated tryErrorType(String message, String construct, String[] javaLines, int javaLine) {

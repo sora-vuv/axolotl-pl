@@ -31,7 +31,7 @@ import java.nio.charset.StandardCharsets;
                 throw new IllegalStateException(e);
             }
             total += n;
-            n = Result.orThrow(() -> input.read(buffer), e -> new IllegalStateException(e));
+            n = Attempts.orThrow(() -> input.read(buffer), e -> new IllegalStateException(e));
         }
         return total;
     }
@@ -49,7 +49,7 @@ import java.nio.charset.StandardCharsets;
         }
         while (n > 0) {
             out.append(chars, 0, n);
-            n = Result.orThrow(() -> reader.read(chars), e -> new IllegalStateException(e));
+            n = Attempts.orThrow(() -> reader.read(chars), e -> new IllegalStateException(e));
         }
         return out.toString();
     }

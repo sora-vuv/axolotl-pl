@@ -22,7 +22,7 @@ import java.util.List;
                 throw Sneaky.sneaky(new IOException("boom"));
             }
             try {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 return input.read();
             } catch (IOException e) {
                 throw Sneaky.sneaky(e);
@@ -32,7 +32,7 @@ import java.util.List;
             try {
                 System.out.println("closed");
             } catch (Exception $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -47,7 +47,7 @@ import java.util.List;
     public static void skip(Source s) {
         Nulls.param(s, "s");
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             s.read();
         } catch (IOException e) {
             System.out.println("skipped: " + Nulls.or(e.getMessage(), () -> ""));
@@ -58,7 +58,7 @@ import java.util.List;
         var n = 0;
         for (final var s : sources) {
             try {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 s.read();
             } catch (IOException e) {
                 continue;
@@ -69,12 +69,12 @@ import java.util.List;
     }
     public static Result<Integer, String> first(Source s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> s.read(), e -> "io " + Nulls.or(e.getMessage(), () -> ""), IOException.class);
+        return Attempts.attempt(() -> s.read(), e -> "io " + Nulls.or(e.getMessage(), () -> ""), IOException.class);
     }
     public static void guarded(Source s) {
         Nulls.param(s, "s");
         try (var $r1 = s) {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             System.out.println(s.read());
         } catch (IOException e) {
             System.out.println("use caught " + Nulls.or(e.getMessage(), () -> ""));
@@ -82,7 +82,7 @@ import java.util.List;
     }
     public static void missing() {
         try {
-            Result.mayThrow(Missing.class);
+            Attempts.mayThrow(Missing.class);
             Sneaky.sneaky(new Missing());
         } catch (Missing e) {
             System.out.println("caught " + Nulls.or(e.getMessage(), () -> ""));
@@ -91,7 +91,7 @@ import java.util.List;
     public static void declared(Reader r) {
         Nulls.param(r, "r");
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             r.read();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -99,7 +99,7 @@ import java.util.List;
     }
     public static int other() {
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             Integer.parseInt("x");
         } catch (IOException e) {
             System.out.println("never");
@@ -114,7 +114,7 @@ import java.util.List;
         guarded(source(true));
         missing();
         declared(new StringReader("z"));
-        final Result<Integer, Exception> r = Result.attempt(() -> other(), e -> e);
+        final Result<Integer, Exception> r = Attempts.attempt(() -> other(), e -> e);
         System.out.println(r);
     }
 }

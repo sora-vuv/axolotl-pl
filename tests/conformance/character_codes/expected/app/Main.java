@@ -13,7 +13,7 @@ import java.io.StringReader;
         while (true) {
             final int c;
             try {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 c = reader.read();
             } catch (IOException e) {
                 throw new IllegalStateException(e);
@@ -42,7 +42,7 @@ import java.io.StringReader;
         final int n = x;
         System.out.println(n);
         System.out.println(shifted('a', 2));
-        final Result<Character, String> r = Result.attempt(() -> Nulls.toChar(-1), e -> Nulls.or(e.getMessage(), () -> "none"));
+        final Result<Character, String> r = Attempts.attempt(() -> Nulls.toChar(-1), e -> Nulls.or(e.getMessage(), () -> "none"));
         System.out.println(r);
     }
 }

@@ -13,7 +13,7 @@ import java.util.List;
     public static String read(Path p) {
         Nulls.param(p, "p");
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             return Files.readString(p);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -21,21 +21,21 @@ import java.util.List;
     }
     public static Result<Long, String> size(Path p) {
         Nulls.param(p, "p");
-        return Result.attempt(() -> Files.size(p), e -> "cannot read " + Nulls.or(e.getMessage(), () -> ""), IOException.class);
+        return Attempts.attempt(() -> Files.size(p), e -> "cannot read " + Nulls.or(e.getMessage(), () -> ""), IOException.class);
     }
     public static Result<Integer, String> number(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s, NumberFormatException.class);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s, NumberFormatException.class);
     }
     public static Result<Integer, String> parsedOrState(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "illegal state", IllegalStateException.class);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "illegal state", IllegalStateException.class);
     }
     public static void put(Appendable out, String text) {
         Nulls.param(out, "out");
         Nulls.param(text, "text");
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             out.append(text);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -44,7 +44,7 @@ import java.util.List;
     public static int firstChar(String text) {
         Nulls.param(text, "text");
         try (var reader = new StringReader(text)) {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             return reader.read();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -55,7 +55,7 @@ import java.util.List;
         var n = 0;
         for (final var p : paths) {
             try {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 Files.delete(p);
             } catch (IOException e) {
                 continue;
@@ -66,7 +66,7 @@ import java.util.List;
     }
     public static String pause() {
         try {
-            Result.mayThrow(InterruptedException.class);
+            Attempts.mayThrow(InterruptedException.class);
             Thread.sleep(1L);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -83,9 +83,9 @@ import java.util.List;
         System.out.println(sb);
         System.out.println(firstChar("z"));
         System.out.println(deleted(List.of(Path.of("/no/such/a"), Path.of("/no/such/b"))));
-        final var unchecked = Result.attempt(() -> read(Path.of("no-such-file")), e -> e.getClass().getSimpleName(), UncheckedIOException.class);
+        final var unchecked = Attempts.attempt(() -> read(Path.of("no-such-file")), e -> e.getClass().getSimpleName(), UncheckedIOException.class);
         System.out.println(unchecked);
-        System.out.println(Result.attempt(() -> parsedOrState("q"), e -> "passed on: " + Nulls.or(e.getMessage(), () -> ""), NumberFormatException.class));
+        System.out.println(Attempts.attempt(() -> parsedOrState("q"), e -> "passed on: " + Nulls.or(e.getMessage(), () -> ""), NumberFormatException.class));
         System.out.println(pause());
     }
 }

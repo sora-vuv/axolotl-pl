@@ -12,15 +12,15 @@ import java.util.List;
     }
     public static Result<Integer, String> p(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
     }
     public static Result<Integer, String> run(List<String> xs) {
         Nulls.param(xs, "xs");
         final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
         for (final var it : xs) {
             final var $t1 = p(it);
-            if ($t1.isErr()) return Result.propagate($t1);
-            $p1.add(Result.<Integer>unwrap($t1));
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            $p1.add(Attempts.<Integer>unwrap($t1));
         }
         Nulls.stream($p1).forEach(it -> System.out.println(it));
         return new Ok<>(0);

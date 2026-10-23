@@ -6,6 +6,6 @@ import org.jspecify.annotations.*;
     private Parse() {}
     public static Result<Integer, String> number(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s);
     }
 }

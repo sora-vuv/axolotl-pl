@@ -16,7 +16,7 @@ import java.nio.file.Path;
         final var r = new BufferedReader(new StringReader(text));
         var count = 0;
         while (true) {
-            final var line = Result.orThrow(() -> r.readLine(), e -> new IllegalStateException(e));
+            final var line = Attempts.orThrow(() -> r.readLine(), e -> new IllegalStateException(e));
             if (line == null) {
                 break;
             }
@@ -26,7 +26,7 @@ import java.nio.file.Path;
     }
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> Nulls.or(e.getMessage(), () -> e.toString()));
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> Nulls.or(e.getMessage(), () -> e.toString()));
     }
     public static void main(String[] args) {
         System.out.println(setting("AXL_SURELY_NOT_SET"));

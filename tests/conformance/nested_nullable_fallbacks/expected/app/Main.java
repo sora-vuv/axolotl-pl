@@ -19,8 +19,8 @@ import org.jspecify.annotations.*;
     public static Result<Integer, String> tried() {
         final var $t1 = n(null);
         final var $t2 = java.util.Objects.isNull($t1) ? tn(4) : null;
-        if ($t2 != null && $t2.isErr()) return Result.propagate($t2);
-        return new Ok<>(Nulls.<Integer>or((java.util.Objects.nonNull($t1) ? $t1 : Result.<@Nullable Integer>unwrap(java.util.Objects.requireNonNull($t2))), () -> f()));
+        if ($t2 != null && $t2.isErr()) return Attempts.propagate($t2);
+        return new Ok<>(Nulls.<Integer>or((java.util.Objects.nonNull($t1) ? $t1 : Attempts.<@Nullable Integer>unwrap(java.util.Objects.requireNonNull($t2))), () -> f()));
     }
     public static @Nullable String sn(@Nullable String v) {
         return v;
@@ -28,8 +28,8 @@ import org.jspecify.annotations.*;
     public static Result<String, String> text() {
         final var $t1 = sn(null);
         final var $t2 = java.util.Objects.isNull($t1) ? ts(null) : null;
-        if ($t2 != null && $t2.isErr()) return Result.propagate($t2);
-        return new Ok<>(Nulls.<String>or((java.util.Objects.nonNull($t1) ? $t1 : Result.<@Nullable String>unwrap(java.util.Objects.requireNonNull($t2))), () -> "s"));
+        if ($t2 != null && $t2.isErr()) return Attempts.propagate($t2);
+        return new Ok<>(Nulls.<String>or((java.util.Objects.nonNull($t1) ? $t1 : Attempts.<@Nullable String>unwrap(java.util.Objects.requireNonNull($t2))), () -> "s"));
     }
     public static void main(String[] args) {
         final var c = System.nanoTime() > 0;

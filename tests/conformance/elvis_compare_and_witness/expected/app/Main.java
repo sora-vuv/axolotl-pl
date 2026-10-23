@@ -19,10 +19,10 @@ import java.util.List;
     }
     public static Result<Boolean, String> tried() {
         final var $t1 = checked(1000);
-        if ($t1.isErr()) return Result.propagate($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
         final var $t2 = checked(1000);
-        if ($t2.isErr()) return Result.propagate($t2);
-        return new Ok<>(((int) Result.unwrap($t1)) == ((int) Result.unwrap($t2)));
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        return new Ok<>(((int) Attempts.unwrap($t1)) == ((int) Attempts.unwrap($t2)));
     }
     public static void main(String[] args) {
         System.out.println(same(null, null));

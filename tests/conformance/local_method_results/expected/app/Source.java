@@ -13,7 +13,7 @@ import java.io.Reader;
     }
     @Override public int read() {
         try {
-            Result.mayThrow(java.io.IOException.class);
+            Attempts.mayThrow(java.io.IOException.class);
             if (pos >= text.length()) {
                 return -1;
             }
@@ -21,16 +21,16 @@ import java.io.Reader;
             pos += 1;
             return c;
         } catch (java.io.IOException $ex1) {
-            throw Result.passOn($ex1);
+            throw Attempts.passOn($ex1);
         }
     }
     @Override public int read(char[] buf, int off, int len) {
         Nulls.param(buf, "buf");
         try {
-            Result.mayThrow(java.io.IOException.class);
+            Attempts.mayThrow(java.io.IOException.class);
             return -1;
         } catch (java.io.IOException $ex1) {
-            throw Result.passOn($ex1);
+            throw Attempts.passOn($ex1);
         }
     }
     @Override public void close() {

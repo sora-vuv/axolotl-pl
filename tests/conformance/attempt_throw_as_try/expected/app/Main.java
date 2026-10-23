@@ -21,7 +21,7 @@ import java.util.function.Supplier;
         final var reader = new StringReader(text);
         final int c;
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             c = reader.read();
         } catch (IOException e) {
             throw new IllegalStateException(e);
@@ -77,7 +77,7 @@ import java.util.function.Supplier;
     }
     public static void report(Supplier<Object> action) {
         Nulls.param(action, "action");
-        final var result = Result.attempt(() -> action.get(), e -> e.getClass().getSimpleName() + ": " + Nulls.or(e.getMessage(), () -> ""));
+        final var result = Attempts.attempt(() -> action.get(), e -> e.getClass().getSimpleName() + ": " + Nulls.or(e.getMessage(), () -> ""));
         System.out.println(result);
     }
 }

@@ -18,10 +18,10 @@ import java.util.Map;
         }
         @Override public int read() {
             try {
-                Result.mayThrow(java.io.IOException.class);
+                Attempts.mayThrow(java.io.IOException.class);
                 final int c;
                 try {
-                    Result.mayThrow(IOException.class);
+                    Attempts.mayThrow(IOException.class);
                     c = super.read();
                 } catch (IOException e) {
                     throw new IllegalStateException(e);
@@ -31,7 +31,7 @@ import java.util.Map;
                 }
                 return c;
             } catch (java.io.IOException $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
         @Override public boolean markSupported() {

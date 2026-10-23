@@ -7,7 +7,7 @@ import java.util.List;
     private Main() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
     }
     public static void main(String[] args) {
         final var parsed = List.of("1", "x", "3").stream().<Result<Integer, String>>map(Nulls.asGiven(it -> parse(it))).toList();

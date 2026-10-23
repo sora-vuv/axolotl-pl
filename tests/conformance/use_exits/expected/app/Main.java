@@ -13,10 +13,10 @@ import java.util.List;
         @Override public int read(char[] buffer, int offset, int length) {
             Nulls.param(buffer, "buffer");
             try {
-                Result.mayThrow(java.io.IOException.class);
+                Attempts.mayThrow(java.io.IOException.class);
                 throw new IOException("broken");
             } catch (java.io.IOException $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
         @Override public void close() {
@@ -36,7 +36,7 @@ import java.util.List;
         var total = 0;
         for (final var reader : readers) {
             try (var r = new BufferedReader(reader)) {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 total += Nulls.or(r.readLine(), () -> "").length();
             } catch (IOException e) {
                 continue;

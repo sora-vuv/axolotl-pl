@@ -29,17 +29,17 @@ import java.util.Optional;
     }
     public static Result<Integer, String> sum() {
         final var $t1 = g();
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var a = take(Optional.empty(), Result.unwrap($t1));
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var a = take(Optional.empty(), Attempts.unwrap($t1));
         final var $t2 = g();
-        if ($t2.isErr()) return Result.propagate($t2);
-        final var b = sortBy(Comparator.naturalOrder(), Result.unwrap($t2));
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        final var b = sortBy(Comparator.naturalOrder(), Attempts.unwrap($t2));
         final var $t3 = g();
-        if ($t3.isErr()) return Result.propagate($t3);
-        final var c = wrapped(new Ok<>(List.of()), Result.unwrap($t3));
+        if ($t3.isErr()) return Attempts.propagate($t3);
+        final var c = wrapped(new Ok<>(List.of()), Attempts.unwrap($t3));
         final var $t4 = g();
-        if ($t4.isErr()) return Result.propagate($t4);
-        final var d = copied(new ArrayList<>(List.of()), Result.unwrap($t4));
+        if ($t4.isErr()) return Attempts.propagate($t4);
+        final var d = copied(new ArrayList<>(List.of()), Attempts.unwrap($t4));
         return new Ok<>(a + b + c + d);
     }
     public static void main(String[] args) {

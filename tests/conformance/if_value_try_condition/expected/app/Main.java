@@ -12,8 +12,8 @@ import org.jspecify.annotations.*;
         boolean $t1 = false;
         if (s != null) {
             final var $t2 = check(s);
-            if ($t2.isErr()) return Result.propagate($t2);
-            $t1 = Result.unwrap($t2);
+            if ($t2.isErr()) return Attempts.propagate($t2);
+            $t1 = Attempts.unwrap($t2);
         }
         final var n = ($t1 && s != null ? s.length() : 0);
         return new Ok<>(n);

@@ -30,7 +30,7 @@ public final class SamePackage {
     public record Result(SourceFile file, List<AxlDiagnostic> diagnostics) {}
 
     // The classes the generated code names, which an import would hide.
-    private static final Set<String> GENERATED_CODE_CLASSES = Set.of("Nulls", "Result", "Ok", "Err", "System", "Nullable",
+    private static final Set<String> GENERATED_CODE_CLASSES = Set.of("Nulls", "Attempts", "Result", "Ok", "Err", "System", "Nullable",
             "NullMarked", "String", "Integer", "Long", "Double", "Boolean", "Object", "Exception");
 
     // The tokens before a name that is not a use of a declaration of the package: a member or a name being declared.

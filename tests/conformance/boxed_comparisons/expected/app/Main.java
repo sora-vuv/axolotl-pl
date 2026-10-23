@@ -27,18 +27,18 @@ import java.util.Map;
     }
     public static Result<Boolean, String> tried() {
         final var $t1 = q(1000);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var x = Result.unwrap($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var x = Attempts.unwrap($t1);
         final var $t2 = q(1000);
-        if ($t2.isErr()) return Result.propagate($t2);
-        final var y = Result.unwrap($t2);
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        final var y = Attempts.unwrap($t2);
         boolean $t3 = false;
         if (((int) x) == ((int) y)) {
             final var $t4 = q(1000);
-            if ($t4.isErr()) return Result.propagate($t4);
+            if ($t4.isErr()) return Attempts.propagate($t4);
             final var $t5 = q(1000);
-            if ($t5.isErr()) return Result.propagate($t5);
-            $t3 = ((int) Result.unwrap($t4)) == ((int) Result.unwrap($t5));
+            if ($t5.isErr()) return Attempts.propagate($t5);
+            $t3 = ((int) Attempts.unwrap($t4)) == ((int) Attempts.unwrap($t5));
         }
         return new Ok<>($t3);
     }

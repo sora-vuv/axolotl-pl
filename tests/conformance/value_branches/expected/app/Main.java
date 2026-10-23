@@ -28,14 +28,14 @@ import org.jspecify.annotations.*;
     }
     public static Result<String, String> checked(int n) {
         final var $t1 = load(n);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var word = (Result.unwrap($t1) > 1 ? "big" : "small");
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var word = (Attempts.unwrap($t1) > 1 ? "big" : "small");
         return new Ok<>(word);
     }
     public static Result<Boolean, String> isText(int n) {
         final var $t1 = anything(n);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var text = Result.unwrap($t1) instanceof String;
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var text = Attempts.unwrap($t1) instanceof String;
         return new Ok<>(text);
     }
     public static void main(String[] args) {

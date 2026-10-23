@@ -263,7 +263,7 @@ class LanguageServerTest {
                 new Position(6, 8))).get(30, TimeUnit.SECONDS).getContents().getRight().getValue();
         assertTrue(hover.contains("val n: Int"), hover);
         assertTrue(hover.contains("final var $t1 = parse(s);"), hover);
-        assertTrue(hover.contains("final var n = Result.unwrap($t1);"), hover);
+        assertTrue(hover.contains("final var n = Attempts.unwrap($t1);"), hover);
     }
 
     @Test

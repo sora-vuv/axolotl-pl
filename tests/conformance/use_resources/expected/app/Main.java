@@ -23,7 +23,7 @@ import java.util.Scanner;
                 closed = true;
                 System.out.println("closed " + name);
             } catch (Exception $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -31,10 +31,10 @@ import java.util.Scanner;
         Nulls.param(text, "text");
         final var out = new ArrayList<String>();
         try (var reader = new BufferedReader(new StringReader(text))) {
-            var line = Result.orThrow(() -> reader.readLine(), e -> new IllegalStateException(e));
+            var line = Attempts.orThrow(() -> reader.readLine(), e -> new IllegalStateException(e));
             while (line != null) {
                 out.add(line);
-                line = Result.orThrow(() -> reader.readLine(), e -> new IllegalStateException(e));
+                line = Attempts.orThrow(() -> reader.readLine(), e -> new IllegalStateException(e));
             }
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -63,7 +63,7 @@ import java.util.Scanner;
             System.out.println("using " + t.name);
         }
         System.out.println(tracker.closed);
-        final var file = Result.orThrow(() -> Files.createTempFile("axl", ".txt"), e -> new IllegalStateException(e));
+        final var file = Attempts.orThrow(() -> Files.createTempFile("axl", ".txt"), e -> new IllegalStateException(e));
         try {
             Files.writeString(file, "one two three");
         } catch (Exception e) {

@@ -100,7 +100,7 @@ import java.io.StringReader;
         while (true) {
             final int c;
             try {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 c = reader.read();
             } catch (IOException e) {
                 throw new IllegalStateException(e);
@@ -118,7 +118,7 @@ import java.io.StringReader;
         Nulls.param(reader, "reader");
         final int ch;
         try {
-            Result.mayThrow(IOException.class);
+            Attempts.mayThrow(IOException.class);
             ch = reader.read();
         } catch (IOException e) {
             throw new IllegalStateException(e);

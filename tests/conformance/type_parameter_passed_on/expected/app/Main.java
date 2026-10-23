@@ -15,7 +15,7 @@ import java.util.function.Supplier;
     public static <T extends @Nullable Object> Result<T, String> convert(String s, Class<T> clazz) {
         Nulls.param(s, "s");
         Nulls.param(clazz, "clazz");
-        return Result.attempt(() -> find(clazz).apply(s), e -> "bad: " + Nulls.or(e.getMessage(), () -> ""));
+        return Attempts.attempt(() -> find(clazz).apply(s), e -> "bad: " + Nulls.or(e.getMessage(), () -> ""));
     }
     public static <T extends @Nullable Object> Supplier<T> first(List<T> xs) {
         Nulls.param(xs, "xs");

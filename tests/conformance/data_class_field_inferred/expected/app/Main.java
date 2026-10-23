@@ -39,8 +39,8 @@ import static app.Views.view;
         final java.util.List<String> $p1 = new java.util.ArrayList<>();
         for (final var it : inputs) {
             final Result<String, String> $t1 = (it.title() == null ? new Err<>("no title") : new Ok<>(it.title()));
-            if ($t1.isErr()) return Result.propagate($t1);
-            $p1.add(Result.<String>unwrap($t1));
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            $p1.add(Attempts.<String>unwrap($t1));
         }
         final List<String> titles = $p1;
         return new Ok<>(titles);

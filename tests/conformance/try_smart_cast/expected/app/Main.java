@@ -11,8 +11,8 @@ import org.jspecify.annotations.*;
         if (s != null) {
             final var $t1 = s.length();
             final var $t2 = ok(1);
-            if ($t2.isErr()) return Result.propagate($t2);
-            if ($t1 > Result.unwrap($t2)) {
+            if ($t2.isErr()) return Attempts.propagate($t2);
+            if ($t1 > Attempts.unwrap($t2)) {
                 System.out.println("long " + s.length());
             }
         }
@@ -21,8 +21,8 @@ import org.jspecify.annotations.*;
         if (!(t == null)) {
             final var $t4 = t.length();
             final var $t5 = ok(5);
-            if ($t5.isErr()) return Result.propagate($t5);
-            $t3 = $t4 < Result.unwrap($t5);
+            if ($t5.isErr()) return Attempts.propagate($t5);
+            $t3 = $t4 < Attempts.unwrap($t5);
         }
         final var shortish = $t3;
         return new Ok<>(shortish);

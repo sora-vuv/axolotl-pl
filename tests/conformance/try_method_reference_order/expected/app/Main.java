@@ -25,14 +25,14 @@ import java.util.function.Supplier;
     public static Result<String, String> run() {
         final var $t1 = make();
         final var $t2 = ok("a");
-        if ($t2.isErr()) return Result.propagate($t2);
-        final var a = use($t1::toString, Result.unwrap($t2));
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        final var a = use($t1::toString, Attempts.unwrap($t2));
         final var $t3 = ok("b");
-        if ($t3.isErr()) return Result.propagate($t3);
-        final var b = apply(String::valueOf, Result.unwrap($t3));
+        if ($t3.isErr()) return Attempts.propagate($t3);
+        final var b = apply(String::valueOf, Attempts.unwrap($t3));
         final var $t4 = ok("c");
-        if ($t4.isErr()) return Result.propagate($t4);
-        final var c = apply(java.util.Objects::toString, Result.unwrap($t4));
+        if ($t4.isErr()) return Attempts.propagate($t4);
+        final var c = apply(java.util.Objects::toString, Attempts.unwrap($t4));
         return new Ok<>(a + b + c);
     }
     public static void main(String[] args) {

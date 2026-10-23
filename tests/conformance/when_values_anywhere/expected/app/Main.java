@@ -118,7 +118,7 @@ import java.util.function.Function;
         }
         System.out.println(sb);
         final var $c1 = count;
-        final var r = Result.attempt(() -> switch ($c1) {
+        final var r = Attempts.attempt(() -> switch ($c1) {
             case 3 -> Integer.parseInt("x");
             default -> 1;
         }, e -> "bad");

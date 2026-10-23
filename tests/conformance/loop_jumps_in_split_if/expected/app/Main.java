@@ -14,8 +14,8 @@ import java.util.List;
             do {
                 if (!(x > 2)) {
                     final var $t1 = ok(x);
-                    if ($t1.isErr()) return Result.propagate($t1);
-                    if (!(Result.unwrap($t1))) {
+                    if ($t1.isErr()) return Attempts.propagate($t1);
+                    if (!(Attempts.unwrap($t1))) {
                         break loop$1;
                     }
                 }
@@ -32,8 +32,8 @@ import java.util.List;
             do {
                 if (i != 2) {
                     final var $t1 = ok(i);
-                    if ($t1.isErr()) return Result.propagate($t1);
-                    if (Result.unwrap($t1)) {
+                    if ($t1.isErr()) return Attempts.propagate($t1);
+                    if (Attempts.unwrap($t1)) {
                         n += i;
                         break;
                     }

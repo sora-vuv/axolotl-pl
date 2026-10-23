@@ -6,7 +6,7 @@ import org.jspecify.annotations.*;
     private Main() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
     }
     /** Type tests inside an `if` body: a static check of the Java once crashed on the pattern variables. */
     public static String run(boolean flag, String s) {
@@ -16,7 +16,7 @@ import org.jspecify.annotations.*;
             if (r instanceof Err(var r$1)) {
                 return "error " + r$1;
             }
-            return "value " + Result.unwrap(r);
+            return "value " + Attempts.unwrap(r);
         } else if (s.isEmpty()) {
             final var r = parse("0");
             switch (r) {

@@ -22,7 +22,7 @@ import org.jspecify.annotations.*;
     }
     public static Option<Integer> parse(String s) {
         Nulls.param(s, "s");
-        final var n = Result.attempt(() -> Integer.parseInt(s), $ex1 -> -1);
+        final var n = Attempts.attempt(() -> Integer.parseInt(s), $ex1 -> -1);
         switch (n) {
             case Ok(var n$1) -> {
                 return new Some<Integer>(true, n$1);

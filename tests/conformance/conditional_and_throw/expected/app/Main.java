@@ -64,7 +64,7 @@ import org.jspecify.annotations.*;
     }
     public static void try0(java.util.function.Supplier<String> supplier) {
         Nulls.param(supplier, "supplier");
-        final var result = Result.attempt(() -> supplier.get(), e -> "caught " + Nulls.or(e.getMessage(), () -> ""));
+        final var result = Attempts.attempt(() -> supplier.get(), e -> "caught " + Nulls.or(e.getMessage(), () -> ""));
         System.out.println(result);
     }
 }

@@ -23,18 +23,18 @@ import java.util.List;
     public static Result<String, String> run() {
         final var $t1 = two();
         final var $t2 = ok(3);
-        if ($t2.isErr()) return Result.propagate($t2);
-        final var x = take(new Ok<>($t1), Result.unwrap($t2));
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        final var x = take(new Ok<>($t1), Attempts.unwrap($t2));
         final var $t3 = "e" + two();
         final var $t4 = ok(4);
-        if ($t4.isErr()) return Result.propagate($t4);
-        final var y = take(new Err<>($t3), Result.unwrap($t4));
+        if ($t4.isErr()) return Attempts.propagate($t4);
+        final var y = take(new Err<>($t3), Attempts.unwrap($t4));
         final var $t5 = ok(1);
-        if ($t5.isErr()) return Result.propagate($t5);
-        final var a = size(List.of(), Result.unwrap($t5));
+        if ($t5.isErr()) return Attempts.propagate($t5);
+        final var a = size(List.of(), Attempts.unwrap($t5));
         final var $t6 = ok(2);
-        if ($t6.isErr()) return Result.propagate($t6);
-        final var b = size(new ArrayList<>(), Result.unwrap($t6));
+        if ($t6.isErr()) return Attempts.propagate($t6);
+        final var b = size(new ArrayList<>(), Attempts.unwrap($t6));
         return new Ok<>(x + y + a + b);
     }
     public static void main(String[] args) {

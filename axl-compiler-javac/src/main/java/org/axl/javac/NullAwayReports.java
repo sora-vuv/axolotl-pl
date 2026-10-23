@@ -274,11 +274,11 @@ final class NullAwayReports extends Log.DiagnosticHandler implements TaskListene
         }
     }
 
-    /** `Result.attempt(...)`, which `attempt` becomes. */
+    /** `Attempts.attempt(...)`, which `attempt` becomes. */
     private boolean isAttempt(TreePath path) {
         return path != null && path.getLeaf() instanceof MethodInvocationTree
                 && trees.getElement(path) instanceof ExecutableElement method && method.getSimpleName().contentEquals("attempt")
-                && method.getEnclosingElement() instanceof TypeElement owner && owner.getQualifiedName().contentEquals("axl.lang.Result");
+                && method.getEnclosingElement() instanceof TypeElement owner && owner.getQualifiedName().contentEquals("axl.lang.Attempts");
     }
 
     /** A call or field of Java code without nullness annotations, also behind `!!` or `?:`. */

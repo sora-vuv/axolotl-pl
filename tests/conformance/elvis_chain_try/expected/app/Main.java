@@ -17,8 +17,8 @@ import java.util.List;
         if (java.util.Objects.isNull($t1)) {
             final var $t2 = none();
             final var $t3 = java.util.Objects.isNull($t2) ? checked(6) : null;
-            if ($t3 != null && $t3.isErr()) return Result.propagate($t3);
-            final var $t4 = (java.util.Objects.nonNull($t2) ? $t2 : Result.unwrap(java.util.Objects.requireNonNull($t3)));
+            if ($t3 != null && $t3.isErr()) return Attempts.propagate($t3);
+            final var $t4 = (java.util.Objects.nonNull($t2) ? $t2 : Attempts.unwrap(java.util.Objects.requireNonNull($t3)));
             $t1 = $t4;
         }
         final var x = $t1;

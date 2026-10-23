@@ -27,8 +27,8 @@ import java.util.Map;
         System.out.println(lookup(m, "a"));
         System.out.println(lengthOf("four"));
         System.out.println(first(m, "x", "a"));
-        System.out.println(Result.attempt(() -> lookup(m, "z"), e -> Nulls.or(e.getMessage(), () -> "")));
-        System.out.println(Result.attempt(() -> first(m, "x", "y"), e -> Nulls.or(e.getMessage(), () -> "")));
-        System.out.println(Result.attempt(() -> lengthOf(null), e -> Nulls.or(e.getMessage(), () -> "")));
+        System.out.println(Attempts.attempt(() -> lookup(m, "z"), e -> Nulls.or(e.getMessage(), () -> "")));
+        System.out.println(Attempts.attempt(() -> first(m, "x", "y"), e -> Nulls.or(e.getMessage(), () -> "")));
+        System.out.println(Attempts.attempt(() -> lengthOf(null), e -> Nulls.or(e.getMessage(), () -> "")));
     }
 }

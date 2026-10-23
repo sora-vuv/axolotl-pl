@@ -19,7 +19,7 @@ import java.util.concurrent.locks.ReentrantLock;
                 lock.unlock();
                 System.out.println("unlocked");
             } catch (Exception $ex1) {
-                throw Result.passOn($ex1);
+                throw Attempts.passOn($ex1);
             }
         }
     }
@@ -56,7 +56,7 @@ import java.util.concurrent.locks.ReentrantLock;
             System.out.println("caught " + Nulls.or(e.getMessage(), () -> ""));
         }
         try (var $r2 = new BufferedReader(new StringReader("x"))) {
-            Result.mayThrow(java.io.IOException.class);
+            Attempts.mayThrow(java.io.IOException.class);
             System.out.println("reading");
         } catch (java.io.IOException e) {
             System.out.println(e);

@@ -6,7 +6,7 @@ import org.jspecify.annotations.*;
     private Sum() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), $ex1 -> "bad: " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), $ex1 -> "bad: " + s);
     }
     public static Result<Boolean, String> check(int n) {
         if (n < 0) {
@@ -18,13 +18,13 @@ import org.jspecify.annotations.*;
         Nulls.param(a, "a");
         Nulls.param(b, "b");
         final var $t1 = parse(a);
-        if ($t1.isErr()) return Result.propagate($t1);
-        final var x = Result.unwrap($t1);
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        final var x = Attempts.unwrap($t1);
         final var $t2 = parse(b);
-        if ($t2.isErr()) return Result.propagate($t2);
-        final var y = Result.unwrap($t2);
+        if ($t2.isErr()) return Attempts.propagate($t2);
+        final var y = Attempts.unwrap($t2);
         final var $t3 = check(x + y);
-        if ($t3.isErr()) return Result.propagate($t3);
+        if ($t3.isErr()) return Attempts.propagate($t3);
         return new Ok<>(x + y);
     }
     public static void main(String[] args) {

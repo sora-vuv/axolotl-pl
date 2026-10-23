@@ -55,7 +55,7 @@ private val RESERVED: Set<String> = Set.of(
 private val CLASS_RESERVED: Set<String> = Set.of("record", "permits")
 
 // Classes the generated code names: a file of the same name would hide them.
-private val GENERATED_CODE_CLASSES: Set<String> = Set.of("Nulls", "Result", "Ok", "Err", "System", "Nullable",
+private val GENERATED_CODE_CLASSES: Set<String> = Set.of("Nulls", "Attempts", "Result", "Ok", "Err", "System", "Nullable",
     "NullMarked", "String", "Integer", "Long", "Double", "Boolean", "Object", "Exception")
 
 // Methods of java.lang.Object by name and parameter count, which the static method of a function would clash with.
@@ -97,7 +97,7 @@ private val SHADOWED_TYPES: Set<String> = Set.of("Ok", "Err", "Int", "Long", "Do
     "RuntimeException", "Throwable", "Error", "Iterable", "Comparable", "Runnable", "CharSequence", "StringBuilder",
     "Override", "Record", "Enum", "Class", "Thread", "NullMarked", "Nullable", "ByteArray", "CharArray")
 
-private val GENERATED_CODE_RECEIVERS: Set<String> = Set.of("System", "Nulls", "Result")
+private val GENERATED_CODE_RECEIVERS: Set<String> = Set.of("System", "Nulls", "Attempts", "Result")
 
 // Names that would hide the `java` and `axl` packages the generated code qualifies names with.
 private val PACKAGE_ROOTS: Set<String> = Set.of("java", "axl")

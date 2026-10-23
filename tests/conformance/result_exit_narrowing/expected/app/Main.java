@@ -6,7 +6,7 @@ import org.jspecify.annotations.*;
     private Main() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "not a number: " + s);
     }
     public static String twice(String s) {
         Nulls.param(s, "s");
@@ -14,7 +14,7 @@ import org.jspecify.annotations.*;
         if (r instanceof Err(var r$1)) {
             return "error " + r$1;
         }
-        return "double " + (Result.unwrap(r) * 2);
+        return "double " + (Attempts.unwrap(r) * 2);
     }
     public static String describe(String s) {
         Nulls.param(s, "s");
@@ -22,7 +22,7 @@ import org.jspecify.annotations.*;
         if (r instanceof Ok(var r$1)) {
             return "fine";
         }
-        return Result.unwrapError(r).toUpperCase();
+        return Attempts.unwrapError(r).toUpperCase();
     }
     public static void show(String s) {
         Nulls.param(s, "s");
@@ -31,7 +31,7 @@ import org.jspecify.annotations.*;
             System.out.println("skip " + r$1);
             return;
         }
-        System.out.println(Result.unwrap(r) + 1);
+        System.out.println(Attempts.unwrap(r) + 1);
     }
     public static void main(String[] args) {
         System.out.println(twice("21"));

@@ -75,7 +75,7 @@ import java.util.List;
     public static void show(String label, java.util.function.Supplier<Object> run) {
         Nulls.param(label, "label");
         Nulls.param(run, "run");
-        final var text = Result.attempt(() -> run.get().toString(), e -> "failed: " + Nulls.or(e.getMessage(), () -> ""));
+        final var text = Attempts.attempt(() -> run.get().toString(), e -> "failed: " + Nulls.or(e.getMessage(), () -> ""));
         System.out.println(label + " " + text);
     }
     public static void main(String[] args) {

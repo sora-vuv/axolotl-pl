@@ -10,15 +10,15 @@ import java.util.stream.Stream;
     private Main() {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");
-        return Result.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
+        return Attempts.attempt(() -> Integer.parseInt(s), e -> "bad " + s);
     }
     public static Result<Integer, String> total(Stream<String> numbers) {
         Nulls.param(numbers, "numbers");
         final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
         for (final var it : numbers.toList()) {
             final var $t1 = parse(it);
-            if ($t1.isErr()) return Result.propagate($t1);
-            $p1.add(Result.<Integer>unwrap($t1));
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            $p1.add(Attempts.<Integer>unwrap($t1));
         }
         final var parsed = $p1;
         var sum = 0;
@@ -35,8 +35,8 @@ import java.util.stream.Stream;
         final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
         for (final var it : Nulls.stream(bag.items.stream()).toList()) {
             final var $t1 = parse(it);
-            if ($t1.isErr()) return Result.propagate($t1);
-            $p1.add(Result.<Integer>unwrap($t1));
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            $p1.add(Attempts.<Integer>unwrap($t1));
         }
         final var numbers = $p1;
         return new Ok<>(numbers);
@@ -52,7 +52,7 @@ import java.util.stream.Stream;
         System.out.println(Nulls.first(typed.iterator()));
         System.out.println(total(Stream.of("1", "2")));
         System.out.println(total(Stream.of("1", "x")));
-        final var dir = Result.orThrow(() -> Files.createTempDirectory("axl"), e -> new IllegalStateException(e));
+        final var dir = Attempts.orThrow(() -> Files.createTempDirectory("axl"), e -> new IllegalStateException(e));
         final var file = dir.resolve("lines.txt");
         try {
             Files.writeString(file, "one\ntwo\nthree");

@@ -11,7 +11,7 @@ import org.jspecify.annotations.*;
     public static Result<Integer, String> read(String a, String b) {
         Nulls.param(a, "a");
         Nulls.param(b, "b");
-        return Result.attempt(() -> Integer.parseInt(a) + Result.attempt(() -> parseOrZero(b), $ex1 -> 0).hashCode(), e -> "outer: " + Nulls.or(e.getMessage(), () -> ""));
+        return Attempts.attempt(() -> Integer.parseInt(a) + Attempts.attempt(() -> parseOrZero(b), $ex1 -> 0).hashCode(), e -> "outer: " + Nulls.or(e.getMessage(), () -> ""));
     }
     public static void main(String[] args) {
         System.out.println(read("1", "x"));

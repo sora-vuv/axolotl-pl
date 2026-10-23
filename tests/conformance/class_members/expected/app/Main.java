@@ -29,8 +29,8 @@ import org.jspecify.annotations.*;
             final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
             for (final var it : xs) {
                 final var $t1 = item(it);
-                if ($t1.isErr()) return Result.propagate($t1);
-                $p1.add(Result.<Integer>unwrap($t1));
+                if ($t1.isErr()) return Attempts.propagate($t1);
+                $p1.add(Attempts.<Integer>unwrap($t1));
             }
             final var sizes = $p1;
             return new Ok<>(sizes);

@@ -22,7 +22,7 @@ import java.util.List;
         }
         private @Nullable String readLine() {
             try {
-                Result.mayThrow(IOException.class);
+                Attempts.mayThrow(IOException.class);
                 return reader.readLine();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);

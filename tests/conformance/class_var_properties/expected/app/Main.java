@@ -45,9 +45,9 @@ import org.jspecify.annotations.*;
         public Result<Integer, String> add() {
             final var $t1 = count;
             final var $t2 = bump();
-            if ($t2.isErr()) return Result.propagate($t2);
+            if ($t2.isErr()) return Attempts.propagate($t2);
             count = $t1;
-            count += Result.unwrap($t2);
+            count += Attempts.unwrap($t2);
             return new Ok<>(count);
         }
         public String describe() {

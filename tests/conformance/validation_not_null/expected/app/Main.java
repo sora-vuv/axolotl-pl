@@ -14,8 +14,8 @@ import jakarta.validation.constraints.NotNull;
         }
     }
     public static void main(String[] args) {
-        final var year = Result.orThrow(() -> Request.class.getDeclaredField("year"), e -> new IllegalStateException(e));
-        final var title = Result.orThrow(() -> Request.class.getDeclaredField("title"), e -> new IllegalStateException(e));
+        final var year = Attempts.orThrow(() -> Request.class.getDeclaredField("year"), e -> new IllegalStateException(e));
+        final var title = Attempts.orThrow(() -> Request.class.getDeclaredField("title"), e -> new IllegalStateException(e));
         System.out.println(year.isAnnotationPresent(NotNull.class));
         System.out.println(java.util.Objects.requireNonNull(title.getAnnotation(javax.validation.constraints.NotNull.class)).message());
         System.out.println(new Request(null, null));

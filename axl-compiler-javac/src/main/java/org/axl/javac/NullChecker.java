@@ -705,7 +705,7 @@ final class NullChecker implements TaskListener {
                     && fallback.getBody() instanceof ExpressionTree body ? body : null;
         }
 
-        /** `X` of `attempt X else e -> throw Y`, which becomes `Result.orThrow(() -> X, ...)`, or null for anything else. */
+        /** `X` of `attempt X else e -> throw Y`, which becomes `Attempts.orThrow(() -> X, ...)`, or null for anything else. */
         private ExpressionTree thrownAttempt(ExpressionTree e) {
             return e instanceof MethodInvocationTree call && !call.getArguments().isEmpty()
                     && element(call) instanceof ExecutableElement method && method.getSimpleName().contentEquals("orThrow")
@@ -2420,7 +2420,7 @@ final class NullChecker implements TaskListener {
 
         /**
          * `r is Ok` becomes `r instanceof Ok(var r$1)`, and `r.value()` then reads `r$1`: in strict mode a value of the
-         * `Result` that came from Java may be null there, as `Result.unwrap(r)` would be. The same for `Err`.
+         * `Result` that came from Java may be null there, as `Attempts.unwrap(r)` would be. The same for `Err`.
          */
         private void bindResultPart(ExpressionTree matched, DeconstructionPatternTree pattern) {
             if (!(element(pattern.getDeconstructor()) instanceof TypeElement record) || !isRuntime(record)
@@ -2811,7 +2811,7 @@ final class NullChecker implements TaskListener {
                     || inferredVariable(method, target);
             Shape given = mayReturnNull ? valueShape(body) : shape(body).nonNull();
             // The value of `attempt` is what `X` gives, which in strict mode may be a value from Java.
-            if (mayReturnNull && isRuntime(method) && declaredIn(method, "axl.lang.Result") && origin(body) == Origin.PLATFORM) {
+            if (mayReturnNull && isRuntime(method) && (declaredIn(method, "axl.lang.Result") || declaredIn(method, "axl.lang.Attempts")) && origin(body) == Origin.PLATFORM) {
                 given = new Shape(given.nullable(), true, given.args());
             }
             bind(target, given, typeOf(body), bound);
@@ -2944,7 +2944,7 @@ final class NullChecker implements TaskListener {
             }
             ExpressionTree tried = tried(e);
             if (tried != null) {
-                // `r.value()` after `if (r is Err) { return }` becomes `Result.unwrap(r)`; `try r` unwraps a temporary.
+                // `r.value()` after `if (r is Err) { return }` becomes `Attempts.unwrap(r)`; `try r` unwraps a temporary.
                 boolean value = ((MethodInvocationTree) e).getArguments().getFirst() == tried
                         && (tried instanceof IdentifierTree id && !id.getName().toString().startsWith("$")
                         || tried instanceof MemberSelectTree);
@@ -3159,8 +3159,8 @@ final class NullChecker implements TaskListener {
         }
 
         /**
-         * The `Result` that `try` was applied to: `try r` becomes `Result.unwrap($t1)` after
-         * `final var $t1 = r`, and `Result.propagate($t1)` passes its error on. Null for anything else.
+         * The `Result` that `try` was applied to: `try r` becomes `Attempts.unwrap($t1)` after
+         * `final var $t1 = r`, and `Attempts.propagate($t1)` passes its error on. Null for anything else.
          */
         private ExpressionTree tried(ExpressionTree e) {
             if (!(unwrap(e) instanceof MethodInvocationTree call) || call.getArguments().size() != 1

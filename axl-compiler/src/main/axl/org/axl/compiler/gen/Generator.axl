@@ -1397,7 +1397,7 @@ class Generator(
         for (x in passed) {
             // A `catch` of these needs no code that throws them.
             if (!CATCH_ALL.contains(x)) {
-                em.line(line, "Result.mayThrow(" + x + ".class);")
+                em.line(line, "Attempts.mayThrow(" + x + ".class);")
             }
         }
     }
@@ -1409,7 +1409,7 @@ class Generator(
         val error = "$ex" + nextException()
         em.dedent()
         em.line(line, "} catch (" + String.join(" | ", passed |> map { x -> passedName(x) }) + " " + error + ") {")
-        em.line(line, "    throw Result.passOn(" + error + ");")
+        em.line(line, "    throw Attempts.passOn(" + error + ");")
         em.line(line, "}")
     }
 
@@ -1746,7 +1746,7 @@ class Generator(
         val whole = withoutParens(init)
         // `val xs = if (c) List.of() else ys`: javac would give the conditional a wildcard type; the typed branch tells it.
         val branchType = if (declared == null && whole is Expr.Conditional) typedBranch(whole) else null
-        // `val c = attempt reader.read() else e -> throw ...`: Result.orThrow gives the box, which `c == quote` would compare as an object.
+        // `val c = attempt reader.read() else e -> throw ...`: Attempts.orThrow gives the box, which `c == quote` would compare as an object.
         val thrown = if (declared == null && whole is Expr.Attempt && withoutParens(whole.handler()) is Expr.Throw) typeOf(whole.body()) else null
         val unboxed = if (thrown == null) null else primitive(thrown)
         val typeCode = if (declared != null) javaType(declared) else if (branchType != null) javaType(branchType) else unboxed ?: "var"
@@ -2974,8 +2974,8 @@ class Generator(
         val inner = lifted(line, t.inner()).code()
         val temp = newTemp()
         em.line(line, "final var " + temp + " = " + inner + ";")
-        em.line(line, "if (" + temp + ".isErr()) return Result.propagate(" + temp + ");")
-        return "Result.unwrap(" + temp + ")"
+        em.line(line, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");")
+        return "Attempts.unwrap(" + temp + ")"
     }
 
     /** `a?.b()` as a statement: no lambda, so void methods work too. */
@@ -3430,7 +3430,7 @@ class Generator(
     }
 
     /**
-     * `try a() == try b()` compares what Result.unwrap and Nulls.or give, which are boxed: a cast to
+     * `try a() == try b()` compares what Attempts.unwrap and Nulls.or give, which are boxed: a cast to
      * the primitive compares the numbers, not the objects. So does `xs.get(0) == xs.get(1)` on a `List<Int>`.
      */
     private fn compared(b: Expr.Binary, operand: Expr, other: Expr, code: String) -> String {
@@ -3686,16 +3686,16 @@ class Generator(
         val errorType = a.errorType()
         val caught = if (errorType == null) "" else ", " + javaType(errorType) + ".class"
         if (handler is Expr.Throw) {
-            return "Result.orThrow(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(handler.value(), true) + caught + ")"
+            return "Attempts.orThrow(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(handler.value(), true) + caught + ")"
         }
-        return "Result.attempt(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(a.handler(), true) + caught + ")"
+        return "Attempts.attempt(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(a.handler(), true) + caught + ")"
     }
 
     private fn throwsInHandler(e: Expr) -> Boolean = e is Expr.Attempt && withoutParens(e.handler()) is Expr.Throw
 
     /**
      * `return attempt X else e -> throw Y` and `val v = attempt X else e -> throw Y` as a Java `try`, without the two
-     * lambdas of Result.orThrow on each run: the value goes to its place inside the `try`, the `catch` throws what the
+     * lambdas of Attempts.orThrow on each run: the value goes to its place inside the `try`, the `catch` throws what the
      * handler gives, and other exceptions pass through.
      */
     private fn tryValue(line: Int, target: String, a: Expr.Attempt, declared: TypeRef?, stored: String?) {
@@ -3850,7 +3850,7 @@ class Generator(
      */
     private fn declareCaught(line: Int, caught: TypeRef?) {
         if (caught != null && isCheckedException(caught)) {
-            em.line(line, "Result.mayThrow(" + javaType(caught) + ".class);")
+            em.line(line, "Attempts.mayThrow(" + javaType(caught) + ".class);")
         }
     }
 
@@ -4196,7 +4196,7 @@ class Generator(
             if (!first.name().equals(accessor)) {
                 return chain
             }
-            val read = if (accessor.equals("value")) "Result.unwrap(" else "Result.unwrapError("
+            val read = if (accessor.equals("value")) "Attempts.unwrap(" else "Attempts.unwrapError("
             return Chains.Chain(Expr.Name(base.pos(), read + known.substring(known.lastIndexOf(":") + 1) + ")"), steps.subList(1, steps.size()))
         }
         val variable = patternVariableOf(known, first.name())
@@ -5079,10 +5079,10 @@ class Generator(
         em.line(line, "final var " + value + " = " + left + ";")
         val result = newTemp()
         em.line(line, "final var " + result + " = java.util.Objects.isNull(" + value + ") ? " + expr(t.inner()) + " : null;")
-        em.line(line, "if (" + result + " != null && " + result + ".isErr()) return Result.propagate(" + result + ");")
+        em.line(line, "if (" + result + " != null && " + result + ".isErr()) return Attempts.propagate(" + result + ");")
         // In parentheses: it may be an operand, as in `(n ?: try q()) * 2`.
         return Lifted("(java.util.Objects.nonNull(" + value + ") ? " + value +
-            " : Result." + nullableWitness(typeOf(t)) + "unwrap(java.util.Objects.requireNonNull(" + result + ")))", false)
+            " : Attempts." + nullableWitness(typeOf(t)) + "unwrap(java.util.Objects.requireNonNull(" + result + ")))", false)
     }
 
     /** The receiver and the arguments before the first `?.` are evaluated eagerly; the rest only for non-null. */
@@ -5193,9 +5193,9 @@ class Generator(
         em.line(bodyLine, "final " + typeCode + " " + temp + " = " + withElement(param, item, { -> expr(body) }) + ";")
         // `Ok(...)` is never an error, and Java would give it an Object error, which the function does not return.
         if (!isOkCall(body)) {
-            em.line(bodyLine, "if (" + temp + ".isErr()) return Result.propagate(" + temp + ");")
+            em.line(bodyLine, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");")
         }
-        em.line(bodyLine, list + ".add(Result.<" + element + ">unwrap(" + temp + "));")
+        em.line(bodyLine, list + ".add(Attempts.<" + element + ">unwrap(" + temp + "));")
         em.dedent()
         em.line(line, "}")
         return list

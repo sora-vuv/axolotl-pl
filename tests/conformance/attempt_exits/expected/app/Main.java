@@ -146,8 +146,8 @@ import java.util.List;
             do {
                 if (!(i > 3)) {
                     final var $t1 = small(i);
-                    if ($t1.isErr()) return Result.propagate($t1);
-                    if (!(Result.unwrap($t1))) {
+                    if ($t1.isErr()) return Attempts.propagate($t1);
+                    if (!(Attempts.unwrap($t1))) {
                         break;
                     }
                 }

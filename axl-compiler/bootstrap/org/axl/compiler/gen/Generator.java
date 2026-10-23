@@ -1330,7 +1330,7 @@ import org.axl.compiler.check.Whens;
         em.indent();
         for (final var x : passed) {
             if (!CATCH_ALL.contains(x)) {
-                em.line(line, "Result.mayThrow(" + x + ".class);");
+                em.line(line, "Attempts.mayThrow(" + x + ".class);");
             }
         }
     }
@@ -1341,7 +1341,7 @@ import org.axl.compiler.check.Whens;
         final var error = "$ex" + nextException();
         em.dedent();
         em.line(line, "} catch (" + String.join(" | ", passed.stream().map(Nulls.nonNull(x -> passedName(x))).toList()) + " " + error + ") {");
-        em.line(line, "    throw Result.passOn(" + error + ");");
+        em.line(line, "    throw Attempts.passOn(" + error + ");");
         em.line(line, "}");
     }
     /** `Exception` and `Throwable` as the generated code names them elsewhere, other classes by their canonical name. */
@@ -2831,8 +2831,8 @@ import org.axl.compiler.check.Whens;
         final var inner = lifted(line, t.inner()).code();
         final var temp = newTemp();
         em.line(line, "final var " + temp + " = " + inner + ";");
-        em.line(line, "if (" + temp + ".isErr()) return Result.propagate(" + temp + ");");
-        return "Result.unwrap(" + temp + ")";
+        em.line(line, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");");
+        return "Attempts.unwrap(" + temp + ")";
     }
     /** `a?.b()` as a statement: no lambda, so void methods work too. */
     private void safeChainStatement(int line, Chains.Chain chain) {
@@ -3294,7 +3294,7 @@ import org.axl.compiler.check.Whens;
         return (type == null || type.nullable() ? null : PRIMITIVE_NAMES.get(type.name()));
     }
     /**
-     * `try a() == try b()` compares what Result.unwrap and Nulls.or give, which are boxed: a cast to
+     * `try a() == try b()` compares what Attempts.unwrap and Nulls.or give, which are boxed: a cast to
      * the primitive compares the numbers, not the objects. So does `xs.get(0) == xs.get(1)` on a `List<Int>`.
      */
     private String compared(Expr.Binary b, Expr operand, Expr other, String code) {
@@ -3528,16 +3528,16 @@ import org.axl.compiler.check.Whens;
         final var errorType = a.errorType();
         final var caught = (errorType == null ? "" : ", " + javaType(errorType) + ".class");
         if (handler instanceof Expr.Throw handler$1) {
-            return "Result.orThrow(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(handler$1.value(), true) + caught + ")";
+            return "Attempts.orThrow(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(handler$1.value(), true) + caught + ")";
         }
-        return "Result.attempt(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(a.handler(), true) + caught + ")";
+        return "Attempts.attempt(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(a.handler(), true) + caught + ")";
     }
     private boolean throwsInHandler(Expr e) {
         return e instanceof Expr.Attempt e$1 && withoutParens(e$1.handler()) instanceof Expr.Throw;
     }
     /**
      * `return attempt X else e -> throw Y` and `val v = attempt X else e -> throw Y` as a Java `try`, without the two
-     * lambdas of Result.orThrow on each run: the value goes to its place inside the `try`, the `catch` throws what the
+     * lambdas of Attempts.orThrow on each run: the value goes to its place inside the `try`, the `catch` throws what the
      * handler gives, and other exceptions pass through.
      */
     private void tryValue(int line, String target, Expr.Attempt a, @Nullable TypeRef declared, @Nullable String stored) {
@@ -3683,7 +3683,7 @@ import org.axl.compiler.check.Whens;
      */
     private void declareCaught(int line, @Nullable TypeRef caught) {
         if (caught != null && isCheckedException(caught)) {
-            em.line(line, "Result.mayThrow(" + javaType(caught) + ".class);");
+            em.line(line, "Attempts.mayThrow(" + javaType(caught) + ".class);");
         }
     }
     /** Whether javac checks that a `catch` of this class has code that declares it; a class it cannot read counts as checked. */
@@ -4005,7 +4005,7 @@ import org.axl.compiler.check.Whens;
             if (!first.name().equals(accessor)) {
                 return chain;
             }
-            final var read = (accessor.equals("value") ? "Result.unwrap(" : "Result.unwrapError(");
+            final var read = (accessor.equals("value") ? "Attempts.unwrap(" : "Attempts.unwrapError(");
             return new Chains.Chain(new Expr.Name(base$1.pos(), read + known.substring(known.lastIndexOf(":") + 1) + ")"), steps.subList(1, steps.size()));
         }
         final var variable = patternVariableOf(known, first.name());
@@ -4867,9 +4867,9 @@ import org.axl.compiler.check.Whens;
         em.line(line, "final var " + value + " = " + left + ";");
         final var result = newTemp();
         em.line(line, "final var " + result + " = java.util.Objects.isNull(" + value + ") ? " + expr(t.inner()) + " : null;");
-        em.line(line, "if (" + result + " != null && " + result + ".isErr()) return Result.propagate(" + result + ");");
+        em.line(line, "if (" + result + " != null && " + result + ".isErr()) return Attempts.propagate(" + result + ");");
         return new Lifted("(java.util.Objects.nonNull(" + value + ") ? " + value +
-                " : Result." +
+                " : Attempts." +
                 nullableWitness(typeOf(t)) +
                 "unwrap(java.util.Objects.requireNonNull(" +
                 result +
@@ -4977,9 +4977,9 @@ import org.axl.compiler.check.Whens;
         final var typeCode = (inner instanceof Expr.Conditional inner$1 || inner instanceof Expr.When inner$2 ? stageResultType(element) : "var");
         em.line(bodyLine, "final " + typeCode + " " + temp + " = " + withElement(param, item, () -> expr(body)) + ";");
         if (!isOkCall(body)) {
-            em.line(bodyLine, "if (" + temp + ".isErr()) return Result.propagate(" + temp + ");");
+            em.line(bodyLine, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");");
         }
-        em.line(bodyLine, list + ".add(Result.<" + element + ">unwrap(" + temp + "));");
+        em.line(bodyLine, list + ".add(Attempts.<" + element + ">unwrap(" + temp + "));");
         em.dedent();
         em.line(line, "}");
         return list;

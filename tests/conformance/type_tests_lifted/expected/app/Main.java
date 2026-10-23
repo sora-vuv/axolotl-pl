@@ -47,8 +47,8 @@ import org.jspecify.annotations.*;
         Nulls.param(shape, "shape");
         if (shape instanceof Circle shape$1) {
             final var $t1 = check(shape$1.radius());
-            if ($t1.isErr()) return Result.propagate($t1);
-            if (Result.unwrap($t1)) {
+            if ($t1.isErr()) return Attempts.propagate($t1);
+            if (Attempts.unwrap($t1)) {
                 return new Ok<>("big circle " + shape$1.radius());
             }
         }
@@ -60,8 +60,8 @@ import org.jspecify.annotations.*;
             return new Ok<>("not round");
         }
         final var $t1 = check(-1.0);
-        if ($t1.isErr()) return Result.propagate($t1);
-        if (Result.unwrap($t1)) {
+        if ($t1.isErr()) return Attempts.propagate($t1);
+        if (Attempts.unwrap($t1)) {
             return new Ok<>("not round");
         }
         return new Ok<>("r=" + shape$1.radius());

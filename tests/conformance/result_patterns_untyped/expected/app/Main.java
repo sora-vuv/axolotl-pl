@@ -7,7 +7,7 @@ import org.jspecify.annotations.*;
     /** The type of these Results is known to javac only: an attempt around a Java call, a function of another file. */
     public static int viaIf(String a) {
         Nulls.param(a, "a");
-        final var x = Result.attempt(() -> Integer.parseInt(a), $ex1 -> -1);
+        final var x = Attempts.attempt(() -> Integer.parseInt(a), $ex1 -> -1);
         if (x instanceof Ok(var x$1)) {
             return x$1 + 1;
         }
@@ -15,7 +15,7 @@ import org.jspecify.annotations.*;
     }
     public static String viaWhen(String a) {
         Nulls.param(a, "a");
-        final var x = Result.attempt(() -> Integer.parseInt(a), $ex1 -> -1);
+        final var x = Attempts.attempt(() -> Integer.parseInt(a), $ex1 -> -1);
         switch (x) {
             case Ok(var x$1) -> {
                 return "ok " + x$1;
@@ -28,8 +28,8 @@ import org.jspecify.annotations.*;
     public static int both(String a, String b) {
         Nulls.param(a, "a");
         Nulls.param(b, "b");
-        final var x = Result.attempt(() -> Integer.parseInt(a), $ex1 -> -1);
-        final var y = Result.attempt(() -> Integer.parseInt(b), $ex2 -> -1);
+        final var x = Attempts.attempt(() -> Integer.parseInt(a), $ex1 -> -1);
+        final var y = Attempts.attempt(() -> Integer.parseInt(b), $ex2 -> -1);
         if (x instanceof Ok(var x$1) && y instanceof Ok(var y$2)) {
             return x$1 + y$2;
         }
