@@ -2,6 +2,7 @@ package org.axl.compiler.gen
 
 import java.math.BigInteger
 import java.util.ArrayList
+import java.util.Collection
 import java.util.Collections
 import java.util.HashMap
 import java.util.HashSet
@@ -793,7 +794,7 @@ class Generator(
         }
         val access = if (classDecl.privateConstructor) "private " else "public "
         em.line(line, annotations(classDecl.constructorAnnotations) + access + classDecl.name + "(" +
-            String.join(", ", params) + ") {")
+            String.join(", ", params) + ")" + throwsClause(declaredThrows(classDecl.constructorAnnotations)) + " {")
         em.indent()
         val unchecked = LinkedHashSet<String>()
         val superArgs = classDecl.superArgs
@@ -843,7 +844,8 @@ class Generator(
             val safe = rest != null && !reifiable(Decl.elementType(rest), typeParams)
             emitDoc(k.pos, List.of())
             em.line(start, annotations(k.annotations) + (if (safe) "@SafeVarargs " else "") + visibility + name + "(" +
-                parameters(k.params, start, Set.of(), if (rest == null) null else rest.name) + ") {")
+                parameters(k.params, start, Set.of(), if (rest == null) null else rest.name) + ")" +
+                throwsClause(declaredThrows(k.annotations)) + " {")
             em.indent()
             resetCounters()
             localTypes.clear()
@@ -1230,7 +1232,8 @@ class Generator(
                 val rest = if (method.vararg) method.params.getLast().name else null
                 emitDoc(method.pos, List.of())
                 em.line(method.pos.line, annotations(method.annotations) + typeParams(method.typeParams) + resultType + " " +
-                    method.name + "(" + parameters(method.params, method.pos.line, Set.of(), rest) + ");")
+                    method.name + "(" + parameters(method.params, method.pos.line, Set.of(), rest) + ")" +
+                    throwsClause(declaredThrows(method.annotations)) + ";")
             }
         }
         emitDefaultMethods(iface)
@@ -1459,15 +1462,61 @@ class Generator(
         if (Frameworks.isTestMethod(file, f.annotations)) {
             return " throws Exception"
         }
+        val declared = declaredThrows(f.annotations)
         if (!f.isPrivate) {
             val allowed = options.references().get(file.packageName ?: "")?.get(f.name)
             if (allowed != null && !overrides && !inInterface && (f.exprBody != null || f.body != null)) {
                 referred.put(f.name, allowed)
             }
-            return ""
+            return throwsClause(declared)
         }
         val thrown = referenceThrows.get(f.name)
-        return if (thrown == null) "" else " throws " + String.join(", ", thrown)
+        val all = LinkedHashSet<String>(declared)
+        if (thrown != null) {
+            all.addAll(thrown)
+        }
+        return throwsClause(all)
+    }
+
+    private fn throwsClause(names: Collection<String>) -> String = if (names.isEmpty()) "" else " throws " + String.join(", ", names)
+
+    /**
+     * The classes of `@Throws(IOException.class)` or `@Throws({ IOException.class, SQLException.class })`, which the Java
+     * signature declares so that Java callers can catch them. The annotation stays in the Java, where javac checks its classes.
+     */
+    private fn declaredThrows(annotations: List<Decl.Annotation>) -> List<String> {
+        val result = ArrayList<String>()
+        for (a in annotations) {
+            if (isThrowsAnnotation(a)) {
+                for (arg in a.args) {
+                    collectThrown(arg, result)
+                }
+            }
+        }
+        return result
+    }
+
+    private fn collectThrown(arg: Decl.AnnotationArg, out: List<String>) {
+        val value = arg.value
+        if (value is Expr.ClassLiteral) {
+            val name = Expr.pathName(value.target)
+            val thrown = if (name == null) null else javaType(TypeRef(value.pos, name, List.of(), false, List.of()))
+            if (thrown != null && !out.contains(thrown)) {
+                out.add(thrown)
+            }
+        }
+        for (element in arg.elements) {
+            collectThrown(element, out)
+        }
+    }
+
+    /** `axl.lang.Throws`, unless the file has a `Throws` of its own. */
+    private fn isThrowsAnnotation(a: Decl.Annotation) -> Boolean {
+        if (a.name == "axl.lang.Throws") {
+            return true
+        }
+        return a.name == "Throws" && (file.imports |> noneMatch { i -> i.kind == Import.Kind.TYPE && i.simpleName() == "Throws" }) &&
+            (file.decls |> noneMatch { d -> d.name == "Throws" })
     }
 
     /**

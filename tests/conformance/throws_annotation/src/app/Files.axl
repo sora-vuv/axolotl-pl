@@ -1,0 +1,39 @@
+package app
+
+import java.io.IOException
+
+// `@Throws` gives the Java signature a `throws` clause, which Java callers need to catch the exception.
+class Writer {
+    @Throws(IOException.class)
+    fn writeTo(out: Appendable) {
+        out.append("class A {}")
+    }
+
+    @Throws({ IOException.class, InterruptedException.class })
+    fn pause(out: Appendable) {
+        Thread.sleep(1L)
+        out.append("!")
+    }
+}
+
+@Throws(IOException.class)
+fn flush(out: Appendable) {
+    out.append("\nflushed")
+}
+
+interface Sink {
+    @Throws(IOException.class)
+    fn put(text: String)
+}
+
+class Collecting @Throws(IOException.class) constructor(val prefix: String) : Sink {
+    val lines: StringBuilder = StringBuilder()
+
+    @Throws(IOException.class)
+    constructor() = this("> ")
+
+    @Throws(IOException.class)
+    fn put(text: String) {
+        lines.append(prefix).append(text).append("\n")
+    }
+}
