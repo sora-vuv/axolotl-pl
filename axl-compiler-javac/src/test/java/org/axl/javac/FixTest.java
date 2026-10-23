@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.axl.compiler.Options;
+import org.axl.compiler.Translator;
 import org.axl.compiler.fix.Rewrites;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -241,5 +242,53 @@ class FixTest {
                 }
                 """).get(1);
         assertTrue(result.text().contains("for (k in 0..n) {\n        val i = n - k\n        val j = i * 2\n"), result.text());
+    }
+
+    /** The module as the compiler translates it, with a line added at the top of the Java of the files for which changes says so. */
+    private static Fix.Translating unreliable(Path tmp, java.util.function.IntPredicate call, java.util.function.Predicate<String> changes) {
+        int[] calls = {0};
+        return (texts, output) -> {
+            boolean goesWrong = call.test(++calls[0]);
+            List<Translator.Result> results = Translation.run(texts, List.of(), Options.DEFAULT, RuntimeClasspath.entries(),
+                    List.of(tmp.resolve("src")), output, true, List.of());
+            List<Translator.Result> changed = new ArrayList<>();
+            for (int i = 0; i < results.size(); i++) {
+                Translator.Result result = results.get(i);
+                changed.add(result.unit() == null || !goesWrong || !changes.test(texts.get(i).text()) ? result : new Translator.Result(
+                        result.unit().withJavaSource("int changed = 0;\n" + result.unit().javaSource()), result.diagnostics(), result.draft()));
+            }
+            return changed;
+        };
+    }
+
+    private static List<Fix.FileResult> fixWith(Path tmp, Fix.Translating translating, String main) throws IOException {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Data.axl"), DATA);
+        List<Translation.Input> inputs = List.of(new Translation.Input("app/Data.axl", "app/Data.axl", DATA),
+                new Translation.Input("app/Main.axl", "app/Main.axl", main));
+        var settings = new Fix.Settings(List.of(), List.of(tmp.resolve("src")), Options.DEFAULT, true, List.of());
+        return Fix.run(inputs, Set.of(1), settings, Files.createDirectories(tmp.resolve("work")), translating);
+    }
+
+    @Test
+    void leavesAFileWhoseJavaChangesWhereNoRewriteIs(@TempDir Path tmp) throws Exception {
+        String main = "package app\n\nfn f(a: Item, b: String) -> Boolean = a.name().equals(b)\n";
+        Fix.FileResult result = fixWith(tmp, unreliable(tmp, call -> true, text -> !text.equals(main)), main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(Map.of(), result.applied());
+        assertEquals(2, result.refused().size());
+        assertTrue(result.refused().getFirst().reason().startsWith("the Java changes at line"), result.refused().getFirst().reason());
+    }
+
+    @Test
+    void leavesAFileWhoseRewritesDoNotHoldTogether(@TempDir Path tmp) throws Exception {
+        String main = "package app\n\nfn f(a: Item, b: String) -> Boolean = a.name().equals(b)\n";
+        // The rewrites hold in every test of them, except in the test of all that were made, which is the third and then every
+        // second translation.
+        Fix.FileResult result = fixWith(tmp, unreliable(tmp, call -> call >= 3 && call % 2 == 1, text -> !text.equals(main)), main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(Map.of(), result.applied());
+        assertNotNull(result.failure());
+        assertTrue(result.failure().startsWith("the Java of the rewritten file differs from the Java of the file"), result.failure());
     }
 }

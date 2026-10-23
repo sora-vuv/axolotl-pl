@@ -94,13 +94,20 @@ public final class Fix {
     private static final int MAX_PASSES = 5;
     private static final int MAX_CONFIRMATIONS = 6;
 
+    /** The translation of the module, which the tests replace with one that goes wrong. */
+    interface Translating {
+        List<Translator.Result> translate(List<Translation.Input> inputs, Path output) throws IOException;
+    }
+
     private final Settings settings;
     private final Path scratch;
+    private final Translating translating;
     private int round;
 
-    private Fix(Settings settings, Path scratch) {
+    private Fix(Settings settings, Path scratch, Translating translating) {
         this.settings = settings;
         this.scratch = scratch;
+        this.translating = translating;
     }
 
     /**
@@ -110,7 +117,13 @@ public final class Fix {
      */
     public static List<FileResult> run(List<Translation.Input> inputs, Set<Integer> targets, Settings settings, Path scratch)
             throws IOException {
-        return new Fix(settings, scratch).run(inputs, targets);
+        return run(inputs, targets, settings, scratch, (texts, output) -> Translation.run(texts, List.of(), settings.options(),
+                classpath(settings), settings.sourceDirs(), output, settings.strictNull(), settings.trusted()));
+    }
+
+    static List<FileResult> run(List<Translation.Input> inputs, Set<Integer> targets, Settings settings, Path scratch,
+                                Translating translating) throws IOException {
+        return new Fix(settings, scratch, translating).run(inputs, targets);
     }
 
     /**
@@ -344,14 +357,13 @@ public final class Fix {
     private List<Translator.Result> translate(List<Translation.Input> inputs) throws IOException {
         Path output = scratch.resolve("round" + round++);
         try {
-            return Translation.run(inputs, List.of(), settings.options(), classpath(), settings.sourceDirs(), output,
-                    settings.strictNull(), settings.trusted());
+            return translating.translate(inputs, output);
         } finally {
             deleteRecursively(output);
         }
     }
 
-    private List<Path> classpath() {
+    private static List<Path> classpath(Settings settings) {
         List<Path> entries = new ArrayList<>(RuntimeClasspath.entries());
         entries.addAll(settings.classpath());
         return entries;

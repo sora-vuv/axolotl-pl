@@ -103,7 +103,10 @@ class RewritesTest {
                 "    return a.equals(b, )",
                 "    return a\n        .equals(b)",
                 "    return Objects.equals(a,\n        b)",
-                "    return Objects.equals(a /* first */, b)")) {
+                "    return Objects.equals(a /* first */, b)",
+                "    return Objects /* from java.util */.equals(a, b)",
+                "    return ! /* same */ Objects.equals(a, b)",
+                "    return !/* same */a.equals(b)")) {
             assertEquals(List.of(), find(body), body);
         }
     }

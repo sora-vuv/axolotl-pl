@@ -24,21 +24,23 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 @Command(name = "fix", description = {
-        "Rewrite .axl files where the language has moved on: `a.equals(b)` and `Objects.equals(a, b)` to `a == b`, `p.x()` to",
-        "`p.x` for a data class field or an interface val, and a counting `for` with `downTo` or `step` to the loop its warning shows.",
-        "A rewrite is made only where the compiler generates the same Java for it, or the comparison it means; a file where the",
-        "check fails is left unchanged. Every source directory is compiled as one module, as `axl check` does."})
+        "Rewrite .axl files where the language has moved on: `a.equals(b)` and `Objects.equals(a, b)` to `a == b`, `p.x()` to "
+                + "`p.x` for a data class field or an interface val, and a counting `for` with `downTo` or `step` to the loop "
+                + "its warning shows.",
+        "A rewrite is made only where the compiler generates the same Java for it, or the comparison it means; a file where "
+                + "that check fails is left unchanged.",
+        "The source directories are compiled together, as `axl check` does, and the classes of -cp are what the code uses."})
 final class FixCommand implements Callable<Integer> {
 
-    @Parameters(arity = "1..*", paramLabel = "<path>", description = {
-            "Source directories, whose .axl files are all fixed, and .axl files, fixed with the other .axl files of their",
-            "source directory (found from the package of the file) as the code around them."})
+    @Parameters(arity = "1..*", paramLabel = "<path>", description = "Source directories, whose .axl files are all fixed, and "
+            + ".axl files, fixed with the other .axl files of their source directory (found from the package of the file) as "
+            + "the code around them.")
     List<Path> paths = new ArrayList<>();
 
     @Option(names = "--check", description = "Change no file: list the files that would change and exit with 1 if there are any.")
     boolean check;
 
-    @Option(names = "--explain", description = "Also list the calls of a name that is a data class field or an interface val that stay as they are.")
+    @Option(names = "--explain", description = "Also list the calls of the name of a data class field or an interface val that stay as they are.")
     boolean explain;
 
     @Option(names = {"-cp", "--classpath"}, split = "${sys:path.separator}",

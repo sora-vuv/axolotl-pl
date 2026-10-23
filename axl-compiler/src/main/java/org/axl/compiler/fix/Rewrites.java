@@ -60,6 +60,7 @@ public final class Rewrites {
                        int outerLine, int insertedAfter, List<Edit> edits) {}
 
     private static final Pattern BLANK = Pattern.compile("[ \\t]*");
+    private static final Pattern OBJECTS_EQUALS = Pattern.compile("(java\\.util\\.)?Objects\\.equals\\(");
     private static final Pattern COMMA_GLUE = Pattern.compile("[ \\t]*,[ \\t]*");
     private static final List<String> COUNTERS = List.of("j", "k", "l", "m", "n", "p", "q");
 
@@ -285,8 +286,9 @@ public final class Rewrites {
     private Site objectsEquals(ParserRuleContext node, AxolotlParser.PostfixExpressionContext postfix,
                                AxolotlParser.ExpressionContext a, AxolotlParser.ExpressionContext b, Token lparen, Token rparen,
                                boolean negated, boolean wrapNode) {
-        if (!blank(end(lparen), start(a)) || !COMMA_GLUE.matcher(text.substring(end(a), start(b))).matches()
-                || !blank(end(b), start(rparen))) {
+        if (!OBJECTS_EQUALS.matcher(text.substring(start(postfix), end(lparen))).matches() || !blank(end(lparen), start(a))
+                || !COMMA_GLUE.matcher(text.substring(end(a), start(b))).matches() || !blank(end(b), start(rparen))
+                || negated && !blank(end(node.getStart()), start(postfix))) {
             return null;
         }
         boolean wrapA = !tight(a);
