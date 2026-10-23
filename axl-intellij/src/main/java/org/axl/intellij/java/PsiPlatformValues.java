@@ -54,7 +54,8 @@ final class PsiPlatformValues {
             return false;
         }
         PsiType type = typeOf(member);
-        if (type == null || type instanceof PsiPrimitiveType || neverNull(member) || fluent(member)) {
+        if (type == null || type instanceof PsiPrimitiveType || neverNull(member) || fluent(member)
+                || member instanceof PsiMethod && JavaNullness.returnsOptional(qualifiedName(type))) {
             return false;
         }
         return !trusted(member) && !trustedLibrary(member) && !named(trusted, member)
@@ -156,6 +157,11 @@ final class PsiPlatformValues {
     static boolean returnsDefault(PsiMethod method) {
         return method.getContainingClass() != null && JavaNullness.returnsDefault(hierarchy(method.getContainingClass()),
                 method.getName(), method.getParameterList().getParametersCount());
+    }
+
+    private static String qualifiedName(@Nullable PsiType type) {
+        PsiClass resolved = type instanceof PsiClassType classType ? classType.resolve() : null;
+        return resolved == null || resolved.getQualifiedName() == null ? "" : resolved.getQualifiedName();
     }
 
     /**

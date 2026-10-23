@@ -134,6 +134,10 @@ public final class JavaNullness {
     // is not null, `getProperty("k", null)` may be. Found through the supertypes.
     private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
             "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2");
+    // A method declared to return an Optional gives an empty one for nothing: "a variable whose type is Optional should
+    // never itself be null", says the documentation of Optional.
+    private static final Set<String> OPTIONAL_TYPES = Set.of("java.util.Optional", "java.util.OptionalInt",
+            "java.util.OptionalLong", "java.util.OptionalDouble");
     // The getters of Class and the reflection classes that the specification makes non-null; the others,
     // such as getAnnotation, getSuperclass, getEnumConstants or getRecordComponents, return null for a class
     // that has no such thing.
@@ -274,6 +278,11 @@ public final class JavaNullness {
     /** `System.getProperty("k", "d")`, which gives its last argument when the property is missing. */
     public static boolean returnsDefault(List<String> hierarchy, String name, int arity) {
         return listed(DEFAULT_LAST, hierarchy, name + "/" + arity);
+    }
+
+    /** A method declared to return `Optional`, `OptionalInt`, `OptionalLong` or `OptionalDouble`. */
+    public static boolean returnsOptional(String resultType) {
+        return OPTIONAL_TYPES.contains(resultType);
     }
 
     /** A method that NullAway's models treat as returning null, such as `Map.get`. */
