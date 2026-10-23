@@ -5,17 +5,21 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.BindingPatternTree;
 import com.sun.source.tree.BreakTree;
+import com.sun.source.tree.CaseLabelTree;
 import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ContinueTree;
+import com.sun.source.tree.DeconstructionPatternTree;
 import com.sun.source.tree.DefaultCaseLabelTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
+import com.sun.source.tree.InstanceOfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -25,6 +29,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.PatternCaseLabelTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.SwitchExpressionTree;
@@ -417,6 +422,8 @@ final class NullChecker implements TaskListener {
         private final Set<Element> nonNullLocals = new HashSet<>();
         // The type arguments of `var` locals, lambda parameters and loop variables; their own nullness is in `state`.
         private final Map<Element, Shape> shapes = new HashMap<>();
+        // The variables of `r instanceof Ok(var r$1)`, with what the code reads them as: `r.value()` or `r.error()`.
+        private final Map<Element, String> resultParts = new HashMap<>();
         // Off while a loop body is scanned only to see which values it leaves nullable.
         private boolean reporting = true;
         // Locals that are not `final` and assigned after their declaration.
@@ -495,7 +502,9 @@ final class NullChecker implements TaskListener {
                     && immutable(init)) {
                 immutableLocals.add(element);
             }
-            if (element.getKind() == ElementKind.LOCAL_VARIABLE && isVar(variable)) {
+            // `use (val r = open()) { ... }` becomes `try (var r = open())`, whose resource may be null like any `var`.
+            if ((element.getKind() == ElementKind.LOCAL_VARIABLE || element.getKind() == ElementKind.RESOURCE_VARIABLE)
+                    && isVar(variable)) {
                 inferredLocals.add(element);
                 state.put(element, origin(init));
                 if (origin(init) == Origin.NONE) {
@@ -647,6 +656,14 @@ final class NullChecker implements TaskListener {
                     && element(call) instanceof ExecutableElement method && method.getSimpleName().contentEquals("or")
                     && isRuntime(method) && unwrap(call.getArguments().get(1)) instanceof LambdaExpressionTree fallback
                     && fallback.getBody() instanceof ExpressionTree body ? body : null;
+        }
+
+        /** `X` of `attempt X else e -> throw Y`, which becomes `Result.orThrow(() -> X, ...)`, or null for anything else. */
+        private ExpressionTree thrownAttempt(ExpressionTree e) {
+            return e instanceof MethodInvocationTree call && !call.getArguments().isEmpty()
+                    && element(call) instanceof ExecutableElement method && method.getSimpleName().contentEquals("orThrow")
+                    && isRuntime(method) && unwrap(call.getArguments().getFirst()) instanceof LambdaExpressionTree lambda
+                    && lambda.getBody() instanceof ExpressionTree body ? body : null;
         }
 
         @Override
@@ -902,6 +919,12 @@ final class NullChecker implements TaskListener {
                 if (subject != null && !takesNull(List.of(branch))) {
                     // Null goes to the `case null` branch, or the switch throws before any branch.
                     markNonNull(selector);
+                }
+                for (CaseLabelTree label : branch.getLabels()) {
+                    if (label instanceof PatternCaseLabelTree patternLabel
+                            && patternLabel.getPattern() instanceof DeconstructionPatternTree pattern) {
+                        bindResultPart(selector, pattern);
+                    }
                 }
                 scan(branch, null);
                 if (promoted) {
@@ -1495,6 +1518,21 @@ final class NullChecker implements TaskListener {
                 if (!Boolean.TRUE.equals(targetTypeArgNullable(parent, 1))) {
                     report(result, origin, false, attemptErrorNullable(result, parent));
                 }
+                return;
+            }
+            boolean attemptValue = parent.getLeaf() instanceof MethodInvocationTree call
+                    && trees.getElement(parent) instanceof ExecutableElement callee
+                    && callee.getSimpleName().contentEquals("attempt") && isRuntime(callee)
+                    && call.getArguments().indexOf(lambda.getLeaf()) == 0;
+            if (attemptValue && trees.getTypeMirror(parent) instanceof DeclaredType resultType
+                    && resultType.getTypeArguments().size() == 2) {
+                // The lambda and its interface are the expansion's: the message is about `attempt` and its `Result`.
+                String type = Messages.axlType(resultType.toString());
+                String value = Messages.axlType(resultType.getTypeArguments().getFirst().toString());
+                String error = Messages.axlType(resultType.getTypeArguments().getLast().toString());
+                reportValue(result, result, isNullMarked(iface), ", but the value of `attempt` becomes the `Ok` of `" + type
+                        + "`, which does not hold null", "add `!!` (a null then becomes an `Err`) or write `Result<" + value
+                        + "?, " + error + ">`");
                 return;
             }
             int before = reports.size();
@@ -2205,6 +2243,34 @@ final class NullChecker implements TaskListener {
                 narrow(b.getRightOperand(), false);
             } else if (c.getKind() == Tree.Kind.LOGICAL_COMPLEMENT) {
                 narrow(((UnaryTree) c).getExpression(), !when);
+            } else if (c instanceof InstanceOfTree test && when && test.getPattern() instanceof DeconstructionPatternTree pattern) {
+                bindResultPart(test.getExpression(), pattern);
+            }
+        }
+
+        /**
+         * `r is Ok` becomes `r instanceof Ok(var r$1)`, and `r.value()` then reads `r$1`: in strict mode a value of the
+         * `Result` that came from Java may be null there, as `Result.unwrap(r)` would be. The same for `Err`.
+         */
+        private void bindResultPart(ExpressionTree matched, DeconstructionPatternTree pattern) {
+            if (!(element(pattern.getDeconstructor()) instanceof TypeElement record) || !isRuntime(record)
+                    || pattern.getNestedPatterns().size() != 1
+                    || !(pattern.getNestedPatterns().getFirst() instanceof BindingPatternTree binding)) {
+                return;
+            }
+            int index = record.getSimpleName().contentEquals("Ok") ? 0 : record.getSimpleName().contentEquals("Err") ? 1 : -1;
+            TypeElement result = elements.getTypeElement("axl.lang.Result");
+            Element variable = trees.getElement(new TreePath(new TreePath(unitPath, binding), binding.getVariable()));
+            if (index < 0 || result == null || variable == null) {
+                return;
+            }
+            Shape part = shapeAs(shape(matched), typeOf(matched), result).arg(index);
+            shapes.put(variable, part.nonNull());
+            if (unwrap(matched) instanceof IdentifierTree || unwrap(matched) instanceof MemberSelectTree) {
+                resultParts.put(variable, name(unwrap(matched)) + (index == 0 ? ".value()" : ".error()"));
+            }
+            if (part.fromJava() && !part.nullable()) {
+                state.put(variable, Origin.PLATFORM);
             }
         }
 
@@ -2326,6 +2392,11 @@ final class NullChecker implements TaskListener {
         private Origin callOrigin(MethodInvocationTree call, ExecutableElement method) {
             if (elvisFallback(call) != null) {
                 return origin(elvisFallback(call));
+            }
+            // `attempt X else e -> throw Y` gives the value of `X` as it is; NullAway sees what it sees of `X`.
+            ExpressionTree attempted = thrownAttempt(call);
+            if (attempted != null && origin(attempted) != Origin.NONE && origin(attempted) != Origin.DECLARED) {
+                return origin(attempted);
             }
             if (PlatformValues.returnsNullByContract(method)) {
                 return Origin.ABSENT;
@@ -2547,7 +2618,12 @@ final class NullChecker implements TaskListener {
             // Elsewhere the lambda must not return null, which `checkLambdaResult` reports.
             boolean mayReturnNull = target instanceof TypeVariable variable && nullableBound(variable)
                     || inferredVariable(method, target);
-            bind(target, mayReturnNull ? valueShape(body) : shape(body).nonNull(), typeOf(body), bound);
+            Shape given = mayReturnNull ? valueShape(body) : shape(body).nonNull();
+            // The value of `attempt` is what `X` gives, which in strict mode may be a value from Java.
+            if (mayReturnNull && isRuntime(method) && declaredIn(method, "axl.lang.Result") && origin(body) == Origin.PLATFORM) {
+                given = new Shape(given.nullable(), true, given.args());
+            }
+            bind(target, given, typeOf(body), bound);
         }
 
         /** The type argument a functional interface type gives the result of its method: `? extends R` of `Function<T, ? extends R>`. */
@@ -2638,9 +2714,18 @@ final class NullChecker implements TaskListener {
                 // `Nulls.box(x)` only gives `x` a boxed type.
                 return describe(call.getArguments().getFirst());
             }
+            if (thrownAttempt(e) != null && origin(thrownAttempt(e)) != Origin.NONE) {
+                return describe(thrownAttempt(e));
+            }
             Origin origin = origin(e);
             if (e.getKind() == Tree.Kind.NULL_LITERAL) {
                 return "the value is `null`";
+            }
+            if (e instanceof IdentifierTree && resultParts.containsKey(element(e))) {
+                String part = resultParts.get(element(e));
+                String name = "`" + part + "` may be null";
+                return origin == Origin.PLATFORM ? name + ": the " + (part.endsWith(".value()") ? "value" : "error")
+                        + " of the `Result` comes from Java code without nullness annotations" : name;
             }
             if (e instanceof IdentifierTree identifier) {
                 // `x$e1` holds the subject of `when (val x = ...)` and `x$1` a narrowed `x`.
@@ -2666,7 +2751,11 @@ final class NullChecker implements TaskListener {
             }
             ExpressionTree tried = tried(e);
             if (tried != null) {
-                String name = triedName(tried) + " may be null";
+                // `r.value()` after `if (r is Err) { return }` becomes `Result.unwrap(r)`; `try r` unwraps a temporary.
+                boolean value = ((MethodInvocationTree) e).getArguments().getFirst() == tried
+                        && (tried instanceof IdentifierTree id && !id.getName().toString().startsWith("$")
+                        || tried instanceof MemberSelectTree);
+                String name = (value ? "`" + name(tried) + ".value()`" : triedName(tried)) + " may be null";
                 return switch (origin) {
                     case PLATFORM -> name + ": the value of the `Result` comes from Java code without nullness annotations";
                     case HIDDEN -> name + ": the value type of the `Result` is written with `?`";
