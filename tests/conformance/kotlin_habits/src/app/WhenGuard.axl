@@ -1,0 +1,11 @@
+package app
+
+sealed interface Shape
+data class Square(val side: Int) : Shape
+data class Dot() : Shape
+
+fn name(s: Shape) -> String = when (s) {
+    is Square if s.side > 3 -> "big"
+    is Square -> "square"
+    is Dot -> "dot"
+}

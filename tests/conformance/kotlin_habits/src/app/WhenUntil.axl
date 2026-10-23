@@ -1,0 +1,6 @@
+package app
+
+fn size(n: Int) -> String = when (n) {
+    in 0 until 3 -> "few"
+    else -> "many"
+}

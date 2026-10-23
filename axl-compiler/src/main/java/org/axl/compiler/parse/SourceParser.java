@@ -146,7 +146,7 @@ public final class SourceParser {
         if (t.getType() == AxolotlLexer.INT_LITERAL && adjacent(all, i) && all.get(i + 1).getType() == AxolotlLexer.DOT) {
             Token after = adjacent(all, i + 1) ? all.get(i + 2) : null;
             if (after != null && after.getType() == AxolotlLexer.DOT) {
-                return Habits.inForHeader(all, i) ? null : Habits.RANGES;
+                return Habits.inForHeader(all, i) ? null : Habits.ranges(all, i);
             }
             return numberWithDot(t, after);
         }
@@ -461,6 +461,10 @@ public final class SourceParser {
         // and `run(1) { ... }` call functions of their own.
         boolean arguments = tokens.get(nextCode(tokens.getTokens(), name.getTokenIndex())).getType() == AxolotlLexer.LPAREN;
         boolean kotlinForm = Set.of("with", "repeat").contains(name.getText()) ? !member && arguments : !arguments;
+        if (member && kotlinForm && name.getText().equals("use")) {
+            String resource = receiver.getType() == AxolotlLexer.IDENTIFIER ? receiver.getText() : "...";
+            return "Axolotl has no `.use { }`; a `use` block closes the resource after it: `use (val r = " + resource + ") { ... }`";
+        }
         String scope = kotlinForm ? KOTLIN_SCOPE.get(name.getText()) : null;
         if (scope != null && name.getText().equals("with")) {
             // `with(s) { ... }` names the object in its argument.
@@ -512,9 +516,9 @@ public final class SourceParser {
         return closest(text, KEYWORDS.stream().filter(k -> k.length() >= 3).toList());
     }
 
-    /** The keyword one or two letters away from the word, the nearest first, or null. */
+    /** The keyword one or two letters away from the word, the nearest first, or null; a keyword itself is not misspelled. */
     private static String closest(String word, List<String> keywords) {
-        return keywords.stream().filter(k -> distance(word, k) <= (k.length() > 4 ? 2 : 1))
+        return keywords.stream().filter(k -> distance(word, k) > 0 && distance(word, k) <= (k.length() > 4 ? 2 : 1))
                 .min(java.util.Comparator.comparingInt(k -> distance(word, k))).orElse(null);
     }
 
@@ -736,7 +740,8 @@ public final class SourceParser {
             return "`when` needs a subject in parentheses: `when (x) { ... }`; test conditions with `if` and `else if`";
         }
         if (!token.equals("->") && (msg.contains("'->'") && !msg.startsWith("missing ") || brokenArm(msg, tokens, at))) {
-            return "missing `->` before `" + token + "`";
+            String guard = at.getType() == AxolotlLexer.IF ? Habits.guard(tokens.getTokens(), at.getTokenIndex()) : null;
+            return guard != null ? guard : "missing `->` before `" + token + "`";
         }
         if (msg.startsWith("missing ")) {
             String missing = msg.substring("missing ".length(), msg.indexOf(" at "));

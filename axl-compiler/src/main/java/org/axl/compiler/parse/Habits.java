@@ -110,7 +110,7 @@ final class Habits {
             // `a..b`; after a number the dots are a problem of the number.
             case AxolotlLexer.DOT -> followedBy(tokens, i, AxolotlLexer.DOT) && i > 0
                     && (type(tokens, i - 1) == AxolotlLexer.IDENTIFIER || type(tokens, i - 1) == AxolotlLexer.RPAREN)
-                    && !inForHeader(tokens, i) ? RANGES
+                    && !inForHeader(tokens, i) ? ranges(tokens, i)
                     : followedBy(tokens, i, AxolotlLexer.CLASS) && i > 0 && type(tokens, i - 1) == AxolotlLexer.GT
                     ? genericClassLiteral(tokens, i) : null;
             case AxolotlLexer.STRING_LITERAL -> tokens.get(i).getText().equals("\"\"")
@@ -393,7 +393,7 @@ final class Habits {
             case "in" -> inOperator(tokens, i, nextIndex);
             case "_" -> unnamedParameter(tokens, i);
             case "until", "downTo", "step" -> VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))
-                    && VALUE_STARTS.contains(next) && !inForHeader(tokens, i) ? RANGES : null;
+                    && VALUE_STARTS.contains(next) && !inForHeader(tokens, i) ? ranges(tokens, i) : null;
             case "elif" -> next == AxolotlLexer.LPAREN && (startsLine(tokens, i)
                     || type(tokens, SourceParser.previousCode(tokens, i)) == AxolotlLexer.RBRACE) ? "write `else if`" : null;
             case "f" -> followedBy(tokens, i, AxolotlLexer.STRING_LITERAL)
@@ -402,13 +402,33 @@ final class Habits {
                     ? "Axolotl has no `companion object`; write its functions and values at the top of the file, outside the "
                     + "class: they are shared by the whole program, as in `fn create() -> ...`"
                     : startsLine(tokens, i) && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.LBRACE) ? OBJECT : null;
-            case "object" -> startsLine(tokens, i) && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.LBRACE) ? OBJECT : null;
+            case "object" -> startsLine(tokens, i) && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.LBRACE)
+                    ? singleton(tokens, nextIndex, "`object`", OBJECT) : null;
+            case "data" -> startsLine(tokens, i) && next == AxolotlLexer.IDENTIFIER && text(tokens, nextIndex).equals("object")
+                    ? singleton(tokens, SourceParser.nextCode(tokens, nextIndex), "`data object`", null) : null;
             default -> foreignDeclaration(tokens, i, text, next);
         };
     }
 
     private static final String OBJECT = "Axolotl has no `object`; functions and values at the top of a file are already "
             + "shared by the whole program";
+
+    /**
+     * Kotlin's `object Done : Event` or `data object Done : Event`, a case without values of a sealed hierarchy, is an empty
+     * data class or an enum; an `object` without supertypes holds what the top of a file holds. name is the token after
+     * the word.
+     */
+    private static String singleton(List<Token> tokens, int name, String word, String otherwise) {
+        int colon = SourceParser.nextCode(tokens, name);
+        boolean named = type(tokens, name) == AxolotlLexer.IDENTIFIER;
+        if (!named || type(tokens, colon) != AxolotlLexer.COLON) {
+            return otherwise != null ? otherwise : "Axolotl has no " + word + "; " + OBJECT.substring(OBJECT.indexOf("; ") + 2);
+        }
+        int supertype = SourceParser.nextCode(tokens, colon);
+        String header = text(tokens, name) + "() : " + (type(tokens, supertype) == AxolotlLexer.IDENTIFIER ? text(tokens, supertype) : "E");
+        return "Axolotl has no " + word + "; for a case without values, as of a sealed interface, write an empty data class, `data class "
+                + header + "`, or an enum that implements the interface";
+    }
     private static final String AND_OR_NOT = "write `&&`, `||` and `!` instead of `and`, `or` and `not`";
 
     /**
@@ -772,6 +792,84 @@ final class Habits {
     }
 
     /** Whether the token at i stands in the header of `for (x in ...)`, where `until`, `..`, `downTo` and `step` count. */
+    /**
+     * RANGES, or for Kotlin's `in 1..5 ->` and `in 0 until n ->` in a `when`, the bounds as the condition of a `when`
+     * without a subject; i is a token of the range.
+     */
+    static String ranges(List<Token> tokens, int i) {
+        int line = tokens.get(i).getLine();
+        int start = i;
+        while (start > 0 && !text(tokens, start).equals("in")) {
+            start = SourceParser.previousCode(tokens, start);
+            if (start < 0 || tokens.get(start).getLine() != line) {
+                return RANGES;
+            }
+        }
+        int first = SourceParser.previousCode(tokens, start);
+        if (first >= 0 && tokens.get(first).getLine() == line) {
+            return RANGES;
+        }
+        int operator = -1;
+        int arrow = SourceParser.nextCode(tokens, start);
+        while (type(tokens, arrow) != Token.EOF && tokens.get(arrow).getLine() == line && type(tokens, arrow) != AxolotlLexer.ARROW) {
+            boolean dots = type(tokens, arrow) == AxolotlLexer.DOT && followedBy(tokens, arrow, AxolotlLexer.DOT);
+            if (operator < 0 && (dots || text(tokens, arrow).equals("until"))) {
+                operator = arrow;
+            }
+            arrow = SourceParser.nextCode(tokens, arrow);
+        }
+        if (operator < 0 || type(tokens, arrow) != AxolotlLexer.ARROW) {
+            return RANGES;
+        }
+        boolean inclusive = type(tokens, operator) == AxolotlLexer.DOT;
+        int afterOperator = SourceParser.nextCode(tokens, inclusive ? operator + 1 : operator);
+        String low = source(tokens, SourceParser.nextCode(tokens, start), SourceParser.previousCode(tokens, operator)).strip();
+        String high = source(tokens, afterOperator, SourceParser.previousCode(tokens, arrow)).strip();
+        String subject = whenSubject(tokens, start);
+        return "Axolotl has no ranges; test the bounds in a `when` without a subject: `when { " + subject + " >= " + low + " && "
+                + subject + (inclusive ? " <= " : " < ") + high + " -> ... }`";
+    }
+
+    /**
+     * Kotlin's and Java's guard, `is A if a.n > 3 ->`, at the `if`: the test and the condition of a `when` without a subject;
+     * null when the arm is not an `is` test.
+     */
+    static String guard(List<Token> tokens, int i) {
+        int type = SourceParser.previousCode(tokens, i);
+        int is = SourceParser.previousCode(tokens, type);
+        int arrow = SourceParser.nextCode(tokens, i);
+        while (type(tokens, arrow) != Token.EOF && tokens.get(arrow).getLine() == tokens.get(i).getLine()
+                && type(tokens, arrow) != AxolotlLexer.ARROW) {
+            arrow = SourceParser.nextCode(tokens, arrow);
+        }
+        if (type(tokens, is) != AxolotlLexer.IS || type(tokens, type) != AxolotlLexer.IDENTIFIER || type(tokens, arrow) != AxolotlLexer.ARROW) {
+            return null;
+        }
+        String subject = whenSubject(tokens, is);
+        String condition = source(tokens, SourceParser.nextCode(tokens, i), SourceParser.previousCode(tokens, arrow)).strip();
+        return "a `when` arm has no guard; test both in a `when` without a subject: `when { " + subject + " is " + text(tokens, type)
+                + " && " + condition + " -> ... }`";
+    }
+
+    /** The name in `when (x) {` that the arm at i belongs to, or `x`. */
+    static String whenSubject(List<Token> tokens, int i) {
+        int depth = 0;
+        for (int j = i - 1; j >= 0; j--) {
+            int type = type(tokens, j);
+            if (type == AxolotlLexer.RBRACE) {
+                depth++;
+            } else if (type == AxolotlLexer.LBRACE && depth-- == 0) {
+                int close = SourceParser.previousCode(tokens, j);
+                int name = SourceParser.previousCode(tokens, close);
+                int open = SourceParser.previousCode(tokens, name);
+                boolean header = type(tokens, close) == AxolotlLexer.RPAREN && type(tokens, name) == AxolotlLexer.IDENTIFIER
+                        && type(tokens, open) == AxolotlLexer.LPAREN && type(tokens, SourceParser.previousCode(tokens, open)) == AxolotlLexer.WHEN;
+                return header ? text(tokens, name) : "x";
+            }
+        }
+        return "x";
+    }
+
     static boolean inForHeader(List<Token> tokens, int i) {
         int depth = 0;
         for (int j = i - 1; j >= 0; j--) {
@@ -931,6 +1029,13 @@ final class Habits {
         String index = text(tokens, SourceParser.nextCode(tokens, indexToken)).equals("]")
                 && (type(tokens, indexToken) == AxolotlLexer.INT_LITERAL || type(tokens, indexToken) == AxolotlLexer.IDENTIFIER)
                 ? text(tokens, indexToken) : "0";
+        // A text key is a map's: `m["a"]`.
+        if (afterValue && type(tokens, previous) == AxolotlLexer.IDENTIFIER && type(tokens, indexToken) == AxolotlLexer.STRING_LITERAL
+                && text(tokens, SourceParser.nextCode(tokens, indexToken)).equals("]")) {
+            String put = elementAssignment(tokens, i);
+            return put != null ? "Axolotl has no `[]` indexing; call `put` on a map: `" + before + ".put(" + put + ")`"
+                    : "Axolotl has no `[]` indexing; call `get` on a map: `" + before + ".get(" + text(tokens, indexToken) + ")`";
+        }
         String kind = afterValue && type(tokens, previous) == AxolotlLexer.IDENTIFIER ? arrayKind(tokens, i, before) : null;
         Boolean array = kind == null ? null : !kind.isEmpty();
         String buffer = kind != null && kind.endsWith("Array") ? kind.replace("Array", "Buffer") : null;

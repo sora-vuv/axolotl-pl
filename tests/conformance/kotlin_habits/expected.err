@@ -6,6 +6,7 @@ AXL001 app/Companion.axl:4:5: error: Axolotl has no `companion object`; write it
 AXL001 app/Const.axl:3:1: error: Axolotl has no `const`; a top-level `val` is already constant, so remove `const`
 AXL001 app/Constructor.axl:3:11: error: write the parameters right after the class name: `class Box(val v: Int)`
 AXL001 app/DataClassVar.axl:3:30: error: a data class cannot change; declare its fields with `val`
+AXL001 app/DataObject.axl:5:1: error: Axolotl has no `data object`; for a case without values, as of a sealed interface, write an empty data class, `data class Quit() : Command`, or an enum that implements the interface
 AXL001 app/DefaultParameter.axl:3:41: error: Axolotl has no default values; add an overload that leaves the value out and passes it on: `fn greet(name: String) -> String = greet(name, "hi")`
 AXL001 app/Destructuring.axl:4:9: error: Axolotl has no destructuring; declare each value: `val a = p.a()`
 AXL001 app/DestructuringIndex.axl:6:17: error: Axolotl has no destructuring; count with the index: `for (i in 0 until xs.size()) { val x = xs.get(i) ... }`
@@ -25,6 +26,8 @@ AXL001 app/InterfaceParentheses.axl:4:23: error: an interface takes no `()`: `: 
 AXL001 app/Lateinit.axl:4:5: error: Axolotl has no `lateinit`; write `late var name: String` for a property that a framework or a setup method sets after the object is made, or give the `var` a value
 AXL001 app/LoopLabel.axl:6:10: error: Axolotl has no labels such as `outer@`; `break` and `continue` work on the loop around them, and to leave an outer loop, move the loops into a function and `return` from it
 AXL001 app/LoopLabel.axl:9:25: error: Axolotl has no labels; `continue` works on the loop around it, so remove `@outer`; to leave an outer loop, move the loops into a function and `return` from it
+AXL001 app/MapIndex.axl:5:42: error: Axolotl has no `[]` indexing; call `get` on a map: `m.get("a")`
+AXL001 app/MapIndexAssign.axl:6:6: error: Axolotl has no `[]` indexing; call `put` on a map: `m.put("a", 1)`
 AXL001 app/NamedArguments.axl:6:24: error: Axolotl has no named arguments; pass the values in the order of the parameters
 AXL001 app/NamedRange.axl:6:20: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
 AXL001 app/NotInKotlin.axl:5:44: error: Axolotl has no `!in`; write `!xs.contains(x)`
@@ -41,6 +44,7 @@ AXL001 app/ScopeRun.axl:3:35: error: Axolotl has no `run`; keep the object in a 
 AXL001 app/ScopeTakeIf.axl:3:46: error: Axolotl has no `takeIf`; test the value with `if`: `val v = if (...) s else null`
 AXL001 app/ScopeWith.axl:4:13: error: Axolotl has no `with`; keep the object in a `val` and call its methods on it: `val v = s`
 AXL001 app/SealedClass.axl:3:8: error: a sealed type is a `sealed interface Shape`; its data classes implement it: `: Shape`
+AXL001 app/SealedObject.axl:5:1: error: Axolotl has no `object`; for a case without values, as of a sealed interface, write an empty data class, `data class Look() : Event`, or an enum that implements the interface
 AXL001 app/TextBlock.axl:3:20: error: Axolotl has no raw strings or text blocks (`"""`); write one string with `\n`, or join the lines with `+`
 AXL001 app/TopLevelVar.axl:3:1: error: top-level values cannot change; use `val`, or keep the state in a class
 AXL001 app/TrailingComma.axl:5:11: error: Axolotl has no trailing comma; remove the `,` after the last parameter
@@ -52,4 +56,8 @@ AXL001 app/Typealias.axl:3:1: error: Axolotl has no `typealias`; write the type 
 AXL001 app/UnderscoreParameter.axl:9:35: error: Axolotl has no `_` for a parameter that is not used; name it: `{ k -> ... }`
 AXL001 app/UnderscoreParameter.axl:10:22: error: Axolotl has no `_` for a parameter that is not used; name it: `{ k, v -> ... }`
 AXL001 app/Until.axl:5:19: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
+AXL001 app/UseLambda.axl:8:23: error: Axolotl has no `.use { }`; a `use` block closes the resource after it: `use (val r = reader) { ... }`
 AXL001 app/Vararg.axl:3:11: error: a class parameter or field cannot be `vararg`; declare it as a `List`, and to let a class take the values one by one, add `constructor(vararg xs: ...) = this(xs)`
+AXL001 app/WhenGuard.axl:8:15: error: a `when` arm has no guard; test both in a `when` without a subject: `when { s is Square && s.side > 3 -> ... }`
+AXL001 app/WhenRange.axl:4:8: error: Axolotl has no ranges; test the bounds in a `when` without a subject: `when { n >= 1 && n <= 3 -> ... }`
+AXL001 app/WhenUntil.axl:4:10: error: Axolotl has no ranges; test the bounds in a `when` without a subject: `when { n >= 0 && n < 3 -> ... }`
