@@ -101,6 +101,9 @@ public final class DiagnosticsPlugin implements Plugin {
             new FrameworkCalls((BasicJavacTask) task);
             new HiddenStatics((BasicJavacTask) task);
         }
+        if (RecordConstructors.available()) {
+            task.addTaskListener(new RecordConstructors());
+        }
         NullChecker nullChecker = new NullChecker(task, strict, trusted, nullAwayReports);
         InitCycles initCycles = new InitCycles(task);
         task.addTaskListener(nullChecker);

@@ -743,6 +743,84 @@ class AxlBuildTest {
         assertTrue(broken.stream().anyMatch(m -> m.startsWith("Legacy.java:5:16 incompatible types")), broken.toString());
     }
 
+    @Test
+    void keepsNullableTypeArgumentsOfRecordConstructorsInClasses(@TempDir Path tmp) throws Exception {
+        // javac 21 writes the annotation of such an argument of a compact constructor's parameter for the field, which
+        // made a later build that reads the class see `List<String>` and reject the `List<String?>` it passes.
+        Path library = tmp.resolve("library");
+        Files.createDirectories(library.resolve("app"));
+        String header = "package app\n\nimport java.util.List\nimport java.util.Map\n\n";
+        Files.writeString(library.resolve("app/Box.axl"), header + "data class Box(val items: List<String?>)\n");
+        Files.writeString(library.resolve("app/Table.axl"), header + "data class Table(val cells: Map<String, Int?>, val label: String)\n");
+        Files.writeString(library.resolve("app/Grid.axl"), header + "data class Grid(val rows: List<List<String?>>, val first: String?)\n");
+        Files.writeString(library.resolve("app/Wrapper.axl"), header + "data class Wrapper<T>(val values: List<T?>)\n");
+        Files.writeString(library.resolve("app/Checked.axl"), header + """
+                data class Checked(val names: List<String?>) {
+                    init {
+                        if (names.size() > 9) {
+                            throw IllegalArgumentException("too many")
+                        }
+                    }
+                }
+                """);
+        Files.writeString(library.resolve("app/Plain.java"), """
+                package app;
+
+                import java.util.List;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.Nullable;
+
+                @NullMarked
+                public record Plain(List<@Nullable String> items) {
+                    public Plain {
+                        java.util.Objects.requireNonNull(items);
+                    }
+                }
+                """);
+        assertEquals(List.of(), messages(new AxlBuild(library, tmp.resolve("library-generated"), tmp.resolve("library-classes")).run()));
+
+        Path user = tmp.resolve("user");
+        Files.createDirectories(user.resolve("app"));
+        Files.writeString(user.resolve("app/Make.axl"), """
+                package app
+
+                import java.util.List
+                import java.util.Map
+
+                fn box(xs: List<String?>) -> Box = Box(xs)
+
+                fn table(m: Map<String, Int?>) -> Table = Table(m, "t")
+
+                fn grid(rows: List<List<String?>>) -> Grid = Grid(rows, null)
+
+                fn wrap(xs: List<String?>) -> Wrapper<String> = Wrapper<String>(xs)
+
+                fn checked(xs: List<String?>) -> Checked = Checked(xs)
+
+                fn plain(xs: List<String?>) -> Plain = Plain(xs)
+
+                fn count(b: Box) -> Int = b.items().size() + 1
+                """);
+        // NullAway reads the constructor of the jar for Java callers as well.
+        Files.writeString(user.resolve("app/Caller.java"), """
+                package app;
+
+                import java.util.List;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.Nullable;
+
+                @NullMarked
+                public class Caller {
+                    public static Box make(List<@Nullable String> xs) {
+                        return new Box(xs);
+                    }
+                }
+                """);
+        List<String> errors = messages(new AxlBuild(user, tmp.resolve("user-generated"), tmp.resolve("user-classes"))
+                .classpath(List.of(tmp.resolve("library-classes"))).checkJava(true).run());
+        assertEquals(List.of(), errors);
+    }
+
     private static List<String> messages(AxlBuild.Result result) {
         return result.diagnostics().stream()
                 .map(d -> Path.of(d.file()).getFileName() + ":" + d.line() + ":" + d.column() + " " + d.message()).toList();
