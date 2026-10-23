@@ -1,0 +1,5 @@
+package app
+
+import java.util.List
+
+fn total(xs: List<Long>) -> Long = xs.stream().mapToLong { it }.sum()

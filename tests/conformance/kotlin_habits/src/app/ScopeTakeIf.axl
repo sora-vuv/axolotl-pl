@@ -1,0 +1,3 @@
+package app
+
+fn nonEmpty(s: String) -> String? = s.takeIf { !it.isEmpty() }

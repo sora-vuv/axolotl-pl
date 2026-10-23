@@ -2,7 +2,7 @@ AXL001 app/AsCast.axl:3:31: error: Axolotl has no casts; test the type with `is`
 AXL001 app/BacktickName.axl:6:29: error: backticks quote only a name that is an Axolotl keyword, such as Mockito's `when`; write this one as it is: `System.in`
 AXL001 app/ClassReference.axl:4:19: error: Axolotl has no `::class`; the class of a type is `String.class`
 AXL001 app/ColonResult.axl:3:13: error: the result type comes after `->`: `fn f(...) -> Int`
-AXL001 app/Companion.axl:4:5: error: Axolotl has no `object`; functions and values at the top of a file are already shared by the whole program
+AXL001 app/Companion.axl:4:5: error: Axolotl has no `companion object`; write its functions and values at the top of the file, outside the class: they are shared by the whole program, as in `fn create() -> ...`
 AXL001 app/Const.axl:3:1: error: Axolotl has no `const`; a top-level `val` is already constant, so remove `const`
 AXL001 app/Constructor.axl:3:11: error: write the parameters right after the class name: `class Box(val v: Int)`
 AXL001 app/DataClassVar.axl:3:30: error: a data class cannot change; declare its fields with `val`
@@ -34,6 +34,10 @@ AXL001 app/Ranges.axl:4:18: error: Axolotl has no ranges (`until`, `..`) outside
 AXL001 app/ReturnLabel.axl:6:32: error: Axolotl has no labels; a `return` in a lambda ends only the lambda, so remove `@forEach`
 AXL001 app/SafeAsCast.axl:3:32: error: Axolotl has no casts; test the type with `is`: `if (o is String) { ... }`
 AXL001 app/SafeLet.axl:5:12: error: Axolotl has no `let`; check for null instead: `if (s != null) { ... }`
+AXL001 app/ScopeLet.axl:4:19: error: Axolotl has no `let`; keep the value in a `val` and use it in the statements after: `val v = s`
+AXL001 app/ScopeRun.axl:3:35: error: Axolotl has no `run`; keep the object in a `val` and call its methods on it: `val v = s`
+AXL001 app/ScopeTakeIf.axl:3:46: error: Axolotl has no `takeIf`; test the value with `if`: `val v = if (...) s else null`
+AXL001 app/ScopeWith.axl:4:13: error: Axolotl has no `with`; keep the object in a `val` and call its methods on it: `val v = s`
 AXL001 app/SealedClass.axl:3:8: error: a sealed type is a `sealed interface Shape`; its data classes implement it: `: Shape`
 AXL001 app/TextBlock.axl:3:20: error: Axolotl has no raw strings or text blocks (`"""`); write one string with `\n`, or join the lines with `+`
 AXL001 app/TopLevelVar.axl:3:1: error: top-level values cannot change; use `val`, or keep the state in a class
@@ -41,6 +45,7 @@ AXL001 app/TrailingComma.axl:5:11: error: Axolotl has no trailing comma; remove 
 AXL001 app/TrailingCommaArgument.axl:8:10: error: Axolotl has no trailing comma; remove the `,` after the last argument
 AXL001 app/TrailingLambda.axl:7:16: error: a lambda argument goes inside the parentheses: `xs.forEach({ ... })`; for a collection, use a pipe: `xs |> forEach { ... }`
 AXL001 app/TrailingLambdaCall.axl:4:12: error: a lambda argument goes inside the parentheses: `run({ ... })`
+AXL001 app/TrailingLambdaValue.axl:5:58: error: a lambda argument goes inside the parentheses: `.mapToLong({ ... })`
 AXL001 app/Typealias.axl:3:1: error: Axolotl has no `typealias`; write the type itself
 AXL001 app/UnderscoreParameter.axl:9:35: error: Axolotl has no `_` for a parameter that is not used; name it: `{ k -> ... }`
 AXL001 app/UnderscoreParameter.axl:10:22: error: Axolotl has no `_` for a parameter that is not used; name it: `{ k, v -> ... }`

@@ -1,0 +1,6 @@
+package app
+
+fn size(s: String) -> Int {
+    val n = s.let { it.length() }
+    return n
+}

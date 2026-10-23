@@ -398,13 +398,17 @@ final class Habits {
                     || type(tokens, SourceParser.previousCode(tokens, i)) == AxolotlLexer.RBRACE) ? "write `else if`" : null;
             case "f" -> followedBy(tokens, i, AxolotlLexer.STRING_LITERAL)
                     ? "Axolotl has no f-strings; join the parts with `+`: `\"n=\" + n`" : null;
-            case "object", "companion" -> startsLine(tokens, i) && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.LBRACE)
-                    ? "Axolotl has no `object`; functions and values at the top of a file are already shared by the "
-                    + "whole program" : null;
+            case "companion" -> startsLine(tokens, i) && next == AxolotlLexer.IDENTIFIER && text(tokens, nextIndex).equals("object")
+                    ? "Axolotl has no `companion object`; write its functions and values at the top of the file, outside the "
+                    + "class: they are shared by the whole program, as in `fn create() -> ...`"
+                    : startsLine(tokens, i) && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.LBRACE) ? OBJECT : null;
+            case "object" -> startsLine(tokens, i) && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.LBRACE) ? OBJECT : null;
             default -> foreignDeclaration(tokens, i, text, next);
         };
     }
 
+    private static final String OBJECT = "Axolotl has no `object`; functions and values at the top of a file are already "
+            + "shared by the whole program";
     private static final String AND_OR_NOT = "write `&&`, `||` and `!` instead of `and`, `or` and `not`";
 
     /**

@@ -436,25 +436,44 @@ public final class SourceParser {
         return null;
     }
 
+    // Kotlin's scope functions, with the Axolotl form; `$x` stands for the receiver.
     private static final Map<String, String> KOTLIN_SCOPE = Map.of(
             "repeat", "count with `for (_ in 0 until n) { ... }`",
             "apply", "keep the object in a `val` and call its methods one by one",
             "also", "keep the object in a `val` and use it in the statements after",
-            "takeIf", "test the value with `if`");
+            "let", "keep the value in a `val` and use it in the statements after: `val v = $x`",
+            "run", "keep the object in a `val` and call its methods on it: `val v = $x`",
+            "with", "keep the object in a `val` and call its methods on it: `val v = $x`",
+            "takeIf", "test the value with `if`: `val v = if (...) $x else null`",
+            "takeUnless", "test the value with `if`: `val v = if (...) null else $x`");
 
-    /** Kotlin's `xs.forEach { ... }` and `s?.let { ... }`. */
+    /** Kotlin's `xs.forEach { ... }`, `xs.stream().mapToLong { ... }` and `s?.let { ... }`. */
     private static String trailingLambda(CommonTokenStream tokens, Token name) {
         Token dot = previousToken(tokens, name);
-        if (dot != null && dot.getType() == AxolotlLexer.SAFE_DOT && name.getText().equals("let")) {
-            return "Axolotl has no `let`; check for null instead: `if (s != null) { ... }`";
-        }
-        String scope = KOTLIN_SCOPE.get(name.getText());
-        if (scope != null) {
-            return "Axolotl has no `" + name.getText() + "`; " + scope;
-        }
         boolean member = dot != null && (dot.getType() == AxolotlLexer.DOT || dot.getType() == AxolotlLexer.SAFE_DOT);
         Token receiver = member ? previousToken(tokens, dot) : null;
-        String owner = receiver != null && receiver.getType() == AxolotlLexer.IDENTIFIER ? receiver.getText() + dot.getText() : "";
+        String value = receiver != null && receiver.getType() == AxolotlLexer.IDENTIFIER ? receiver.getText() : "x";
+        if (dot != null && dot.getType() == AxolotlLexer.SAFE_DOT && name.getText().equals("let")) {
+            return "Axolotl has no `let`; check for null instead: `if (" + value + " != null) { ... }`";
+        }
+        // Kotlin's `with` and `repeat` are not members and take an argument, the others take none: `builder.with { ... }`
+        // and `run(1) { ... }` call functions of their own.
+        boolean arguments = tokens.get(nextCode(tokens.getTokens(), name.getTokenIndex())).getType() == AxolotlLexer.LPAREN;
+        boolean kotlinForm = Set.of("with", "repeat").contains(name.getText()) ? !member && arguments : !arguments;
+        String scope = kotlinForm ? KOTLIN_SCOPE.get(name.getText()) : null;
+        if (scope != null && name.getText().equals("with")) {
+            // `with(s) { ... }` names the object in its argument.
+            int open = nextCode(tokens.getTokens(), name.getTokenIndex());
+            int argument = nextCode(tokens.getTokens(), open);
+            boolean named = tokens.get(argument).getType() == AxolotlLexer.IDENTIFIER
+                    && tokens.get(nextCode(tokens.getTokens(), argument)).getType() == AxolotlLexer.RPAREN;
+            value = named ? tokens.get(argument).getText() : value;
+        }
+        if (scope != null) {
+            return "Axolotl has no `" + name.getText() + "`; " + scope.replace("$x", value);
+        }
+        // A receiver that is not a name, as in `xs.stream().mapToLong { ... }`, is left out.
+        String owner = !member ? "" : receiver.getType() == AxolotlLexer.IDENTIFIER ? receiver.getText() + dot.getText() : dot.getText();
         String hint = "a lambda argument goes inside the parentheses: `" + owner + name.getText() + "({ ... })`";
         return member && PIPE_STAGES.contains(name.getText())
                 ? hint + "; for a collection, use a pipe: `xs |> " + name.getText() + " { ... }`" : hint;
@@ -692,6 +711,12 @@ public final class SourceParser {
         if (previous != null && previous.getType() == AxolotlLexer.RPAREN && at.getType() != AxolotlLexer.LBRACE
                 && controlWord(tokens, previous) != null) {
             return needsBraces(controlWord(tokens, previous));
+        }
+        // Kotlin's trailing lambda after a member, as in `xs.stream().mapToLong { it }.sum()` in a value.
+        Token beforeName = previous != null && previous.getType() == AxolotlLexer.IDENTIFIER ? previousToken(tokens, previous) : null;
+        if (at.getType() == AxolotlLexer.LBRACE && beforeName != null
+                && (beforeName.getType() == AxolotlLexer.DOT || beforeName.getType() == AxolotlLexer.SAFE_DOT)) {
+            return trailingLambda(tokens, previous);
         }
         if (previous != null && previous.getType() == AxolotlLexer.WHEN && at.getType() == AxolotlLexer.LBRACE) {
             return "`when` needs a subject in parentheses: `when (x) { ... }`; test conditions with `if` and `else if`";
