@@ -1,0 +1,45 @@
+package app
+
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CharsetDecoder
+import java.nio.charset.CharsetEncoder
+import java.sql.ResultSet
+import java.sql.SQLException
+import java.time.DayOfWeek
+import java.util.ArrayList
+import java.util.EnumSet
+import java.util.Properties
+import java.util.logging.Logger
+import java.util.regex.Matcher
+
+// JDK methods whose documentation promises a value, which strict mode trusts without being told, and the methods that
+// StringBuilder inherits from its package-private base class.
+fn tail(text: StringBuilder) -> String = text.substring(2) + text.subSequence(0, 1)
+
+fn whole(matcher: Matcher) -> String = matcher.group()
+
+fn logger() -> Logger = Logger.getLogger("app")
+
+fn days() -> EnumSet<DayOfWeek> = EnumSet.of(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
+
+fn names(properties: Properties) -> Int = properties.stringPropertyNames().size() + properties.propertyNames().hashCode()
+
+fn encoded(encoder: CharsetEncoder, text: String) -> Result<Int, CharacterCodingException> =
+    attempt encoder.encode(CharBuffer.wrap(text)).limit() else e: CharacterCodingException -> e
+
+fn decoded(decoder: CharsetDecoder) -> Result<String, CharacterCodingException> =
+    attempt decoder.decode(ByteBuffer.allocate(1)).toString() else e: CharacterCodingException -> e
+
+fn columns(rows: ResultSet) -> Result<Int, SQLException> = attempt rows.getMetaData().getColumnCount() else e: SQLException -> e
+
+// The comparator of `sort` gets the elements of the list.
+fn byLength(words: ArrayList<String>) {
+    words.sort({ a, b -> a.length() - b.length() })
+}
+
+// What may still be null stays untrusted: a group that matched nothing and the name of an anonymous logger.
+fn group(matcher: Matcher) -> String = matcher.group(1)
+
+fn loggerName() -> String = Logger.getAnonymousLogger().getName()

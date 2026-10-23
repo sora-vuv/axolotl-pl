@@ -122,7 +122,7 @@ final class NullChecker implements TaskListener {
     // keys and values that are there, so the type arguments of the receiver say whether they may be null. Not `compute`,
     // which passes null for a missing value.
     private static final Set<String> COLLECTION_CALLBACKS = Set.of("forEach", "removeIf", "replaceAll", "computeIfAbsent",
-            "computeIfPresent", "merge");
+            "computeIfPresent", "merge", "sort");
     // Trusted JDK methods that call their function with null: `handle` and `whenComplete` give the result or the
     // exception and null for the other, `compute` gives null for a missing value.
     private static final Set<String> NULL_PASSING = Set.of("java.util.concurrent.CompletableFuture.handle",

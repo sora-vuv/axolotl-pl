@@ -71,9 +71,12 @@ public final class JavaNullness {
             "java.lang.Throwable.getMessage/0", "java.lang.Throwable.getLocalizedMessage/0", "java.lang.Throwable.getCause/0");
 
     // JDK classes none of whose methods return null: strings, numbers, immutable values, factories and
-    // helpers. A method of one that does return null is listed in NULLABLE_IN_TRUSTED.
+    // helpers. A method of one that does return null is listed in NULLABLE_IN_TRUSTED. A method is named by the
+    // class that declares it, so the package-private AbstractStringBuilder stands for the `substring` and
+    // `subSequence` that StringBuilder and StringBuffer inherit from it.
     private static final Set<String> NEVER_NULL_CLASSES = Set.of(
-            "java.lang.String", "java.lang.StringBuilder", "java.lang.StringBuffer", "java.lang.CharSequence",
+            "java.lang.String", "java.lang.StringBuilder", "java.lang.StringBuffer", "java.lang.AbstractStringBuilder",
+            "java.lang.CharSequence",
             "java.lang.Math", "java.lang.StrictMath", "java.lang.Object", "java.lang.Enum", "java.lang.Record",
             "java.lang.Runtime", "java.lang.Process", "java.lang.StackTraceElement", "java.lang.StackWalker",
             "java.util.Arrays", "java.util.Collections", "java.util.Objects", "java.util.Optional", "java.util.OptionalInt",
@@ -98,17 +101,20 @@ public final class JavaNullness {
     // Packages none of whose methods return null: values of java.time and java.math, formats of java.text.
     private static final Set<String> NEVER_NULL_PACKAGES = Set.of("java.time", "java.time.format", "java.time.temporal",
             "java.time.chrono", "java.time.zone", "java.text", "java.math", "java.net.http");
-    // The methods of those classes and packages that do return null when there is nothing to give.
+    // The methods of those classes and packages that do return null when there is nothing to give, by name or by
+    // name and number of parameters: a numbered or named group may match nothing, the whole match `group()` may not.
     private static final Set<String> NULLABLE_IN_TRUSTED = Set.of(
             "java.util.Scanner.findInLine", "java.util.Scanner.findWithinHorizon",
-            "java.util.regex.Matcher.group", "java.util.regex.MatchResult.group", "java.io.BufferedReader.readLine",
+            "java.util.regex.Matcher.group/1", "java.util.regex.MatchResult.group/1", "java.io.BufferedReader.readLine",
             "java.io.File.getParent", "java.io.File.getParentFile", "java.io.File.list", "java.io.File.listFiles",
             "java.nio.file.Files.probeContentType", "java.nio.file.Files.getAttribute", "java.nio.file.Path.getFileName",
             "java.nio.file.Path.getParent", "java.nio.file.Path.getRoot", "java.util.concurrent.ForkJoinPool.getUncaughtExceptionHandler",
             "java.time.format.DateTimeFormatter.getZone", "java.time.format.DateTimeFormatter.getResolverFields",
             "java.time.chrono.Chronology.getCalendarType", "java.time.zone.ZoneRules.getTransition",
             "java.time.zone.ZoneRules.nextTransition", "java.time.zone.ZoneRules.previousTransition");
-    // Collection views, iterators and copies, which every implementation gives; found through the supertypes.
+    // Collection views, iterators and copies, which every implementation gives, and what the documentation of the
+    // others promises: the keys of a Properties, a newly allocated buffer, the columns of a result set. Found through
+    // the supertypes.
     private static final Set<String> NEVER_NULL_MEMBERS = Set.of("java.util.Map.entrySet/0", "java.util.Map.keySet/0",
             "java.util.Map.values/0", "java.lang.Iterable.iterator/0", "java.lang.Iterable.spliterator/0",
             "java.util.Collection.toArray/0", "java.util.Collection.toArray/1", "java.util.Collection.stream/0",
@@ -121,7 +127,9 @@ public final class JavaNullness {
             "java.util.NavigableMap.descendingKeySet/0", "java.util.SortedSet.headSet/1", "java.util.SortedSet.tailSet/1",
             "java.util.SortedSet.subSet/2", "java.util.NavigableSet.headSet/2", "java.util.NavigableSet.tailSet/2",
             "java.util.NavigableSet.subSet/4", "java.util.NavigableSet.descendingSet/0", "java.util.NavigableSet.descendingIterator/0",
-            "java.util.Deque.descendingIterator/0");
+            "java.util.Deque.descendingIterator/0", "java.util.Properties.propertyNames/0",
+            "java.util.Properties.stringPropertyNames/0", "java.nio.charset.CharsetEncoder.encode/1",
+            "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0");
     // The getters of Class and the reflection classes that the specification makes non-null; the others,
     // such as getAnnotation, getSuperclass, getEnumConstants or getRecordComponents, return null for a class
     // that has no such thing.
@@ -213,7 +221,7 @@ public final class JavaNullness {
      * specification makes non-null. Without them strict mode would flag `s.trim().length()`,
      * `for (e in m.entrySet())` and `pool.submit({ -> ... })`.
      * Methods that return null for a missing value stay untrusted: `Map.get`, `Queue.poll`,
-     * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`...
+     * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`...
      * The same goes for what Jackson and the Servlet API document as never null, such as `JsonNode.path`
      * and `HttpServletRequest.getRequestURI`, while `JsonNode.get` and `getHeader` stay untrusted.
      *
@@ -225,7 +233,7 @@ public final class JavaNullness {
         if (name.equals("toString") && arity == 0) {
             return true;
         }
-        if (NULLABLE_IN_TRUSTED.contains(type + "." + name)) {
+        if (NULLABLE_IN_TRUSTED.contains(type + "." + name) || NULLABLE_IN_TRUSTED.contains(type + "." + name + "/" + arity)) {
             return false;
         }
         if (NEVER_NULL_PACKAGES.contains(pkg)) {
@@ -242,6 +250,8 @@ public final class JavaNullness {
                  "java.lang.Short", "java.lang.Byte", "java.lang.Float" -> !name.startsWith("get");
             // `List.of`, `Map.copyOf`, `Map.entry` and the like.
             case "java.util.List", "java.util.Set", "java.util.Map", "java.net.URI", "java.net.URL" -> isStatic;
+            // `EnumSet.of` and `noneOf` make a set, `Logger.getLogger` finds or makes a logger.
+            case "java.util.EnumSet", "java.util.logging.Logger" -> isStatic;
             // `wrap` and `allocate`, which reach the elements of a `CharArray` or `ByteArray`.
             case "java.nio.ByteBuffer", "java.nio.CharBuffer", "java.nio.ShortBuffer", "java.nio.IntBuffer", "java.nio.LongBuffer",
                  "java.nio.FloatBuffer", "java.nio.DoubleBuffer" -> isStatic;

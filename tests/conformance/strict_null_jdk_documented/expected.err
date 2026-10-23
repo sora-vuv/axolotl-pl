@@ -1,0 +1,2 @@
+AXL104 app/Main.axl:43:48: error: the result of `group(1)` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:45:57: error: the result of `getName()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
