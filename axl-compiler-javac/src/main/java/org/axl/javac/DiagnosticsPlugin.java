@@ -98,6 +98,7 @@ public final class DiagnosticsPlugin implements Plugin {
         if (nullAwayReports != null) {
             new CharacterEquality((BasicJavacTask) task);
             new RecordComponents((BasicJavacTask) task);
+            new FrameworkCalls((BasicJavacTask) task);
         }
         NullChecker nullChecker = new NullChecker(task, strict, trusted, nullAwayReports);
         InitCycles initCycles = new InitCycles(task);
