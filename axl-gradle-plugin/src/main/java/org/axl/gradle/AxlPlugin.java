@@ -46,7 +46,7 @@ public class AxlPlugin implements Plugin<Project> {
         axl.getParamChecks().convention(true);
         axl.getAllOpen().convention(List.of());
         axl.getSmap().convention(true);
-        axl.getStrictNull().convention(false);
+        axl.getStrictNull().convention(true);
         axl.getTrustedPackages().convention(List.of());
 
         // Public .axl functions use axl.lang types, so consumers of a library need the runtime to compile.

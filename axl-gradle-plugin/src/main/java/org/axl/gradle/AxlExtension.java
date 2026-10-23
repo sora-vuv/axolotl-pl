@@ -43,7 +43,10 @@ public abstract class AxlExtension {
      */
     public abstract Property<Boolean> getSmap();
 
-    /** Treats values from Java code without nullness annotations as nullable. */
+    /**
+     * Treats values from Java code without nullness annotations as nullable, which is the default; `false` takes them as
+     * non-null, as NullAway does.
+     */
     public abstract Property<Boolean> getStrictNull();
 
     /**

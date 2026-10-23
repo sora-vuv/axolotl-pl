@@ -448,16 +448,19 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
-    void strictNullFlagsUncheckedJavaValues() throws IOException {
+    void strictNullFlagsUncheckedJavaValuesUnlessTurnedOff() throws IOException {
         Path build = project.resolve("app/build.gradle.kts");
-        Files.writeString(build, Files.readString(build) + "\naxl {\n    strictNull = true\n}\n");
+        String original = Files.readString(build);
         Path main = project.resolve("app/src/main/axl/app/Main.axl");
         Files.writeString(main, Files.readString(main).replace("println(title(\" Hello Axolotl \"))",
                 "val name = Character.getName(65)\n    println(name.length())"));
         BuildResult result = gradle(":app:compileJava").buildAndFail();
         assertTrue(result.getOutput().contains(main.toAbsolutePath() + ":8:18: error: `name` may be null"), result.getOutput());
 
-        Files.writeString(build, Files.readString(build) + "\naxl {\n    trustedPackages = listOf(\"java.lang.Character\")\n}\n");
+        Files.writeString(build, original + "\naxl {\n    trustedPackages = listOf(\"java.lang.Character\")\n}\n");
+        gradle(":app:compileJava").build();
+
+        Files.writeString(build, original + "\naxl {\n    strictNull = false\n}\n");
         gradle(":app:compileJava").build();
     }
 
@@ -465,7 +468,7 @@ class AxlPluginFunctionalTest {
     void strictNullCanDifferBetweenSourceSets() throws IOException {
         Path build = project.resolve("core/build.gradle.kts");
         Files.writeString(build, Files.readString(build)
-                + "\naxl {\n    strictNull = true\n    trustedPackages = listOf(\"core.Slugs\")\n}\n");
+                + "\naxl {\n    trustedPackages = listOf(\"core.Slugs\")\n}\n");
         Path fixtures = project.resolve("core/src/test/axl/core/Fixtures.axl");
         Files.writeString(fixtures, Files.readString(fixtures) + "\nfn letter() -> Int = Character.getName(65).length()\n");
         BuildResult result = gradle(":core:compileTestJava").buildAndFail();
@@ -634,7 +637,7 @@ class AxlPluginFunctionalTest {
         gradle(":core:axlLspConfig").build();
         String json = Files.readString(project.resolve("core/build/axl/axl.json"));
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/axl"))), json);
-        assertTrue(json.contains("\"strictNull\": false"), json);
+        assertTrue(json.contains("\"strictNull\": true"), json);
         assertTrue(json.contains("\"trustedPackages\": []"), json);
         assertTrue(json.contains("\"allOpen\": [\"core.Proxied\"]"), json);
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/java"))), json);
