@@ -649,7 +649,8 @@ fn doubled(s: String) -> Result<Int, String> {
 - `attempt X else e -> Y` runs `X`; an `Exception` becomes `Err(Y)`. Without a name the exception
   is not available: `attempt X else Y`.
 - `try r` unwraps an `Ok`, or returns the `Err` from the enclosing function, which must return
-  `Result`.
+  `Result` with the same error type or a subtype of it, such as a class that implements the sealed interface the
+  function returns; convert any other error first with `mapErr`: `try parse(s).mapErr({ code -> "error " + code })`.
 - After `if (r is Err) { ...; return }` the `r` is an `Ok` and `r.value()` reads its value; after
   `if (r is Ok) { return }` it is an `Err` and `r.error()` reads the error, as in the `else` branch of such an `if`.
   (`r` must be a `val` or a parameter.)
@@ -672,25 +673,11 @@ fn doubled(s: String) -> Result<Int, String> {
   `Thread.sleep(1L)` are called when they declare a checked exception. The handler is a call or a `throw`,
   or one of the exits below.
 
-### Common errors
-
-- The error type of `try` must be the function's error type or a subtype of it, such as a class that implements
-  the sealed interface the function returns; convert any other error first with `mapErr`:
-  `try parse(s).mapErr({ code -> "error " + code })`.
-- `try` is not allowed inside a lambda or `attempt` (it would return from the lambda), after `?.`
-  and in `return try e` (write `return e`).
-- An `if` or `when` with an `Ok(...)` or `Err(...)` branch, also in an `else if` or a nested `if`,
-  takes its type from where it goes, a result or a `val` with a type:
-  `val r: Result<Int, String> = if (c) Ok(1) else Err("x")`. Java cannot find the type of
-  `val r = if (c) Ok(1) else Err("x")`, which is therefore an error, also when another branch is a
-  `Result` such as `attempt ...`. A `map` stage whose lambda builds them takes the element type from
-  `val rs: List<Result<Int, String>> = xs |> map { ... }`.
-- The handler of a value `attempt` is one expression; to run statements when it fails, keep the `Result`
-  (`val r = attempt ... else e -> e`), then `if (r is Err) { ...; return }`.
-- `Y` is the error of the `Result` and cannot be `null` unless the error type is written with `?`:
-  `val r: Result<String?, Exception?> = attempt ... else e -> null`.
-- A helper that always throws, such as `Assertions.fail`, is not an exit: after it the compiler still wants a value
-  or a `return`. Write `throw AssertionError("...")` instead.
+An `if` or `when` with an `Ok(...)` or `Err(...)` branch, also in an `else if` or a nested `if`, takes its type from
+where it goes, a result type or a `val` with a type: `val r: Result<Int, String> = if (c) Ok(1) else Err("x")`. A `map`
+stage whose lambda builds them takes the element type from `val rs: List<Result<Int, String>> = xs |> map { ... }`.
+A helper that always throws, such as `Assertions.fail`, is not an exit: after it the compiler still wants a value
+or a `return`. Write `throw AssertionError("...")` instead.
 
 ### Typed handlers and exits
 
@@ -707,23 +694,19 @@ The handler of an `attempt` statement may also leave the loop or the function: `
 the `return` value. These exits stand only on a line of its own, not in `val r = attempt ...`, and `break` and
 `continue` not inside a lambda or a `when` that gives a value.
 
-Edge cases:
+`try` binds like a unary operator and works anywhere in an expression:
+`Ok(try a() + try b())`, `if (try ready()) { ... }`, `while (try more()) { ... }`.
+Operands to its left are evaluated first, in order. `&&`, `||` and `?:` evaluate a `try` on their
+right side only when they need it.
 
-- Alone in a lambda, `{ -> attempt Thread.sleep(1L) else e -> println(e) }`, an `attempt` is the lambda's statement
-  too, except in a pipe stage that gives a value, such as `map`, where it is the value.
-- `try` binds like a unary operator and works anywhere in an expression:
-  `Ok(try a() + try b())`, `if (try ready()) { ... }`, `while (try more()) { ... }`.
-  Operands to its left are evaluated first, in order. `&&`, `||` and `?:` evaluate a `try` on their
-  right side only when they need it.
-- Narrowing after `is Err` and `is Ok` holds as well for a sealed interface of the build with two implementations:
-  after `if (o is None) { return }` an `Option<T>` is a `Some`, and `if (o is None) "none" else o.value()` reads the
-  value in its `else`.
+Narrowing after `is Err` and `is Ok` holds as well for a sealed interface of the build with two implementations:
+after `if (o is None) { return }` an `Option<T>` is a `Some`, and `if (o is None) "none" else o.value()` reads the
+value in its `else`.
 
 ### Checked exceptions
 
 Axolotl has no `throws` clause. A call that can throw a checked exception goes inside an `attempt`, or in a `use`
-whose `else` handles it; elsewhere it is an error: "this call can throw `IOException`, which Axolotl functions
-cannot pass on". This holds for functions, methods and lambdas alike.
+whose `else` handles it; elsewhere it is an error. This holds for functions, methods and lambdas alike.
 
 Four places may let a checked exception through, because a Java signature declares it:
 
@@ -770,10 +753,6 @@ fn firstLine(path: Path) -> Result<String, String> {
 Java's try-with-resources. The `else` handles what opening, the block or `close()` throws: a call, a `throw`, or
 `return`, `break` or `continue`, as the `else` of an `attempt` on a line of its own.
 
-Common errors: the `else` is needed when `close()` declares a checked exception. Without it, the error names the
-resource whose `close()` throws: `close()` of `BufferedReader` can throw `IOException`. A typed `else e: IOException ->`
-catches only that class.
-
 `use (hold(lock)) { ... }` holds a resource that the block does not read, such as a lock or a scope, in place of
 Java's `finally`: `hold` is your own function that gives an `AutoCloseable`, such as `fn hold(lock: Lock) -> Locked {
 lock.lock(); return Locked(lock) }` with `class Locked(private val lock: Lock) : AutoCloseable { fn close() {
@@ -813,28 +792,21 @@ Circle } |> map { it.radius }` is a `List<Double>`, and `filter { it is Circle }
 `Ok`, `Err` and a generic data class keep the type arguments of the elements: `results |> filter { it is Ok }
 |> map { it.value() }` on a `List<Result<Int, String>>` is a `List<Int>`.
 
-Common errors:
+A `map` that gives null builds a list whose elements may be null. Stored in a `val` without a written type
+or in a list written with `?`, or followed by stages such as `count`, `first`, `filter` or another `map`, the
+nulls are kept and checked where the elements are used (`sorted` without a comparator needs elements that are
+not null). Where the list must hold non-null elements, such as `val xs: List<String> = ...` or a field, the
+`map` is an error; `filter { it != null }` right after the `map` drops the nulls and gives a list without them.
 
-- A `map` that gives null builds a list whose elements may be null. Stored in a `val` without a written type
-  or in a list written with `?`, or followed by stages such as `count`, `first`, `filter` or another `map`, the
-  nulls are kept and checked where the elements are used (`sorted` without a comparator needs elements that are
-  not null). Where the list must hold non-null elements, such as `val xs: List<String> = ...` or a field, the
-  `map` gets the error "`map` may produce null here, but the list it builds cannot hold nulls";
-  `filter { it != null }` right after the `map` drops the nulls and gives a list without them.
-- A pipe stored in a typed `val` or returned from a function may give a supertype of what `map` gives:
-  `val shapes: List<Shape> = xs |> map { Dot(it) }`, when only `distinct`, `limit` or `skip` follow the `map`.
-  Passed straight as an argument it does not; store it in a typed `val` first. A pipe whose `map` may give null,
-  passed straight as an argument, even to a `List<String?>` parameter, gets the error above; store it in a `val`
-  first.
+A pipe stored in a typed `val` or returned from a function may give a supertype of what `map` gives:
+`val shapes: List<Shape> = xs |> map { Dot(it) }`, when only `distinct`, `limit` or `skip` follow the `map`.
+Passed straight as an argument it does not; store it in a typed `val` first. A pipe whose `map` may give null,
+passed straight as an argument, even to a `List<String?>` parameter, is an error; store it in a `val` first.
 
-Edge cases:
-
-- `|>` also takes a `Stream` whose type the code tells (`Stream.of`, `xs.stream()`, `Files.lines(p)`,
-  `val s: Stream<String> = ...`) as it is. A stream of numbers, such as `IntStream.range(0, 4)` or
-  `Random().ints(...)`, goes through `|>` after `.boxed()`. The source of a pipe is a collection or a stream,
-  whatever its type is written as.
-- `mapResult` needs a function that returns `Result` and the element type of the list it builds: either the lambda
-  calls a function of the same file that returns `Result<T, E>`, or the result initializes `val name: List<T> = ...`.
+`|>` also takes a `Stream` whose type the code tells (`Stream.of`, `xs.stream()`, `Files.lines(p)`,
+`val s: Stream<String> = ...`) as it is. A stream of numbers, such as `IntStream.range(0, 4)` or
+`Random().ints(...)`, goes through `|>` after `.boxed()`. The source of a pipe is a collection or a stream,
+whatever its type is written as.
 
 ## Working with Java
 
@@ -902,14 +874,9 @@ and Java callers write the same or pass a `String[]`. Java sees the parameter un
 so `@param parts` documents it. In the body `parts` is a `List<String>`, a copy that cannot be changed. To pass the elements of a list, write `join("-", *parts)`. The same `*` passes a list to the varargs of a
 Java method: `String.format("%s-%s", *values)`.
 
-Common errors:
-
-- A list given without `*` is an error where the values cannot be lists.
-- A lone `null` is an error, since Java would take it as the whole array; `vararg xs: String?` takes null values.
-- Only one parameter, the last, can be `vararg`; class parameters, data class fields and lambda parameters cannot. A
-  class takes values one by one with `constructor(vararg names: String) = this(names)`.
-
-Edge cases: `vararg xs: Int` is Java's `int...`. For `*`, the method must be known: the receiver's type is written, it
+Only the last parameter can be `vararg`; class parameters, data class fields and lambda parameters cannot. A class
+takes values one by one with `constructor(vararg names: String) = this(names)`. `vararg xs: Int` is Java's `int...`,
+and `vararg xs: String?` takes null values. For `*`, the method must be known: the receiver's type is written, it
 is created by a constructor, or it is the result of a function with a written result type or of a Java method whose
 overloads agree on it.
 
@@ -931,15 +898,13 @@ An algorithm that needs a fixed-size table of numbers, Java's `int[]` or `long[]
 list of the size it needs: `ArrayList<PathNode?>(Collections.nCopies(size, null))`, read with `get(i)` and written with
 `set(i, node)`.
 
-Common errors: `List.of(Dot(1), Box(2))` kept in a `val` without a type has a type only Java knows; write it:
+`List.of(Dot(1), Box(2))` kept in a `val` without a type has a type only Java knows; write it:
 `val shapes: List<Shape> = ...`. A method that also takes a collection there (`ProcessBuilder(list)`,
 `String.join(",", list)`), or a varargs parameter of `Object` that the list is one value of
 (`String.format("%s", list)`), gets the list; to pass its elements, write `*values`:
-`MessageFormat.format("{0}-{1}", *values)`. The compiler warns about a list given alone to such a parameter.
-
-Edge case: the list becomes an array when every overload of the method with that many arguments that can take a list
-there takes an array of a class, and the code tells that the value is a collection (a written or inferred type, or a
-`val` set from `List.of`, a new collection or a pipe).
+`MessageFormat.format("{0}-{1}", *values)`. The list becomes an array when every overload of the method with that many
+arguments that can take a list there takes an array of a class, and the code tells that the value is a collection (a
+written or inferred type, or a `val` set from `List.of`, a new collection or a pipe).
 
 ### Type tokens
 
