@@ -50,6 +50,9 @@ final class AxlKeywords {
         }
         for (PsiElement parent = position.getParent(); parent != null && !(parent instanceof AxlFile); parent = parent.getParent()) {
             IElementType type = parent.getNode().getElementType();
+            if (type == AxlElementTypes.CONDITION_ARM) {
+                return EXPRESSION;
+            }
             if (type == AxlElementTypes.WHEN_ARM || type == AxlElementTypes.WHEN) {
                 return ARM;
             }

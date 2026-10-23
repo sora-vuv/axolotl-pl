@@ -3284,14 +3284,10 @@ import org.axl.compiler.check.Whens;
         }
     }
     private String conditionalCode(Expr.Conditional c, boolean inLambda) {
-        return conditional(exprIn(c.condition(), inLambda), c, inLambda);
+        return (Lifts.throwsInChain(c) ? throwingChain(c, inLambda) : conditional(exprIn(c.condition(), inLambda), c, inLambda));
     }
     /** The branches are evaluated only when chosen, so they stay expressions; the checker keeps `try` out. */
     private String conditional(String condition, Expr.Conditional c, boolean inLambda) {
-        final var thrown = Lifts.thrownBranch(c);
-        if (thrown != null) {
-            return inlineThrowing(condition, c, thrown, inLambda);
-        }
         final var branches = List.of(c.then(), c.otherwise());
         nestedValues += 1;
         final var thenCode = narrowedValue(whenTrue(c.condition()), () -> remembered(c.then(), inLambda));
@@ -3304,13 +3300,17 @@ import org.axl.compiler.check.Whens;
         return joined(head, " : ", boxedBranch(otherwise, c.otherwise(), branches), thenLine, startLine(c.otherwise())) + ")";
     }
     /**
-     * An `if` value with a branch that throws inside an expression that is not split into statements, such as a lambda of
-     * one expression: a switch expression whose block tests and throws first, then yields the other branch.
+     * An `if` value with a branch that throws where it cannot go before the statement: inside an expression that is not
+     * split into statements, such as a lambda of one expression, or after a test that must come first, as in the
+     * `if (a) 1 else if (b) throw Bad() else 2` a `when` without a subject gives. A switch expression whose block is the
+     * `if` statement, whose branches yield the values or throw.
      */
-    private String inlineThrowing(String condition, Expr.Conditional c, Expr.Throw thrown, boolean inLambda) {
+    private String throwingChain(Expr.Conditional c, boolean inLambda) {
         final var line = c.pos().line();
-        final var thenThrows = withoutParens(c.then()) instanceof Expr.Throw;
-        final var value = (thenThrows ? c.otherwise() : c.then());
+        final var chain = ifOf(c);
+        for (final var tail : java.util.Objects.requireNonNull(Whens.ifValues(chain))) {
+            ifTails.put(tail, WhenForm.VALUE);
+        }
         final var outer = em;
         final var outerCopied = readsCopies;
         em = new Emitter();
@@ -3319,20 +3319,25 @@ import org.axl.compiler.check.Whens;
         em.indent();
         em.line(line, "default -> {");
         em.indent();
-        em.line(line, "if (" + ((thenThrows ? condition : negated(condition))) + ") {");
-        emitThrown(thrown, (thenThrows ? whenTrue(c.condition()) : otherwiseOf(c.condition())));
-        em.line(line, "}");
-        final var narrowing = (thenThrows ? otherwiseOf(c.condition()) : whenTrue(c.condition()));
-        final var valueLine = Math.max(line, startLine(value));
-        em.line(valueLine, "yield " + narrowedValue(narrowing, () -> lifted(valueLine, value).code()) + ";");
+        statement(chain);
         em.dedent();
-        em.line(valueLine, "}");
+        em.line(blockEnd(chain), "}");
         em.dedent();
-        em.line(valueLine, "}");
+        em.line(blockEnd(chain), "}");
         final var code = em.inlined();
         em = outer;
         readsCopies = outerCopied;
         return code;
+    }
+    /** The `if` statement an `if` value reads as, with each value alone in its branch. */
+    private Stmt.If ifOf(Expr.Conditional c) {
+        final var otherwise = withoutParens(c.otherwise());
+        return new If(c.pos(), c.condition(), branchBlock(c.then()), (otherwise instanceof Expr.Conditional otherwise$1 ? ifOf(otherwise$1) : branchBlock(otherwise)));
+    }
+    private Stmt.Block branchBlock(Expr value) {
+        final var inner = withoutParens(value);
+        final Stmt stmt = (inner instanceof Expr.Conditional inner$1 ? ifOf(inner$1) : new ExprStmt(value.pos(), value));
+        return new Block(value.pos(), List.of(stmt), value.pos());
     }
     /** The code of a branch, whose type is noted while the names it uses are narrowed; boxedBranch reads it later. */
     private String remembered(Expr branch, boolean inLambda) {
@@ -4525,7 +4530,8 @@ import org.axl.compiler.check.Whens;
             case Expr.Conditional e$14 -> {
                 final var thrown = Lifts.thrownBranch(e$14);
                 return (thrown != null ? liftedThrowing(line, e$14, thrown) :
-                        new Lifted(conditional(withNullTests(lifted(line, e$14.condition()).code(), e$14.condition()), e$14, false), false));
+                        (Lifts.throwsInChain(e$14) ? new Lifted(throwingChain(e$14, false), false) :
+                        new Lifted(conditional(withNullTests(lifted(line, e$14.condition()).code(), e$14.condition()), e$14, false), false)));
             }
             case Expr.Is e$15 -> {
                 return new Lifted(liftedTypeCheck(line, e$15), false);

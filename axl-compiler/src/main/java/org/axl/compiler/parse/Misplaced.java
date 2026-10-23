@@ -92,10 +92,20 @@ final class Misplaced {
                     + " -> { " + tokens.getText(SourceParser.nextToken(tokens, arrow), lastOfLine(tokens, at)) + " }`", true);
         }
         if (arrow == null && CONDITION_OPERATORS.contains(at.getType()) && lineHas(tokens, at.getLine(), AxolotlLexer.ARROW)) {
-            return new Placed(at, "a `when` branch compares with a constant or tests a type with `is`; for other "
-                    + "conditions, use `if` and `else if`", true);
+            return new Placed(at, "a branch of a `when` with a subject compares it with a constant or tests its type with `is`; "
+                    + "for other conditions, leave out the subject: `when { " + conditionText(tokens, first) + " -> ... }`", true);
         }
         return null;
+    }
+
+    /** The text from the start of a line to its `->`. */
+    private static String conditionText(CommonTokenStream tokens, Token first) {
+        Token last = first;
+        for (Token t = first; t.getLine() == first.getLine() && t.getType() != AxolotlLexer.ARROW && t.getType() != Token.EOF;
+                t = SourceParser.nextToken(tokens, t)) {
+            last = t;
+        }
+        return text(tokens, first, SourceParser.nextToken(tokens, last));
     }
 
     /** `class Box(v: Int)` and `data class P(private val n: Int)`. */

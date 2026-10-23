@@ -173,7 +173,8 @@ public class AxlParserTest extends BasePlatformTestCase {
                 "late_properties/src/app/Main", "late_property_reads/src/app/Main", "keyword_names/src/app/Main",
                 "type_tokens/src/app/Main", "doc_comments/src/app/Main", "doc_comments/src/app/Settings",
                 "vararg_parameters/src/app/Main", "vararg_parameters/src/app/Strings", "vararg_spread_on_chains/src/app/Main",
-                "java_varargs_overloads/src/app/Main", "type_argument_annotations/src/app/Main")) {
+                "java_varargs_overloads/src/app/Main", "type_argument_annotations/src/app/Main", "when_without_subject/src/app/Main",
+                "if_value_throws/src/app/Main", "pipe_collecting_stages/src/app/Main", "data_class_withers/src/app/Main")) {
             String text = Files.readString(Path.of("..", "tests", "conformance", name + ".axl"));
             PsiFile file = myFixture.configureByText("Case.axl", text);
             assertNull(name, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
@@ -287,6 +288,14 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
         assertEquals(0, PsiTreeUtil.collectElements(file,
                 e -> e.getNode().getElementType() == AxlElementTypes.CONDITIONAL).length);
+    }
+
+    public void testReadsAWhenWithoutASubject() {
+        PsiFile file = myFixture.configureByText("Conditions.axl", "package app\n\nfn f(n: Int) = when {\n    n < 0 -> \"negative\"\n"
+                + "    n > 9 -> {\n        \"big\"\n    }\n    else -> \"small\"\n}\n");
+        assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+        assertEquals(3, PsiTreeUtil.collectElements(file, e -> e.getNode().getElementType() == AxlElementTypes.CONDITION_ARM).length);
+        assertEquals(2, PsiTreeUtil.collectElements(file, e -> e.getNode().getElementType() == AxlElementTypes.BINARY).length);
     }
 
     public void testEndsATypeTestAtALineBreak() {

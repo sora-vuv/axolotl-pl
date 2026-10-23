@@ -101,7 +101,10 @@ final class Layout {
                 decl.enumConstant().forEach(this::item);
                 decl.functionDecl().forEach(this::item);
             }
-            case AxolotlParser.WhenExpressionContext when -> when.whenArm().forEach(this::item);
+            case AxolotlParser.WhenExpressionContext when -> {
+                when.whenArm().forEach(this::item);
+                when.conditionArm().forEach(this::item);
+            }
             case AxolotlParser.AnnotationValueContext value -> value.annotationValue().forEach(this::item);
             default -> { }
         }

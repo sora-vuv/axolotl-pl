@@ -731,8 +731,8 @@ public final class SourceParser {
                 && (beforeName.getType() == AxolotlLexer.DOT || beforeName.getType() == AxolotlLexer.SAFE_DOT)) {
             return trailingLambda(tokens, previous);
         }
-        if (previous != null && previous.getType() == AxolotlLexer.WHEN && at.getType() == AxolotlLexer.LBRACE) {
-            return "`when` needs a subject in parentheses: `when (x) { ... }`; test conditions with `if` and `else if`";
+        if (token.equals(",") && at != null && inConditionsWhen(tokens, at)) {
+            return "a branch of a `when` without a subject has one condition; join several with `||`, as in `a || b -> ...`";
         }
         if (!token.equals("->") && (msg.contains("'->'") && !msg.startsWith("missing ") || brokenArm(msg, tokens, at))) {
             return "missing `->` before `" + token + "`";
@@ -823,6 +823,21 @@ public final class SourceParser {
             } else if ((type == AxolotlLexer.LBRACE || type == AxolotlParser.BLOCK_START) && depth-- == 0) {
                 Token close = previousToken(tokens, tokens.get(i));
                 Token before = close == null || close.getType() != AxolotlLexer.RPAREN ? null : beforeParens(tokens, close);
+                return before != null && before.getType() == AxolotlLexer.WHEN;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a token is inside the braces of a `when` without a subject, `when { ... }`, and not inside a branch's braces. */
+    static boolean inConditionsWhen(CommonTokenStream tokens, Token at) {
+        int depth = 0;
+        for (int i = at.getTokenIndex() - 1; i >= 0; i--) {
+            int type = tokens.get(i).getType();
+            if (type == AxolotlLexer.RBRACE) {
+                depth++;
+            } else if ((type == AxolotlLexer.LBRACE || type == AxolotlParser.BLOCK_START) && depth-- == 0) {
+                Token before = previousToken(tokens, tokens.get(i));
                 return before != null && before.getType() == AxolotlLexer.WHEN;
             }
         }

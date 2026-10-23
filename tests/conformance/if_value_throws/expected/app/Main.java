@@ -60,8 +60,9 @@ import java.util.List;
             default -> {
                 if (it < 0) {
                     throw new IllegalArgumentException("negative " + it);
+                } else {
+                    yield it * 2;
                 }
-                yield it * 2;
             }
         })).toList();
     }

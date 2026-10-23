@@ -277,6 +277,25 @@ class FormatterTest {
     }
 
     @Test
+    void formatsWhenWithoutSubject() {
+        formats("""
+                package app
+
+                fn f(n: Int)->String = when{
+                  n<0->"negative"
+                      else->{ "other" }
+                }
+                """, """
+                package app
+
+                fn f(n: Int) -> String = when {
+                    n < 0 -> "negative"
+                    else -> { "other" }
+                }
+                """);
+    }
+
+    @Test
     void writesConstructorsAsFunctions() {
         formats("""
                 package app

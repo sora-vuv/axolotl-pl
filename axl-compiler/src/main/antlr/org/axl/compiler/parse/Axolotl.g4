@@ -389,15 +389,24 @@ ifBranch
     | expression
     ;
 
-// `when (x) { is Circle -> x.radius(); 1, 2 -> "few"; else -> { ... } }`
+// `when (x) { is Circle -> x.radius(); 1, 2 -> "few"; else -> { ... } }`, or without a subject, `when { a > b -> a; else -> b }`,
+// which tests each condition in turn as an `if` and `else if` chain.
 whenExpression
     : WHEN LPAREN (VAL identifier ASSIGN)? expression RPAREN LBRACE whenArm* RBRACE
+    | WHEN LBRACE conditionArm* RBRACE
     ;
 
 // After `->` a block or a value; a jump, a `return` or an assignment, statements elsewhere, also stand in a `when` statement.
 // An `if` with braces is a statement, whose branches may end with the values of a `when` that gives one.
 whenArm
     : (whenCondition (COMMA whenCondition)* | ELSE) ARROW
+      (block | ifStatement | BREAK | CONTINUE | RETURN ({sameLine()}? expression)? | postfixExpression assignOp expression
+      | {!ifStatementAhead()}? expression) SEMI?
+    ;
+
+// A branch of a `when` without a subject: a condition, or `else`, and what a branch of a `when` with one may hold.
+conditionArm
+    : (expression | ELSE) ARROW
       (block | ifStatement | BREAK | CONTINUE | RETURN ({sameLine()}? expression)? | postfixExpression assignOp expression
       | {!ifStatementAhead()}? expression) SEMI?
     ;

@@ -74,6 +74,7 @@ import org.axl.compiler.parse.AxolotlParser.ClassMemberContext;
 import org.axl.compiler.parse.AxolotlParser.ClassParamContext;
 import org.axl.compiler.parse.AxolotlParser.ComparisonContext;
 import org.axl.compiler.parse.AxolotlParser.CompilationUnitContext;
+import org.axl.compiler.parse.AxolotlParser.ConditionArmContext;
 import org.axl.compiler.parse.AxolotlParser.ConjunctionContext;
 import org.axl.compiler.parse.AxolotlParser.ConstructorMemberContext;
 import org.axl.compiler.parse.AxolotlParser.ContinueStatementContext;
@@ -449,7 +450,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 return buildAssign(ctx$12);
             }
             case ExpressionStatementContext ctx$13 -> {
-                return new ExprStmt(pos(ctx$13.start), buildExpr(ctx$13.expression()));
+                return expressionStatement(ctx$13.expression());
             }
             case EmptyStatementContext ctx$14 -> {
                 return null;
@@ -458,6 +459,19 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 throw new IllegalStateException("unknown statement " + ctx.getClass());
             }
         }
+    }
+    /** An expression on its own, or the `if` chain that a `when` without a subject stands for there. */
+    private static Stmt expressionStatement(ExpressionContext ctx) {
+        final var conditions = bareWhen(ctx);
+        return (conditions == null ? new ExprStmt(pos(ctx.start), buildExpr(ctx)) : conditionsStatement(conditions));
+    }
+    /** The `when` without a subject that an expression consists of, or null. */
+    private static @Nullable WhenExpressionContext bareWhen(ParserRuleContext ctx) {
+        if (ctx instanceof WhenExpressionContext ctx$1) {
+            return (ctx$1.LPAREN() == null ? ctx$1 : null);
+        }
+        final var only = (ctx.getChildCount() == 1 ? ctx.getChild(0) : null);
+        return (only instanceof ParserRuleContext only$2 ? bareWhen(only$2) : null);
     }
     private static Stmt.Count buildCount(CountStatementContext ctx) {
         final var kind = ctx.countKind();
@@ -794,6 +808,9 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null);
     }
     private static Expr buildWhen(WhenExpressionContext ctx) {
+        if (ctx.LPAREN() == null) {
+            return conditionsValue(ctx);
+        }
         final var arms = new ArrayList<Expr.Arm>();
         for (final var arm : ctx.whenArm()) {
             arms.add(buildArm(arm));
@@ -835,7 +852,109 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (ifCtx != null) {
             return buildIf(ifCtx);
         }
-        return new ExprStmt(pos(arm.expression().start), buildExpr(arm.expression()));
+        return expressionStatement(arm.expression());
+    }
+    /**
+     * `when { a > b -> ...; else -> ... }` where a statement stands: the `if` and `else if` chain it reads as, whose branches
+     * narrow as an `if`'s do. As the last statement of a lambda or of a branch of a `when` that gives a value, its branches
+     * end with the values, as those of such an `if` may.
+     */
+    private static Stmt conditionsStatement(WhenExpressionContext ctx) {
+        return conditionsChain(conditionArms(ctx), 0);
+    }
+    private static Stmt conditionsChain(List<ConditionArmContext> arms, int index) {
+        final var arm = arms.get(index);
+        if (arm.ELSE() != null) {
+            return conditionBlock(arm);
+        }
+        final @Nullable Stmt rest = (index + 1 < arms.size() ? conditionsChain(arms, index + 1) : null);
+        return new If(pos(arm.start), buildExpr(arm.expression(0)), conditionBlock(arm), rest);
+    }
+    private static List<ConditionArmContext> conditionArms(WhenExpressionContext ctx) {
+        final var arms = ctx.conditionArm();
+        if (arms.isEmpty()) {
+            throw new Rejected(pos(ctx.start), "this `when` has no branches; add one for each condition, or an `else ->` branch");
+        }
+        var i = 0;
+        while (i < arms.size() - 1) {
+            if (arms.get(i).ELSE() != null) {
+                throw new Rejected(pos(arms.get(i).start), "`else` must be the last branch of a `when`");
+            }
+            i += 1;
+        }
+        return arms;
+    }
+    /** The statements of a branch, in braces or not. */
+    private static Stmt.Block conditionBlock(ConditionArmContext arm) {
+        final var block = arm.block();
+        if (block != null) {
+            return buildBlock(block);
+        }
+        final var stmt = conditionStatement(arm);
+        return new Block(stmt.pos(), List.of(stmt), pos(Nulls.sure(arm.stop)));
+    }
+    /** The one statement of a branch without braces, as armStatement reads those of a `when` with a subject. */
+    private static Stmt conditionStatement(ConditionArmContext arm) {
+        final var body = (arm.ELSE() == null ? 1 : 0);
+        final var value = (arm.expression().size() > body ? arm.expression(body) : null);
+        final var returnWord = arm.RETURN();
+        if (returnWord != null) {
+            return new Return(pos(returnWord.getSymbol()), (value == null ? null : buildExpr(value)));
+        }
+        final var breakWord = arm.BREAK();
+        if (breakWord != null) {
+            return new Stmt.Jump(pos(breakWord.getSymbol()), true);
+        }
+        final var continueWord = arm.CONTINUE();
+        if (continueWord != null) {
+            return new Stmt.Jump(pos(continueWord.getSymbol()), false);
+        }
+        final var op = arm.assignOp();
+        if (op != null) {
+            return assignment(pos(arm.postfixExpression().start), arm.postfixExpression(), op, java.util.Objects.requireNonNull(value));
+        }
+        final var ifCtx = arm.ifStatement();
+        if (ifCtx != null) {
+            return buildIf(ifCtx);
+        }
+        return expressionStatement(java.util.Objects.requireNonNull(value));
+    }
+    /**
+     * `when { a > b -> a; else -> b }` that gives a value: the `if` value it reads as, `if (a > b) a else b`, which needs the
+     * `else` an `if` value needs, and whose branches each hold the value alone, as those of an `if` value do.
+     */
+    private static Expr conditionsValue(WhenExpressionContext ctx) {
+        final var arms = conditionArms(ctx);
+        if (arms.getLast().ELSE() == null) {
+            throw new Rejected(pos(ctx.start), "a `when` without a subject that gives a value needs an `else` branch, as an `if` " +
+                    "does: `else -> ...`");
+        }
+        var result = conditionValue(arms.getLast());
+        var i = arms.size() - 2;
+        while (i >= 0) {
+            final var arm = arms.get(i);
+            result = new Conditional((i == 0 ? pos(ctx.start) : pos(arm.start)), buildExpr(arm.expression(0)), conditionValue(arm), result);
+            i -= 1;
+        }
+        return result;
+    }
+    private static Expr conditionValue(ConditionArmContext arm) {
+        final var block = arm.block();
+        final var ifCtx = arm.ifStatement();
+        final var value = (block != null ? blockValue(block) : Nulls.box((ifCtx != null ? ifValue(ifCtx) : null)));
+        if (block != null || ifCtx != null) {
+            if (value == null) {
+                throw new Rejected(pos(arm.ARROW().getSymbol()), "a branch of a `when` without a subject that gives a value holds the " +
+                        "value alone, in braces or not, as a branch of an `if` value does; do the rest before the `when`");
+            }
+            return value;
+        }
+        final var jump = Nulls.or(arm.RETURN(), () -> Nulls.or(arm.BREAK(), () -> arm.CONTINUE()));
+        if (jump != null || arm.assignOp() != null) {
+            throw new Rejected(pos(arm.ARROW().getSymbol()), "each branch of a `when` without a subject that gives a value is a value, " +
+                    "as a branch of an `if` value is; a `when` statement may jump or assign instead");
+        }
+        return buildExpr(arm.expression((arm.ELSE() == null ? 1 : 0)));
     }
     private static Expr.Cond buildCondition(WhenConditionContext condition) {
         if (condition.IS() != null) {

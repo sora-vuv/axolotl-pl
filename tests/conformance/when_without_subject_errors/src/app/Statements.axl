@@ -1,0 +1,12 @@
+package app
+
+fn twice(n: Int) -> Int {
+    val x = when {
+        n < 0 -> {
+            println("negative")
+            0
+        }
+        else -> n * 2
+    }
+    return x
+}

@@ -58,6 +58,14 @@ fn thrownBranch(c: Expr.Conditional) -> Expr.Throw? {
     return if (otherwise is Expr.Throw) otherwise else null
 }
 
+/** Whether a branch of an `if` value, or of one in its branches, throws. */
+fn throwsInChain(c: Expr.Conditional) -> Boolean {
+    val then = bare(c.then())
+    val otherwise = bare(c.otherwise())
+    return thrownBranch(c) != null || (then is Expr.Conditional && throwsInChain(then)) ||
+        (otherwise is Expr.Conditional && throwsInChain(otherwise))
+}
+
 private fn bare(e: Expr) -> Expr = if (e is Expr.Paren) bare(e.inner()) else e
 
 private fn neededInCall(call: Expr.Call) -> Boolean {
