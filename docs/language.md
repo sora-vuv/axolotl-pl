@@ -339,9 +339,10 @@ println(Legacy.userName()!!.length())   // fine: the check is explicit
 Such a value may not be dereferenced, unboxed, passed to an Axolotl parameter, returned from an
 Axolotl function or stored where the type is written without `?` until it is checked. A top-level
 `val` without a written type whose value comes straight from such a call or field is an error at its declaration; write
-`val log: Logger = ...!!`, `Logger?`, or trust the package. A lambda passed to unannotated, untrusted Java code
-gets nullable parameters, as does one an Axolotl function hands on as a parameter of a JDK interface type or one kept
-in a value of such a type. A lambda parameter is not null when the interface's method says so (`handle(@NotNull
+`val log: Logger = ...!!`, `Logger?`, or trust the package; an array, which has no type to write, takes `...!!`. A
+lambda passed to unannotated, untrusted Java code gets nullable parameters, unless they are written with a type without
+`?`, which the lambda checks on entry: `{ s: String -> ... }`. A lambda whose type is written in Axolotl (a `val`, a
+parameter, a result type) gets the type's arguments. A lambda parameter is not null when the interface's method says so (`handle(@NotNull
 Context ctx)` of Javalin's `Handler`, or an interface in a `@NullMarked` scope), and takes the type argument when the
 method that receives the lambda is `@NullMarked` or trusted: `headers(Consumer<HttpHeaders>)` of Spring gives an
 `HttpHeaders`, a `Consumer<@Nullable X>` an `X?`, `thenApply` on a `CompletableFuture<String>` a `String`. A method
@@ -381,8 +382,11 @@ java.lang.NullPointerException: parameter lines of the Chunk constructor must no
 ```
 
 Parameters that may be null are not checked: `T?`, a type variable without a bound or with a nullable bound, and
-`Int`, `Long`, `Boolean`, `Float` and `Double`, which are Java primitives. Private functions, constructors and classes, enum
-constructors and lambdas are not checked, since only Axolotl code calls them and the compiler checks those calls.
+`Int`, `Long`, `Boolean`, `Float` and `Double`, which are Java primitives. Private functions, constructors and classes, and enum
+constructors are not checked, since only Axolotl code calls them and the compiler checks those calls. A lambda checks the
+parameters written with a type without `?` (not `Int` and the other primitives, nor an untyped parameter), since Java
+may call it: `parameter s of a lambda in Main.main must not be null`. In a lambda that is one expression, each read of
+the parameter is checked.
 `--no-param-checks`, or `paramChecks = false` in the Gradle and Maven plugins, leaves the checks out.
 
 The constructor of a public data class also checks the elements of its `List`, `Set` and `Collection` fields and the

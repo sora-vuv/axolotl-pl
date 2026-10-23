@@ -70,12 +70,19 @@ annotations as `T?`, except what it trusts:
 - code in a `@NullMarked` scope, where the innermost `@NullMarked` or `@NullUnmarked` of the method, its classes and
   its package decides (Spring 7, Spring Boot 4, Spring Data 4, Micrometer and JUnit 6 mark all their packages), and
   members annotated `@NonNull`, `@NotNull` or `@Nonnull`;
+- the build's own Java: sources compiled together with the `.axl` files (generated ones too, such as an ANTLR parser)
+  and classes in a directory on the classpath, where Gradle puts the main classes for the tests and the classes of the
+  build's other projects. The team owns this code, and NullAway can check it in the same compile; strict mode is about
+  libraries. In a `@NullMarked` scope its `@Nullable` counts as a library's. Libraries come in jars: Maven hands a
+  reactor module over as `target/classes` before `package` and as a jar after it, so mark such a module `@NullMarked`
+  or name it in `trustedPackages`;
 - the methods of a package annotated with Spring's `@NonNullApi` and the fields of one with `@NonNullFields` (Spring 6
   annotates its own packages so), except where `@Nullable` says otherwise;
 - fluent methods: instance methods that return their own class or their builder's self type, such as the steps of
   `JsonMapper.builder()` or an AssertJ chain, but not getters (`get*`), finders (`find*`) or `@Nullable` methods;
 - SLF4J's `LoggerFactory`, AssertJ's assertions (not `catch*` or `actual()`), Mockito's and BDDMockito's mocks, stubs
-  and verifications (not the argument matchers), and JUnit's `assertThrows`, `assertThrowsExactly` and
+  and verifications, its argument matchers (`any()`, `eq(x)`, `anyString()`, which return null by design but only
+  register a matcher for the call the mock records), and JUnit's `assertThrows`, `assertThrowsExactly` and
   `assertInstanceOf`;
 - Jackson 3 (`tools.jackson`) and 2 (`com.fasterxml.jackson`): `JsonNode.path`, `at`, `findPath`, `required`,
   `asString` and `asText`, `values`, `properties`, `deepCopy` and the other views and copies of a node,
@@ -156,7 +163,11 @@ or the JDK methods above (`CompletableFuture.thenApply`, `Comparator.comparing`)
 of JDBI's mappers and callbacks (`RowMapper`, `ColumnMapper`, `RowViewMapper`, `HandleCallback`, `HandleConsumer`,
 `ExtensionCallback`, `ExtensionConsumer`), which JDBI calls only with values. `CompletableFuture`'s `handle` and
 `whenComplete`, which give null for the result or the exception, and `Map.compute`, which gives null for a missing
-value, keep nullable parameters. A lambda kept in a value of an interface of a trusted package is trusted too.
+value, keep nullable parameters. A type written in Axolotl states its nullness: a lambda or method reference whose
+type is a `val`, `var` or property type, a function's result type, or a parameter of an Axolotl function or
+constructor gets that type's arguments, as does one kept in a value of an interface of a trusted package. Only one
+stored into a field of a Java class may be called with null by any Java code. A parameter written with a type without
+`?`, `{ s: String -> ... }`, is not null: the lambda checks it when Java calls it.
 
 In both modes, JSpecify's `@NonNull` on the use of a type variable takes null out of it: `@NonNull T single()` of
 Spring's `MappedQuerySpec<@Nullable T>` gives a value that is not null, as does `Optional<@NonNull T> optional()`,
