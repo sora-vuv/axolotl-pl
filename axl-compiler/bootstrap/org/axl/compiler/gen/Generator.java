@@ -1291,16 +1291,19 @@ import org.axl.compiler.check.Whens;
         final var required = (isStatic ? null : Nulls.first(requiredMethods.stream().filter(r -> Implementations.isRequired(r, f)).iterator()));
         final var boxed = boxedParameters(f, required);
         final var rest = (f.vararg() ? f.params().getLast() : null);
+        final var inherited = (isStatic || inInterface ? null : Overrides.overriddenJava(f, javaOverridable, currentMethods, currentTypeParams));
+        final Set<String> chars = (inherited == null ? Set.of() : Overrides.charParameters(f, inherited));
         final var params = (isStatic && isMain(f) ? "String[] args" :
-                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name())));
+                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name()), chars));
         final var declaredReturn = f.returnType();
         final var resultType = (declaredReturn == null ? "void" :
                 (required != null && required.boxedResult() ? boxedType(declaredReturn) :
-                javaType(declaredReturn)));
+                (inherited != null && Overrides.givesChar(f, inherited) ? "char" :
+                javaType(declaredReturn))));
         final var modifier = (isStatic ? ((holding ? "" : visibility(f) + " ")) + "static " : (inInterface && !f.isPrivate() ? "default " : visibility(f) + " "));
         final var written = Nulls.stream(f.annotations()).anyMatch(a -> java.util.Objects.equals(a.name(), "Override"));
         final var overrides = Implementations.overrides(f, overridden) || overridesObject(f);
-        final var overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams);
+        final var overridesJava = inherited != null;
         final var override = (!isStatic && !written && (overrides || overridesJava) ? "@Override " : "");
         final var overridable = (inInterface || inOpenClass) && !isStatic && !f.isPrivate();
         final var safe = rest != null && !overridable && !reifiable(Decl.elementType(rest), f.typeParams());
@@ -1335,8 +1338,11 @@ import org.axl.compiler.check.Whens;
         inEquals = java.util.Objects.equals(f.name(), "equals") && f.params().size() == 1;
         final var checks = !f.isPrivate() && (isStatic || !inPrivateType);
         final Set<String> own = (checks ? ownChecks(f, (isStatic ? List.of() : currentMethods)) : Set.of());
+        for (final var name : chars) {
+            em.line(f.pos().line(), "Character " + name + " = " + name + "$;");
+        }
         if (checks) {
-            final var checked = Nulls.stream(f.params()).filter(p -> isChecked(memberType(p), boxed.contains(p.name()), variables) && !own.contains(p.name()))
+            final var checked = Nulls.stream(f.params()).filter(p -> isChecked(memberType(p), boxed.contains(p.name()), variables) && !own.contains(p.name()) && !chars.contains(p.name()))
                     .map(Nulls.asGiven(p -> p.name())).toList();
             emitParamChecks(f.pos().line(), Nulls.stream(checked).filter(name -> rest == null || !name.equals(rest.name())).toList());
         }
@@ -5714,6 +5720,10 @@ import org.axl.compiler.check.Whens;
     }
     /** boxed: the parameters whose type Java boxes, see boxedParameters; varargName: the Java name of a last `vararg` parameter. */
     private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName) {
+        return parameters(params, declarationLine, boxed, varargName, Set.of());
+    }
+    /** chars: the parameters that are Java's `char`, which the body reads as `Character`: `char c$` and the body's `Character c = c$;`. */
+    private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName, Set<String> chars) {
         final var sb = new StringBuilder();
         var previous = declarationLine;
         var i = 0;
@@ -5721,8 +5731,9 @@ import org.axl.compiler.check.Whens;
             final var p = params.get(i);
             final var values = varargName != null && i == params.size() - 1;
             final var written = (values ? Decl.elementType(p) : memberType(p));
-            final var type = ((boxed.contains(p.name()) ? boxedType(written) : javaType(written))) + ((values ? "..." : ""));
-            final var code = annotations(p.annotations()) + type + " " + ((varargName != null && values ? varargName : Nulls.box(p.name())));
+            final var type = ((chars.contains(p.name()) ? "char" : (boxed.contains(p.name()) ? boxedType(written) : javaType(written)))) +
+                    ((values ? "..." : ""));
+            final var code = annotations(p.annotations()) + type + " " + ((varargName != null && values ? varargName : Nulls.box((chars.contains(p.name()) ? p.name() + "$" : p.name()))));
             if (p.pos().line() > previous) {
                 sb.append((i > 0 ? "," : "")).append(Emitter.continued(p.pos().line(), code));
                 previous = p.pos().line();

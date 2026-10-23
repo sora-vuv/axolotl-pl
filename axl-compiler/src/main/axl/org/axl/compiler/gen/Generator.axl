@@ -1362,17 +1362,21 @@ class Generator(
         val required = if (isStatic) null else requiredMethods |> filter { r -> Implementations.isRequired(r, f) } |> first
         val boxed = boxedParameters(f, required)
         val rest = if (f.vararg) f.params.getLast() else null
+        // Java's `char` has no type in Axolotl: the method that overrides one takes and gives a `Character`.
+        val inherited = if (isStatic || inInterface) null else Overrides.overriddenJava(f, javaOverridable, currentMethods, currentTypeParams)
+        val chars: Set<String> = if (inherited == null) Set.of() else Overrides.charParameters(f, inherited)
         val params = if (isStatic && isMain(f)) "String[] args"
-            else parameters(f.params, f.pos.line, boxed, if (rest == null) null else rest.name)
+            else parameters(f.params, f.pos.line, boxed, if (rest == null) null else rest.name, chars)
         val declaredReturn = f.returnType
         val resultType = if (declaredReturn == null) "void"
             else if (required != null && required.boxedResult) boxedType(declaredReturn)
+            else if (inherited != null && Overrides.givesChar(f, inherited)) "char"
             else javaType(declaredReturn)
         // The methods of an interface are public in Java; those with a body and not private are default methods.
         val modifier = if (isStatic) (if (holding) "" else visibility(f) + " ") + "static " else if (inInterface && !f.isPrivate) "default " else visibility(f) + " "
         val written = f.annotations |> anyMatch { a -> a.name == "Override" }
         val overrides = Implementations.overrides(f, overridden) || overridesObject(f)
-        val overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams)
+        val overridesJava = inherited != null
         val override = if (!isStatic && !written && (overrides || overridesJava)) "@Override " else ""
         // Java callers get no unchecked warning for a `vararg` of a type variable; it allows the annotation on a method no
         // class can override, which a default method is not, nor a method of a class that a framework's proxy overrides.
@@ -1402,8 +1406,11 @@ class Generator(
         inEquals = f.name == "equals" && f.params.size() == 1
         val checks = !f.isPrivate && (isStatic || !inPrivateType)
         val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
+        for (name in chars) {
+            em.line(f.pos.line, "Character " + name + " = " + name + "$;")
+        }
         if (checks) {
-            val checked = f.params |> filter { p -> isChecked(memberType(p), boxed.contains(p.name), variables) && !own.contains(p.name) } |>
+            val checked = f.params |> filter { p -> isChecked(memberType(p), boxed.contains(p.name), variables) && !own.contains(p.name) && !chars.contains(p.name) } |>
                 map { p -> p.name }
             emitParamChecks(f.pos.line, checked |> filter { name -> rest == null || !name.equals(rest.name) })
         }
@@ -5855,7 +5862,11 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
     parameters(params, declarationLine, boxed, null)
 
 /** boxed: the parameters whose type Java boxes, see boxedParameters; varargName: the Java name of a last `vararg` parameter. */
-private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?) -> String {
+private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?) -> String =
+    parameters(params, declarationLine, boxed, varargName, Set.of())
+
+/** chars: the parameters that are Java's `char`, which the body reads as `Character`: `char c$` and the body's `Character c = c$;`. */
+private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?, chars: Set<String>) -> String {
     val sb = StringBuilder()
     var previous = declarationLine
     var i = 0
@@ -5863,8 +5874,9 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
         val p = params.get(i)
         val values = varargName != null && i == params.size() - 1
         val written = if (values) Decl.elementType(p) else memberType(p)
-        val type = (if (boxed.contains(p.name)) boxedType(written) else javaType(written)) + (if (values) "..." else "")
-        val code = annotations(p.annotations) + type + " " + (if (varargName != null && values) varargName else p.name)
+        val type = (if (chars.contains(p.name)) "char" else if (boxed.contains(p.name)) boxedType(written) else javaType(written)) +
+            (if (values) "..." else "")
+        val code = annotations(p.annotations) + type + " " + (if (varargName != null && values) varargName else if (chars.contains(p.name)) p.name + "$" else p.name)
         if (p.pos.line > previous) {
             sb.append(if (i > 0) "," else "").append(Emitter.continued(p.pos.line, code))
             previous = p.pos.line

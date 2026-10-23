@@ -157,6 +157,7 @@ final class Messages {
     // The declaration of a method of a class, as generated: `public int next() {`.
     private static final Pattern CLASS_METHOD = Pattern.compile("^\\s+public (?:static )?(?:final )?([\\w.]+(?:<.*>)?(?:\\[\\])?) (\\w+)\\((.*)\\) \\{$");
     private static final Pattern IMPLEMENTS = Pattern.compile("\\bimplements (.+?) \\{$");
+    private static final Pattern BOXED_PARAMETER = Pattern.compile("^(?:java\\.lang\\.)?(Integer|Long|Float|Double|Boolean|Character|Short|Byte)$");
     private static final Pattern BOXED_NUMBER = Pattern.compile("(?:^|,)\\s*java\\.lang\\.(Long|Float|Double|Boolean)\\s*(?=,|$)");
     private static final String GENERIC_INTERFACE = "a Java generic interface takes and gives `Integer`, the class behind `Int`";
     static final String OVERRIDES_NOTHING = "this method overrides no method of a supertype: methods override by name and "
@@ -2089,9 +2090,11 @@ final class Messages {
             if (boxed != null) {
                 return boxed;
             }
-            String parameters = missingMethod.group(3).isEmpty() ? "" : "...";
+            // The Java parameter types name the overload: `append(char)` of `Appendable` is not `append(CharSequence)`.
+            String parameters = splitTopLevel(missingMethod.group(3)).stream().map(Messages::parameterType).collect(Collectors.joining(", "));
             String required = "`" + type + "` must give `fn " + method + "(" + parameters + ")`, which `"
-                    + simpleNames(axlType(missingMethod.group(4))) + "` requires" + boxHint(missingMethod.group(3));
+                    + simpleNames(axlType(missingMethod.group(4))) + "` requires" + charHint(missingMethod.group(3))
+                    + boxHint(missingMethod.group(3));
             String property = parameters.isEmpty() ? propertyType(javaLines, type, method) : null;
             return property == null ? required : required + "; a property gives a value only to an interface of the same "
                     + "package, so add `fn " + method + "() -> " + property + " = " + method + "`";
@@ -2110,6 +2113,17 @@ final class Messages {
                     + "keep one in a property and give both an interface";
         }
         return null;
+    }
+
+    /** A parameter type as Axolotl writes it: Java's class `Float` is `Float?`, as its `float` is `Float`. */
+    private static String parameterType(String javaType) {
+        Matcher box = BOXED_PARAMETER.matcher(javaType);
+        return box.matches() ? axlType(box.group(1)) + "?" : axlType(javaType);
+    }
+
+    /** A Java method that takes a `char`, which Axolotl writes `Character`: it has no `Char`. */
+    private static String charHint(String javaTypes) {
+        return splitTopLevel(javaTypes).contains("char") ? "; Java's `char` is written `Character`" : "";
     }
 
     /** A Java method that takes or gives `java.lang.Float`, which Axolotl writes `Float?`: a plain `Float` is Java's `float`. */

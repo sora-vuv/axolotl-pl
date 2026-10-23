@@ -1,0 +1,77 @@
+package app
+
+import java.io.StringWriter
+import java.io.Writer
+
+// Java's `char` has no type in Axolotl; a method that overrides a Java method with a `char` takes and gives a `Character`.
+class Recording(private val delegate: Appendable) : Appendable {
+    var lastChar: Character = Character.MIN_VALUE
+
+    fn append(csq: CharSequence?) -> Appendable {
+        delegate.append(csq)
+        return this
+    }
+
+    fn append(csq: CharSequence?, start: Int, end: Int) -> Appendable {
+        delegate.append(csq, start, end)
+        return this
+    }
+
+    fn append(c: Character) -> Appendable {
+        lastChar = c
+        delegate.append(c)
+        return this
+    }
+}
+
+class Repeated(val letter: Character, val times: Int) : CharSequence {
+    fn length() -> Int = times
+
+    fn charAt(index: Int) -> Character = if (index < times) letter else Character('?')
+
+    fn subSequence(start: Int, end: Int) -> CharSequence = Repeated(letter, end - start)
+
+    fn toString() -> String = String.valueOf(letter).repeat(times)
+}
+
+class Upper(private val out: StringBuilder) : Writer() {
+    fn write(c: Int) {
+        out.append(String.valueOf(Character.toChars(c)).toUpperCase())
+    }
+
+    fn append(c: Character) -> Writer {
+        out.append(Character.toUpperCase(c))
+        return this
+    }
+
+    fn write(cbuf: CharArray, off: Int, len: Int) {
+        out.append(String.valueOf(cbuf, off, len).toUpperCase())
+    }
+
+    fn flush() {
+    }
+
+    fn close() {
+    }
+}
+
+fn record(recording: Recording) {
+    attempt recording.append('a').append("bc").append('d') else e -> println(e)
+}
+
+fn write(writer: Writer) {
+    attempt writer.write("hello") else e -> println(e)
+    attempt writer.append('!') else e -> println(e)
+}
+
+fn main() {
+    val out = StringBuilder()
+    val recording = Recording(out)
+    record(recording)
+    println(out.toString() + " " + recording.lastChar)
+    val seq = Repeated('x', 3)
+    println(seq.toString() + " " + seq.length() + " " + seq.charAt(1) + " " + seq.charAt(5) + " " + seq.subSequence(0, 2))
+    val upper = StringBuilder()
+    write(Upper(upper))
+    println(upper.toString())
+}
