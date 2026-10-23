@@ -6,6 +6,7 @@ import io.javalin.testtools.JavalinTest
 import java.util.List
 import java.util.Optional
 import org.jdbi.v3.core.Jdbi
+import org.jdbi.v3.core.mapper.RowMapper
 import org.jdbi.v3.core.result.ResultBearing
 
 interface Dao {
@@ -44,6 +45,11 @@ fn titles(jdbi: Jdbi) -> List<String> = jdbi.withHandle({ h ->
 fn find(jdbi: Jdbi, id: Long) -> Optional<String> = jdbi.withHandle({ h ->
     h.createQuery("select title from task where id = :id").bind("id", id).map({ rs, ctx -> rs.getString(1) ?: "" }).findOne()
 })
+
+// A row mapper kept in a `val` is called by JDBI as well.
+val titleOf: RowMapper<String> = { rs, ctx -> rs.getString("title") ?: "" }
+
+fn kept(jdbi: Jdbi) -> List<String> = jdbi.withHandle({ h -> h.createQuery("select title from task").map(titleOf).list() })
 
 fn keys(jdbi: Jdbi) -> ResultBearing = jdbi.withHandle({ h -> h.createUpdate("insert into task (title) values ('a')").executeAndReturnGeneratedKeys("id") })
 

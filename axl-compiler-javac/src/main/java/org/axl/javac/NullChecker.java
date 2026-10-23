@@ -78,6 +78,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
+import org.axl.compiler.JavaNullness;
 
 /**
  * The null checks NullAway cannot make in generated code. NullAway trusts JDK generics and lambdas,
@@ -3093,11 +3094,15 @@ final class NullChecker implements TaskListener {
         return Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(type.getAnnotationMirrors(), n));
     }
 
-    /** `@NonNull String`, or `String` in a `@NullMarked` scope; a type variable there takes what its type argument says. */
+    /**
+     * `@NonNull String`, or `String` in a `@NullMarked` scope; a type variable there takes what its type argument says.
+     * So is a parameter of a functional interface that its library calls only with values, such as JDBI's `RowMapper`.
+     */
     private static boolean nonNullParameter(VariableElement parameter) {
         TypeMirror type = parameter.asType();
         List<? extends AnnotationMirror> annotations = parameter.getAnnotationMirrors();
-        if (nonNullAnnotated(type)
+        if (nonNullAnnotated(type) || parameter.getEnclosingElement().getEnclosingElement() instanceof TypeElement iface
+                && JavaNullness.calledWithValues(iface.getQualifiedName().toString())
                 || Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(annotations, n))) {
             return true;
         }

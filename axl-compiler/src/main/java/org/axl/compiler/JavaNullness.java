@@ -269,6 +269,13 @@ public final class JavaNullness {
             "org.antlr.v4.runtime.RuleContext.getText/0", "org.antlr.v4.runtime.ParserRuleContext.getRuleContexts/1",
             "org.antlr.v4.runtime.ParserRuleContext.getTokens/1");
 
+    // Functional interfaces that their library calls only with values, never with null, so that a lambda of one gets
+    // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks.
+    private static final Set<String> CALLED_WITH_VALUES = Set.of("org.jdbi.v3.core.mapper.RowMapper",
+            "org.jdbi.v3.core.mapper.ColumnMapper", "org.jdbi.v3.core.mapper.RowViewMapper", "org.jdbi.v3.core.HandleCallback",
+            "org.jdbi.v3.core.HandleConsumer", "org.jdbi.v3.core.extension.ExtensionCallback",
+            "org.jdbi.v3.core.extension.ExtensionConsumer");
+
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
     // which return null by design), and the JUnit assertions that return the exception or value they checked. Also
@@ -357,6 +364,11 @@ public final class JavaNullness {
     public static boolean antlrListAccessor(List<String> hierarchy, List<String> outer, int arity, String resultType) {
         return arity == 0 && resultType.equals("java.util.List") && hierarchy.contains("org.antlr.v4.runtime.ParserRuleContext")
                 && outer.contains("org.antlr.v4.runtime.Parser");
+    }
+
+    /** `RowMapper`, whose `map` JDBI calls with the result set and the statement context. */
+    public static boolean calledWithValues(String functionalInterface) {
+        return CALLED_WITH_VALUES.contains(functionalInterface);
     }
 
     /** A method that NullAway's models treat as returning null, such as `Map.get`. */
