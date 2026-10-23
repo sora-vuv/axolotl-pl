@@ -39,7 +39,7 @@ Methods documented to return null in normal use:
 - exceptions made without a message or cause: `Throwable.getMessage`, `getLocalizedMessage` and `getCause`
   (`e.getMessage() ?: e.toString()`).
 
-`Matcher.group(n)` is not in the list in the default mode: it is null only for an optional group, which the program's
+`Matcher.group(n)` is not in the list when strict null mode is off: it is null only for an optional group, which the program's
 own pattern decides. Neither is `Class.getClassLoader`, which is null only for bootstrap classes.
 
 ## JDK methods that throw on null
@@ -63,7 +63,7 @@ interface is not checked, since `contains(null)` throws only for some implementa
 
 ## What strict mode trusts
 
-[Strict null mode](language.md#java-code-without-nullness-annotations) treats a value from Java code without nullness
+[Strict null mode](language.md#java-code-without-nullness-annotations), the default, treats a value from Java code without nullness
 annotations as `T?`, except what it trusts:
 
 - static final fields of the JDK such as `System.out`, constants, and the Axolotl runtime;
@@ -118,11 +118,12 @@ annotations as `T?`, except what it trusts:
 - what the build trusts with `--trust` or `trustedPackages`: a package and its subpackages, a class and its nested
   classes, or `Class.member`; `@Nullable` still wins;
 - the stream operations that pipes expand to, and what a JDK class gives out of a type argument written in Axolotl
-  without `?`, such as `get` on an `ArrayList<String>`;
+  without `?`, such as `get` on an `ArrayList<String>`, also for a top-level `val` inferred from it, such as
+  `Map.entry("k", 1).getKey()`;
 - and the JDK methods whose specification never returns null although nothing in the code says so:
     - `toString()`, and the methods of `String`, `StringBuilder` (with `substring` and `subSequence`, which it
       inherits), `CharSequence`, `Math`, `Object`
-      (`getClass`), `Enum` (`name`, `getDeclaringClass`), `Record`, `Runtime`, `Thread.currentThread`,
+      (`getClass`), `Enum` (`name`, `getDeclaringClass`) and the `valueOf` and `values` of every enum, `Record`, `Runtime`, `Thread.currentThread`,
       `Throwable.getStackTrace` and the number classes (except `Integer.getInteger` and `Long.getLong`,
       which read system properties);
     - the collection factories `List.of`, `Set.of`, `Map.of`, `Map.copyOf`, `Map.entry`, the views and
@@ -131,7 +132,7 @@ annotations as `T?`, except what it trusts:
       `Comparator`, `Map.Entry` and `java.util.function`, and the results of `Collectors`;
     - `UUID`, `Locale`, `Random`, `Scanner`, `StringJoiner`, `Base64`, `Executors`, `CompletableFuture`,
       `Pattern` and `Matcher` (except `group(n)` and `group(name)`, which are null for a group that did not match;
-      `group()` is trusted), `Logger.getLogger`, the `EnumSet` factories, `Properties.propertyNames` and
+      `group()` is trusted), `Logger.getLogger`, `ThreadLocalRandom.current`, `Annotation.annotationType`, the `EnumSet` factories, `Properties.propertyNames` and
       `stringPropertyNames`, `CharsetEncoder.encode`, `CharsetDecoder.decode` and `ResultSet.getMetaData`, except
       the members that document null, such as `InputStreamReader.getEncoding`, `Scanner.ioException`,
       `Locale.getExtension` and `StackTraceElement.getFileName`;
@@ -139,10 +140,10 @@ annotations as `T?`, except what it trusts:
     - `Files` (except `probeContentType` and `getAttribute`), `Path` (except `getFileName`, `getParent`
       and `getRoot`), `File` (except `getParent`, `getParentFile`, `list` and `listFiles`), `Paths`,
       `Charset`, `StandardCharsets`, the readers, writers and streams of `java.io` (except
-      `BufferedReader.readLine`), `java.net.http` and the factories of `URI` and `URL`;
+      `BufferedReader.readLine`), `java.net.http`, the factories of `URI` and `URL`, `URI.toURL` and `URL.openStream`;
     - `java.time`, `java.text` (except a `parse` at a `ParsePosition`) and `java.math`;
     - the getters of `Class` and `java.lang.reflect` that always have a value, such as `getName`,
-      `getSimpleName`, `getMethods` and `getDeclaredConstructors`; `getRecordComponents`,
+      `getSimpleName`, `getTypeName`, `getMethods` and `getDeclaredConstructors`; `getRecordComponents`,
       `getAnnotation`, `getSuperclass` and `getEnumConstants` are null for a class without them and
       stay untrusted.
 

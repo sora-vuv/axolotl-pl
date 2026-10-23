@@ -123,7 +123,7 @@ Main::mapAuthor)`, may do the same. See [Checked exceptions](language.md#checked
 
 ## Strict null mode and libraries
 
-[Strict null mode](language.md#java-code-without-nullness-annotations) trusts packages annotated with Spring's
+[Strict null mode](language.md#java-code-without-nullness-annotations), the default, trusts packages annotated with Spring's
 `@NonNullApi` and `@NonNullFields`, as it trusts `@NullMarked` code: Spring 6 annotates its own packages with the first,
 Spring 7, Spring Boot 4 and Spring Data 4 with JSpecify's `@NullMarked`, so a Spring Boot 4 service needs no setting
 for Spring itself. Lambdas get non-null parameters from Spring 7's signatures (`headers(Consumer<HttpHeaders>)`,
@@ -140,12 +140,13 @@ whole names it; trusting `org.jdbi` as a whole would also trust `one()` and `map
 
 ```kotlin
 axl {
-    strictNull = true
     trustedPackages = listOf("picocli")
 }
 ```
 
-`--trust <package>`, Maven's `axl.trustedPackages` and `"trustedPackages"` in `axl.json` do the same. The details are in
+`--trust <package>`, Maven's `axl.trustedPackages` and `"trustedPackages"` in `axl.json` do the same. A source set
+that leans on a Kotlin library or on unannotated Java of another team can turn strict mode off on its own:
+`tasks.named<org.axl.gradle.GenerateAxlTask>("generateTestAxl") { strictNull = false }`. The details are in
 [the null-safety reference](null-safety.md#what-strict-mode-trusts).
 
 ## JUnit and Mockito

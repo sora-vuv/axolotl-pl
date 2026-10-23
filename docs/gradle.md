@@ -70,7 +70,7 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   newer than its classes but compiled only by its own build. It is not part of the build; run it
   once and again when dependencies change.
 
-- `strictNull` and `trustedPackages` are defaults for every source set. A source set's generate task carries its own,
+- `strictNull` (on by default) and `trustedPackages` are defaults for every source set. A source set's generate task carries its own,
   which its compile task and axl.json follow:
   `tasks.named<org.axl.gradle.GenerateAxlTask>("generateTestAxl") { strictNull = false }`.
 
@@ -87,7 +87,7 @@ axl {
     allOpen = listOf()   // annotations, besides Spring's and Micronaut's, whose classes stay open to framework subclasses, and classes to leave open
     trustedPackages = listOf()   // packages strict null mode trusts, such as "com.fasterxml.jackson"
     smap = true          // classes report .axl files and lines (stack traces, debuggers); false keeps the Java lines
-    strictNull = false   // treat values from unannotated Java code as nullable
+    strictNull = true    // values from unannotated Java code may be null until checked; false trusts them, as NullAway does
 }
 ```
 

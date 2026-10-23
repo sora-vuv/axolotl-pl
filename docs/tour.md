@@ -55,7 +55,8 @@ fn greet(name: String?) -> String {
 
 `String` never holds null; `String?` may. `a?.m()` calls `m` only when `a` is not null, `a ?: b` gives `b` when `a`
 is null, and `a!!` throws when it is. After `if (name != null)` the value is known to be there. The compiler checks
-this at compile time, also for values that come from Java. See [Null safety](language.md#null-safety).
+this at compile time, also for values that come from Java: a method without nullness annotations may give null until
+checked, unless the compiler trusts it. See [Null safety](language.md#null-safety).
 
 ## Data classes
 

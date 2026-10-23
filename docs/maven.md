@@ -48,7 +48,7 @@ The `.axlmap` line maps stay next to the generated `.java` files, where the java
 | `allOpen` | `axl.allOpen` | none | Canonical names of annotations whose classes stay open to the subclasses frameworks make, besides Spring's proxied annotations and Micronaut's advice, and of classes of the build to leave open, such as those that tests mock (`<allOpen><annotation>...</annotation></allOpen>`, or comma-separated in the property). `axl:lsp-config` writes it into `axl.json` for the language server. |
 | `trustedPackages` | `axl.trustedPackages` | none | Packages, classes or members (`Class.member`) whose methods strict null mode takes as non-null, except where `@Nullable`; comma-separated in the property. `axl:lsp-config` writes it. Main and tests can differ in `strictNull` through separate executions of `generate` and `generate-test`, each with its own `<configuration>`. |
 | `smap`        | `axl.smap`        | `true`  | `axl:smap` and `axl:smap-test`: rewrite the classes to `.axl` lines and add the SMAP; `false` keeps the Java lines. |
-| `strictNull`  | `axl.strictNull`  | `false` | Treat values from Java code without nullness annotations as nullable (AXL104). |
+| `strictNull`  | `axl.strictNull`  | `true`  | Treat values from Java code without nullness annotations as nullable (AXL104); `false` trusts them, as NullAway does (`<axl.strictNull>false</axl.strictNull>` in `<properties>`, or `-Daxl.strictNull=false`). |
 | `skip`        | `axl.skip`        | `false` | Skip the goal. |
 | `nullAway`    | `axl.nullAway`    | `true`  | `axl:check` only: run Error Prone and NullAway. |
 | `checkJava`   | `axl.checkJava`   | `false` | `generate`, `generate-test` and `check`: run Error Prone and NullAway on the hand-written Java too; by default they check only the generated files. |
@@ -84,7 +84,7 @@ in one execution; otherwise `smap` finds no line maps and adds no SMAP. The same
    <arg>-Xplugin:ErrorProne -Xep:NullAway:ERROR -Xep:NarrowingCompoundAssignment:ERROR -Xep:ReferenceEquality:ERROR -Xep:IdentityBinaryExpression:WARN -Xep:AlwaysThrows:WARN -Xep:AlreadyChecked:OFF -Xep:BadImport:OFF -Xep:InlineMeSuggester:OFF -Xep:LoopOverCharArray:OFF -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:OnlyNullMarked=true ${axl.errorProneArgs}</arg>
    <arg>${axl.javacPlugin}</arg>
    ```
-   `axl:generate` sets the property `axl.javacPlugin` to `-Xplugin:AxlDiagnostics <generated>=<sources>`,
+   `axl:generate` sets the property `axl.javacPlugin` to `-Xplugin:AxlDiagnostics <generated>=<sources>`, followed by `no-strict` when `strictNull` is false,
    with both directories as file URIs in which `=` is written `%3D`.
    `axl:generate` also sets `axl.errorProneArgs` to an `-XepExcludedPaths` option that keeps Error Prone and NullAway to
    `target/generated-sources/axl` and the other output directories of the plugin, so the module's hand-written Java keeps the

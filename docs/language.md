@@ -324,10 +324,8 @@ A method reference is checked like the lambda it stands for: `xs.forEach(Main::p
 
 ### Java code without nullness annotations
 
-By default a value returned by Java code without JSpecify (or `@NonNull`/`@Nullable`) annotations is
-trusted to be non-null, as NullAway does, except for the JDK methods documented to return null, which are nullable in
-both modes. Strict null mode (`axl { strictNull = true }`, `-Daxl.strictNull=true`, `axl build --strict-null`) treats
-such values as `T?` instead:
+A value returned by Java code without JSpecify (or `@NonNull`/`@Nullable`) annotations is treated as `T?` (strict
+null mode, the default), unless strict mode trusts it (see below):
 
 ```axl
 val name = Legacy.userName()                // unannotated Java
@@ -349,13 +347,19 @@ method that receives the lambda is `@NullMarked` or trusted: `headers(Consumer<H
 reference passed to untrusted code must accept null: not `Main::print` with a parameter without
 `?`, `String::length` or `ys::add` on an `ArrayList<String>`.
 
-Strict mode trusts constants, the Axolotl runtime, code in a `@NullMarked` scope (not a class or method marked
+Strict mode trusts constants, the Axolotl runtime, the build's own Java, code in a `@NullMarked` scope (not a class or method marked
 `@NullUnmarked` inside it), the JDK methods whose
 specification never returns null, fluent methods, a few test and logging libraries, and what the build trusts with
 `--trust <package>` or `trustedPackages` (a package and its subpackages, a class and its nested classes, or
 `Class.member`; `@Nullable` still wins). What a JDK class gives out of a type argument written in Axolotl without `?`,
 such as `get` on an `ArrayList<String>`, and the stream operations that pipes expand to are trusted too.
 [The null-safety reference](null-safety.md#what-strict-mode-trusts) has the whole list.
+
+Strict mode can be turned off for a build, a source set or a command: `axl { strictNull = false }` in Gradle,
+`-Daxl.strictNull=false` in Maven, `axl build --no-strict-null`, `"strictNull": false` in `axl.json`. Values from Java
+code without annotations are then trusted to be non-null, as NullAway does, except the JDK methods documented to return
+null, which are nullable in both modes. It suits code that leans on unannotated Java of other teams, on Kotlin
+libraries (whose nullness lives in metadata Axolotl does not read), or a project that moves over in steps.
 
 Edge cases:
 
@@ -587,7 +591,7 @@ interface's body of `m` when the Java class has none, as in any implementation o
 `late var spec: CommandSpec` in a class is a property without a value, for values a framework sets after it makes the
 object (see [Frameworks](frameworks.md#fields-that-frameworks-set)). Java sees a non-final field without an
 initializer. Reading it before it is set throws
-`IllegalStateException: late property spec of Ledger has not been set`; once set, it is not null, also in strict mode.
+`IllegalStateException: late property spec of Ledger has not been set`; once set, it is not null, in both null modes.
 
 The class's own code reads it as `spec`, `this.spec`, or on another object of the class as `other.spec` (as in
 `equals`), each checked the same way. Common errors: other code reads it through a method of the class (AXL100); in a

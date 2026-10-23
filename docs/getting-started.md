@@ -94,7 +94,10 @@ fn greet(name: String?) -> String = "Hello, " + name.trim()
 1 error
 ```
 
-Undo the change before going on.
+Undo the change before going on. Values from Java libraries are checked too: a method without nullness annotations may
+give null until checked (strict null mode, see
+[Java code without nullness annotations](language.md#java-code-without-nullness-annotations)); `axl { strictNull = false }`
+trusts them, as NullAway does.
 
 ## 4. Handle errors with `Result`
 
