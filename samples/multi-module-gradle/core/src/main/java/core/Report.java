@@ -12,6 +12,16 @@ public final class Report {
         return describe(Titles.title(raw));
     }
 
+    /** Reads the result with its methods: the slug, or "none" when the title was refused. */
+    public static String slugOrNone(String raw) {
+        String slug = Titles.title(raw).getOrNull();
+        return slug == null ? "none" : slug;
+    }
+
+    public static String summary(String raw) {
+        return Titles.title(raw).fold(slug -> "title: " + slug, error -> "error: " + error);
+    }
+
     public static String describe(Result<String, String> result) {
         return switch (result) {
             case Ok<String, String>(var slug) -> "title: " + slug;

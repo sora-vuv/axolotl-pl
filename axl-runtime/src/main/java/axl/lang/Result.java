@@ -79,6 +79,47 @@ public sealed interface Result<T extends @Nullable Object, E extends @Nullable O
         return fallback;
     }
     /**
+     * The value of an {@link Ok}, or null for an {@link Err}. Where the value type is itself nullable, null does not
+     * tell the two apart: use {@link #isOk()} or a {@code switch} then.
+     *
+     * @return the value or null
+     */
+    default @Nullable T getOrNull() {
+        if (this instanceof Ok<T, E>(var v)) return v;
+        return null;
+    }
+    /**
+     * The value of an {@link Ok}; for an {@link Err} it throws, as {@link java.util.Optional#orElseThrow()} does for
+     * an empty one. If the error is an unchecked exception ({@link RuntimeException} or {@link Error}) that exception
+     * is thrown itself; any other error, including a checked exception, is thrown in an {@link ErrException} that
+     * carries it, so that callers need no {@code throws} clause.
+     *
+     * @return the value
+     * @throws RuntimeException the error of an {@code Err} that is one
+     * @throws Error the error of an {@code Err} that is one
+     * @throws ErrException for any other error
+     */
+    default T orElseThrow() {
+        if (this instanceof Ok<T, E>(var v)) return v;
+        Object error = ((Err<T, E>) this).error();
+        if (error instanceof RuntimeException unchecked) throw unchecked;
+        if (error instanceof Error unchecked) throw unchecked;
+        throw new ErrException(error);
+    }
+    /**
+     * Turns either case into one result: {@code onOk} for the value of an {@link Ok}, {@code onErr} for the error of
+     * an {@link Err}. Only one of them is called.
+     *
+     * @param onOk gives the result for a value
+     * @param onErr gives the result for an error
+     * @param <R> the type of the result
+     * @return what the function for this case returned
+     */
+    default <R extends @Nullable Object> R fold(Function<? super T, ? extends R> onOk, Function<? super E, ? extends R> onErr) {
+        if (this instanceof Ok<T, E>(var v)) return onOk.apply(v);
+        return onErr.apply(((Err<T, E>) this).error());
+    }
+    /**
      * Converts the error of an {@link Err} and keeps an {@link Ok} as it is. Axolotl's {@code try} uses it where the
      * function returns another error type.
      *
