@@ -448,7 +448,7 @@ public final class JavaNullness {
             return true;
         }
         return Stream.of(NULL_BY_CONTRACT, NEVER_NULL_IN_HTTPSERVER, NEVER_NULL_IN_SERVLET, NEVER_NULL_IN_LIBRARIES,
-                        CALLED_WITH_VALUES, TRUSTED_LIBRARIES).flatMap(Set::stream)
+                        NEVER_NULL_IN_QUARKUS, NEVER_NULL_BUILDERS, CALLED_WITH_VALUES, TRUSTED_LIBRARIES).flatMap(Set::stream)
                 .anyMatch(member -> member.startsWith(pkg + ".") && Character.isUpperCase(member.charAt(pkg.length() + 1)));
     }
 
