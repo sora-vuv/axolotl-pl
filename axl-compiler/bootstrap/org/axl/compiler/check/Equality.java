@@ -41,7 +41,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         final var name = canonical(type.name());
         if (isBasic(name)) {
-            return (type.nullable() ? Operand.OBJECT : Operand.PRIMITIVE);
+            return (type.nullable() || isBoxed(type.name()) ? Operand.OBJECT : Operand.PRIMITIVE);
         }
         return (isEnum(name) ? Operand.ENUM : Operand.OBJECT);
     }
@@ -154,6 +154,10 @@ import org.axl.compiler.ast.TypeRef;
     /** Numbers, booleans and characters: the types Java compares as primitives when they cannot be null. */
     private static boolean isBasic(String name) {
         return NUMBER_TYPES.contains(name) || name.equals("Boolean") || name.equals("Character");
+    }
+    /** `Integer` and `java.lang.Long` as written are the classes of Java, which hold null like `Int?` and `Long?`. */
+    private static boolean isBoxed(String name) {
+        return name.equals("Integer") || name.startsWith("java.lang.");
     }
     private static String canonical(String name) {
         final var simple = (name.startsWith("java.lang.") ? name.substring("java.lang.".length()) : name);
