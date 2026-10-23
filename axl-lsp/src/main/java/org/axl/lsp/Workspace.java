@@ -87,6 +87,8 @@ final class Workspace {
     private final JavaStubs javaStubs = new JavaStubs();
     // Files that are not open, by path, translated once for each text they have on disk.
     private final Map<Path, Document> closedDocuments = new HashMap<>();
+    // Closed files whose translation may have changed with an edit of another file, translated again when compiled.
+    private final Set<Path> outdated = new HashSet<>();
     // Read by close() on the protocol thread too.
     private final Map<Module, Path> drafts = new ConcurrentHashMap<>();
     // The Java file in the drafts directory of each .axl file, deleted when its class or package changes.
@@ -150,6 +152,7 @@ final class Workspace {
         drafts.clear();
         draftFiles.clear();
         closedDocuments.clear();
+        outdated.clear();
         javaModels.clear();
         compileErrors.keySet().retainAll(project.modules());
         List<String> stale = publishedClosed.entrySet().stream().filter(e -> !project.modules().contains(e.getValue()))
@@ -268,7 +271,7 @@ final class Workspace {
         if (!compileErrors.getOrDefault(closed.module, Map.of()).containsKey(closed.uri) || !Files.exists(closed.path)) {
             return List.of();
         }
-        return diagnostics(load(closed.path));
+        return diagnostics(loadCurrent(closed.path));
     }
 
     /**
@@ -330,7 +333,7 @@ final class Workspace {
     /** Writes the draft of a closed file from disk, or deletes it when the file is gone. */
     private void refreshDraft(Path file) {
         if (Files.exists(file)) {
-            writeDraft(load(file));
+            writeDraft(loadCurrent(file));
             return;
         }
         Path old = draftFiles.remove(file);
@@ -518,9 +521,13 @@ final class Workspace {
         return current != null && current.ast != null ? current : lastParsed.get(uri);
     }
 
-    /** Built again only when the generated Java changed, which editing a comment or an unfinished line does not. */
+    /**
+     * Built again only when the generated Java changed, which editing a comment or an unfinished line does not. The
+     * files that are not open keep the translation they had: translating them again after each edit of another
+     * file of their package would take long, and what the model needs of them, their declarations, rarely changes.
+     */
     JavaModel javaModel(Module module) {
-        List<GeneratedUnit> units = documentsOf(module).stream().map(d -> parsed(d.uri) != null ? parsed(d.uri) : d)
+        List<GeneratedUnit> units = documentsOf(module, false).stream().map(d -> parsed(d.uri) != null ? parsed(d.uri) : d)
                 .map(Document::javaUnit).filter(u -> u != null).toList();
         List<String> sources = units.stream().map(GeneratedUnit::javaSource).toList();
         CachedModel cached = javaModels.get(module);
@@ -547,12 +554,17 @@ final class Workspace {
 
     /** Every .axl file of a module, open ones with their unsaved text. */
     List<Document> documentsOf(Module module) {
+        return documentsOf(module, true);
+    }
+
+    /** current: the files that are not open translated again when an edit of another file may change their translation. */
+    private List<Document> documentsOf(Module module, boolean current) {
         List<Document> result = new ArrayList<>();
         try {
             for (Path root : module.axlRoots()) {
                 for (Path file : filesOf(module, root)) {
                     Document doc = findOpen(file);
-                    result.add(doc != null ? doc : closedDocument(file));
+                    result.add(doc != null ? doc : closedDocument(file, current));
                 }
             }
         } catch (IOException e) {
@@ -640,8 +652,8 @@ final class Workspace {
             if (changed) {
                 // The types of values inferred from the drafts may have changed, and the other files of
                 // the package read the declarations of this one.
-                closedDocuments.values().removeIf(d -> d != document
-                        && (d.infersValueTypes() || d.packageName().equals(document.packageName())));
+                closedDocuments.values().stream().filter(d -> d != document
+                        && (d.infersValueTypes() || d.packageName().equals(document.packageName()))).forEach(d -> outdated.add(d.path));
             }
             Path old = draftFiles.put(document.path, written);
             if (old != null && !draftFiles.containsValue(old)) {
@@ -803,27 +815,45 @@ final class Workspace {
         return null;
     }
 
-    /** An .axl document for a path: the open one, or read from disk. */
+    /**
+     * An .axl document for a path: the open one, or read from disk. A file that is not open may have the translation it
+     * had before an edit of another file; its text and declarations are those on disk.
+     */
     Document load(Path file) {
         Document doc = findOpen(file);
         if (doc != null) {
             return doc;
         }
         try {
-            return closedDocument(file);
+            return closedDocument(file, false);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    private Document closedDocument(Path file) throws IOException {
+    /** current: translated again when an edit of another file may have changed its translation. */
+    private Document closedDocument(Path file, boolean current) throws IOException {
         String text = Files.readString(file, StandardCharsets.UTF_8);
         Document cached = closedDocuments.get(file);
-        if (cached == null || !cached.text.equals(text)) {
+        if (cached == null || !cached.text.equals(text) || current && outdated.contains(file)) {
             cached = new Document(file.toUri().toString(), text, project, this::draftsOf, this::siblingsOf);
             closedDocuments.put(file, cached);
+            outdated.remove(file);
         }
         return cached;
+    }
+
+    /** Like {@link #load}, translated again when an edit of another file may have changed its translation. */
+    private Document loadCurrent(Path file) {
+        Document doc = findOpen(file);
+        if (doc != null) {
+            return doc;
+        }
+        try {
+            return closedDocument(file, true);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     GeneratedUnit generated(String uri) {
