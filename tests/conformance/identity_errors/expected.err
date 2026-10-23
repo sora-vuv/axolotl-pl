@@ -1,0 +1,5 @@
+AXL001 app/Main.axl:6:13: error: in `fn equals`, `==` on `this` would call `equals` again; write `===` to test whether it is the same object
+AXL001 app/Main.axl:9:16: error: in `fn equals`, `!=` on `this` would call `equals` again; write `!==` to test whether it is the same object
+AXL001 app/Main.axl:18:13: error: `===` tests whether two references are the same object, which a number, a boolean or a character is not; write `==`
+AXL001 app/Main.axl:19:13: error: `!==` tests whether two references are the same object, which a number, a boolean or a character is not; write `!=`
+AXL001 app/Main.axl:20:13: error: `===` tests whether two references are the same object, which a number, a boolean or a character is not; write `==`

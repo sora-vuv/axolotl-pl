@@ -1201,6 +1201,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (e.op != "==" && e.op != "!=" && !identity) {
             return
         }
+        if (!identity && comparesThisInEquals(e)) {
+            val same = if (e.op == "==") "===" else "!=="
+            error(e.pos, ErrorCode.SYNTAX, "in `fn equals`, `" + e.op + "` on `this` would call `equals` again; write `" + same +
+                "` to test whether it is the same object")
+            return
+        }
         val inference = TypeInference(file, knownTypes(true), siblings)
         inference.classes = classes
         val equality = Equality(file, siblings, classes, openTypeParams)
@@ -1216,6 +1222,20 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (problem != null) {
             error(e.pos, ErrorCode.SYNTAX, problem)
         }
+    }
+
+    /** `this == other` or `other == this` in a function `equals(o)`. */
+    private fn comparesThisInEquals(e: Expr.Binary) -> Boolean {
+        val f = current
+        if (f == null || f.name != "equals" || f.params.size() != 1) {
+            return false
+        }
+        return isThis(e.left) || isThis(e.right)
+    }
+
+    private fn isThis(e: Expr) -> Boolean {
+        val inner = unparenthesized(e)
+        return inner is Expr.Name && inner.name == "this"
     }
 
     private fn local(stmt: Stmt.Local) {

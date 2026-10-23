@@ -1,11 +1,11 @@
 package app
 
-// In `equals`, `this == other` tests identity: calling `equals` from `equals` would never end. Elsewhere `==` calls it.
+// In `equals`, `this === other` tests identity: `this == other` would call `equals` from `equals`. Elsewhere `==` calls it.
 class Version(val major: Int, val label: String) {
 
     @Override
     fn equals(other: Object?) -> Boolean {
-        if (this == other) {
+        if (this === other) {
             return true
         }
         return other is Version && major == other.major && label == other.label

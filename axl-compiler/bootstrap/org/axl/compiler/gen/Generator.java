@@ -3387,9 +3387,6 @@ import org.axl.compiler.check.Whens;
         if (!java.util.Objects.equals(b.op(), "==") && !java.util.Objects.equals(b.op(), "!=")) {
             return false;
         }
-        if (inEquals && (isName(b.left(), "this") || isName(b.right(), "this"))) {
-            return false;
-        }
         final var equality = equality();
         final var left = equality.operand(b.left(), comparedType(b.left()));
         return equality.byValue(left, equality.operand(b.right(), comparedType(b.right())));

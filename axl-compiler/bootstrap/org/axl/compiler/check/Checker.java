@@ -1136,6 +1136,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (!java.util.Objects.equals(e.op(), "==") && !java.util.Objects.equals(e.op(), "!=") && !identity) {
             return;
         }
+        if (!identity && comparesThisInEquals(e)) {
+            final var same = (java.util.Objects.equals(e.op(), "==") ? "===" : "!==");
+            error(e.pos(), ErrorCode.SYNTAX, "in `fn equals`, `" + e.op() + "` on `this` would call `equals` again; write `" + same +
+                    "` to test whether it is the same object");
+            return;
+        }
         final var inference = new TypeInference(file, knownTypes(true), siblings);
         inference.classes = classes;
         final var equality = new Equality(file, siblings, classes, openTypeParams);
@@ -1153,6 +1159,18 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (problem != null) {
             error(e.pos(), ErrorCode.SYNTAX, problem);
         }
+    }
+    /** `this == other` or `other == this` in a function `equals(o)`. */
+    private boolean comparesThisInEquals(Expr.Binary e) {
+        final var f = current;
+        if (f == null || !java.util.Objects.equals(f.name(), "equals") || f.params().size() != 1) {
+            return false;
+        }
+        return isThis(e.left()) || isThis(e.right());
+    }
+    private boolean isThis(Expr e) {
+        final var inner = unparenthesized(e);
+        return inner instanceof Expr.Name inner$1 && java.util.Objects.equals(inner$1.name(), "this");
     }
     private void local(Stmt.Local stmt) {
         final var init = unparenthesized(stmt.init());
