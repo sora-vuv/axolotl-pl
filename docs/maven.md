@@ -114,3 +114,11 @@ autodetection in Surefire; failures are then reported with `.axl` lines:
   </properties>
 </configuration>
 ```
+
+## Quarkus
+
+Add `org.axl:axl-quarkus` for dev mode, and set the `axl` compiler options of quarkus-maven-plugin to match the plugin's
+configuration (see [Quarkus](frameworks.md#quarkus)).
+
+Moving code to other `.axl` lines recompiles its classes: the generate goal writes the Java again, which
+maven-compiler-plugin compiles again since it compares file times, so stack traces show the new lines.

@@ -193,9 +193,17 @@ REST, CDI, Panache and `@QuarkusTest` builds and runs with the Gradle plugin and
 - Strict null mode trusts what Panache, JAX-RS, Quarkus REST, JBoss Logging and RestAssured guarantee; `findById`,
   `firstResult` and `PanacheEntity.id` stay nullable.
 - Tests: `@QuarkusTest` classes with `@Inject late var` and `@InjectMock late var`, and RestAssured with `` `when`() ``.
-- Dev mode (`quarkusDev`) does not watch `.axl` files yet. A watcher that runs `axl build` into
-  `build/generated/axl/main` after each change makes Quarkus reload the generated Java, 4 to 5 seconds after saving;
-  reloaded classes report Java lines.
+- Dev mode: add the extension, `implementation("org.axl:axl-quarkus:<version>")` with Gradle or the
+  `org.axl:axl-quarkus` dependency with Maven. Dev mode (`quarkusDev`, `mvn quarkus:dev`) then compiles a changed `.axl`
+  file in `src/main/axl` on the next request, as it does with Java (about 2.5 s for a small service, against about
+  1.8 s for a Java edit). Only the changed files are translated and compiled, with the others read for their
+  declarations; files that depend on them are compiled again by the next build. Dev mode runs Axolotl's own checks and
+  javac but not Error Prone and NullAway, which the build runs. Classes compiled in dev mode report `.axl` lines, and
+  errors show on the error page at the `.axl` file and line. With Gradle the plugin passes the `axl` block's options to
+  dev mode; with Maven, repeat the options that differ from the defaults in quarkus-maven-plugin's configuration,
+  `<compilerOptions><compiler><name>axl</name><args><arg>strictNull=false</arg><arg>trustedPackages=com.example</arg></args></compiler></compilerOptions>`
+  (`strictNull`, `trustedPackages`, `allOpen`, `inlineElvis`, `paramChecks`; lists separated by commas). Only
+  `src/main/axl` is watched: test sources in continuous testing are not compiled by the extension.
 
 ## Building a Micronaut application with `axl`
 

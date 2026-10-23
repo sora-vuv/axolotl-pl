@@ -58,6 +58,9 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   by older versions.
 - Passes `-parameters` to every `JavaCompile`, as `axl build` does, so frameworks such as Jackson's
   ParameterNamesModule see the parameter names of constructors.
+- With the `io.quarkus` plugin, passes the options of `generateAxl` (`strictNull`, `trustedPackages`, `allOpen`,
+  `inlineElvis`, `paramChecks`) to `quarkusDev` as the compiler options named `axl`, which the `org.axl:axl-quarkus`
+  extension reads in dev mode (see [Quarkus](frameworks.md#quarkus)).
 - Applies `net.ltgt.errorprone` and turns on NullAway in JSpecify mode for every `JavaCompile`.
 - Reports errors of `compileJava` in generated files at their `.axl` file and line.
 - Rewrites compiled classes to report the `.axl` file and lines in every stack trace, and adds a
