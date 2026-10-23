@@ -2795,16 +2795,35 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
     /** type is the written type of a local, or null. */
     public record Symbol(Kind kind, Pos pos, @Nullable TypeRef type) {
+        /** Creates the record, checking the values of its fields. */
         public Symbol {
             Nulls.param(kind, "kind");
             Nulls.param(pos, "pos");
         }
+        /**
+         * Returns a copy with {@code kind} set to the given value.
+         *
+         * @param kind the new value
+         * @return the copy
+         */
         public Symbol withKind(Kind kind) {
             return new Symbol(kind, pos, type);
         }
+        /**
+         * Returns a copy with {@code pos} set to the given value.
+         *
+         * @param pos the new value
+         * @return the copy
+         */
         public Symbol withPos(Pos pos) {
             return new Symbol(kind, pos, type);
         }
+        /**
+         * Returns a copy with {@code type} set to the given value.
+         *
+         * @param type the new value
+         * @return the copy
+         */
         public Symbol withType(@Nullable TypeRef type) {
             return new Symbol(kind, pos, type);
         }

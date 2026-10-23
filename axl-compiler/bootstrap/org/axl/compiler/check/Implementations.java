@@ -18,50 +18,102 @@ import org.axl.compiler.ast.TypeRef;
 @NullMarked public final class Implementations {
     private Implementations() {}
     public record Mismatch(Pos pos, String message) {
+        /** Creates the record, checking the values of its fields. */
         public Mismatch {
             Nulls.param(pos, "pos");
             Nulls.param(message, "message");
         }
+        /**
+         * Returns a copy with {@code pos} set to the given value.
+         *
+         * @param pos the new value
+         * @return the copy
+         */
         public Mismatch withPos(Pos pos) {
             return new Mismatch(pos, message);
         }
+        /**
+         * Returns a copy with {@code message} set to the given value.
+         *
+         * @param message the new value
+         * @return the copy
+         */
         public Mismatch withMessage(String message) {
             return new Mismatch(pos, message);
         }
     }
     /** A value a type gives, with where it is declared. */
     public record Given(Pos pos, @Nullable TypeRef type) {
+        /** Creates the record, checking the values of its fields. */
         public Given {
             Nulls.param(pos, "pos");
         }
+        /**
+         * Returns a copy with {@code pos} set to the given value.
+         *
+         * @param pos the new value
+         * @return the copy
+         */
         public Given withPos(Pos pos) {
             return new Given(pos, type);
         }
+        /**
+         * Returns a copy with {@code type} set to the given value.
+         *
+         * @param type the new value
+         * @return the copy
+         */
         public Given withType(@Nullable TypeRef type) {
             return new Given(pos, type);
         }
     }
     /** An interface a type implements, with the types it writes for the interface's type parameters. */
     public record Implemented(Decl.Interface iface, List<TypeRef> args) {
+        /** Creates the record, checking the values of its fields. */
         public Implemented {
             Nulls.param(iface, "iface");
             Nulls.elements(args, "args");
         }
+        /**
+         * Returns a copy with {@code iface} set to the given value.
+         *
+         * @param iface the new value
+         * @return the copy
+         */
         public Implemented withIface(Decl.Interface iface) {
             return new Implemented(iface, args);
         }
+        /**
+         * Returns a copy with {@code args} set to the given value.
+         *
+         * @param args the new value
+         * @return the copy
+         */
         public Implemented withArgs(List<TypeRef> args) {
             return new Implemented(iface, args);
         }
     }
     /** A method of an interface the type implements, or of the type itself when from is null. */
     public record Inherited(Decl.Function method, @Nullable Implemented from) {
+        /** Creates the record, checking the values of its fields. */
         public Inherited {
             Nulls.param(method, "method");
         }
+        /**
+         * Returns a copy with {@code method} set to the given value.
+         *
+         * @param method the new value
+         * @return the copy
+         */
         public Inherited withMethod(Decl.Function method) {
             return new Inherited(method, from);
         }
+        /**
+         * Returns a copy with {@code from} set to the given value.
+         *
+         * @param from the new value
+         * @return the copy
+         */
         public Inherited withFrom(@Nullable Implemented from) {
             return new Inherited(method, from);
         }
@@ -374,19 +426,44 @@ import org.axl.compiler.ast.TypeRef;
      * one of a Java interface.
      */
     public record RequiredMethod(String name, List<Boolean> boxedParams, boolean boxedResult, @Nullable Inherited method) {
+        /** Creates the record, checking the values of its fields. */
         public RequiredMethod {
             Nulls.param(name, "name");
             Nulls.elements(boxedParams, "boxedParams");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public RequiredMethod withName(String name) {
             return new RequiredMethod(name, boxedParams, boxedResult, method);
         }
+        /**
+         * Returns a copy with {@code boxedParams} set to the given value.
+         *
+         * @param boxedParams the new value
+         * @return the copy
+         */
         public RequiredMethod withBoxedParams(List<Boolean> boxedParams) {
             return new RequiredMethod(name, boxedParams, boxedResult, method);
         }
+        /**
+         * Returns a copy with {@code boxedResult} set to the given value.
+         *
+         * @param boxedResult the new value
+         * @return the copy
+         */
         public RequiredMethod withBoxedResult(boolean boxedResult) {
             return new RequiredMethod(name, boxedParams, boxedResult, method);
         }
+        /**
+         * Returns a copy with {@code method} set to the given value.
+         *
+         * @param method the new value
+         * @return the copy
+         */
         public RequiredMethod withMethod(@Nullable Inherited method) {
             return new RequiredMethod(name, boxedParams, boxedResult, method);
         }
@@ -481,13 +558,26 @@ import org.axl.compiler.ast.TypeRef;
     }
     /** A declaration with the file that declares it. */
     public record Located(SourceFile file, Decl decl) {
+        /** Creates the record, checking the values of its fields. */
         public Located {
             Nulls.param(file, "file");
             Nulls.param(decl, "decl");
         }
+        /**
+         * Returns a copy with {@code file} set to the given value.
+         *
+         * @param file the new value
+         * @return the copy
+         */
         public Located withFile(SourceFile file) {
             return new Located(file, decl);
         }
+        /**
+         * Returns a copy with {@code decl} set to the given value.
+         *
+         * @param decl the new value
+         * @return the copy
+         */
         public Located withDecl(Decl decl) {
             return new Located(file, decl);
         }
@@ -546,13 +636,26 @@ import org.axl.compiler.ast.TypeRef;
     }
     /** What the interfaces require or give: the values, which are methods without parameters, and the methods. */
     public record Overridable(Set<String> values, List<Inherited> methods) {
+        /** Creates the record, checking the values of its fields. */
         public Overridable {
             Nulls.elements(values, "values");
             Nulls.elements(methods, "methods");
         }
+        /**
+         * Returns a copy with {@code values} set to the given value.
+         *
+         * @param values the new value
+         * @return the copy
+         */
         public Overridable withValues(Set<String> values) {
             return new Overridable(values, methods);
         }
+        /**
+         * Returns a copy with {@code methods} set to the given value.
+         *
+         * @param methods the new value
+         * @return the copy
+         */
         public Overridable withMethods(List<Inherited> methods) {
             return new Overridable(values, methods);
         }

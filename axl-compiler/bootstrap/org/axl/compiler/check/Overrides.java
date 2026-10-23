@@ -27,16 +27,35 @@ import org.axl.compiler.check.Implementations.Overridable;
      * generic interface, whose type variables the class's methods take as boxes, `Integer` where `Int` is written.
      */
     public record JavaMethod(OverridableMethod method, TypeRef through, boolean boxes) {
+        /** Creates the record, checking the values of its fields. */
         public JavaMethod {
             Nulls.param(method, "method");
             Nulls.param(through, "through");
         }
+        /**
+         * Returns a copy with {@code method} set to the given value.
+         *
+         * @param method the new value
+         * @return the copy
+         */
         public JavaMethod withMethod(OverridableMethod method) {
             return new JavaMethod(method, through, boxes);
         }
+        /**
+         * Returns a copy with {@code through} set to the given value.
+         *
+         * @param through the new value
+         * @return the copy
+         */
         public JavaMethod withThrough(TypeRef through) {
             return new JavaMethod(method, through, boxes);
         }
+        /**
+         * Returns a copy with {@code boxes} set to the given value.
+         *
+         * @param boxes the new value
+         * @return the copy
+         */
         public JavaMethod withBoxes(boolean boxes) {
             return new JavaMethod(method, through, boxes);
         }

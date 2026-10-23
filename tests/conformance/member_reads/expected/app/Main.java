@@ -13,15 +13,34 @@ import java.util.Map;
         }
     }
     public record Person(String name, @Nullable String nick, @Nullable Person boss) implements Named {
+        /** Creates the record, checking the values of its fields. */
         public Person {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Person withName(String name) {
             return new Person(name, nick, boss);
         }
+        /**
+         * Returns a copy with {@code nick} set to the given value.
+         *
+         * @param nick the new value
+         * @return the copy
+         */
         public Person withNick(@Nullable String nick) {
             return new Person(name, nick, boss);
         }
+        /**
+         * Returns a copy with {@code boss} set to the given value.
+         *
+         * @param boss the new value
+         * @return the copy
+         */
         public Person withBoss(@Nullable Person boss) {
             return new Person(name, nick, boss);
         }
@@ -42,13 +61,26 @@ import java.util.Map;
         }
     }
     public record Team(Person lead, List<Person> members) {
+        /** Creates the record, checking the values of its fields. */
         public Team {
             Nulls.param(lead, "lead");
             Nulls.elements(members, "members");
         }
+        /**
+         * Returns a copy with {@code lead} set to the given value.
+         *
+         * @param lead the new value
+         * @return the copy
+         */
         public Team withLead(Person lead) {
             return new Team(lead, members);
         }
+        /**
+         * Returns a copy with {@code members} set to the given value.
+         *
+         * @param members the new value
+         * @return the copy
+         */
         public Team withMembers(List<Person> members) {
             return new Team(lead, members);
         }

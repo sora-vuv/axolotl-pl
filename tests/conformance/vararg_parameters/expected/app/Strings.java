@@ -98,9 +98,16 @@ import java.util.List;
         }
     }
     public record Prefix(String text) implements Shout {
+        /** Creates the record, checking the values of its fields. */
         public Prefix {
             Nulls.param(text, "text");
         }
+        /**
+         * Returns a copy with {@code text} set to the given value.
+         *
+         * @param text the new value
+         * @return the copy
+         */
         public Prefix withText(String text) {
             return new Prefix(text);
         }

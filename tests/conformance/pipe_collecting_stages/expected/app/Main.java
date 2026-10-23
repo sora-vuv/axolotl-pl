@@ -8,31 +8,69 @@ import java.util.Set;
 @NullMarked public final class Main {
     private Main() {}
     public record Line(String sku, int qty, long cents) {
+        /** Creates the record, checking the values of its fields. */
         public Line {
             Nulls.param(sku, "sku");
         }
+        /**
+         * Returns a copy with {@code sku} set to the given value.
+         *
+         * @param sku the new value
+         * @return the copy
+         */
         public Line withSku(String sku) {
             return new Line(sku, qty, cents);
         }
+        /**
+         * Returns a copy with {@code qty} set to the given value.
+         *
+         * @param qty the new value
+         * @return the copy
+         */
         public Line withQty(int qty) {
             return new Line(sku, qty, cents);
         }
+        /**
+         * Returns a copy with {@code cents} set to the given value.
+         *
+         * @param cents the new value
+         * @return the copy
+         */
         public Line withCents(long cents) {
             return new Line(sku, qty, cents);
         }
     }
     public record Order(String id, String customer, List<Line> lines) {
+        /** Creates the record, checking the values of its fields. */
         public Order {
             Nulls.param(id, "id");
             Nulls.param(customer, "customer");
             Nulls.elements(lines, "lines");
         }
+        /**
+         * Returns a copy with {@code id} set to the given value.
+         *
+         * @param id the new value
+         * @return the copy
+         */
         public Order withId(String id) {
             return new Order(id, customer, lines);
         }
+        /**
+         * Returns a copy with {@code customer} set to the given value.
+         *
+         * @param customer the new value
+         * @return the copy
+         */
         public Order withCustomer(String customer) {
             return new Order(id, customer, lines);
         }
+        /**
+         * Returns a copy with {@code lines} set to the given value.
+         *
+         * @param lines the new value
+         * @return the copy
+         */
         public Order withLines(List<Line> lines) {
             return new Order(id, customer, lines);
         }

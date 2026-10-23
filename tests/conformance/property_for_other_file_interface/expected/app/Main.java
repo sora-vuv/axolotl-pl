@@ -21,6 +21,12 @@ import org.jspecify.annotations.*;
         }
     }
     public record Bag(int size) implements Sized {
+        /**
+         * Returns a copy with {@code size} set to the given value.
+         *
+         * @param size the new value
+         * @return the copy
+         */
         public Bag withSize(int size) {
             return new Bag(size);
         }

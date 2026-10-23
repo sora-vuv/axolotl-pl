@@ -1,0 +1,8 @@
+package app
+
+fn main() {
+    println(Pair<String, Int>("a", 1).withSecond(2))
+    println(Box<String>("x").withValue("y"))
+    println(Plain<Int>(1).withValue(2))
+    println(Range(1, null).withHigh(5))
+}

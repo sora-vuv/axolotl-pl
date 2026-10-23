@@ -30,6 +30,7 @@ import org.axl.compiler.ast.TypeRef;
         Map<Expr.Stage, TypeRef> mapResultTypes,
         Map<Expr.Name, String> superOwners,
         Map<Expr, String> spreads) {
+    /** Creates the record, checking the values of its fields. */
     public Analysis {
         Nulls.elements(mutableRefs, "mutableRefs");
         Nulls.elements(implicitIt, "implicitIt");
@@ -40,27 +41,75 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.entries(superOwners, "superOwners", true, true);
         Nulls.entries(spreads, "spreads", true, true);
     }
+    /**
+     * Returns a copy with {@code mutableRefs} set to the given value.
+     *
+     * @param mutableRefs the new value
+     * @return the copy
+     */
     public Analysis withMutableRefs(Set<Expr.Name> mutableRefs) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code implicitIt} set to the given value.
+     *
+     * @param implicitIt the new value
+     * @return the copy
+     */
     public Analysis withImplicitIt(Set<Expr.Lambda> implicitIt) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code stableNames} set to the given value.
+     *
+     * @param stableNames the new value
+     * @return the copy
+     */
     public Analysis withStableNames(Set<Expr.Name> stableNames) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code staticNames} set to the given value.
+     *
+     * @param staticNames the new value
+     * @return the copy
+     */
     public Analysis withStaticNames(Set<Expr.Name> staticNames) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code fieldNames} set to the given value.
+     *
+     * @param fieldNames the new value
+     * @return the copy
+     */
     public Analysis withFieldNames(Set<Expr.Name> fieldNames) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code mapResultTypes} set to the given value.
+     *
+     * @param mapResultTypes the new value
+     * @return the copy
+     */
     public Analysis withMapResultTypes(Map<Expr.Stage, TypeRef> mapResultTypes) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code superOwners} set to the given value.
+     *
+     * @param superOwners the new value
+     * @return the copy
+     */
     public Analysis withSuperOwners(Map<Expr.Name, String> superOwners) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }
+    /**
+     * Returns a copy with {@code spreads} set to the given value.
+     *
+     * @param spreads the new value
+     * @return the copy
+     */
     public Analysis withSpreads(Map<Expr, String> spreads) {
         return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
     }

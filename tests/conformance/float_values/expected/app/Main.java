@@ -23,9 +23,21 @@ import java.util.function.Function;
         return (first ? value : Float.valueOf(1));
     }
     public record Point(float x, float y) {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Point withX(float x) {
             return new Point(x, y);
         }
+        /**
+         * Returns a copy with {@code y} set to the given value.
+         *
+         * @param y the new value
+         * @return the copy
+         */
         public Point withY(float y) {
             return new Point(x, y);
         }

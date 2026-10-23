@@ -7,13 +7,26 @@ import java.util.List;
 @NullMarked public sealed interface Delta permits Delta.ChangeDelta, Conflict, DeleteDelta, Deltas.EqualDelta, InsertDelta {
     List<String> lines();
     public record ChangeDelta(List<String> lines, List<String> replaced) implements Delta {
+        /** Creates the record, checking the values of its fields. */
         public ChangeDelta {
             Nulls.elements(lines, "lines");
             Nulls.elements(replaced, "replaced");
         }
+        /**
+         * Returns a copy with {@code lines} set to the given value.
+         *
+         * @param lines the new value
+         * @return the copy
+         */
         public ChangeDelta withLines(List<String> lines) {
             return new ChangeDelta(lines, replaced);
         }
+        /**
+         * Returns a copy with {@code replaced} set to the given value.
+         *
+         * @param replaced the new value
+         * @return the copy
+         */
         public ChangeDelta withReplaced(List<String> replaced) {
             return new ChangeDelta(lines, replaced);
         }

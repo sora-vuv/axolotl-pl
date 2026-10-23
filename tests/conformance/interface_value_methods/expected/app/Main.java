@@ -8,6 +8,12 @@ import org.jspecify.annotations.*;
         String title();
     }
     public record Hall(boolean lit) implements Room {
+        /**
+         * Returns a copy with {@code lit} set to the given value.
+         *
+         * @param lit the new value
+         * @return the copy
+         */
         public Hall withLit(boolean lit) {
             return new Hall(lit);
         }
@@ -16,6 +22,12 @@ import org.jspecify.annotations.*;
         }
     }
     public record Cellar(int depth) implements Room {
+        /**
+         * Returns a copy with {@code depth} set to the given value.
+         *
+         * @param depth the new value
+         * @return the copy
+         */
         public Cellar withDepth(int depth) {
             return new Cellar(depth);
         }

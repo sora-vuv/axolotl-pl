@@ -5,9 +5,16 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public record Token(Character ch) {
+        /** Creates the record, checking the values of its fields. */
         public Token {
             Nulls.param(ch, "ch");
         }
+        /**
+         * Returns a copy with {@code ch} set to the given value.
+         *
+         * @param ch the new value
+         * @return the copy
+         */
         public Token withCh(Character ch) {
             return new Token(ch);
         }

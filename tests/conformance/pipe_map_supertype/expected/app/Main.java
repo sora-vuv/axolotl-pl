@@ -7,19 +7,38 @@ import java.util.List;
     private Main() {}
     public sealed interface Shape {}
     public record Dot(int x) implements Shape {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Dot withX(int x) {
             return new Dot(x);
         }
     }
     public record Box(int w) implements Shape {
+        /**
+         * Returns a copy with {@code w} set to the given value.
+         *
+         * @param w the new value
+         * @return the copy
+         */
         public Box withW(int w) {
             return new Box(w);
         }
     }
     public record Group(List<Shape> shapes) {
+        /** Creates the record, checking the values of its fields. */
         public Group {
             Nulls.elements(shapes, "shapes");
         }
+        /**
+         * Returns a copy with {@code shapes} set to the given value.
+         *
+         * @param shapes the new value
+         * @return the copy
+         */
         public Group withShapes(List<Shape> shapes) {
             return new Group(shapes);
         }

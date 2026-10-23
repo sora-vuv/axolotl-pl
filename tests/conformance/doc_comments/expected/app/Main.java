@@ -16,12 +16,25 @@ import java.util.List;
     public record Shelf(
             int pageSize,
             List<String> titles) {
+        /** Creates the record, checking the values of its fields. */
         public Shelf {
             Nulls.elements(titles, "titles");
         }
+        /**
+         * Returns a copy with {@code pageSize} set to the given value.
+         *
+         * @param pageSize the new value
+         * @return the copy
+         */
         public Shelf withPageSize(int pageSize) {
             return new Shelf(pageSize, titles);
         }
+        /**
+         * Returns a copy with {@code titles} set to the given value.
+         *
+         * @param titles the new value
+         * @return the copy
+         */
         public Shelf withTitles(List<String> titles) {
             return new Shelf(pageSize, titles);
         }
@@ -31,15 +44,33 @@ import java.util.List;
      * @param y The height.
      */
     public record Point(int x, int y) {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Point withX(int x) {
             return new Point(x, y);
         }
+        /**
+         * Returns a copy with {@code y} set to the given value.
+         *
+         * @param y the new value
+         * @return the copy
+         */
         public Point withY(int y) {
             return new Point(x, y);
         }
     }
     /** @param value The one field. */
     public record Bare(int value) {
+        /**
+         * Returns a copy with {@code value} set to the given value.
+         *
+         * @param value the new value
+         * @return the copy
+         */
         public Bare withValue(int value) {
             return new Bare(value);
         }

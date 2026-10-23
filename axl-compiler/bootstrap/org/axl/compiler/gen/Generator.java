@@ -330,17 +330,31 @@ import org.axl.compiler.check.Whens;
      * about the Javadoc belongs.
      */
     private void emitDoc(Pos pos, List<Expr.Param> fields) {
+        emitDoc(pos, fields, List.of());
+    }
+    /** typeParams: those of a data class, which get the `@param <T>` that Javadoc asks for where the comment has none. */
+    private void emitDoc(Pos pos, List<Expr.Param> fields, List<Decl.TypeParam> typeParams) {
         final var lines = new ArrayList<String>();
         final var doc = file.docs().get(pos);
         if (doc != null) {
             lines.addAll(doc.lines().toList());
         }
+        final var tags = new ArrayList<String>();
         for (final var f : fields) {
             final var field = file.docs().get(f.pos());
             if (field != null) {
-                lines.addAll(("@param " + f.name() + " " + field).lines().toList());
+                tags.addAll(("@param " + f.name() + " " + field).lines().toList());
             }
         }
+        if (doc != null || !tags.isEmpty()) {
+            for (final var t : typeParams) {
+                final var written = "@param <" + t.name() + ">";
+                if (lines.stream().noneMatch(l -> l.stripLeading().startsWith(written))) {
+                    lines.add(written + " the type parameter");
+                }
+            }
+        }
+        lines.addAll(tags);
         if (lines.isEmpty()) {
             return;
         }
@@ -408,34 +422,35 @@ import org.axl.compiler.check.Whens;
         final var marked = "@NullMarked " + annotations(Nulls.stream(fileType.annotations()).map(Nulls.nonNull(a -> headerAnnotation(a))).toList());
         final var typeParams = headerTypeParams(typeParamsOf(fileType));
         final var supertypes = supertypesOf(fileType).stream().map(Nulls.asGiven(t -> headerType(t))).toList();
-        emitDoc(fileType.pos(), (fileType instanceof Decl.DataClass fileType$1 ? fileType$1.fields() : List.of()));
-        if (fileType instanceof Decl.DataClass fileType$2) {
-            em.line(line, marked + "public record " + fileType$2.name() + typeParamList(typeParams) + "(" +
-                    parameters(fileType$2.fields(), line, boxedFieldsOf(fileType$2)) +
+        emitDoc(fileType.pos(), (fileType instanceof Decl.DataClass fileType$1 ? fileType$1.fields() : List.of()),
+                (fileType instanceof Decl.DataClass fileType$2 ? fileType$2.typeParams() : List.of()));
+        if (fileType instanceof Decl.DataClass fileType$3) {
+            em.line(line, marked + "public record " + fileType$3.name() + typeParamList(typeParams) + "(" +
+                    parameters(fileType$3.fields(), line, boxedFieldsOf(fileType$3)) +
                     ")" +
                     typeList(" implements ", supertypes) +
                     " {");
             em.indent();
-            emitDataClassMethods(fileType$2);
+            emitDataClassMethods(fileType$3);
             em.dedent();
-        } else if (fileType instanceof Decl.Interface fileType$3) {
-            em.line(line, marked + "public" + interfaceModifier(fileType$3) + " interface " + fileType$3.name() + typeParamList(typeParams) +
+        } else if (fileType instanceof Decl.Interface fileType$4) {
+            em.line(line, marked + "public" + interfaceModifier(fileType$4) + " interface " + fileType$4.name() + typeParamList(typeParams) +
                     typeList(" extends ", supertypes) +
-                    permits(fileType$3) +
+                    permits(fileType$4) +
                     " {");
-            emitRequiredValues(fileType$3);
-        } else if (fileType instanceof Decl.ClassDecl fileType$4) {
-            em.line(line, marked + "public " + classModifiers(fileType$4) + " " + fileType$4.name() + typeParamList(typeParams) +
-                    supertypeList(fileType$4, supertypes) +
+            emitRequiredValues(fileType$4);
+        } else if (fileType instanceof Decl.ClassDecl fileType$5) {
+            em.line(line, marked + "public " + classModifiers(fileType$5) + " " + fileType$5.name() + typeParamList(typeParams) +
+                    supertypeList(fileType$5, supertypes) +
                     " {");
-            emitClassMembers(fileType$4);
-        } else if (fileType instanceof Decl.EnumDecl fileType$5) {
-            em.line(line, marked + "public enum " + fileType$5.name() + typeList(" implements ", supertypes) + " { " +
-                    constantList(fileType$5) +
+            emitClassMembers(fileType$5);
+        } else if (fileType instanceof Decl.EnumDecl fileType$6) {
+            em.line(line, marked + "public enum " + fileType$6.name() + typeList(" implements ", supertypes) + " { " +
+                    constantList(fileType$6) +
                     ";");
             em.indent();
-            emitEnumFields(fileType$5);
-            emitEnumMethods(fileType$5);
+            emitEnumFields(fileType$6);
+            emitEnumMethods(fileType$6);
             em.dedent();
         } else {
             throw new IllegalStateException();
@@ -921,7 +936,7 @@ import org.axl.compiler.check.Whens;
                 parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) +
                 ")" +
                 typeList(" implements ", dataClass.supertypes());
-        emitDoc(dataClass.pos(), dataClass.fields());
+        emitDoc(dataClass.pos(), dataClass.fields(), dataClass.typeParams());
         if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
                 dataClass.init() == null &&
                 dataClass.constructors().isEmpty()) {
@@ -989,6 +1004,7 @@ import org.axl.compiler.check.Whens;
         if (!checked.isEmpty() || init != null) {
             final var line = dataClass.pos().line();
             final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+            em.line(line, "/** Creates the record, checking the values of its fields. */");
             em.line(line, "public " + dataClass.name() + " {");
             em.indent();
             for (final var f : dataClass.fields()) {
@@ -1055,6 +1071,12 @@ import org.axl.compiler.check.Whens;
         for (final var f : witherFields(dataClass)) {
             final var line = f.pos().line();
             final var type = (boxed.contains(f.name()) ? boxedType(memberType(f)) : javaType(memberType(f)));
+            em.line(line, "/**");
+            em.line(line, " * Returns a copy with {@code " + f.name() + "} set to the given value.");
+            em.line(line, " *");
+            em.line(line, " * @param " + f.name() + " the new value");
+            em.line(line, " * @return the copy");
+            em.line(line, " */");
             em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {");
             em.indent();
             em.line(line, "return new " + created + "(" + String.join(", ", names) + ");");
@@ -5342,12 +5364,25 @@ import org.axl.compiler.check.Whens;
     public enum WhenForm { STATEMENT, RESULT, VALUE, EXPRESSION }
     /** Code of an expression whose `try`s and `mapResult`s were moved into statements before it. */
     public record Lifted(String code, boolean pure) {
+        /** Creates the record, checking the values of its fields. */
         public Lifted {
             Nulls.param(code, "code");
         }
+        /**
+         * Returns a copy with {@code code} set to the given value.
+         *
+         * @param code the new value
+         * @return the copy
+         */
         public Lifted withCode(String code) {
             return new Lifted(code, pure);
         }
+        /**
+         * Returns a copy with {@code pure} set to the given value.
+         *
+         * @param pure the new value
+         * @return the copy
+         */
         public Lifted withPure(boolean pure) {
             return new Lifted(code, pure);
         }
@@ -6096,13 +6131,26 @@ import org.axl.compiler.check.Whens;
             "java.util.SequencedCollection", "java.util.List", "java.io.Serializable", "java.lang.Cloneable");
     /** A record pattern and the marker for the names it binds. */
     public record Pattern(String label, String marker) {
+        /** Creates the record, checking the values of its fields. */
         public Pattern {
             Nulls.param(label, "label");
             Nulls.param(marker, "marker");
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Pattern withLabel(String label) {
             return new Pattern(label, marker);
         }
+        /**
+         * Returns a copy with {@code marker} set to the given value.
+         *
+         * @param marker the new value
+         * @return the copy
+         */
         public Pattern withMarker(String marker) {
             return new Pattern(label, marker);
         }

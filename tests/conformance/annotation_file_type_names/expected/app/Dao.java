@@ -7,12 +7,25 @@ import org.jspecify.annotations.*;
         return new Summary(1L, "a");
     }
     public record Summary(long id, String title) {
+        /** Creates the record, checking the values of its fields. */
         public Summary {
             Nulls.param(title, "title");
         }
+        /**
+         * Returns a copy with {@code id} set to the given value.
+         *
+         * @param id the new value
+         * @return the copy
+         */
         public Summary withId(long id) {
             return new Summary(id, title);
         }
+        /**
+         * Returns a copy with {@code title} set to the given value.
+         *
+         * @param title the new value
+         * @return the copy
+         */
         public Summary withTitle(String title) {
             return new Summary(id, title);
         }

@@ -7,6 +7,12 @@ import static app.Shape.*;
 @NullMarked public sealed interface Shape {
     double area();
     public record Circle(double r) implements Shape {
+        /**
+         * Returns a copy with {@code r} set to the given value.
+         *
+         * @param r the new value
+         * @return the copy
+         */
         public Circle withR(double r) {
             return new Circle(r);
         }

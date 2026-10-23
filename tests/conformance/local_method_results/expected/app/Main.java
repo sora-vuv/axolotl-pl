@@ -12,9 +12,16 @@ import java.io.StringReader;
         int next();
     }
     public record Cell(String text) {
+        /** Creates the record, checking the values of its fields. */
         public Cell {
             Nulls.param(text, "text");
         }
+        /**
+         * Returns a copy with {@code text} set to the given value.
+         *
+         * @param text the new value
+         * @return the copy
+         */
         public Cell withText(String text) {
             return new Cell(text);
         }

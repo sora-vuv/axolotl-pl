@@ -45,9 +45,16 @@ import jakarta.validation.constraints.NotBlank;
         }
     }
     public record Request(String name) {
+        /** Creates the record, checking the values of its fields. */
         public Request {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Request withName(String name) {
             return new Request(name);
         }

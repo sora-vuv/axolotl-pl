@@ -7,36 +7,80 @@ import java.util.List;
     private Main() {}
     public sealed interface Shape {}
     public record Point(double x, double y) {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Point withX(double x) {
             return new Point(x, y);
         }
+        /**
+         * Returns a copy with {@code y} set to the given value.
+         *
+         * @param y the new value
+         * @return the copy
+         */
         public Point withY(double y) {
             return new Point(x, y);
         }
     }
     public record Circle(double radius, Point center) implements Shape {
+        /** Creates the record, checking the values of its fields. */
         public Circle {
             Nulls.param(center, "center");
         }
+        /**
+         * Returns a copy with {@code radius} set to the given value.
+         *
+         * @param radius the new value
+         * @return the copy
+         */
         public Circle withRadius(double radius) {
             return new Circle(radius, center);
         }
+        /**
+         * Returns a copy with {@code center} set to the given value.
+         *
+         * @param center the new value
+         * @return the copy
+         */
         public Circle withCenter(Point center) {
             return new Circle(radius, center);
         }
     }
     public record Square(double side) implements Shape {
+        /**
+         * Returns a copy with {@code side} set to the given value.
+         *
+         * @param side the new value
+         * @return the copy
+         */
         public Square withSide(double side) {
             return new Square(side);
         }
     }
     public record Box<T extends @Nullable Object>(T item, String label) {
+        /** Creates the record, checking the values of its fields. */
         public Box {
             Nulls.param(label, "label");
         }
+        /**
+         * Returns a copy with {@code item} set to the given value.
+         *
+         * @param item the new value
+         * @return the copy
+         */
         public Box<T> withItem(T item) {
             return new Box<>(item, label);
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Box<T> withLabel(String label) {
             return new Box<>(item, label);
         }

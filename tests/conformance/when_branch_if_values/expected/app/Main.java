@@ -7,14 +7,27 @@ import java.util.Map;
     private Main() {}
     public sealed interface Shape {}
     public record Known(int v) implements Shape {
+        /**
+         * Returns a copy with {@code v} set to the given value.
+         *
+         * @param v the new value
+         * @return the copy
+         */
         public Known withV(int v) {
             return new Known(v);
         }
     }
     public record Named(String name) implements Shape {
+        /** Creates the record, checking the values of its fields. */
         public Named {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Named withName(String name) {
             return new Named(name);
         }

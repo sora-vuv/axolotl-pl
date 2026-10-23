@@ -5,6 +5,12 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public record Box<T extends @Nullable Object>(T value) {
+        /**
+         * Returns a copy with {@code value} set to the given value.
+         *
+         * @param value the new value
+         * @return the copy
+         */
         public Box<T> withValue(T value) {
             return new Box<>(value);
         }

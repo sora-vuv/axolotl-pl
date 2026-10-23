@@ -367,18 +367,31 @@ class Generator(
      * A record documents its components with `@param`. The lines map to the line of the declaration, where a warning
      * about the Javadoc belongs.
      */
-    private fn emitDoc(pos: Pos, fields: List<Expr.Param>) {
+    private fn emitDoc(pos: Pos, fields: List<Expr.Param>) = emitDoc(pos, fields, List.of())
+
+    /** typeParams: those of a data class, which get the `@param <T>` that Javadoc asks for where the comment has none. */
+    private fn emitDoc(pos: Pos, fields: List<Expr.Param>, typeParams: List<Decl.TypeParam>) {
         val lines = ArrayList<String>()
         val doc = file.docs().get(pos)
         if (doc != null) {
             lines.addAll(doc.lines().toList())
         }
+        val tags = ArrayList<String>()
         for (f in fields) {
             val field = file.docs().get(f.pos())
             if (field != null) {
-                lines.addAll(("@param " + f.name() + " " + field).lines().toList())
+                tags.addAll(("@param " + f.name() + " " + field).lines().toList())
             }
         }
+        if (doc != null || !tags.isEmpty()) {
+            for (t in typeParams) {
+                val written = "@param <" + t.name() + ">"
+                if (lines |> noneMatch { l -> l.stripLeading().startsWith(written) }) {
+                    lines.add(written + " the type parameter")
+                }
+            }
+        }
+        lines.addAll(tags)
         if (lines.isEmpty()) {
             return
         }
@@ -454,7 +467,8 @@ class Generator(
         val marked = "@NullMarked " + annotations(fileType.annotations() |> map { a -> headerAnnotation(a) })
         val typeParams = headerTypeParams(typeParamsOf(fileType))
         val supertypes = supertypesOf(fileType) |> map { t -> headerType(t) }
-        emitDoc(fileType.pos(), if (fileType is Decl.DataClass) fileType.fields() else List.of())
+        emitDoc(fileType.pos(), if (fileType is Decl.DataClass) fileType.fields() else List.of(),
+            if (fileType is Decl.DataClass) fileType.typeParams() else List.of())
         if (fileType is Decl.DataClass) {
             em.line(line, marked + "public record " + fileType.name() + typeParamList(typeParams) + "(" +
                 parameters(fileType.fields(), line, boxedFieldsOf(fileType)) + ")" +
@@ -976,7 +990,7 @@ class Generator(
         val head = annotations(dataClass.annotations()) + typeModifiers(dataClass, "record") + " " + dataClass.name() +
             typeParamList(dataClass.typeParams()) + "(" + parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) + ")" +
             typeList(" implements ", dataClass.supertypes())
-        emitDoc(dataClass.pos(), dataClass.fields())
+        emitDoc(dataClass.pos(), dataClass.fields(), dataClass.typeParams())
         if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
                 dataClass.init() == null && dataClass.constructors().isEmpty()) {
             em.line(line, head + " {}")
@@ -1047,6 +1061,7 @@ class Generator(
         if (!checked.isEmpty() || init != null) {
             val line = dataClass.pos().line()
             val variables = nullableVariablesOf(dataClass.typeParams(), Set.of())
+            em.line(line, "/** Creates the record, checking the values of its fields. */")
             em.line(line, "public " + dataClass.name() + " {")
             em.indent()
             for (f in dataClass.fields()) {
@@ -1115,6 +1130,12 @@ class Generator(
         for (f in witherFields(dataClass)) {
             val line = f.pos().line()
             val type = if (boxed.contains(f.name())) boxedType(memberType(f)) else javaType(memberType(f))
+            em.line(line, "/**")
+            em.line(line, " * Returns a copy with {@code " + f.name() + "} set to the given value.")
+            em.line(line, " *")
+            em.line(line, " * @param " + f.name() + " the new value")
+            em.line(line, " * @return the copy")
+            em.line(line, " */")
             em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {")
             em.indent()
             em.line(line, "return new " + created + "(" + String.join(", ", names) + ");")

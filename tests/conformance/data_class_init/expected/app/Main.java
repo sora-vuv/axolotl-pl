@@ -6,6 +6,7 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public record Money(long units, String currency) {
+        /** Creates the record, checking the values of its fields. */
         public Money {
             Nulls.param(currency, "currency");
             if (units < 0L) {
@@ -13,9 +14,21 @@ import java.util.List;
             }
             check(currency);
         }
+        /**
+         * Returns a copy with {@code units} set to the given value.
+         *
+         * @param units the new value
+         * @return the copy
+         */
         public Money withUnits(long units) {
             return new Money(units, currency);
         }
+        /**
+         * Returns a copy with {@code currency} set to the given value.
+         *
+         * @param currency the new value
+         * @return the copy
+         */
         public Money withCurrency(String currency) {
             return new Money(units, currency);
         }
@@ -31,6 +44,7 @@ import java.util.List;
         }
     }
     @SuppressWarnings("EffectivelyPrivate") private record Range(int low, int high) {
+        /** Creates the record, checking the values of its fields. */
         public Range {
             final var width = high - low;
             if (width < 0) {
@@ -39,12 +53,19 @@ import java.util.List;
         }
     }
     public record Tags<T extends @Nullable Object>(List<T> items) {
+        /** Creates the record, checking the values of its fields. */
         public Tags {
             Nulls.param(items, "items");
             if (items.isEmpty()) {
                 throw new IllegalArgumentException("no tags");
             }
         }
+        /**
+         * Returns a copy with {@code items} set to the given value.
+         *
+         * @param items the new value
+         * @return the copy
+         */
         public Tags<T> withItems(List<T> items) {
             return new Tags<>(items);
         }

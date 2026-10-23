@@ -6,6 +6,12 @@ import org.jspecify.annotations.*;
     private Main() {}
     public sealed interface Option<T extends @Nullable Object> {}
     public record Some<T extends @Nullable Object>(T value) implements Option<T> {
+        /**
+         * Returns a copy with {@code value} set to the given value.
+         *
+         * @param value the new value
+         * @return the copy
+         */
         public Some<T> withValue(T value) {
             return new Some<>(value);
         }
@@ -13,6 +19,12 @@ import org.jspecify.annotations.*;
     public record None<T extends @Nullable Object>() implements Option<T> {}
     public sealed interface Shape {}
     public record Circle(double radius) implements Shape {
+        /**
+         * Returns a copy with {@code radius} set to the given value.
+         *
+         * @param radius the new value
+         * @return the copy
+         */
         public Circle withRadius(double radius) {
             return new Circle(radius);
         }

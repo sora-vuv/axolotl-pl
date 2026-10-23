@@ -18,12 +18,30 @@ import org.jspecify.annotations.*;
     private Policy(int attempts, @Nullable String label, int seconds, boolean unused) {
         this(attempts, label, seconds * 1000L);
     }
+    /**
+     * Returns a copy with {@code attempts} set to the given value.
+     *
+     * @param attempts the new value
+     * @return the copy
+     */
     public Policy withAttempts(int attempts) {
         return new Policy(attempts, label, timeoutMillis);
     }
+    /**
+     * Returns a copy with {@code label} set to the given value.
+     *
+     * @param label the new value
+     * @return the copy
+     */
     public Policy withLabel(@Nullable String label) {
         return new Policy(attempts, label, timeoutMillis);
     }
+    /**
+     * Returns a copy with {@code timeoutMillis} set to the given value.
+     *
+     * @param timeoutMillis the new value
+     * @return the copy
+     */
     public Policy withTimeoutMillis(long timeoutMillis) {
         return new Policy(attempts, label, timeoutMillis);
     }

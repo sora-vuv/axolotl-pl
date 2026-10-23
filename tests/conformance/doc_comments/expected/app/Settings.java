@@ -7,6 +7,12 @@ import org.jspecify.annotations.*;
  * @param port The port.
  */
 @NullMarked public record Settings(int port) {
+    /**
+     * Returns a copy with {@code port} set to the given value.
+     *
+     * @param port the new value
+     * @return the copy
+     */
     public Settings withPort(int port) {
         return new Settings(port);
     }

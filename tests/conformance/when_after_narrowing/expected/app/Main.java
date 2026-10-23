@@ -6,11 +6,23 @@ import org.jspecify.annotations.*;
     private Main() {}
     public sealed interface Shape {}
     public record Circle(int r) implements Shape {
+        /**
+         * Returns a copy with {@code r} set to the given value.
+         *
+         * @param r the new value
+         * @return the copy
+         */
         public Circle withR(int r) {
             return new Circle(r);
         }
     }
     public record Sq(int side) implements Shape {
+        /**
+         * Returns a copy with {@code side} set to the given value.
+         *
+         * @param side the new value
+         * @return the copy
+         */
         public Sq withSide(int side) {
             return new Sq(side);
         }

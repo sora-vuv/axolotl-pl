@@ -8,14 +8,27 @@ import java.util.List;
     private Main() {}
     public sealed interface Shape {}
     public record Circle(int r) implements Shape {
+        /**
+         * Returns a copy with {@code r} set to the given value.
+         *
+         * @param r the new value
+         * @return the copy
+         */
         public Circle withR(int r) {
             return new Circle(r);
         }
     }
     public record Dot(String tag) implements Shape {
+        /** Creates the record, checking the values of its fields. */
         public Dot {
             Nulls.param(tag, "tag");
         }
+        /**
+         * Returns a copy with {@code tag} set to the given value.
+         *
+         * @param tag the new value
+         * @return the copy
+         */
         public Dot withTag(String tag) {
             return new Dot(tag);
         }

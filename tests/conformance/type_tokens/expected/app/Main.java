@@ -7,9 +7,16 @@ import java.util.Map;
 @NullMarked public final class Main {
     private Main() {}
     public record Book(String title) {
+        /** Creates the record, checking the values of its fields. */
         public Book {
             Nulls.param(title, "title");
         }
+        /**
+         * Returns a copy with {@code title} set to the given value.
+         *
+         * @param title the new value
+         * @return the copy
+         */
         public Book withTitle(String title) {
             return new Book(title);
         }

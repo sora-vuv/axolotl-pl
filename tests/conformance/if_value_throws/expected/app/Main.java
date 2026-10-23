@@ -7,11 +7,23 @@ import java.util.List;
     private Main() {}
     public sealed interface Shape {}
     public record Circle(int radius) implements Shape {
+        /**
+         * Returns a copy with {@code radius} set to the given value.
+         *
+         * @param radius the new value
+         * @return the copy
+         */
         public Circle withRadius(int radius) {
             return new Circle(radius);
         }
     }
     public record Square(int side) implements Shape {
+        /**
+         * Returns a copy with {@code side} set to the given value.
+         *
+         * @param side the new value
+         * @return the copy
+         */
         public Square withSide(int side) {
             return new Square(side);
         }

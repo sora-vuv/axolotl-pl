@@ -35,6 +35,12 @@ import lib.Rows;
         }
     }
     public record Job(long millis) implements Callable<Integer> {
+        /**
+         * Returns a copy with {@code millis} set to the given value.
+         *
+         * @param millis the new value
+         * @return the copy
+         */
         public Job withMillis(long millis) {
             return new Job(millis);
         }

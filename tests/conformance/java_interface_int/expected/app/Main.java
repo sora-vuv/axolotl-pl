@@ -82,9 +82,16 @@ import java.util.function.Supplier;
         }
     }
     public record Label(String text) implements Supplier<String> {
+        /** Creates the record, checking the values of its fields. */
         public Label {
             Nulls.param(text, "text");
         }
+        /**
+         * Returns a copy with {@code text} set to the given value.
+         *
+         * @param text the new value
+         * @return the copy
+         */
         public Label withText(String text) {
             return new Label(text);
         }
@@ -93,6 +100,12 @@ import java.util.function.Supplier;
         }
     }
     public record Offset(int by) implements Function<Integer, Integer> {
+        /**
+         * Returns a copy with {@code by} set to the given value.
+         *
+         * @param by the new value
+         * @return the copy
+         */
         public Offset withBy(int by) {
             return new Offset(by);
         }
