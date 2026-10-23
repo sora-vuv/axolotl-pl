@@ -28,12 +28,16 @@ final class PlatformValues {
 
     private PlatformValues() {}
 
+    /** For strict null mode: {@link #isPlatform(Element, Collection)}, but not the build's own Java, see {@link #ownCode}. */
+    static boolean isPlatform(Element element, Collection<String> trusted, Elements elements) {
+        return isPlatform(element, trusted) && !ownCode(element, elements);
+    }
+
     /**
      * A method or field whose result says nothing about null; locals, classes and constants are not. trusted
      * holds the packages, classes and members the build trusts, whose results are not null unless annotated so.
-     * The build's own Java is trusted too, see {@link #ownCode}.
      */
-    static boolean isPlatform(Element element, Collection<String> trusted, Elements elements) {
+    static boolean isPlatform(Element element, Collection<String> trusted) {
         if (element == null || element.getKind() != ElementKind.METHOD && element.getKind() != ElementKind.FIELD) {
             return false;
         }
@@ -47,7 +51,6 @@ final class PlatformValues {
             return false;
         }
         return !trusted(element) && !trustedLibrary(element) && !argumentMatcher(element) && !named(trusted, element)
-                && !ownCode(element, elements)
                 && !annotated(element, type, List.of("NonNull", "NotNull", "Nonnull", "Nullable"));
     }
 

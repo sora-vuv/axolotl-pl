@@ -21,6 +21,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.jar.JarOutputStream;
+import java.util.zip.ZipEntry;
 import org.axl.compiler.ast.Pos;
 import org.axl.javac.AxlBuild;
 import org.eclipse.lsp4j.CompletionItem;
@@ -599,20 +601,30 @@ class WorkspaceTest {
 
     @Test
     void trustsThePackagesOfTrustedPackagesInStrictMode() throws Exception {
-        Path java = Files.createDirectories(project.resolve("src/main/java/app"));
-        Files.writeString(java.resolve("Spec.java"), "package app;\n\npublic class Spec {\n"
+        // A library in a jar: the classes of the build's own Java sources and directories are trusted anyway.
+        Path java = Files.createDirectories(project.resolve("library/src/lib"));
+        Files.writeString(java.resolve("Spec.java"), "package lib;\n\npublic class Spec {\n"
                 + "    public String name() {\n        return \"s\";\n    }\n}\n");
+        Path classes = project.resolve("library/classes");
+        assertTrue(new AxlBuild(project.resolve("library/src"), project.resolve("library/generated"), classes).run().success());
+        Path jar = project.resolve("library/spec.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new ZipEntry("lib/Spec.class"));
+            out.write(Files.readAllBytes(classes.resolve("lib/Spec.class")));
+            out.closeEntry();
+        }
+        String classpath = jar.toString().replace("\\", "\\\\");
         Path description = Files.writeString(project.resolve("axl.json"),
-                "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], \"strictNull\": true}");
+                "{\"sourceRoots\": [\"src/main/axl\"], \"classpath\": [\"%s\"], \"strictNull\": true}".formatted(classpath));
         workspace.open(List.of(project));
-        String main = open("Main.axl", "package app\n\nfn name(s: Spec) -> String = s.name()\n");
+        String main = open("Main.axl", "package app\n\nimport lib.Spec\n\nfn name(s: Spec) -> String = s.name()\n");
         workspace.saved(main);
         assertEquals(1, published.get(main).size(), String.valueOf(published.get(main)));
 
-        Files.writeString(description, "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], "
-                + "\"strictNull\": true, \"trustedPackages\": [\"app.Spec\"]}");
+        Files.writeString(description, "{\"sourceRoots\": [\"src/main/axl\"], \"classpath\": [\"%s\"], "
+                .formatted(classpath) + "\"strictNull\": true, \"trustedPackages\": [\"lib.Spec\"]}");
         workspace.open(List.of(project));
-        open("Main.axl", "package app\n\nfn name(s: Spec) -> String = s.name() + \"\"\n");
+        open("Main.axl", "package app\n\nimport lib.Spec\n\nfn name(s: Spec) -> String = s.name() + \"\"\n");
         workspace.saved(main);
         assertEquals(List.of(), published.get(main));
     }

@@ -519,13 +519,20 @@ class CliTest {
 
     @Test
     void strictNullTrustsThePackagesOfTrust(@TempDir Path tmp) throws Exception {
+        Path jar = libraryJar(tmp);
         Path src = Files.createDirectories(tmp.resolve("src/app"));
-        Files.writeString(src.resolve("Main.axl"), "package app\n\nfn name(s: Spec) -> String = s.name()\n");
+        Files.writeString(src.resolve("Main.axl"), "package app\n\nimport lib.Greeter\n\n"
+                + "fn name(s: Spec) -> String = s.name()\n\nfn greeting() -> String = Greeter.greet(\"Ann\")\n");
+        // The build's own Java is trusted, a library's only when the build says so.
         Files.writeString(src.resolve("Spec.java"), "package app;\n\npublic class Spec {\n"
                 + "    public String name() {\n        return \"s\";\n    }\n}\n");
-        assertEquals(1, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("strict").toString(), "--strict-null"));
+        assertEquals(1, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("strict").toString(), "--strict-null",
+                "-cp", jar.toString()));
+        String printed = out.toString(StandardCharsets.UTF_8) + err;
+        assertTrue(printed.contains("Main.axl:7:"), printed);
+        assertFalse(printed.contains("Main.axl:5:"), printed);
         assertEquals(0, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("trusted").toString(), "--strict-null",
-                "--trust", "org.other,app"), err.toString());
+                "-cp", jar.toString(), "--trust", "org.other,lib"), err.toString());
     }
 
     @Test

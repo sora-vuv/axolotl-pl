@@ -637,7 +637,7 @@ final class NullChecker implements TaskListener {
             Element element = element(e);
             boolean returnsWritten = e instanceof MethodInvocationTree call && element instanceof ExecutableElement method
                     && returnsWrittenTypeArgument(call, method);
-            return PlatformValues.isPlatform(element, trusted, elements) && !returnsWritten;
+            return PlatformValues.isPlatform(element, trusted) && !returnsWritten;
         }
 
         /** `b` of `a ?: b`, which becomes `Nulls.or(a, () -> b)`, or null. */

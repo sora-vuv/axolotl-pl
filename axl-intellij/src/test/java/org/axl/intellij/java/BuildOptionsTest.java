@@ -4,7 +4,9 @@ import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.LightProjectDescriptor;
+import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+import java.nio.file.Path;
 import java.util.List;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.Translator;
@@ -42,14 +44,19 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
     }
 
     public void testTranslatesWithTheOptionsOfTheBuild() throws Exception {
-        myFixture.addClass("package lib; public class Legacy { public static String name() { return \"x\"; } }");
+        addLibrary();
+        // The project's own Java is trusted in strict mode; lib.Texts comes from a jar.
+        myFixture.addClass("package app; public class Own { public static String name() { return \"x\"; } }");
         myFixture.addClass("package app; public @interface Proxied {}");
         AxlFile file = (AxlFile) myFixture.addFileToProject("app/Names.axl", """
                 package app
 
-                import lib.Legacy
+                import java.util.List
+                import lib.Texts
 
-                val name = Legacy.name()
+                val name = Texts.join(List.of("a"))
+
+                val own = Own.name()
 
                 val trimmed = "a".trim()
 
@@ -64,7 +71,7 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
         VirtualFile description = myFixture.addFileToProject("build/axl/axl.json",
                 "{\"sourceRoots\": [\"app\"], \"strictNull\": true, \"allOpen\": [\"app.Proxied\"]}").getVirtualFile();
         List<String> errors = translation(file).diagnostics().stream().filter(AxlDiagnostic::isError).map(AxlDiagnostic::message).toList();
-        assertEquals(List.of("`name` would be nullable because `name` comes from Java code without nullness annotations; write "
+        assertEquals(List.of("`name` would be nullable because `join` comes from Java code without nullness annotations; write "
                 + "its type: `val name: String = ...!!`, or `String?` if it may be null, or trust the package"), errors);
 
         WriteAction.run(() -> VfsUtil.saveText(description,
@@ -72,6 +79,12 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
         Translator.Result trusted = translation(file);
         assertNotNull(trusted.diagnostics().toString(), trusted.unit());
         assertTrue(trusted.unit().javaSource(), trusted.unit().javaSource().contains("@Proxied public static class Service"));
+    }
+
+    /** Puts the jar of src/testLibrary on the module's classpath for the test. */
+    private void addLibrary() {
+        Path jar = Path.of(System.getProperty("axl.testLibrary"));
+        PsiTestUtil.addLibrary(getTestRootDisposable(), getModule(), "lib", jar.getParent() + "/", jar.getFileName().toString());
     }
 
     private static Translator.Result translation(AxlFile file) {
