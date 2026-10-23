@@ -19,6 +19,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - A tour of Axolotl: tour.md
+  - Recipes: recipes.md
   - Installation: install.md
   - The language: language.md
   - Frameworks: frameworks.md

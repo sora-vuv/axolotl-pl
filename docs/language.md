@@ -79,7 +79,8 @@ val limit: Int = 10               // with a written type
 
 `Parse.axl` becomes `@NullMarked public final class Parse`. Top-level declarations are public
 unless marked `private`. `fn main()` becomes `public static void main(String[] args)`, so its body
-reads the command line arguments from `args`. A `main` with parameters is an ordinary function, not
+reads the command line arguments from `args`: `List.of(args)` reads them as a list, and `args.length` counts them
+(see [Recipes](recipes.md#read-the-command-line-arguments)). A `main` with parameters is an ordinary function, not
 an entry point.
 
 Three functions need no import: `println(x)` and `print(x)` write to the standard output, with and
@@ -141,6 +142,9 @@ the wrapper classes. Text in double quotes is a `String`. Every other name is a 
 `List<*>` are Java's `Class<?>` and `List<?>`: a type argument that is not known.
 
 ### Numbers and characters
+
+An `Int` fits a `Long` and a `Double` as it is (`val l: Long = n`), but not inside a generic type, where it is a boxed
+`Integer`: `map.merge(k, Long.valueOf(n), Long::sum)` on a `HashMap<String, Long>`.
 
 A number written `1.5f` is a `Float`; an `Int` or `Long` fits a `Float` and a `Float` fits a
 `Double` as they are, the other way needs `Double.valueOf(d).floatValue()`, `Float.valueOf(f).intValue()` or
