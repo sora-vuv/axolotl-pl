@@ -5,3 +5,10 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 The installers of axl bundle a Java runtime built from OpenJDK, which is licensed under the GNU General Public
 License, version 2, with the Classpath Exception; its license files are in the legal directory of that runtime.
+
+The corpus directory of the source repository holds Axolotl ports of third-party libraries, under their own
+licenses, with each library's license and notice files in its directory; none of it is part of the Axolotl
+artifacts. The ports of Apache Commons CLI and Apache Commons CSV include software developed at The Apache Software
+Foundation (https://www.apache.org/), Copyright 2002-2026 and 2005-2026 The Apache Software Foundation. The ports of
+java-diff-utils (Apache License 2.0), minimal-json (MIT License, Copyright (c) 2013, 2014 EclipseSource) and jsemver
+(MIT License, Copyright 2012-2024 Zafar Khaja) are based on those projects.
