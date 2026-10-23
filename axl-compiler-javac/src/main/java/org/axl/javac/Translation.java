@@ -34,7 +34,7 @@ public final class Translation {
     public record Input(String sourcePath, String displayPath, String text) {}
 
     private static SourceParser.Result parse(Input input) {
-        return Translator.parse(input.sourcePath(), input.displayPath(), input.text());
+        return ParsedSources.parse(input);
     }
 
     /** The other files of the build that parsed, so that the translator reads their declarations. */

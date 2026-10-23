@@ -29,6 +29,7 @@ import org.axl.compiler.LineMap;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.javac.ParsedSources;
 import org.axl.javac.Translation;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
