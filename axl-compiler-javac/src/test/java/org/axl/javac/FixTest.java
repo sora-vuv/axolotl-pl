@@ -1,0 +1,211 @@
+package org.axl.javac;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.axl.compiler.Options;
+import org.axl.compiler.fix.Rewrites;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class FixTest {
+
+    private static final String DATA = """
+            package app
+
+            data class Item(val name: String, val size: Int)
+
+            interface Named {
+                val label: String
+            }
+
+            enum Color { RED, GREEN }
+            """;
+
+    private static List<Fix.FileResult> fix(Path tmp, Set<Integer> targets, String... files) throws IOException {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        List<Translation.Input> inputs = new ArrayList<>();
+        for (int i = 0; i < files.length; i += 2) {
+            Files.writeString(src.resolve(files[i]), files[i + 1]);
+            inputs.add(new Translation.Input("app/" + files[i], "app/" + files[i], files[i + 1]));
+        }
+        var settings = new Fix.Settings(List.of(), List.of(tmp.resolve("src")), Options.DEFAULT, true, List.of());
+        return Fix.run(inputs, targets, settings, Files.createDirectories(tmp.resolve("work")));
+    }
+
+    private static List<Fix.FileResult> fix(Path tmp, String main) throws IOException {
+        return fix(tmp, Set.of(1), "Data.axl", DATA, "Main.axl", main);
+    }
+
+    @Test
+    void rewritesWhatTheCompilerReadsAsIntended(@TempDir Path tmp) throws Exception {
+        Fix.FileResult result = fix(tmp, """
+                package app
+
+                import java.util.Objects
+
+                fn same(a: String, b: String?, c: String) -> Boolean {
+                    if (!a.equals(c) && Objects.equals(b, a)) {
+                        return a.equals(b)
+                    }
+                    return false
+                }
+
+                fn total(items: java.util.List<Item>, n: Named) -> Int {
+                    var sum = 0
+                    for (i in items.size() downTo 1) {
+                        sum += items.get(i - 1).size()
+                    }
+                    return sum + n.label().length() + items.getFirst().name().length()
+                }
+                """).get(1);
+        assertEquals("""
+                package app
+
+                import java.util.Objects
+
+                fn same(a: String, b: String?, c: String) -> Boolean {
+                    if (a != c && b == a) {
+                        return a == b
+                    }
+                    return false
+                }
+
+                fn total(items: java.util.List<Item>, n: Named) -> Int {
+                    var sum = 0
+                    for (j in 0..(items.size() - 1)) {
+                        val i = items.size() - j
+                        sum += items.get(i - 1).size
+                    }
+                    return sum + n.label.length() + items.getFirst().name.length()
+                }
+                """, result.text());
+        assertEquals(Map.of(Rewrites.Kind.EQUALS, 2, Rewrites.Kind.OBJECTS, 1, Rewrites.Kind.READ, 3, Rewrites.Kind.COUNT, 1), result.applied());
+        assertNull(result.failure());
+        // `items.size()` is the method of the list, although a data class has a field of that name.
+        assertEquals(List.of("READ 14", "READ 15"), result.refused().stream().map(r -> r.kind() + " " + r.line()).toList());
+    }
+
+    @Test
+    void leavesWhatTheCompilerWouldReadAnotherWay(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn f(c: Color, m: java.util.Map<String, String>, xs: java.util.List<Item>) -> Int {
+                    val red = c.equals(Color.RED)
+                    m.forEach({ k, v -> println(k.equals(v)) })
+                    return xs.size() + xs.getFirst().size()
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main.replace("xs.getFirst().size()", "xs.getFirst().size"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.READ, 1), result.applied());
+        assertEquals(List.of("EQUALS 4", "EQUALS 5", "READ 6"), result.refused().stream().map(r -> r.kind() + " " + r.line()).toList());
+        assertTrue(result.refused().get(0).reason().startsWith("`==` would not compare by value there"), result.refused().get(0).reason());
+        assertTrue(result.refused().get(2).reason().startsWith("it is not read as a field there"), result.refused().get(2).reason());
+    }
+
+    @Test
+    void tellsTheSitesOfOneLineApart(@TempDir Path tmp) throws Exception {
+        Fix.FileResult result = fix(tmp, """
+                package app
+
+                fn f(a: Item, b: Item, xs: java.util.List<Item>) -> Int = a.size() + xs.size() + b.size()
+                """).get(1);
+        assertTrue(result.text().contains("= a.size + xs.size() + b.size\n"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.READ, 2), result.applied());
+        assertEquals(1, result.refused().size());
+        assertEquals(3, result.refused().getFirst().line());
+        String line = result.text().lines().toList().get(2);
+        assertEquals(line.indexOf("xs.size()") + 4, result.refused().getFirst().column());
+    }
+
+    @Test
+    void rewritesOnlyTheTargetsAndReadsTheOthersAsContext(@TempDir Path tmp) throws Exception {
+        String other = """
+                package app
+
+                fn g(a: Item) -> Int = a.size()
+                """;
+        List<Fix.FileResult> results = fix(tmp, Set.of(2), "Data.axl", DATA, "Other.axl", other, "Main.axl", """
+                package app
+
+                fn f(a: Item) -> Int = a.size()
+                """);
+        assertEquals(other, results.get(1).text());
+        assertEquals(Map.of(), results.get(1).applied());
+        assertEquals("package app\n\nfn f(a: Item) -> Int = a.size\n", results.get(2).text());
+    }
+
+    @Test
+    void leavesAFileWithErrorsAlone(@TempDir Path tmp) throws Exception {
+        String broken = "package app\n\nfn f(a: Item) -> Int = a.size() +\n\nfn g(a: Item) -> Int = a.size()\n";
+        List<Fix.FileResult> results = fix(tmp, Set.of(1, 2), "Data.axl", DATA, "Main.axl", broken, "Other.axl",
+                "package app\n\nfn h(a: Item) -> Int = a.size()\n");
+        assertEquals(broken, results.get(1).text());
+        assertEquals(1, results.get(1).errors().size());
+        assertEquals(Map.of(), results.get(1).applied());
+        // The file around it is fixed, as far as the compiler can read the others.
+        assertEquals(Map.of(), results.get(0).applied());
+        assertEquals(Map.of(Rewrites.Kind.READ, 1), results.get(2).applied());
+    }
+
+    @Test
+    void keepsLineEndsAndTheByteOrderMark(@TempDir Path tmp) throws Exception {
+        String main = "﻿package app\r\n\r\nfn f(a: Item) -> Int = a.size()\r\n";
+        assertEquals("﻿package app\r\n\r\nfn f(a: Item) -> Int = a.size\r\n", fix(tmp, main).get(1).text());
+    }
+
+    @Test
+    void makesNoChangeToAFileWithNothingToRewrite(@TempDir Path tmp) throws Exception {
+        String main = "package app\n\nfn f(a: Item) -> Int = a.size\n";
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(0, result.count());
+        assertFalse(result.applied().containsValue(1));
+    }
+
+    @Test
+    void fixesAFileAgainWithoutChangingIt(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn f(xs: java.util.List<Item>, y: String) -> Boolean {
+                    return xs.stream().anyMatch({ it.name().equals(y) }) && xs.getFirst().name().equals(y)
+                }
+                """;
+        Fix.FileResult once = fix(tmp, main).get(1);
+        assertNotNull(once.text());
+        assertTrue(once.count() >= 2, once.text());
+        Fix.FileResult twice = fix(tmp.resolve("again"), once.text()).get(1);
+        assertEquals(once.text(), twice.text());
+        assertEquals(0, twice.count());
+    }
+
+    @Test
+    void refusesARewriteOfALoopWhoseCounterTheCodeUses(@TempDir Path tmp) throws Exception {
+        Fix.FileResult result = fix(tmp, """
+                package app
+
+                fn f(n: Int) -> Int {
+                    var sum = 0
+                    for (i in n downTo 0) {
+                        val j = i * 2
+                        sum += j
+                    }
+                    return sum
+                }
+                """).get(1);
+        assertTrue(result.text().contains("for (k in 0..n) {\n        val i = n - k\n        val j = i * 2\n"), result.text());
+    }
+}

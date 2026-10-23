@@ -1,0 +1,251 @@
+package org.axl.compiler.fix;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class RewritesTest {
+
+    private static final Set<String> NAMES = Set.of("x", "name");
+
+    private static List<Rewrites.Site> find(String body) {
+        return Rewrites.find(wrap(body), NAMES);
+    }
+
+    private static String wrap(String body) {
+        return "package app\n\nimport java.util.Objects\n\nfn f(a: String, b: String, p: P) -> Boolean {\n" + body + "\n}\n";
+    }
+
+    /** The body of f with every rewrite that can be made at once. */
+    private static String rewrite(String body) {
+        String text = wrap(body);
+        String result = Rewrites.apply(text, Rewrites.find(text, NAMES));
+        return result.substring("package app\n\nimport java.util.Objects\n\nfn f(a: String, b: String, p: P) -> Boolean {\n".length(),
+                result.length() - "\n}\n".length());
+    }
+
+    @Test
+    void rewritesAnEqualsCall() {
+        assertEquals("    return a == b", rewrite("    return a.equals(b)"));
+        assertEquals("    val same = a == \"x\"", rewrite("    val same = a.equals(\"x\")"));
+        assertEquals("    return a.trim() == b.trim()", rewrite("    return a.trim().equals(b.trim())"));
+    }
+
+    @Test
+    void rewritesANegatedEqualsCall() {
+        assertEquals("    return a != b", rewrite("    return !a.equals(b)"));
+        assertEquals("    return a != b && b != a", rewrite("    return !a.equals(b) && !b.equals(a)"));
+    }
+
+    @Test
+    void parenthesizesWhatBindsTighterThanTheComparisonItBecomes() {
+        assertEquals("    return (a == b) == true", rewrite("    return a.equals(b) == true"));
+        assertEquals("    return (a != b) == true", rewrite("    return !a.equals(b) == true"));
+        assertEquals("    return !(a == b)", rewrite("    return !(a.equals(b))"));
+        assertEquals("    return a == (b ?: a)", rewrite("    return a.equals(b ?: a)"));
+        assertEquals("    return a == (b || a)", rewrite("    return a.equals(b || a)"));
+        assertEquals("    return a == (try g())", rewrite("    return a.equals(try g())"));
+        assertEquals("    return a == b + a", rewrite("    return a.equals(b + a)"));
+        assertEquals("    return a == (if (p.x) b else a)", rewrite("    return a.equals(if (p.x) b else a)"));
+        assertEquals("    return (a == b) ?: true", rewrite("    return a.equals(b) ?: true"));
+    }
+
+    @Test
+    void leavesTheStatementsAroundACallAsTheyAre() {
+        assertEquals("    if (a == b && !p.x) {\n        return a == \"y\"\n    }\n    return false",
+                rewrite("    if (a.equals(b) && !p.x) {\n        return a.equals(\"y\")\n    }\n    return false"));
+        assertEquals("    return foo(a == b, b)", rewrite("    return foo(a.equals(b), b)"));
+        assertEquals("    return xs |> filter { it == a }", rewrite("    return xs |> filter { it.equals(a) }"));
+    }
+
+    @Test
+    void rewritesObjectsEquals() {
+        assertEquals("    return a == b", rewrite("    return Objects.equals(a, b)"));
+        assertEquals("    return a != b", rewrite("    return !Objects.equals(a, b)"));
+        assertEquals("    return a == b", rewrite("    return java.util.Objects.equals(a, b)"));
+        assertEquals("    return a.trim() == (b ?: a)", rewrite("    return Objects.equals(a.trim(), b ?: a)"));
+        assertEquals("    return (a || b) == b", rewrite("    return Objects.equals(a || b, b)"));
+    }
+
+    @Test
+    void leavesObjectsEqualsAloneWithoutTheImportOfJavaUtil() {
+        String text = "package app\n\nfn f(a: String, b: String) = Objects.equals(a, b)\n";
+        assertEquals(List.of(), Rewrites.find(text, NAMES));
+    }
+
+    @Test
+    void leavesAlonePlacesThatAreNotThatComparison() {
+        for (String body : List.of(
+                "    return a?.equals(b)",
+                "    return p?.name.equals(b)",
+                "    return a.equals(b, a)",
+                "    return a.equals(label = b)",
+                "    return a.equals()",
+                "    return a.equals(*b)",
+                "    return a.equal(b)",
+                "    return Objects.equals(a)",
+                "    return Objects.equals(a, b, a)",
+                "    return Objects.hash(a, b)",
+                "    return a.equals(b).not()")) {
+            assertEquals(List.of(), find(body).stream().filter(s -> s.kind() != Rewrites.Kind.READ).toList(), body);
+        }
+    }
+
+    @Test
+    void leavesAlonePlacesWhoseLayoutAnEditWouldChange() {
+        for (String body : List.of(
+                "    return a.equals( /* same */ b)",
+                "    return a.equals(\n        b)",
+                "    return a.equals(b\n    )",
+                "    return a.equals(b, )",
+                "    return a\n        .equals(b)",
+                "    return Objects.equals(a,\n        b)",
+                "    return Objects.equals(a /* first */, b)")) {
+            assertEquals(List.of(), find(body), body);
+        }
+    }
+
+    @Test
+    void rewritesACallWhoseArgumentSpansLines() {
+        assertEquals("    return a == foo(\n        b)", rewrite("    return a.equals(foo(\n        b))"));
+    }
+
+    @Test
+    void rewritesNestedCallsOnTheNextRun() {
+        assertEquals("    return a.equals(b) == true", rewrite("    return a.equals(b).equals(true)"));
+        String text = wrap("    return a.equals(b) == true");
+        assertEquals(wrap("    return (a == b) == true"), Rewrites.apply(text, Rewrites.find(text, NAMES)));
+    }
+
+    @Test
+    void rewritesAFieldRead() {
+        assertEquals("    return p.x + p.name.length()", rewrite("    return p.x() + p.name().length()"));
+        assertEquals("    return p?.x", rewrite("    return p?.x()"));
+        assertEquals("    return foo().x", rewrite("    return foo().x()"));
+        assertEquals("    return p.name.x.trim()", rewrite("    return p.name().x().trim()"));
+    }
+
+    @Test
+    void leavesAloneCallsThatAreNotReadsOfAField() {
+        for (String body : List.of(
+                "    return p.size()",
+                "    return p.x(1)",
+                "    return p.x(*xs)",
+                "    return x()",
+                "    return p.x ()",
+                "    return p.x( )",
+                "    return p.x",
+                "    return p::x")) {
+            assertEquals(List.of(), find(body), body);
+        }
+    }
+
+    @Test
+    void rewritesAReadAndAComparisonTogether() {
+        assertEquals("    return p.name == b", rewrite("    return p.name().equals(b)"));
+        assertEquals("    return p.name != p.x.toString()", rewrite("    return !p.name().equals(p.x().toString())"));
+    }
+
+    @Test
+    void reportsWhereARewriteStartsAndWhichLinesItsStatementSpans() {
+        List<Rewrites.Site> sites = find("    val s = a\n        .trim()\n    return a.equals(b)\n        && p.x() > 1");
+        assertEquals(2, sites.size());
+        Rewrites.Site equals = sites.get(0);
+        assertEquals(Rewrites.Kind.EQUALS, equals.kind());
+        assertEquals(8, equals.line());
+        assertEquals(12, equals.column());
+        assertEquals(8, equals.firstLine());
+        assertEquals(8, equals.lastLine());
+        Rewrites.Site read = sites.get(1);
+        assertEquals(Rewrites.Kind.READ, read.kind());
+        assertEquals(9, read.line());
+        assertEquals(8, read.firstLine());
+        assertEquals(9, read.lastLine());
+        assertEquals(8, read.outerLine());
+    }
+
+    @Test
+    void rewritesCountingLoops() {
+        assertEquals("""
+                    for (j in 0..(n - 1)) {
+                        val i = n - j
+                        use(i)
+                    }""", rewrite("""
+                    for (i in n downTo 1) {
+                        use(i)
+                    }"""));
+        assertEquals("""
+                    for (j in 0 until (n + 2) / 2) {
+                        val i = j * 2
+                        use(i)
+                    }""", rewrite("""
+                    for (i in 0..n step 2) {
+                        use(i)
+                    }"""));
+    }
+
+    @Test
+    void countsInAnUnusedNameAndKeepsTheIndentOfTheBody() {
+        assertEquals("""
+                    for (k in 0..n) {
+                      val j = n - k
+                      // each
+                      use(j, i)
+                    }""", rewrite("""
+                    for (j in n downTo 0) {
+                      // each
+                      use(j, i)
+                    }"""));
+        assertEquals("""
+                    for (j in 0..n) {
+                        val i = n - j
+                    }""", rewrite("""
+                    for (i in n downTo 0) {
+                    }"""));
+    }
+
+    @Test
+    void leavesALoopInsideALoopForTheNextRun() {
+        List<Rewrites.Site> sites = find("    for (i in n downTo 0) {\n        for (j in 0..i step 2) {\n            use(j)\n        }\n    }");
+        assertEquals(1, sites.size());
+    }
+
+    @Test
+    void leavesPlainCountingLoopsAlone() {
+        assertEquals(List.of(), find("    for (i in 0 until n) {\n        use(i)\n    }\n    for (i in 1..n) {\n        use(i)\n    }"));
+    }
+
+    @Test
+    void rewritesALoopWhoseBodyStartsOnTheLineOfTheBrace() {
+        assertEquals("    for (j in 0..n) { val i = n - j; use(i) }", rewrite("    for (i in n downTo 0) { use(i) }"));
+    }
+
+    @Test
+    void adjustsLineNumbersForTheLineALoopAdds() {
+        String text = wrap("    for (i in n downTo 0) {\n        use(i)\n    }\n    return a.equals(b)");
+        List<Rewrites.Site> sites = Rewrites.find(text, NAMES);
+        assertEquals(2, sites.size());
+        int loop = sites.get(0).line();
+        assertEquals(loop, sites.get(0).insertedAfter());
+        assertEquals(loop, Rewrites.original(sites, loop));
+        assertEquals(loop, Rewrites.original(sites, loop + 1));
+        assertEquals(loop + 1, Rewrites.original(sites, loop + 2));
+        assertEquals(loop + 3, Rewrites.original(sites, loop + 4));
+    }
+
+    @Test
+    void dropsARewriteWhoseEditsMeetThoseOfAnother() {
+        // The outer call is found first; the inner one is left for the next run.
+        List<Rewrites.Site> sites = find("    return a.equals(b.equals(a))");
+        assertEquals(1, sites.size());
+    }
+
+    @Test
+    void worksOnTextWithCharactersBeyondTheBasicPlane() {
+        String text = wrap("    val smile = \"😀\"\n    return a.equals(b)");
+        assertEquals(text.replace("a.equals(b)", "a == b"), Rewrites.apply(text, Rewrites.find(text, NAMES)));
+    }
+}
