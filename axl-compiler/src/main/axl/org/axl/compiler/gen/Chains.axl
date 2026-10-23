@@ -13,39 +13,39 @@ data class Step(val name: String, val args: List<Expr>?, val safe: Boolean, val 
 data class Chain(val base: Expr, val steps: List<Step>)
 
 fn flatten(expr: Expr) -> Chain = when (expr) {
-    is Expr.Member -> extend(flatten(expr.target()), Step(expr.name(), null, expr.safe(), expr.pos().line()))
+    is Expr.Member -> extend(flatten(expr.target), Step(expr.name, null, expr.safe, expr.pos.line))
     is Expr.Call -> ofCall(expr)
     else -> Chain(expr, ArrayList<Step>())
 }
 
 private fn ofCall(call: Expr.Call) -> Chain {
-    val target = call.target()
+    val target = call.target
     if (target == null) {
         return Chain(call, ArrayList<Step>())
     }
-    return extend(flatten(target), Step(call.name(), call.args(), call.safe(), call.pos().line()))
+    return extend(flatten(target), Step(call.name, call.args, call.safe, call.pos.line))
 }
 
 /** As flatten, with `p.name` read through its accessor, `p.name()`, where accessor says so. */
 fn flattenReading(expr: Expr, accessor: Predicate<Expr.Member>) -> Chain {
     if (expr is Expr.Member) {
         val args: List<Expr>? = if (accessor.test(expr)) List.of() else null
-        return extend(flattenReading(expr.target(), accessor), Step(expr.name(), args, expr.safe(), expr.pos().line()))
+        return extend(flattenReading(expr.target, accessor), Step(expr.name, args, expr.safe, expr.pos.line))
     }
-    val target = if (expr is Expr.Call) expr.target() else null
+    val target = if (expr is Expr.Call) expr.target else null
     if (expr !is Expr.Call || target == null) {
         return Chain(expr, ArrayList<Step>())
     }
-    return extend(flattenReading(target, accessor), Step(expr.name(), expr.args(), expr.safe(), expr.pos().line()))
+    return extend(flattenReading(target, accessor), Step(expr.name, expr.args, expr.safe, expr.pos.line))
 }
 
 private fn extend(chain: Chain, step: Step) -> Chain {
-    val steps = ArrayList<Step>(chain.steps())
+    val steps = ArrayList<Step>(chain.steps)
     steps.add(step)
-    return Chain(chain.base(), steps)
+    return Chain(chain.base, steps)
 }
 
 fn hasSafeStep(expr: Expr) -> Boolean {
-    val isAccess = expr is Expr.Member || (expr is Expr.Call && expr.target() != null)
-    return isAccess && flatten(expr).steps().stream().anyMatch({ it.safe() })
+    val isAccess = expr is Expr.Member || (expr is Expr.Call && expr.target != null)
+    return isAccess && flatten(expr).steps.stream().anyMatch({ it.safe })
 }

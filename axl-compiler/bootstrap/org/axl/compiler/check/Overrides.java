@@ -158,17 +158,17 @@ import org.axl.compiler.check.Implementations.Overridable;
             return true;
         }
         if (type == null) {
-            return f.exprBody() != null || result.equals("void");
+            return f.exprBody() != null || java.util.Objects.equals(result, "void");
         }
         final var written = erasedName(type, f.typeParams(), typeParams);
-        if (result.equals("void") || written == null) {
-            return !result.equals("void");
+        if (java.util.Objects.equals(result, "void") || written == null) {
+            return !java.util.Objects.equals(result, "void");
         }
         if (result.endsWith("[]")) {
-            return written.equals(simpleName(result));
+            return java.util.Objects.equals(written, simpleName(result));
         }
         if (JAVA_PRIMITIVES.contains(result)) {
-            return written.equals(result) || NARROW_PRIMITIVES.contains(written);
+            return java.util.Objects.equals(written, result) || NARROW_PRIMITIVES.contains(written);
         }
         return !PRIMITIVES.containsValue(written) || inherited.boxes();
     }
@@ -198,7 +198,7 @@ import org.axl.compiler.check.Implementations.Overridable;
                 if (!loose || (PRIMITIVES.containsValue(written) && !inherited.boxes())) {
                     return false;
                 }
-            } else if (!written.equals(simpleName(m.parameters().get(i)))) {
+            } else if (!java.util.Objects.equals(written, simpleName(m.parameters().get(i)))) {
                 return false;
             }
             i += 1;

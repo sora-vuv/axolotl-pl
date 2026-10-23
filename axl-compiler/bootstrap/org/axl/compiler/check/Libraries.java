@@ -56,7 +56,7 @@ import org.axl.compiler.ast.SourceFile;
         final var rest = (dot < 0 ? "" : name.substring(dot));
         final var result = new ArrayList<String>();
         for (final var i : file.imports()) {
-            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(head)) {
+            if (i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), head)) {
                 result.add(i.name() + rest);
                 return result;
             }

@@ -55,7 +55,7 @@ import org.axl.compiler.ast.Stmt;
                 return false;
             }
             case Expr.Name expr$2 -> {
-                return expr$2.name().equals("it");
+                return java.util.Objects.equals(expr$2.name(), "it");
             }
             case Expr.Member expr$3 -> {
                 return usesIt(expr$3.target());
@@ -106,7 +106,7 @@ import org.axl.compiler.ast.Stmt;
                 return usesIt(expr$18.body()) || (!"it".equals(expr$18.errorName()) && usesIt(expr$18.handler()));
             }
             case Expr.Lambda expr$19 -> {
-                return expr$19.arrow() && expr$19.params().stream().noneMatch(it -> it.name().equals("it")) && expr$19.body().stream().anyMatch(it -> usesIt(it));
+                return expr$19.arrow() && expr$19.params().stream().noneMatch(it -> java.util.Objects.equals(it.name(), "it")) && expr$19.body().stream().anyMatch(it -> usesIt(it));
             }
             case Expr.Pipe expr$20 -> {
                 return usesIt(expr$20.source()) || expr$20.stages().stream().anyMatch(stage ->

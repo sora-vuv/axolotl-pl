@@ -20,11 +20,11 @@ data class ClassLiteral(val pos: Pos, val target: Expr) : Expr
 /** `a.b.C` as text, or null for anything but names joined by `.`. */
 fn pathName(e: Expr) -> String? {
     if (e is Name) {
-        return e.name()
+        return e.name
     }
-    if (e is Member && !e.safe()) {
-        val target = pathName(e.target())
-        return if (target == null) null else target + "." + e.name()
+    if (e is Member && !e.safe) {
+        val target = pathName(e.target)
+        return if (target == null) null else target + "." + e.name
     }
     return null
 }
@@ -32,15 +32,15 @@ fn pathName(e: Expr) -> String? {
 /** The value of an integer literal, also negated or in parentheses: `2`, `-1`, `0xff`, `10L`; null for anything else. */
 fn integerValue(e: Expr) -> BigInteger? {
     if (e is Paren) {
-        return integerValue(e.inner())
+        return integerValue(e.inner)
     }
-    if (e is Unary && e.op().equals("-")) {
-        return integerValue(e.operand())?.negate()
+    if (e is Unary && e.op == "-") {
+        return integerValue(e.operand)?.negate()
     }
     if (e !is Literal) {
         return null
     }
-    val text = e.text().replace("_", "").replaceFirst("[lL]$", "")
+    val text = e.text.replace("_", "").replaceFirst("[lL]$", "")
     if (text.matches("0[xX][0-9a-fA-F]+")) {
         return BigInteger(text.substring(2), 16)
     }

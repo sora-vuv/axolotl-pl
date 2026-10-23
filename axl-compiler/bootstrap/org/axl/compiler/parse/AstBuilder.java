@@ -319,7 +319,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                     "parameters, as in `constructor(name: String) = this(name, 0)`");
         }
         final var call = buildExpr(value);
-        if (!(call instanceof Expr.Call call$1) || call$1.target() != null || !call$1.name().equals("this")) {
+        if (!(call instanceof Expr.Call call$1) || call$1.target() != null || !java.util.Objects.equals(call$1.name(), "this")) {
             throw new Rejected(pos(value.start), "a constructor passes its values on to the class's parameters with `this(...)`, " +
                     "as in `constructor(name: String) = this(name, 0)`");
         }

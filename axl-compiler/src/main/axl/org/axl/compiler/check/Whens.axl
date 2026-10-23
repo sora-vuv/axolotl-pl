@@ -10,13 +10,13 @@ import org.axl.compiler.ast.Stmt.Return
 
 /** The arm's statements with its value, the last expression, returned: `return when (x) {...}`. */
 fn returning(arm: Expr.Arm) -> List<Stmt> {
-    val statements = ArrayList<Stmt>(arm.body())
+    val statements = ArrayList<Stmt>(arm.body)
     if (statements.isEmpty()) {
         return statements
     }
     val last = statements.getLast()
-    if (last is Stmt.ExprStmt && last.expr() !is Expr.Throw) {
-        statements.set(statements.size() - 1, Return(last.pos(), last.expr()))
+    if (last is Stmt.ExprStmt && last.expr !is Expr.Throw) {
+        statements.set(statements.size() - 1, Return(last.pos, last.expr))
     }
     return statements
 }
@@ -30,13 +30,13 @@ fn ifValues(stmt: Stmt) -> List<Stmt.ExprStmt>? {
     if (stmt !is Stmt.If) {
         return null
     }
-    val elseBranch = stmt.elseBranch()
+    val elseBranch = stmt.elseBranch
     if (elseBranch == null) {
         return null
     }
     val values = ArrayList<Stmt.ExprStmt>()
-    val then = blockValues(stmt.then().statements())
-    val otherwise = if (elseBranch is Stmt.Block) blockValues(elseBranch.statements()) else ifValues(elseBranch)
+    val then = blockValues(stmt.then.statements)
+    val otherwise = if (elseBranch is Stmt.Block) blockValues(elseBranch.statements) else ifValues(elseBranch)
     if (then == null || otherwise == null) {
         return null
     }
@@ -51,7 +51,7 @@ private fn blockValues(body: List<Stmt>) -> List<Stmt.ExprStmt>? {
     }
     val last = body.getLast()
     if (last is Stmt.ExprStmt) {
-        return if (last.expr() is Expr.Throw) List.of() else List.of(last)
+        return if (last.expr is Expr.Throw) List.of() else List.of(last)
     }
     return ifValues(last)
 }

@@ -150,7 +150,7 @@ import org.axl.compiler.ast.SourceFile;
         final var dot = name.indexOf(".");
         final var first = (dot < 0 ? name : name.substring(0, dot));
         for (final var imp : file.imports()) {
-            if (imp.kind() == Import.Kind.TYPE && imp.simpleName().equals(first)) {
+            if (imp.kind() == Import.Kind.TYPE && java.util.Objects.equals(imp.simpleName(), first)) {
                 return imp.name() + name.substring(first.length());
             }
         }

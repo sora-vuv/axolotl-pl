@@ -47,69 +47,69 @@ class Reads {
             is Expr.Literal -> { }
             is Expr.Name -> {
                 if (lambdas > 0) {
-                    inLambdas.add(e.name())
+                    inLambdas.add(e.name)
                 } else {
-                    names.add(e.name())
+                    names.add(e.name)
                 }
             }
             is Expr.Member -> {
                 if (readsMember(e)) {
-                    members.add(e.name())
+                    members.add(e.name)
                 }
-                expanded(e.safe(), { -> expr(e.target()) })
+                expanded(e.safe, { -> expr(e.target) })
             }
-            is Expr.Call -> expanded(e.safe(), { ->
-                val target = e.target()
+            is Expr.Call -> expanded(e.safe, { ->
+                val target = e.target
                 if (target != null) {
                     expr(target)
                 }
-                exprs(e.args())
+                exprs(e.args)
             })
-            is Expr.GenericNew -> exprs(e.args())
-            is Expr.MethodRef -> expr(e.target())
+            is Expr.GenericNew -> exprs(e.args)
+            is Expr.MethodRef -> expr(e.target)
             is Expr.ClassLiteral -> { }
-            is Expr.NotNull -> expr(e.target())
-            is Expr.Unary -> expr(e.operand())
+            is Expr.NotNull -> expr(e.target)
+            is Expr.Unary -> expr(e.operand)
             is Expr.Binary -> {
-                expr(e.left())
-                expr(e.right())
+                expr(e.left)
+                expr(e.right)
             }
             is Expr.Elvis -> expanded(true, { ->
-                expr(e.left())
-                expr(e.right())
+                expr(e.left)
+                expr(e.right)
             })
-            is Expr.Is -> expr(e.target())
+            is Expr.Is -> expr(e.target)
             is Expr.Conditional -> {
-                expr(e.condition())
-                expr(e.then())
-                expr(e.otherwise())
+                expr(e.condition)
+                expr(e.then)
+                expr(e.otherwise)
             }
-            is Expr.Throw -> expr(e.value())
+            is Expr.Throw -> expr(e.value)
             is Expr.When -> {
-                expr(e.subject())
-                for (arm in e.arms()) {
-                    statements(arm.body())
+                expr(e.subject)
+                for (arm in e.arms) {
+                    statements(arm.body)
                 }
             }
-            is Expr.Paren -> expr(e.inner())
-            is Expr.Try -> expr(e.inner())
+            is Expr.Paren -> expr(e.inner)
+            is Expr.Try -> expr(e.inner)
             is Expr.Attempt -> expanded(true, { ->
-                expr(e.body())
-                expr(e.handler())
+                expr(e.body)
+                expr(e.handler)
             })
             is Expr.Lambda -> {
-                for (p in e.params()) {
-                    locals.put(p.name(), p.type())
+                for (p in e.params) {
+                    locals.put(p.name, p.type)
                 }
                 lambdas += 1
-                statements(e.body())
+                statements(e.body)
                 lambdas -= 1
             }
             is Expr.Pipe -> {
-                expr(e.source())
-                for (stage in e.stages()) {
-                    exprs(stage.args())
-                    val lambda = stage.lambda()
+                expr(e.source)
+                for (stage in e.stages) {
+                    exprs(stage.args)
+                    val lambda = stage.lambda
                     if (lambda != null) {
                         expr(lambda)
                     }
@@ -125,15 +125,15 @@ class Reads {
         if (c == null || inFile == null) {
             return true
         }
-        val target = e.target()
-        if (target is Expr.Name && target.name().equals("this")) {
-            return c.equals(owner)
+        val target = e.target
+        if (target is Expr.Name && target.name == "this") {
+            return c == owner
         }
-        if (target is Expr.Name && locals.containsKey(target.name()) && locals.get(target.name()) == null) {
+        if (target is Expr.Name && locals.containsKey(target.name) && locals.get(target.name) == null) {
             return true
         }
         val type = TypeInference(inFile, knownTypes(), siblings).of(target)
-        return type == null || type.name().substring(type.name().lastIndexOf('.') + 1).equals(c.name())
+        return type == null || type.name.substring(type.name.lastIndexOf('.') + 1).equals(c.name)
     }
 
     private fn knownTypes() -> Map<String, TypeRef> {
@@ -175,73 +175,73 @@ class Reads {
     fn statement(s: Stmt) {
         when (s) {
             is Stmt.Local -> {
-                expr(s.init())
-                locals.put(s.name(), s.type() ?: localType(s.init()))
+                expr(s.init)
+                locals.put(s.name, s.type ?: localType(s.init))
             }
             is Stmt.Assign -> {
-                val target = s.target()
+                val target = s.target
                 if (target is Expr.Name) {
-                    assigned.add(target.name())
+                    assigned.add(target.name)
                 }
                 expr(target)
-                expr(s.value())
+                expr(s.value)
             }
             is Stmt.Return -> {
-                val value = s.value()
+                val value = s.value
                 if (value != null) {
                     expr(value)
                 }
             }
             is Stmt.Jump -> { }
             is Stmt.AttemptExit -> {
-                expanded(true, { -> expr(s.body()) })
-                statement(s.exit())
+                expanded(true, { -> expr(s.body) })
+                statement(s.exit)
             }
             is Stmt.Use -> {
-                expr(s.resource())
-                val name = s.name()
+                expr(s.resource)
+                val name = s.name
                 if (name != null) {
-                    locals.put(name, s.type() ?: localType(s.resource()))
+                    locals.put(name, s.type ?: localType(s.resource))
                 }
-                statement(s.body())
-                val handler = s.handler()
+                statement(s.body)
+                val handler = s.handler
                 if (handler != null) {
                     expr(handler)
                 }
-                val exit = s.exit()
+                val exit = s.exit
                 if (exit != null) {
                     statement(exit)
                 }
             }
             is Stmt.If -> {
-                expr(s.condition())
-                statement(s.then())
-                val otherwise = s.elseBranch()
+                expr(s.condition)
+                statement(s.then)
+                val otherwise = s.elseBranch
                 if (otherwise != null) {
                     statement(otherwise)
                 }
             }
             is Stmt.While -> {
-                expr(s.condition())
-                statement(s.body())
+                expr(s.condition)
+                statement(s.body)
             }
             is Stmt.For -> {
-                expr(s.iterable())
-                locals.put(s.name(), null)
-                statement(s.body())
+                expr(s.iterable)
+                locals.put(s.name, null)
+                statement(s.body)
             }
             is Stmt.Count -> {
-                locals.put(s.name(), null)
-                expr(s.from())
-                expr(s.to())
-                val step = s.step()
+                locals.put(s.name, null)
+                expr(s.from)
+                expr(s.to)
+                val step = s.step
                 if (step != null) {
                     expr(step)
                 }
-                statement(s.body())
+                statement(s.body)
             }
-            is Stmt.ExprStmt -> expr(s.expr())
-            is Stmt.Block -> statements(s.statements())
+            is Stmt.ExprStmt -> expr(s.expr)
+            is Stmt.Block -> statements(s.statements)
         }
     }
 
@@ -256,14 +256,14 @@ class Reads {
 
     fn function(f: Decl.Function) {
         locals.clear()
-        for (p in f.params()) {
-            locals.put(p.name(), p.type())
+        for (p in f.params) {
+            locals.put(p.name, p.type)
         }
-        val exprBody = f.exprBody()
+        val exprBody = f.exprBody
         if (exprBody != null) {
             expr(exprBody)
         }
-        val body = f.body()
+        val body = f.body
         if (body != null) {
             statement(body)
         }
@@ -278,43 +278,43 @@ class Reads {
         }
         when (d) {
             is Decl.Function -> function(d)
-            is Decl.Value -> expr(d.init())
+            is Decl.Value -> expr(d.init)
             is Decl.DataClass -> {
-                for (k in d.constructors()) {
-                    exprs(k.args())
+                for (k in d.constructors) {
+                    exprs(k.args)
                 }
-                for (m in d.methods()) {
+                for (m in d.methods) {
                     function(m)
                 }
             }
             is Decl.Interface -> {
-                for (m in d.methods()) {
+                for (m in d.methods) {
                     function(m)
                 }
             }
             is Decl.EnumDecl -> {
-                for (args in d.arguments()) {
+                for (args in d.arguments) {
                     exprs(args)
                 }
-                for (m in d.methods()) {
+                for (m in d.methods) {
                     function(m)
                 }
             }
             is Decl.ClassDecl -> {
-                val superArgs = d.superArgs()
+                val superArgs = d.superArgs
                 if (superArgs != null) {
                     exprs(superArgs)
                 }
-                for (p in d.properties()) {
-                    val init = p.init()
+                for (p in d.properties) {
+                    val init = p.init
                     if (init != null) {
                         expr(init)
                     }
                 }
-                for (k in d.constructors()) {
-                    exprs(k.args())
+                for (k in d.constructors) {
+                    exprs(k.args)
                 }
-                for (m in d.methods()) {
+                for (m in d.methods) {
                     function(m)
                 }
             }
@@ -328,10 +328,10 @@ private fn ownerTypesOf(d: Decl, file: SourceFile, siblings: List<SourceFile>) -
     if (d is Decl.ClassDecl) {
         types.putAll(TypeInference.propertyTypes(file, siblings, d))
     } else if (d is Decl.DataClass) {
-        for (f in d.fields()) {
-            val type = f.type()
+        for (f in d.fields) {
+            val type = f.type
             if (type != null) {
-                types.put(f.name(), type)
+                types.put(f.name, type)
             }
         }
     }
@@ -348,39 +348,39 @@ private fn ownerTypesOf(d: Decl, file: SourceFile, siblings: List<SourceFile>) -
  */
 fn constructorOnly(c: Decl.ClassDecl, file: SourceFile, siblings: List<SourceFile>, required: Set<String>) -> Set<String> {
     val result = HashSet<String>()
-    for (p in c.parameters()) {
-        if (p.isPrivate() && !p.mutable() && p.annotations().isEmpty() && !required.contains(p.name())) {
-            result.add(p.name())
+    for (p in c.parameters) {
+        if (p.isPrivate && !p.mutable && p.annotations.isEmpty() && !required.contains(p.name)) {
+            result.add(p.name)
         }
     }
     if (result.isEmpty()) {
         return result
     }
     val inMethods = Reads()
-    for (m in c.methods()) {
+    for (m in c.methods) {
         inMethods.function(m)
     }
     result.removeAll(inMethods.names)
     result.removeAll(inMethods.inLambdas)
     // `this(...)` sees its constructor's parameters; another name there is a field, which javac reports.
-    for (k in c.constructors()) {
+    for (k in c.constructors) {
         val inConstructor = Reads()
-        inConstructor.exprs(k.args())
-        for (p in k.params()) {
-            inConstructor.names.remove(p.name())
-            inConstructor.inLambdas.remove(p.name())
+        inConstructor.exprs(k.args)
+        for (p in k.params) {
+            inConstructor.names.remove(p.name)
+            inConstructor.inLambdas.remove(p.name)
         }
         result.removeAll(inConstructor.names)
         result.removeAll(inConstructor.inLambdas)
     }
     val inProperties = Reads()
-    for (p in c.properties()) {
-        val init = p.init()
+    for (p in c.properties) {
+        val init = p.init
         if (init != null) {
             inProperties.expr(init)
         }
     }
-    val superArgs = c.superArgs()
+    val superArgs = c.superArgs
     if (superArgs != null) {
         inProperties.exprs(superArgs)
     }
@@ -395,7 +395,7 @@ fn constructorOnly(c: Decl.ClassDecl, file: SourceFile, siblings: List<SourceFil
     inBuild.siblings = with(file, siblings)
     for (f in inBuild.siblings) {
         inBuild.file = f
-        for (d in f.decls()) {
+        for (d in f.decls) {
             inBuild.decl(d)
         }
     }

@@ -90,7 +90,7 @@ import org.axl.compiler.ast.TypeRef;
             if (text.equals("null")) {
                 continue;
             }
-            if (dot < 0 || (prefix != null && !prefix.equals(text.substring(0, dot)))) {
+            if (dot < 0 || (prefix != null && !java.util.Objects.equals(prefix, text.substring(0, dot)))) {
                 return null;
             }
             prefix = text.substring(0, dot);

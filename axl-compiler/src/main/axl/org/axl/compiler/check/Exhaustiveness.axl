@@ -18,9 +18,9 @@ fn missingConstants(w: Expr.When, file: SourceFile, siblings: List<SourceFile>) 
     val named = constantNames(w)
     for (decl in declsOf(file, siblings)) {
         if (decl is Decl.EnumDecl) {
-            val prefix = decl.name() + "."
-            val mentioned = decl.constants() |> anyMatch { c -> named.contains(c) || named.contains(prefix + c) }
-            val missing = decl.constants() |> filter { c -> !named.contains(c) && !named.contains(prefix + c) }
+            val prefix = decl.name + "."
+            val mentioned = decl.constants |> anyMatch { c -> named.contains(c) || named.contains(prefix + c) }
+            val missing = decl.constants |> filter { c -> !named.contains(c) && !named.contains(prefix + c) }
             if (mentioned && !missing.isEmpty()) {
                 return quoted(missing |> map { c -> prefix + c })
             }
@@ -34,7 +34,7 @@ fn typesProblem(w: Expr.When, file: SourceFile, siblings: List<SourceFile>) -> S
     val tested = testedNames(w)
     for (decl in declsOf(file, siblings)) {
         if (decl is Decl.Interface) {
-            val implementations = implementationsOf(decl.name(), file, siblings)
+            val implementations = implementationsOf(decl.name, file, siblings)
             if (!tested.isEmpty() && implementations.containsAll(tested)) {
                 return problemWith(decl, implementations, tested)
             }
@@ -57,8 +57,8 @@ fn libraryTypesProblem(w: Expr.When, file: SourceFile, siblings: List<SourceFile
         if (library == null || declared.contains(simpleName(name))) {
             return null
         }
-        tested.add(library.name())
-        parents.addAll(library.shape().supertypes() |> map { t -> t.name() })
+        tested.add(library.name)
+        parents.addAll(library.shape.supertypes |> map { t -> t.name })
     }
     for (parent in parents) {
         val shape = classes.shape(parent)
@@ -81,10 +81,10 @@ private fn libraryEnum(w: Expr.When, file: SourceFile, classes: JavaClasses) -> 
     val named = HashSet<String>()
     for (text in constantNames(w)) {
         val dot = text.lastIndexOf('.')
-        if (text.equals("null")) {
+        if (text == "null") {
             continue
         }
-        if (dot < 0 || (prefix != null && !prefix.equals(text.substring(0, dot)))) {
+        if (dot < 0 || (prefix != null && prefix != text.substring(0, dot))) {
             return null
         }
         prefix = text.substring(0, dot)
@@ -95,16 +95,16 @@ private fn libraryEnum(w: Expr.When, file: SourceFile, classes: JavaClasses) -> 
         return null
     }
     val library = Libraries.classNamed(file, classes, name)
-    if (library == null || library.shape().constants().isEmpty() || !library.shape().constants().containsAll(named)) {
+    if (library == null || library.shape.constants.isEmpty() || !library.shape.constants.containsAll(named)) {
         return null
     }
-    return LibraryEnum(name, library.shape().constants(), named)
+    return LibraryEnum(name, library.shape.constants, named)
 }
 
 /** Whether the `when` names every constant of an enum of the classpath, which leaves nothing for `else`. */
 fn coversLibraryEnum(w: Expr.When, file: SourceFile, classes: JavaClasses) -> Boolean {
     val e = libraryEnum(w, file, classes)
-    return e != null && e.named().containsAll(e.constants())
+    return e != null && e.named.containsAll(e.constants)
 }
 
 /** The constants of an enum of the classpath that the `when` names some of but not all, or null. */
@@ -113,13 +113,13 @@ fn missingLibraryConstants(w: Expr.When, file: SourceFile, classes: JavaClasses)
     if (e == null) {
         return null
     }
-    val missing = e.constants() |> filter { c -> !e.named().contains(c) }
-    return if (missing.isEmpty()) null else quoted(missing |> map { c -> e.name() + "." + c })
+    val missing = e.constants |> filter { c -> !e.named.contains(c) }
+    return if (missing.isEmpty()) null else quoted(missing |> map { c -> e.name + "." + c })
 }
 
 private fn problemWith(i: Decl.Interface, implementations: List<String>, tested: Set<String>) -> String? {
-    if (!i.isSealed()) {
-        return "`" + i.name() + "` is not sealed, so this `when` needs an `else ->` branch; or declare it `sealed interface`"
+    if (!i.isSealed) {
+        return "`" + i.name + "` is not sealed, so this `when` needs an `else ->` branch; or declare it `sealed interface`"
     }
     val missing = implementations |> filter { c -> !tested.contains(c) }
     if (missing.isEmpty()) {
@@ -133,46 +133,46 @@ private fn implementationsOf(name: String, file: SourceFile, siblings: List<Sour
 
 /** The declarations of the file and of the other files of its package, which a `when` may name as well. */
 fn declsOf(file: SourceFile, siblings: List<SourceFile>) -> List<Decl> {
-    val result = ArrayList<Decl>(file.decls())
+    val result = ArrayList<Decl>(file.decls)
     for (sibling in siblings) {
         if (samePackage(file, sibling)) {
-            result.addAll(sibling.decls())
+            result.addAll(sibling.decls)
         }
     }
     return result
 }
 
 private fn samePackage(file: SourceFile, other: SourceFile) -> Boolean {
-    val own = file.packageName()
-    val theirs = other.packageName()
+    val own = file.packageName
+    val theirs = other.packageName
     return if (own == null) theirs == null else own.equals(theirs)
 }
 
 private fn extendsType(decl: Decl, name: String) -> Boolean =
-    supertypesOf(decl) |> anyMatch { t -> simpleName(t.name()).equals(name) }
+    supertypesOf(decl) |> anyMatch { t -> simpleName(t.name) == name }
 
 private fn supertypesOf(decl: Decl) -> List<TypeRef> = when (decl) {
-    is Decl.DataClass -> decl.supertypes()
-    is Decl.ClassDecl -> decl.supertypes()
-    is Decl.Interface -> decl.supertypes()
-    is Decl.EnumDecl -> decl.supertypes()
+    is Decl.DataClass -> decl.supertypes
+    is Decl.ClassDecl -> decl.supertypes
+    is Decl.Interface -> decl.supertypes
+    is Decl.EnumDecl -> decl.supertypes
     else -> List.of()
 }
 
 private fn nameOf(decl: Decl) -> String = when (decl) {
-    is Decl.DataClass -> decl.name()
-    is Decl.ClassDecl -> decl.name()
-    is Decl.Interface -> decl.name()
+    is Decl.DataClass -> decl.name
+    is Decl.ClassDecl -> decl.name
+    is Decl.Interface -> decl.name
     else -> ""
 }
 
 private fn constantNames(w: Expr.When) -> Set<String> {
     val names = HashSet<String>()
-    for (arm in w.arms()) {
-        for (condition in arm.conditions()) {
-            val constant = condition.constant()
+    for (arm in w.arms) {
+        for (condition in arm.conditions) {
+            val constant = condition.constant
             if (constant != null) {
-                names.add(constant.text())
+                names.add(constant.text)
             }
         }
     }
@@ -182,11 +182,11 @@ private fn constantNames(w: Expr.When) -> Set<String> {
 /** The types the `is` branches test, as written. */
 private fn writtenTypes(w: Expr.When) -> List<String> {
     val names = ArrayList<String>()
-    for (arm in w.arms()) {
-        for (condition in arm.conditions()) {
-            val type = condition.type()
-            if (type != null && !names.contains(type.name())) {
-                names.add(type.name())
+    for (arm in w.arms) {
+        for (condition in arm.conditions) {
+            val type = condition.type
+            if (type != null && !names.contains(type.name)) {
+                names.add(type.name)
             }
         }
     }
@@ -195,11 +195,11 @@ private fn writtenTypes(w: Expr.When) -> List<String> {
 
 private fn testedNames(w: Expr.When) -> Set<String> {
     val names = HashSet<String>()
-    for (arm in w.arms()) {
-        for (condition in arm.conditions()) {
-            val type = condition.type()
+    for (arm in w.arms) {
+        for (condition in arm.conditions) {
+            val type = condition.type
             if (type != null) {
-                names.add(simpleName(type.name()))
+                names.add(simpleName(type.name))
             }
         }
     }

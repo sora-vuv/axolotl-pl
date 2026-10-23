@@ -384,7 +384,7 @@ import org.axl.compiler.check.Libraries;
     private @Nullable Integer arityOf(String name) {
         final var counts = new HashSet<Integer>();
         for (final var f : targets) {
-            if (f.name().equals(name)) {
+            if (java.util.Objects.equals(f.name(), name)) {
                 counts.add(f.params().size());
             }
         }

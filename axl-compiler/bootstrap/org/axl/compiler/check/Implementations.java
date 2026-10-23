@@ -192,7 +192,7 @@ import org.axl.compiler.ast.TypeRef;
                 for (final var sibling : siblings) {
                     for (final var other : sibling.decls()) {
                         if (qualified != null && other instanceof Decl.Interface other$1 && other$1.isSealed() && !samePackage(file, sibling) &&
-                                qualified.equals(javaName(sibling, other$1))) {
+                                java.util.Objects.equals(qualified, javaName(sibling, other$1))) {
                             problems.add(new Mismatch(type.pos(), "`" + other$1.name() + "` is sealed, so only the types of its package `" +
                                     Nulls.or(sibling.packageName(), () -> "") +
                                     "` can implement it; move `" +
@@ -231,7 +231,7 @@ import org.axl.compiler.ast.TypeRef;
             return name;
         }
         for (final var imp : file.imports()) {
-            if (imp.kind() == Import.Kind.TYPE && imp.simpleName().equals(name)) {
+            if (imp.kind() == Import.Kind.TYPE && java.util.Objects.equals(imp.simpleName(), name)) {
                 return imp.name();
             }
         }
@@ -351,15 +351,15 @@ import org.axl.compiler.ast.TypeRef;
     private static Expr.@Nullable Param propertyNamed(Decl c, String name) {
         switch (c) {
             case Decl.DataClass c$1 -> {
-                return Nulls.first(Nulls.stream(c$1.fields()).filter(f -> f.name().equals(name)).iterator());
+                return Nulls.first(Nulls.stream(c$1.fields()).filter(f -> java.util.Objects.equals(f.name(), name)).iterator());
             }
             case Decl.EnumDecl c$2 -> {
-                return Nulls.first(Nulls.stream(c$2.fields()).filter(f -> f.name().equals(name)).iterator());
+                return Nulls.first(Nulls.stream(c$2.fields()).filter(f -> java.util.Objects.equals(f.name(), name)).iterator());
             }
             case Decl.ClassDecl c$3 -> {
                 final var all = new ArrayList<Decl.Property>(c$3.parameters());
                 all.addAll(c$3.properties());
-                final var found = Nulls.first(all.stream().filter(p -> p.name().equals(name)).iterator());
+                final var found = Nulls.first(all.stream().filter(p -> java.util.Objects.equals(p.name(), name)).iterator());
                 return (found == null ? null : new Expr.Param(found.namePos(), found.name(), found.type(), List.of()));
             }
             default -> {
@@ -590,15 +590,15 @@ import org.axl.compiler.ast.TypeRef;
         final var qualified = qualifiedName(file, name);
         if (qualified == null) {
             for (final var decl : file.decls()) {
-                if (isImplementer(decl) && decl.name().equals(name)) {
+                if (isImplementer(decl) && java.util.Objects.equals(decl.name(), name)) {
                     return new Located(file, decl);
                 }
             }
         }
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if (isImplementer(decl) && ((qualified == null ? samePackage(file, sibling) && decl.name().equals(name) :
-                        qualified.equals(javaName(sibling, decl))))) {
+                if (isImplementer(decl) && ((qualified == null ? samePackage(file, sibling) && java.util.Objects.equals(decl.name(), name) :
+                        java.util.Objects.equals(qualified, javaName(sibling, decl))))) {
                     return new Located(sibling, decl);
                 }
             }
@@ -626,7 +626,7 @@ import org.axl.compiler.ast.TypeRef;
         for (final var type : supertypes) {
             final var reached = interfaces(file, siblings, List.of(type), new HashSet<String>());
             final var found = reached.stream().anyMatch(i -> Nulls.stream(i.iface().methods()).anyMatch(m -> hasBody(m) && !m.isPrivate() &&
-                    m.name().equals(name) &&
+                    java.util.Objects.equals(m.name(), name) &&
                     m.params().size() == arity));
             if (found) {
                 result.add(type);
@@ -747,7 +747,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
         final var simple = type.name().substring(type.name().lastIndexOf(".") + 1);
-        final var name = (simple.equals("Integer") ? "Int" : simple);
+        final var name = (java.util.Objects.equals(simple, "Integer") ? "Int" : simple);
         return (PRIMITIVES.contains(name) && (boxed || type.nullable() || !simple.equals(name)) ? "java.lang." + name : name);
     }
     /**
@@ -768,14 +768,14 @@ import org.axl.compiler.ast.TypeRef;
     }
     private static Decl.@Nullable Interface interfaceNamed(SourceFile file, List<SourceFile> siblings, String name) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Interface decl$1 && decl$1.name().equals(name)) {
+            if (decl instanceof Decl.Interface decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
                 return decl$1;
             }
         }
         Decl.@Nullable Interface found = null;
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if (decl instanceof Decl.Interface decl$2 && decl$2.name().equals(name) && samePackage(file, sibling)) {
+                if (decl instanceof Decl.Interface decl$2 && java.util.Objects.equals(decl$2.name(), name) && samePackage(file, sibling)) {
                     if (found != null) {
                         return null;
                     }

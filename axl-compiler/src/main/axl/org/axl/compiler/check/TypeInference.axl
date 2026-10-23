@@ -31,51 +31,51 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     var classes: JavaClasses? = null
 
     fn value(value: Decl.Value) -> TypeRef? {
-        if (value.type() != null) {
-            return value.type()
+        if (value.type != null) {
+            return value.type
         }
-        if (known.containsKey(value.name())) {
-            return known.get(value.name())
+        if (known.containsKey(value.name)) {
+            return known.get(value.name)
         }
-        if (!inProgress.add(value.name())) {
+        if (!inProgress.add(value.name)) {
             return null
         }
-        val type = of(value.init())
-        inProgress.remove(value.name())
+        val type = of(value.init)
+        inProgress.remove(value.name)
         return type
     }
 
     fn of(expr: Expr) -> TypeRef? = when (expr) {
         is Expr.Literal -> literal(expr)
-        is Expr.Paren -> of(expr.inner())
-        is Expr.Unary -> if (expr.op().equals("!")) simple("Boolean", expr.pos()) else of(expr.operand())
+        is Expr.Paren -> of(expr.inner)
+        is Expr.Unary -> if (expr.op == "!") simple("Boolean", expr.pos) else of(expr.operand)
         is Expr.Binary -> binary(expr)
         is Expr.Elvis -> elvis(expr)
-        is Expr.Is -> simple("Boolean", expr.pos())
-        is Expr.Name -> known.get(expr.name()) ?: topLevelValue(expr.name())
-        is Expr.Call -> if (expr.target() == null) call(expr) else (siblingCall(expr) ?: member(expr))
+        is Expr.Is -> simple("Boolean", expr.pos)
+        is Expr.Name -> known.get(expr.name) ?: topLevelValue(expr.name)
+        is Expr.Call -> if (expr.target == null) call(expr) else (siblingCall(expr) ?: member(expr))
         is Expr.Member -> field(expr)
-        is Expr.GenericNew -> if (expr.typeArgs().isEmpty()) null else TypeRef(expr.pos(), expr.type(), expr.typeArgs(), false, List.of())
-        is Expr.NotNull -> nonNull(of(expr.target()))
-        is Expr.Conditional -> if (isThrow(expr.then())) of(expr.otherwise()) else if (isThrow(expr.otherwise())) of(expr.then())
-            else common(of(expr.then()), of(expr.otherwise()))
+        is Expr.GenericNew -> if (expr.typeArgs.isEmpty()) null else TypeRef(expr.pos, expr.type, expr.typeArgs, false, List.of())
+        is Expr.NotNull -> nonNull(of(expr.target))
+        is Expr.Conditional -> if (isThrow(expr.then)) of(expr.otherwise) else if (isThrow(expr.otherwise)) of(expr.then)
+            else common(of(expr.then), of(expr.otherwise))
         is Expr.When -> whenType(expr)
-        is Expr.Try -> okType(of(expr.inner()))
+        is Expr.Try -> okType(of(expr.inner))
         is Expr.ClassLiteral -> classOf(expr)
-        is Expr.Attempt -> if (throwsInstead(expr)) of(expr.body()) else resultOf(of(expr.body()), of(expr.handler()), expr.pos())
+        is Expr.Attempt -> if (throwsInstead(expr)) of(expr.body) else resultOf(of(expr.body), of(expr.handler), expr.pos)
         else -> null
     }
 
     /** The type of a `when` whose branches end with values of the same simple type; a `throw` gives none. */
     private fn whenType(w: Expr.When) -> TypeRef? {
         var type: TypeRef? = null
-        for (arm in w.arms()) {
-            val last = if (arm.body().isEmpty()) null else arm.body().getLast()
+        for (arm in w.arms) {
+            val last = if (arm.body.isEmpty()) null else arm.body.getLast()
             if (last !is Stmt.ExprStmt) {
                 return null
             }
-            if (!isThrow(last.expr())) {
-                val value = of(last.expr())
+            if (!isThrow(last.expr)) {
+                val value = of(last.expr)
                 type = if (type == null || value == null) value else common(type, value)
                 if (type == null) {
                     return null
@@ -86,96 +86,96 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn classOf(e: Expr.ClassLiteral) -> TypeRef? {
-        val name = Expr.pathName(e.target())
-        return if (name == null) null else TypeRef(e.pos(), "Class", List.of(simple(name, e.pos())), false, List.of())
+        val name = Expr.pathName(e.target)
+        return if (name == null) null else TypeRef(e.pos, "Class", List.of(simple(name, e.pos)), false, List.of())
     }
 
     /** The value type of a `Result<T, E>`. */
     private fn okType(result: TypeRef?) -> TypeRef? {
-        if (result == null || !(result.name().equals("Result") || result.name().equals("axl.lang.Result")) || result.args().size() != 2) {
+        if (result == null || !(result.name == "Result" || result.name == "axl.lang.Result") || result.args.size() != 2) {
             return null
         }
-        return result.args().getFirst()
+        return result.args.getFirst()
     }
 
     /** The type of two branches when they have the same simple type, such as `Int` and `Int?`. */
     private fn common(a: TypeRef?, b: TypeRef?) -> TypeRef? {
-        if (a == null || b == null || !a.name().equals(b.name()) || !a.args().isEmpty() || !b.args().isEmpty()) {
+        if (a == null || b == null || !a.name.equals(b.name) || !a.args.isEmpty() || !b.args.isEmpty()) {
             return null
         }
-        return TypeRef(a.pos(), a.name(), a.args(), a.nullable() || b.nullable(), a.annotations())
+        return TypeRef(a.pos, a.name, a.args, a.nullable || b.nullable, a.annotations)
     }
 
     private fn literal(l: Expr.Literal) -> TypeRef? {
-        val text = l.text()
+        val text = l.text
         if (text.startsWith("\"")) {
-            return simple("String", l.pos())
+            return simple("String", l.pos)
         }
-        if (text.equals("true") || text.equals("false")) {
-            return simple("Boolean", l.pos())
+        if (text == "true" || text == "false") {
+            return simple("Boolean", l.pos)
         }
-        if (text.equals("null") || text.startsWith("'")) {
+        if (text == "null" || text.startsWith("'")) {
             return null
         }
         val last = Character.toLowerCase(text.charAt(text.length() - 1))
         if (last == 'l') {
-            return simple("Long", l.pos())
+            return simple("Long", l.pos)
         }
         val hex = text.startsWith("0x") || text.startsWith("0X")
         if (!hex && (text.contains(".") || text.contains("e") || text.contains("E") || last == 'd')) {
-            return simple(if (last == 'f') "Float" else "Double", l.pos())
+            return simple(if (last == 'f') "Float" else "Double", l.pos)
         }
-        return simple(if (last == 'f' && !hex) "Float" else "Int", l.pos())
+        return simple(if (last == 'f' && !hex) "Float" else "Int", l.pos)
     }
 
     private fn binary(b: Expr.Binary) -> TypeRef? {
-        if (comparisons.contains(b.op())) {
-            return simple("Boolean", b.pos())
+        if (comparisons.contains(b.op)) {
+            return simple("Boolean", b.pos)
         }
-        val left = of(b.left())
-        val right = of(b.right())
-        if (b.op().equals("+") && (isString(left) || isString(right))) {
-            return simple("String", b.pos())
+        val left = of(b.left)
+        val right = of(b.right)
+        if (b.op == "+" && (isString(left) || isString(right))) {
+            return simple("String", b.pos)
         }
-        if (left == null || right == null || !numbers.contains(left.name()) || !numbers.contains(right.name())) {
+        if (left == null || right == null || !numbers.contains(left.name) || !numbers.contains(right.name)) {
             return null
         }
-        return if (numbers.indexOf(left.name()) >= numbers.indexOf(right.name())) nonNull(left) else nonNull(right)
+        return if (numbers.indexOf(left.name) >= numbers.indexOf(right.name)) nonNull(left) else nonNull(right)
     }
 
     /** `a ?: b` has the type of `b` when both sides agree; otherwise javac decides. */
     private fn elvis(e: Expr.Elvis) -> TypeRef? {
-        val left = of(e.left())
-        if (isThrow(e.right())) {
-            return if (left == null) null else TypeRef(left.pos(), left.name(), left.args(), false, left.annotations())
+        val left = of(e.left)
+        if (isThrow(e.right)) {
+            return if (left == null) null else TypeRef(left.pos, left.name, left.args, false, left.annotations)
         }
-        val right = of(e.right())
+        val right = of(e.right)
         return if (right != null && left != null && sameType(left, right)) right else null
     }
 
     private fn call(c: Expr.Call) -> TypeRef? {
-        val own = methods |> filter { m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size()) }
+        val own = methods |> filter { m -> m.name.equals(c.name) && Decl.takes(m, c.args.size()) }
         if (!own.isEmpty()) {
             // A type parameter of the method is not a type the property can have.
-            return if (own.size() == 1 && own.getFirst().typeParams().isEmpty()) own.getFirst().returnType() else null
+            return if (own.size() == 1 && own.getFirst().typeParams.isEmpty()) own.getFirst().returnType else null
         }
         val candidates = ArrayList<Decl.Function>()
-        for (decl in file.decls()) {
-            if (decl is Decl.Function && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size())) {
+        for (decl in file.decls) {
+            if (decl is Decl.Function && decl.name.equals(c.name) && Decl.takes(decl, c.args.size())) {
                 candidates.add(decl)
             }
         }
         if (candidates.size() == 1) {
-            return candidates.getFirst().returnType()
+            return candidates.getFirst().returnType
         }
         if (candidates.size() > 1) {
             return null
         }
-        if (isImportedFunction(c.name())) {
+        if (isImportedFunction(c.name)) {
             return importedCall(c)
         }
-        if (Character.isUpperCase(c.name().charAt(0)) && !c.name().equals("Ok") && !c.name().equals("Err")) {
-            return simple(c.name(), c.pos())
+        if (Character.isUpperCase(c.name.charAt(0)) && c.name != "Ok" && c.name != "Err") {
+            return simple(c.name, c.pos)
         }
         return null
     }
@@ -187,20 +187,20 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     private fn importedCall(c: Expr.Call) -> TypeRef? {
         var found: TypeRef? = null
         var count = 0
-        for (i in file.imports()) {
-            if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
-                val owner = i.name().substring(0, i.name().lastIndexOf("."))
-                val sibling = siblings |> filter { s -> qualifiedClass(s).equals(owner) } |> first
+        for (i in file.imports) {
+            if (i.kind == Import.Kind.FN && i.simpleName().equals(c.name)) {
+                val owner = i.name.substring(0, i.name.lastIndexOf("."))
+                val sibling = siblings |> filter { s -> qualifiedClass(s) == owner } |> first
                 if (sibling == null) {
                     // A class of the classpath may have overloads of its own.
                     return null
                 }
-                for (decl in sibling.decls()) {
-                    if (decl is Decl.Function && !decl.isPrivate() && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size())) {
+                for (decl in sibling.decls) {
+                    if (decl is Decl.Function && !decl.isPrivate && decl.name.equals(c.name) && Decl.takes(decl, c.args.size())) {
                         count += 1
-                        val type = decl.returnType()
+                        val type = decl.returnType
                         // A type parameter of the function is not a type the value can have.
-                        found = if (type == null || !decl.typeParams().isEmpty()) null else asWrittenHere(type, sibling)
+                        found = if (type == null || !decl.typeParams.isEmpty()) null else asWrittenHere(type, sibling)
                     }
                 }
             }
@@ -209,26 +209,26 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn qualifiedClass(source: SourceFile) -> String {
-        val packageName = source.packageName()
-        return if (packageName == null || packageName.isEmpty()) source.className() else packageName + "." + source.className()
+        val packageName = source.packageName
+        return if (packageName == null || packageName.isEmpty()) source.className else packageName + "." + source.className
     }
 
     /** `Parse.number(s)`: what the function of that file of the build returns, when the file is known. */
     private fn siblingCall(c: Expr.Call) -> TypeRef? {
-        val target = c.target()
-        if (target !is Expr.Name || c.safe()) {
+        val target = c.target
+        if (target !is Expr.Name || c.safe) {
             return null
         }
         for (sibling in siblings) {
-            if (sibling.className().equals(target.name()) && samePackage(sibling)) {
+            if (sibling.className.equals(target.name) && samePackage(sibling)) {
                 val candidates = ArrayList<Decl.Function>()
-                for (decl in sibling.decls()) {
-                    if (decl is Decl.Function && !decl.isPrivate() && decl.name().equals(c.name()) && Decl.takes(decl, c.args().size())) {
+                for (decl in sibling.decls) {
+                    if (decl is Decl.Function && !decl.isPrivate && decl.name.equals(c.name) && Decl.takes(decl, c.args.size())) {
                         candidates.add(decl)
                     }
                 }
                 // A type parameter of the function is not a type the value can have.
-                val type = if (candidates.size() == 1 && candidates.getFirst().typeParams().isEmpty()) candidates.getFirst().returnType() else null
+                val type = if (candidates.size() == 1 && candidates.getFirst().typeParams.isEmpty()) candidates.getFirst().returnType else null
                 return if (type == null) null else asWrittenHere(type, sibling)
             }
         }
@@ -241,14 +241,14 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
      * `java.util.List<String>` for `List<String>`.
      */
     private fn asWrittenHere(type: TypeRef, owner: SourceFile) -> TypeRef {
-        if (owner.path().equals(file.path())) {
+        if (owner.path.equals(file.path)) {
             return type
         }
-        val name = type.name()
+        val name = type.name
         val qualified = if (name.contains(".")) null else qualifiedIn(name, owner)
-        val imported = qualified != null && (file.imports() |> anyMatch { i -> i.kind() == Import.Kind.TYPE && i.name().equals(qualified) })
+        val imported = qualified != null && (file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name.equals(qualified) })
         val written = if (qualified == null || imported) name else qualified
-        return TypeRef(type.pos(), written, type.args() |> map { a -> asWrittenHere(a, owner) }, type.nullable(), type.annotations())
+        return TypeRef(type.pos, written, type.args |> map { a -> asWrittenHere(a, owner) }, type.nullable, type.annotations)
     }
 
     /**
@@ -256,35 +256,35 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
      * finds in another file of its package.
      */
     private fn qualifiedIn(name: String, owner: SourceFile) -> String? {
-        val imported = owner.imports() |> filter { i -> i.kind() == Import.Kind.TYPE && i.simpleName().equals(name) } |> first
+        val imported = owner.imports |> filter { i -> i.kind == Import.Kind.TYPE && i.simpleName() == name } |> first
         if (imported != null) {
-            return imported.name()
+            return imported.name
         }
         val files = ArrayList<SourceFile>(siblings)
         files.add(file)
         val declaring = if (nestsType(owner, name, true)) owner
-            else files |> filter { s -> !s.path().equals(owner.path()) && sameName(s.packageName(), owner.packageName()) &&
+            else files |> filter { s -> !s.path.equals(owner.path) && sameName(s.packageName, owner.packageName) &&
                 nestsType(s, name, false) } |> first
         // A type of this file needs no package.
-        if (declaring == null || (!declaring.path().equals(owner.path()) && declaring.path().equals(file.path()))) {
+        if (declaring == null || (!declaring.path.equals(owner.path) && declaring.path.equals(file.path))) {
             return null
         }
-        val packageName = declaring.packageName()
-        return (if (packageName == null) "" else packageName + ".") + declaring.className() + "." + name
+        val packageName = declaring.packageName
+        return (if (packageName == null) "" else packageName + ".") + declaring.className + "." + name
     }
 
     private fn nestsType(source: SourceFile, name: String, own: Boolean) -> Boolean =
-        !name.equals(source.className()) && (source.decls() |> anyMatch { d -> isType(d) && d.name().equals(name) && (own || !d.isPrivate()) })
+        name != source.className && (source.decls |> anyMatch { d -> isType(d) && d.name == name && (own || !d.isPrivate) })
 
-    private fn sameName(a: String?, b: String?) -> Boolean = if (a == null) b == null else a.equals(b)
+    private fn sameName(a: String?, b: String?) -> Boolean = if (a == null) b == null else a == b
 
     /** The file of the build that declares a type that `typeNamed` found. */
     private fn declaringFile(decl: Decl) -> SourceFile {
-        if (file.decls().contains(decl)) {
+        if (file.decls.contains(decl)) {
             return file
         }
         for (sibling in siblings) {
-            if (samePackage(sibling) && sibling.decls().contains(decl)) {
+            if (samePackage(sibling) && sibling.decls.contains(decl)) {
                 return sibling
             }
         }
@@ -292,8 +292,8 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn samePackage(other: SourceFile) -> Boolean {
-        val own = file.packageName()
-        val theirs = other.packageName()
+        val own = file.packageName
+        val theirs = other.packageName
         return if (own == null) theirs == null else own.equals(theirs)
     }
 
@@ -302,86 +302,86 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
      * the receiver's declaration or the JDK's gives, when the receiver's type is known.
      */
     private fn member(c: Expr.Call) -> TypeRef? {
-        val target = c.target()
+        val target = c.target
         if (target == null) {
             return null
         }
-        if (target is Expr.Name && Character.isUpperCase(target.name().charAt(0)) && !known.containsKey(target.name())) {
-            return staticCall(target.name(), c)
+        if (target is Expr.Name && Character.isUpperCase(target.name.charAt(0)) && !known.containsKey(target.name)) {
+            return staticCall(target.name, c)
         }
         val receiver = of(target)
         if (receiver == null) {
             return null
         }
-        val own = if (c.args().isEmpty()) fieldOf(receiver, c.name()) else null
-        val type = own ?: (methodOf(receiver, c) ?: (jdkMethod(receiver, c) ?: classpathMethod(receiver.name(), c)))
-        return if (type == null || !c.safe()) type else TypeRef(type.pos(), type.name(), type.args(), true, type.annotations())
+        val own = if (c.args.isEmpty()) fieldOf(receiver, c.name) else null
+        val type = own ?: (methodOf(receiver, c) ?: (jdkMethod(receiver, c) ?: classpathMethod(receiver.name, c)))
+        return if (type == null || !c.safe) type else TypeRef(type.pos, type.name, type.args, true, type.annotations)
     }
 
     /** `options.columnWidth`: the written type of that field of a data class or class of the build. */
     private fn field(m: Expr.Member) -> TypeRef? {
-        val receiver = of(m.target())
-        val type = if (receiver == null) null else fieldOf(receiver, m.name())
-        return if (type == null || !m.safe()) type else TypeRef(type.pos(), type.name(), type.args(), true, type.annotations())
+        val receiver = of(m.target)
+        val type = if (receiver == null) null else fieldOf(receiver, m.name)
+        return if (type == null || !m.safe) type else TypeRef(type.pos, type.name, type.args, true, type.annotations)
     }
 
     /** The written result of the one method of that name and arity of a type of the build, with the receiver's type arguments. */
     private fn methodOf(receiver: TypeRef, c: Expr.Call) -> TypeRef? {
-        val decl = typeNamed(receiver.name())
+        val decl = typeNamed(receiver.name)
         if (decl == null) {
             return null
         }
         val params = typeParamsOf(decl)
-        if (!params.isEmpty() && params.size() != receiver.args().size()) {
+        if (!params.isEmpty() && params.size() != receiver.args.size()) {
             return null
         }
         // `q.left()` for `val left: T` of the interface.
-        val value = if (decl is Decl.Interface && c.args().isEmpty()) decl.members() |> filter { m -> m.name().equals(c.name()) } |> first else null
-        val valueType = value?.type()
+        val value = if (decl is Decl.Interface && c.args.isEmpty()) decl.members |> filter { m -> m.name.equals(c.name) } |> first else null
+        val valueType = value?.type
         if (valueType != null) {
-            return Implementations.substitute(asWrittenHere(valueType, declaringFile(decl)), params, receiver.args())
+            return Implementations.substitute(asWrittenHere(valueType, declaringFile(decl)), params, receiver.args)
         }
         val methods: List<Decl.Function> = when (decl) {
-            is Decl.DataClass -> decl.methods()
-            is Decl.ClassDecl -> decl.methods()
-            is Decl.Interface -> decl.methods()
+            is Decl.DataClass -> decl.methods
+            is Decl.ClassDecl -> decl.methods
+            is Decl.Interface -> decl.methods
             else -> List.of()
         }
-        val named = methods |> filter { m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size()) }
+        val named = methods |> filter { m -> m.name.equals(c.name) && Decl.takes(m, c.args.size()) }
         // A type parameter of the method is not a type the property can have.
-        if (named.size() != 1 || !named.getFirst().typeParams().isEmpty()) {
+        if (named.size() != 1 || !named.getFirst().typeParams.isEmpty()) {
             return null
         }
-        val type = named.getFirst().returnType()
-        return if (type == null) null else Implementations.substitute(asWrittenHere(type, declaringFile(decl)), params, receiver.args())
+        val type = named.getFirst().returnType
+        return if (type == null) null else Implementations.substitute(asWrittenHere(type, declaringFile(decl)), params, receiver.args)
     }
 
     /** The field a data class or class of the build gives under this name, with the receiver's type arguments. */
     private fn fieldOf(receiver: TypeRef, name: String) -> TypeRef? {
-        val decl = typeNamed(receiver.name())
+        val decl = typeNamed(receiver.name)
         if (decl == null) {
             return null
         }
         val params = typeParamsOf(decl)
-        if (!params.isEmpty() && params.size() != receiver.args().size()) {
+        if (!params.isEmpty() && params.size() != receiver.args.size()) {
             return null
         }
-        val field = fieldsOf(decl) |> filter { f -> f.name().equals(name) } |> first
-        val type = field?.type()
-        return if (type == null) null else Implementations.substitute(asWrittenHere(type, declaringFile(decl)), params, receiver.args())
+        val field = fieldsOf(decl) |> filter { f -> f.name == name } |> first
+        val type = field?.type
+        return if (type == null) null else Implementations.substitute(asWrittenHere(type, declaringFile(decl)), params, receiver.args)
     }
 
     private fn typeNamed(name: String) -> Decl? {
         val simple = simpleName(name)
-        for (decl in file.decls()) {
-            if ((decl is Decl.DataClass || decl is Decl.ClassDecl || decl is Decl.Interface) && decl.name().equals(simple)) {
+        for (decl in file.decls) {
+            if ((decl is Decl.DataClass || decl is Decl.ClassDecl || decl is Decl.Interface) && decl.name == simple) {
                 return decl
             }
         }
         for (sibling in siblings) {
             if (samePackage(sibling)) {
-                for (decl in sibling.decls()) {
-                    if ((decl is Decl.DataClass || decl is Decl.ClassDecl || decl is Decl.Interface) && decl.name().equals(simple)) {
+                for (decl in sibling.decls) {
+                    if ((decl is Decl.DataClass || decl is Decl.ClassDecl || decl is Decl.Interface) && decl.name == simple) {
                         return decl
                     }
                 }
@@ -392,20 +392,20 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
 
     /** A few methods of the types every program uses, typed as javac types them. */
     private fn jdkMethod(receiver: TypeRef, c: Expr.Call) -> TypeRef? {
-        val name = c.name()
-        val owner = simpleName(receiver.name())
-        val pos = c.pos()
-        val arity = c.args().size()
-        if (name.equals("toString") && arity == 0) {
+        val name = c.name
+        val owner = simpleName(receiver.name)
+        val pos = c.pos
+        val arity = c.args.size()
+        if (name == "toString" && arity == 0) {
             return simple("String", pos)
         }
-        if (name.equals("hashCode") && arity == 0) {
+        if (name == "hashCode" && arity == 0) {
             return simple("Int", pos)
         }
-        if (name.equals("equals") && arity == 1) {
+        if (name == "equals" && arity == 1) {
             return simple("Boolean", pos)
         }
-        if (owner.equals("String")) {
+        if (owner == "String") {
             if (STRING_STRINGS.contains(name)) {
                 return simple("String", pos)
             }
@@ -415,132 +415,132 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             if (STRING_BOOLEANS.contains(name)) {
                 return simple("Boolean", pos)
             }
-            if (name.equals("lines") && arity == 0) {
+            if (name == "lines" && arity == 0) {
                 return TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of())
             }
-            return if (name.equals("charAt")) simple("Character", pos) else null
+            return if (name == "charAt") simple("Character", pos) else null
         }
         if (COLLECTIONS.contains(owner)) {
-            if (name.equals("stream") && arity == 0) {
-                return if (receiver.args().size() == 1) TypeRef(pos, STREAM, receiver.args(), false, List.of()) else null
+            if (name == "stream" && arity == 0) {
+                return if (receiver.args.size() == 1) TypeRef(pos, STREAM, receiver.args, false, List.of()) else null
             }
-            if (name.equals("size") || name.equals("indexOf")) {
+            if (name == "size" || name == "indexOf") {
                 return simple("Int", pos)
             }
-            if (name.equals("isEmpty") || name.equals("contains") || name.equals("add")) {
+            if (name == "isEmpty" || name == "contains" || name == "add") {
                 return simple("Boolean", pos)
             }
-            if ((name.equals("subList") || name.equals("reversed")) && owner.equals("List")) {
+            if ((name == "subList" || name == "reversed") && owner == "List") {
                 return nonNull(receiver)
             }
-            val element = receiver.args().size() == 1 && arity <= 1 && (name.equals("get") || name.equals("getFirst") || name.equals("getLast"))
-            return if (element) receiver.args().getFirst() else null
+            val element = receiver.args.size() == 1 && arity <= 1 && (name == "get" || name == "getFirst" || name == "getLast")
+            return if (element) receiver.args.getFirst() else null
         }
         if (MAPS.contains(owner)) {
-            if (name.equals("size")) {
+            if (name == "size") {
                 return simple("Int", pos)
             }
-            if (name.equals("isEmpty") || name.equals("containsKey") || name.equals("containsValue")) {
+            if (name == "isEmpty" || name == "containsKey" || name == "containsValue") {
                 return simple("Boolean", pos)
             }
-            if (receiver.args().size() != 2) {
+            if (receiver.args.size() != 2) {
                 return null
             }
-            val value = receiver.args().get(1)
-            if (name.equals("keySet")) {
-                return TypeRef(pos, "Set", List.of(receiver.args().get(0)), false, List.of())
+            val value = receiver.args.get(1)
+            if (name == "keySet") {
+                return TypeRef(pos, "Set", List.of(receiver.args.get(0)), false, List.of())
             }
-            if (name.equals("values")) {
+            if (name == "values") {
                 return TypeRef(pos, "Collection", List.of(value), false, List.of())
             }
-            return if (name.equals("get") && arity == 1) TypeRef(pos, value.name(), value.args(), true, List.of()) else null
+            return if (name == "get" && arity == 1) TypeRef(pos, value.name, value.args, true, List.of()) else null
         }
         return null
     }
 
     /** `System.nanoTime()`, `Math.max(a, b)`, `Integer.parseInt(s)`, `Instant.now()`: the JDK's static methods every program uses. */
     private fn staticCall(owner: String, c: Expr.Call) -> TypeRef? {
-        val name = c.name()
-        val pos = c.pos()
-        val arity = c.args().size()
-        if (owner.equals("System")) {
-            if (name.equals("nanoTime") || name.equals("currentTimeMillis")) {
+        val name = c.name
+        val pos = c.pos
+        val arity = c.args.size()
+        if (owner == "System") {
+            if (name == "nanoTime" || name == "currentTimeMillis") {
                 return simple("Long", pos)
             }
-            if (name.equals("lineSeparator")) {
+            if (name == "lineSeparator") {
                 return simple("String", pos)
             }
-            return if ((name.equals("getProperty") || name.equals("getenv")) && arity == 1) TypeRef(pos, "String", ArrayList<TypeRef>(), true, List.of()) else null
+            return if ((name == "getProperty" || name == "getenv") && arity == 1) TypeRef(pos, "String", ArrayList<TypeRef>(), true, List.of()) else null
         }
-        if (owner.equals("Math")) {
+        if (owner == "Math") {
             if (MATH_DOUBLES.contains(name)) {
                 return simple("Double", pos)
             }
-            if (name.equals("round") && arity == 1) {
-                return simple(if ("Float".equals(of(c.args().getFirst())?.name())) "Int" else "Long", pos)
+            if (name == "round" && arity == 1) {
+                return simple(if ("Float".equals(of(c.args.getFirst())?.name)) "Int" else "Long", pos)
             }
-            if (!(name.equals("max") || name.equals("min") || name.equals("abs")) || arity == 0) {
+            if (!(name == "max" || name.equals("min") || name == "abs") || arity == 0) {
                 return null
             }
             var widest: TypeRef? = null
-            for (arg in c.args()) {
+            for (arg in c.args) {
                 val type = of(arg)
-                if (type == null || !numbers.contains(type.name())) {
+                if (type == null || !numbers.contains(type.name)) {
                     return null
                 }
-                widest = if (widest == null || numbers.indexOf(type.name()) > numbers.indexOf(widest.name())) nonNull(type) else widest
+                widest = if (widest == null || numbers.indexOf(type.name) > numbers.indexOf(widest.name)) nonNull(type) else widest
             }
             return widest
         }
-        if (owner.equals("Integer") || owner.equals("Long") || owner.equals("Float") || owner.equals("Double") || owner.equals("Boolean")) {
-            val own = if (owner.equals("Integer")) "Int" else owner
-            if (name.startsWith("parse") || name.equals("valueOf") || name.equals("sum") || name.equals("max") || name.equals("min")) {
+        if (owner == "Integer" || owner == "Long" || owner == "Float" || owner == "Double" || owner == "Boolean") {
+            val own = if (owner == "Integer") "Int" else owner
+            if (name.startsWith("parse") || name == "valueOf" || name == "sum" || name == "max" || name == "min") {
                 return simple(own, pos)
             }
-            if (name.equals("compare") || name.equals("signum") || name.equals("bitCount")) {
+            if (name == "compare" || name == "signum" || name == "bitCount") {
                 return simple("Int", pos)
             }
-            return if (name.equals("toString") || name.equals("toHexString") || name.equals("toBinaryString")) simple("String", pos) else null
+            return if (name == "toString" || name == "toHexString" || name == "toBinaryString") simple("String", pos) else null
         }
-        if (owner.equals("Character")) {
+        if (owner == "Character") {
             if (name.startsWith("is")) {
                 return simple("Boolean", pos)
             }
-            if (name.equals("toUpperCase") || name.equals("toLowerCase") || name.equals("valueOf")) {
+            if (name == "toUpperCase" || name == "toLowerCase" || name == "valueOf") {
                 return simple("Character", pos)
             }
-            return if (name.equals("getNumericValue") || name.equals("compare") || name.equals("digit")) simple("Int", pos) else null
+            return if (name == "getNumericValue" || name == "compare" || name == "digit") simple("Int", pos) else null
         }
-        if (owner.equals("String")) {
-            return if (name.equals("valueOf") || name.equals("join") || name.equals("format")) simple("String", pos) else null
+        if (owner == "String") {
+            return if (name == "valueOf" || name == "join" || name == "format") simple("String", pos) else null
         }
-        if (owner.equals("Objects")) {
-            if (name.equals("equals") || name.equals("isNull") || name.equals("nonNull")) {
+        if (owner == "Objects") {
+            if (name == "equals" || name == "isNull" || name == "nonNull") {
                 return simple("Boolean", pos)
             }
-            if (name.equals("hash") || name.equals("hashCode")) {
+            if (name == "hash" || name == "hashCode") {
                 return simple("Int", pos)
             }
-            if (name.equals("toString")) {
+            if (name == "toString") {
                 return simple("String", pos)
             }
-            return if (name.equals("requireNonNull") && arity >= 1) nonNull(of(c.args().getFirst())) else null
+            return if (name == "requireNonNull" && arity >= 1) nonNull(of(c.args.getFirst())) else null
         }
-        if (owner.equals("List") || owner.equals("Set") || owner.equals("Stream")) {
+        if (owner == "List" || owner == "Set" || owner == "Stream") {
             // `List.of()` without elements is typed by what it goes to, which javac decides.
-            return if (name.equals("of") && arity > 0) elementsOf(owner, c.args(), pos) else null
+            return if (name == "of" && arity > 0) elementsOf(owner, c.args, pos) else null
         }
         // The streams of `Files`, which `|>` takes as they are.
-        if (owner.equals("Files")) {
-            if (name.equals("lines")) {
+        if (owner == "Files") {
+            if (name == "lines") {
                 return TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of())
             }
-            val paths = name.equals("list") || name.equals("walk") || name.equals("find")
+            val paths = name == "list" || name == "walk" || name == "find"
             return if (paths) TypeRef(pos, STREAM, List.of(simple("java.nio.file.Path", pos)), false, List.of()) else null
         }
         // The static methods of the JDK's value types give that type: `Instant.now()`, `Duration.ofMillis(5L)`, `Path.of("x")`.
         if (VALUE_TYPES.contains(owner)) {
-            return simple(if (owner.equals("Paths")) "Path" else owner, pos)
+            return simple(if (owner == "Paths") "Path" else owner, pos)
         }
         return classpathMethod(owner, c)
     }
@@ -555,9 +555,9 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return null
         }
         val library = Libraries.classNamed(file, known, owner)
-        val result = if (library == null) null else known.result(library.name(), c.name(), c.args().size())
+        val result = if (library == null) null else known.result(library.name, c.name, c.args.size())
         val type = if (result == null) null else PRIMITIVE_RESULTS.get(result)
-        return if (type == null) null else simple(type, c.pos())
+        return if (type == null) null else simple(type, c.pos)
     }
 
     /** `List.of(1, 2)` is a `List<Int>` when every element has that type. */
@@ -565,7 +565,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         var element: TypeRef? = null
         for (arg in args) {
             val type = of(arg)
-            if (type == null || type.nullable() || (element != null && !sameType(element, type))) {
+            if (type == null || type.nullable || (element != null && !sameType(element, type))) {
                 return null
             }
             element = type
@@ -574,19 +574,19 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn typeParamsOf(decl: Decl) -> List<Decl.TypeParam> = when (decl) {
-        is Decl.DataClass -> decl.typeParams()
-        is Decl.ClassDecl -> decl.typeParams()
-        is Decl.Interface -> decl.typeParams()
+        is Decl.DataClass -> decl.typeParams
+        is Decl.ClassDecl -> decl.typeParams
+        is Decl.Interface -> decl.typeParams
         else -> List.of()
     }
 
     /** The fields of a data class, or the parameters and typed properties of a class, as read by `x.name()`. */
     private fn fieldsOf(decl: Decl) -> List<Expr.Param> = when (decl) {
-        is Decl.DataClass -> decl.fields()
+        is Decl.DataClass -> decl.fields
         is Decl.ClassDecl -> {
-            val fields = ArrayList<Expr.Param>(decl.parameters() |> map { p -> Expr.Param(p.pos(), p.name(), p.type(), List.of()) })
-            for (p in decl.properties()) {
-                fields.add(Expr.Param(p.pos(), p.name(), p.type(), List.of()))
+            val fields = ArrayList<Expr.Param>(decl.parameters |> map { p -> Expr.Param(p.pos, p.name, p.type, List.of()) })
+            for (p in decl.properties) {
+                fields.add(Expr.Param(p.pos, p.name, p.type, List.of()))
             }
             fields
         }
@@ -594,11 +594,11 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn isImportedFunction(name: String) -> Boolean =
-        file.imports().stream().anyMatch({ i -> i.kind() != Import.Kind.TYPE && i.simpleName().equals(name) })
+        file.imports.stream().anyMatch({ i -> i.kind != Import.Kind.TYPE && i.simpleName() == name })
 
     private fn topLevelValue(name: String) -> TypeRef? {
-        for (decl in file.decls()) {
-            if (decl is Decl.Value && decl.name().equals(name)) {
+        for (decl in file.decls) {
+            if (decl is Decl.Value && decl.name == name) {
                 return value(decl)
             }
         }
@@ -634,11 +634,11 @@ private val comparisons: List<String> = List.of("==", "!=", "<", "<=", ">", ">="
 /** Infers every untyped top-level value it can; the result maps value names to types. */
 fn inferAll(file: SourceFile, known: Map<String, TypeRef>) {
     val inference = TypeInference(file, known, List.of())
-    for (decl in file.decls()) {
-        if (decl is Decl.Value && decl.type() == null) {
+    for (decl in file.decls) {
+        if (decl is Decl.Value && decl.type == null) {
             val type = inference.value(decl)
             if (type != null) {
-                known.put(decl.name(), type)
+                known.put(decl.name, type)
             }
         }
     }
@@ -660,33 +660,33 @@ fn propertyTypes(file: SourceFile, siblings: List<SourceFile>, c: Decl.ClassDecl
     if (c == null) {
         return result
     }
-    for (p in c.parameters()) {
-        val type = p.type()
+    for (p in c.parameters) {
+        val type = p.type
         if (type != null) {
-            result.put(p.name(), type)
+            result.put(p.name, type)
         }
     }
     val inference = TypeInference(file, result, siblings)
-    inference.methods = c.methods()
-    for (p in c.properties()) {
-        val init = p.init()
-        val type = p.type() ?: (if (init == null) null else inference.of(init))
+    inference.methods = c.methods
+    for (p in c.properties) {
+        val init = p.init
+        val type = p.type ?: (if (init == null) null else inference.of(init))
         if (type != null) {
-            result.put(p.name(), type)
+            result.put(p.name, type)
         }
     }
     return result
 }
 
 private fn sameType(a: TypeRef, b: TypeRef) -> Boolean {
-    if (!a.name().equals(b.name()) || a.args().size() != b.args().size()) {
+    if (!a.name.equals(b.name) || a.args.size() != b.args.size()) {
         return false
     }
     var i = 0
-    while (i < a.args().size()) {
-        val left = a.args().get(i)
-        val right = b.args().get(i)
-        if (!sameType(left, right) || left.nullable() != right.nullable()) {
+    while (i < a.args.size()) {
+        val left = a.args.get(i)
+        val right = b.args.get(i)
+        if (!sameType(left, right) || left.nullable != right.nullable) {
             return false
         }
         i += 1
@@ -695,10 +695,10 @@ private fn sameType(a: TypeRef, b: TypeRef) -> Boolean {
 }
 
 private fn isString(type: TypeRef?) -> Boolean =
-    type != null && (type.name().equals("String") || type.name().equals("java.lang.String"))
+    type != null && (type.name == "String" || type.name == "java.lang.String")
 
 private fn nonNull(type: TypeRef?) -> TypeRef? =
-    if (type == null) null else TypeRef(type.pos(), type.name(), type.args(), false, type.annotations())
+    if (type == null) null else TypeRef(type.pos, type.name, type.args, false, type.annotations)
 
 private fn simple(name: String, pos: Pos) -> TypeRef = TypeRef(pos, name, ArrayList<TypeRef>(), false, List.of())
 
@@ -711,6 +711,6 @@ private fn resultOf(value: TypeRef?, error: TypeRef?, pos: Pos) -> TypeRef? {
 }
 
 /** `attempt X else e -> throw Y` has the type of `X`. */
-private fn throwsInstead(a: Expr.Attempt) -> Boolean = isThrow(a.handler())
+private fn throwsInstead(a: Expr.Attempt) -> Boolean = isThrow(a.handler)
 
-private fn isThrow(e: Expr) -> Boolean = e is Expr.Throw || (e is Expr.Paren && isThrow(e.inner()))
+private fn isThrow(e: Expr) -> Boolean = e is Expr.Throw || (e is Expr.Paren && isThrow(e.inner))

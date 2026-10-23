@@ -20,8 +20,8 @@ private val lists: Set<String> = Set.of("List", "java.util.List")
 private val results: Set<String> = Set.of("Result", "axl.lang.Result")
 
 fn elementType(stage: Expr.Stage, file: SourceFile, methods: List<Decl.Function>, declared: TypeRef?) -> TypeRef? {
-    if (declared != null && lists.contains(declared.name()) && declared.args().size() == 1) {
-        return declared.args().getFirst()
+    if (declared != null && lists.contains(declared.name) && declared.args.size() == 1) {
+        return declared.args.getFirst()
     }
     val call = calledFunction(stage)
     if (call == null) {
@@ -32,9 +32,9 @@ fn elementType(stage: Expr.Stage, file: SourceFile, methods: List<Decl.Function>
     if (candidates.size() != 1) {
         return null
     }
-    val result = candidates.getFirst().returnType()
-    if (result != null && results.contains(result.name()) && result.args().size() == 2) {
-        return result.args().getFirst()
+    val result = candidates.getFirst().returnType
+    if (result != null && results.contains(result.name) && result.args.size() == 2) {
+        return result.args.getFirst()
     }
     return null
 }
@@ -46,20 +46,20 @@ fn mappedResult(stage: Expr.Stage, file: SourceFile, methods: List<Decl.Function
         return null
     }
     val candidates = functionsLike(file, methods, call)
-    if (candidates.size() != 1 || !candidates.getFirst().typeParams().isEmpty()) {
+    if (candidates.size() != 1 || !candidates.getFirst().typeParams.isEmpty()) {
         return null
     }
-    val result = candidates.getFirst().returnType()
-    return if (result != null && results.contains(result.name()) && result.args().size() == 2) result else null
+    val result = candidates.getFirst().returnType
+    return if (result != null && results.contains(result.name) && result.args.size() == 2) result else null
 }
 
 private fn calledFunction(stage: Expr.Stage) -> Expr.Call? {
-    val first = stage.lambda()!!.body().getFirst()
+    val first = stage.lambda!!.body.getFirst()
     if (first !is Stmt.ExprStmt) {
         return null
     }
-    val expr = first.expr()
-    if (expr !is Expr.Call || expr.target() != null) {
+    val expr = first.expr
+    if (expr !is Expr.Call || expr.target != null) {
         return null
     }
     return expr
@@ -69,15 +69,15 @@ private fn functionsLike(file: SourceFile, methods: List<Decl.Function>, call: E
     val found = ArrayList<Decl.Function>()
     // Java looks for a method of the class first, by name alone.
     for (m in methods) {
-        if (m.name().equals(call.name())) {
+        if (m.name.equals(call.name)) {
             found.add(m)
         }
     }
     if (!found.isEmpty()) {
-        return found |> filter { m -> Decl.takes(m, call.args().size()) }
+        return found |> filter { m -> Decl.takes(m, call.args.size()) }
     }
-    for (decl in file.decls()) {
-        if (decl is Decl.Function && decl.name().equals(call.name()) && Decl.takes(decl, call.args().size())) {
+    for (decl in file.decls) {
+        if (decl is Decl.Function && decl.name.equals(call.name) && Decl.takes(decl, call.args.size())) {
             found.add(decl)
         }
     }

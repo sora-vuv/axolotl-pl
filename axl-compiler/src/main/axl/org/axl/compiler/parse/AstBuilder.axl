@@ -285,13 +285,13 @@ private fn buildLate(ctx: LateMemberContext) -> Property {
         throw Rejected(pos(ctx.expression().start), "a late property has no value until something sets it; with a value, " +
             "leave out `late`: `var " + name + ": " + written.getText() + " = ...`")
     }
-    if (type.nullable()) {
+    if (type.nullable) {
         throw Rejected(pos(written.start), "a late property is not nullable: reading it before it is set fails; a property " +
             "that may stay empty is `var " + name + ": " + written.getText() + " = null`")
     }
-    if (LATE_PRIMITIVES.contains(type.name())) {
-        throw Rejected(pos(written.start), "a late property needs a class type: `" + type.name() + "` is 0 or false before it " +
-            "is set, which reads as a value; give it one: `var " + name + ": " + type.name() + " = ...`")
+    if (LATE_PRIMITIVES.contains(type.name)) {
+        throw Rejected(pos(written.start), "a late property needs a class type: `" + type.name + "` is 0 or false before it " +
+            "is set, which reads as a value; give it one: `var " + name + ": " + type.name + " = ...`")
     }
     return Property(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, name, type, null, true,
         buildAnnotations(ctx.annotation()), true)
@@ -307,21 +307,21 @@ private fn buildConstructor(ctx: ConstructorDeclContext) -> Decl.Constructor {
             "parameters, as in `constructor(name: String) = this(name, 0)`")
     }
     val call = buildExpr(value)
-    if (call !is Expr.Call || call.target() != null || !call.name().equals("this")) {
+    if (call !is Expr.Call || call.target != null || call.name != "this") {
         throw Rejected(pos(value.start), "a constructor passes its values on to the class's parameters with `this(...)`, " +
             "as in `constructor(name: String) = this(name, 0)`")
     }
-    if (call.spread()) {
-        throw Rejected(call.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
+    if (call.spread) {
+        throw Rejected(call.args.getLast().pos, "`this(...)` passes values to the class's parameters, which take a list " +
             "itself, not its elements with `*`")
     }
-    val label = call.labels() |> filter { l -> l != null } |> first
+    val label = call.labels |> filter { l -> l != null } |> first
     if (label != null) {
-        throw Rejected(label.pos(), "`this(...)` passes its values to the class's parameters in their order and takes no " +
-            "labels; leave out `" + label.name() + " =`")
+        throw Rejected(label.pos, "`this(...)` passes its values to the class's parameters in their order and takes no " +
+            "labels; leave out `" + label.name + " =`")
     }
     return Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
-        call.args(), call.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()))
+        call.args, call.pos, buildAnnotations(ctx.annotation()), hasVararg(ctx.param()))
 }
 
 /** `: Thread(name)` or `: Thread()`: a `(` after the colon, as the class parameters' `(` comes before it. */
@@ -373,7 +373,7 @@ private fn buildParams(contexts: List<ParamContext>) -> List<Expr.Param> {
     val params = ArrayList<Expr.Param>()
     for (p in contexts) {
         val written = buildType(p.type())
-        val type = if (p.IDENTIFIER() == null) written else TypeRef(written.pos(), "java.util.List", List.of(written), false, List.of())
+        val type = if (p.IDENTIFIER() == null) written else TypeRef(written.pos, "java.util.List", List.of(written), false, List.of())
         params.add(Param(pos(p.start), nameOf(p.identifier()), type, buildAnnotations(p.annotation())))
     }
     return params
@@ -508,10 +508,10 @@ private fn assignment(start: Pos, targetCtx: PostfixExpressionContext, op: Assig
     val target = buildPostfix(targetCtx)
     val assignable = target is Expr.Name || target is Expr.Member
     if (!assignable) {
-        throw Rejected(target.pos(), "only a variable or a field can be assigned")
+        throw Rejected(target.pos, "only a variable or a field can be assigned")
     }
     if (hasSafeStep(target)) {
-        throw Rejected(target.pos(), "cannot assign through `?.`; check for null first: `if (x != null) { x.f = v }`")
+        throw Rejected(target.pos, "cannot assign through `?.`; check for null first: `if (x != null) { x.f = v }`")
     }
     return Assign(start, target, op.getText(), buildExpr(valueCtx))
 }
@@ -536,9 +536,9 @@ private fn buildExpr(ctx: ExpressionContext) -> Expr {
         return source
     }
     val stages = ctx.pipeStage() |> map { stage -> buildStage(stage) }
-    val pipe = Pipe(source.pos(), source, stages)
+    val pipe = Pipe(source.pos, source, stages)
     val fallback = ctx.additive()
-    return if (fallback == null) pipe else Elvis(pipe.pos(), pipe, buildAdditive(fallback))
+    return if (fallback == null) pipe else Elvis(pipe.pos, pipe, buildAdditive(fallback))
 }
 
 private fn buildStage(stage: PipeStageContext) -> Expr.Stage {
@@ -573,7 +573,7 @@ private fn buildIsCheck(ctx: IsCheckContext) -> Expr {
         return target
     }
     val type = ctx.qualifiedName()
-    return Is(target.pos(), target, TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), ctx.BANG() != null)
+    return Is(target.pos, target, TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), ctx.BANG() != null)
 }
 
 private fn buildElvis(ctx: ElvisContext) -> Expr {
@@ -582,7 +582,7 @@ private fn buildElvis(ctx: ElvisContext) -> Expr {
     var result = operands.getLast()
     var i = operands.size() - 2
     while (i >= 0) {
-        result = Elvis(operands.get(i).pos(), operands.get(i), result)
+        result = Elvis(operands.get(i).pos, operands.get(i), result)
         i -= 1
     }
     return result
@@ -609,7 +609,7 @@ private fn leftFold(ctx: ParserRuleContext, operands: List<Expr>) -> Expr {
     var result = operands.getFirst()
     var i = 1
     while (i < operands.size()) {
-        result = Binary(result.pos(), operators.get(i - 1), result, operands.get(i))
+        result = Binary(result.pos, operators.get(i - 1), result, operands.get(i))
         i += 1
     }
     return result
@@ -638,10 +638,10 @@ private fn buildAttempt(ctx: AttemptExpressionContext) -> Expr {
 }
 
 private fn hasSafeStep(e: Expr) -> Boolean = when (e) {
-    is Expr.Member -> e.safe() || hasSafeStep(e.target())
+    is Expr.Member -> e.safe || hasSafeStep(e.target)
     is Expr.Call -> {
-        val target = e.target()
-        e.safe() || (target != null && hasSafeStep(target))
+        val target = e.target
+        e.safe || (target != null && hasSafeStep(target))
     }
     else -> false
 }
@@ -694,7 +694,7 @@ private fn namedCall(target: Expr, call: CallSuffixContext) -> Expr {
     if (target !is Expr.Name) {
         throw Rejected(pos(call.start), "only a named function can be called")
     }
-    return Call(target.pos(), null, target.name(), callArguments(call), false, call.spread() != null, callLabels(call))
+    return Call(target.pos, null, target.name, callArguments(call), false, call.spread() != null, callLabels(call))
 }
 
 /** The label of each argument of a call, null for one without; the list after `*` has none. */
@@ -771,7 +771,7 @@ private fn branchValue(ctx: IfBranchContext) -> Expr {
     if (block == null) {
         val value = buildExpr(ctx.expression())
         if (value is Expr.Lambda) {
-            throw Rejected(value.pos(), "a lambda as a branch of an `if` that gives a value goes in parentheses: " +
+            throw Rejected(value.pos, "a lambda as a branch of an `if` that gives a value goes in parentheses: " +
                 "`if (c) ({ x -> x }) else other`")
         }
         return value
@@ -889,7 +889,7 @@ private fn buildTypeArg(ctx: TypeArgContext) -> TypeRef {
         return TypeRef(pos(ctx.start), TypeRef.ANY, List.of(), false, List.of())
     }
     val built = buildType(type)
-    return TypeRef(built.pos(), built.name(), built.args(), built.nullable(), buildAnnotations(ctx.annotation()))
+    return TypeRef(built.pos, built.name, built.args, built.nullable, buildAnnotations(ctx.annotation()))
 }
 
 private fn nameOf(ctx: IdentifierContext) -> String = ctx.getText()

@@ -104,7 +104,7 @@ fn isOpen(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses, extra: List
     val wanted = HashSet<String>(OPEN_ANNOTATIONS)
     wanted.addAll(MICRONAUT_OPEN_ANNOTATIONS)
     wanted.addAll(extra)
-    return carries(file, c.annotations(), classes, wanted) || (c.methods() |> anyMatch { m -> carries(file, m.annotations(), classes, wanted) }) ||
+    return carries(file, c.annotations, classes, wanted) || (c.methods |> anyMatch { m -> carries(file, m.annotations, classes, wanted) }) ||
         validatedBean(file, c, classes) || extra.contains(canonicalName(file, c))
 }
 
@@ -116,26 +116,26 @@ private fn validatedBean(file: SourceFile, c: Decl.ClassDecl, classes: JavaClass
     if (classes.shape("io.micronaut.validation.Validated") == null) {
         return false
     }
-    val bean = carries(file, c.annotations(), classes, MICRONAUT_BEANS) ||
-        carries(file, c.constructorAnnotations(), classes, Set.of("jakarta.inject.Inject"))
-    return bean && (c.methods() |> anyMatch { m -> !m.isPrivate() && (carries(file, m.annotations(), classes, VALIDATING) ||
-        (m.params() |> anyMatch { p -> carries(file, p.annotations(), classes, VALIDATING) })) })
+    val bean = carries(file, c.annotations, classes, MICRONAUT_BEANS) ||
+        carries(file, c.constructorAnnotations, classes, Set.of("jakarta.inject.Inject"))
+    return bean && (c.methods |> anyMatch { m -> !m.isPrivate && (carries(file, m.annotations, classes, VALIDATING) ||
+        (m.params |> anyMatch { p -> carries(file, p.annotations, classes, VALIDATING) })) })
 }
 
 /** `app.Main.Prices`, or `app.Prices` in a file that is that class. */
 private fn canonicalName(file: SourceFile, c: Decl.ClassDecl) -> String {
-    val pkg = file.packageName()
+    val pkg = file.packageName
     val prefix = if (pkg == null) "" else pkg + "."
-    return if (c.name().equals(file.className())) prefix + c.name() else prefix + file.className() + "." + c.name()
+    return if (c.name.equals(file.className)) prefix + c.name else prefix + file.className + "." + c.name
 }
 
 /** A class JPA creates and fills: an entity, an embeddable or a mapped superclass. */
-fn isEntity(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses) -> Boolean = carries(file, c.annotations(), classes, ENTITY_ANNOTATIONS)
+fn isEntity(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses) -> Boolean = carries(file, c.annotations, classes, ENTITY_ANNOTATIONS)
 
 /** The annotation of a property whose framework sets the field by reflection, or null. */
 fn setByReflection(file: SourceFile, annotations: List<Decl.Annotation>) -> Decl.Annotation? {
     for (a in annotations) {
-        if (SET_BY_REFLECTION.contains(qualifiedAnnotation(file, a.name()))) {
+        if (SET_BY_REFLECTION.contains(qualifiedAnnotation(file, a.name))) {
             return a
         }
     }
@@ -144,11 +144,11 @@ fn setByReflection(file: SourceFile, annotations: List<Decl.Annotation>) -> Decl
 
 /** A method of JUnit's test engine, by the annotations written on it: its Java declares `throws Exception`. */
 fn isTestMethod(file: SourceFile, annotations: List<Decl.Annotation>) -> Boolean =
-    annotations |> anyMatch { a -> TEST_METHODS.contains(qualifiedAnnotation(file, a.name())) }
+    annotations |> anyMatch { a -> TEST_METHODS.contains(qualifiedAnnotation(file, a.name)) }
 
 private fn carries(file: SourceFile, annotations: List<Decl.Annotation>, classes: JavaClasses, wanted: Set<String>) -> Boolean {
     val seen = HashSet<String>()
-    return annotations |> anyMatch { a -> standsFor(qualifiedAnnotation(file, a.name()), classes, wanted, seen) }
+    return annotations |> anyMatch { a -> standsFor(qualifiedAnnotation(file, a.name), classes, wanted, seen) }
 }
 
 /** The annotation is wanted, or the annotations on its type are, read from the classpath. */
@@ -166,15 +166,15 @@ private fn standsFor(name: String, classes: JavaClasses, wanted: Set<String>, se
 private fn qualifiedAnnotation(file: SourceFile, name: String) -> String {
     val dot = name.indexOf(".")
     val first = if (dot < 0) name else name.substring(0, dot)
-    for (imp in file.imports()) {
-        if (imp.kind() == Import.Kind.TYPE && imp.simpleName().equals(first)) {
-            return imp.name() + name.substring(first.length())
+    for (imp in file.imports) {
+        if (imp.kind == Import.Kind.TYPE && imp.simpleName() == first) {
+            return imp.name + name.substring(first.length())
         }
     }
     if (dot >= 0) {
         return name
     }
-    val pkg = file.packageName()
+    val pkg = file.packageName
     if (JAVA_LANG.contains(name)) {
         return "java.lang." + name
     }
