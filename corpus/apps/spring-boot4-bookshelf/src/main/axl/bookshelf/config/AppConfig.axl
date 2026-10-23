@@ -1,0 +1,31 @@
+package bookshelf.config
+
+import java.time.Clock
+import java.time.ZoneId
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Primary
+import org.springframework.scheduling.annotation.EnableScheduling
+import tools.jackson.databind.DeserializationFeature
+
+@Configuration
+@EnableScheduling
+@EnableConfigurationProperties(BookshelfProperties.class)
+class AppConfig {
+
+    // The clock of the API, in the zone of the shelf.
+    @Bean
+    @Primary
+    fn clock(@Value("${bookshelf.zone:UTC}") zone: String) -> Clock = Clock.system(ZoneId.of(zone))
+
+    // The clock of the logs, always UTC.
+    @Bean
+    fn utcClock() -> Clock = Clock.systemUTC()
+
+    // Jackson 3: a request body must end after its JSON value.
+    @Bean
+    fn jsonCustomizer() -> JsonMapperBuilderCustomizer = { builder -> builder.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS) }
+}

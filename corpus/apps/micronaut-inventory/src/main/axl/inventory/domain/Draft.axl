@@ -1,0 +1,4 @@
+package inventory.domain
+
+// A validated item to create.
+data class Draft(val sku: String, val name: String, val quantity: Int, val priceCents: Long)

@@ -1,0 +1,3 @@
+package bookshelf.domain
+
+data class BookQuery(val tag: String?, val text: String?, val page: Int, val size: Int)

@@ -1,0 +1,18 @@
+package money
+
+/** Why a money value could not be made or combined. */
+sealed interface MoneyError {
+    fn message() -> String = when (val e = this) {
+        is BadFormat -> "expected an amount and a currency code, such as 12.50 EUR: " + e.text
+        is UnknownCurrency -> "unknown currency: " + e.code
+        is TooManyDecimals -> e.code + " takes at most " + e.digits + " decimals: " + e.text
+        is CurrencyMismatch -> "cannot combine " + e.left + " with " + e.right
+        is Overflow -> "amount out of range"
+    }
+}
+
+data class BadFormat(val text: String) : MoneyError
+data class UnknownCurrency(val code: String) : MoneyError
+data class TooManyDecimals(val text: String, val code: String, val digits: Int) : MoneyError
+data class CurrencyMismatch(val left: String, val right: String) : MoneyError
+data class Overflow() : MoneyError

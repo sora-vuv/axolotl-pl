@@ -1,0 +1,216 @@
+package library
+
+import com.google.common.util.concurrent.FutureCallback
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.MoreExecutors
+import com.google.protobuf.util.Timestamps
+import io.grpc.ManagedChannel
+import io.grpc.ManagedChannelBuilder
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import java.util.List
+import java.util.Map
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.function.Supplier
+import library.proto.AddBooksSummary
+import library.proto.Book
+import library.proto.Genre
+import library.proto.GetBookRequest
+import library.proto.LibraryGrpc
+import library.proto.ListBooksRequest
+import library.proto.LoanEvent
+import library.proto.LoanRequest
+import library.proto.PingRequest
+
+/** Calls every method of the Library service on localhost and the port of the first argument (50051). */
+fn main() {
+    val arguments = List.of(args)
+    val port = if (arguments.isEmpty()) 50051 else Integer.parseInt(arguments.get(0))
+    val channel = channel("localhost", port, "cli")
+    showBlocking(channel)
+    showAsync(channel)
+    showFuture(channel)
+    showRetries(channel, port)
+    showDeadlines(channel)
+    close(channel)
+}
+
+/** A channel that names the client, gives every call a 3 s deadline and retries Ping on UNAVAILABLE. */
+fn channel(host: String, port: Int, clientId: String) -> ManagedChannel =
+    ManagedChannelBuilder.forAddress(host, port)
+        .usePlaintext()
+        .defaultServiceConfig(retryConfig())
+        .enableRetry()
+        .intercept(ClientIdHeader(clientId), DefaultDeadline(3000L))
+        .build()
+
+/** grpc's service config as a map: up to four attempts of Ping on UNAVAILABLE. Its numbers must be Doubles. */
+fn retryConfig() -> Map<String, Object> {
+    val retryPolicy: Map<String, Object> = Map.of(
+        "maxAttempts", 4.0,
+        "initialBackoff", "0.05s",
+        "maxBackoff", "0.5s",
+        "backoffMultiplier", 2.0,
+        "retryableStatusCodes", List.of("UNAVAILABLE"))
+    val methodConfig: Map<String, Object> = Map.of(
+        "name", List.of(Map.of("service", "library.v1.Library", "method", "Ping")),
+        "retryPolicy", retryPolicy)
+    return Map.of("methodConfig", List.of(methodConfig))
+}
+
+fn close(channel: ManagedChannel) {
+    channel.shutdown()
+    val closed = (attempt channel.awaitTermination(5L, TimeUnit.SECONDS) else e -> false).getOrElse(false)
+    if (!closed) {
+        channel.shutdownNow()
+    }
+}
+
+fn byId(id: String) -> GetBookRequest = GetBookRequest.newBuilder().setId(id).build()
+
+fn ping(token: String, failFirst: Int, delayMillis: Int) -> PingRequest =
+    PingRequest.newBuilder().setToken(token).setFailFirst(failFirst).setDelayMillis(delayMillis).build()
+
+fn borrow(id: String, reader: String) -> LoanRequest =
+    LoanRequest.newBuilder().setBorrow(LoanRequest.Borrow.newBuilder().setBookId(id).setReader(reader)).build()
+
+fn giveBack(id: String) -> LoanRequest =
+    LoanRequest.newBuilder().setReturn(LoanRequest.Return.newBuilder().setBookId(id)).build()
+
+fn summary(book: Book) -> String {
+    val authors = book.getAuthorsList() |> map { a -> if (a.hasBorn()) a.getName() + " (" + a.getBorn() + ")" else a.getName() }
+    val subtitle = if (book.hasSubtitle()) ": " + book.getSubtitle() else ""
+    val added = if (book.hasAdded()) ", added " + Timestamps.toString(book.getAdded()) else ""
+    return book.getId() + " " + book.getTitle() + subtitle + " by " + String.join(", ", authors) + ", " + book.getGenre() +
+        ", " + book.getStock().getCopies() + " on " + book.getStock().getShelf() + ", tags " + book.getTagsMap() + added
+}
+
+fn describe(event: LoanEvent) -> String = when (event.getKind()) {
+    LoanEvent.Kind.BORROWED -> event.getBookId() + " borrowed, " + event.getCopiesLeft() + " left"
+    LoanEvent.Kind.RETURNED -> event.getBookId() + " returned, " + event.getCopiesLeft() + " left"
+    LoanEvent.Kind.REFUSED -> event.getBookId() + " refused: " + event.getReason()
+    else -> event.getBookId() + " " + event.getKind()
+}
+
+fn failure(e: Exception) -> String {
+    val status = Status.fromThrowable(e)
+    return status.getCode() + " (" + (status.getDescription() ?: "no description") + ")"
+}
+
+fn showBlocking(channel: ManagedChannel) {
+    val stub = LibraryGrpc.newBlockingStub(channel)
+    val dune = stub.getBook(GetBookRequest.newBuilder().setIsbn("978-0441013593").build())
+    println("blocking getBook by isbn: " + summary(dune))
+    val missing = attempt stub.getBook(byId("b99")) else e -> failure(e)
+    if (missing is Err) {
+        println("blocking getBook b99: " + missing.error())
+    }
+    println("blocking listBooks:")
+    val books = stub.withDeadlineAfter(2L, TimeUnit.SECONDS).listBooks(ListBooksRequest.newBuilder().setLimit(10).build())
+    while (books.hasNext()) {
+        println("  " + summary(books.next()))
+    }
+}
+
+fn showAsync(channel: ManagedChannel) {
+    val stub = LibraryGrpc.newStub(channel)
+    val reply = Collector<AddBooksSummary>()
+    val upload = stub.addBooks(reply)
+    upload.onNext(book("978-0062316097", "Sapiens", Genre.HISTORY, 3, "H-01").addAuthors(author("Yuval Noah Harari", 1976)).build())
+    upload.onNext(book("978-0198788607", "The Selfish Gene", Genre.SCIENCE, 1, "S-09").addAuthors(author("Richard Dawkins", 1941)).build())
+    upload.onCompleted()
+    val added = reply.await().get(0)
+    println("async addBooks: " + added.getAdded() + " added " + added.getIdsList() + ", per genre " + added.getPerGenreMap() +
+        ", finished " + Timestamps.toString(added.getFinished()))
+
+    val events = Collector<LoanEvent>()
+    val loans = stub.loans(events)
+    loans.onNext(borrow("b1", "ann"))
+    loans.onNext(borrow("b1", "bo"))
+    loans.onNext(borrow("b1", "cy"))
+    loans.onNext(giveBack("b1"))
+    loans.onNext(borrow("b3", "dee"))
+    loans.onCompleted()
+    println("async loans:")
+    for (event in events.await()) {
+        println("  " + describe(event))
+    }
+}
+
+fn showFuture(channel: ManagedChannel) {
+    val stub = LibraryGrpc.newFutureStub(channel)
+    val futures = List.of("b1", "b2", "b3") |> map { stub.getBook(byId(it)) }
+    val books = attempt Futures.allAsList(futures).get(2L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+    println("future getBook x3: " + (books |> map { it.getTitle() }))
+    val latch = CountDownLatch(1)
+    Futures.addCallback(stub.getBook(byId("b99")), PrintingCallback(latch), MoreExecutors.directExecutor())
+    attempt latch.await(2L, TimeUnit.SECONDS) else e -> println(e)
+}
+
+class PrintingCallback(private val latch: CountDownLatch) : FutureCallback<Book> {
+    fn onSuccess(result: Book) {
+        println("future callback: " + result.getTitle())
+        latch.countDown()
+    }
+
+    fn onFailure(t: Throwable) {
+        println("future callback failed: " + Status.fromThrowable(t).getCode())
+        latch.countDown()
+    }
+}
+
+fn showRetries(channel: ManagedChannel, port: Int) {
+    val stub = LibraryGrpc.newBlockingStub(channel)
+    val reply = stub.ping(ping("policy-" + System.nanoTime(), 2, 0))
+    println("ping failing twice, with the channel's retry policy: answered on attempt " + reply.getAttempt())
+
+    val plain = ManagedChannelBuilder.forAddress("localhost", port).usePlaintext().disableRetry().intercept(ClientIdHeader("cli-manual")).build()
+    val plainStub = LibraryGrpc.newBlockingStub(plain)
+    val token = "manual-" + System.nanoTime()
+    val again = retrying(4, { -> plainStub.ping(ping(token, 2, 0)) })
+    println("ping failing twice, retried by hand: answered on attempt " + again.getAttempt())
+    close(plain)
+}
+
+/** Calls `call` up to `times` times while it fails with UNAVAILABLE, waiting a little longer each time. */
+fn retrying<T : Object>(times: Int, call: Supplier<T>) -> T {
+    var attemptNo = 1
+    while (true) {
+        val result = attempt call.get() else e: StatusRuntimeException -> e
+        if (result is Ok) {
+            return result.value()
+        }
+        val failed = result.error()
+        if (attemptNo >= times || failed.getStatus().getCode() != Status.Code.UNAVAILABLE) {
+            throw failed
+        }
+        println("  attempt " + attemptNo + " failed with " + failed.getStatus().getCode() + ", retrying")
+        attempt Thread.sleep(50L * attemptNo) else e -> throw IllegalStateException(e)
+        attemptNo += 1
+    }
+}
+
+fn showDeadlines(channel: ManagedChannel) {
+    val stub = LibraryGrpc.newBlockingStub(channel)
+    val slow = attempt stub.withDeadlineAfter(200L, TimeUnit.MILLISECONDS).ping(ping("slow", 0, 2000)) else e -> failure(e)
+    println("ping taking 2 s with a 200 ms deadline: " + (if (slow is Err) slow.error() else "answered"))
+    val reply = stub.ping(ping("default-deadline", 0, 0))
+    println("ping under the channel's 3 s default deadline: the server saw " + reply.getDeadlineMillis() + " ms left")
+    val books = stub.withDeadlineAfter(250L, TimeUnit.MILLISECONDS).listBooks(ListBooksRequest.newBuilder().setDelayMillis(100).build())
+    var seen = 0
+    var outcome = "completed"
+    while (true) {
+        val more = attempt books.hasNext() else e -> failure(e)
+        if (more is Err) {
+            outcome = more.error()
+            break
+        }
+        if (!more.value()) {
+            break
+        }
+        books.next()
+        seen += 1
+    }
+    println("listBooks at 100 ms a book with a 250 ms deadline: " + seen + " books, then " + outcome)
+}

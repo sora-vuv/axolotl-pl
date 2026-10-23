@@ -1,0 +1,25 @@
+package inventory.config
+
+import inventory.domain.LowStock
+import io.micronaut.context.annotation.Requires
+import io.micronaut.context.event.ApplicationEventListener
+import jakarta.inject.Singleton
+import java.util.List
+import java.util.concurrent.CopyOnWriteArrayList
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger(LowStockAlerts.class)
+
+// Keeps the low stock events, only when inventory.alerts.enabled is true.
+@Singleton
+@Requires(property = "inventory.alerts.enabled", value = "true")
+class LowStockAlerts : ApplicationEventListener<LowStock> {
+    private val received: CopyOnWriteArrayList<LowStock> = CopyOnWriteArrayList<LowStock>()
+
+    fn onApplicationEvent(event: LowStock) {
+        log.warn("low stock: {} has {}", event.sku(), event.quantity())
+        received.add(event)
+    }
+
+    fn alerts() -> List<LowStock> = List.copyOf(received)
+}

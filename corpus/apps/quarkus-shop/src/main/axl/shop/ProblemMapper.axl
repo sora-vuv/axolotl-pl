@@ -1,0 +1,33 @@
+package shop
+
+import jakarta.ws.rs.core.Response
+import jakarta.ws.rs.ext.ExceptionMapper
+import jakarta.ws.rs.ext.Provider
+import org.jboss.resteasy.reactive.RestResponse
+import org.jboss.resteasy.reactive.server.ServerExceptionMapper
+
+// A JAX-RS exception mapper for the domain's problems.
+@Provider
+class ProblemMapper : ExceptionMapper<ShopException> {
+    fn toResponse(e: ShopException) -> Response {
+        val problem = e.problem
+        val status = when (problem) {
+            is NotFound -> 404
+            is DuplicateSku -> 409
+            is InsufficientStock -> 409
+        }
+        val code = when (problem) {
+            is NotFound -> "not-found"
+            is DuplicateSku -> "duplicate-sku"
+            is InsufficientStock -> "insufficient-stock"
+        }
+        return Response.status(status)!!.entity(ErrorBody(code, describe(problem))).build()!!
+    }
+}
+
+// RESTEasy Reactive's own style: a method annotated @ServerExceptionMapper.
+class OtherMappers {
+    @ServerExceptionMapper
+    fn badArgument(e: IllegalArgumentException) -> RestResponse<ErrorBody> =
+        RestResponse.status(Response.Status.BAD_REQUEST, ErrorBody("bad-argument", e.getMessage() ?: "bad argument"))!!
+}

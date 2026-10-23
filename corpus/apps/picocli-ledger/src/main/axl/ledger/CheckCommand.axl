@@ -1,0 +1,61 @@
+package ledger
+
+import java.nio.file.Path
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.ArrayList
+import java.util.HashSet
+import java.util.List
+import java.util.concurrent.Callable
+import ledger.Entries.EntryFiles
+import picocli.CommandLine.Command
+import picocli.CommandLine.Model.CommandSpec
+import picocli.CommandLine.Option
+import picocli.CommandLine.Parameters
+import picocli.CommandLine.Spec
+
+@Command(name = "check", mixinStandardHelpOptions = true, description = {
+    "Reports bookings that look wrong: an amount of zero, a date after today, the same booking twice.",
+    "The exit code is 1 when there is one."
+})
+class CheckCommand : Callable<Integer> {
+    @Parameters(paramLabel = "FILE", arity = "1..*", description = { "CSV or JSON files of bookings." })
+    var files: List<Path> = ArrayList<Path>()
+
+    @Option(names = { "--today" }, hidden = true, description = { "The date taken as today, for tests." })
+    var today: LocalDate? = null
+
+    @Spec
+    var spec: CommandSpec? = null
+
+    fn call() -> Int {
+        val problems = problemsOf(EntryFiles(files).call(), today ?: LocalDate.now(ZoneId.systemDefault()))
+        val out = spec!!.commandLine().getOut()
+        for (problem in problems) {
+            out.println(problem)
+        }
+        out.println(if (problems.isEmpty()) "no problems" else problems.size() + " problems")
+        out.flush()
+        return if (problems.isEmpty()) 0 else 1
+    }
+}
+
+fn problemsOf(entries: List<Entry>, today: LocalDate) -> List<String> {
+    val problems = ArrayList<String>()
+    val seen = HashSet<Entry>()
+    for (entry in entries) {
+        if (entry.amount().signum() == 0) {
+            problems.add("zero amount: " + describe(entry))
+        }
+        if (entry.date().isAfter(today)) {
+            problems.add("after today: " + describe(entry))
+        }
+        if (!seen.add(entry)) {
+            problems.add("twice: " + describe(entry))
+        }
+    }
+    return problems
+}
+
+private fn describe(entry: Entry) -> String =
+    entry.date() + " " + entry.account() + " " + entry.category() + " " + entry.amount().toPlainString()

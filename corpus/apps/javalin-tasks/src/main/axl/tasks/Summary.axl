@@ -1,0 +1,4 @@
+package tasks
+
+/** One line of the summary: a task's id, title and priority. */
+data class Summary(val id: Long, val title: String, val priority: Int)

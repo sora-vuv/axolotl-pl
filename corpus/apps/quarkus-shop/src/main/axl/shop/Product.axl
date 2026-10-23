@@ -1,0 +1,27 @@
+package shop
+
+import io.quarkus.hibernate.orm.panache.PanacheEntity
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import io.quarkus.panache.common.Sort
+import java.util.List
+
+// A product, in Panache's entity pattern: public fields, which Panache turns into accessors at build time.
+@Entity
+class Product(
+    @Column(unique = true, nullable = false) var sku: String,
+    @Column(nullable = false) var name: String,
+    var priceCents: Long,
+    var stock: Int
+) : PanacheEntity()
+
+fn findBySku(sku: String) -> Product? = Product.find("sku", sku)!!.firstResult()
+
+fn search(q: String?, page: Int, size: Int) -> List<Product> {
+    val query = if (q == null || q.isBlank()) {
+        Product.findAll(Sort.by("sku"))!!
+    } else {
+        Product.find("lower(name) like ?1", Sort.by("sku"), "%" + q.toLowerCase() + "%")!!
+    }
+    return query.page(page, size).list()!!
+}

@@ -1,0 +1,26 @@
+package shop
+
+import io.quarkus.scheduler.Scheduled
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.transaction.Transactional
+import java.time.Clock
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
+import org.jboss.logging.Logger
+
+// Logs the number of products now and then.
+@ApplicationScoped
+class StockReport(private val clock: Clock) {
+    private val runs = AtomicInteger()
+
+    @Scheduled(every = "${shop.report-every}", delayed = "2s")
+    @Transactional
+    fn report() {
+        val n = runs.incrementAndGet()
+        log.infof("report %d: %d products at %s", n, Product.count(), Instant.now(clock))
+    }
+
+    fn runs() -> Int = runs.get()
+}
+
+private val log: Logger = Logger.getLogger(StockReport.class)!!

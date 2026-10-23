@@ -1,0 +1,22 @@
+package shop
+
+import io.smallrye.config.ConfigMapping
+import io.smallrye.config.WithDefault
+import java.time.Duration
+
+// Settings under `shop.` in application.properties, as a SmallRye config mapping.
+@ConfigMapping(prefix = "shop")
+interface ShopConfig {
+    fn currency() -> String
+    fn greeting() -> String
+    fn zone() -> String
+    @WithDefault("20")
+    fn pageSize() -> Int
+    fn reportEvery() -> Duration
+    fn lowStock() -> LowStock
+}
+
+interface LowStock {
+    @WithDefault("5")
+    fn threshold() -> Int
+}

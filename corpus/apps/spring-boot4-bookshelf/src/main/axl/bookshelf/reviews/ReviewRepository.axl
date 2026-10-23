@@ -1,0 +1,16 @@
+package bookshelf.reviews
+
+import java.util.List
+import org.springframework.data.jdbc.repository.query.Query
+import org.springframework.data.repository.ListCrudRepository
+
+// Spring Data JDBC derives the queries from the method names, except where @Query gives one.
+interface ReviewRepository : ListCrudRepository<Review, Long> {
+    fn findByBookIdOrderByCreatedAtDescIdDesc(bookId: Long) -> List<Review>
+
+    fn countByBookId(bookId: Long) -> Long
+
+    // Null when the book has no reviews.
+    @Query("select avg(cast(stars as double precision)) from review where book_id = :bookId")
+    fn averageStars(bookId: Long) -> Double?
+}

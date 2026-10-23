@@ -1,0 +1,49 @@
+package bookshelf.reviews
+
+import java.time.Instant
+import java.util.List
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertNull
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.data.jdbc.test.autoconfigure.DataJdbcTest
+import org.springframework.jdbc.core.simple.JdbcClient
+
+// Spring Data JDBC against H2 with schema.sql; every test runs in a transaction that is rolled back.
+@DataJdbcTest
+class ReviewRepositoryTest @Autowired constructor(private val reviews: ReviewRepository, private val jdbc: JdbcClient) {
+    private var bookId = 0L
+
+    @BeforeEach
+    fn aBook() {
+        jdbc.sql("insert into author (name) values ('A')").update()
+        val author = jdbc.sql("select max(id) from author").query(Long.class).single()!!
+        jdbc.sql("insert into book (title, isbn, published, author_id) values ('T', '9780306406157', 2000, :a)").param("a", author).update()
+        bookId = jdbc.sql("select max(id) from book").query(Long.class).single()!!
+    }
+
+    @Test
+    fn savesAReviewAndGivesItAnId() {
+        val saved = reviews.save(Review(null, bookId, 4, "good", null, Instant.parse("2026-01-01T00:00:00Z")))
+        val id = saved.id()
+        assertTrue(id != null)
+        assertEquals(saved, reviews.findById(id!!).orElseThrow())
+    }
+
+    @Test
+    fn derivesQueriesFromMethodNames() {
+        reviews.save(Review(null, bookId, 2, "older", "x", Instant.parse("2026-01-01T00:00:00Z")))
+        reviews.save(Review(null, bookId, 5, "newer", null, Instant.parse("2026-02-01T00:00:00Z")))
+        assertEquals(List.of("newer", "older"), reviews.findByBookIdOrderByCreatedAtDescIdDesc(bookId) |> map { it.text() })
+        assertEquals(2L, reviews.countByBookId(bookId))
+        assertEquals(3.5, reviews.averageStars(bookId))
+    }
+
+    @Test
+    fn hasNoAverageWithoutReviews() {
+        assertNull(reviews.averageStars(bookId))
+        assertEquals(0L, reviews.countByBookId(bookId))
+    }
+}

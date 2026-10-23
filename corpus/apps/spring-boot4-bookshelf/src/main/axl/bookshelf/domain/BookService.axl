@@ -1,0 +1,87 @@
+package bookshelf.domain
+
+import bookshelf.config.BookshelfProperties
+import bookshelf.domain.BookProblem.AuthorNotFound
+import bookshelf.domain.BookProblem.BookNotFound
+import bookshelf.domain.BookProblem.DuplicateIsbn
+import bookshelf.domain.BookProblem.InvalidField
+import java.time.Clock
+import java.time.Year
+import java.util.List
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+// Every public method runs in a transaction. An Err does not roll back, since nothing is thrown: the checks that
+// give an Err come before the first write.
+@Service
+@Transactional
+class BookService(private val store: BookStore, private val clock: Clock, private val properties: BookshelfProperties) {
+
+    @Transactional(readOnly = true)
+    fn get(id: Long) -> Result<Book, BookProblem> {
+        val book = store.findBook(id)
+        return if (book == null) Err(BookNotFound(id)) else Ok(book)
+    }
+
+    @Transactional(readOnly = true)
+    fn list(tag: String?, text: String?, page: Int?, size: Int?) -> Slice<Book> {
+        val wanted = size ?: properties.defaultPageSize()
+        val limited = Math.min(Math.max(wanted, 1), properties.maxPageSize())
+        return store.findBooks(BookQuery(blankToNull(tag), blankToNull(text), Math.max(page ?: 0, 0), limited))
+    }
+
+    fn create(draft: BookDraft) -> Result<Book, BookProblem> {
+        val checked = try check(draft, null)
+        val id = store.insertBook(checked)
+        return Ok(store.findBook(id)!!)
+    }
+
+    fn update(id: Long, draft: BookDraft) -> Result<Book, BookProblem> {
+        if (store.findBook(id) == null) {
+            return Err(BookNotFound(id))
+        }
+        val checked = try check(draft, id)
+        store.updateBook(id, checked)
+        return Ok(store.findBook(id)!!)
+    }
+
+    fn delete(id: Long) -> Result<Long, BookProblem> = if (store.deleteBook(id)) Ok(id) else Err(BookNotFound(id))
+
+    @Transactional(readOnly = true)
+    fn authors() -> List<Author> = store.authors()
+
+    fn addAuthor(name: String, born: Int?) -> Result<Author, BookProblem> {
+        val thisYear = Year.now(clock).getValue()
+        if (born != null && born > thisYear) {
+            return Err(InvalidField("born", "must not be in the future"))
+        }
+        val id = store.insertAuthor(name.trim(), born)
+        return Ok(Author(id, name.trim(), born))
+    }
+
+    // Checks what the annotations of the request cannot: the ISBN check digit, the year, the author and duplicates.
+    private fn check(draft: BookDraft, id: Long?) -> Result<BookDraft, BookProblem> {
+        val isbnProblem = Isbns.problem(draft.isbn())
+        if (isbnProblem != null) {
+            return Err(InvalidField("isbn", isbnProblem))
+        }
+        val thisYear = Year.now(clock).getValue()
+        if (draft.year() > thisYear) {
+            return Err(InvalidField("year", "must not be after " + thisYear))
+        }
+        if (store.findAuthor(draft.authorId()) == null) {
+            return Err(AuthorNotFound(draft.authorId()))
+        }
+        val isbn = Isbns.normalize(draft.isbn())
+        if (store.isbnTaken(isbn, id)) {
+            return Err(DuplicateIsbn(isbn))
+        }
+        val tags = draft.tags() |> map { it.trim().toLowerCase() } |> filter { !it.isEmpty() } |> distinct |> sorted
+        if (tags |> anyMatch { it.length() > 40 }) {
+            return Err(InvalidField("tags", "a tag has at most 40 characters"))
+        }
+        return Ok(BookDraft(draft.title().trim(), isbn, draft.year(), draft.authorId(), tags))
+    }
+}
+
+private fn blankToNull(text: String?) -> String? = if (text == null || text.isBlank()) null else text.trim()

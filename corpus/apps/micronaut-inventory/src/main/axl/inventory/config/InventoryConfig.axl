@@ -1,0 +1,15 @@
+package inventory.config
+
+import io.micronaut.context.annotation.ConfigurationProperties
+import io.micronaut.core.bind.annotation.Bindable
+import java.time.Duration
+
+// Settings under `inventory`, bound at startup.
+@ConfigurationProperties("inventory")
+data class InventoryConfig(
+    @Bindable(defaultValue = "20") val pageSize: Int,
+    @Bindable(defaultValue = "100") val maxPageSize: Int,
+    @Bindable(defaultValue = "3") val lowStockThreshold: Int,
+    @Bindable(defaultValue = "UTC") val zone: String,
+    @Bindable(defaultValue = "30s") val reportInterval: Duration
+)

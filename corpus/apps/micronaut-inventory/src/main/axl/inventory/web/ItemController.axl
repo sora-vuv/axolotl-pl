@@ -1,0 +1,99 @@
+package inventory.web
+
+import inventory.config.Rates
+import inventory.domain.InventoryService
+import inventory.domain.Item
+import inventory.domain.Problem
+import inventory.domain.Problem.DuplicateSku
+import inventory.domain.Problem.NotEnoughStock
+import inventory.domain.Problem.NotFound
+import inventory.web.Dtos.AdjustRequest
+import inventory.web.Dtos.BatchRequest
+import inventory.web.Dtos.ItemList
+import inventory.web.Dtos.ItemRequest
+import inventory.web.Dtos.ProblemView
+import fn inventory.web.Dtos.draftOf
+import fn inventory.web.Dtos.viewOf
+import io.micronaut.http.HttpResponse
+import io.micronaut.http.HttpStatus
+import io.micronaut.http.annotation.Body
+import io.micronaut.http.annotation.Controller
+import io.micronaut.http.annotation.Delete
+import io.micronaut.http.annotation.Get
+import io.micronaut.http.annotation.PathVariable
+import io.micronaut.http.annotation.Post
+import io.micronaut.http.annotation.QueryValue
+import io.micronaut.validation.Validated
+import jakarta.validation.Valid
+import java.net.URI
+import java.util.Map
+
+@Controller("/items")
+@Validated
+class ItemController(private val service: InventoryService, private val rates: Rates) {
+
+    @Get
+    fn list(@QueryValue q: String?, @QueryValue max: Int?) -> ItemList {
+        val views = service.search(q, max) |> map { viewOf(it) }
+        return ItemList(views, views.size())
+    }
+
+    @Get("/{id}")
+    fn get(@PathVariable id: Long) -> HttpResponse<Object> = respond(service.find(id), HttpStatus.OK)
+
+    @Get("/{id}/price")
+    fn price(@PathVariable id: Long, @QueryValue currency: String?) -> HttpResponse<Object> {
+        val found = service.find(id)
+        if (found is Err) {
+            return problem(found.error())
+        }
+        val item = found.value()
+        val code = (currency ?: "EUR").toUpperCase()
+        val rate = attempt rates.perEuro(code) else e: IllegalArgumentException -> e.getMessage() ?: "bad currency"
+        if (rate is Err) {
+            return HttpResponse.badRequest(ProblemView(400, rate.error()))
+        }
+        val amount = item.priceCents() * rate.value() / 100.0
+        return HttpResponse.ok(Map.of("sku", item.sku(), "currency", code, "price", String.format("%.2f", amount)))
+    }
+
+    @Post
+    fn create(@Valid @Body request: ItemRequest) -> HttpResponse<Object> {
+        val created = service.create(draftOf(request))
+        if (created is Ok) {
+            return HttpResponse.created(viewOf(created.value()), URI.create("/items/" + (created.value().id() ?: "")))
+        }
+        return respond(created, HttpStatus.CREATED)
+    }
+
+    @Post("/batch")
+    fn importAll(@Valid @Body request: BatchRequest) -> HttpResponse<Object> {
+        val imported = service.importAll(request.items() |> map { draftOf(it) })
+        if (imported is Err) {
+            return problem(imported.error())
+        }
+        return HttpResponse.created(ItemList(imported.value() |> map { viewOf(it) }, imported.value().size()))
+    }
+
+    @Post("/{id}/adjust")
+    fn adjust(@PathVariable id: Long, @Valid @Body request: AdjustRequest) -> HttpResponse<Object> =
+        respond(service.adjust(id, request.delta()!!), HttpStatus.OK)
+
+    @Delete("/{id}")
+    fn delete(@PathVariable id: Long) -> HttpResponse<Object> {
+        val deleted = service.delete(id)
+        return if (deleted is Ok) HttpResponse.noContent() else problem(deleted.error())
+    }
+
+    private fn respond(result: Result<Item, Problem>, status: HttpStatus) -> HttpResponse<Object> =
+        if (result is Ok) HttpResponse.status(status).body(viewOf(result.value())) else problem(result.error())
+
+    private fn problem(failure: Problem) -> HttpResponse<Object> {
+        val status = when (failure) {
+            is NotFound -> HttpStatus.NOT_FOUND
+            is DuplicateSku -> HttpStatus.CONFLICT
+            is NotEnoughStock -> HttpStatus.UNPROCESSABLE_ENTITY
+        }
+        return HttpResponse.status(status).body(ProblemView(status.getCode(), failure.message()))
+    }
+}

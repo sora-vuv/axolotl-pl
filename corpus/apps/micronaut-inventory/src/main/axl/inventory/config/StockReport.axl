@@ -1,0 +1,26 @@
+package inventory.config
+
+import inventory.domain.InventoryService
+import io.micronaut.context.annotation.Requires
+import io.micronaut.scheduling.annotation.Scheduled
+import jakarta.inject.Singleton
+import java.util.concurrent.atomic.AtomicInteger
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger(StockReport.class)
+
+// Logs the number of items at or below the threshold, every inventory.report-interval, unless inventory.report.enabled
+// is false.
+@Singleton
+@Requires(property = "inventory.report.enabled", value = "true", defaultValue = "true")
+class StockReport(private val service: InventoryService) {
+    private val runs: AtomicInteger = AtomicInteger()
+
+    @Scheduled(fixedDelay = "${inventory.report-interval:30s}", initialDelay = "1s")
+    fn report() {
+        val low = service.lowStock()
+        log.info("stock report {}: {} items low", runs.incrementAndGet(), low.size())
+    }
+
+    fn runs() -> Int = runs.get()
+}

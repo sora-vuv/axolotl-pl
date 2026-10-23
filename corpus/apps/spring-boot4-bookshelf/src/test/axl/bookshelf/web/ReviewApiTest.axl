@@ -1,0 +1,80 @@
+package bookshelf.web
+
+import fn bookshelf.web.BookApiTest.json
+import fn org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.assertj.MockMvcTester
+import org.springframework.test.web.servlet.assertj.MvcTestResult
+
+// Reviews and the merge patch of a book, through the whole application.
+@SpringBootTest(properties = { "bookshelf.seed.enabled=false" })
+@AutoConfigureMockMvc
+class ReviewApiTest @Autowired constructor(private val mvc: MockMvcTester, private val jdbc: JdbcClient) {
+    private var book = 0L
+
+    @BeforeEach
+    fn oneBook() {
+        jdbc.sql("delete from review").update()
+        jdbc.sql("delete from book_tag").update()
+        jdbc.sql("delete from book").update()
+        jdbc.sql("delete from author").update()
+        jdbc.sql("insert into author (name) values ('A')").update()
+        val author = jdbc.sql("select max(id) from author").query(Long.class).single()!!
+        val created = post("/api/books", json("{'title': 'Tehanu', 'isbn': '9780689315954', 'year': 1990, 'authorId': " + author + ", 'tags': ['a']}"))
+        assertThat(created).hasStatus(HttpStatus.CREATED)
+        book = jdbc.sql("select max(id) from book").query(Long.class).single()!!
+    }
+
+    @Test
+    fn addsListsAndDeletesReviews() {
+        val first = post("/api/books/" + book + "/reviews", json("{'stars': 5, 'text': ' Wonderful ', 'reviewer': ' Ged '}"))
+        assertThat(first).hasStatus(HttpStatus.CREATED).bodyJson().extractingPath("$.reviewer").isEqualTo("Ged")
+        val location = first.getResponse().getHeader("Location")!!
+        assertThat(post("/api/books/" + book + "/reviews", json("{'stars': 4, 'text': 'Good'}"))).hasStatus(HttpStatus.CREATED)
+
+        val page = mvc.get().uri("/api/books/{id}/reviews", book).exchange()
+        assertThat(page).hasStatusOk().hasHeader("Cache-Control", "no-store")
+        assertThat(page).bodyJson().extractingPath("$.count").isEqualTo(2)
+        assertThat(page).bodyJson().extractingPath("$.average").isEqualTo(4.5)
+        assertThat(page).bodyJson().extractingPath("$.reviews[*].text").asArray().containsExactly("Good", "Wonderful")
+
+        val path = location.substring(location.indexOf("/api"))
+        assertThat(mvc.delete().uri(path)).hasStatus(HttpStatus.NO_CONTENT)
+        assertThat(mvc.delete().uri(path)).hasStatus(HttpStatus.NOT_FOUND)
+    }
+
+    @Test
+    fn rejectsBadReviewsAndUnknownBooks() {
+        val bad = post("/api/books/" + book + "/reviews", json("{'stars': 6, 'text': ' '}"))
+        assertThat(bad).hasStatus(HttpStatus.BAD_REQUEST)
+        assertThat(bad).bodyJson().extractingPath("$.errors[*].field").asArray().containsExactlyInAnyOrder("stars", "text")
+        assertThat(post("/api/books/999999/reviews", json("{'stars': 3, 'text': 'x'}"))).hasStatus(HttpStatus.NOT_FOUND)
+        val none = mvc.get().uri("/api/books/{id}/reviews", book).exchange()
+        assertThat(none).bodyJson().extractingPath("$.average").isNull()
+    }
+
+    @Test
+    fn patchesTitleAndTags() {
+        val patched = mvc.patch().uri("/api/books/{id}", book).contentType(MediaType.APPLICATION_JSON)
+            .content(json("{'title': 'Tehanu (2nd ed.)', 'tags': ['Earthsea', 'fantasy']}")).exchange()
+        assertThat(patched).hasStatusOk().bodyJson().extractingPath("$.title").isEqualTo("Tehanu (2nd ed.)")
+        assertThat(patched).bodyJson().extractingPath("$.year").isEqualTo(1990)
+        assertThat(patched).bodyJson().extractingPath("$.tags").asArray().containsExactly("earthsea", "fantasy")
+    }
+
+    @Test
+    fn rejectsTrailingTokensAfterTheBody() {
+        val result = post("/api/books/" + book + "/reviews", json("{'stars': 3, 'text': 'x'} {}"))
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST)
+    }
+
+    private fn post(path: String, body: String) -> MvcTestResult =
+        mvc.post().uri(path).contentType(MediaType.APPLICATION_JSON).content(body).exchange()
+}

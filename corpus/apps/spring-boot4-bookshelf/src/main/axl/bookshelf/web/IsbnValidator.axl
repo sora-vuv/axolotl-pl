@@ -1,0 +1,10 @@
+package bookshelf.web
+
+import bookshelf.domain.Isbns
+import jakarta.validation.ConstraintValidator
+import jakarta.validation.ConstraintValidatorContext
+
+// The check behind @ValidIsbn; a missing value is left to @NotBlank.
+class IsbnValidator : ConstraintValidator<ValidIsbn, String> {
+    fn isValid(value: String?, context: ConstraintValidatorContext) -> Boolean = value == null || Isbns.isValid(value)
+}

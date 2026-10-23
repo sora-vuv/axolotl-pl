@@ -1,0 +1,171 @@
+package shop
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Clock
+import java.time.Instant
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+import java.util.stream.Collectors
+
+enum Tier { STANDARD, GOLD }
+
+enum Status { NEW, PAID, SHIPPED, CANCELLED }
+
+data class Customer(val id: Long, val email: String, val name: String, val tier: Tier)
+
+data class OrderLine(val sku: String, val quantity: Int, val unitPrice: BigDecimal) {
+    fn total() -> BigDecimal = unitPrice.multiply(BigDecimal.valueOf(quantity))
+}
+
+data class Order(val id: Long, val customerId: Long, val lines: List<OrderLine>, val status: Status, val createdAt: Instant) {
+    fn subtotal() -> BigDecimal = sum(lines |> map { it.total() })
+}
+
+interface OrderRepository {
+    fn findById(id: Long) -> Order?
+    fn findByCustomer(customerId: Long) -> List<Order>
+    fn save(order: Order) -> Order
+    fn nextId() -> Long
+}
+
+interface CustomerRepository {
+    fn findById(id: Long) -> Customer?
+}
+
+data class LineRequest(val sku: String, val quantity: Int, val unitPrice: String)
+data class CreateOrderRequest(val customerId: Long, val lines: List<LineRequest>)
+
+data class OrderLineDto(val sku: String, val quantity: Int, val unitPrice: String, val total: String)
+
+data class OrderDto(
+    val id: Long,
+    val customer: String,
+    val status: String,
+    val lines: List<OrderLineDto>,
+    val subtotal: String,
+    val discount: String?,
+    val total: String
+)
+
+data class CustomerSummary(val customer: String, val orders: Int, val spent: String, val topSku: String?)
+
+sealed interface OrderError {
+    fn message() -> String = when (val e = this) {
+        is NotFound -> "order " + e.id + " not found"
+        is UnknownCustomer -> "customer " + e.id + " not found"
+        is InvalidLine -> "line " + (e.index + 1) + ": " + e.reason
+        is IllegalTransition -> "cannot go from " + e.from + " to " + e.to
+    }
+}
+
+data class NotFound(val id: Long) : OrderError
+data class UnknownCustomer(val id: Long) : OrderError
+data class InvalidLine(val index: Int, val reason: String) : OrderError
+data class IllegalTransition(val from: Status, val to: Status) : OrderError
+
+private fn sum(xs: List<BigDecimal>) -> BigDecimal = xs.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+
+private fn money(x: BigDecimal) -> String = x.setScale(2, RoundingMode.HALF_EVEN).toPlainString()
+
+private fn discount(order: Order, customer: Customer) -> BigDecimal? {
+    val subtotal = order.subtotal()
+    if (customer.tier == Tier.GOLD) {
+        return subtotal.multiply(BigDecimal("0.10"))
+    }
+    if (subtotal.compareTo(BigDecimal("100")) >= 0) {
+        return subtotal.multiply(BigDecimal("0.05"))
+    }
+    return null
+}
+
+fn lineDto(line: OrderLine) -> OrderLineDto = OrderLineDto(line.sku, line.quantity, money(line.unitPrice), money(line.total()))
+
+fn orderDto(order: Order, customer: Customer) -> OrderDto {
+    val discount = discount(order, customer)
+    return OrderDto(
+        order.id,
+        customer.name + " <" + customer.email + ">",
+        order.status.name().toLowerCase(),
+        order.lines |> map { lineDto(it) },
+        money(order.subtotal()),
+        if (discount == null) null else money(discount),
+        money(order.subtotal().subtract(discount ?: BigDecimal.ZERO))
+    )
+}
+
+class OrderService(private val orders: OrderRepository, private val customers: CustomerRepository, private val clock: Clock) {
+    constructor(orders: OrderRepository, customers: CustomerRepository) = this(orders, customers, Clock.systemUTC())
+
+    fn get(id: Long) -> Result<OrderDto, OrderError> {
+        val order = try find(id)
+        val customer = try customer(order.customerId)
+        return Ok(orderDto(order, customer))
+    }
+
+    fn create(request: CreateOrderRequest) -> Result<OrderDto, OrderError> {
+        val customer = try customer(request.customerId)
+        val lines = ArrayList<OrderLine>()
+        for (index in 0 until request.lines.size()) {
+            lines.add(try line(index, request.lines.get(index)))
+        }
+        if (lines.isEmpty()) {
+            return Err(InvalidLine(0, "an order needs a line"))
+        }
+        val order = orders.save(Order(orders.nextId(), customer.id, List.copyOf(lines), Status.NEW, clock.instant()))
+        return Ok(orderDto(order, customer))
+    }
+
+    fn changeStatus(id: Long, to: Status) -> Result<OrderDto, OrderError> {
+        val order = try find(id)
+        val allowed = when (order.status) {
+            Status.NEW -> to == Status.PAID || to == Status.CANCELLED
+            Status.PAID -> to == Status.SHIPPED || to == Status.CANCELLED
+            Status.SHIPPED, Status.CANCELLED -> false
+        }
+        if (!allowed) {
+            return Err(IllegalTransition(order.status, to))
+        }
+        val saved = orders.save(Order(order.id, order.customerId, order.lines, to, order.createdAt))
+        val customer = try customer(saved.customerId)
+        return Ok(orderDto(saved, customer))
+    }
+
+    fn summary(customerId: Long) -> Result<CustomerSummary, OrderError> {
+        val customer = try customer(customerId)
+        val active = orders.findByCustomer(customerId) |> filter { it.status != Status.CANCELLED }
+        val spent = sum(active |> map { it.subtotal().subtract(discount(it, customer) ?: BigDecimal.ZERO) })
+        val quantities: Map<String, Int> = active.stream()
+            .flatMap({ it.lines.stream() })
+            .collect(Collectors.groupingBy(OrderLine::sku, Collectors.summingInt(OrderLine::quantity)))
+        val top = quantities.entrySet().stream().max(Map.Entry.comparingByValue())
+        val topSku = top.map({ it.getKey() }).orElse(null)
+        return Ok(CustomerSummary(customer.name, active.size(), money(spent), topSku))
+    }
+
+    private fn find(id: Long) -> Result<Order, OrderError> {
+        val order = orders.findById(id)
+        return if (order == null) Err(NotFound(id)) else Ok(order)
+    }
+
+    private fn customer(id: Long) -> Result<Customer, OrderError> {
+        val customer = customers.findById(id)
+        return if (customer == null) Err(UnknownCustomer(id)) else Ok(customer)
+    }
+
+    private fn line(index: Int, line: LineRequest) -> Result<OrderLine, OrderError> {
+        if (line.sku.isBlank()) {
+            return Err(InvalidLine(index, "sku is empty"))
+        }
+        if (line.quantity < 1 || line.quantity > 99) {
+            return Err(InvalidLine(index, "quantity must be 1 to 99"))
+        }
+        val bad = InvalidLine(index, "bad price " + line.unitPrice)
+        val price = try (attempt BigDecimal(line.unitPrice) else bad)
+        if (price.signum() < 0) {
+            return Err(bad)
+        }
+        return Ok(OrderLine(line.sku.trim().toUpperCase(), line.quantity, price))
+    }
+}

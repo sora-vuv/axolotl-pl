@@ -1,0 +1,23 @@
+package bookshelf.web
+
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.client.TestRestTemplate
+import org.springframework.http.HttpStatus
+
+// The application on a random port, called over HTTP.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class RunningServerTest @Autowired constructor(private val rest: TestRestTemplate) {
+
+    @Test
+    fn servesTheSeededBooks() {
+        val response = rest.getForEntity("/api/books?tag=classic", String.class)
+        assertEquals(HttpStatus.OK, response.getStatusCode())
+        val body = response.getBody() ?: ""
+        assertTrue(body.contains("The Hobbit"), body)
+        assertTrue(response.getHeaders().containsKey("X-Request-Id"))
+    }
+}

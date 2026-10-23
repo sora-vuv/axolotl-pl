@@ -1,0 +1,28 @@
+package shop
+
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.PositiveOrZero
+import jakarta.validation.constraints.Size
+import java.time.Instant
+import java.util.List
+
+data class NewProduct(
+    @NotBlank @Pattern(regexp = "[A-Z0-9-]{3,20}", message = "must be 3 to 20 capitals, digits or dashes") val sku: String,
+    @NotBlank @Size(max = 80) val name: String,
+    @PositiveOrZero val priceCents: Long,
+    @PositiveOrZero val stock: Int
+)
+
+data class StockChange(@NotNull val delta: Int?, @NotBlank val reason: String)
+
+data class ProductView(val id: Long, val sku: String, val name: String, val price: String, val stock: Int, val lowStock: Boolean)
+
+data class MovementView(val delta: Int, val reason: String, val at: Instant)
+
+data class Page<T>(val items: List<T>, val page: Int, val size: Int)
+
+data class ErrorBody(val code: String, val message: String)
+
+data class Info(val greeting: String, val currency: String, val products: Long, val alerts: List<String>, val reports: Int)

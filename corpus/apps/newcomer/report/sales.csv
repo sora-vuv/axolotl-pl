@@ -1,0 +1,11 @@
+region,product,amount
+north,apple,10
+south,pear,5
+north,pear,7
+east,apple,3
+north,apple,abc
+this line is bad
+south,plum,12
+west,apple,4
+north,plum,1
+south,pear,2

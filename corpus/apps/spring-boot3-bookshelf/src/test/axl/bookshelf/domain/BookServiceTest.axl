@@ -1,0 +1,123 @@
+package bookshelf.domain
+
+import bookshelf.config.BookshelfProperties
+import bookshelf.config.BookshelfProperties.Seed
+import bookshelf.domain.BookProblem.AuthorNotFound
+import bookshelf.domain.BookProblem.BookNotFound
+import bookshelf.domain.BookProblem.DuplicateIsbn
+import bookshelf.domain.BookProblem.InvalidField
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.List
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class BookServiceTest {
+    private val store = InMemoryBookStore()
+    private val clock: Clock = Clock.fixed(Instant.parse("2024-06-01T00:00:00Z"), ZoneOffset.UTC)
+    private val properties = BookshelfProperties(10, 50, "hello", Seed(false, Duration.ofMinutes(1L)))
+    private val service = BookService(store, clock, properties)
+    private val leGuin = store.insertAuthor("Ursula K. Le Guin", 1929)
+
+    @Test
+    fn createsABookWithNormalizedIsbnTitleAndTags() {
+        val created = service.create(BookDraft(" Tehanu ", "978-0-689-31595-4", 1990, leGuin, List.of("Fantasy", " earthsea ", "fantasy", " ")))
+        val book = okValue(created)
+        assertEquals("Tehanu", book.title())
+        assertEquals("9780689315954", book.isbn())
+        assertEquals(List.of("earthsea", "fantasy"), book.tags())
+        assertEquals("Ursula K. Le Guin", book.author().name())
+        assertEquals(Ok(book), service.get(book.id()))
+    }
+
+    @Test
+    fn rejectsAWrongCheckDigit() {
+        assertEquals(Err(InvalidField("isbn", "not a valid ISBN-13")), service.create(draft("978-0-689-31595-0")))
+        assertEquals(Err(InvalidField("isbn", "an ISBN has 10 or 13 digits")), service.create(draft("12345")))
+    }
+
+    @Test
+    fn rejectsAYearInTheFuture() {
+        val result = service.create(BookDraft("Later", "9780306406157", 2025, leGuin, List.of()))
+        assertEquals(Err(InvalidField("year", "must not be after 2024")), result)
+    }
+
+    @Test
+    fn rejectsALongTag() {
+        val result = service.create(BookDraft("T", "9780306406157", 1990, leGuin, List.of("x".repeat(41))))
+        assertEquals(Err(InvalidField("tags", "a tag has at most 40 characters")), result)
+    }
+
+    @Test
+    fn rejectsAnUnknownAuthor() {
+        assertEquals(Err(AuthorNotFound(99L)), service.create(BookDraft("T", "9780306406157", 1990, 99L, List.of())))
+    }
+
+    @Test
+    fn rejectsADuplicateIsbnButLetsABookKeepItsOwn() {
+        val first = okValue(service.create(draft("978-0-306-40615-7")))
+        assertEquals(Err(DuplicateIsbn("9780306406157")), service.create(draft("9780306406157")))
+        val renamed = BookDraft("Renamed", "9780306406157", 2000, leGuin, List.of("x"))
+        assertEquals("Renamed", okValue(service.update(first.id(), renamed)).title())
+    }
+
+    @Test
+    fn updateAndDeleteOfAMissingBookAreNotFound() {
+        assertEquals(Err(BookNotFound(5L)), service.update(5L, draft("9780306406157")))
+        assertEquals(Err(BookNotFound(5L)), service.delete(5L))
+    }
+
+    @Test
+    fn deletesABookOnce() {
+        val book = okValue(service.create(draft("9780306406157")))
+        assertEquals(Ok(book.id()), service.delete(book.id()))
+        assertEquals(Err(BookNotFound(book.id())), service.delete(book.id()))
+    }
+
+    @Test
+    fn listsPagesWithinTheLimits() {
+        for (i in 0 until 3) {
+            okValue(service.create(BookDraft("Book " + i, isbn13("978030640615", i), 2000, leGuin, List.of(if (i == 1) "odd" else "even"))))
+        }
+        val all = service.list(null, null, -1, 1000)
+        assertEquals(0, all.page())
+        assertEquals(50, all.size())
+        assertEquals(3L, all.total())
+        assertEquals(10, service.list(null, null, null, null).size())
+        val second = service.list(null, null, 1, 2)
+        assertEquals(List.of("Book 2"), second.items() |> map { it.title() })
+        assertEquals(List.of("Book 1"), service.list(" odd ", null, 0, 10).items() |> map { it.title() })
+        assertEquals(1L, service.list(null, "BOOK 0", 0, 10).total())
+    }
+
+    @Test
+    fn rejectsAnAuthorBornInTheFuture() {
+        assertEquals(Err(InvalidField("born", "must not be in the future")), service.addAuthor("Nobody", 2030))
+        assertTrue(service.addAuthor("  Somebody ", null).isOk())
+        assertEquals(List.of("Somebody", "Ursula K. Le Guin"), service.authors() |> map { it.name() })
+    }
+
+    private fn draft(isbn: String) -> BookDraft = BookDraft("A book", isbn, 2000, leGuin, List.of())
+}
+
+// The value of an Ok; a failed assertion for an Err.
+fn okValue<T>(result: Result<T, BookProblem>) -> T {
+    if (result is Err) {
+        throw AssertionError("expected Ok, got " + result.error())
+    }
+    return result.value()
+}
+
+// A valid ISBN-13: the 12 digits of the prefix with i added to the last one, and the check digit.
+fn isbn13(prefix: String, i: Int) -> String {
+    val first = prefix.substring(0, 11) + (Character.digit(prefix.charAt(11), 10) + i) % 10
+    var sum = 0
+    for (k in 0 until 12) {
+        val d = Character.digit(first.charAt(k), 10)
+        sum += if (k % 2 == 0) d else 3 * d
+    }
+    return first + (10 - sum % 10) % 10
+}

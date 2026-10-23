@@ -1,0 +1,19 @@
+package inventory.domain
+
+import io.micronaut.data.annotation.GeneratedValue
+import io.micronaut.data.annotation.Id
+import io.micronaut.data.annotation.MappedEntity
+import io.micronaut.serde.annotation.Serdeable
+import java.time.Instant
+
+// A stock item. The id is null until the repository saves it and returns a copy with the id.
+@MappedEntity("item")
+@Serdeable
+data class Item(
+    @Id @GeneratedValue val id: Long?,
+    val sku: String,
+    val name: String,
+    val quantity: Int,
+    val priceCents: Long,
+    val updatedAt: Instant
+)

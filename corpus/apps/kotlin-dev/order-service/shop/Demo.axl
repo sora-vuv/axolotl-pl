@@ -1,0 +1,50 @@
+package shop
+
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+
+class MemoryOrders : OrderRepository {
+    private val byId = LinkedHashMap<Long, Order>()
+    private var last = 0L
+
+    fn findById(id: Long) -> Order? = byId.get(id)
+    fn findByCustomer(customerId: Long) -> List<Order> = byId.values() |> filter { it.customerId == customerId }
+    fn save(order: Order) -> Order {
+        byId.put(order.id, order)
+        return order
+    }
+    fn nextId() -> Long {
+        last += 1L
+        return last
+    }
+}
+
+class MemoryCustomers(private val byId: Map<Long, Customer>) : CustomerRepository {
+    fn findById(id: Long) -> Customer? = byId.get(id)
+}
+
+fn show(r: Result<*, OrderError>) -> String = when (r) {
+    is Ok -> "Success(value=" + r.value() + ")"
+    is Err -> "Failure(error=" + r.error() + ")"
+}
+
+fn main() {
+    val clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC)
+    val customers = MemoryCustomers(Map.of(1L, Customer(1L, "ann@x.org", "Ann", Tier.GOLD), 2L, Customer(2L, "bo@x.org", "Bo", Tier.STANDARD)))
+    val service = OrderService(MemoryOrders(), customers, clock)
+    println(show(service.create(CreateOrderRequest(1L, List.of(LineRequest("ab-1", 2, "19.99"), LineRequest("cd-2", 1, "5"))))))
+    println(show(service.create(CreateOrderRequest(2L, List.of(LineRequest("ab-1", 10, "12.50"))))))
+    println(show(service.create(CreateOrderRequest(2L, List.of(LineRequest("x", 0, "1"))))))
+    println(show(service.create(CreateOrderRequest(2L, List.of(LineRequest("x", 1, "abc"))))))
+    println(show(service.create(CreateOrderRequest(9L, List.of()))))
+    println(show(service.changeStatus(1L, Status.PAID)))
+    println(show(service.changeStatus(1L, Status.NEW)))
+    println(show(service.get(42L)))
+    println(show(service.create(CreateOrderRequest(1L, List.of(LineRequest("cd-2", 5, "1.10"))))))
+    println(show(service.summary(1L)))
+    println(show(service.summary(2L)))
+}

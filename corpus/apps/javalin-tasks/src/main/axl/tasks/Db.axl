@@ -1,0 +1,15 @@
+package tasks
+
+import org.jdbi.v3.core.Jdbi
+import org.jdbi.v3.sqlobject.SqlObjectPlugin
+
+/** Opens an H2 database in memory and creates the schema. */
+fn database(name: String) -> Jdbi {
+    val jdbi = Jdbi.create("jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1")
+    jdbi.installPlugin(SqlObjectPlugin())
+    jdbi.useHandle({ h ->
+        h.execute("create table if not exists task (id bigint auto_increment primary key, title varchar(200) not null, priority int not null, state varchar(20) not null, assignee varchar(100), done_at timestamp with time zone, created_at timestamp with time zone not null)")
+        h.execute("create table if not exists task_tag (task_id bigint not null references task(id) on delete cascade, tag varchar(50) not null, primary key (task_id, tag))")
+    })
+    return jdbi
+}

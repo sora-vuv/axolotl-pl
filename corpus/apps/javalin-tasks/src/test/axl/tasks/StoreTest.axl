@@ -1,0 +1,52 @@
+package tasks
+
+import java.util.List
+import fn org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+
+class StoreTest {
+    private val services = freshServices()
+    private val store = services.store
+
+    @Test
+    fn insertsAndFindsWithTags() {
+        val created = store.insert(Draft("a", 2, List.of("x", "y")))
+        val found = store.find(created.id)
+        assertThat(found).contains(created)
+        assertThat(store.find(999L)).isEmpty()
+    }
+
+    @Test
+    fn listsByStateTagAndLimit() {
+        val a = store.insert(Draft("a", 1, List.of("red")))
+        store.insert(Draft("b", 5, List.of("blue")))
+        store.insert(Draft("c", 3, List.of("red", "blue")))
+        store.setStatus(a.id, InProgress("ann"))
+        assertThat(store.list(null, null, 10) |> map { it.title }).containsExactly("b", "c", "a")
+        assertThat(store.list(null, "red", 10) |> map { it.title }).containsExactly("c", "a")
+        assertThat(store.list("in_progress", null, 10) |> map { it.status }).containsExactly(InProgress("ann"))
+        assertThat(store.list(null, null, 1)).hasSize(1)
+        assertThat(store.countByState()).containsEntry("open", 2L).containsEntry("in_progress", 1L)
+    }
+
+    @Test
+    fn sqlObjectQueriesAndTransaction() {
+        store.insert(Draft("low", 1, List.of("t")))
+        store.insert(Draft("high", 5, List.of("t", "u")))
+        val dao = services.dao
+        assertThat(dao.summaries() |> map { it.title }).containsExactly("high", "low")
+        assertThat(dao.count("open")).isEqualTo(2)
+        assertThat(dao.topTags(1)).containsExactly("t")
+        val raised = services.jdbi.withExtension(TaskDao.class, { d -> d.raise(3) })
+        assertThat(raised).isEqualTo(1)
+        assertThat(dao.summaries() |> map { it.priority }).containsExactly(5, 3)
+    }
+
+    @Test
+    fn deletingCascadesToTags() {
+        val t = store.insert(Draft("a", 1, List.of("x")))
+        assertThat(store.delete(t.id)).isTrue()
+        assertThat(store.delete(t.id)).isFalse()
+        assertThat(services.dao.topTags(5)).isEmpty()
+    }
+}

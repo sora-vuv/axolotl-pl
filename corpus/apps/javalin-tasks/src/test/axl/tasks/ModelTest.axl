@@ -1,0 +1,53 @@
+package tasks
+
+import java.time.Instant
+import java.util.List
+import fn org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+
+class ModelTest {
+
+    private fn taskIn(status: Status) -> Task = Task(1L, "t", 3, List.of(), status, Instant.EPOCH)
+
+    private fn statusNamed(name: String) -> Status = when (name) {
+        "open" -> Open()
+        "in_progress" -> InProgress("ann")
+        else -> Done(Instant.EPOCH)
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "open, in_progress, true", "open, done, true", "in_progress, done, true", "in_progress, open, true", "done, open, false", "done, in_progress, false", "open, open, false" })
+    fn transitions(from: String, to: String, allowed: Boolean) {
+        val result = transition(taskIn(statusNamed(from)), statusNamed(to))
+        assertThat(result.isOk()).isEqualTo(allowed)
+        if (result is Err) {
+            assertThat(describe(result.error())).isEqualTo("task 1 cannot go from " + from + " to " + to)
+        }
+    }
+
+    @Test
+    fn draftChecksAndNormalizes() {
+        val ok = draft("  Write  ", null, List.of(" B", "a", "b", " "))
+        assertThat(ok).isEqualTo(Ok(Draft("Write", 3, List.of("a", "b"))))
+        assertThat(draft(null, 1, null)).isEqualTo(Err(Invalid("title", "must not be blank")))
+        assertThat(draft("x", 6, null)).isEqualTo(Err(Invalid("priority", "must be between 1 and 5")))
+        assertThat(draft("x".repeat(201), 1, null).isErr()).isTrue()
+    }
+
+    @Test
+    fn viewsShowEachStatus() {
+        val at = Instant.parse("2026-01-01T00:00:00Z")
+        val views = List.of(Open(), InProgress("bo"), Done(at)) |> map { view(taskIn(it)) }
+        assertThat(views |> map { it.state() }).containsExactly("open", "in_progress", "done")
+        assertThat(views.get(1).assignee()).isEqualTo("bo")
+        assertThat(views.get(2).doneAt()).isEqualTo(at)
+    }
+
+    @Test
+    fn statusFromColumns() {
+        assertThat(statusOf("in_progress", null, null)).isEqualTo(InProgress("unknown"))
+        assertThat(statusOf("weird", "x", null)).isEqualTo(Open())
+    }
+}

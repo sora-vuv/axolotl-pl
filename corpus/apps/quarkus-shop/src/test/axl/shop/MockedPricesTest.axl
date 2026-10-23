@@ -1,0 +1,28 @@
+package shop
+
+import io.quarkus.test.InjectMock
+import io.quarkus.test.junit.QuarkusTest
+import io.restassured.http.ContentType
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito
+import fn io.restassured.RestAssured.given
+import fn org.hamcrest.Matchers.equalTo
+import fn org.mockito.ArgumentMatchers.anyLong
+
+// Replaces the PriceFormatter bean with a Mockito mock for this test class.
+@QuarkusTest
+class MockedPricesTest {
+    @InjectMock
+    late var prices: PriceFormatter
+
+    @Test
+    fn usesTheMock() {
+        Mockito.`when`(prices.format(anyLong())).thenReturn("priceless")
+        given().contentType(ContentType.JSON)
+            .body("{\"sku\":\"MOCK-1\",\"name\":\"Mocked\",\"priceCents\":5,\"stock\":9}")
+            .`when`().post("/products").then()
+            .statusCode(201)
+            .body("price", equalTo("priceless"))
+        Mockito.verify(prices, Mockito.atLeastOnce()).format(5L)
+    }
+}

@@ -1,0 +1,29 @@
+package bookshelf.web
+
+import bookshelf.domain.BookService
+import fn bookshelf.web.BookProblemException.orThrow
+import bookshelf.web.Dtos.AuthorRequest
+import bookshelf.web.Dtos.AuthorResponse
+import fn bookshelf.web.Dtos.toResponse
+import jakarta.validation.Valid
+import java.util.List
+import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+@RequestMapping("/api/authors")
+class AuthorController(private val books: BookService) {
+
+    @GetMapping
+    fn list() -> List<AuthorResponse> = books.authors() |> map { toResponse(it) }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    fn create(@Valid @RequestBody request: AuthorRequest) -> AuthorResponse =
+        toResponse(orThrow(books.addAuthor(request.name()!!, request.born())))
+}

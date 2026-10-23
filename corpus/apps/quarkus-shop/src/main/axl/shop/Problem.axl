@@ -1,0 +1,20 @@
+package shop
+
+sealed interface Problem
+
+data class NotFound(val id: Long) : Problem
+data class DuplicateSku(val sku: String) : Problem
+data class InsufficientStock(val sku: String, val available: Int, val requested: Int) : Problem
+
+class ShopException(val problem: Problem) : RuntimeException(describe(problem))
+
+fn describe(problem: Problem) -> String = when (problem) {
+    is NotFound -> "no product " + problem.id
+    is DuplicateSku -> "a product with SKU " + problem.sku + " exists"
+    is InsufficientStock -> "only " + problem.available + " of " + problem.sku + " in stock, " + problem.requested + " requested"
+}
+
+fn orThrow<T>(result: Result<T, Problem>) -> T = when (result) {
+    is Ok -> result.value()
+    is Err -> throw ShopException(result.error())
+}

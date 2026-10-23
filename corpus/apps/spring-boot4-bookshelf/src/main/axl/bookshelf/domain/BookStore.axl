@@ -1,0 +1,16 @@
+package bookshelf.domain
+
+import java.util.List
+
+// Where books and authors are kept: JDBC in the application, a map in the unit tests.
+interface BookStore {
+    fn findBook(id: Long) -> Book?
+    fn findBooks(query: BookQuery) -> Slice<Book>
+    fn isbnTaken(isbn: String, exceptId: Long?) -> Boolean
+    fn insertBook(draft: BookDraft) -> Long
+    fn updateBook(id: Long, draft: BookDraft) -> Boolean
+    fn deleteBook(id: Long) -> Boolean
+    fn findAuthor(id: Long) -> Author?
+    fn authors() -> List<Author>
+    fn insertAuthor(name: String, born: Int?) -> Long
+}

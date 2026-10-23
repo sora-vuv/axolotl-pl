@@ -1,0 +1,53 @@
+package ledger
+
+import java.io.UncheckedIOException
+import java.util.concurrent.ExecutionException
+import picocli.CommandLine
+import picocli.CommandLine.Command
+import picocli.CommandLine.IExecutionExceptionHandler
+import picocli.CommandLine.Model.CommandSpec
+import picocli.CommandLine.ParameterException
+import picocli.CommandLine.ParseResult
+import picocli.CommandLine.Spec
+
+@Command(
+    name = "ledger",
+    mixinStandardHelpOptions = true,
+    versionProvider = LedgerVersion.class,
+    description = { "Adds up, checks and converts bookings kept in CSV and JSON files." },
+    subcommands = { SummaryCommand.class, CheckCommand.class, ConvertCommand.class }
+)
+class Ledger : Runnable {
+    @Spec
+    var spec: CommandSpec? = null
+
+    fn run() {
+        throw ParameterException(spec!!.commandLine(), "Missing required subcommand")
+    }
+}
+
+// The exit code when a command fails, such as for a file that cannot be read.
+val FAILED = 3
+
+// Reports an exception of a command as one line on the error stream instead of a stack trace.
+class ReportFailure : IExecutionExceptionHandler {
+    fn handleExecutionException(ex: Exception, commandLine: CommandLine, parseResult: ParseResult) -> Int {
+        commandLine.getErr().println(commandLine.getColorScheme().errorText("ledger: " + messageOf(ex)))
+        return FAILED
+    }
+}
+
+fn messageOf(e: Throwable) -> String {
+    val cause = e.getCause()
+    if ((e is ExecutionException || e is UncheckedIOException) && cause != null) {
+        return messageOf(cause)
+    }
+    return e.getMessage() ?: e.toString()
+}
+
+// The command line of the tool, also for the tests.
+fn commandLine() -> CommandLine = CommandLine(Ledger()).setExecutionExceptionHandler(ReportFailure())
+
+fn main() {
+    System.exit(commandLine().execute(args))
+}

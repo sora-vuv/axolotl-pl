@@ -1,0 +1,121 @@
+package bookshelf.web
+
+import fn org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.web.servlet.assertj.MockMvcTester
+import org.springframework.test.web.servlet.assertj.MvcTestResult
+
+// The whole application with MockMvcTester, which needs no checked exceptions, against an empty database.
+@SpringBootTest(properties = { "bookshelf.seed.enabled=false" })
+@AutoConfigureMockMvc
+class BookApiTest @Autowired constructor(private val mvc: MockMvcTester, private val jdbc: JdbcClient) {
+
+    @BeforeEach
+    fn emptyTheShelf() {
+        jdbc.sql("delete from book_tag").update()
+        jdbc.sql("delete from book").update()
+        jdbc.sql("delete from author").update()
+    }
+
+    @Test
+    fn createsReadsUpdatesAndDeletesABook() {
+        val author = createAuthor("Ursula K. Le Guin")
+        val created = post("/api/books", json("{'title': 'Tehanu', 'isbn': '978-0-689-31595-4', 'year': 1990, 'authorId': " + author + ", 'tags': ['Fantasy', 'earthsea']}"))
+        assertThat(created).hasStatus(HttpStatus.CREATED)
+        val location = created.getResponse().getHeader("Location")!!
+        assertThat(location).matches("http://localhost/api/books/[0-9]+")
+        assertThat(created).bodyJson().extractingPath("$.isbn").isEqualTo("9780689315954")
+        assertThat(created).bodyJson().extractingPath("$.tags").asArray().containsExactly("earthsea", "fantasy")
+        assertThat(created).bodyJson().extractingPath("$.author.name").isEqualTo("Ursula K. Le Guin")
+
+        val path = location.substring(location.indexOf("/api"))
+        assertThat(mvc.get().uri(path)).hasStatusOk().bodyJson().extractingPath("$.title").isEqualTo("Tehanu")
+
+        val updated = put(path, json("{'title': 'Tehanu (2nd ed.)', 'isbn': '9780689315954', 'year': 1991, 'authorId': " + author + "}"))
+        assertThat(updated).hasStatusOk().bodyJson().extractingPath("$.year").isEqualTo(1991)
+        assertThat(updated).bodyJson().extractingPath("$.tags").asArray().isEmpty()
+
+        assertThat(mvc.delete().uri(path)).hasStatus(HttpStatus.NO_CONTENT)
+        assertThat(mvc.get().uri(path)).hasStatus(HttpStatus.NOT_FOUND)
+        assertThat(mvc.delete().uri(path)).hasStatus(HttpStatus.NOT_FOUND)
+    }
+
+    @Test
+    fn answersAMissingBookWithAProblemDetail() {
+        val result = mvc.get().uri("/api/books/{id}", 4711).exchange()
+        assertThat(result).hasStatus(HttpStatus.NOT_FOUND).hasContentType(MediaType.APPLICATION_PROBLEM_JSON)
+        assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("no book with id 4711")
+        assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(404)
+    }
+
+    @Test
+    fn reportsEveryInvalidFieldOfABody() {
+        val result = post("/api/books", json("{'title': ' ', 'isbn': '978-0-689-31595-0', 'tags': ['a']}"))
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST)
+        assertThat(result).bodyJson().extractingPath("$.errors[*].field").asArray().containsExactlyInAnyOrder("title", "isbn", "year", "authorId")
+    }
+
+    @Test
+    fn rejectsANullTagWhileReadingTheBody() {
+        val result = post("/api/books", json("{'title': 'T', 'isbn': '9780306406157', 'year': 2000, 'authorId': 1, 'tags': ['a', null]}"))
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST).bodyJson().extractingPath("$.detail").isEqualTo("Failed to read request")
+    }
+
+    @Test
+    fn mapsServiceProblemsToStatusCodes() {
+        val author = createAuthor("A")
+        val body = json("{'title': 'T', 'isbn': '9780306406157', 'year': 2000, 'authorId': " + author + ", 'tags': ['x']}")
+        assertThat(post("/api/books", body)).hasStatus(HttpStatus.CREATED)
+        assertThat(post("/api/books", body)).hasStatus(HttpStatus.CONFLICT)
+        val future = json("{'title': 'T', 'isbn': '9780689315954', 'year': 3000, 'authorId': " + author + "}")
+        assertThat(post("/api/books", future)).hasStatus(HttpStatus.BAD_REQUEST).bodyJson().extractingPath("$.errors[0].field").isEqualTo("year")
+        val nobody = json("{'title': 'T', 'isbn': '9780689315954', 'year': 2000, 'authorId': 999999}")
+        assertThat(post("/api/books", nobody)).hasStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    }
+
+    @Test
+    fn listsPagesFilteredByTagAndText() {
+        val author = createAuthor("A")
+        val isbns = java.util.List.of("9780306406157", "9780689315954", "9780261102217")
+        for (i in 0 until 3) {
+            val tag = if (i == 1) "odd" else "even"
+            val body = json("{'title': 'Book " + i + "', 'isbn': '" + isbns.get(i) + "', 'year': 2000, 'authorId': " + author + ", 'tags': ['" + tag + "']}")
+            assertThat(post("/api/books", body)).hasStatus(HttpStatus.CREATED)
+        }
+        val page = mvc.get().uri("/api/books?page=1&size=2").exchange()
+        assertThat(page).hasStatusOk().bodyJson().extractingPath("$.total").isEqualTo(3)
+        assertThat(page).bodyJson().extractingPath("$.items[*].title").asArray().containsExactly("Book 2")
+        val even = mvc.get().uri("/api/books").param("tag", "even").param("q", "book 2").exchange()
+        assertThat(even).bodyJson().extractingPath("$.items[*].title").asArray().containsExactly("Book 2")
+    }
+
+    @Test
+    fn givesEveryResponseARequestId() {
+        val result = mvc.get().uri("/api/info").header("X-Request-Id", "abc").exchange()
+        assertThat(result).hasStatusOk().hasHeader("X-Request-Id", "abc")
+        assertThat(result).bodyJson().extractingPath("$.zone").isEqualTo("UTC")
+    }
+
+    private fn createAuthor(name: String) -> Long {
+        val result = post("/api/authors", json("{'name': '" + name + "'}"))
+        assertThat(result).hasStatus(HttpStatus.CREATED)
+        val body = attempt result.getResponse().getContentAsString() else e -> throw IllegalStateException(e)
+        return Long.parseLong(body.replaceAll(".*\"id\":([0-9]+).*", "$1"))
+    }
+
+    private fn post(path: String, body: String) -> MvcTestResult =
+        mvc.post().uri(path).contentType(MediaType.APPLICATION_JSON).content(body).exchange()
+
+    private fn put(path: String, body: String) -> MvcTestResult =
+        mvc.put().uri(path).contentType(MediaType.APPLICATION_JSON).content(body).exchange()
+}
+
+// JSON written with single quotes, which need no escapes in an Axolotl string.
+fn json(text: String) -> String = text.replace("'", "\"")

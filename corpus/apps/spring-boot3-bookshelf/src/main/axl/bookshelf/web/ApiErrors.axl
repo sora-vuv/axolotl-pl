@@ -1,0 +1,57 @@
+package bookshelf.web
+
+import bookshelf.domain.BookProblem.AuthorNotFound
+import bookshelf.domain.BookProblem.BookNotFound
+import bookshelf.domain.BookProblem.DuplicateIsbn
+import bookshelf.domain.BookProblem.InvalidField
+import fn bookshelf.domain.BookProblem.describe
+import bookshelf.web.Dtos.FieldError
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.HttpStatusCode
+import org.springframework.http.ProblemDetail
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.MethodArgumentNotValidException
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.context.request.WebRequest
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
+
+// Maps failures to RFC 9457 problem details. Spring's base class handles its own exceptions.
+@RestControllerAdvice
+class ApiErrors : ResponseEntityExceptionHandler() {
+
+    @ExceptionHandler(BookProblemException.class)
+    fn bookProblem(e: BookProblemException) -> ProblemDetail {
+        val problem = e.problem
+        val status = when (problem) {
+            is BookNotFound -> HttpStatus.NOT_FOUND
+            is AuthorNotFound -> HttpStatus.UNPROCESSABLE_ENTITY
+            is DuplicateIsbn -> HttpStatus.CONFLICT
+            is InvalidField -> HttpStatus.BAD_REQUEST
+        }
+        log.info("{}: {}", status, describe(problem))
+        val detail = ProblemDetail.forStatusAndDetail(status, describe(problem))
+        if (problem is InvalidField) {
+            detail.setProperty("errors", java.util.List.of(FieldError(problem.field(), problem.reason())))
+        }
+        return detail
+    }
+
+    // Adds the field errors to Spring's problem detail for a request body that fails validation.
+    fn handleMethodArgumentNotValid(
+        ex: MethodArgumentNotValidException,
+        headers: HttpHeaders,
+        status: HttpStatusCode,
+        request: WebRequest
+    ) -> ResponseEntity<Object>? {
+        val errors = ex.getBindingResult().getFieldErrors() |> map { FieldError(it.getField(), it.getDefaultMessage() ?: "is invalid") }
+        val body = ex.getBody()
+        body.setProperty("errors", errors)
+        return handleExceptionInternal(ex, body, headers, status, request)
+    }
+}
+
+private val log: Logger = LoggerFactory.getLogger(ApiErrors.class)!!

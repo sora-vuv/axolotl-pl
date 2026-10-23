@@ -1,0 +1,10 @@
+package inventory.domain
+
+// What can go wrong in the service, as values.
+sealed interface Problem {
+    val message: String
+}
+
+data class NotFound(val id: Long, val message: String) : Problem
+data class DuplicateSku(val sku: String, val message: String) : Problem
+data class NotEnoughStock(val id: Long, val message: String) : Problem

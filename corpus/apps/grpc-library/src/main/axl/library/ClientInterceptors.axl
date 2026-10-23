@@ -1,0 +1,33 @@
+package library
+
+import io.grpc.CallOptions
+import io.grpc.Channel
+import io.grpc.ClientCall
+import io.grpc.ClientInterceptor
+import io.grpc.ForwardingClientCall
+import io.grpc.Metadata
+import io.grpc.MethodDescriptor
+import java.util.concurrent.TimeUnit
+
+/** Sends `x-client-id` with every call. */
+class ClientIdHeader(private val clientId: String) : ClientInterceptor {
+    fn interceptCall<ReqT, RespT>(method: MethodDescriptor<ReqT, RespT>, callOptions: CallOptions, next: Channel) -> ClientCall<ReqT, RespT> =
+        HeaderCall<>(next.newCall(method, callOptions), clientId)
+}
+
+class HeaderCall<ReqT, RespT>(private val call: ClientCall<ReqT, RespT>, private val clientId: String)
+    : ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(call) {
+
+    fn start(responseListener: ClientCall.Listener<RespT>, headers: Metadata) {
+        headers.put(CLIENT_ID, clientId)
+        super.start(responseListener, headers)
+    }
+}
+
+/** Gives every call of the channel a deadline, unless the stub set one. */
+class DefaultDeadline(private val millis: Long) : ClientInterceptor {
+    fn interceptCall<ReqT, RespT>(method: MethodDescriptor<ReqT, RespT>, callOptions: CallOptions, next: Channel) -> ClientCall<ReqT, RespT> {
+        val options = if (callOptions.getDeadline() == null) callOptions.withDeadlineAfter(millis, TimeUnit.MILLISECONDS) else callOptions
+        return next.newCall(method, options)
+    }
+}

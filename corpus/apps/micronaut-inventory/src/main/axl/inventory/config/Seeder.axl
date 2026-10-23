@@ -1,0 +1,33 @@
+package inventory.config
+
+import inventory.domain.Draft
+import inventory.domain.InventoryService
+import io.micronaut.context.annotation.Requires
+import io.micronaut.context.event.StartupEvent
+import io.micronaut.runtime.event.annotation.EventListener
+import jakarta.inject.Singleton
+import java.util.List
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger(Seeder.class)
+
+// Fills an empty database with a few items when the application starts, unless inventory.seed is false.
+@Singleton
+@Requires(property = "inventory.seed", value = "true", defaultValue = "true")
+class Seeder(private val service: InventoryService) {
+    @EventListener
+    fn onStartup(event: StartupEvent) {
+        if (!service.search(null, 1).isEmpty()) {
+            return
+        }
+        val drafts = List.of(
+            Draft("BOLT-M6", "Bolt M6 x 20", 120, 15L),
+            Draft("NUT-M6", "Nut M6", 80, 5L),
+            Draft("WASHER-6", "Washer 6 mm", 2, 2L)
+        )
+        for (draft in drafts) {
+            service.create(draft)
+        }
+        log.info("seeded {} items", drafts.size())
+    }
+}

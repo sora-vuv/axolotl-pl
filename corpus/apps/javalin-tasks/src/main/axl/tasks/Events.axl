@@ -1,0 +1,31 @@
+package tasks
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import io.javalin.http.sse.SseClient
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+
+/** Clients of GET /events, which get every change of a task as a server-sent event. */
+class Events(private val mapper: ObjectMapper) {
+    private val clients = CopyOnWriteArrayList<SseClient>()
+    private val sent = AtomicLong()
+
+    fn join(client: SseClient) {
+        client.keepAlive()
+        client.onClose({ -> clients.remove(client) })
+        clients.add(client)
+        client.sendEvent("hello", "connected")
+    }
+
+    fn publish(kind: String, task: Task) {
+        val json = attempt mapper.writeValueAsString(view(task)) else e -> throw IllegalStateException(e)
+        for (client in clients) {
+            client.sendEvent(kind, json)
+        }
+        sent.incrementAndGet()
+    }
+
+    fn listeners() -> Int = clients.size()
+
+    fn sent() -> Long = sent.get()
+}

@@ -1,0 +1,21 @@
+package shop
+
+import java.util.List
+
+enum Status { NEW, PAID, SHIPPED, CANCELLED }
+
+enum Category(val taxPercent: Int) {
+    FOOD(7), BOOKS(0), ELECTRONICS(19)
+}
+
+data class Item(val name: String, val category: Category, val priceCents: Long, val quantity: Int) {
+    fn lineCents() -> Long = priceCents * quantity
+}
+
+sealed interface Payment
+
+data class Card(val last4: String) : Payment
+data class Cash(val tenderedCents: Long) : Payment
+data class Voucher(val code: String, val valueCents: Long) : Payment
+
+data class Order(val id: String, val items: List<Item>, val status: Status, val payment: Payment?)

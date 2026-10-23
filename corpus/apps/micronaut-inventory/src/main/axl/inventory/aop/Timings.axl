@@ -1,0 +1,38 @@
+package inventory.aop
+
+import jakarta.inject.Singleton
+import java.util.Map
+import java.util.TreeMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.LongAdder
+
+// Calls and total nanoseconds per method, as recorded by TimedInterceptor.
+@Singleton
+class Timings {
+    private val calls: ConcurrentHashMap<String, LongAdder> = ConcurrentHashMap<String, LongAdder>()
+    private val nanos: ConcurrentHashMap<String, LongAdder> = ConcurrentHashMap<String, LongAdder>()
+
+    fn start(method: String) -> Stopwatch = Stopwatch(this, method, System.nanoTime())
+
+    fn record(method: String, elapsed: Long) {
+        calls.computeIfAbsent(method, { k -> LongAdder() }).increment()
+        nanos.computeIfAbsent(method, { k -> LongAdder() }).add(elapsed)
+    }
+
+    fn callsOf(method: String) -> Long = calls.get(method)?.sum() ?: 0L
+
+    fn snapshot() -> Map<String, Long> {
+        val result = TreeMap<String, Long>()
+        for (entry in calls.entrySet()) {
+            result.put(entry.getKey(), entry.getValue().sum())
+        }
+        return result
+    }
+}
+
+// Records the time since it was started when it is closed.
+class Stopwatch(private val timings: Timings, private val method: String, private val started: Long) : AutoCloseable {
+    fn close() {
+        timings.record(method, System.nanoTime() - started)
+    }
+}

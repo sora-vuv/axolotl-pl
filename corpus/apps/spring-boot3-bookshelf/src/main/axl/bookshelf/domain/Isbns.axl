@@ -1,0 +1,42 @@
+package bookshelf.domain
+
+// ISBN-10 and ISBN-13 check digits.
+
+fn normalize(isbn: String) -> String = isbn.replace("-", "").replace(" ", "").toUpperCase()
+
+// What is wrong with an ISBN, or null when it is valid.
+fn problem(isbn: String) -> String? {
+    val digits = normalize(isbn)
+    return when (digits.length()) {
+        13 -> if (valid13(digits)) null else "not a valid ISBN-13"
+        10 -> if (valid10(digits)) null else "not a valid ISBN-10"
+        else -> "an ISBN has 10 or 13 digits"
+    }
+}
+
+fn isValid(isbn: String) -> Boolean = problem(isbn) == null
+
+private fn valid13(digits: String) -> Boolean {
+    var sum = 0
+    for (i in 0 until 13) {
+        val d = Character.digit(digits.charAt(i), 10)
+        if (d < 0) {
+            return false
+        }
+        sum += if (i % 2 == 0) d else 3 * d
+    }
+    return sum % 10 == 0
+}
+
+private fn valid10(digits: String) -> Boolean {
+    var sum = 0
+    for (i in 0 until 10) {
+        val c = digits.charAt(i)
+        val d = if (i == 9 && c == 'X') 10 else Character.digit(c, 10)
+        if (d < 0) {
+            return false
+        }
+        sum += (10 - i) * d
+    }
+    return sum % 11 == 0
+}

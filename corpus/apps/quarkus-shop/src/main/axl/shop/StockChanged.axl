@@ -1,0 +1,4 @@
+package shop
+
+// A CDI event, fired when the stock of a product changes.
+data class StockChanged(val sku: String, val stock: Int)

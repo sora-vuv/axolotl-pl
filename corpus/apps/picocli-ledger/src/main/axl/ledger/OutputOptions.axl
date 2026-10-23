@@ -1,0 +1,34 @@
+package ledger
+
+import java.io.IOException
+import java.io.UncheckedIOException
+import java.nio.file.Files
+import java.nio.file.Path
+import picocli.CommandLine.Model.CommandSpec
+import picocli.CommandLine.Option
+import picocli.CommandLine.Spec
+
+enum ReportFormat { TEXT, JSON }
+
+// Where and how a command writes its report; a mixin of the commands that write one.
+class OutputOptions {
+    @Option(names = { "-o", "--output" }, paramLabel = "FILE", description = { "Write the report to FILE instead of the standard output." })
+    var output: Path? = null
+
+    @Option(names = { "--format" }, description = { "${COMPLETION-CANDIDATES} (default: ${DEFAULT-VALUE})." })
+    var format: ReportFormat = ReportFormat.TEXT
+
+    // The command that uses this mixin, for its output stream.
+    @Spec(Spec.Target.MIXEE)
+    var command: CommandSpec? = null
+
+    fn write(text: String) {
+        val file = output
+        if (file == null) {
+            command!!.commandLine().getOut().print(text)
+            command!!.commandLine().getOut().flush()
+        } else {
+            attempt Files.writeString(file, text) else e: IOException -> throw UncheckedIOException(e)
+        }
+    }
+}

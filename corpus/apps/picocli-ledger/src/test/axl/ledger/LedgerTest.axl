@@ -1,0 +1,169 @@
+package ledger
+
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.List
+import val ledger.Entries.json
+import fn ledger.Ledger.commandLine
+import ledger.SummaryCommand.Grouping
+import ledger.SummaryCommand.Summary
+import ledger.SummaryCommand.Total
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import picocli.CommandLine
+
+// What a run of the tool printed and its exit code.
+data class Run(val code: Int, val out: String, val err: String)
+
+// Runs the tool in this JVM, as `ledger args...` would on the command line.
+fn ledger(vararg args: String) -> Run {
+    val out = StringWriter()
+    val err = StringWriter()
+    val line: CommandLine = commandLine().setOut(PrintWriter(out)).setErr(PrintWriter(err))
+    val code = line.execute(*args)
+    return Run(code, out.toString(), err.toString())
+}
+
+fn write(dir: Path, name: String, vararg lines: String) -> Path {
+    val file = dir.resolve(name)
+    attempt Files.write(file, lines) else e -> throw IllegalStateException(e)
+    return file
+}
+
+fn read(file: Path) -> String = attempt Files.readString(file) else e -> throw IllegalStateException(e)
+
+val HEADER = "date,account,category,amount,note"
+
+class LedgerTest {
+
+    @Test
+    fn sumsByCategory(@TempDir dir: Path) {
+        val file = write(dir, "march.csv", HEADER,
+            "2026-03-01,checking,salary,2500.00,",
+            "2026-03-02,checking,rent,-900.00,March",
+            "2026-03-05,card,food,-42.10,",
+            "2026-03-09,card,food,-17.90,market")
+        val run = ledger("summary", file.toString())
+        assertEquals(0, run.code(), run.err())
+        assertEquals(String.join(System.lineSeparator(),
+            "food          -60.00     2",
+            "rent         -900.00     1",
+            "salary       2500.00     1",
+            "balance      1540.00", ""), run.out())
+    }
+
+    @Test
+    fn readsCsvAndJsonFilesTogetherByAccount(@TempDir dir: Path) {
+        val csv = write(dir, "a.csv", HEADER, "2026-01-10,card,food,-10.50,")
+        val json = write(dir, "b.json", "[{\"date\": \"2026-02-01\", \"account\": \"savings\", \"category\": \"interest\", \"amount\": 1.25, \"note\": null}]")
+        val run = ledger("summary", "--by", "ACCOUNT", csv.toString(), json.toString())
+        assertEquals(0, run.code(), run.err())
+        assertTrue(run.out().contains("card"), run.out())
+        assertTrue(run.out().contains("savings"), run.out())
+        assertTrue(run.out().contains("-9.25"), run.out())
+    }
+
+    @Test
+    fn writesAJsonReportToAFile(@TempDir dir: Path) {
+        val file = write(dir, "q.csv", HEADER, "2026-04-01,card,food,-5,", "2026-07-01,card,food,-7,")
+        val report = dir.resolve("report.json")
+        val run = ledger("summary", "--period", "2026-Q2", "--by", "MONTH", "--format", "JSON", "-o", report.toString(), file.toString())
+        assertEquals(0, run.code(), run.err())
+        assertEquals("", run.out())
+        val summary = attempt json.readValue(report.toFile(), Summary.class) else e -> throw IllegalStateException(e)
+        assertEquals(Summary(Grouping.MONTH, List.of(Total("2026-04", java.math.BigDecimal("-5"), 1)), java.math.BigDecimal("-5")), summary)
+    }
+
+    @Test
+    fn rejectsAPeriodItCannotRead(@TempDir dir: Path) {
+        val file = write(dir, "x.csv", HEADER)
+        val run = ledger("summary", "--period", "2026-13", file.toString())
+        assertEquals(2, run.code())
+        assertTrue(run.err().contains("is not a year (2026), a quarter (2026-Q2), a month (2026-05)"), run.err())
+    }
+
+    @Test
+    fn reportsAMissingFileWithoutAStackTrace(@TempDir dir: Path) {
+        val run = ledger("summary", dir.resolve("missing.csv").toString())
+        assertEquals(3, run.code())
+        assertTrue(run.err().startsWith("ledger: "), run.err())
+        assertTrue(run.err().contains("missing.csv"), run.err())
+        assertTrue(!run.err().contains("\tat "), run.err())
+    }
+
+    @Test
+    fn reportsABrokenRow(@TempDir dir: Path) {
+        val file = write(dir, "bad.csv", HEADER, "2026-03-01,checking,salary,lots,")
+        val run = ledger("summary", file.toString())
+        assertEquals(3, run.code())
+        assertTrue(run.err().contains("lots"), run.err())
+    }
+
+    @Test
+    fn checkFindsSuspiciousBookings(@TempDir dir: Path) {
+        val file = write(dir, "c.csv", HEADER,
+            "2026-03-01,card,food,-4.00,",
+            "2026-03-01,card,food,-4.00,",
+            "2026-03-02,card,food,0,",
+            "2026-12-24,card,gifts,-80,")
+        val run = ledger("check", "--today", "2026-10-22", file.toString())
+        assertEquals(1, run.code(), run.err())
+        val lines = run.out().lines().toList()
+        assertEquals(List.of(
+            "twice: 2026-03-01 card food -4.00",
+            "zero amount: 2026-03-02 card food 0",
+            "after today: 2026-12-24 card gifts -80",
+            "3 problems"), lines)
+        assertEquals(0, ledger("check", "--today", "2026-10-22", write(dir, "ok.csv", HEADER, "2026-03-01,card,food,-4.00,").toString()).code())
+    }
+
+    @Test
+    fn convertsCsvToJsonAndBack(@TempDir dir: Path) {
+        val csv = write(dir, "in.csv", HEADER, "2026-03-02,checking,rent,-900.00,March", "2026-03-01,checking,salary,2500.00,")
+        val json = dir.resolve("out.json")
+        val back = dir.resolve("back.csv")
+        assertEquals(0, ledger("convert", "--sort", csv.toString(), json.toString()).code())
+        assertTrue(read(json).contains("\"date\" : \"2026-03-01\""), read(json))
+        val run = ledger("convert", json.toString(), back.toString())
+        assertEquals(0, run.code(), run.err())
+        assertEquals("2 bookings written to " + back, run.out().trim())
+        assertEquals(String.join("\n", HEADER, "2026-03-01,checking,salary,2500.00,", "2026-03-02,checking,rent,-900.00,March", ""), read(back))
+    }
+
+    @Test
+    fn readsManyFilesInParallel(@TempDir dir: Path) {
+        val files = java.util.ArrayList<String>()
+        files.add("summary")
+        for (i in 1..200) {
+            files.add(write(dir, "f" + i + ".csv", HEADER, "2026-01-01,card,food,-" + i + ",", "2026-01-02,card,rent,-1,").toString())
+        }
+        val run = ledger(*files)
+        assertEquals(0, run.code(), run.err())
+        assertTrue(run.out().contains("food          -20100   200"), run.out())
+        assertTrue(run.out().contains("balance       -20300"), run.out())
+    }
+
+    @Test
+    fn printsVersionAndHelp() {
+        val version = ledger("--version")
+        assertEquals(0, version.code())
+        assertTrue(version.out().startsWith("ledger 1.2.0"), version.out())
+        val help = ledger("--help")
+        assertTrue(help.out().contains("summary"), help.out())
+        assertTrue(help.out().contains("convert"), help.out())
+        val summaryHelp = ledger("summary", "--help")
+        assertTrue(summaryHelp.out().contains("CATEGORY, ACCOUNT, MONTH (default: CATEGORY)"), summaryHelp.out())
+        assertTrue(summaryHelp.out().contains("-o, --output=FILE"), summaryHelp.out())
+    }
+
+    @Test
+    fn asksForASubcommand() {
+        val run = ledger()
+        assertEquals(2, run.code())
+        assertTrue(run.err().contains("Missing required subcommand"), run.err())
+    }
+}

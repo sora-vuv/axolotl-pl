@@ -1,0 +1,66 @@
+package tasks
+
+import java.time.Clock
+import java.util.List
+import java.util.Optional
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+/** What the API does with tasks; every failure is a `Problem`. */
+class TaskService(private val store: TaskStore, private val events: Events, private val clock: Clock) {
+
+    fn get(id: Long) -> Result<Task, Problem> = found(store.find(id), NotFound(id))
+
+    fn list(state: String?, tag: String?, limit: Int) -> List<Task> = store.list(state, tag, limit)
+
+    fn create(input: NewTask) -> Result<Task, Problem> {
+        val checked = try draft(input.title, input.priority, input.tags)
+        val task = store.insert(checked)
+        events.publish("created", task)
+        return Ok(task)
+    }
+
+    /** Creates all tasks or none of them are checked; the inserts run on virtual threads. */
+    fn createAll(inputs: List<NewTask>) -> Result<List<Task>, Problem> {
+        val drafts: List<Draft> = inputs |> mapResult { n -> draft(n.title(), n.priority(), n.tags()) }
+        val jobs = drafts |> map { insertJob(it) }
+        use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            val futures = attempt executor.invokeAll(jobs) else e -> throw IllegalStateException("interrupted", e)
+            val created = futures |> map { f -> attempt f.get() else e -> throw IllegalStateException(e) }
+            created |> forEach { events.publish("created", it) }
+            return Ok(created)
+        }
+    }
+
+    fn start(id: Long, assignee: String) -> Result<Task, Problem> {
+        if (assignee.isBlank()) {
+            return Err(Invalid("assignee", "must not be blank"))
+        }
+        return move(id, InProgress(assignee.trim()))
+    }
+
+    fn finish(id: Long) -> Result<Task, Problem> = move(id, Done(clock.instant()))
+
+    fn reopen(id: Long) -> Result<Task, Problem> = move(id, Open())
+
+    fn delete(id: Long) -> Result<Long, Problem> = if (store.delete(id)) Ok(id) else Err(NotFound(id))
+
+    private fn insertJob(d: Draft) -> Callable<Task> = { -> store.insert(d) }
+
+    private fn move(id: Long, to: Status) -> Result<Task, Problem> {
+        val task = try get(id)
+        val status = try transition(task, to)
+        store.setStatus(id, status)
+        val moved = Task(task.id, task.title, task.priority, task.tags, status, task.createdAt)
+        events.publish("moved", moved)
+        return Ok(moved)
+    }
+}
+
+/** The value of an `Optional`, or the problem when it is empty. */
+fn found<T : Object>(value: Optional<T>, problem: Problem) -> Result<T, Problem> {
+    if (value.isEmpty()) {
+        return Err(problem)
+    }
+    return Ok(value.get())
+}

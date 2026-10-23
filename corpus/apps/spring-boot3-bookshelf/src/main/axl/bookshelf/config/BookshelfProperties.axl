@@ -1,0 +1,15 @@
+package bookshelf.config
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.bind.DefaultValue
+
+// Settings under `bookshelf.` in application.properties.
+@ConfigurationProperties("bookshelf")
+data class BookshelfProperties(
+    @DefaultValue("20") val defaultPageSize: Int,
+    @DefaultValue("100") val maxPageSize: Int,
+    @DefaultValue("Welcome to the bookshelf") val greeting: String,
+    @DefaultValue val seed: Seed
+)
+
+data class Seed(@DefaultValue("true") val enabled: Boolean, @DefaultValue("PT10M") val reportEvery: java.time.Duration)

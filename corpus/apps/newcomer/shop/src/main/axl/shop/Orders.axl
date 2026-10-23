@@ -1,0 +1,64 @@
+package shop
+
+import java.util.List
+import java.util.Map
+import java.util.TreeMap
+
+fn subtotal(order: Order) -> Long = order.items.stream().mapToLong({ it.lineCents() }).sum()
+
+fn tax(order: Order) -> Long {
+    var total = 0L
+    for (item in order.items) {
+        total += item.lineCents() * item.category.taxPercent / 100
+    }
+    return total
+}
+
+fn total(order: Order) -> Long = subtotal(order) + tax(order)
+
+fn describe(payment: Payment?) -> String = when (payment) {
+    is Card -> "card ending " + payment.last4
+    is Cash -> "cash"
+    is Voucher -> "voucher " + payment.code
+    null -> "unpaid"
+}
+
+fn amountDue(order: Order) -> Result<Long, String> {
+    if (order.status == Status.CANCELLED) {
+        return Err("order " + order.id + " is cancelled")
+    }
+    val due = total(order)
+    return when (val p = order.payment) {
+        is Voucher -> Ok(Math.max(0L, due - p.valueCents))
+        is Cash -> if (p.tenderedCents < due) Err("not enough cash for " + order.id) else Ok(0L)
+        is Card -> Ok(0L)
+        null -> Ok(due)
+    }
+}
+
+fn countByStatus(orders: List<Order>) -> Map<Status, Int> {
+    val counts = TreeMap<Status, Int>()
+    for (o in orders) {
+        counts.merge(o.status, 1, Integer::sum)
+    }
+    return counts
+}
+
+fn topItems(orders: List<Order>, n: Int) -> List<String> {
+    val totals = TreeMap<String, Long>()
+    for (o in orders) {
+        for (i in o.items) {
+            totals.merge(i.name, i.lineCents(), Long::sum)
+        }
+    }
+    return totals.entrySet() |> sorted { a, b -> b.getValue().compareTo(a.getValue()) } |> limit(n) |> map { it.getKey() }
+}
+
+fn label(status: Status) -> String = when (status) {
+    Status.NEW -> "new"
+    Status.PAID -> "paid"
+    Status.SHIPPED -> "shipped"
+    Status.CANCELLED -> "cancelled"
+}
+
+fn isOpen(order: Order) -> Boolean = order.status == Status.NEW || order.status == Status.PAID

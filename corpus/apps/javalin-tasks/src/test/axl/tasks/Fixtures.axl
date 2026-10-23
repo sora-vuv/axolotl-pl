@@ -1,0 +1,32 @@
+package tasks
+
+import com.fasterxml.jackson.core.type.TypeReference
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.List
+import java.util.UUID
+import okhttp3.Response
+
+val clock: Clock = Clock.fixed(Instant.parse("2026-10-22T10:00:00Z"), ZoneOffset.UTC)
+
+/** Services over a fresh in-memory database. */
+fn freshServices() -> Services = Services(database("test-" + UUID.randomUUID()), clock)
+
+/** The text of a response of the test client. */
+fn text(response: Response) -> String {
+    val body = response.body()
+    if (body == null) {
+        return ""
+    }
+    return attempt body.string() else e -> throw IllegalStateException(e)
+}
+
+fn task(response: Response) -> TaskView = attempt mapper().readValue(text(response), TaskView.class) else e -> throw IllegalStateException(e)
+
+fn tasks(response: Response) -> List<TaskView> =
+    attempt mapper().readValue(text(response), TypeReference<List<TaskView>>() {}) else e -> throw IllegalStateException(e)
+
+fn error(response: Response) -> ErrorBody = attempt mapper().readValue(text(response), ErrorBody.class) else e -> throw IllegalStateException(e)
+
+fn newTask(title: String?, priority: Int?, vararg tags: String) -> NewTask = NewTask(title, priority, tags)

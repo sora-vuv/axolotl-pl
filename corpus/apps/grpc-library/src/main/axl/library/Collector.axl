@@ -1,0 +1,28 @@
+package library
+
+import io.grpc.stub.StreamObserver
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+
+/** A response observer that keeps what the server sends and lets the caller wait for the end of the call. */
+class Collector<T : Object> : StreamObserver<T> {
+    val items: CopyOnWriteArrayList<T> = CopyOnWriteArrayList<T>()
+    private val done = CompletableFuture<List<T>>()
+
+    fn onNext(value: T) {
+        items.add(value)
+    }
+
+    fn onError(t: Throwable) {
+        done.completeExceptionally(t)
+    }
+
+    fn onCompleted() {
+        done.complete(List.copyOf(items))
+    }
+
+    /** What the server sent, once it completed; throws what it failed with. */
+    fn await() -> List<T> = attempt done.get(5L, TimeUnit.SECONDS) else e -> throw IllegalStateException("call failed", e)
+}

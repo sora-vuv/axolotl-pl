@@ -1,0 +1,65 @@
+package bookshelf
+
+import bookshelf.config.StatsReporter
+import bookshelf.domain.BookDraft
+import bookshelf.domain.BookService
+import bookshelf.domain.BookStore
+import bookshelf.web.InfoController
+import java.time.ZoneOffset
+import java.util.List
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertThrows
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import fn org.mockito.ArgumentMatchers.anyLong
+import fn org.mockito.BDDMockito.willThrow
+import org.springframework.aop.support.AopUtils
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+
+// What Spring adds through subclasses and constructor parameter annotations, on Axolotl classes.
+@SpringBootTest(properties = { "bookshelf.seed.enabled=false", "bookshelf.zone=Europe/Berlin" })
+@MockitoSpyBean(types = { BookStore.class })
+class SpringFeaturesTest @Autowired constructor(
+    private val service: BookService,
+    private val store: BookStore,
+    private val reporter: StatsReporter,
+    private val info: InfoController,
+    private val jdbc: JdbcClient
+) {
+
+    @BeforeEach
+    fn emptyTheShelf() {
+        jdbc.sql("delete from book_tag").update()
+        jdbc.sql("delete from book").update()
+        jdbc.sql("delete from author").update()
+    }
+
+    @Test
+    fn theServiceIsATransactionalProxy() {
+        assertTrue(AopUtils.isCglibProxy(service), service.getClass().getName())
+    }
+
+    @Test
+    fn aFailureAfterTheFirstWriteRollsTheBookBack() {
+        val author = service.addAuthor("A", null)
+        if (author is Err) {
+            throw AssertionError(author.error())
+        }
+        willThrow(IllegalStateException("disk full")).given(store).findBook(anyLong())
+        val draft = BookDraft("T", "9780306406157", 2000, author.value().id(), List.of("x"))
+        assertThrows(IllegalStateException.class, { -> service.create(draft) })
+        assertEquals(0L, jdbc.sql("select count(*) from book").query(Long.class).single())
+        assertEquals(0L, jdbc.sql("select count(*) from book_tag").query(Long.class).single())
+    }
+
+    @Test
+    fn qualifierAndValueReachTheConstructors() {
+        assertEquals(ZoneOffset.UTC, reporter.zone())
+        assertEquals("Europe/Berlin", info.info().get("zone"))
+        assertEquals("bookshelf", info.info().get("application"))
+    }
+}

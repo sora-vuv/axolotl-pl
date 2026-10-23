@@ -1,0 +1,15 @@
+package bookshelf.web
+
+import bookshelf.domain.BookProblem
+import fn bookshelf.domain.BookProblem.describe
+
+// Carries a service outcome that is not a success to ApiErrors.
+class BookProblemException(val problem: BookProblem) : RuntimeException(describe(problem))
+
+// The value of an Ok, or a BookProblemException for an Err.
+fn orThrow<T>(result: Result<T, BookProblem>) -> T {
+    if (result is Err) {
+        throw BookProblemException(result.error())
+    }
+    return result.value()
+}

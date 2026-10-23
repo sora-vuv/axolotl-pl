@@ -1,0 +1,9 @@
+package ledger
+
+import com.fasterxml.jackson.annotation.JsonPropertyOrder
+import java.math.BigDecimal
+import java.time.LocalDate
+
+// One booking: money that came into an account (a positive amount) or went out of it (a negative one).
+@JsonPropertyOrder({ "date", "account", "category", "amount", "note" })
+data class Entry(val date: LocalDate, val account: String, val category: String, val amount: BigDecimal, val note: String?)

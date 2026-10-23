@@ -1,0 +1,29 @@
+package shop
+
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.event.Observes
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.ConcurrentLinkedDeque
+import org.jboss.logging.Logger
+
+// Observes stock changes and keeps an alert for products that run low.
+@ApplicationScoped
+class LowStockWatcher(private val config: ShopConfig) {
+    private val alerts = ConcurrentLinkedDeque<String>()
+
+    fn onStockChanged(@Observes event: StockChanged) {
+        if (event.stock <= config.lowStock().threshold()) {
+            alerts.addFirst(event.sku + " is low: " + event.stock)
+            log.infof("low stock: %s has %d", event.sku, event.stock)
+        }
+    }
+
+    fn alerts() -> List<String> = ArrayList<String>(alerts)
+
+    fn clear() {
+        alerts.clear()
+    }
+}
+
+private val log: Logger = Logger.getLogger(LowStockWatcher.class)!!

@@ -1,0 +1,6 @@
+package bookshelf.domain
+
+import java.util.List
+
+// What a client asks to store; the service checks and normalizes it.
+data class BookDraft(val title: String, val isbn: String, val year: Int, val authorId: Long, val tags: List<String>)

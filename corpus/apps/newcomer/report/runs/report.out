@@ -1,0 +1,12 @@
+skipped line 6: bad amount: abc
+skipped line 7: expected 3 fields, got 1
+Sales per region:
+  south: 3
+  north: 3
+  east: 1
+  west: 1
+Top 3 products by amount:
+  apple: 17
+  pear: 14
+  plum: 13
+Lines: 8 good, 2 bad
