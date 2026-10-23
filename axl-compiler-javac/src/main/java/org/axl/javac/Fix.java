@@ -69,8 +69,12 @@ public final class Fix {
         State(String text, List<Rewrites.Site> sites) {
             this.text = text;
             this.sites = sites;
-            if (!sites.isEmpty()) {
-                pending.add(IntStream.range(0, sites.size()).boxed().toList());
+            for (boolean reads : new boolean[] {false, true}) {
+                List<Integer> group = IntStream.range(0, sites.size()).filter(i -> (sites.get(i).kind() == Rewrites.Kind.READ) == reads)
+                        .boxed().toList();
+                if (!group.isEmpty()) {
+                    pending.add(group);
+                }
             }
         }
 
@@ -92,6 +96,7 @@ public final class Fix {
     }
 
     private static final int MAX_PASSES = 5;
+    private static final int MAX_CONFIRMATIONS = 6;
 
     private final Settings settings;
     private final Path scratch;
@@ -146,35 +151,54 @@ public final class Fix {
                 String text = current.get(i).text();
                 states.add(new State(text, fixable ? Rewrites.find(text, readNames) : List.of()));
             }
-            while (states.stream().anyMatch(s -> !s.pending.isEmpty())) {
-                roundOf(states, current, before);
+            List<Translator.Result> after = null;
+            boolean verified = true;
+            for (int confirmation = 1; ; confirmation++) {
+                while (states.stream().anyMatch(s -> !s.pending.isEmpty())) {
+                    roundOf(states, current, before);
+                }
+                if (states.stream().allMatch(s -> s.accepted.isEmpty())) {
+                    break;
+                }
+                // Everything accepted, together, against the files as they were: rewrites that hold one by one may not hold
+                // together, when one changes what the compiler knows about the code of another. The ones that do not hold
+                // are tried again with the others.
+                after = translate(withRewrites(states, current));
+                boolean again = false;
+                for (int i = 0; i < count; i++) {
+                    State state = states.get(i);
+                    if (state.accepted.isEmpty()) {
+                        continue;
+                    }
+                    Verification.Verdict verdict = Verification.check(state.sitesOf(state.accepted), unit(before.get(i)), unit(after.get(i)));
+                    if (verdict.passed()) {
+                        continue;
+                    }
+                    if (confirmation < MAX_CONFIRMATIONS) {
+                        state.pending.add(new ArrayList<>(state.accepted));
+                        again = true;
+                    } else {
+                        verified = false;
+                        failures.set(i, "the Java of the rewritten file differs from the Java of the file: "
+                                + (verdict.unexplained() != null ? verdict.unexplained() : verdict.blamed().values().iterator().next()));
+                    }
+                    state.accepted.clear();
+                }
+                if (!again) {
+                    break;
+                }
             }
             for (int i = 0; i < count; i++) {
                 refused.set(i, refusals(states.get(i)));
+                State state = states.get(i);
+                if (!state.accepted.isEmpty()) {
+                    Map<Rewrites.Kind, Integer> counts = applied.get(i);
+                    state.accepted.forEach(index -> counts.merge(state.sites.get(index).kind(), 1, Integer::sum));
+                    current.set(i, new Translation.Input(current.get(i).sourcePath(), current.get(i).displayPath(), state.rewritten(state.accepted)));
+                }
             }
             if (states.stream().allMatch(s -> s.accepted.isEmpty())) {
                 break;
-            }
-            // Everything accepted, together, against the files as they were.
-            List<Translator.Result> after = translate(withRewrites(states, current));
-            boolean verified = true;
-            for (int i = 0; i < count; i++) {
-                State state = states.get(i);
-                if (state.accepted.isEmpty()) {
-                    continue;
-                }
-                Verification.Verdict verdict = Verification.check(state.sitesOf(state.accepted), unit(before.get(i)), unit(after.get(i)));
-                if (!verdict.passed()) {
-                    failures.set(i, (pass == 1 ? "" : "the rewrites of the last pass are not made: ")
-                            + "the Java of the rewritten file differs from the Java of the file: "
-                            + (verdict.unexplained() != null ? verdict.unexplained() : verdict.blamed().values().iterator().next()));
-                    state.accepted.clear();
-                    verified = false;
-                    continue;
-                }
-                Map<Rewrites.Kind, Integer> counts = applied.get(i);
-                state.accepted.forEach(index -> counts.merge(state.sites.get(index).kind(), 1, Integer::sum));
-                current.set(i, new Translation.Input(current.get(i).sourcePath(), current.get(i).displayPath(), state.rewritten(state.accepted)));
             }
             // The translation of the rewritten files is the one the next pass starts from, unless a file was left as it was.
             before = verified ? after : null;
@@ -257,7 +281,13 @@ public final class Fix {
         List<List<Integer>> ambiguous = verdict.ambiguous().stream()
                 .map(cluster -> cluster.stream().map(order::get).toList()).toList();
         boolean crossing = ambiguous.stream().anyMatch(cluster -> groups.stream().filter(g -> cluster.stream().anyMatch(g::contains)).count() > 1);
-        if (groups.size() > 1 && (verdict.unexplained() != null || crossing)) {
+        // The Java of rewrites made before, or of other groups, may differ because of these.
+        Set<Integer> chosen = new HashSet<>();
+        groups.forEach(chosen::addAll);
+        String elsewhere = blamed.entrySet().stream().filter(e -> !chosen.contains(e.getKey())).map(Map.Entry::getValue).findFirst().orElse(null);
+        String unattributed = verdict.unexplained() != null ? verdict.unexplained()
+                : elsewhere != null ? "it changes the Java of a rewrite made before: " + elsewhere : null;
+        if (groups.size() > 1 && (unattributed != null || crossing)) {
             // Which group the difference belongs to is not known; the groups are tested one at a time from here.
             state.serial = true;
             groups.reversed().forEach(state.pending::addFirst);
@@ -267,10 +297,10 @@ public final class Fix {
         for (List<Integer> group : groups) {
             List<Integer> blamedHere = group.stream().filter(blamed::containsKey).toList();
             List<Integer> fine = group.stream().filter(site -> !blamed.containsKey(site)).toList();
-            if (blamedHere.isEmpty() && verdict.unexplained() == null) {
+            if (blamedHere.isEmpty() && unattributed == null) {
                 state.accepted.addAll(group);
             } else if (blamedHere.isEmpty() && group.size() == 1) {
-                state.refused.put(group.getFirst(), verdict.unexplained());
+                state.refused.put(group.getFirst(), unattributed);
             } else if (blamedHere.isEmpty()) {
                 int half = group.size() / 2;
                 retry.add(group.subList(0, half));

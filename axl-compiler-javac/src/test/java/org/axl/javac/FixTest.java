@@ -131,6 +131,40 @@ class FixTest {
     }
 
     @Test
+    void rewritesTheComparisonsAndReadsAroundANarrowedValueOfANestedType(@TempDir Path tmp) throws Exception {
+        List<Fix.FileResult> results = fix(tmp, Set.of(3), "Decl.axl", """
+                package app
+
+                sealed interface Decl { val name: String }
+                data class Impl(val name: String) : Decl
+                """, "SourceFile.axl", """
+                package app
+
+                data class SourceFile(val className: String, val decls: java.util.List<Decl>)
+                """, "Data.axl", DATA, "Checker.axl", """
+                package app
+
+                class Checker(val file: SourceFile) {
+                    fn f() -> Boolean {
+                        for (decl in file.decls()) {
+                            if (decl is Decl.Impl && decl.name().equals(file.className())) {
+                                return true
+                            }
+                        }
+                        return false
+                    }
+                }
+                """);
+        Fix.FileResult result = results.get(3);
+        // `decl.name` is not read as the field of a value that `is Decl.Impl` narrows, so that read stays.
+        assertTrue(result.text().contains("for (decl in file.decls) {"), result.text());
+        assertTrue(result.text().contains("if (decl is Decl.Impl && decl.name() == file.className) {"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.EQUALS, 1, Rewrites.Kind.READ, 2), result.applied());
+        assertEquals(1, result.refused().size());
+        assertTrue(result.refused().getFirst().reason().startsWith("it is not read as a field there"), result.refused().toString());
+    }
+
+    @Test
     void rewritesOnlyTheTargetsAndReadsTheOthersAsContext(@TempDir Path tmp) throws Exception {
         String other = """
                 package app
