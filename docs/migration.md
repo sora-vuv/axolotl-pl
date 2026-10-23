@@ -27,6 +27,7 @@ at a time. Nothing has to be converted before it is useful.
 | `@Nullable String name` | `name: String?` |
 | `name != null ? name : "none"` | `name ?: "none"` |
 | `user == null ? null : user.getName()` | `user?.getName()` |
+| `a.equals(b)`, `Objects.equals(a, b)` | `a == b` (identity of objects has no form; `this == other` in `equals` is identity) |
 | `Objects.requireNonNull(x)` | `x!!` |
 | `new StringBuilder("x")` | `StringBuilder("x")` |
 | `System.out.println(x)` | `println(x)` |

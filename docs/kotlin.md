@@ -12,6 +12,7 @@ Axolotl form; this page lists them in one place.
 | `p.copy(turns = p.turns + 1)` | `p.withTurns(p.turns + 1)`: every data class field has a wither |
 | `Order(id = "1", total = 5L)` | the same: labels are checked, in the order of the parameters |
 | `fun f(x: Int = 0)` | an overload, or a `constructor` that passes the default with `this(...)` (also in a data class) |
+| `a == b`, `a === b` | `a == b` compares values, as in Kotlin; there is no `===` |
 | `when { a > b -> ... }` | the same |
 | `when (x) { in 1..5 -> ... }` | `when { x >= 1 && x <= 5 -> ... }` |
 | `object Config` | top-level `val` and `fn` in the file `Config.axl` |
@@ -44,7 +45,7 @@ data class Money(val cents: Long, val currency: String) {
 }
 
 fn next(s: State, room: String) -> State = when (s) {
-    is Playing -> if (room.equals("exit")) Won(s.turns + 1) else s.withRoom(room).withTurns(s.turns + 1)
+    is Playing -> if (room == "exit") Won(s.turns + 1) else s.withRoom(room).withTurns(s.turns + 1)
     is Won -> s
 }
 

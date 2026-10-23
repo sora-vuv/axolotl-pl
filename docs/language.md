@@ -186,7 +186,7 @@ Common errors:
 - `T` on its own stands for any type, nullable ones included, so `Pair<String, Int?>` is allowed and a `T` value may
   be null inside the declaration: it is used like a `String?`, with `?.`, `?:` or a null check. `x.toString()` on it
   is an error, also as a lambda parameter of type `T` (`{ a, b -> a.equals(b) }` for a `BiPredicate<T, T>`) or the
-  receiver of a method reference (`Object::equals`); `Objects.equals(a, b)` takes null. Write `T : Object` on the
+  receiver of a method reference (`Object::equals`); `a == b` takes null. Write `T : Object` on the
   declaration when the values are never null. Passing a value of an unbounded `T` to a Java parameter also needs
   `T : Object` or a null check.
 - A value of `T` can always be passed on where `T` itself is expected, such as returned from a `Supplier<T>` lambda or
@@ -230,15 +230,22 @@ class a Java API such as Jackson wants). A call of a capitalized name creates an
 `ArrayList<String>()`, also when it is qualified by a package: `java.sql.Timestamp(1L)`. Names use the letters A to Z
 and a to z, digits and `_`.
 
-`==` and `!=` are Java's `==`: they compare the values of numbers, booleans and enum constants, also for numbers taken
-from a collection, such as `xs.get(0) == xs.get(1)` on a `List<Int>`, and for a number taken out with `!!`.
+`==` and `!=` compare values, as in Kotlin: `name == "exit"`, `a == b` on data classes and lists, `m.get("a") == 1`.
+Numbers, booleans and characters that cannot be null, enum constants and `null` are compared as Java's `==` does; any
+other value with `equals`, so a class's own `equals` is used and either side may be null. A plain number next to a
+`Long?`, `Float?` or `Double?` takes its type (`l == 3`). Floating point numbers compare as numbers whether or not they
+may be null: `NaN` is not equal to itself and `0.0` equals `-0.0` (inside collections and data classes `equals` decides,
+as in Kotlin). There is no identity comparison of objects, except that `this == other` in `fn equals` tests identity,
+since calling `equals` from `equals` would never end.
 
 Common errors:
 
-- `==` on strings, data classes and other values that define their own equality is an error: it would compare the
-  objects, not their values; write `a.equals(b)`.
-- `==` on numbers that may be null (`Int?`, `Map.get`) is an error: compare with `java.util.Objects.equals(a, b)`,
-  which takes null, or give a default with `?:`.
+- Values that can never be equal are an error: a `String` and a number, two different number types such as `Long?`
+  and `Int`, two different data classes. Arrays are an error too, since Java compares them as objects; use
+  `java.util.Arrays.equals(a, b)`.
+- Where the compiler knows the type of neither side, such as the parameter of a lambda passed to a Java stream
+  method, `==` stays Java's and is an error for strings, data classes and boxed numbers: write the type,
+  `{ u: String -> ... }`.
 - A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
   gives them; a bare `ArrayList()` is an error, since any value could go in, and so is `val xs = ArrayList<>()`, where
   no type gives them.

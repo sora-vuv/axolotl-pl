@@ -16,6 +16,10 @@ always gives byte-for-byte the same output.
 | `Int?` | `@Nullable Integer` |
 | `T?` | `@Nullable T` (for a qualified name: `java.util.@Nullable List`) |
 | `val x = e` / `var x = e` | `final var x = e;` / `var x = e;` |
+| `a == b` on numbers, booleans and characters that cannot be null, enum constants, `null` | `a == b` |
+| `a == b` on other values, `a` not null | `a.equals(b)` |
+| `a == b` on other values | `java.util.Objects.equals(a, b)`; `Nulls.same(a, b)` for floating point numbers that may be null |
+| `a != b` | `!` before any of the above, or `a != b` where it is Java's |
 | `val x: String? = null` | `final @Nullable String x = null;` |
 | `a ?: b` | `Nulls.or(a, () -> b)` |
 | `a ?: 0` (a number) | `Nulls.or(a, 0)`; after `?.`: `final var $t1 = Nulls.map(...); Nulls.or($t1, 0)` |
