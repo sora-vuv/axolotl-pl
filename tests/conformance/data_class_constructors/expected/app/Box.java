@@ -9,8 +9,8 @@ import org.jspecify.annotations.*;
     public Box(T value) {
         this(Nulls.param(value, "value"), 1);
     }
-    @SafeVarargs public Box(T... values$) {
-        this(Nulls.varargs(values$, "values").get(0), Nulls.varargs(values$, "values").size());
+    @SafeVarargs public Box(T... values) {
+        this(Nulls.varargs(values, "values").get(0), Nulls.varargs(values, "values").size());
     }
     public Box<T> withValue(T value) {
         return new Box<>(value, count);

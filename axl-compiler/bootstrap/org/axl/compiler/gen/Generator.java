@@ -775,7 +775,7 @@ import org.axl.compiler.check.Whens;
             final var safe = rest != null && !reifiable(Decl.elementType(rest), typeParams);
             emitDoc(k.pos(), List.of());
             em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + name + "(" +
-                    parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name() + "$")) +
+                    parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name())) +
                     ") {");
             em.indent();
             resetCounters();
@@ -1267,7 +1267,7 @@ import org.axl.compiler.check.Whens;
         final var boxed = boxedParameters(f, required);
         final var rest = (f.vararg() ? f.params().getLast() : null);
         final var params = (isStatic && isMain(f) ? "String[] args" :
-                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name() + "$")));
+                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name())));
         final var declaredReturn = f.returnType();
         final var resultType = (declaredReturn == null ? "void" :
                 (required != null && required.boxedResult() ? boxedType(declaredReturn) :
@@ -1316,7 +1316,8 @@ import org.axl.compiler.check.Whens;
         }
         if (rest != null) {
             final var list = varargList(rest, checks && !own.contains(rest.name()), boxed.contains(rest.name()), variables);
-            em.line(f.pos().line(), listType(rest) + " " + rest.name() + " = " + list + ";");
+            em.line(f.pos().line(), listType(rest) + " " + rest.name() + "$ = " + list + ";");
+            varargReads.put(rest.name(), rest.name() + "$");
         }
         final var exprBody = f.exprBody();
         final var body = f.body();
@@ -1338,6 +1339,7 @@ import org.axl.compiler.check.Whens;
             em.dedent();
             em.line(body.end().line(), "}");
         }
+        varargReads.clear();
         functionVariables = Set.of();
     }
     /**
@@ -1426,11 +1428,12 @@ import org.axl.compiler.check.Whens;
         return !type.args().isEmpty() || !variables.contains(type.name());
     }
     /**
-     * The list a `vararg` parameter is in the body, from the array Java passes as `ids$`; checked, a null array or element
-     * from Java fails on entry, where the values may not be null.
+     * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
+     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
+     * where the values may not be null.
      */
     private String varargList(Expr.Param p, boolean checked, boolean boxed, Set<String> variables) {
-        final var array = p.name() + "$";
+        final var array = p.name();
         if (!checked || !options.paramChecks()) {
             return "Nulls.varargs(" + array + ")";
         }

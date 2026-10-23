@@ -146,7 +146,7 @@ class Generator(
     val arrayArguments: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
     // Those of them whose element class has type parameters, which a raw `new Map.Entry[0]` would lose.
     val genericArrayArguments: Set<Expr> = Collections.newSetFromMap(IdentityHashMap<Expr, Boolean>())
-    // The `vararg` parameters of the constructor being emitted, with the list each read of one stands for.
+    // The `vararg` parameters of the function or constructor being emitted, with the list each read of one stands for.
     val varargReads: HashMap<String, String> = HashMap<String, String>()
     // `attempt f() else e -> continue` at the end of a loop's body, whose `continue` Java would call redundant.
     val lastContinues: Set<Stmt> = Collections.newSetFromMap(IdentityHashMap<Stmt, Boolean>())
@@ -820,7 +820,7 @@ class Generator(
             val safe = rest != null && !reifiable(Decl.elementType(rest), typeParams)
             emitDoc(k.pos(), List.of())
             em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + name + "(" +
-                parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name() + "$") + ") {")
+                parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name()) + ") {")
             em.indent()
             resetCounters()
             localTypes.clear()
@@ -1333,7 +1333,7 @@ class Generator(
         val boxed = boxedParameters(f, required)
         val rest = if (f.vararg()) f.params().getLast() else null
         val params = if (isStatic && isMain(f)) "String[] args"
-            else parameters(f.params(), f.pos().line(), boxed, if (rest == null) null else rest.name() + "$")
+            else parameters(f.params(), f.pos().line(), boxed, if (rest == null) null else rest.name())
         val declaredReturn = f.returnType()
         val resultType = if (declaredReturn == null) "void"
             else if (required != null && required.boxedResult()) boxedType(declaredReturn)
@@ -1378,7 +1378,8 @@ class Generator(
         }
         if (rest != null) {
             val list = varargList(rest, checks && !own.contains(rest.name()), boxed.contains(rest.name()), variables)
-            em.line(f.pos().line(), listType(rest) + " " + rest.name() + " = " + list + ";")
+            em.line(f.pos().line(), listType(rest) + " " + rest.name() + "$ = " + list + ";")
+            varargReads.put(rest.name(), rest.name() + "$")
         }
         val exprBody = f.exprBody()
         val body = f.body()
@@ -1401,6 +1402,7 @@ class Generator(
             em.dedent()
             em.line(body.end().line(), "}")
         }
+        varargReads.clear()
         functionVariables = Set.of()
     }
 
@@ -1497,11 +1499,12 @@ class Generator(
     }
 
     /**
-     * The list a `vararg` parameter is in the body, from the array Java passes as `ids$`; checked, a null array or element
-     * from Java fails on entry, where the values may not be null.
+     * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
+     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
+     * where the values may not be null.
      */
     private fn varargList(p: Expr.Param, checked: Boolean, boxed: Boolean, variables: Set<String>) -> String {
-        val array = p.name() + "$"
+        val array = p.name()
         if (!checked || !options.paramChecks()) {
             return "Nulls.varargs(" + array + ")"
         }

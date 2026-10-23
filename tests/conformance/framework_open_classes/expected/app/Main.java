@@ -16,9 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
         public String describe() {
             return "accounts of " + owner;
         }
-        public <T extends @Nullable Object> int count(T... items$) {
-            java.util.List<T> items = Nulls.varargs(Nulls.param(items$, "items"));
-            return items.size();
+        public <T extends @Nullable Object> int count(T... items) {
+            java.util.List<T> items$ = Nulls.varargs(Nulls.param(items, "items"));
+            return items$.size();
         }
     }
     @Configuration public static class Settings {

@@ -5,9 +5,9 @@ import java.util.List;
 
 @NullMarked public final class Main {
     private Main() {}
-    public static String joined(String... parts$) {
-        List<String> parts = Nulls.varargs(parts$, "parts");
-        return joiner().append(Nulls.<String>spread(parts));
+    public static String joined(String... parts) {
+        List<String> parts$ = Nulls.varargs(parts, "parts");
+        return joiner().append(Nulls.<String>spread(parts$));
     }
     public static Joiner joiner() {
         return new Joiner("-");
@@ -18,9 +18,9 @@ import java.util.List;
             Nulls.param(separator, "separator");
             this.separator = separator;
         }
-        public String append(String... parts$) {
-            List<String> parts = Nulls.varargs(parts$, "parts");
-            return String.join(separator, parts);
+        public String append(String... parts) {
+            List<String> parts$ = Nulls.varargs(parts, "parts");
+            return String.join(separator, parts$);
         }
         public Joiner spaced() {
             return new Joiner(" ");

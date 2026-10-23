@@ -71,10 +71,10 @@ import java.util.List;
             return step * times;
         }
     }
-    public static String joinAll(String separator, String... parts$) {
+    public static String joinAll(String separator, String... parts) {
         Nulls.param(separator, "separator");
-        List<String> parts = Nulls.varargs(parts$, "parts");
-        return String.join(separator, parts);
+        List<String> parts$ = Nulls.varargs(parts, "parts");
+        return String.join(separator, parts$);
     }
     public static String describe(Order order, boolean verbose) {
         Nulls.param(order, "order");
