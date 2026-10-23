@@ -98,6 +98,53 @@ class FixTest {
     }
 
     @Test
+    void writesThreeSignsWhereEqualsComparesThis(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                class Version(val major: Int) {
+                    fn equals(other: Object?) -> Boolean {
+                        if (this == other) {
+                            return true
+                        }
+                        return other is Version && major == other.major
+                    }
+
+                    fn hashCode() -> Int = major
+
+                    fn same(that: Version, name: String) -> Boolean = this == that && name.equals("x")
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main.replace("this == other", "this === other").replace("this == that && name.equals(\"x\")",
+                "this == that && name == \"x\""), result.text());
+        assertEquals(Map.of(Rewrites.Kind.IDENTITY, 1, Rewrites.Kind.EQUALS, 1), result.applied());
+        assertNull(result.failure());
+    }
+
+    @Test
+    void putsBackAFileWhoseComparisonOfThisStillFails(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                class Version(val major: Int) {
+                    fn equals(other: Object?) -> Boolean {
+                        if (this == other) {
+                            return true
+                        }
+                        val same = false
+                        same = true
+                        return same
+                    }
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main, result.text());
+        assertTrue(result.applied().isEmpty());
+        assertFalse(result.errors().isEmpty());
+    }
+
+    @Test
     void leavesWhatTheCompilerWouldReadAnotherWay(@TempDir Path tmp) throws Exception {
         String main = """
                 package app

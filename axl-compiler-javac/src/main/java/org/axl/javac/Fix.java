@@ -29,7 +29,7 @@ import org.axl.compiler.parse.SourceParser;
 
 /**
  * `axl fix`: rewrites the code that the language has left behind (`a.equals(b)`, `p.x()` for a data class field, `downTo` and
- * `step`) as the compiler now reads it, and keeps a rewrite only where the Java the compiler generates stays the same, or
+ * `step`, `this == other` in `equals`) as the compiler now reads it, and keeps a rewrite only where the Java the compiler generates stays the same, or
  * changes as the rewrite means. The rewrites are found from the syntax ({@link Rewrites}); which of them hold is found by
  * translating the module with them and comparing the Java of each file ({@link Verification}). Files are tested together, a
  * group of rewrites per file at a time, so that a file with rewrites that do not hold needs a few translations of the module,
@@ -149,7 +149,7 @@ public final class Fix {
             failures.add(null);
         }
         List<Translator.Result> first = null;
-        List<Translator.Result> before = null;
+        List<Translator.Result> before = identity(current, targets, applied);
         for (int pass = 1; pass <= MAX_PASSES; pass++) {
             before = before != null ? before : translate(current);
             first = first != null ? first : before;
@@ -220,6 +220,39 @@ public final class Fix {
                     applied.get(i), refused.get(i), failures.get(i), errors));
         }
         return results;
+    }
+
+    /**
+     * `this == other` in `equals` is an error, so the files with it are not translated and the rewrites below would leave them
+     * alone. It meant identity before and `===` says so, which makes the rewrite safe by itself; a file that still has errors
+     * with it is put back as it was. Returns the translation of the files as they are now, or null when it was not made.
+     */
+    private List<Translator.Result> identity(List<Translation.Input> current, Set<Integer> targets, List<Map<Rewrites.Kind, Integer>> applied)
+            throws IOException {
+        List<Translation.Input> originals = new ArrayList<>(current);
+        List<Integer> changed = new ArrayList<>();
+        for (int i = 0; i < current.size(); i++) {
+            Translation.Input input = current.get(i);
+            if (!targets.contains(i) || SourceParser.parse(input.displayPath(), Translator.className(input.sourcePath()), input.text()).file() == null) {
+                continue;
+            }
+            List<Rewrites.Site> sites = Rewrites.findIdentity(input.text());
+            if (!sites.isEmpty()) {
+                current.set(i, new Translation.Input(input.sourcePath(), input.displayPath(), Rewrites.apply(input.text(), sites)));
+                applied.get(i).put(Rewrites.Kind.IDENTITY, sites.size());
+                changed.add(i);
+            }
+        }
+        if (changed.isEmpty()) {
+            return null;
+        }
+        List<Translator.Result> translated = translate(current);
+        List<Integer> failing = changed.stream().filter(i -> translated.get(i).unit() == null).toList();
+        for (int i : failing) {
+            current.set(i, originals.get(i));
+            applied.get(i).remove(Rewrites.Kind.IDENTITY);
+        }
+        return failing.isEmpty() ? translated : null;
     }
 
     private static List<Refusal> refusals(State state) {
