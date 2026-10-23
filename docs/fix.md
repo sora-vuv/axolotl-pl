@@ -1,0 +1,34 @@
+# Fixing code for a newer language
+
+`axl fix` rewrites `.axl` files where the language has moved on. Run it on the source directories of a module, with the
+classpath of the build (`-cp`, the compile classpath of the source set):
+
+    axl fix src/main/axl src/test/axl -cp "$(cat classpath.txt)"
+    axl fix --check src            # lists the files that would change, exits with 1 if there are any
+
+What it rewrites:
+
+| Before | After | Where |
+|---|---|---|
+| `a.equals(b)`, `!a.equals(b)` | `a == b`, `a != b` | where `==` compares values for those types |
+| `Objects.equals(a, b)` | `a == b` | as above |
+| `p.x()` | `p.x` | a data class field or an interface `val` that the compiler reads as a field there |
+| `for (i in a downTo b step s)` | the counting loop the warning shows | with a counter name the file does not use |
+
+Like the [formatter](fmt.md), `axl fix` checks every file. It translates the module with the rewrites and compares the
+Java with what the code generated before: the Java must be the same, or differ only where `==` calls `equals` another
+way (`a.equals(b)` or `Objects.equals(a, b)`, as the compiler writes it), or, for a loop, in the lines of the loop. A
+rewrite that changes anything else is not made. If the rewrites of a file do not hold together, or the code has errors,
+the file is left unchanged and `axl` says why. Comments and layout stay; a call that is split over lines or has a
+comment inside is left alone.
+
+What stays, and is listed with its reason (`--explain` also lists calls of a method named like a field):
+
+- a comparison where the compiler knows the type of neither side (such as lambda parameters over Java collections),
+  with an enum constant, with `null`, or of floating point numbers, where `==` would not be `equals`;
+- `p.x()` where `x` is a method, or where the compiler does not read `p.x` as the field.
+
+Rewrites can make others possible, so `axl fix` repeats until nothing changes. It prints a line per changed file with
+the count of each rewrite, and exits with 1 when a file is left unchanged because of errors or a failed check (or,
+with `--check`, when files would change). The options of `axl check` that change the translation (`--no-strict-null`,
+`--trust`, `--all-open`, ...) work here too.

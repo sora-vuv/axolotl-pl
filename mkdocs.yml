@@ -39,6 +39,7 @@ nav:
       - Debugging and stack traces: debugging.md
       - Error codes: errors.md
       - Formatter: fmt.md
+      - Fixing code: fix.md
       - Line map format: axlmap.md
       - Performance: perf.md
       - Decisions: decisions.md

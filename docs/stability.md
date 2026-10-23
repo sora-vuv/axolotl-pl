@@ -38,7 +38,7 @@ libraries, and they will not change in a way that breaks code that compiles toda
 - Every change is listed in [CHANGELOG.md](https://github.com/succubus-uwu/axolotl/blob/main/CHANGELOG.md) under
   its version.
 - A construct that is going away first gives a warning that names its replacement, for at least one minor version,
-  and `axl fmt` or the hint shows the rewrite where it can.
+  and `axl fix` makes the rewrite where it can.
 - A change in the Java seen from Java code (a signature, a runtime class) is called out in the changelog as such.
 
 ## What 1.0 will mean
