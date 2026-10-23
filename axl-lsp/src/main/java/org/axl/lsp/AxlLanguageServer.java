@@ -19,6 +19,8 @@ import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.InitializeResult;
 import org.eclipse.lsp4j.InitializedParams;
 import org.eclipse.lsp4j.Registration;
+import org.eclipse.lsp4j.RenameOptions;
+import org.eclipse.lsp4j.ResourceOperationKind;
 import org.eclipse.lsp4j.RegistrationParams;
 import org.eclipse.lsp4j.SaveOptions;
 import org.eclipse.lsp4j.SemanticTokensWithRegistrationOptions;
@@ -30,6 +32,7 @@ import org.eclipse.lsp4j.TextDocumentSyncOptions;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.lsp4j.jsonrpc.Launcher;
 import org.eclipse.lsp4j.jsonrpc.RemoteEndpoint;
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.jsonrpc.messages.ResponseError;
 import org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode;
@@ -69,8 +72,8 @@ public final class AxlLanguageServer implements LanguageServer, LanguageClientAw
     }
 
     /**
-     * A launcher over the given streams. Requests the server does not offer, such as rename, get
-     * MethodNotFound, as LSP asks, and not an internal error.
+     * A launcher over the given streams. Requests the server does not offer, such as type definition, get
+     * MethodNotFound, as LSP asks, and not an internal error; a request refused with a reason gets that reason.
      */
     public static Launcher<LanguageClient> launcher(AxlLanguageServer server, InputStream in, OutputStream out) {
         return new LSPLauncher.Builder<LanguageClient>().setLocalService(server).setRemoteInterface(LanguageClient.class)
@@ -81,6 +84,9 @@ public final class AxlLanguageServer implements LanguageServer, LanguageClientAw
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (t instanceof UnsupportedOperationException) {
                 return new ResponseError(ResponseErrorCode.MethodNotFound, "not supported", null);
+            }
+            if (t instanceof ResponseErrorException refused) {
+                return refused.getResponseError();
             }
         }
         return RemoteEndpoint.DEFAULT_EXCEPTION_HANDLER.apply(error);
@@ -101,6 +107,9 @@ public final class AxlLanguageServer implements LanguageServer, LanguageClientAw
         var workspaceCapabilities = params.getCapabilities() == null ? null : params.getCapabilities().getWorkspace();
         var watching = workspaceCapabilities == null ? null : workspaceCapabilities.getDidChangeWatchedFiles();
         watchesFiles = watching != null && Boolean.TRUE.equals(watching.getDynamicRegistration());
+        var edits = workspaceCapabilities == null ? null : workspaceCapabilities.getWorkspaceEdit();
+        documents.clientRenamesFiles(edits != null && Boolean.TRUE.equals(edits.getDocumentChanges())
+                && edits.getResourceOperations() != null && edits.getResourceOperations().contains(ResourceOperationKind.Rename));
         JsonObject options = params.getInitializationOptions() instanceof JsonObject o ? o : new JsonObject();
         boolean translatorDiagnostics = !options.has(TRANSLATOR_DIAGNOSTICS) || options.get(TRANSLATOR_DIAGNOSTICS).getAsBoolean();
         JsonElement modules = options.get(MODULES) instanceof JsonArray array ? array : null;
@@ -122,6 +131,8 @@ public final class AxlLanguageServer implements LanguageServer, LanguageClientAw
         capabilities.setTextDocumentSync(sync);
         capabilities.setCompletionProvider(new CompletionOptions(false, List.of(".")));
         capabilities.setDefinitionProvider(true);
+        capabilities.setReferencesProvider(true);
+        capabilities.setRenameProvider(new RenameOptions(true));
         capabilities.setHoverProvider(true);
         capabilities.setDocumentSymbolProvider(true);
         capabilities.setDocumentFormattingProvider(true);

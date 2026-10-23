@@ -464,6 +464,13 @@ final class JavaModel {
         return best;
     }
 
+    /** The type that declares a field or method of a name that a type has and its subclasses see; null if none. */
+    TypeElement declaring(TypeElement type, String name) {
+        return elements.getAllMembers(type).stream().filter(m -> m.getSimpleName().contentEquals(name)
+                        && (m.getKind() == ElementKind.METHOD || m.getKind().isField()) && !m.getModifiers().contains(Modifier.PRIVATE))
+                .map(m -> (TypeElement) m.getEnclosingElement()).findFirst().orElse(null);
+    }
+
     /** The next segment of the names of the packages below a package, such as `util` and `io` below `java`. */
     List<String> subpackages(String pkg) {
         String prefix = pkg.isEmpty() ? "" : pkg + ".";

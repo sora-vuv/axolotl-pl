@@ -785,6 +785,47 @@ final class Workspace {
         return cached.file();
     }
 
+    /**
+     * The .axl files of the modules that see a file: its own module, and the others whose sources include it, as the tests
+     * include the main sources; of every module for a file that is not an .axl file, such as a Java source.
+     */
+    List<Path> axlFilesSeeing(Path file, Module from) {
+        List<Module> modules = new ArrayList<>(List.of(from));
+        boolean axl = file.toString().endsWith(".axl");
+        project.modules().stream().filter(m -> !modules.contains(m) && (!axl || m.axlRootOf(file) != null)).forEach(modules::add);
+        List<Path> result = new ArrayList<>();
+        try {
+            for (Module module : modules) {
+                for (Path root : module.axlRoots()) {
+                    filesOf(module, root).stream().filter(f -> !result.contains(f)).forEach(result::add);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        open.values().stream().map(d -> d.path).filter(p -> !result.contains(p) && from.axlRootOf(p) != null).forEach(result::add);
+        return result;
+    }
+
+    /** The modules whose sources include a file. */
+    List<Module> modulesWith(Path file) {
+        return project.modules().stream().filter(m -> m.axlRootOf(file) != null || m.sourcepath().stream().anyMatch(file::startsWith))
+                .toList();
+    }
+
+    /** The text of a file: the editor's for an open one, else the one on disk; null when it cannot be read. */
+    String text(Path file) {
+        Document document = findOpen(file);
+        if (document != null) {
+            return document.text;
+        }
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     private Document findOpen(Path file) {
         return open.values().stream().filter(d -> d.path.equals(file)).findFirst().orElse(null);
     }

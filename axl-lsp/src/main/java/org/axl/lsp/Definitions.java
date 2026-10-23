@@ -27,8 +27,14 @@ final class Definitions {
 
     /** While the text does not parse, an earlier version answers for the lines that are unchanged. */
     List<Location> definition(String uri, int line, int character) {
-        Document current = workspace.document(uri);
-        Document document = workspace.parsed(uri);
+        return definition(workspace.document(uri), workspace.parsed(uri), line, character);
+    }
+
+    /**
+     * The definition of the name at a position of the current text of a document; document: the version that answers,
+     * the current one or its last that parsed.
+     */
+    List<Location> definition(Document current, Document document, int line, int character) {
         if (current == null || document == null || line < 0 || character < 0) {
             return List.of();
         }

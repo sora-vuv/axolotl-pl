@@ -36,7 +36,10 @@ import org.eclipse.lsp4j.MessageActionItem;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
+import org.eclipse.lsp4j.PrepareRenameParams;
 import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.ReferenceContext;
+import org.eclipse.lsp4j.ReferenceParams;
 import org.eclipse.lsp4j.RenameParams;
 import org.eclipse.lsp4j.ShowMessageRequestParams;
 import org.eclipse.lsp4j.SymbolKind;
@@ -44,7 +47,9 @@ import org.eclipse.lsp4j.TextDocumentContentChangeEvent;
 import org.eclipse.lsp4j.TextDocumentIdentifier;
 import org.eclipse.lsp4j.TextDocumentItem;
 import org.eclipse.lsp4j.TextEdit;
+import org.eclipse.lsp4j.TypeDefinitionParams;
 import org.eclipse.lsp4j.VersionedTextDocumentIdentifier;
+import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -147,6 +152,8 @@ class LanguageServerTest {
         assertTrue(result.getCapabilities().getDefinitionProvider().getLeft());
         assertTrue(result.getCapabilities().getDocumentSymbolProvider().getLeft());
         assertTrue(result.getCapabilities().getDocumentFormattingProvider().getLeft());
+        assertTrue(result.getCapabilities().getReferencesProvider().getLeft());
+        assertTrue(result.getCapabilities().getRenameProvider().getRight().getPrepareProvider());
     }
 
     @AfterEach
@@ -310,10 +317,35 @@ class LanguageServerTest {
 
     @Test
     void answersRequestsItDoesNotOfferWithMethodNotFound() throws Exception {
-        var rename = server.getTextDocumentService().rename(new RenameParams(new TextDocumentIdentifier(uri()), new Position(0, 0), "x"));
-        ExecutionException e = assertThrows(ExecutionException.class, () -> rename.get(30, TimeUnit.SECONDS));
+        var types = server.getTextDocumentService().typeDefinition(new TypeDefinitionParams(new TextDocumentIdentifier(uri()),
+                new Position(0, 0)));
+        ExecutionException e = assertThrows(ExecutionException.class, () -> types.get(30, TimeUnit.SECONDS));
         ResponseErrorException error = assertInstanceOf(ResponseErrorException.class, e.getCause());
         assertEquals(ResponseErrorCode.MethodNotFound.getValue(), error.getResponseError().getCode());
+    }
+
+    @Test
+    void findsReferencesAndRenamesOrSaysWhyNot() throws Exception {
+        open(MAIN);
+        diagnosticsWhere(List::isEmpty);
+        List<? extends Location> uses = server.getTextDocumentService().references(new ReferenceParams(new TextDocumentIdentifier(uri()),
+                new Position(6, 8), new ReferenceContext(true))).get(30, TimeUnit.SECONDS);
+        assertEquals(List.of(new Position(6, 8), new Position(8, 14)), uses.stream().map(l -> l.getRange().getStart()).toList());
+
+        var prepared = server.getTextDocumentService().prepareRename(new PrepareRenameParams(new TextDocumentIdentifier(uri()),
+                new Position(3, 5))).get(30, TimeUnit.SECONDS).getSecond();
+        assertEquals("greet", prepared.getPlaceholder());
+        assertEquals(new Range(new Position(3, 3), new Position(3, 8)), prepared.getRange());
+        WorkspaceEdit edit = server.getTextDocumentService().rename(new RenameParams(new TextDocumentIdentifier(uri()),
+                new Position(6, 8), "m")).get(30, TimeUnit.SECONDS);
+        assertEquals(List.of(new Range(new Position(6, 8), new Position(6, 9)), new Range(new Position(8, 14), new Position(8, 15))),
+                edit.getChanges().get(uri()).stream().map(TextEdit::getRange).toList());
+
+        var java = server.getTextDocumentService().rename(new RenameParams(new TextDocumentIdentifier(uri()), new Position(3, 45), "hail"));
+        ExecutionException e = assertThrows(ExecutionException.class, () -> java.get(30, TimeUnit.SECONDS));
+        ResponseErrorException error = assertInstanceOf(ResponseErrorException.class, e.getCause());
+        assertEquals(ResponseErrorCode.RequestFailed.getValue(), error.getResponseError().getCode());
+        assertEquals("Cannot rename: `salute` is declared in Java code, in Helper.java; rename it there", error.getMessage());
     }
 
     private List<? extends TextEdit> format() throws Exception {
