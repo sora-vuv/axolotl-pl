@@ -59,9 +59,20 @@ final class RawTypes implements TaskListener {
 
     /** creation: the type is that of a new object, which can take its type arguments from the type it is stored as. */
     static String message(String type, int arity, boolean creation) {
-        String needs = "`" + type + "` needs its type arguments, such as `" + type + "<" + example(arity)
-                + ">`, or any value could go in";
-        return creation ? needs + "; a new object written `" + type + "<>()` takes them from the type it is stored as" : needs;
+        return message(type, example(arity), creation, false);
+    }
+
+    /**
+     * example: the type arguments to show, as `String, Int`; withArguments: the new object is given arguments, from which
+     * `<>` takes the type arguments as well, as in a generic function where no type to store it in is written.
+     */
+    static String message(String type, String example, boolean creation, boolean withArguments) {
+        String needs = "`" + type + "` needs its type arguments, such as `" + type + "<" + example + ">`, or any value could go in";
+        if (!creation) {
+            return needs;
+        }
+        return withArguments ? needs + "; a new object written `" + type + "<>(...)` takes them from its arguments or the type "
+                + "it is stored as" : needs + "; a new object written `" + type + "<>()` takes them from the type it is stored as";
     }
 
     /** `String, Int` for a type with two parameters. */
@@ -95,7 +106,7 @@ final class RawTypes implements TaskListener {
 
         @Override
         public Void visitNewClass(NewClassTree creation, Void unused) {
-            check(creation.getIdentifier(), true);
+            check(creation.getIdentifier(), true, !creation.getArguments().isEmpty());
             checkDiamond(creation);
             return super.visitNewClass(creation, unused);
         }
@@ -116,7 +127,7 @@ final class RawTypes implements TaskListener {
 
         @Override
         public Void visitMethod(MethodTree method, Void unused) {
-            check(method.getReturnType(), false);
+            check(method.getReturnType(), false, false);
             return super.visitMethod(method, unused);
         }
 
@@ -125,7 +136,7 @@ final class RawTypes implements TaskListener {
             // `x instanceof List o` is left raw where the translator does not know the class: Java keeps no type arguments to test.
             boolean binding = getCurrentPath().getParentPath().getLeaf() instanceof BindingPatternTree;
             if (variable.getType() != null && !binding) {
-                check(variable.getType(), false);
+                check(variable.getType(), false, false);
             }
             if (variable.getInitializer() != null) {
                 converted(variable.getInitializer(), trees.getTypeMirror(getCurrentPath()));
@@ -201,7 +212,7 @@ final class RawTypes implements TaskListener {
             return sb.append('>').toString();
         }
 
-        private void check(Tree type, boolean creation) {
+        private void check(Tree type, boolean creation, boolean withArguments) {
             // The type javac gives a `var` has no place in the source; its value is checked instead.
             if (type == null || type instanceof ParameterizedTypeTree
                     || trees.getSourcePositions().getStartPosition(unit, type) == Diagnostic.NOPOS) {
@@ -209,10 +220,23 @@ final class RawTypes implements TaskListener {
             }
             Element element = trees.getElement(new TreePath(getCurrentPath(), type));
             if (element instanceof TypeElement generic && !generic.getTypeParameters().isEmpty()) {
-                String message = PREFIX + message(generic.getSimpleName().toString(), generic.getTypeParameters().size(),
-                        creation);
+                int arity = generic.getTypeParameters().size();
+                // `HeaderCall<String, Int>` cannot be written in `fn interceptCall<ReqT, RespT>`, where its own fit.
+                List<String> own = enclosingTypeParameters();
+                String example = own.size() == arity ? String.join(", ", own) : example(arity);
+                String message = PREFIX + message(generic.getSimpleName().toString(), example, creation, withArguments);
                 found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, type, unit));
             }
+        }
+
+        /** The type parameters of the method around the current tree, by name. */
+        private List<String> enclosingTypeParameters() {
+            for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
+                if (path.getLeaf() instanceof MethodTree method) {
+                    return method.getTypeParameters().stream().map(p -> p.getName().toString()).toList();
+                }
+            }
+            return List.of();
         }
     }
 }

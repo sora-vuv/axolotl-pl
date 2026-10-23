@@ -1,0 +1,2 @@
+AXL100 app/RawInGeneric.axl:8:74: error: `HashMap` needs its type arguments, such as `HashMap<K, V>`, or any value could go in; a new object written `HashMap<>(...)` takes them from its arguments or the type it is stored as
+AXL100 app/ResultCondition.axl:8:9: error: `!` cannot be applied to `Result<Boolean, Boolean>`, which holds the value or the error; for the value itself, throw in the `else`, as in `else e -> throw IllegalStateException(e)`, or give a value for a failure with `getOrElse`: `(attempt ... else e -> e).getOrElse(fallback)`

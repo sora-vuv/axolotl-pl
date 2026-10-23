@@ -92,6 +92,7 @@ final class Messages {
     private static final Pattern STRING_LITERAL = Pattern.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"");
     private static final Pattern UNUSED_GENERATED = Pattern.compile("'(?:it|\\$\\w+|\\w+\\$[es]?\\d+)'");
     private static final Pattern IGNORED_RESULT = Pattern.compile("^\\[ReturnValueIgnored] Return value of '(\\w+)' must be used");
+    private static final Pattern CHECK_RETURN_VALUE = Pattern.compile("^\\[CheckReturnValue] The result of `(.+?)` must be used");
     private static final Pattern ERROR_PRONE_LINK = Pattern.compile("\\.?;? ?\\(see https://errorprone\\.info/\\S+\\)");
     private static final Pattern NOT_DEREFERENCED = Pattern.compile("^(\\w+) cannot be dereferenced$");
     // Kotlin's `n.toLong()` and the methods of Java's boxed numbers, `n.longValue()`.
@@ -403,6 +404,10 @@ final class Messages {
     private static boolean causes(AxlDiagnostic cause, AxlDiagnostic effect) {
         // A method that cannot override, as with another result type, is not taken as overriding either.
         if (effect.message().equals(OVERRIDES_NOTHING)) {
+            return cause.line() == effect.line();
+        }
+        // A raw new object passed to a generic method makes the method's result raw too.
+        if (effect.message().contains(" has the raw type `") && cause.message().contains("` needs its type arguments, such as `")) {
             return cause.line() == effect.line();
         }
         boolean sameLine = cause.line() == effect.line() && cause.column() <= effect.column();
@@ -928,6 +933,13 @@ final class Messages {
         if (message.startsWith("[ReturnValueIgnored] Return value of 'toList' must be used")) {
             return new Translated(ErrorCode.JAVAC, "the list this pipe builds is not used; end the pipe with `forEach`, "
                     + "or keep the list in a `val`");
+        }
+        Matcher mustUse = CHECK_RETURN_VALUE.matcher(message);
+        if (mustUse.find()) {
+            // Error Prone's advice is Java's, `var unused = ...` and an annotation on a method the caller does not own.
+            return new Translated(ErrorCode.JAVAC, "the result of `" + mustUse.group(1) + "` must be used: its library marks it "
+                    + "so, as for a method that gives a new value instead of changing the one it is called on; keep it in a "
+                    + "`val` or pass it on");
         }
         Matcher ignoredResult = IGNORED_RESULT.matcher(message);
         if (ignoredResult.find()) {
@@ -1598,8 +1610,10 @@ final class Messages {
         if (badOperands.find()) {
             String left = axlType(badOperands.group(2));
             String right = axlType(badOperands.group(3));
+            boolean result = left.startsWith("Result<") || right.startsWith("Result<");
             return "`" + badOperands.group(1) + "` cannot be applied to `" + left + "` and `" + right + "`"
-                    + operatorMethod(badOperands.group(1), simpleNames(left), simpleNames(right), text, javaColumn);
+                    + (result ? "; a `Result` holds the value or the error" + ATTEMPT_VALUE
+                    : operatorMethod(badOperands.group(1), simpleNames(left), simpleNames(right), text, javaColumn));
         }
         if (message.equals("'void' type not allowed here")) {
             return "this function returns nothing, so its result cannot be used as a value";
@@ -1979,7 +1993,10 @@ final class Messages {
         }
         Matcher unary = UNARY.matcher(message);
         if (unary.find()) {
-            return "`" + unary.group(2) + "` cannot be applied to `" + axlType(unary.group(1)) + "`";
+            String operand = axlType(unary.group(1));
+            // `val stopped = attempt ... else e -> false` keeps the `Result`, which `!` cannot negate.
+            return "`" + unary.group(2) + "` cannot be applied to `" + operand + "`"
+                    + (operand.startsWith("Result<") ? ", which holds the value or the error" + ATTEMPT_VALUE : "");
         }
         Matcher newType = NEW_TYPE.matcher(text);
         if (message.equals("enum classes may not be instantiated") && newType.find()) {
