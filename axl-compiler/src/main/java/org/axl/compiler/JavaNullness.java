@@ -3,6 +3,7 @@ package org.axl.compiler;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * What the JDK and the libraries nearly every project uses say about null where their declarations do not, for strict
@@ -379,6 +380,19 @@ public final class JavaNullness {
             default -> pkg.equals("java.util.function") && (isStatic || isDefault)
                     || pkg.equals("java.lang.reflect") && REFLECTION_GETTERS.contains(name);
         };
+    }
+
+    /**
+     * A package whose members this class describes, such as Jackson's, the Servlet API's or the JDK's HTTP server: what
+     * strict mode does not trust there returns null, so trusting the whole package would be wrong.
+     */
+    public static boolean described(String pkg) {
+        if (JACKSON_ROOTS.stream().anyMatch(root -> (pkg + ".").startsWith(root))) {
+            return true;
+        }
+        return Stream.of(NULL_BY_CONTRACT, NEVER_NULL_IN_HTTPSERVER, NEVER_NULL_IN_SERVLET, NEVER_NULL_IN_LIBRARIES,
+                        CALLED_WITH_VALUES, TRUSTED_LIBRARIES).flatMap(Set::stream)
+                .anyMatch(member -> member.startsWith(pkg + ".") && Character.isUpperCase(member.charAt(pkg.length() + 1)));
     }
 
     /** `System.getProperty("k", "d")`, which gives its last argument when the property is missing. */

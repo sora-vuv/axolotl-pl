@@ -57,6 +57,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -289,8 +290,19 @@ final class NullChecker implements TaskListener {
         this.nullAway = nullAway;
     }
 
-    /** tree is where the message is placed; covered is the whole value it is about. */
-    private record Report(String message, Tree tree, Tree covered, CompilationUnitTree unit) {}
+    /**
+     * tree is where the message is placed; covered is the whole value it is about. source is the package of the Java code
+     * without nullness annotations that a value comes from, and parameter the lambda parameter that holds it, as in
+     * `ex: HttpExchange`; either may be null.
+     */
+    private record Report(String message, Tree tree, Tree covered, CompilationUnitTree unit, String source, String parameter) {
+        Report(String message, Tree tree, Tree covered, CompilationUnitTree unit) {
+            this(message, tree, covered, unit, null, null);
+        }
+    }
+
+    // How many errors about values of one package a file needs before one of them says how to trust the package.
+    private static final int UNTRUSTED_REPEATS = 3;
 
     // Error Prone skips its analysis once the compilation has errors, so these wait until every class is analyzed.
     private final List<Report> reports = new ArrayList<>();
@@ -304,10 +316,37 @@ final class NullChecker implements TaskListener {
         if (nullAway != null) {
             nullAway.release();
         }
-        reports.stream().filter(r -> !reportedByNullAway(r) && !storedWithType(inferredResults.get(r)))
-                .forEach(r -> trees.printMessage(Diagnostic.Kind.ERROR, r.message(), r.tree(), r.unit()));
+        List<Report> shown = reports.stream().filter(r -> !reportedByNullAway(r) && !storedWithType(inferredResults.get(r))).toList();
+        Map<Report, String> notes = untrustedNotes(shown);
+        shown.forEach(r -> trees.printMessage(Diagnostic.Kind.ERROR, r.message() + notes.getOrDefault(r, ""), r.tree(), r.unit()));
         reports.clear();
         inferredResults.clear();
+    }
+
+    /**
+     * When the values of one package that strict mode does not trust give several errors in a file, the first of them
+     * says how to trust the package or check a lambda parameter, instead of a `!!` at each of them.
+     */
+    private static Map<Report, String> untrustedNotes(List<Report> shown) {
+        Map<CompilationUnitTree, Map<String, List<Report>>> bySource = new IdentityHashMap<>();
+        for (Report r : shown) {
+            if (r.source() != null) {
+                bySource.computeIfAbsent(r.unit(), u -> new LinkedHashMap<>())
+                        .computeIfAbsent(r.source(), k -> new ArrayList<>()).add(r);
+            }
+        }
+        Map<Report, String> notes = new IdentityHashMap<>();
+        bySource.values().forEach(sources -> sources.forEach((source, found) -> {
+            if (found.size() < UNTRUSTED_REPEATS) {
+                return;
+            }
+            String parameter = found.stream().map(Report::parameter).filter(p -> p != null).findFirst().orElse(null);
+            notes.put(found.getFirst(), "; " + found.size() + " errors of this file are about values from `" + source
+                    + "`, which strict mode does not trust: when its methods do not return null, trust the package with "
+                    + "`trustedPackages` in the build or `--trust " + source + "`"
+                    + (parameter == null ? "" : ", or write the type of the lambda parameter, as in `{ " + parameter + " -> ... }`"));
+        }));
+        return notes;
     }
 
     /** Whether the value the lambda is part of, up to the statement or lambda around it, goes to a written type. */
@@ -422,6 +461,8 @@ final class NullChecker implements TaskListener {
         private final Set<Element> nonNullLocals = new HashSet<>();
         // The type arguments of `var` locals, lambda parameters and loop variables; their own nullness is in `state`.
         private final Map<Element, Shape> shapes = new HashMap<>();
+        // The lambda parameters that Java code without nullness annotations passes values to.
+        private final Set<Element> javaParameters = new HashSet<>();
         // The variables of `r instanceof Ok(var r$1)`, with what the code reads them as: `r.value()` or `r.error()`.
         private final Map<Element, String> resultParts = new HashMap<>();
         // Off while a loop body is scanned only to see which values it leaves nullable.
@@ -1124,6 +1165,9 @@ final class NullChecker implements TaskListener {
                         : fromType.nullable() && written ? Origin.DECLARED : fromType.nullable() || fromCall.nullable() ? Origin.HIDDEN
                         : openTypeVariable(element.asType()) && !afterSafeCall(path) ? Origin.OPEN
                         : (fromJava || fromCall.fromJava()) && !checked ? Origin.PLATFORM : Origin.NONE);
+                if (state.get(element) == Origin.PLATFORM) {
+                    javaParameters.add(element);
+                }
             }
         }
 
@@ -2912,10 +2956,53 @@ final class NullChecker implements TaskListener {
                 // One error for a value: `TreeMap<String, Int>.put` both rejects a null key and takes a type argument
                 // without `?`, and the first says what to do.
                 if (reports.stream().noneMatch(r -> r.tree() == at && r.unit() == unit)) {
-                    reports.add(new Report(prefix + (unknown != null ? unknown : message), at, tree, unit));
+                    // A dereference is reported at `a.b`, about `a`.
+                    Tree value = tree instanceof MemberSelectTree select ? select.getExpression() : tree;
+                    Element source = origin == Origin.PLATFORM && value instanceof ExpressionTree e ? javaSource(e, 0) : null;
+                    String parameter = source != null && javaParameters.contains(source) ? source.getSimpleName() + ": "
+                            + typeName(source.asType()) : null;
+                    reports.add(new Report(prefix + (unknown != null ? unknown : message), at, tree, unit,
+                            source == null ? null : javaPackage(source), parameter));
                 }
             }
             return true;
+        }
+
+        /**
+         * The member of Java code without nullness annotations that a value from Java comes from, or the lambda parameter
+         * such code passes it to; null when it is not known.
+         */
+        private Element javaSource(ExpressionTree value, int depth) {
+            ExpressionTree e = unwrap(value);
+            Element element = element(e);
+            if (depth > 8 || element == null) {
+                return null;
+            }
+            if (thrownAttempt(e) != null) {
+                return javaSource(thrownAttempt(e), depth + 1);
+            }
+            if (tried(e) != null) {
+                return javaSource(tried(e), depth + 1);
+            }
+            if (e instanceof IdentifierTree && javaParameters.contains(element)) {
+                return element;
+            }
+            if (e instanceof IdentifierTree && initializers.containsKey(element)) {
+                return javaSource(initializers.get(element), depth + 1);
+            }
+            return (e instanceof MethodInvocationTree || e instanceof MemberSelectTree)
+                    && (element.getKind() == ElementKind.METHOD || element.getKind() == ElementKind.FIELD) && !isRuntime(element)
+                    ? element : null;
+        }
+
+        /**
+         * The package of a member, or of the type of a lambda parameter; null for the JDK's `java` packages and those that
+         * JavaNullness describes, whose untrusted members do return null.
+         */
+        private String javaPackage(Element source) {
+            Element owner = javaParameters.contains(source) ? types.asElement(source.asType()) : source;
+            String name = owner == null ? "" : elements.getPackageOf(owner).getQualifiedName().toString();
+            return name.isEmpty() || name.startsWith("java.") || JavaNullness.described(name) ? null : name;
         }
 
         /**
