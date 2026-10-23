@@ -43,7 +43,7 @@ final class Habits {
             + "`\\n`, or join the lines with `+`";
 
     // The keywords that Java takes as names, such as Mockito's `when` and Hamcrest's `is`.
-    private static final Set<Integer> QUOTABLE_KEYWORDS = Set.of(AxolotlLexer.FN, AxolotlLexer.VAL, AxolotlLexer.VAR,
+    static final Set<Integer> QUOTABLE_KEYWORDS = Set.of(AxolotlLexer.FN, AxolotlLexer.VAL, AxolotlLexer.VAR,
             AxolotlLexer.IS, AxolotlLexer.WHEN, AxolotlLexer.SEALED, AxolotlLexer.ATTEMPT);
 
     private static final Set<Integer> MEMBER_DOTS = Set.of(AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.COLONCOLON);

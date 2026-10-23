@@ -49,9 +49,15 @@ final class Misplaced {
     /** Functions and types inside a block, statements outside one, and a `{` left open before the next function. */
     private static Placed declaration(CommonTokenStream tokens, Token at, Token previous) {
         boolean named = Set.of(AxolotlLexer.VAL, AxolotlLexer.VAR, AxolotlLexer.FN).contains(previous.getType());
-        if (named && previous.getLine() == at.getLine() && at.getType() != AxolotlLexer.IDENTIFIER
-                && at.getText().matches("[a-z]+")) {
-            return new Placed(at, "`" + at.getText() + "` is a keyword and cannot be a name; choose another name", true);
+        if (named && previous.getLine() == at.getLine() && isWord(at)) {
+            return new Placed(at, keywordAsName(at, previous.getText() + " `" + at.getText() + "`"), true);
+        }
+        boolean parameter = Set.of(AxolotlLexer.LPAREN, AxolotlLexer.COMMA).contains(previous.getType())
+                && type(SourceParser.nextToken(tokens, at)) == AxolotlLexer.COLON;
+        if (parameter && isWord(at)) {
+            Token colon = SourceParser.nextToken(tokens, at);
+            String example = "`" + at.getText() + "`: " + typeText(tokens, SourceParser.nextToken(tokens, colon));
+            return new Placed(at, keywordAsName(at, example), true);
         }
         if (at.getType() == AxolotlLexer.IMPORT && at.getCharPositionInLine() == 0) {
             return new Placed(at, "imports go at the top of the file, after `package`", true);
@@ -77,6 +83,19 @@ final class Misplaced {
             return new Placed(at, "statements go inside a function, such as `fn main() { ... }`", true);
         }
         return null;
+    }
+
+    /** A keyword of Axolotl, where a name was meant. */
+    private static boolean isWord(Token at) {
+        return at.getType() != AxolotlLexer.IDENTIFIER && at.getText().matches("[a-z]+");
+    }
+
+    /** The keywords that Java does not reserve, such as `attempt`, can be names in backticks; the others cannot. */
+    private static String keywordAsName(Token at, String example) {
+        String word = "`" + at.getText() + "`";
+        return Habits.QUOTABLE_KEYWORDS.contains(at.getType())
+                ? word + " is an Axolotl keyword; to use it as a name, put it in backticks: " + example
+                : word + " is a keyword and cannot be a name; choose another name";
     }
 
     /** Kotlin's `1 -> a(); b()` and `n > 0 -> "pos"`. */

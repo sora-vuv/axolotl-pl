@@ -1,0 +1,3 @@
+package app
+
+fn each(if: Int) -> Int = 1

@@ -1,0 +1,3 @@
+package app
+
+data class Delay(val millis: Long, val is: Boolean)
