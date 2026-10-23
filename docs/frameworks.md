@@ -173,6 +173,22 @@ A class whose methods carry `@Test` is a JUnit test class, and the assertions ar
   or `` import fn org.mockito.Mockito.`when` ``.
 - Fields set by `@Mock`, `@TempDir` or `@MockitoBean` are `late var` properties.
 
+## gRPC and protobuf
+
+The protobuf Gradle plugin and Axolotl's work together without configuration: `generateAxl` runs after
+`generateProto`, and the generated Java counts as the build's own, so strict null mode trusts it.
+
+- A service extends the generated base, `class LibraryService(...) : LibraryGrpc.LibraryImplBase()`. Its methods get
+  `@Override`, and a misspelled one gets a warning that names the method it probably meant.
+- A streaming method returns a class that implements `StreamObserver<T>`; an interceptor is a generic method,
+  `fn interceptCall<ReqT, RespT>(...)`; `ServerCall.Listener<ReqT>() {}` refuses a call, and a forwarding call is a
+  generic class, `class Audited<A, B>(call: ServerCall<A, B>) : SimpleForwardingServerCall<A, B>(call)`, created with
+  `Audited<>(call)`.
+- Errors of a call are handled with `attempt ... else e: StatusRuntimeException -> ...`.
+- Strict null mode knows grpc-java and protobuf-java-util (see
+  [the null-safety reference](null-safety.md#what-strict-mode-trusts)); no `trustedPackages` are needed.
+- `axl run -cp ...` runs the program with its own protobuf version, not the compiler's.
+
 ## Quarkus
 
 Quarkus reads the classes after javac, so it sees Axolotl's classes as any Java classes; a Quarkus 3.40 service with

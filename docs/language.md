@@ -241,6 +241,10 @@ Common errors:
   gives them; a bare `ArrayList()` is an error, since any value could go in, and so is `val xs = ArrayList<>()`, where
   no type gives them.
 - `?:` binds looser than `+`: write `"Hello, " + (name ?: "x")` (see [Null safety](#null-safety)).
+- `+` joins text: a list, set or map on its left is an error, since `List.of("a") + "b"` would give `[a]b`. To add an
+  element copy the list (`ArrayList<String>(xs)`, then `add`); for text, start with the text or write
+  `xs.toString()`.
+- Axolotl has no string templates: `"${x}"` is an error and `"$x"` a warning; join with `+`. `\${` keeps `${` as text.
 
 Edge case: Axolotl has no bit operators (`&`, `|`, `^`, `~`, `<<`, `>>`); use a `Set` or `java.util.BitSet`, or write
 the arithmetic in a small Java class of the project (`src/main/java`) and call it.
@@ -440,7 +444,7 @@ A `data class` is an immutable Java record: its fields are read like any propert
 the accessor `circle.radius()`, which Axolotl code may call too), and it has `equals`, `hashCode` and `toString`.
 `Circle("c", 2.0)` creates one. Type names start with a capital letter.
 
-Each field `x` has a wither, `withX(value)`, which returns a copy with that field changed:
+The fields may end with a comma. Each field `x` has a wither, `withX(value)`, which returns a copy with that field changed:
 `p.withRoom(next).withHp(p.hp - 1)`. It is a Java method of the record, so Java code calls it too. A body method named
 like a wither that takes one value is an error. An `init { ... }` block in the body checks the values before the fields
 are set: it is Java's compact constructor and may throw or call functions, but not assign fields, `return`, use `this`
@@ -595,7 +599,9 @@ record's and an enum's.
 
 A class may extend a Java class by calling its constructor after the colon: `class NotFound(val id:
 String) : RuntimeException("not found: " + id)`, `class Worker : Thread("worker") { fn run() { ... } }`.
-Its methods override the Java class's by name, and interfaces follow after a comma. They call the methods of that class
+Its methods override the Java class's by name and parameter types, and interfaces follow after a comma. A method that
+overrides a Java method gets `@Override`, which javac checks; one that overrides nothing although a supertype has a
+method of its name with other parameter types, or of a close name with the same parameters, gets a warning. They call the methods of that class
 with `super`: `fn read() -> Int = ... super.read() ...` runs the method it overrides. `super` stands only before such a
 call. In a class that extends a Java class and implements an interface, `super.m()` calls the Java class's `m`, or the
 interface's body of `m` when the Java class has none, as in any implementation of an interface.
