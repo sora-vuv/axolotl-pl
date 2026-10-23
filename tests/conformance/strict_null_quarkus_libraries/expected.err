@@ -1,0 +1,6 @@
+AXL104 app/Main.axl:32:34: error: the result of `findById()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:33:58: error: the result of `firstResult()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:34:34: error: the value of `id` comes from Java code without nullness annotations and may be null, but is used as a number or boolean here; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:35:49: error: the result of `findById(1L)` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:46:52: error: the result of `getEntity()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:55:53: error: the result of `path("id")` comes from Java code without nullness annotations and may be null, but is used as a number or boolean here; use `?.`, `?:`, a null check or `!!`

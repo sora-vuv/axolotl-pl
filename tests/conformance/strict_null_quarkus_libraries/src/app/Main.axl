@@ -1,0 +1,56 @@
+package app
+
+import io.quarkus.hibernate.orm.panache.PanacheEntity
+import io.quarkus.hibernate.orm.panache.PanacheRepository
+import io.quarkus.panache.common.Sort
+import jakarta.ws.rs.core.Response
+import jakarta.ws.rs.core.UriBuilder
+import jakarta.ws.rs.core.UriInfo
+import java.net.URI
+import java.util.List
+import org.hamcrest.Matcher
+import org.jboss.logging.Logger
+import org.jboss.resteasy.reactive.RestResponse
+import fn io.restassured.RestAssured.given
+import fn io.restassured.RestAssured.`when`
+import fn org.hamcrest.Matchers.equalTo
+import fn org.hamcrest.Matchers.hasItem
+import fn org.hamcrest.Matchers.hasSize
+
+class Item(var name: String) : PanacheEntity()
+
+class Items : PanacheRepository<Item> {
+    fn named(name: String) -> List<Item> = list("name", name)
+}
+
+// Panache's queries and lists are never null; `findById`, `firstResult` and the id before `persist` may be.
+fn all() -> List<Item> = Item.listAll()
+fn page(n: Int) -> List<Item> = Item.findAll().page(n, 10).list()
+fn named(name: String) -> List<Item> = Item.list("name", name)
+fn total() -> Long = Item.count() + Item.find("name", "a").count()
+fn sorted() -> Sort = Sort.by("name").descending()
+fn byId(id: Long) -> Item = Item.findById(id)
+fn first(name: String) -> Item = Item.find("name", name).firstResult()
+fn id(item: Item) -> Long = item.id
+fn repositoryById(items: Items) -> Item = items.findById(1L)
+
+// The builders of JAX-RS and Quarkus REST, what UriInfo always has, JBoss Logging.
+fn notFound() -> Response = Response.status(404).entity("gone").build()
+fn ok() -> RestResponse<String> = RestResponse.ok("x")
+fn created(uri: URI) -> RestResponse<String> {
+    val builder: RestResponse.ResponseBuilder<String> = RestResponse.ResponseBuilder.created(uri)
+    return builder.entity("x").build()
+}
+fn location(info: UriInfo) -> URI = UriBuilder.fromPath(info.getPath()).path("items").build()
+fn requested(info: UriInfo) -> URI = info.getRequestUri()
+fn entity(response: Response) -> Object = response.getEntity()
+val log: Logger = Logger.getLogger("app")
+
+// RestAssured's chain and Hamcrest's matchers; `extract().path(...)` gives null for a missing field.
+fn created(name: String) -> Int {
+    val matcher: Matcher<*> = hasItem("x")
+    given().contentType("application/json").body(name).`when`().post("/items").then()
+        .statusCode(201).body("name", equalTo(name)).body("tags", hasItem("new")).body("tags", hasSize(1)).body("tags", matcher)
+    `when`().get("/items").then().statusCode(200)
+    return given().get("/items/1").then().extract().path("id")
+}

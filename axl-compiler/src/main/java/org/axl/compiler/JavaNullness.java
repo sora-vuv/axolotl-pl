@@ -303,6 +303,54 @@ public final class JavaNullness {
             "org.antlr.v4.runtime.RuleContext.getText/0", "org.antlr.v4.runtime.ParserRuleContext.getRuleContexts/1",
             "org.antlr.v4.runtime.ParserRuleContext.getTokens/1");
 
+    // Quarkus and the APIs around it, which declare no nullness at all, where their documentation or their code makes a
+    // result non-null; named and found as in NEVER_NULL_IN_LIBRARIES.
+    //   Panache: the queries and lists of entities and repositories, the steps of a query that give the query again, and
+    //     the session. `findById`, `firstResult`, `singleResult`, `page()` of a query paged by key, `findByIds`, whose
+    //     list holds null for a missing id, and the field `PanacheEntity.id`, null until the entity is persisted, stay
+    //     untrusted; `count`, `persist` and `delete` give a number or nothing.
+    //   JAX-RS (statics of Response in `neverNull`): what UriInfo always has, the request's path and URIs and their
+    //     parameters, an empty map or list without them.
+    private static final Set<String> NEVER_NULL_IN_QUARKUS = Set.of(
+            "io.quarkus.hibernate.orm.panache.PanacheEntityBase.find", "io.quarkus.hibernate.orm.panache.PanacheEntityBase.findAll",
+            "io.quarkus.hibernate.orm.panache.PanacheEntityBase.list", "io.quarkus.hibernate.orm.panache.PanacheEntityBase.listAll",
+            "io.quarkus.hibernate.orm.panache.PanacheEntityBase.stream",
+            "io.quarkus.hibernate.orm.panache.PanacheEntityBase.streamAll",
+            "io.quarkus.hibernate.orm.panache.PanacheEntityBase.getEntityManager/0",
+            "io.quarkus.hibernate.orm.panache.PanacheEntityBase.getSession/0",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.find",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.findAll",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.list",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.listAll",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.stream",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.streamAll",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.getEntityManager/0",
+            "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase.getSession/0",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.project/1", "io.quarkus.hibernate.orm.panache.PanacheQuery.page/1",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.page/2", "io.quarkus.hibernate.orm.panache.PanacheQuery.nextPage/0",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.previousPage/0",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.firstPage/0", "io.quarkus.hibernate.orm.panache.PanacheQuery.lastPage/0",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.range/2", "io.quarkus.hibernate.orm.panache.PanacheQuery.withLock/1",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.withHint/2", "io.quarkus.hibernate.orm.panache.PanacheQuery.filter",
+            "io.quarkus.hibernate.orm.panache.PanacheQuery.list/0", "io.quarkus.hibernate.orm.panache.PanacheQuery.stream/0",
+            "jakarta.ws.rs.core.UriInfo.getPath", "jakarta.ws.rs.core.UriInfo.getPathSegments",
+            "jakarta.ws.rs.core.UriInfo.getRequestUri/0", "jakarta.ws.rs.core.UriInfo.getRequestUriBuilder/0",
+            "jakarta.ws.rs.core.UriInfo.getAbsolutePath/0", "jakarta.ws.rs.core.UriInfo.getAbsolutePathBuilder/0",
+            "jakarta.ws.rs.core.UriInfo.getBaseUri/0", "jakarta.ws.rs.core.UriInfo.getBaseUriBuilder/0",
+            "jakarta.ws.rs.core.UriInfo.getPathParameters", "jakarta.ws.rs.core.UriInfo.getQueryParameters",
+            "jakarta.ws.rs.core.UriInfo.getMatchedURIs", "jakarta.ws.rs.core.UriInfo.getMatchedResources/0",
+            "jakarta.ws.rs.core.UriInfo.resolve/1", "jakarta.ws.rs.core.UriInfo.relativize/1");
+    // Builders none of whose methods return null, since each gives the builder again or what it builds: Panache's sorts,
+    // pages and parameters, the response and URI builders of JAX-RS and Quarkus REST, RestAssured's request
+    // specification and the steps of its `then()`, and Hamcrest's matcher factories. RestAssured's `extract().path(...)`
+    // gives null for a missing field and stays untrusted.
+    private static final Set<String> NEVER_NULL_BUILDERS = Set.of("io.quarkus.panache.common.Sort",
+            "io.quarkus.panache.common.Page", "io.quarkus.panache.common.Parameters", "jakarta.ws.rs.core.Response.ResponseBuilder",
+            "jakarta.ws.rs.core.UriBuilder", "org.jboss.resteasy.reactive.RestResponse.ResponseBuilder",
+            "io.restassured.specification.RequestSpecification", "io.restassured.specification.RequestSenderOptions",
+            "io.restassured.response.Validatable", "io.restassured.response.ValidatableResponseOptions",
+            "org.hamcrest.Matchers", "org.hamcrest.CoreMatchers");
+
     // Functional interfaces that their library calls only with values, never with null, so that a lambda of one gets
     // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks, and the handler of
     // the JDK's HTTP server, which always gets the exchange it handles.
@@ -330,10 +378,10 @@ public final class JavaNullness {
      * `for (e in m.entrySet())` and `pool.submit({ -> ... })`.
      * Methods that return null for a missing value stay untrusted: `Map.get`, `Queue.poll`,
      * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`...
-     * The same goes for what Jackson, the Servlet API, the JDK's HTTP server and the libraries of NEVER_NULL_IN_LIBRARIES
-     * document or make non-null, such as `JsonNode.path`, `HttpServletRequest.getRequestURI`, `HttpExchange.getRequestURI`
-     * and `HttpResponse.ok`, while `JsonNode.get`, `getHeader`, `Headers.getFirst` and `BlockingHttpClient.retrieve` stay
-     * untrusted.
+     * The same goes for what Jackson, the Servlet API, the JDK's HTTP server, the libraries of NEVER_NULL_IN_LIBRARIES
+     * and the Quarkus stack document or make non-null, such as `JsonNode.path`, `HttpServletRequest.getRequestURI`,
+     * `HttpExchange.getRequestURI`, `HttpResponse.ok` and Panache's `list`, while `JsonNode.get`, `getHeader`,
+     * `Headers.getFirst`, `BlockingHttpClient.retrieve` and `firstResult` stay untrusted.
      *
      * @param hierarchy the class that declares the method, then its supertypes
      * @param pkg       the package of that class
@@ -357,7 +405,9 @@ public final class JavaNullness {
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)
                 || listed(NEVER_NULL_IN_HTTPSERVER, hierarchy, name + "/" + arity)
-                || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)) {
+                || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)
+                || NEVER_NULL_BUILDERS.contains(type) || listed(NEVER_NULL_IN_QUARKUS, hierarchy, name + "/" + arity)
+                || listed(NEVER_NULL_IN_QUARKUS, hierarchy, name)) {
             return true;
         }
         return switch (type) {
@@ -370,6 +420,10 @@ public final class JavaNullness {
             case "java.util.EnumSet", "java.util.logging.Logger" -> isStatic;
             // `HttpResponse.ok()`, `created(body)` and `status(code)` make a response.
             case "io.micronaut.http.HttpResponse" -> isStatic;
+            // The response builders of JAX-RS and Quarkus REST, `Response.status(404)` and `RestResponse.ok(body)`, JBoss
+            // Logging's `Logger.getLogger`, which finds or makes a logger, and RestAssured's `given()`, `when()` and `get(...)`.
+            case "jakarta.ws.rs.core.Response", "org.jboss.resteasy.reactive.RestResponse", "org.jboss.logging.Logger",
+                 "io.restassured.RestAssured" -> isStatic;
             // `wrap` and `allocate`, which reach the elements of a `CharArray` or `ByteArray`.
             case "java.nio.ByteBuffer", "java.nio.CharBuffer", "java.nio.ShortBuffer", "java.nio.IntBuffer", "java.nio.LongBuffer",
                  "java.nio.FloatBuffer", "java.nio.DoubleBuffer" -> isStatic;
