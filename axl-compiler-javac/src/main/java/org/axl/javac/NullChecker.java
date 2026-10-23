@@ -1461,7 +1461,9 @@ final class NullChecker implements TaskListener {
             boolean javaType = type instanceof DeclaredType declared && !PlatformValues.trustedType(declared.asElement(), trusted, elements);
             if (parent.getLeaf() instanceof MethodInvocationTree || parent.getLeaf() instanceof NewClassTree) {
                 Element method = trees.getElement(parent);
-                if (method == null) {
+                // A method that does not exist, as Kotlin's `xs.any({ ... })`, has an error of its own.
+                if (!(method instanceof ExecutableElement) || trees.getTypeMirror(parent) == null
+                        || trees.getTypeMirror(parent).getKind() == TypeKind.ERROR) {
                     return false;
                 }
                 if (declaredIn(method, "java.util.Optional") && OPTIONAL_COMBINATORS.contains(method.getSimpleName().toString())

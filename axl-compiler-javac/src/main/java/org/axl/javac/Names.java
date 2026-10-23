@@ -34,10 +34,20 @@ final class Names {
             Map.entry("len", "write `s.length()` for a string, `xs.size()` for a list"),
             Map.entry("str", "write `String.valueOf(x)`"));
 
-    // Kotlin's library functions on strings and lists, and what Java's classes have instead.
-    private static final Map<String, String> METHODS = Map.of("first", "write `getFirst()`", "last", "write `getLast()`",
-            "isNullOrEmpty", "write `s == null || s.isEmpty()`", "toInt", "write `Integer.parseInt(s)`",
-            "toDouble", "write `Double.parseDouble(s)`", "count", "write `size()`");
+    // Kotlin's library functions on strings and lists, and what Java's classes and pipes have instead.
+    private static final Map<String, String> METHODS = Map.ofEntries(
+            Map.entry("first", "write `getFirst()`, or for the first element that matches, `xs |> filter { ... } |> first`"),
+            Map.entry("last", "write `getLast()`"), Map.entry("isNullOrEmpty", "write `s == null || s.isEmpty()`"),
+            Map.entry("toInt", "write `Integer.parseInt(s)`"), Map.entry("toDouble", "write `Double.parseDouble(s)`"),
+            Map.entry("count", "write `size()`, or count the elements that match with `xs |> filter { ... } |> count`"),
+            Map.entry("isNotEmpty", "write `!xs.isEmpty()`"),
+            Map.entry("let", "keep the value in a `val` instead, and check one that may be null with `if (v != null) { ... }`"),
+            Map.entry("joinToString", "write `String.join(\", \", xs)`, after `xs |> map { it.toString() }` for elements that "
+                    + "are not strings"),
+            Map.entry("sumOf", "sum with a stream: `xs.stream().mapToLong({ it.amount }).sum()`"),
+            Map.entry("any", "end a pipe with `anyMatch`: `xs |> anyMatch { ... }`"),
+            Map.entry("all", "end a pipe with `allMatch`: `xs |> allMatch { ... }`"),
+            Map.entry("none", "end a pipe with `noneMatch`: `xs |> noneMatch { ... }`"));
 
     // Classes of java.lang, which need no import and so are not in JDK_TYPES.
     private static final List<String> LANG_TYPES = List.of("StringBuilder", "Math", "Integer", "Character", "System",

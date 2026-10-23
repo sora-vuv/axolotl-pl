@@ -1,0 +1,18 @@
+package app
+
+import java.util.List
+
+data class Line(val product: String, val amount: Long)
+
+// Kotlin's collection functions, which Java's lists do not have.
+fn joined(xs: List<String>) -> String = xs.joinToString(",")
+
+fn total(lines: List<Line>) -> Long = lines.sumOf({ it.amount })
+
+fn some(xs: List<String>) -> Boolean = xs.isNotEmpty()
+
+fn big(lines: List<Line>) -> Boolean = lines.any({ it.amount > 100L })
+
+fn firstBig(lines: List<Line>) -> Line = lines.first({ it.amount > 100L })
+
+fn size(s: String?) -> Int = s?.let({ it.length() }) ?: 0
