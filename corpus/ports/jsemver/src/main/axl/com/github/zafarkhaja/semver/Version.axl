@@ -1,0 +1,570 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's Version.
+package com.github.zafarkhaja.semver
+
+import com.github.zafarkhaja.semver.expr.ExpressionParser
+import java.io.InvalidObjectException
+import java.io.ObjectInputStream
+import java.io.Serializable
+import java.util.ArrayList
+import java.util.Comparator
+import java.util.List
+import java.util.Locale
+import java.util.Optional
+import java.util.function.Predicate
+
+private val IDENTIFIER_SEPARATOR = "."
+private val PRE_RELEASE_PREFIX = "-"
+private val BUILD_PREFIX = "+"
+
+// A comparator that sorts versions in increment order, from lowest to highest, ignoring build metadata.
+val INCREMENT_ORDER: Comparator<Version> = Version::compareToIgnoreBuildMetadata
+
+// A comparator that sorts versions in precedence order, from highest to lowest, ignoring build metadata.
+val PRECEDENCE_ORDER: Comparator<Version> = INCREMENT_ORDER.reversed()
+
+@Deprecated
+val BUILD_AWARE_ORDER: Comparator<Version> = Version::compareTo
+
+// The Version class is the main class of the library: an immutable SemVer 2.0.0 version.
+// The varargs methods of the original API are in the Java interface VersionArrays.
+@SuppressWarnings("serial")
+class Version private constructor(
+    private val major: Long,
+    private val minor: Long,
+    private val patch: Long,
+    private val preReleaseIds: List<String>,
+    private val buildIds: List<String>
+) : Comparable<Version>, Serializable, VersionArrays {
+
+    fn majorVersion() -> Long = major
+
+    fn minorVersion() -> Long = minor
+
+    fn patchVersion() -> Long = patch
+
+    fn preReleaseVersion() -> Optional<String> = Optional.ofNullable(joinIdentifiers(preReleaseIds))
+
+    fn buildMetadata() -> Optional<String> = Optional.ofNullable(joinIdentifiers(buildIds))
+
+    fn nextMajorVersion() -> Version = nextMajorVersion(List.of())
+
+    fn nextMajorVersion(ids: List<String>) -> Version = nextMajorVersion(safeIncrement(major), ids)
+
+    fn nextMajorVersion(major: Long, ids: List<String>) -> Version {
+        if (this.major >= nonNegative(major, "major")) {
+            throw IllegalStateException("This major version is higher or equivalent")
+        }
+        val preRelease = joinIdentifiers(ids)
+        return of(major, 0L, 0L, preRelease)
+    }
+
+    fn nextMinorVersion() -> Version = nextMinorVersion(List.of())
+
+    fn nextMinorVersion(ids: List<String>) -> Version = nextMinorVersion(safeIncrement(minor), ids)
+
+    fn nextMinorVersion(minor: Long, ids: List<String>) -> Version {
+        if (this.minor >= nonNegative(minor, "minor")) {
+            throw IllegalStateException("This minor version is higher or equivalent")
+        }
+        val preRelease = joinIdentifiers(ids)
+        return of(major, minor, 0L, preRelease)
+    }
+
+    fn nextPatchVersion() -> Version = nextPatchVersion(List.of())
+
+    fn nextPatchVersion(ids: List<String>) -> Version = nextPatchVersion(safeIncrement(patch), ids)
+
+    fn nextPatchVersion(patch: Long, ids: List<String>) -> Version {
+        if (this.patch >= nonNegative(patch, "patch")) {
+            throw IllegalStateException("This patch version is higher or equivalent")
+        }
+        val preRelease = joinIdentifiers(ids)
+        return of(major, minor, patch, preRelease)
+    }
+
+    fn nextPreReleaseVersion() -> Version = nextPreReleaseVersion(List.of())
+
+    fn nextPreReleaseVersion(ids: List<String>) -> Version {
+        if (!isPreRelease()) {
+            throw IllegalStateException("Not a pre-release version")
+        }
+        if (ids.isEmpty()) {
+            return Version(major, minor, patch, incrementIdentifiers(preReleaseIds), List.of())
+        }
+        val newPreReleaseIds = VersionParser.parsePreReleaseIds(String.join(IDENTIFIER_SEPARATOR, ids))
+        if (compareIdentifierArrays(preReleaseIds, newPreReleaseIds) >= 0) {
+            throw IllegalStateException("This pre-release version is higher or equivalent")
+        }
+        return Version(major, minor, patch, newPreReleaseIds, List.of())
+    }
+
+    fn toStableVersion() -> Version = if (isStable()) this else Version(major, minor, patch, List.of(), List.of())
+
+    fn withBuildMetadata(ids: List<String>) -> Version {
+        val newBuildIds = VersionParser.parseBuildIds(String.join(IDENTIFIER_SEPARATOR, nonEmpty(ids, "ids")))
+        return Version(major, minor, patch, preReleaseIds, newBuildIds)
+    }
+
+    fn withoutBuildMetadata() -> Version =
+        if (!buildMetadata().isPresent()) this else Version(major, minor, patch, preReleaseIds, List.of())
+
+    fn satisfies(predicate: Predicate<Version>) -> Boolean = nonNull(predicate, "predicate").test(this)
+
+    fn satisfies(expr: String) -> Boolean {
+        return satisfies(ExpressionParser.newInstance().parse(nonNull(expr, "expr")))
+    }
+
+    fn isPreRelease() -> Boolean = preReleaseVersion().isPresent()
+
+    fn isStable() -> Boolean = !isPreRelease()
+
+    fn isPublicApiStable() -> Boolean = isHigherThanOrEquivalentTo(of(1L))
+
+    fn isPublicApiCompatibleWith(other: Version) -> Boolean = isPublicApiStable() && isSameMajorVersionAs(other)
+
+    fn isSameMajorVersionAs(other: Version) -> Boolean {
+        nonNull(other, "other")
+        return major == other.major
+    }
+
+    fn isSameMinorVersionAs(other: Version) -> Boolean {
+        nonNull(other, "other")
+        return major == other.major && minor == other.minor
+    }
+
+    fn isSamePatchVersionAs(other: Version) -> Boolean {
+        nonNull(other, "other")
+        return major == other.major && minor == other.minor && patch == other.patch
+    }
+
+    fn isHigherThan(other: Version) -> Boolean = compareToIgnoreBuildMetadata(other) > 0
+
+    fn isHigherThanOrEquivalentTo(other: Version) -> Boolean = compareToIgnoreBuildMetadata(other) >= 0
+
+    fn isLowerThan(other: Version) -> Boolean = compareToIgnoreBuildMetadata(other) < 0
+
+    fn isLowerThanOrEquivalentTo(other: Version) -> Boolean = compareToIgnoreBuildMetadata(other) <= 0
+
+    fn isEquivalentTo(other: Version) -> Boolean = compareToIgnoreBuildMetadata(other) == 0
+
+    fn compareTo(other: Version) -> Int {
+        var result = compareToIgnoreBuildMetadata(other)
+        if (result != 0) {
+            return result
+        }
+        result = compareIdentifierArrays(buildIds, other.buildIds)
+        if (buildIds.isEmpty() || other.buildIds.isEmpty()) {
+            result = -1 * result
+        }
+        return result
+    }
+
+    fn compareToIgnoreBuildMetadata(other: Version) -> Int {
+        nonNull(other, "other")
+        var result = major - other.major
+        if (result == 0L) {
+            result = minor - other.minor
+            if (result == 0L) {
+                result = patch - other.patch
+                if (result == 0L) {
+                    return compareIdentifierArrays(preReleaseIds, other.preReleaseIds)
+                }
+            }
+        }
+        return if (result < 0L) -1 else 1
+    }
+
+    fn equals(other: Object?) -> Boolean {
+        if (this == other) {
+            return true
+        }
+        if (other !is Version) {
+            return false
+        }
+        return compareTo(other) == 0
+    }
+
+    fn hashCode() -> Int {
+        var hash = 5
+        hash = 97 * hash + Long.hashCode(major)
+        hash = 97 * hash + Long.hashCode(minor)
+        hash = 97 * hash + Long.hashCode(patch)
+        hash = 97 * hash + preReleaseIds.hashCode()
+        hash = 97 * hash + buildIds.hashCode()
+        return hash
+    }
+
+    fn toString() -> String {
+        val sb = StringBuilder()
+        sb.append(major)
+        sb.append(IDENTIFIER_SEPARATOR)
+        sb.append(minor)
+        sb.append(IDENTIFIER_SEPARATOR)
+        sb.append(patch)
+        preReleaseVersion().ifPresent({ r -> sb.append(PRE_RELEASE_PREFIX).append(r) })
+        buildMetadata().ifPresent({ b -> sb.append(BUILD_PREFIX).append(b) })
+        return sb.toString()
+    }
+
+    fn toBuilder() -> Builder {
+        val b = Builder()
+        b.setVersionCore(major, minor, patch)
+        preReleaseVersion().ifPresent({ b.setPreReleaseVersion(List.of(it)) })
+        buildMetadata().ifPresent({ b.setBuildMetadata(List.of(it)) })
+        return b
+    }
+
+    // Serialization goes through SerializationProxy, which keeps the string form.
+    private fn writeReplace() -> Object = SerializationProxy(toString())
+
+    private fn readObject(ois: ObjectInputStream) {
+        throw Checked.sneaky(InvalidObjectException("Proxy required"))
+    }
+
+    @Deprecated
+    fn getNormalVersion() -> String = String.format(Locale.ROOT, "%d.%d.%d", major, minor, patch)
+
+    @Deprecated
+    fn getMajorVersion() -> Int {
+        if (major > Integer.MAX_VALUE) {
+            throw RuntimeException("major > Integer.MAX_VALUE")
+        }
+        return Math.toIntExact(major)
+    }
+
+    @Deprecated
+    fn getMinorVersion() -> Int {
+        if (minor > Integer.MAX_VALUE) {
+            throw RuntimeException("minor > Integer.MAX_VALUE")
+        }
+        return Math.toIntExact(minor)
+    }
+
+    @Deprecated
+    fn getPatchVersion() -> Int {
+        if (patch > Integer.MAX_VALUE) {
+            throw RuntimeException("patch > Integer.MAX_VALUE")
+        }
+        return Math.toIntExact(patch)
+    }
+
+    @Deprecated
+    fn getPreReleaseVersion() -> String = preReleaseVersion().orElse("")
+
+    @Deprecated
+    fn getBuildMetadata() -> String = buildMetadata().orElse("")
+
+    @Deprecated
+    fn setPreReleaseVersion(preRelease: String) -> Version =
+        Version(major, minor, patch, VersionParser.parsePreReleaseIds(preRelease), List.of())
+
+    @Deprecated
+    fn setBuildMetadata(build: String) -> Version = withBuildMetadata(List.of(build))
+
+    @Deprecated
+    fn incrementMajorVersion() -> Version = nextMajorVersion()
+
+    @Deprecated
+    fn incrementMajorVersion(preRelease: String) -> Version = nextMajorVersion(List.of(preRelease))
+
+    @Deprecated
+    fn incrementMinorVersion() -> Version = nextMinorVersion()
+
+    @Deprecated
+    fn incrementMinorVersion(preRelease: String) -> Version = nextMinorVersion(List.of(preRelease))
+
+    @Deprecated
+    fn incrementPatchVersion() -> Version = nextPatchVersion()
+
+    @Deprecated
+    fn incrementPatchVersion(preRelease: String) -> Version = nextPatchVersion(List.of(preRelease))
+
+    @Deprecated
+    fn incrementPreReleaseVersion() -> Version = nextPreReleaseVersion()
+
+    @Deprecated
+    fn incrementBuildMetadata() -> Version {
+        if (!buildMetadata().isPresent()) {
+            throw IllegalStateException("Build metadata empty")
+        }
+        return Version(major, minor, patch, preReleaseIds, incrementIdentifiers(buildIds))
+    }
+
+    @Deprecated
+    fn greaterThan(other: Version) -> Boolean = isHigherThan(other)
+
+    @Deprecated
+    fn greaterThanOrEqualTo(other: Version) -> Boolean = isHigherThanOrEquivalentTo(other)
+
+    @Deprecated
+    fn lessThan(other: Version) -> Boolean = isLowerThan(other)
+
+    @Deprecated
+    fn lessThanOrEqualTo(other: Version) -> Boolean = isLowerThanOrEquivalentTo(other)
+
+    @Deprecated
+    fn compareWithBuildsTo(other: Version) -> Int = compareTo(other)
+}
+
+// A builder of versions. The varargs methods are in the Java interface BuilderArrays.
+class Builder private constructor(
+    private var major: Long,
+    private var minor: Long,
+    private var patch: Long,
+    private var preReleaseIds: List<String>,
+    private var buildIds: List<String>
+) : BuilderArrays {
+
+    constructor() = this(0L, 0L, 0L, List.of(), List.of())
+
+    @Deprecated
+    constructor(normal: String) = this(
+        nonNegative(normalPart(normal, 0), "major"),
+        nonNegative(normalPart(normal, 1), "minor"),
+        nonNegative(normalPart(normal, 2), "patch"),
+        List.of(),
+        List.of()
+    )
+
+    fn setVersionCore(major: Long) -> Builder = setVersionCore(major, 0L, 0L)
+
+    fn setVersionCore(major: Long, minor: Long) -> Builder = setVersionCore(major, minor, 0L)
+
+    fn setVersionCore(major: Long, minor: Long, patch: Long) -> Builder =
+        setMajorVersion(major).setMinorVersion(minor).setPatchVersion(patch)
+
+    fn setMajorVersion(major: Long) -> Builder {
+        this.major = nonNegative(major, "major")
+        return this
+    }
+
+    fn setMinorVersion(minor: Long) -> Builder {
+        this.minor = nonNegative(minor, "minor")
+        return this
+    }
+
+    fn setPatchVersion(patch: Long) -> Builder {
+        this.patch = nonNegative(patch, "patch")
+        return this
+    }
+
+    fn setPreReleaseVersion(ids: List<String>) -> Builder {
+        preReleaseIds = List.copyOf(nonEmpty(ids, "ids"))
+        return this
+    }
+
+    fn addPreReleaseIdentifiers(ids: List<String>) -> Builder {
+        if (preReleaseIds.isEmpty()) {
+            return setPreReleaseVersion(ids)
+        }
+        preReleaseIds = concat(preReleaseIds, nonEmpty(ids, "ids"))
+        return this
+    }
+
+    fn unsetPreReleaseVersion() -> Builder {
+        preReleaseIds = List.of()
+        return this
+    }
+
+    fn setBuildMetadata(ids: List<String>) -> Builder {
+        buildIds = List.copyOf(nonEmpty(ids, "ids"))
+        return this
+    }
+
+    fn addBuildIdentifiers(ids: List<String>) -> Builder {
+        if (buildIds.isEmpty()) {
+            return setBuildMetadata(ids)
+        }
+        buildIds = concat(buildIds, nonEmpty(ids, "ids"))
+        return this
+    }
+
+    fn unsetBuildMetadata() -> Builder {
+        buildIds = List.of()
+        return this
+    }
+
+    fn build() -> Version = of(major, minor, patch, joinIdentifiers(preReleaseIds), joinIdentifiers(buildIds))
+
+    @Deprecated
+    fn setNormalVersion(normal: String) -> Builder =
+        setVersionCore(normalPart(normal, 0), normalPart(normal, 1), normalPart(normal, 2))
+}
+
+private class SerializationProxy(private val version: String) : Serializable {
+    private fn readResolve() -> Object = parse(version)
+}
+
+fn parse(version: String) -> Version = parse(version, true)
+
+fn parse(version: String, strictly: Boolean) -> Version =
+    VersionParser.parseValidSemVer(nonNull(version, "version"), strictly)
+
+fn tryParse(version: String) -> Optional<Version> = tryParse(version, true)
+
+fn tryParse(version: String, strictly: Boolean) -> Optional<Version> {
+    val result: Result<Version, RuntimeException> = attempt parse(version, strictly) else e: RuntimeException -> e
+    if (result is Err) {
+        return Optional.empty()
+    }
+    return Optional.of(result.value())
+}
+
+fn isValid(version: String) -> Boolean = isValid(version, true)
+
+fn isValid(version: String, strictly: Boolean) -> Boolean = tryParse(version, strictly).isPresent()
+
+fn of(major: Long) -> Version = of(major, 0L, 0L, null, null)
+
+fn of(major: Long, preRelease: String?) -> Version = of(major, 0L, 0L, preRelease, null)
+
+fn of(major: Long, preRelease: String?, build: String?) -> Version = of(major, 0L, 0L, preRelease, build)
+
+fn of(major: Long, minor: Long) -> Version = of(major, minor, 0L, null, null)
+
+fn of(major: Long, minor: Long, preRelease: String?) -> Version = of(major, minor, 0L, preRelease, null)
+
+fn of(major: Long, minor: Long, preRelease: String?, build: String?) -> Version = of(major, minor, 0L, preRelease, build)
+
+fn of(major: Long, minor: Long, patch: Long) -> Version = of(major, minor, patch, null, null)
+
+fn of(major: Long, minor: Long, patch: Long, preRelease: String?) -> Version = of(major, minor, patch, preRelease, null)
+
+fn of(major: Long, minor: Long, patch: Long, preRelease: String?, build: String?) -> Version =
+    ofIds(major, minor, patch, preReleaseIdsOf(preRelease), buildIdsOf(build))
+
+// The constructor of the original, which the parser calls with identifiers it has parsed.
+fn ofIds(major: Long, minor: Long, patch: Long, preReleaseIds: List<String>, buildIds: List<String>) -> Version =
+    Version(
+        nonNegative(major, "major"),
+        nonNegative(minor, "minor"),
+        nonNegative(patch, "patch"),
+        List.copyOf(preReleaseIds),
+        List.copyOf(buildIds)
+    )
+
+@Deprecated
+fn valueOf(version: String) -> Version = parse(version)
+
+@Deprecated
+fn forIntegers(major: Int) -> Version = of(major)
+
+@Deprecated
+fn forIntegers(major: Int, minor: Int) -> Version = of(major, minor)
+
+@Deprecated
+fn forIntegers(major: Int, minor: Int, patch: Int) -> Version = of(major, minor, patch)
+
+private fn preReleaseIdsOf(preRelease: String?) -> List<String> {
+    if (preRelease == null) {
+        return List.of()
+    }
+    return VersionParser.parsePreReleaseIds(preRelease)
+}
+
+private fn buildIdsOf(build: String?) -> List<String> {
+    if (build == null) {
+        return List.of()
+    }
+    return VersionParser.parseBuildIds(build)
+}
+
+private fn safeIncrement(l: Long) -> Long = Math.incrementExact(l)
+
+private fn joinIdentifiers(ids: List<String>) -> String? = if (ids.isEmpty()) null else String.join(IDENTIFIER_SEPARATOR, ids)
+
+private fn concat(ids1: List<String>, ids2: List<String>) -> List<String> {
+    val ids = ArrayList<String>(ids1)
+    ids.addAll(ids2)
+    return List.copyOf(ids)
+}
+
+private fn normalPart(normal: String, index: Int) -> Long {
+    val parts = List.of(nonNull(normal, "normal").split("\\" + IDENTIFIER_SEPARATOR))
+    if (index > 0 && parts.size() <= index) {
+        return 0L
+    }
+    return Long.parseLong(parts.get(index))
+}
+
+private fn incrementIdentifiers(ids: List<String>) -> List<String> {
+    val newIds = ArrayList<String>(ids)
+    val lastId = ids.get(ids.size() - 1)
+    if (isNumeric(lastId)) {
+        newIds.set(newIds.size() - 1, String.valueOf(safeIncrement(Long.parseLong(lastId))))
+    } else {
+        newIds.add(String.valueOf(1))
+    }
+    return List.copyOf(newIds)
+}
+
+private fn compareIdentifierArrays(thisIds: List<String>, otherIds: List<String>) -> Int {
+    if (thisIds.isEmpty() && otherIds.isEmpty()) {
+        return 0
+    }
+    if (thisIds.isEmpty() || otherIds.isEmpty()) {
+        return if (thisIds.isEmpty()) 1 else -1
+    }
+    var result = 0
+    val minLength = Math.min(thisIds.size(), otherIds.size())
+    for (i in 0 until minLength) {
+        result = compareIdentifiers(thisIds.get(i), otherIds.get(i))
+        if (result != 0) {
+            break
+        }
+    }
+    if (result == 0) {
+        result = thisIds.size() - otherIds.size()
+    }
+    return result
+}
+
+private fn compareIdentifiers(thisId: String, otherId: String) -> Int {
+    if (isNumeric(thisId) && isNumeric(otherId)) {
+        return Long.valueOf(thisId).compareTo(Long.valueOf(otherId))
+    }
+    return thisId.compareTo(otherId)
+}
+
+private fn isNumeric(id: String) -> Boolean {
+    if (id.startsWith("0")) {
+        return false
+    }
+    return id.chars().allMatch(Character::isDigit)
+}
+
+// The checks of Version.Validators in the original, a nested class with static methods, which Axolotl cannot
+// declare. They are public because the Java interfaces VersionArrays and BuilderArrays use them.
+fn nonNegative(arg: Long, name: String) -> Long {
+    if (arg < 0L) {
+        throw IllegalArgumentException(name + " must not be negative")
+    }
+    return arg
+}
+
+fn nonNull<T : Object>(arg: T?, name: String) -> T = arg ?: throw IllegalArgumentException(name + " must not be null")
+
+fn nonEmpty(arg: List<String>, name: String) -> List<String> {
+    if (arg.isEmpty()) {
+        throw IllegalArgumentException(name + " must not be empty")
+    }
+    return arg
+}
+
+fn zeroOrMoreNonNulls(arg: List<String?>?, name: String) -> List<String> {
+    val ids = nonNull(arg, name)
+    for (id in ids) {
+        if (id == null) {
+            throw IllegalArgumentException(name + " must not contain null")
+        }
+    }
+    return ids |> filter { it != null }
+}
+
+fn oneOrMoreNonNulls(arg: List<String?>?, name: String) -> List<String> {
+    if (nonNull(arg, name).isEmpty()) {
+        throw IllegalArgumentException(name + " must not be empty")
+    }
+    return zeroOrMoreNonNulls(arg, name)
+}

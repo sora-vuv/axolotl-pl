@@ -1,0 +1,29 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+// Constants used in both parser and printer. The types of the character constants are left to inference, which makes
+// them Java `char` fields, as in the original.
+val BACKSLASH = '\\'
+val BACKSPACE = '\b'
+val COMMA = ","
+val COMMENT = '#'
+val CR = '\r'
+val CRLF = "\r\n"
+val DOUBLE_QUOTE_CHAR: Character = '"'
+val EMPTY = ""
+val FF = '\f'
+val LF = '\n'
+val LINE_SEPARATOR = "\u2028"
+val NEXT_LINE = "\u0085"
+val PARAGRAPH_SEPARATOR = "\u2029"
+val PIPE = '|'
+val RS = '\u001e'
+val SP = ' '
+val SQL_NULL_STRING = "\\N"
+val TAB = '\t'
+val UNDEFINED = -2
+val US = '\u001f'
+val EOF = -1
+
+// Java's `(char) i`: Axolotl has no casts and no bit operators.
+fn toChar(i: Int) -> Character = Character.toString(Math.floorMod(i, 65536)).charAt(0)

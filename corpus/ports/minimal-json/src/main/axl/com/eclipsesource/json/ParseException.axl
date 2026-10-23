@@ -1,0 +1,19 @@
+// Copyright (c) 2013, 2016 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+// An unchecked exception to indicate that an input does not qualify as valid JSON.
+class ParseException(private val message: String, private val location: Location) :
+    RuntimeException(message + " at " + location) {
+
+    // Returns the location at which the error occurred.
+    fn getLocation() -> Location = location
+
+    @Deprecated
+    fn getOffset() -> Int = location.offset
+
+    @Deprecated
+    fn getLine() -> Int = location.line
+
+    @Deprecated
+    fn getColumn() -> Int = location.column
+}

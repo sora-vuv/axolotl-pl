@@ -1,0 +1,22 @@
+// Copyright (c) 2016 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+// An immutable object that represents a location in the parsed text.
+class Location(val offset: Int, val line: Int, val column: Int) {
+    fn toString() -> String = line + ":" + column
+
+    fn hashCode() -> Int = offset
+
+    fn equals(obj: Object?) -> Boolean {
+        if (this == obj) {
+            return true
+        }
+        if (obj == null || getClass() != obj.getClass()) {
+            return false
+        }
+        if (obj !is Location) {
+            return false
+        }
+        return offset == obj.offset && column == obj.column && line == obj.line
+    }
+}

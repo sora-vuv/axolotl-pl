@@ -1,0 +1,63 @@
+package com.github.difflib.patch
+
+import java.io.Serializable
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+
+// Holds the information about the part of text involved in the diff process: its position in the
+// text, the lines and the positions of the changed lines.
+class Chunk<T>(private val position: Int, private val initialLines: List<T>, private val initialChangePosition: List<Int>?) : Serializable {
+    constructor(position: Int, lines: List<T>) = this(position, lines, null)
+
+    private var lines: List<T> = ArrayList<T>(initialLines)
+    private val changePosition: List<Int>? = if (initialChangePosition != null) ArrayList<Int>(initialChangePosition) else null
+
+    // Verifies that this chunk's saved text matches the corresponding text in the given sequence.
+    fn verifyChunk(target: List<T>) -> VerifyChunk = verifyChunk(target, 0, getPosition())
+
+    fn verifyChunk(target: List<T>, fuzz: Int, position: Int) -> VerifyChunk {
+        val startIndex = fuzz
+        val lastIndex = size() - fuzz
+        val last = position + size() - 1
+        if (position + fuzz > target.size() || last - fuzz >= target.size()) {
+            return VerifyChunk.POSITION_OUT_OF_TARGET
+        }
+        var i = startIndex
+        while (i < lastIndex) {
+            if (!Objects.equals(target.get(position + i), lines.get(i))) {
+                return VerifyChunk.CONTENT_DOES_NOT_MATCH_TARGET
+            }
+            i += 1
+        }
+        return VerifyChunk.OK
+    }
+
+    fn getPosition() -> Int = position
+
+    fn setLines(lines: List<T>) {
+        this.lines = lines
+    }
+
+    fn getLines() -> List<T> = lines
+
+    fn getChangePosition() -> List<Int>? = changePosition
+
+    fn size() -> Int = lines.size()
+
+    // Returns the index of the last line of the chunk.
+    fn last() -> Int = getPosition() + size() - 1
+
+    fn hashCode() -> Int = Objects.hash(lines, position, size())
+
+    fn equals(obj: Object?) -> Boolean {
+        if (obj !is Chunk) {
+            return false
+        }
+        return lines.equals(obj.getLines()) && position == obj.getPosition()
+    }
+
+    fn toString() -> String = "[position: " + position + ", size: " + size() + ", lines: " + lines + "]"
+}
+
+private val serialVersionUID: Long = 1L

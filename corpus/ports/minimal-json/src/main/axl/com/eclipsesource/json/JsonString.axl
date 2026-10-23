@@ -1,0 +1,33 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.util.Objects
+
+// The explicit check keeps the original message; with the compiler's parameter checks (the default) it is never
+// reached, since their message comes first.
+class JsonString(private val text: String) : JsonValue() {
+    private val string: String = Objects.requireNonNull(text, "string is null")
+
+    fn write(writer: JsonWriter) {
+        writer.writeString(string)
+    }
+
+    fn isString() -> Boolean = true
+
+    fn asString() -> String = string
+
+    fn hashCode() -> Int = string.hashCode()
+
+    fn equals(object: Object?) -> Boolean {
+        if (this == object) {
+            return true
+        }
+        if (object == null || getClass() != object.getClass()) {
+            return false
+        }
+        if (object !is JsonString) {
+            return false
+        }
+        return string.equals(object.string)
+    }
+}

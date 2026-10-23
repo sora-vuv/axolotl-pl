@@ -1,0 +1,240 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.ExpressionParser.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.Parser
+import com.github.zafarkhaja.semver.Version
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.eq
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.gt
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.gte
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.lt
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.lte
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.neq
+import fn com.github.zafarkhaja.semver.expr.CompositeExpression.not
+import com.github.zafarkhaja.semver.expr.Token.Type
+import com.github.zafarkhaja.semver.util.Stream
+import com.github.zafarkhaja.semver.util.Stream.ElementType
+import com.github.zafarkhaja.semver.util.UnexpectedElementException
+import java.util.ArrayList
+import java.util.EnumSet
+import java.util.List
+
+// A parser for the SemVer expressions, a hand-written recursive descent over the tokens of the lexer.
+class ExpressionParser(private val lexer: Lexer) : Parser<Expression> {
+    // Set by parse(); the empty stream stands for "not parsing yet".
+    private var tokens: Stream<Token> = Stream<Token>(List.of())
+
+    fn parse(input: String) -> Expression {
+        tokens = lexer.tokenize(input)
+        val expr = parseSemVerExpression()
+        consumeNextToken(List.of(Type.EOI))
+        return expr
+    }
+
+    private fn parseSemVerExpression() -> CompositeExpression {
+        if (tokens.positiveLookahead(List.of(Type.NOT))) {
+            tokens.consume()
+            consumeNextToken(List.of(Type.LEFT_PAREN))
+            val expr = not(parseSemVerExpression())
+            consumeNextToken(List.of(Type.RIGHT_PAREN))
+            return parseMoreExpressions(expr)
+        }
+        if (tokens.positiveLookahead(List.of(Type.LEFT_PAREN))) {
+            consumeNextToken(List.of(Type.LEFT_PAREN))
+            val expr = parseSemVerExpression()
+            consumeNextToken(List.of(Type.RIGHT_PAREN))
+            return parseMoreExpressions(expr)
+        }
+        return parseMoreExpressions(parseRange())
+    }
+
+    private fn parseMoreExpressions(expr: CompositeExpression) -> CompositeExpression {
+        if (tokens.positiveLookahead(List.of(Type.AND))) {
+            tokens.consume()
+            return expr.and(parseSemVerExpression())
+        }
+        if (tokens.positiveLookahead(List.of(Type.OR))) {
+            tokens.consume()
+            return expr.or(parseSemVerExpression())
+        }
+        return expr
+    }
+
+    private fn parseRange() -> CompositeExpression {
+        if (tokens.positiveLookahead(List.of(Type.TILDE))) {
+            return parseTildeRange()
+        } else if (tokens.positiveLookahead(List.of(Type.CARET))) {
+            return parseCaretRange()
+        } else if (isWildcardRange()) {
+            return parseWildcardRange()
+        } else if (isHyphenRange()) {
+            return parseHyphenRange()
+        } else if (isPartialVersionRange()) {
+            return parsePartialVersionRange()
+        }
+        return parseComparisonRange()
+    }
+
+    private fn parseComparisonRange() -> CompositeExpression {
+        val token = tokens.lookahead()
+        return when (token?.type) {
+            Type.EQUAL -> {
+                tokens.consume()
+                eq(parseVersion())
+            }
+            Type.NOT_EQUAL -> {
+                tokens.consume()
+                neq(parseVersion())
+            }
+            Type.GREATER -> {
+                tokens.consume()
+                gt(parseVersion())
+            }
+            Type.GREATER_EQUAL -> {
+                tokens.consume()
+                gte(parseVersion())
+            }
+            Type.LESS -> {
+                tokens.consume()
+                lt(parseVersion())
+            }
+            Type.LESS_EQUAL -> {
+                tokens.consume()
+                lte(parseVersion())
+            }
+            else -> eq(parseVersion())
+        }
+    }
+
+    private fn parseTildeRange() -> CompositeExpression {
+        consumeNextToken(List.of(Type.TILDE))
+        val major = consumeNextNumeric()
+        if (!tokens.positiveLookahead(List.of(Type.DOT))) {
+            val lo = Version.of(major)
+            return gte(lo).and(lt(lo.nextMajorVersion()))
+        }
+        consumeNextToken(List.of(Type.DOT))
+        val minor = consumeNextNumeric()
+        if (!tokens.positiveLookahead(List.of(Type.DOT))) {
+            val lo = Version.of(major, minor)
+            return gte(lo).and(lt(lo.nextMinorVersion()))
+        }
+        consumeNextToken(List.of(Type.DOT))
+        val patch = consumeNextNumeric()
+        val lo = Version.of(major, minor, patch)
+        return gte(lo).and(lt(lo.nextMinorVersion()))
+    }
+
+    private fn parseCaretRange() -> CompositeExpression {
+        consumeNextToken(List.of(Type.CARET))
+        val major = consumeNextNumeric()
+        if (!tokens.positiveLookahead(List.of(Type.DOT))) {
+            val lo = Version.of(major)
+            return gte(lo).and(lt(lo.nextMajorVersion()))
+        }
+        consumeNextToken(List.of(Type.DOT))
+        val minor = consumeNextNumeric()
+        if (!tokens.positiveLookahead(List.of(Type.DOT))) {
+            val lo = Version.of(major, minor)
+            val hi = if (major > 0L) lo.nextMajorVersion() else lo.nextMinorVersion()
+            return gte(lo).and(lt(hi))
+        }
+        consumeNextToken(List.of(Type.DOT))
+        val patch = consumeNextNumeric()
+        val lo = Version.of(major, minor, patch)
+        val gte = gte(lo)
+        if (major > 0L) {
+            return gte.and(lt(lo.nextMajorVersion()))
+        } else if (minor > 0L) {
+            return gte.and(lt(lo.nextMinorVersion()))
+        } else if (patch > 0L) {
+            return gte.and(lt(lo.nextPatchVersion()))
+        }
+        return eq(lo)
+    }
+
+    private fn isWildcardRange() -> Boolean = isVersionFollowedBy(Type.WILDCARD)
+
+    private fn parseWildcardRange() -> CompositeExpression {
+        if (tokens.positiveLookahead(List.of(Type.WILDCARD))) {
+            tokens.consume()
+            return gte(Version.of(0L, 0L, 0L))
+        }
+        val major = consumeNextNumeric()
+        consumeNextToken(List.of(Type.DOT))
+        if (tokens.positiveLookahead(List.of(Type.WILDCARD))) {
+            tokens.consume()
+            val lo = Version.of(major)
+            return gte(lo).and(lt(lo.nextMajorVersion()))
+        }
+        val minor = consumeNextNumeric()
+        consumeNextToken(List.of(Type.DOT))
+        consumeNextToken(List.of(Type.WILDCARD))
+        val lo = Version.of(major, minor)
+        return gte(lo).and(lt(lo.nextMinorVersion()))
+    }
+
+    private fn isHyphenRange() -> Boolean = isVersionFollowedBy(Type.HYPHEN)
+
+    private fn parseHyphenRange() -> CompositeExpression {
+        val gte = gte(parseVersion())
+        consumeNextToken(List.of(Type.HYPHEN))
+        return gte.and(lte(parseVersion()))
+    }
+
+    private fn isPartialVersionRange() -> Boolean {
+        if (!tokens.positiveLookahead(List.of(Type.NUMERIC))) {
+            return false
+        }
+        val expected = EnumSet.complementOf(EnumSet.of(Type.NUMERIC, Type.DOT))
+        return tokens.positiveLookaheadUntil(5, ArrayList<Type>(expected))
+    }
+
+    private fn parsePartialVersionRange() -> CompositeExpression {
+        val major = consumeNextNumeric()
+        if (!tokens.positiveLookahead(List.of(Type.DOT))) {
+            val lo = Version.of(major)
+            return gte(lo).and(lt(lo.nextMajorVersion()))
+        }
+        consumeNextToken(List.of(Type.DOT))
+        val minor = consumeNextNumeric()
+        val lo = Version.of(major, minor)
+        return gte(lo).and(lt(lo.nextMinorVersion()))
+    }
+
+    private fn parseVersion() -> Version {
+        val major = consumeNextNumeric()
+        var minor = 0L
+        if (tokens.positiveLookahead(List.of(Type.DOT))) {
+            tokens.consume()
+            minor = consumeNextNumeric()
+        }
+        var patch = 0L
+        if (tokens.positiveLookahead(List.of(Type.DOT))) {
+            tokens.consume()
+            patch = consumeNextNumeric()
+        }
+        return Version.of(major, minor, patch)
+    }
+
+    private fn isVersionFollowedBy(type: ElementType<Token>) -> Boolean {
+        val expected = EnumSet.of(Type.NUMERIC, Type.DOT)
+        val it = tokens.iterator()
+        var lookahead: Token? = null
+        while (it.hasNext()) {
+            val next = it.next()
+            lookahead = next
+            if (!expected.contains(next.type)) {
+                break
+            }
+        }
+        return type.isMatchedBy(lookahead)
+    }
+
+    private fn consumeNextToken(expected: List<Type>) -> Token? =
+        attempt tokens.consume(expected) else e: UnexpectedElementException -> throw UnexpectedTokenException(e)
+
+    private fn consumeNextNumeric() -> Long = Long.parseLong(consumeNextToken(List.of(Type.NUMERIC))!!.lexeme)
+}
+
+fn newInstance() -> Parser<Expression> = ExpressionParser(Lexer())

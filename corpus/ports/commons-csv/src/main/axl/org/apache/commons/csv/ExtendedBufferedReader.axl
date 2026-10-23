@@ -1,0 +1,237 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.IOException
+import java.io.Reader
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CharsetEncoder
+import val org.apache.commons.csv.Constants.CR
+import val org.apache.commons.csv.Constants.EOF
+import val org.apache.commons.csv.Constants.LF
+import val org.apache.commons.csv.Constants.UNDEFINED
+import fn org.apache.commons.csv.Constants.toChar
+import org.apache.commons.io.input.UnsynchronizedBufferedReader
+
+private fn measureBomLength(encoder: CharsetEncoder) -> Int {
+    val r: Result<Int, CharacterCodingException> = attempt Math.max(0, 2 * encodedLength(encoder, "a") - encodedLength(encoder, "aa"))
+        else e: CharacterCodingException -> e
+    return r.getOrElse(0)
+}
+
+private fn encodedLength(encoder: CharsetEncoder, chars: String) -> Int =
+    attempt encoder.encode(CharBuffer.wrap(chars)).limit() else e: CharacterCodingException -> throw Checked.sneaky(e)
+
+// A special buffered reader which supports sophisticated read access.
+//
+// In particular the reader supports a look-ahead option, which allows you to see the next char returned by read().
+// The original extends UnsynchronizedBufferedReader and calls `super`; Axolotl has no `super` calls, so this class
+// extends Reader and delegates to an UnsynchronizedBufferedReader.
+class ExtendedBufferedReader(private val reader: Reader, private val charset: Charset?, private val trackBytes: Boolean) : Reader() {
+    private val input = UnsynchronizedBufferedReader(reader)
+
+    // The last char returned
+    private var lastChar: Int = UNDEFINED
+    private var lastCharMark: Int = UNDEFINED
+
+    // The count of EOLs (CR/LF/CRLF) seen so far
+    private var lineNumber = 0L
+    private var lineNumberMark = 0L
+
+    // The position, which is the number of characters read so far
+    private var position = 0L
+    private var positionMark = 0L
+
+    // The number of bytes read so far.
+    private var bytesRead = 0L
+    private var bytesReadMark = 0L
+
+    // Encoder for calculating the number of bytes for each character read.
+    private val encoder: CharsetEncoder? = if (charset != null && trackBytes) charset.newEncoder() else null
+    private val bomLength = if (encoder != null) measureBomLength(encoder) else 0
+
+    // UnsynchronizedReader keeps this flag for isClosed().
+    private var closed = false
+
+    // Constructs a new instance using the default buffer size.
+    constructor(reader: Reader) = this(reader, null, false)
+
+    // Closes the stream.
+    fn close() {
+        // Set ivars before calling super close() in case close() throws an IOException.
+        lastChar = EOF
+        closed = true
+        attempt input.close() else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    // Tests whether this reader is closed.
+    fn isClosed() -> Boolean = closed
+
+    // Gets the number of bytes read by the reader.
+    fn getBytesRead() -> Long = bytesRead
+
+    // Gets the byte length of the given characters.
+    private fn getEncodedCharLength(buf: CharArray, offset: Int, length: Int) -> Long {
+        val chars = CharBuffer.wrap(buf)
+        var len = 0L
+        var previous = lastChar
+        for (i in offset until offset + length) {
+            val current: Int = chars.get(i)
+            len += getEncodedCharLength(previous, current)
+            previous = current
+        }
+        return len
+    }
+
+    // Gets the byte length of the given character, with the encoder this reader was constructed with.
+    private fn getEncodedCharLength(previous: Int, current: Int) -> Int {
+        val enc = encoder!!
+        val cChar = toChar(current)
+        val lChar = toChar(previous)
+        if (!Character.isSurrogate(cChar)) {
+            return encodedLength(enc, cChar.toString()) - bomLength
+        }
+        if (Character.isHighSurrogate(cChar)) {
+            // Move on to the next char (low surrogate)
+            return 0
+        }
+        if (Character.isSurrogatePair(lChar, cChar)) {
+            return encodedLength(enc, "" + lChar + cChar) - bomLength
+        }
+        throw Checked.sneaky(CharacterCodingException())
+    }
+
+    // Returns the last character that was read as an integer (0 to 65535), -1 for end of stream, or -2 (UNDEFINED)
+    // if no character has been read yet.
+    fn getLastChar() -> Int = lastChar
+
+    // Returns the current line number
+    fn getLineNumber() -> Long {
+        // Check if we are at EOL or EOF or just starting
+        if (lastChar == CR || lastChar == LF || lastChar == UNDEFINED || lastChar == EOF) {
+            return lineNumber // counter is accurate
+        }
+        return lineNumber + 1 // Allow for counter being incremented only at EOL
+    }
+
+    // Gets the character position in the reader.
+    fn getPosition() -> Long = position
+
+    fn markSupported() -> Boolean = true
+
+    fn ready() -> Boolean = attempt input.ready() else e: IOException -> throw Checked.sneaky(e)
+
+    fn mark(readAheadLimit: Int) {
+        lineNumberMark = lineNumber
+        lastCharMark = lastChar
+        positionMark = position
+        bytesReadMark = bytesRead
+        attempt input.mark(readAheadLimit) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    // Returns the next character in the current reader without consuming it.
+    fn peek() -> Int = attempt input.peek() else e: IOException -> throw Checked.sneaky(e)
+
+    // Populates the buffer with the next buf.length characters in the current reader without consuming them.
+    fn peek(array: CharArray) -> Int {
+        val length = array.length
+        if (length == 0) {
+            return 0
+        }
+        mark(length)
+        var len = 0
+        while (len < length) {
+            val more = read(array, len, length - len)
+            if (more == EOF) {
+                break
+            }
+            len += more
+        }
+        reset()
+        return if (len == 0) EOF else len
+    }
+
+    fn read() -> Int {
+        val current = attempt input.read() else e: IOException -> throw Checked.sneaky(e)
+        if (current == CR || (current == LF && lastChar != CR) ||
+            (current == EOF && lastChar != CR && lastChar != LF && lastChar != EOF)) {
+            lineNumber += 1
+        }
+        if (encoder != null && current != EOF) {
+            bytesRead += getEncodedCharLength(lastChar, current)
+        }
+        lastChar = current
+        position += 1
+        return lastChar
+    }
+
+    fn read(buf: CharArray, offset: Int, length: Int) -> Int {
+        if (length == 0) {
+            return 0
+        }
+        var len = readRaw(buf, offset, length)
+        while (len > 0 && len < length) {
+            val more = readRaw(buf, offset + len, length - len)
+            if (more == EOF) {
+                break
+            }
+            len += more
+        }
+        if (encoder != null && len > 0) {
+            bytesRead += getEncodedCharLength(buf, offset, len)
+        }
+        if (len > 0) {
+            val chars = CharBuffer.wrap(buf)
+            for (i in offset until offset + len) {
+                val ch = chars.get(i)
+                if (ch == LF) {
+                    val before: Int = if (i > offset) chars.get(i - 1) else lastChar
+                    if (before != CR) {
+                        lineNumber += 1
+                    }
+                } else if (ch == CR) {
+                    lineNumber += 1
+                }
+            }
+            lastChar = chars.get(offset + len - 1)
+        } else if (len == EOF) {
+            lastChar = EOF
+        }
+        position += len
+        return len
+    }
+
+    private fn readRaw(buf: CharArray, offset: Int, length: Int) -> Int =
+        attempt input.read(buf, offset, length) else e: IOException -> throw Checked.sneaky(e)
+
+    // Gets the next line, dropping the line terminator(s), or null at the end of the stream.
+    fn readLine() -> String? {
+        if (peek() == EOF) {
+            return null
+        }
+        val buffer = StringBuilder()
+        while (true) {
+            val current = read()
+            if (current == CR) {
+                val next = peek()
+                if (next == LF) {
+                    read()
+                }
+            }
+            if (current == EOF || current == LF || current == CR) {
+                break
+            }
+            buffer.append(toChar(current))
+        }
+        return buffer.toString()
+    }
+
+    fn reset() {
+        lineNumber = lineNumberMark
+        lastChar = lastCharMark
+        position = positionMark
+        bytesRead = bytesReadMark
+        attempt input.reset() else e: IOException -> throw Checked.sneaky(e)
+    }
+}

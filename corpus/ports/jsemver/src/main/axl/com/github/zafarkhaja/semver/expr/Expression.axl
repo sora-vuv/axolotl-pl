@@ -1,0 +1,13 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.Expression.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.Version
+import java.util.function.Predicate
+
+// The base interface of the expressions, which are predicates over versions.
+interface Expression : Predicate<Version> {
+    fn interpret(version: Version) -> Boolean
+
+    fn test(version: Version) -> Boolean = interpret(version)
+}

@@ -1,0 +1,57 @@
+package com.github.difflib.unifieddiff
+
+import com.github.difflib.patch.PatchFailedException
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.function.Predicate
+
+// PORT: applyPatchTo, which throws PatchFailedException, comes from UnifiedDiffApi.
+class UnifiedDiff : UnifiedDiffApi {
+    private var header: String? = null
+    private var tail: String? = null
+    private val files = ArrayList<UnifiedDiffFile>()
+
+    fn getHeader() -> String? = header
+
+    fn setHeader(header: String?) {
+        this.header = header
+    }
+
+    fn addFile(file: UnifiedDiffFile) {
+        files.add(file)
+    }
+
+    fn getFiles() -> List<UnifiedDiffFile> = Collections.unmodifiableList(files)
+
+    fn setTailTxt(tailTxt: String?) {
+        this.tail = tailTxt
+    }
+
+    fn getTail() -> String? = tail
+
+    fn tryApplyPatchTo(findFile: Predicate<String?>, originalLines: List<String>) -> Result<List<String>, PatchFailedException> {
+        val file = files |> filter { findFile.test(it.getFromFile()) } |> first
+        if (file == null) {
+            return Ok(originalLines)
+        }
+        return attempt file.getPatch().applyTo(originalLines) else e: PatchFailedException -> e
+    }
+}
+
+// Create a new UnifiedDiff with a header, a tail and the files.
+// PORT: `UnifiedDiffFile... files` in Java; Axolotl has no varargs, so there are overloads for none, one
+// file and a list.
+fn from(header: String?, tail: String?, files: List<UnifiedDiffFile>) -> UnifiedDiff {
+    val diff = UnifiedDiff()
+    diff.setHeader(header)
+    diff.setTailTxt(tail)
+    for (file in files) {
+        diff.addFile(file)
+    }
+    return diff
+}
+
+fn from(header: String?, tail: String?) -> UnifiedDiff = from(header, tail, List.of())
+
+fn from(header: String?, tail: String?, file: UnifiedDiffFile) -> UnifiedDiff = from(header, tail, List.of(file))

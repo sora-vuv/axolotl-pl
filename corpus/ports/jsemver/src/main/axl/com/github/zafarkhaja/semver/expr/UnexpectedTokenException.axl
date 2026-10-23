@@ -1,0 +1,42 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.UnexpectedTokenException.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.ParseException
+import com.github.zafarkhaja.semver.expr.Token.Type
+import com.github.zafarkhaja.semver.util.Stream.ElementType
+import com.github.zafarkhaja.semver.util.UnexpectedElementException
+import java.util.List
+
+private val serialVersionUID: Long = 0L
+
+// Thrown when the parser meets a token it did not expect.
+// getExpectedTokenTypes(), which gives an array, is in the Java interface UnexpectedTokenArrays.
+class UnexpectedTokenException(
+    private val unexpected: Token?,
+    private val expected: List<Type>
+) : ParseException(createMessage(unexpected, expected)), UnexpectedTokenArrays {
+
+    constructor(cause: UnexpectedElementException) = this(
+        tokenOf(cause.getUnexpectedElement()),
+        tokenTypesOf(cause.getExpectedElementTypes())
+    )
+
+    fn getUnexpectedToken() -> Token? = unexpected
+
+    fn expectedTokenTypes() -> List<Type> = expected
+
+    fn toString() -> String = getMessage() ?: ""
+}
+
+private fn tokenOf(element: Object?) -> Token? = if (element is Token) element else null
+
+private fn tokenTypesOf(types: List<ElementType<*>>) -> List<Type> = types |> filter { it is Type }
+
+private fn createMessage(unexpected: Token?, expected: List<Type>) -> String {
+    var msg = String.format("Unexpected token %s", unexpected)
+    if (expected.size() > 0) {
+        msg += String.format(", expecting %s", expected.toString())
+    }
+    return msg
+}

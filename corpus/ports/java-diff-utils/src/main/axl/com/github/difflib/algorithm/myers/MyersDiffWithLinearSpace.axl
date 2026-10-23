@@ -1,0 +1,163 @@
+package com.github.difflib.algorithm.myers
+
+import com.github.difflib.algorithm.Change
+import com.github.difflib.algorithm.DiffAlgorithmFactory
+import com.github.difflib.algorithm.DiffAlgorithmI
+import com.github.difflib.algorithm.DiffAlgorithmListener
+import com.github.difflib.patch.DeltaType
+import java.nio.IntBuffer
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+import java.util.function.BiPredicate
+import java.util.function.Consumer
+
+class MyersDiffWithLinearSpace<T>(private val equalizer: BiPredicate<T, T>) : DiffAlgorithmI<T> {
+    constructor() = this({ a, b -> Objects.equals(a, b) })
+
+    fn computeDiff(source: List<T>, target: List<T>, progress: DiffAlgorithmListener?) -> List<Change> {
+        Objects.requireNonNull(source, "source list must not be null")
+        Objects.requireNonNull(target, "target list must not be null")
+        progress?.diffStart()
+        val data = DiffData<T>(source, target)
+        val maxIdx = source.size() + target.size()
+        buildScript(data, 0, source.size(), 0, target.size(), { idx -> if (progress != null) { progress.diffStep(idx, maxIdx) } })
+        progress?.diffEnd()
+        return data.script
+    }
+
+    private fn buildScript(data: DiffData<T>, start1: Int, end1: Int, start2: Int, end2: Int, progress: Consumer<Int>) {
+        progress.accept((end1 - start1) / 2 + (end2 - start2) / 2)
+        val middle = getMiddleSnake(data, start1, end1, start2, end2)
+        if (middle == null
+            || (middle.start() == end1 && middle.diag() == end1 - end2)
+            || (middle.end() == start1 && middle.diag() == start1 - start2)) {
+            var i = start1
+            var j = start2
+            val script = data.script
+            while (i < end1 || j < end2) {
+                if (i < end1 && j < end2 && equalizer.test(data.source.get(i), data.target.get(j))) {
+                    i += 1
+                    j += 1
+                } else if (end1 - start1 > end2 - start2) {
+                    val last = if (script.isEmpty()) null else script.get(script.size() - 1)
+                    if (last == null || last.endOriginal != i || last.deltaType != DeltaType.DELETE) {
+                        script.add(Change(DeltaType.DELETE, i, i + 1, j, j))
+                    } else {
+                        script.set(script.size() - 1, last.withEndOriginal(i + 1))
+                    }
+                    i += 1
+                } else {
+                    val last = if (script.isEmpty()) null else script.get(script.size() - 1)
+                    if (last == null || last.endRevised != j || last.deltaType != DeltaType.INSERT) {
+                        script.add(Change(DeltaType.INSERT, i, i, j, j + 1))
+                    } else {
+                        script.set(script.size() - 1, last.withEndRevised(j + 1))
+                    }
+                    j += 1
+                }
+            }
+        } else {
+            buildScript(data, start1, middle.start(), start2, middle.start() - middle.diag(), progress)
+            buildScript(data, middle.end(), end1, middle.end() - middle.diag(), end2, progress)
+        }
+    }
+
+    private fn getMiddleSnake(data: DiffData<T>, start1: Int, end1: Int, start2: Int, end2: Int) -> Snake? {
+        val m = end1 - start1
+        val n = end2 - start2
+        if (m == 0 || n == 0) {
+            return null
+        }
+        val delta = m - n
+        val sum = n + m
+        val offset = (if (sum % 2 == 0) sum else sum + 1) / 2
+        val vDown = data.vDown
+        val vUp = data.vUp
+        vDown.put(1 + offset, start1)
+        vUp.put(1 + offset, end1 + 1)
+
+        var d = 0
+        while (d <= offset) {
+            // Down
+            var k = -d
+            while (k <= d) {
+                // First step
+                val i = k + offset
+                if (k == -d || (k != d && vDown.get(i - 1) < vDown.get(i + 1))) {
+                    vDown.put(i, vDown.get(i + 1))
+                } else {
+                    vDown.put(i, vDown.get(i - 1) + 1)
+                }
+                var x = vDown.get(i)
+                var y = x - start1 + start2 - k
+                while (x < end1 && y < end2 && equalizer.test(data.source.get(x), data.target.get(y))) {
+                    x += 1
+                    vDown.put(i, x)
+                    y += 1
+                }
+                // Second step
+                if (delta % 2 != 0 && delta - d <= k && k <= delta + d) {
+                    if (vUp.get(i - delta) <= vDown.get(i)) {
+                        return buildSnake(data, vUp.get(i - delta), k + start1 - start2, end1, end2)
+                    }
+                }
+                k += 2
+            }
+            // Up
+            k = delta - d
+            while (k <= delta + d) {
+                // First step
+                val i = k + offset - delta
+                if (k == delta - d || (k != delta + d && vUp.get(i + 1) <= vUp.get(i - 1))) {
+                    vUp.put(i, vUp.get(i + 1) - 1)
+                } else {
+                    vUp.put(i, vUp.get(i - 1))
+                }
+                var x = vUp.get(i) - 1
+                var y = x - start1 + start2 - k
+                while (x >= start1 && y >= start2 && equalizer.test(data.source.get(x), data.target.get(y))) {
+                    vUp.put(i, x)
+                    x -= 1
+                    y -= 1
+                }
+                // Second step
+                if (delta % 2 == 0 && -d <= k && k <= d) {
+                    if (vUp.get(i) <= vDown.get(i + delta)) {
+                        return buildSnake(data, vUp.get(i), k + start1 - start2, end1, end2)
+                    }
+                }
+                k += 2
+            }
+            d += 1
+        }
+        // According to Myers, this cannot happen
+        throw IllegalStateException("could not find a diff path")
+    }
+
+    private fn buildSnake(data: DiffData<T>, start: Int, diag: Int, end1: Int, end2: Int) -> Snake {
+        var end = start
+        while (end - diag < end2 && end < end1 && equalizer.test(data.source.get(end), data.target.get(end - diag))) {
+            end += 1
+        }
+        return Snake(start, end, diag)
+    }
+}
+
+private class DiffData<T>(val source: List<T>, val target: List<T>) {
+    val size: Int = source.size() + target.size() + 2
+    val vDown: IntBuffer = IntBuffer.allocate(size)
+    val vUp: IntBuffer = IntBuffer.allocate(size)
+    val script: List<Change> = ArrayList<Change>()
+}
+
+private data class Snake(val start: Int, val end: Int, val diag: Int)
+
+private class Factory : DiffAlgorithmFactory {
+    fn create<T>() -> DiffAlgorithmI<T> = MyersDiffWithLinearSpace<T>()
+
+    fn create<T>(equalizer: BiPredicate<T, T>) -> DiffAlgorithmI<T> = MyersDiffWithLinearSpace<T>(equalizer)
+}
+
+// Factory to create instances of this specific diff algorithm.
+fn factory() -> DiffAlgorithmFactory = Factory()

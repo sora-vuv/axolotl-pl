@@ -1,0 +1,377 @@
+package com.github.difflib.unifieddiff
+
+import com.github.difflib.Checked
+import com.github.difflib.patch.AbstractDelta
+import com.github.difflib.patch.ChangeDelta
+import com.github.difflib.patch.DeleteDelta
+import com.github.difflib.patch.EqualDelta
+import com.github.difflib.patch.InsertDelta
+import com.github.difflib.patch.Chunk
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.Reader
+import java.io.UncheckedIOException
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+import java.util.function.BiConsumer
+import java.util.logging.Level
+import java.util.logging.Logger
+import java.util.regex.MatchResult
+import java.util.regex.Pattern
+
+val UNIFIED_DIFF_CHUNK_REGEXP: Pattern = Pattern.compile("^@@\\s+-(?:(\\d+)(?:,(\\d+))?)\\s+\\+(?:(\\d+)(?:,(\\d+))?)\\s+@@")
+val TIMESTAMP_REGEXP: Pattern = Pattern.compile("(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}\\.\\d{3,})(?: [+-]\\d+)?")
+private val LOG: Logger = Logger.getLogger(UnifiedDiffReader.class.getName())
+
+// PORT: Java's constructor is package-private.
+class UnifiedDiffReader(private val reader: Reader) {
+    private val READER: InternalUnifiedDiffReader = InternalUnifiedDiffReader(reader)
+    private val data = UnifiedDiff()
+
+    // PORT: declared after the state below, which Axolotl thinks the method references read during construction.
+    private var actualFile: UnifiedDiffFile? = null
+
+    private val originalTxt = ArrayList<String>()
+    private val revisedTxt = ArrayList<String>()
+    private val addLineIdxList = ArrayList<Int>()
+    private val delLineIdxList = ArrayList<Int>()
+    private var oldLn = 0
+    private var oldSize = 0
+    private var newLn = 0
+    private var newSize = 0
+    private var delLineIdx = 0
+    private var addLineIdx = 0
+
+    private val DIFF_COMMAND = UnifiedDiffLine(true, "^diff\\s", this::processDiff)
+    private val SIMILARITY_INDEX = UnifiedDiffLine(true, "^similarity index (\\d+)%$", this::processSimilarityIndex)
+    private val INDEX = UnifiedDiffLine(true, "^index\\s[\\da-zA-Z]+\\.\\.[\\da-zA-Z]+(\\s(\\d+))?$", this::processIndex)
+    private val FROM_FILE = UnifiedDiffLine(true, "^---\\s", this::processFromFile)
+    private val TO_FILE = UnifiedDiffLine(true, "^\\+\\+\\+\\s", this::processToFile)
+    private val RENAME_FROM = UnifiedDiffLine(true, "^rename\\sfrom\\s(.+)$", this::processRenameFrom)
+    private val RENAME_TO = UnifiedDiffLine(true, "^rename\\sto\\s(.+)$", this::processRenameTo)
+    private val COPY_FROM = UnifiedDiffLine(true, "^copy\\sfrom\\s(.+)$", this::processCopyFrom)
+    private val COPY_TO = UnifiedDiffLine(true, "^copy\\sto\\s(.+)$", this::processCopyTo)
+    private val NEW_FILE_MODE = UnifiedDiffLine(true, "^new\\sfile\\smode\\s(\\d+)", this::processNewFileMode)
+    private val DELETED_FILE_MODE = UnifiedDiffLine(true, "^deleted\\sfile\\smode\\s(\\d+)", this::processDeletedFileMode)
+    private val OLD_MODE = UnifiedDiffLine(true, "^old\\smode\\s(\\d+)", this::processOldMode)
+    private val NEW_MODE = UnifiedDiffLine(true, "^new\\smode\\s(\\d+)", this::processNewMode)
+    private val BINARY_ADDED = UnifiedDiffLine(true, "^Binary\\sfiles\\s/dev/null\\sand\\sb/(.+)\\sdiffer", this::processBinaryAdded)
+    private val BINARY_DELETED = UnifiedDiffLine(true, "^Binary\\sfiles\\sa/(.+)\\sand\\s/dev/null\\sdiffer", this::processBinaryDeleted)
+    private val BINARY_EDITED = UnifiedDiffLine(true, "^Binary\\sfiles\\sa/(.+)\\sand\\sb/(.+)\\sdiffer", this::processBinaryEdited)
+    private val CHUNK = UnifiedDiffLine(false, UNIFIED_DIFF_CHUNK_REGEXP, this::processChunk)
+    private val LINE_NORMAL = UnifiedDiffLine("^\\s", this::processNormalLine)
+    private val LINE_DEL = UnifiedDiffLine("^-", this::processDelLine)
+    private val LINE_ADD = UnifiedDiffLine("^\\+", this::processAddLine)
+
+    // PORT: named readLine in Java; an Axolotl method named readLine is replaced by the builtin that reads
+    // standard input (finding builtin-readline-shadows-method). An IOException of the reader becomes an UncheckedIOException; parseUnifiedDiff throws it on.
+    private fn nextLine() -> String? = attempt READER.readLine() else e: IOException -> throw UncheckedIOException(e)
+
+    private fn ready() -> Boolean = attempt READER.ready() else e: IOException -> throw UncheckedIOException(e)
+
+    fn parse() -> UnifiedDiff {
+        val headerRules = List.of(DIFF_COMMAND, SIMILARITY_INDEX, INDEX, FROM_FILE, TO_FILE, RENAME_FROM, RENAME_TO, COPY_FROM,
+            COPY_TO, NEW_FILE_MODE, DELETED_FILE_MODE, OLD_MODE, NEW_MODE, BINARY_ADDED, BINARY_DELETED, BINARY_EDITED, CHUNK)
+        val fileRules = List.of(DIFF_COMMAND, SIMILARITY_INDEX, INDEX, FROM_FILE, TO_FILE, RENAME_FROM, RENAME_TO, COPY_FROM,
+            COPY_TO, NEW_FILE_MODE, DELETED_FILE_MODE, OLD_MODE, NEW_MODE, BINARY_ADDED, BINARY_DELETED, BINARY_EDITED)
+        var line = nextLine()
+        while (line != null) {
+            var headerTxt = ""
+            LOG.log(Level.FINE, "header parsing")
+            while (line != null) {
+                LOG.log(Level.FINE, "parsing line {0}", line)
+                if (validLine(line, headerRules)) {
+                    break
+                }
+                headerTxt += line + "\n"
+                line = nextLine()
+            }
+            if (!"".equals(headerTxt)) {
+                data.setHeader(headerTxt)
+            }
+            if (line != null && !CHUNK.validLine(line)) {
+                initFileIfNecessary()
+                while (line != null && !CHUNK.validLine(line)) {
+                    if (!processLine(line, fileRules)) {
+                        throw UnifiedDiffParserException("expected file start line not found")
+                    }
+                    line = nextLine()
+                }
+            }
+            if (line != null) {
+                processLine(line, List.of(CHUNK))
+                while (true) {
+                    line = nextLine()
+                    if (line == null) {
+                        break
+                    }
+                    line = checkForNoNewLineAtTheEndOfTheFile(line)
+                    if (!processLine(line, List.of(LINE_NORMAL, LINE_ADD, LINE_DEL))) {
+                        throw UnifiedDiffParserException("expected data line not found")
+                    }
+                    if ((originalTxt.size() == oldSize && revisedTxt.size() == newSize)
+                        || (oldSize == 0 && newSize == 0 && originalTxt.size() == oldLn && revisedTxt.size() == newLn)) {
+                        finalizeChunk()
+                        break
+                    }
+                }
+                line = nextLine()
+                line = checkForNoNewLineAtTheEndOfTheFile(line)
+            }
+            if (line == null || (line.startsWith("--") && !line.startsWith("---"))) {
+                break
+            }
+        }
+        if (ready()) {
+            var tailTxt = ""
+            while (ready()) {
+                if (tailTxt.length() > 0) {
+                    tailTxt += "\n"
+                }
+                tailTxt += (nextLine() ?: "")
+            }
+            data.setTailTxt(tailTxt)
+        }
+        return data
+    }
+
+    private fn checkForNoNewLineAtTheEndOfTheFile(line: String?) -> String? {
+        if ("\\ No newline at end of file".equals(line)) {
+            actualFile!!.setNoNewLineAtTheEndOfTheFile(true)
+            return nextLine()
+        }
+        return line
+    }
+
+    private fn processLine(line: String?, rules: List<UnifiedDiffLine>) -> Boolean {
+        if (line == null) {
+            return false
+        }
+        for (rule in rules) {
+            if (rule.processLine(line)) {
+                LOG.fine("  >>> processed rule " + rule.toString())
+                return true
+            }
+        }
+        LOG.warning("  >>> no rule matched " + line)
+        return false
+    }
+
+    private fn validLine(line: String?, rules: List<UnifiedDiffLine>) -> Boolean {
+        if (line == null) {
+            return false
+        }
+        for (rule in rules) {
+            if (rule.validLine(line)) {
+                LOG.fine("  >>> accepted rule " + rule.toString())
+                return true
+            }
+        }
+        return false
+    }
+
+    private fn initFileIfNecessary() {
+        if (!originalTxt.isEmpty() || !revisedTxt.isEmpty()) {
+            throw IllegalStateException()
+        }
+        val file = UnifiedDiffFile()
+        actualFile = file
+        data.addFile(file)
+    }
+
+    private fn processDiff(match: MatchResult, line: String) {
+        if (actualFile!!.getDiffCommand() != null) {
+            initFileIfNecessary()
+        }
+        LOG.log(Level.FINE, "start {0}", line)
+        val fromTo = parseFileNames(READER.lastLine())
+        actualFile!!.setFromFile(fromTo.get(0))
+        actualFile!!.setToFile(fromTo.get(1))
+        actualFile!!.setDiffCommand(line)
+    }
+
+    private fn processSimilarityIndex(match: MatchResult, line: String) {
+        actualFile!!.setSimilarityIndex(Integer.valueOf(match.group(1)))
+    }
+
+    private fn finalizeChunk() {
+        if (!originalTxt.isEmpty() || !revisedTxt.isEmpty()) {
+            val hasDeletes = !delLineIdxList.isEmpty()
+            val hasInserts = !addLineIdxList.isEmpty()
+            val hasContext = originalTxt.size() != delLineIdxList.size() || revisedTxt.size() != addLineIdxList.size()
+            val source = Chunk<String>(oldLn - 1, originalTxt, delLineIdxList)
+            val target = Chunk<String>(newLn - 1, revisedTxt, addLineIdxList)
+            val delta: AbstractDelta<String> = if (hasContext || (hasDeletes && hasInserts)) ChangeDelta<String>(source, target)
+                else if (hasDeletes) DeleteDelta<String>(source, target)
+                else if (hasInserts) InsertDelta<String>(source, target)
+                else EqualDelta<String>(source, target)
+            actualFile!!.getPatch().addDelta(delta)
+            oldLn = 0
+            newLn = 0
+            originalTxt.clear()
+            revisedTxt.clear()
+            addLineIdxList.clear()
+            delLineIdxList.clear()
+            delLineIdx = 0
+            addLineIdx = 0
+        }
+    }
+
+    private fn processNormalLine(match: MatchResult, line: String) {
+        val cline = line.substring(1)
+        originalTxt.add(cline)
+        revisedTxt.add(cline)
+        delLineIdx += 1
+        addLineIdx += 1
+    }
+
+    private fn processAddLine(match: MatchResult, line: String) {
+        val cline = line.substring(1)
+        revisedTxt.add(cline)
+        addLineIdx += 1
+        addLineIdxList.add(newLn - 1 + addLineIdx)
+    }
+
+    private fn processDelLine(match: MatchResult, line: String) {
+        val cline = line.substring(1)
+        originalTxt.add(cline)
+        delLineIdx += 1
+        delLineIdxList.add(oldLn - 1 + delLineIdx)
+    }
+
+    private fn processChunk(match: MatchResult, chunkStart: String) {
+        oldLn = toInteger(match, 1, 1)
+        oldSize = toInteger(match, 2, 1)
+        newLn = toInteger(match, 3, 1)
+        newSize = toInteger(match, 4, 1)
+        // an empty range names the line before it
+        if (oldSize == 0) {
+            oldLn += 1
+        }
+        if (newSize == 0) {
+            newLn += 1
+        }
+        if (oldLn == 0) {
+            oldLn = 1
+        }
+        if (newLn == 0) {
+            newLn = 1
+        }
+    }
+
+    private fn processIndex(match: MatchResult, line: String) {
+        LOG.log(Level.FINE, "index {0}", line)
+        actualFile!!.setIndex(line.substring(6))
+    }
+
+    private fn processFromFile(match: MatchResult, line: String) {
+        actualFile!!.setFromFile(extractFileName(line))
+        actualFile!!.setFromTimestamp(extractTimestamp(line))
+    }
+
+    private fn processToFile(match: MatchResult, line: String) {
+        actualFile!!.setToFile(extractFileName(line))
+        actualFile!!.setToTimestamp(extractTimestamp(line))
+    }
+
+    private fn processRenameFrom(match: MatchResult, line: String) {
+        actualFile!!.setRenameFrom(match.group(1))
+    }
+
+    private fn processRenameTo(match: MatchResult, line: String) {
+        actualFile!!.setRenameTo(match.group(1))
+    }
+
+    private fn processCopyFrom(match: MatchResult, line: String) {
+        actualFile!!.setCopyFrom(match.group(1))
+    }
+
+    private fn processCopyTo(match: MatchResult, line: String) {
+        actualFile!!.setCopyTo(match.group(1))
+    }
+
+    private fn processNewFileMode(match: MatchResult, line: String) {
+        actualFile!!.setNewFileMode(match.group(1))
+    }
+
+    private fn processDeletedFileMode(match: MatchResult, line: String) {
+        actualFile!!.setDeletedFileMode(match.group(1))
+    }
+
+    private fn processOldMode(match: MatchResult, line: String) {
+        actualFile!!.setOldMode(match.group(1))
+    }
+
+    private fn processNewMode(match: MatchResult, line: String) {
+        actualFile!!.setNewMode(match.group(1))
+    }
+
+    private fn processBinaryAdded(match: MatchResult, line: String) {
+        actualFile!!.setBinaryAdded(match.group(1))
+    }
+
+    private fn processBinaryDeleted(match: MatchResult, line: String) {
+        actualFile!!.setBinaryDeleted(match.group(1))
+    }
+
+    private fn processBinaryEdited(match: MatchResult, line: String) {
+        actualFile!!.setBinaryEdited(match.group(1))
+    }
+
+    private fn extractFileName(original: String) -> String {
+        val matcher = TIMESTAMP_REGEXP.matcher(original)
+        var line = original
+        if (matcher.find()) {
+            line = line.substring(0, matcher.start())
+        }
+        line = List.of(line.split("\t")).get(0)
+        return line.substring(4).replaceFirst("^(a|b|old|new)/", "").trim()
+    }
+
+    private fn extractTimestamp(line: String) -> String? {
+        val matcher = TIMESTAMP_REGEXP.matcher(line)
+        if (matcher.find()) {
+            return matcher.group()
+        }
+        return null
+    }
+}
+
+// PORT: String[] in Java; Axolotl has no arrays.
+fn parseFileNames(line: String) -> List<String> {
+    val split = List.of(line.split(" "))
+    return List.of(split.get(2).replaceAll("^a/", ""), split.get(3).replaceAll("^b/", ""))
+}
+
+// To parse a diff file use this method.
+// PORT: Java declares `throws IOException, UnifiedDiffParserException`; the IOException is thrown on without
+// being declared.
+fn parseUnifiedDiff(stream: InputStream) -> UnifiedDiff {
+    val parser = UnifiedDiffReader(BufferedReader(InputStreamReader(stream)))
+    return attempt parser.parse() else e: UncheckedIOException -> throw Checked.sneaky(e.getCause())
+}
+
+private fn toInteger(match: MatchResult, group: Int, defValue: Int) -> Int = Integer.valueOf(Objects.toString(match.group(group), "" + defValue))
+
+class UnifiedDiffLine(private val stopsHeaderParsing: Boolean, private val pattern: Pattern, private val command: BiConsumer<MatchResult, String>) {
+    constructor(pattern: String, command: BiConsumer<MatchResult, String>) = this(false, Pattern.compile(pattern), command)
+    constructor(stopsHeaderParsing: Boolean, pattern: String, command: BiConsumer<MatchResult, String>) = this(stopsHeaderParsing, Pattern.compile(pattern), command)
+
+    fn validLine(line: String) -> Boolean = pattern.matcher(line).find()
+
+    fn processLine(line: String) -> Boolean {
+        val m = pattern.matcher(line)
+        if (m.find()) {
+            command.accept(m.toMatchResult(), line)
+            return true
+        }
+        return false
+    }
+
+    fn isStopsHeaderParsing() -> Boolean = stopsHeaderParsing
+
+    fn toString() -> String = "UnifiedDiffLine{" + "pattern=" + pattern + ", stopsHeaderParsing=" + stopsHeaderParsing + "}"
+}

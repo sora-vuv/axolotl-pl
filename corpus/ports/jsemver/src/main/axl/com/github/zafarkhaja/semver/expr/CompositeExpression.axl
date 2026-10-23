@@ -1,0 +1,50 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.CompositeExpression.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.Version
+
+// An expression that is built by chaining others with and() and or().
+// interpret(String) is in the Java interface CompositeExpressionStrings (see the report, finding B1).
+class CompositeExpression(private var exprTree: Expression) : Expression, CompositeExpressionStrings {
+
+    fn and(expr: Expression) -> CompositeExpression {
+        exprTree = And(exprTree, expr)
+        return this
+    }
+
+    fn or(expr: Expression) -> CompositeExpression {
+        exprTree = Or(exprTree, expr)
+        return this
+    }
+
+    fn interpret(version: Version) -> Boolean = exprTree.interpret(version)
+}
+
+// The static methods of CompositeExpression.Helper in the original. Axolotl has no static members in a nested
+// class, so they are static methods of CompositeExpression itself.
+fn not(expr: Expression) -> CompositeExpression = CompositeExpression(Not(expr))
+
+fn eq(version: Version) -> CompositeExpression = CompositeExpression(Equal(version))
+
+fn eq(version: String) -> CompositeExpression = eq(Version.parse(version))
+
+fn neq(version: Version) -> CompositeExpression = CompositeExpression(NotEqual(version))
+
+fn neq(version: String) -> CompositeExpression = neq(Version.parse(version))
+
+fn gt(version: Version) -> CompositeExpression = CompositeExpression(Greater(version))
+
+fn gt(version: String) -> CompositeExpression = gt(Version.parse(version))
+
+fn gte(version: Version) -> CompositeExpression = CompositeExpression(GreaterOrEqual(version))
+
+fn gte(version: String) -> CompositeExpression = gte(Version.parse(version))
+
+fn lt(version: Version) -> CompositeExpression = CompositeExpression(Less(version))
+
+fn lt(version: String) -> CompositeExpression = lt(Version.parse(version))
+
+fn lte(version: Version) -> CompositeExpression = CompositeExpression(LessOrEqual(version))
+
+fn lte(version: String) -> CompositeExpression = lte(Version.parse(version))

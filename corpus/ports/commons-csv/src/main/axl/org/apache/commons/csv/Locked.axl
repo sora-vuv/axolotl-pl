@@ -1,0 +1,17 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.util.concurrent.locks.Lock
+
+// Port support: Axolotl has no `synchronized` and no `try`/`finally`; `use (val held = hold(lock)) { ... }` holds a
+// lock for a block.
+class Locked(private val lock: Lock) : AutoCloseable {
+    fn close() {
+        lock.unlock()
+    }
+}
+
+fn hold(lock: Lock) -> Locked {
+    lock.lock()
+    return Locked(lock)
+}

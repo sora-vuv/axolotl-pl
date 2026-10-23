@@ -1,0 +1,151 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.io.IOException
+import java.io.Reader
+import java.util.ArrayList
+import java.util.Collections
+import java.util.Iterator
+import java.util.List
+import java.util.Objects
+
+// Reads a JSON array from the given reader.
+@Deprecated
+fn readFrom(reader: Reader) -> JsonArray = attempt JsonValue.readFrom(reader).asArray()
+    else e: IOException -> throw Checked.sneaky(e)
+
+// Reads a JSON array from the given string.
+@Deprecated
+fn readFrom(string: String) -> JsonArray = JsonValue.readFrom(string).asArray()
+
+// Returns an unmodifiable wrapper for the specified JsonArray.
+fn unmodifiableArray(array: JsonArray) -> JsonArray = JsonArray(Collections.unmodifiableList(array.values))
+
+private fn copyOf(array: JsonArray) -> List<JsonValue> =
+    ArrayList<JsonValue>(Objects.requireNonNull(array, "array is null").values)
+
+// Represents a JSON array, an ordered collection of JSON values. The float methods come from the Java interface
+// JsonArrayFloats.
+class JsonArray private constructor(private val values: List<JsonValue>) : JsonValue(), Iterable<JsonValue>, JsonArrayFloats {
+
+    // Creates a new empty JsonArray.
+    constructor() = this(ArrayList<JsonValue>())
+
+    // Creates a new JsonArray with the contents of the specified JSON array.
+    constructor(array: JsonArray) = this(copyOf(array))
+
+    fn add(value: Int) -> JsonArray {
+        values.add(Json.value(value))
+        return this
+    }
+
+    fn add(value: Long) -> JsonArray {
+        values.add(Json.value(value))
+        return this
+    }
+
+    fn add(value: Double) -> JsonArray {
+        values.add(Json.value(value))
+        return this
+    }
+
+    fn add(value: Boolean) -> JsonArray {
+        values.add(Json.value(value))
+        return this
+    }
+
+    fn add(value: String?) -> JsonArray {
+        values.add(Json.value(value))
+        return this
+    }
+
+    fn add(value: JsonValue) -> JsonArray {
+        values.add(Objects.requireNonNull(value, "value is null"))
+        return this
+    }
+
+    fn set(index: Int, value: Int) -> JsonArray {
+        values.set(index, Json.value(value))
+        return this
+    }
+
+    fn set(index: Int, value: Long) -> JsonArray {
+        values.set(index, Json.value(value))
+        return this
+    }
+
+    fn set(index: Int, value: Double) -> JsonArray {
+        values.set(index, Json.value(value))
+        return this
+    }
+
+    fn set(index: Int, value: Boolean) -> JsonArray {
+        values.set(index, Json.value(value))
+        return this
+    }
+
+    fn set(index: Int, value: String?) -> JsonArray {
+        values.set(index, Json.value(value))
+        return this
+    }
+
+    fn set(index: Int, value: JsonValue) -> JsonArray {
+        values.set(index, Objects.requireNonNull(value, "value is null"))
+        return this
+    }
+
+    fn remove(index: Int) -> JsonArray {
+        values.remove(index)
+        return this
+    }
+
+    fn size() -> Int = values.size()
+
+    fn isEmpty() -> Boolean = values.isEmpty()
+
+    fn get(index: Int) -> JsonValue = values.get(index)
+
+    // Returns a list of the values in this array in document order. The returned list is backed by this array and
+    // will reflect subsequent changes. It cannot be used to modify this array.
+    fn values() -> List<JsonValue> = Collections.unmodifiableList(values)
+
+    // Returns an iterator over the values of this array in document order. The returned iterator cannot be used to
+    // modify this array.
+    fn iterator() -> Iterator<JsonValue> = Collections.unmodifiableList(values).iterator()
+
+    fn write(writer: JsonWriter) {
+        writer.writeArrayOpen()
+        val iterator = iterator()
+        if (iterator.hasNext()) {
+            writeValue(iterator.next(), writer)
+            while (iterator.hasNext()) {
+                writer.writeArraySeparator()
+                writeValue(iterator.next(), writer)
+            }
+        }
+        writer.writeArrayClose()
+    }
+
+    fn isArray() -> Boolean = true
+
+    fn asArray() -> JsonArray = this
+
+    fn hashCode() -> Int = values.hashCode()
+
+    fn equals(object: Object?) -> Boolean {
+        if (this == object) {
+            return true
+        }
+        if (object == null || getClass() != object.getClass()) {
+            return false
+        }
+        if (object !is JsonArray) {
+            return false
+        }
+        return values.equals(object.values)
+    }
+
+    private fn writeValue(value: JsonValue, writer: JsonWriter) {
+        attempt value.write(writer) else e: IOException -> throw Checked.sneaky(e)
+    }
+}

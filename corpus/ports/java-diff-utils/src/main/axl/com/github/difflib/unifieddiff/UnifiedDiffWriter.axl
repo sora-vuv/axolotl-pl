@@ -1,0 +1,149 @@
+package com.github.difflib.unifieddiff
+
+import com.github.difflib.Checked
+import com.github.difflib.patch.AbstractDelta
+import java.io.IOException
+import java.io.UncheckedIOException
+import java.io.Writer
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+import java.util.function.Consumer
+import java.util.function.Function
+
+// PORT: Java declares `throws IOException` on both `write` methods. Axolotl cannot, so an IOException of
+// the Writer is thrown on without being declared.
+fn write(diff: UnifiedDiff, originalLinesProvider: Function<String?, List<String>>, writer: Writer, contextSize: Int) {
+    Objects.requireNonNull(originalLinesProvider, "original lines provider needs to be specified")
+    attempt write(diff, originalLinesProvider, { line ->
+        attempt writer.append(line).append("\n") else ex: IOException -> throw UncheckedIOException(ex)
+    }, contextSize) else ex: UncheckedIOException -> throw Checked.sneaky(ex.getCause())
+}
+
+fn write(diff: UnifiedDiff, originalLinesProvider: Function<String?, List<String>>, writer: Consumer<String>, contextSize: Int) {
+    val header = diff.getHeader()
+    if (header != null) {
+        writer.accept(header)
+    }
+    for (file in diff.getFiles()) {
+        val patchDeltas = ArrayList<AbstractDelta<String>>(file.getPatch().getDeltas())
+        if (!patchDeltas.isEmpty()) {
+            writeOrNothing(writer, file.getDiffCommand())
+            val index = file.getIndex()
+            if (index != null) {
+                writer.accept("index " + index)
+            }
+            writer.accept("--- " + (file.getFromFile() ?: "/dev/null"))
+            val toFile = file.getToFile()
+            if (toFile != null) {
+                writer.accept("+++ " + toFile)
+            }
+            val originalLines = originalLinesProvider.apply(file.getFromFile())
+            val deltas = ArrayList<AbstractDelta<String>>()
+            var delta = patchDeltas.get(0)
+            deltas.add(delta) // add the first Delta to the current set
+            // if there's more than 1 Delta, we may need to output them together
+            var i = 1
+            while (i < patchDeltas.size()) {
+                val position = delta.getSource().getPosition()
+                // Check if the next Delta is too close to the current position. And if it is, add it to the current set
+                val nextDelta = patchDeltas.get(i)
+                if (position + delta.getSource().size() + contextSize >= nextDelta.getSource().getPosition() - contextSize) {
+                    deltas.add(nextDelta)
+                } else {
+                    // if it isn't, output the current set, then create a new set and add the current Delta to it.
+                    processDeltas(writer, originalLines, deltas, contextSize, false)
+                    deltas.clear()
+                    deltas.add(nextDelta)
+                }
+                delta = nextDelta
+                i += 1
+            }
+            // don't forget to process the last set of Deltas
+            processDeltas(writer, originalLines, deltas, contextSize, patchDeltas.size() == 1 && file.getFromFile() == null)
+        }
+    }
+    val tail = diff.getTail()
+    if (tail != null) {
+        writer.accept("--")
+        writer.accept(tail)
+    }
+}
+
+private fn processDeltas(writer: Consumer<String>, origLines: List<String>, deltas: List<AbstractDelta<String>>, contextSize: Int, newFile: Boolean) {
+    val buffer = ArrayList<String>()
+    var origTotal = 0 // counter for total lines output from Original
+    var revTotal = 0 // counter for total lines output from Original
+    var curDelta = deltas.get(0)
+    // NOTE: +1 to overcome the 0-offset Position
+    var origStart = if (newFile) 0 else Math.max(1, curDelta.getSource().getPosition() + 1 - contextSize)
+    var revStart = Math.max(1, curDelta.getTarget().getPosition() + 1 - contextSize)
+    // find the start of the wrapper context code, clamped to the start of the file
+    var contextStart = Math.max(0, curDelta.getSource().getPosition() - contextSize)
+    // output the context before the first Delta
+    var line = contextStart
+    while (line < curDelta.getSource().getPosition() && line < origLines.size()) {
+        buffer.add(" " + origLines.get(line))
+        origTotal += 1
+        revTotal += 1
+        line += 1
+    }
+    // output the first Delta
+    getDeltaText({ txt -> buffer.add(txt) }, curDelta)
+    origTotal += curDelta.getSource().getLines().size()
+    revTotal += curDelta.getTarget().getLines().size()
+
+    var deltaIndex = 1
+    while (deltaIndex < deltas.size()) { // for each of the other Deltas
+        val nextDelta = deltas.get(deltaIndex)
+        val intermediateStart = curDelta.getSource().getPosition() + curDelta.getSource().getLines().size()
+        line = intermediateStart
+        while (line < nextDelta.getSource().getPosition() && line < origLines.size()) {
+            // output the code between the last Delta and this one
+            buffer.add(" " + origLines.get(line))
+            origTotal += 1
+            revTotal += 1
+            line += 1
+        }
+        getDeltaText({ txt -> buffer.add(txt) }, nextDelta) // output the Delta
+        origTotal += nextDelta.getSource().getLines().size()
+        revTotal += nextDelta.getTarget().getLines().size()
+        curDelta = nextDelta
+        deltaIndex += 1
+    }
+    // Now output the post-Delta context code, clamping the end of the file
+    contextStart = curDelta.getSource().getPosition() + curDelta.getSource().getLines().size()
+    line = contextStart
+    while (line < contextStart + contextSize && line < origLines.size()) {
+        buffer.add(" " + origLines.get(line))
+        origTotal += 1
+        revTotal += 1
+        line += 1
+    }
+    // an empty range names the line before it
+    if (origTotal == 0 && origStart > 0) {
+        origStart -= 1
+    }
+    if (revTotal == 0) {
+        revStart -= 1
+    }
+    // Create and insert the block header, conforming to the Unified Diff standard
+    writer.accept("@@ -" + origStart + "," + origTotal + " +" + revStart + "," + revTotal + " @@")
+    buffer.forEach({ txt -> writer.accept(txt) })
+}
+
+// getDeltaText returns the lines to be added to the Unified Diff text from the Delta parameter.
+private fn getDeltaText(writer: Consumer<String>, delta: AbstractDelta<String>) {
+    for (line in delta.getSource().getLines()) {
+        writer.accept("-" + line)
+    }
+    for (line in delta.getTarget().getLines()) {
+        writer.accept("+" + line)
+    }
+}
+
+private fn writeOrNothing(writer: Consumer<String>, str: String?) {
+    if (str != null) {
+        writer.accept(str)
+    }
+}

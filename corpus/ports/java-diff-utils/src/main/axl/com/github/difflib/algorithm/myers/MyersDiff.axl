@@ -1,0 +1,118 @@
+package com.github.difflib.algorithm.myers
+
+import com.github.difflib.algorithm.Change
+import com.github.difflib.algorithm.DiffAlgorithmFactory
+import com.github.difflib.algorithm.DiffAlgorithmI
+import com.github.difflib.algorithm.DiffAlgorithmListener
+import com.github.difflib.patch.DeltaType
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.Objects
+import java.util.function.BiPredicate
+
+// A clean-room implementation of Eugene Myers greedy differencing algorithm.
+class MyersDiff<T>(private val equalizer: BiPredicate<T, T>) : DiffAlgorithmI<T> {
+    constructor() = this({ a, b -> Objects.equals(a, b) })
+
+    // Return empty diff if get the error while procession the difference.
+    fn computeDiff(source: List<T>, target: List<T>, progress: DiffAlgorithmListener?) -> List<Change> {
+        Objects.requireNonNull(source, "source list must not be null")
+        Objects.requireNonNull(target, "target list must not be null")
+        progress?.diffStart()
+        val path = buildPath(source, target, progress)
+        val result = buildRevision(path)
+        progress?.diffEnd()
+        return result
+    }
+
+    // Computes the minimum diffpath that expresses de differences between the original and revised
+    // sequences, according to Gene Myers differencing algorithm.
+    private fn buildPath(orig: List<T>, rev: List<T>, progress: DiffAlgorithmListener?) -> PathNode {
+        val n = orig.size()
+        val m = rev.size()
+        val max = n + m + 1
+        val size = 1 + 2 * max
+        val middle = size / 2
+        val diagonal = ArrayList<PathNode?>(Collections.nCopies(size, null))
+
+        diagonal.set(middle + 1, PathNode(0, -1, true, true, null))
+        var d = 0
+        while (d < max) {
+            progress?.diffStep(d, max)
+            var k = -d
+            while (k <= d) {
+                val kmiddle = middle + k
+                val kplus = kmiddle + 1
+                val kminus = kmiddle - 1
+                val down = k == -d || (k != d && diagonal.get(kminus)!!.i < diagonal.get(kplus)!!.i)
+                val prev = if (down) diagonal.get(kplus)!! else diagonal.get(kminus)!!
+                var i = if (down) prev.i else prev.i + 1
+                diagonal.set(kminus, null) // no longer used
+
+                var j = i - k
+                var node = PathNode(i, j, false, false, prev)
+                while (i < n && j < m && equalizer.test(orig.get(i), rev.get(j))) {
+                    i += 1
+                    j += 1
+                }
+                if (i != node.i) {
+                    node = PathNode(i, j, true, false, node)
+                }
+                diagonal.set(kmiddle, node)
+                if (i >= n && j >= m) {
+                    return node
+                }
+                k += 2
+            }
+            diagonal.set(middle + d - 1, null)
+            d += 1
+        }
+        // According to Myers, this cannot happen
+        throw IllegalStateException("could not find a diff path")
+    }
+
+    // Constructs a list of changes from a difference path.
+    private fn buildRevision(actualPath: PathNode) -> List<Change> {
+        var path: PathNode? = actualPath
+        val changes = ArrayList<Change>()
+        if (actualPath.isSnake()) {
+            path = actualPath.prev
+        }
+        while (true) {
+            val current = path
+            if (current == null) {
+                break
+            }
+            val previous = current.prev
+            if (previous == null || previous.j < 0) {
+                break
+            }
+            if (current.isSnake()) {
+                throw IllegalStateException("bad diffpath: found snake when looking for diff")
+            }
+            val i = current.i
+            val j = current.j
+            val ianchor = previous.i
+            val janchor = previous.j
+            if (ianchor == i && janchor != j) {
+                changes.add(Change(DeltaType.INSERT, ianchor, i, janchor, j))
+            } else if (ianchor != i && janchor == j) {
+                changes.add(Change(DeltaType.DELETE, ianchor, i, janchor, j))
+            } else {
+                changes.add(Change(DeltaType.CHANGE, ianchor, i, janchor, j))
+            }
+            path = if (previous.isSnake()) previous.prev else previous
+        }
+        return changes
+    }
+}
+
+private class Factory : DiffAlgorithmFactory {
+    fn create<T>() -> DiffAlgorithmI<T> = MyersDiff<T>()
+
+    fn create<T>(equalizer: BiPredicate<T, T>) -> DiffAlgorithmI<T> = MyersDiff<T>(equalizer)
+}
+
+// Factory to create instances of this specific diff algorithm.
+fn factory() -> DiffAlgorithmFactory = Factory()

@@ -1,0 +1,429 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.Reader
+import java.io.StringReader
+import java.io.UncheckedIOException
+import java.net.URL
+import java.nio.charset.Charset
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.Collections
+import java.util.Iterator
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import java.util.NoSuchElementException
+import java.util.Objects
+import java.util.Spliterator
+import java.util.Spliterators
+import java.util.TreeMap
+import java.util.stream.Collectors
+import java.util.stream.Stream
+import java.util.stream.StreamSupport
+import val org.apache.commons.csv.Constants.LF
+import org.apache.commons.csv.Token.Type
+import org.apache.commons.io.Charsets
+import org.apache.commons.io.IOUtils
+import org.apache.commons.io.build.AbstractStreamBuilder
+
+// Builds a new CSVParser. (The original's constructor is protected.)
+class Builder : AbstractStreamBuilder<CSVParser, Builder>() {
+    private var format: CSVFormat? = null
+    private var byteOffset = -1L
+    private var characterOffset = 0L
+    private var recordNumber = 1L
+    private var trackBytes = false
+
+    // Builds a new CSVParser.
+    fn get() -> CSVParser {
+        val reader = attempt getReader() else e: IOException -> throw Checked.sneaky(e)
+        return CSVParser(reader!!, getCharset(), format, byteOffset, characterOffset, recordNumber, trackBytes)
+    }
+
+    // Sets the lexer offset when the parser does not start parsing at the beginning of the source.
+    fn setByteOffset(byteOffset: Long) -> Builder {
+        this.byteOffset = byteOffset
+        return asThis()
+    }
+
+    // Sets the lexer offset when the parser does not start parsing at the beginning of the source.
+    fn setCharacterOffset(characterOffset: Long) -> Builder {
+        this.characterOffset = characterOffset
+        return asThis()
+    }
+
+    // Sets the CSV format. A copy of the given format is kept.
+    fn setFormat(format: CSVFormat?) -> Builder {
+        this.format = CSVFormat.copy(format)
+        return asThis()
+    }
+
+    // Sets the next record number to assign, defaults to 1.
+    fn setRecordNumber(recordNumber: Long) -> Builder {
+        this.recordNumber = recordNumber
+        return asThis()
+    }
+
+    // Sets whether to enable byte tracking for the parser.
+    fn setTrackBytes(trackBytes: Boolean) -> Builder {
+        this.trackBytes = trackBytes
+        return asThis()
+    }
+}
+
+// The iterator of the parser; the original is an inner class, Axolotl nested classes have no outer instance.
+private class CSVRecordIterator(private val parser: CSVParser) : Iterator<CSVRecord> {
+    private var current: CSVRecord? = null
+    private var recordCount = 0L
+
+    // Gets the next record or null at the end of stream or max rows read.
+    private fn getNextRecord() -> CSVRecord? {
+        var record: CSVRecord? = null
+        if (parser.format.useRow(recordCount + 1)) {
+            record = attempt parser.nextRecord() else e -> throw unchecked(e)
+            if (record != null) {
+                recordCount += 1
+            }
+        }
+        return record
+    }
+
+    fn hasNext() -> Boolean {
+        if (parser.isClosed()) {
+            return false
+        }
+        if (current == null) {
+            current = getNextRecord()
+        }
+        return current != null
+    }
+
+    fn next() -> CSVRecord {
+        if (parser.isClosed()) {
+            throw NoSuchElementException("CSVParser has been closed")
+        }
+        var next = current
+        current = null
+        if (next == null) {
+            // hasNext() wasn't called before
+            next = getNextRecord()
+            if (next == null) {
+                throw NoSuchElementException("No more CSV records available")
+            }
+        }
+        return next
+    }
+
+    fn remove() {
+        throw UnsupportedOperationException()
+    }
+}
+
+// Header information based on name and position.
+private data class Headers(val headerMap: Map<String, Int>?, val headerNames: List<String>)
+
+// Uncheck.get of the original: an IOException becomes an UncheckedIOException. The exception is caught as an
+// Exception, because Axolotl code cannot catch a checked exception that the called code does not declare.
+private fn unchecked(e: Exception) -> RuntimeException {
+    if (e is IOException) {
+        return UncheckedIOException(e)
+    }
+    if (e is RuntimeException) {
+        return e
+    }
+    return Checked.sneaky(e)
+}
+
+// Creates a new builder.
+fn builder() -> Builder = Builder()
+
+// Creates a parser for the given File.
+fn parse(file: File, charset: Charset?, format: CSVFormat?) -> CSVParser {
+    Objects.requireNonNull(file, "file")
+    return parse(file.toPath(), charset, format)
+}
+
+// Creates a CSV parser using the given CSVFormat.
+fn parse(inputStream: InputStream, charset: Charset?, format: CSVFormat?) -> CSVParser =
+    parse(InputStreamReader(inputStream, Charsets.toCharset(charset)), format)
+
+// Parses the opened stream and closes it when parsing fails.
+private fn parseOpened(inputStream: InputStream, charset: Charset?, format: CSVFormat?) -> CSVParser {
+    val r: Result<CSVParser, Exception> = attempt parse(inputStream, charset, format) else e -> e
+    if (r is Err) {
+        IOUtils.closeQuietlySuppress(inputStream, r.error())
+        throw Checked.sneaky(r.error())
+    }
+    return r.value()
+}
+
+// Creates and returns a parser for the given Path, which the caller MUST close.
+fn parse(path: Path, charset: Charset?, format: CSVFormat?) -> CSVParser {
+    Objects.requireNonNull(path, "path")
+    val inputStream = attempt Files.newInputStream(path) else e: IOException -> throw Checked.sneaky(e)
+    return parseOpened(inputStream, charset, format)
+}
+
+// Creates a CSV parser using the given CSVFormat.
+fn parse(reader: Reader, format: CSVFormat?) -> CSVParser = builder().setReader(reader).setFormat(format).get()
+
+// Creates a parser for the given String.
+fn parse(string: String, format: CSVFormat?) -> CSVParser {
+    Objects.requireNonNull(string, "string")
+    return parse(StringReader(string), format)
+}
+
+// Creates and returns a parser for the given URL, which the caller MUST close.
+fn parse(url: URL, charset: Charset?, format: CSVFormat?) -> CSVParser {
+    Objects.requireNonNull(url, "url")
+    val inputStream = attempt url.openStream() else e: IOException -> throw Checked.sneaky(e)
+    return parseOpened(inputStream, charset, format)
+}
+
+// Parses CSV files according to the specified format.
+class CSVParser private constructor(
+    private val reader: Reader,
+    private val charset: Charset?,
+    private val formatArg: CSVFormat?,
+    private val byteOffsetArg: Long,
+    private val characterOffset: Long,
+    private val firstRecordNumber: Long,
+    private val trackBytes: Boolean
+) : Iterable<CSVRecord>, Closeable {
+    private val format: CSVFormat = (formatArg ?: CSVFormat.DEFAULT).copy()
+    private val byteOffset = if (byteOffsetArg != -1L) byteOffsetArg else characterOffset
+    private val lexer = Lexer(format, ExtendedBufferedReader(reader, charset, trackBytes))
+    private val recordList = ArrayList<String?>()
+    private val reusableToken = Token()
+    private var headerComment: String? = null
+    private var trailerComment: String? = null
+
+    // The next record number to assign.
+    private var recordNumber = 0L
+
+    // Created on first use: a property set to CSVRecordIterator(this) would pass `this` on before `headers` is set.
+    private var csvRecordIterator: CSVRecordIterator? = null
+
+    private val headers: Headers = initHeaders()
+
+    // Constructs a new instance using the given CSVFormat.
+    @Deprecated
+    constructor(reader: Reader, format: CSVFormat) =
+        this(Objects.requireNonNull(reader, "reader"), null, Objects.requireNonNull(format, "format"), -1L, 0L, 1L, false)
+
+    // Constructs a new instance using the given CSVFormat.
+    @Deprecated
+    constructor(reader: Reader, format: CSVFormat, characterOffset: Long, recordNumber: Long) =
+        this(Objects.requireNonNull(reader, "reader"), null, Objects.requireNonNull(format, "format"), -1L, characterOffset,
+            recordNumber, false)
+
+    private fn addRecordValue(lastRecord: Boolean) {
+        val input = format.trim(reusableToken.content.toString())
+        if (lastRecord && input.isEmpty() && format.getTrailingDelimiter() && !reusableToken.isQuoted) {
+            return
+        }
+        recordList.add(handleNull(input))
+    }
+
+    // Closes resources.
+    fn close() {
+        lexer.close()
+    }
+
+    private fn createEmptyHeaderMap() -> Map<String, Int> =
+        if (format.getIgnoreHeaderCase()) TreeMap<String, Int>(String.CASE_INSENSITIVE_ORDER) else LinkedHashMap<String, Int>()
+
+    // Reads the header, then sets the record number the caller asked for (the original assigns it after the header).
+    private fn initHeaders() -> Headers {
+        val result = createHeaders()
+        recordNumber = firstRecordNumber - 1
+        return result
+    }
+
+    // Creates the name to index mapping if the format defines a header.
+    private fn createHeaders() -> Headers {
+        var headerMap: Map<String, Int>? = null
+        var headerNames: List<String>? = null
+        val formatHeader = format.getHeaderList()
+        if (formatHeader != null) {
+            val map = createEmptyHeaderMap()
+            headerMap = map
+            var headerRecord: List<String?>? = null
+            if (formatHeader.isEmpty()) {
+                // read the header from the first line of the file
+                val nextRecord = nextRecord()
+                if (nextRecord != null) {
+                    headerRecord = nextRecord.toList()
+                    headerComment = nextRecord.getComment()
+                }
+            } else {
+                if (format.getSkipHeaderRecord()) {
+                    val nextRecord = nextRecord()
+                    if (nextRecord != null) {
+                        headerComment = nextRecord.getComment()
+                    }
+                }
+                headerRecord = formatHeader
+            }
+            // build the name to index mappings
+            if (headerRecord != null) {
+                // Track an occurrence of a null, empty or blank header.
+                var observedMissing = false
+                val names = ArrayList<String>(headerRecord.size())
+                for (i in 0 until headerRecord.size()) {
+                    val header = headerRecord.get(i)
+                    val blankHeader = CSVFormat.isBlank(header)
+                    if (blankHeader && !format.getAllowMissingColumnNames()) {
+                        throw IllegalArgumentException("A header name is missing in " + headerRecord.toString())
+                    }
+                    val containsHeader = if (blankHeader) observedMissing else header != null && map.containsKey(header)
+                    val headerMode = format.getDuplicateHeaderMode()
+                    val duplicatesAllowed = headerMode == DuplicateHeaderMode.ALLOW_ALL
+                    val emptyDuplicatesAllowed = headerMode == DuplicateHeaderMode.ALLOW_EMPTY
+                    if (containsHeader && !duplicatesAllowed && !(blankHeader && emptyDuplicatesAllowed)) {
+                        throw IllegalArgumentException(String.format(
+                            "The header contains a duplicate name: \"%s\" in %s. If this is valid then use CSVFormat.Builder.setDuplicateHeaderMode().",
+                            header, headerRecord.toString()))
+                    }
+                    observedMissing = observedMissing || blankHeader
+                    if (header != null) {
+                        map.put(header, i)
+                        names.add(header)
+                    }
+                }
+                if (!names.isEmpty()) {
+                    headerNames = names
+                }
+            }
+        }
+        // Make header names Collection immutable
+        return Headers(headerMap, if (headerNames == null) Collections.emptyList() else Collections.unmodifiableList(headerNames))
+    }
+
+    // Gets the current line number in the input stream.
+    fn getCurrentLineNumber() -> Long = lexer.getCurrentLineNumber()
+
+    // Gets the first end-of-line string encountered.
+    fn getFirstEndOfLine() -> String? = lexer.getFirstEol()
+
+    // Gets the header comment, if any.
+    fn getHeaderComment() -> String? = headerComment
+
+    // Gets a copy of the header map as defined in the CSVFormat's header.
+    fn getHeaderMap() -> Map<String, Int>? {
+        val headerMap = headers.headerMap()
+        if (headerMap == null) {
+            return null
+        }
+        val map = createEmptyHeaderMap()
+        map.putAll(headerMap)
+        return map
+    }
+
+    // Gets the underlying header map.
+    fn getHeaderMapRaw() -> Map<String, Int>? = headers.headerMap()
+
+    // Gets a read-only list of header names that iterates in column order as defined in the CSVFormat's header.
+    fn getHeaderNames() -> List<String> = Collections.unmodifiableList(headers.headerNames())
+
+    // Gets the current record number in the input stream.
+    fn getRecordNumber() -> Long = recordNumber
+
+    // Parses the CSV input according to the given format and returns the content as a list of CSVRecords.
+    fn getRecords() -> List<CSVRecord> = stream().collect(Collectors.toList())
+
+    // Gets the trailer comment, if any.
+    fn getTrailerComment() -> String? = trailerComment
+
+    // Handles whether the input is parsed as null
+    private fn handleNull(input: String) -> String? {
+        val isQuoted = reusableToken.isQuoted
+        val nullString = format.getNullString()
+        val strictQuoteMode = isStrictQuoteMode()
+        if (input.equals(nullString)) {
+            // nullString = NULL(String), distinguish between "NULL" and NULL in ALL_NON_NULL or NON_NUMERIC quote mode
+            return if (reusableToken.isEscaped || (strictQuoteMode && isQuoted)) input else null
+        }
+        // don't set nullString, distinguish between "" and ,, (absent values) in All_NON_NULL or NON_NUMERIC quote mode
+        return if (strictQuoteMode && nullString == null && input.isEmpty() && !isQuoted) null else input
+    }
+
+    // Checks whether there is a header comment.
+    fn hasHeaderComment() -> Boolean = headerComment != null
+
+    // Checks whether there is a trailer comment.
+    fn hasTrailerComment() -> Boolean = trailerComment != null
+
+    // Tests whether this parser is closed.
+    fn isClosed() -> Boolean = lexer.isClosed()
+
+    // Tests whether the format's QuoteMode is ALL_NON_NULL or NON_NUMERIC.
+    private fn isStrictQuoteMode() -> Boolean =
+        format.getQuoteMode() == QuoteMode.ALL_NON_NULL || format.getQuoteMode() == QuoteMode.NON_NUMERIC
+
+    // Returns the record iterator.
+    fn iterator() -> Iterator<CSVRecord> {
+        val existing = csvRecordIterator
+        if (existing != null) {
+            return existing
+        }
+        val created = CSVRecordIterator(this)
+        csvRecordIterator = created
+        return created
+    }
+
+    // Parses the next record from the current point in the stream.
+    fn nextRecord() -> CSVRecord? {
+        var result: CSVRecord? = null
+        recordList.clear()
+        var sb: StringBuilder? = null
+        val startCharPosition = lexer.getCharacterPosition() + characterOffset
+        val startBytePosition = lexer.getBytesRead() + byteOffset
+        while (true) {
+            reusableToken.reset()
+            lexer.nextToken(reusableToken)
+            when (reusableToken.type) {
+                Type.TOKEN -> addRecordValue(false)
+                Type.EORECORD -> addRecordValue(true)
+                Type.EOF -> {
+                    if (reusableToken.isReady) {
+                        addRecordValue(true)
+                    } else if (sb != null) {
+                        trailerComment = sb.toString()
+                    }
+                }
+                Type.INVALID -> throw Checked.sneaky(CSVException("(line %,d) invalid parse sequence", List.of(getCurrentLineNumber())))
+                Type.COMMENT -> {
+                    // Ignored currently
+                    val comments = sb ?: StringBuilder()
+                    if (sb != null) {
+                        comments.append(LF)
+                    }
+                    sb = comments
+                    comments.append(reusableToken.content)
+                    reusableToken.type = Type.TOKEN // Read another token
+                }
+            }
+            if (reusableToken.type != Type.TOKEN) {
+                break
+            }
+        }
+        if (!recordList.isEmpty()) {
+            recordNumber += 1
+            val comment = sb?.toString()
+            result = CSVRecord(this, ArrayList<String?>(recordList), comment, recordNumber, startCharPosition, startBytePosition)
+        }
+        return result
+    }
+
+    // Returns a sequential Stream with this collection as its source.
+    fn stream() -> Stream<CSVRecord> =
+        StreamSupport.stream(Spliterators.spliteratorUnknownSize(iterator(), Spliterator.ORDERED), false)
+}

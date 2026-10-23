@@ -1,0 +1,3 @@
+package com.github.difflib.patch
+
+enum VerifyChunk { OK, POSITION_OUT_OF_TARGET, CONTENT_DOES_NOT_MATCH_TARGET }

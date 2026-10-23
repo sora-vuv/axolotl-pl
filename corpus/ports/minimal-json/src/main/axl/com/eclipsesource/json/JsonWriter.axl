@@ -1,0 +1,170 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.io.IOException
+import java.io.Writer
+
+private val CONTROL_CHARACTERS_END = 0x001f
+
+private val QUOT_CHARS = "\\\""
+private val BS_CHARS = "\\\\"
+private val LF_CHARS = "\\n"
+private val CR_CHARS = "\\r"
+private val TAB_CHARS = "\\t"
+private val UNICODE_2028_CHARS = "\\u2028"
+private val UNICODE_2029_CHARS = "\\u2029"
+private val HEX_DIGITS = "0123456789abcdef"
+
+private fn getReplacementChars(ch: Character) -> String? {
+    if (ch > '\\') {
+        if (ch < ' ' || ch > ' ') {
+            return null
+        }
+        return if (ch == ' ') UNICODE_2028_CHARS else UNICODE_2029_CHARS
+    }
+    if (ch == '\\') {
+        return BS_CHARS
+    }
+    if (ch > '"') {
+        return null
+    }
+    if (ch == '"') {
+        return QUOT_CHARS
+    }
+    if (ch > CONTROL_CHARACTERS_END) {
+        return null
+    }
+    if (ch == '\n') {
+        return LF_CHARS
+    }
+    if (ch == '\r') {
+        return CR_CHARS
+    }
+    if (ch == '\t') {
+        return TAB_CHARS
+    }
+    return "\\u00" + HEX_DIGITS.charAt(ch / 16 % 16) + HEX_DIGITS.charAt(ch % 16)
+}
+
+// Writes JSON tokens to a Writer. The original has a subclass PrettyPrintWriter in PrettyPrint; an Axolotl class
+// cannot be extended, so the pretty printing is a mode of this class: `pretty` adds spaces after separators, and
+// `indentChars` (when not null) adds new lines and indentation.
+class JsonWriter(val writer: Writer, private val pretty: Boolean, private val indentChars: CharArray?) {
+    private var indent = 0
+
+    constructor(writer: Writer) = this(writer, false, null)
+
+    fn writeLiteral(value: String) {
+        put(value)
+    }
+
+    fn writeNumber(string: String) {
+        put(string)
+    }
+
+    fn writeString(string: String) {
+        put('"')
+        writeJsonString(string)
+        put('"')
+    }
+
+    fn writeArrayOpen() {
+        if (pretty) {
+            indent += 1
+            put('[')
+            writeNewLine()
+        } else {
+            put('[')
+        }
+    }
+
+    fn writeArrayClose() {
+        if (pretty) {
+            indent -= 1
+            writeNewLine()
+        }
+        put(']')
+    }
+
+    fn writeArraySeparator() {
+        put(',')
+        if (pretty && !writeNewLine()) {
+            put(' ')
+        }
+    }
+
+    fn writeObjectOpen() {
+        if (pretty) {
+            indent += 1
+            put('{')
+            writeNewLine()
+        } else {
+            put('{')
+        }
+    }
+
+    fn writeObjectClose() {
+        if (pretty) {
+            indent -= 1
+            writeNewLine()
+        }
+        put('}')
+    }
+
+    fn writeMemberName(name: String) {
+        put('"')
+        writeJsonString(name)
+        put('"')
+    }
+
+    fn writeMemberSeparator() {
+        put(':')
+        if (pretty) {
+            put(' ')
+        }
+    }
+
+    fn writeObjectSeparator() {
+        put(',')
+        if (pretty && !writeNewLine()) {
+            put(' ')
+        }
+    }
+
+    fn writeJsonString(string: String) {
+        val length = string.length()
+        var start = 0
+        for (index in 0 until length) {
+            val replacement = getReplacementChars(string.charAt(index))
+            if (replacement != null) {
+                put(string, start, index - start)
+                put(replacement)
+                start = index + 1
+            }
+        }
+        put(string, start, length - start)
+    }
+
+    private fn writeNewLine() -> Boolean {
+        if (indentChars == null) {
+            return false
+        }
+        put('\n')
+        for (i in 0 until indent) {
+            attempt writer.write(indentChars) else e: IOException -> throw Checked.sneaky(e)
+        }
+        return true
+    }
+
+    private fn put(ch: Character) {
+        attempt writer.write(ch) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    private fn put(text: String) {
+        attempt writer.write(text) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    private fn put(text: String, offset: Int, length: Int) {
+        attempt writer.write(text, offset, length) else e: IOException -> throw Checked.sneaky(e)
+    }
+}

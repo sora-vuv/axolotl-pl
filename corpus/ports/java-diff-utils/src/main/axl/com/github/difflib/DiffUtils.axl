@@ -1,0 +1,94 @@
+package com.github.difflib
+
+import com.github.difflib.algorithm.DiffAlgorithmFactory
+import com.github.difflib.algorithm.DiffAlgorithmI
+import com.github.difflib.algorithm.DiffAlgorithmListener
+import com.github.difflib.algorithm.myers.MyersDiff
+import com.github.difflib.patch.Patch
+import com.github.difflib.patch.PatchFailedException
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.Objects
+import java.util.concurrent.atomic.AtomicReference
+import java.util.function.BiPredicate
+
+// Utility class to implement the difference and patching engine.
+
+// PORT: a mutable static field in Java; Axolotl has no top-level `var`.
+private val DEFAULT_DIFF = AtomicReference<DiffAlgorithmFactory>(MyersDiff.factory())
+
+// Sets the default diff algorithm factory to be used by all diff routines.
+fn withDefaultDiffAlgorithmFactory(factory: DiffAlgorithmFactory) {
+    DEFAULT_DIFF.set(factory)
+}
+
+private fn defaultDiff() -> DiffAlgorithmFactory = DEFAULT_DIFF.get()!!
+
+// Computes the difference between two sequences of elements using the default diff algorithm.
+fn diff<T>(original: List<T>, revised: List<T>, progress: DiffAlgorithmListener?) -> Patch<T> =
+    diff(original, revised, defaultDiff().create(), progress)
+
+fn diff<T>(original: List<T>, revised: List<T>) -> Patch<T> = diff(original, revised, defaultDiff().create(), null)
+
+fn diff<T>(original: List<T>, revised: List<T>, includeEqualParts: Boolean) -> Patch<T> =
+    diff(original, revised, defaultDiff().create(), null, includeEqualParts)
+
+// Computes the difference between two texts, split into lines.
+fn diff(sourceText: String, targetText: String, progress: DiffAlgorithmListener?) -> Patch<String> =
+    diff(List.of(sourceText.split("\n")), List.of(targetText.split("\n")), progress)
+
+// Computes the difference between the original and revised list of elements with an equalizer.
+fn diff<T>(source: List<T>, target: List<T>, equalizer: BiPredicate<T, T>?) -> Patch<T> {
+    if (equalizer != null) {
+        return diff(source, target, defaultDiff().create(equalizer))
+    }
+    return diff(source, target, MyersDiff<T>())
+}
+
+fn diff<T>(original: List<T>, revised: List<T>, algorithm: DiffAlgorithmI<T>, progress: DiffAlgorithmListener?) -> Patch<T> =
+    diff(original, revised, algorithm, progress, false)
+
+// Computes the difference between the original and revised list of elements with the given algorithm.
+fn diff<T>(original: List<T>, revised: List<T>, algorithm: DiffAlgorithmI<T>, progress: DiffAlgorithmListener?, includeEqualParts: Boolean) -> Patch<T> {
+    Objects.requireNonNull(original, "original must not be null")
+    Objects.requireNonNull(revised, "revised must not be null")
+    Objects.requireNonNull(algorithm, "algorithm must not be null")
+    return Patch.generate(original, revised, algorithm.computeDiff(original, revised, progress), includeEqualParts)
+}
+
+fn diff<T>(original: List<T>, revised: List<T>, algorithm: DiffAlgorithmI<T>) -> Patch<T> = diff(original, revised, algorithm, null)
+
+// Computes the difference between the given texts inline. This one uses the "trick" to make out of texts
+// lists of characters, like DiffRowGenerator does and merges those changes at the end together again.
+fn diffInline(original: String, revised: String) -> Patch<String> {
+    val origList = ArrayList<String>()
+    val revList = ArrayList<String>()
+    for (character in original.toCharArray()) {
+        origList.add(String.valueOf(character))
+    }
+    for (character in revised.toCharArray()) {
+        revList.add(String.valueOf(character))
+    }
+    val patch = diff(origList, revList)
+    for (delta in patch.getDeltas()) {
+        delta.getSource().setLines(compressLines(delta.getSource().getLines(), ""))
+        delta.getTarget().setLines(compressLines(delta.getTarget().getLines(), ""))
+    }
+    return patch
+}
+
+// Applies the given patch to the original list and returns the revised list.
+// PORT: PatchFailedException is thrown without being declared (Axolotl has no `throws`).
+fn patch<T>(original: List<T>, patch: Patch<T>) -> List<T> =
+    attempt patch.applyTo(original) else e: PatchFailedException -> throw Checked.sneaky(e)
+
+// Applies the given patch to the revised list and returns the original list.
+fn unpatch<T>(revised: List<T>, patch: Patch<T>) -> List<T> = patch.restore(revised)
+
+private fn compressLines(lines: List<String>, delimiter: String) -> List<String> {
+    if (lines.isEmpty()) {
+        return Collections.emptyList()
+    }
+    return Collections.singletonList(String.join(delimiter, lines))
+}

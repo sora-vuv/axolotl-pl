@@ -1,0 +1,479 @@
+package com.github.difflib.text
+
+import com.github.difflib.DiffUtils
+import com.github.difflib.patch.AbstractDelta
+import com.github.difflib.patch.ChangeDelta
+import com.github.difflib.patch.DeleteDelta
+import com.github.difflib.patch.InsertDelta
+import com.github.difflib.patch.Chunk
+import com.github.difflib.patch.DeltaType
+import com.github.difflib.patch.Patch
+import com.github.difflib.text.DiffRow.Tag
+import com.github.difflib.text.deltamerge.DeltaMergeUtils
+import com.github.difflib.text.deltamerge.InlineDeltaMergeInfo
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.Objects
+import java.util.function.BiFunction
+import java.util.function.BiPredicate
+import java.util.function.Function
+import java.util.regex.Pattern
+
+// This class for generating DiffRows for side-by-sidy view. You can customize the way of generating. For
+// example, show inline diffs on not, ignoring white spaces or/and blank lines and so on. All parameters for
+// generating are optional. If you do not specify them, the class will use the default values.
+class DiffRowGenerator private constructor(private val builder: Builder) {
+    private val columnWidth: Int = builder.columnWidth
+    private val ignoreWhiteSpaces: Boolean = builder.ignoreWhiteSpaces
+    private val equalizer: BiPredicate<String, String> =
+        builder.equalizer ?: (if (ignoreWhiteSpaces) IGNORE_WHITESPACE_EQUALIZER else DEFAULT_EQUALIZER)
+    private val inlineDiffSplitter: Function<String, List<String>> = Objects.requireNonNull(builder.inlineDiffSplitter)
+    private val mergeOriginalRevised: Boolean = builder.mergeOriginalRevised
+    private val newTag: BiFunction<Tag, Boolean, String> = builder.newTag
+    private val oldTag: BiFunction<Tag, Boolean, String> = builder.oldTag
+    private val reportLinesUnchanged: Boolean = builder.reportLinesUnchanged
+    private val lineNormalizer: Function<String, String> = Objects.requireNonNull(builder.lineNormalizer)
+    private val processDiffs: Function<String, String>? = builder.processDiffs
+    private val inlineDeltaMerger: Function<InlineDeltaMergeInfo, List<AbstractDelta<String>>> = Objects.requireNonNull(builder.inlineDeltaMerger)
+    // processor for equal (unchanged) lines
+    private val equalityProcessor: Function<String, String>? = builder.equalityProcessor
+    private val showInlineDiffs: Boolean = builder.showInlineDiffs
+    private val replaceOriginalLinefeedInChangesWithSpaces: Boolean = builder.replaceOriginalLinefeedInChangesWithSpaces
+    private val decompressDeltas: Boolean = builder.decompressDeltas
+
+    // Get the DiffRows describing the difference between original and revised texts using the given patch.
+    fn generateDiffRows(original: List<String>, revised: List<String>) -> List<DiffRow> =
+        generateDiffRows(original, DiffUtils.diff(original, revised, equalizer))
+
+    // Generates the DiffRows describing the difference between original and revised texts using the given
+    // patch. Useful for displaying side-by-side diff.
+    fn generateDiffRows(original: List<String>, patch: Patch<String>) -> List<DiffRow> {
+        val diffRows = ArrayList<DiffRow>()
+        var endPos = 0
+        val deltaList = patch.getDeltas()
+        if (decompressDeltas) {
+            for (originalDelta in deltaList) {
+                for (delta in decompressDeltas(originalDelta)) {
+                    endPos = transformDeltaIntoDiffRow(original, endPos, diffRows, delta)
+                }
+            }
+        } else {
+            for (delta in deltaList) {
+                endPos = transformDeltaIntoDiffRow(original, endPos, diffRows, delta)
+            }
+        }
+        // Copy the final matching chunk if any.
+        for (line in original.subList(endPos, original.size())) {
+            val processed = processEqualities(line)
+            diffRows.add(buildDiffRow(Tag.EQUAL, processed, processed))
+        }
+        return diffRows
+    }
+
+    // Transforms one patch delta into a DiffRow object.
+    private fn transformDeltaIntoDiffRow(original: List<String>, endPos: Int, diffRows: List<DiffRow>, delta: AbstractDelta<String>) -> Int {
+        val orig = delta.getSource()
+        val rev = delta.getTarget()
+        for (line in original.subList(endPos, orig.getPosition())) {
+            val processed = processEqualities(line)
+            diffRows.add(buildDiffRow(Tag.EQUAL, processed, processed))
+        }
+        when (delta.getType()) {
+            DeltaType.EQUAL -> {
+                for (line in orig.getLines()) {
+                    val processed = processEqualities(line)
+                    diffRows.add(buildDiffRow(Tag.EQUAL, processed, processed))
+                }
+            }
+            DeltaType.INSERT -> {
+                for (line in rev.getLines()) {
+                    diffRows.add(buildDiffRow(Tag.INSERT, "", line))
+                }
+            }
+            DeltaType.DELETE -> {
+                for (line in orig.getLines()) {
+                    diffRows.add(buildDiffRow(Tag.DELETE, line, ""))
+                }
+            }
+            else -> {
+                if (showInlineDiffs) {
+                    diffRows.addAll(generateInlineDiffs(delta))
+                } else {
+                    var j = 0
+                    while (j < Math.max(orig.size(), rev.size())) {
+                        diffRows.add(buildDiffRow(
+                            Tag.CHANGE,
+                            if (orig.getLines().size() > j) orig.getLines().get(j) else "",
+                            if (rev.getLines().size() > j) rev.getLines().get(j) else ""))
+                        j += 1
+                    }
+                }
+            }
+        }
+        return orig.last() + 1
+    }
+
+    // Decompresses ChangeDeltas with different source and target size to a ChangeDelta with same size and
+    // a following InsertDelta or DeleteDelta. With this problems of building DiffRows getting smaller.
+    private fn decompressDeltas(delta: AbstractDelta<String>) -> List<AbstractDelta<String>> {
+        if (delta.getType() == DeltaType.CHANGE && delta.getSource().size() != delta.getTarget().size()) {
+            val deltas = ArrayList<AbstractDelta<String>>()
+            val minSize = Math.min(delta.getSource().size(), delta.getTarget().size())
+            val orig = delta.getSource()
+            val rev = delta.getTarget()
+            deltas.add(ChangeDelta<String>(
+                Chunk<String>(orig.getPosition(), orig.getLines().subList(0, minSize)),
+                Chunk<String>(rev.getPosition(), rev.getLines().subList(0, minSize))))
+            if (orig.getLines().size() < rev.getLines().size()) {
+                deltas.add(InsertDelta<String>(
+                    Chunk<String>(orig.getPosition() + minSize, Collections.emptyList()),
+                    Chunk<String>(rev.getPosition() + minSize, rev.getLines().subList(minSize, rev.getLines().size()))))
+            } else {
+                deltas.add(DeleteDelta<String>(
+                    Chunk<String>(orig.getPosition() + minSize, orig.getLines().subList(minSize, orig.getLines().size())),
+                    Chunk<String>(rev.getPosition() + minSize, Collections.emptyList())))
+            }
+            return deltas
+        }
+        return Collections.singletonList(delta)
+    }
+
+    private fn buildDiffRow(type: Tag, orgline: String, newline: String) -> DiffRow {
+        if (reportLinesUnchanged) {
+            return DiffRow(type, orgline, newline)
+        }
+        var wrapOrg = preprocessLine(orgline)
+        if (Tag.DELETE == type) {
+            if (mergeOriginalRevised || showInlineDiffs) {
+                wrapOrg = oldTag.apply(type, true) + wrapOrg + oldTag.apply(type, false)
+            }
+        }
+        var wrapNew = preprocessLine(newline)
+        if (Tag.INSERT == type) {
+            if (mergeOriginalRevised) {
+                wrapOrg = newTag.apply(type, true) + wrapNew + newTag.apply(type, false)
+            } else if (showInlineDiffs) {
+                wrapNew = newTag.apply(type, true) + wrapNew + newTag.apply(type, false)
+            }
+        }
+        return DiffRow(type, wrapOrg, wrapNew)
+    }
+
+    private fn buildDiffRowWithoutNormalizing(type: Tag, orgline: String, newline: String) -> DiffRow =
+        DiffRow(type, StringUtils.wrapText(orgline, columnWidth), StringUtils.wrapText(newline, columnWidth))
+
+    fn normalizeLines(list: List<String>) -> List<String> {
+        if (reportLinesUnchanged) {
+            return list
+        }
+        return list |> map { lineNormalizer.apply(it) }
+    }
+
+    // Add the inline diffs for given delta
+    private fn generateInlineDiffs(delta: AbstractDelta<String>) -> List<DiffRow> {
+        val orig = normalizeLines(delta.getSource().getLines())
+        val rev = normalizeLines(delta.getTarget().getLines())
+        val joinedOrig = String.join("\n", orig)
+        val joinedRev = String.join("\n", rev)
+        val origList = inlineDiffSplitter.apply(joinedOrig)
+        val revList = inlineDiffSplitter.apply(joinedRev)
+
+        val originalInlineDeltas = DiffUtils.diff(origList, revList, equalizer).getDeltas()
+        val inlineDeltas = inlineDeltaMerger.apply(InlineDeltaMergeInfo(originalInlineDeltas, origList, revList))
+        Collections.reverse(inlineDeltas)
+        for (inlineDelta in inlineDeltas) {
+            val inlineOrig = inlineDelta.getSource()
+            val inlineRev = inlineDelta.getTarget()
+            if (inlineDelta.getType() == DeltaType.DELETE) {
+                wrapInTag(origList, inlineOrig.getPosition(), inlineOrig.getPosition() + inlineOrig.size(), Tag.DELETE, oldTag, processDiffs,
+                    replaceOriginalLinefeedInChangesWithSpaces && mergeOriginalRevised)
+            } else if (inlineDelta.getType() == DeltaType.INSERT) {
+                if (mergeOriginalRevised) {
+                    origList.addAll(inlineOrig.getPosition(), revList.subList(inlineRev.getPosition(), inlineRev.getPosition() + inlineRev.size()))
+                    wrapInTag(origList, inlineOrig.getPosition(), inlineOrig.getPosition() + inlineRev.size(), Tag.INSERT, newTag, processDiffs, false)
+                } else {
+                    wrapInTag(revList, inlineRev.getPosition(), inlineRev.getPosition() + inlineRev.size(), Tag.INSERT, newTag, processDiffs, false)
+                }
+            } else if (inlineDelta.getType() == DeltaType.CHANGE) {
+                if (mergeOriginalRevised) {
+                    origList.addAll(
+                        inlineOrig.getPosition() + inlineOrig.size(),
+                        revList.subList(inlineRev.getPosition(), inlineRev.getPosition() + inlineRev.size()))
+                    wrapInTag(
+                        origList,
+                        inlineOrig.getPosition() + inlineOrig.size(),
+                        inlineOrig.getPosition() + inlineOrig.size() + inlineRev.size(),
+                        Tag.CHANGE, newTag, processDiffs, false)
+                } else {
+                    wrapInTag(revList, inlineRev.getPosition(), inlineRev.getPosition() + inlineRev.size(), Tag.CHANGE, newTag, processDiffs, false)
+                }
+                wrapInTag(origList, inlineOrig.getPosition(), inlineOrig.getPosition() + inlineOrig.size(), Tag.CHANGE, oldTag, processDiffs,
+                    replaceOriginalLinefeedInChangesWithSpaces && mergeOriginalRevised)
+            }
+        }
+        val origResult = StringBuilder()
+        val revResult = StringBuilder()
+        for (character in origList) {
+            origResult.append(character)
+        }
+        for (character in revList) {
+            revResult.append(character)
+        }
+        val original = List.of(origResult.toString().split("\n"))
+        val revised = List.of(revResult.toString().split("\n"))
+        val diffRows = ArrayList<DiffRow>()
+        var j = 0
+        while (j < Math.max(original.size(), revised.size())) {
+            diffRows.add(buildDiffRowWithoutNormalizing(
+                Tag.CHANGE,
+                if (original.size() > j) original.get(j) else "",
+                if (revised.size() > j) revised.get(j) else ""))
+            j += 1
+        }
+        return diffRows
+    }
+
+    private fn preprocessLine(line: String) -> String {
+        if (columnWidth == 0) {
+            return lineNormalizer.apply(line)
+        }
+        return StringUtils.wrapText(lineNormalizer.apply(line), columnWidth)
+    }
+
+    fn processEqualities(text: String) -> String {
+        val processor = equalityProcessor
+        return if (processor != null) processor.apply(text) else text
+    }
+}
+
+private fn adjustWhitespace(raw: String) -> String = WHITESPACE_PATTERN.matcher(raw.trim()).replaceAll(" ")
+
+val DEFAULT_EQUALIZER: BiPredicate<String, String> = Object::equals
+
+val WHITESPACE_PATTERN: Pattern = Pattern.compile("\\s+")
+
+val IGNORE_WHITESPACE_EQUALIZER: BiPredicate<String, String> = { original, revised -> adjustWhitespace(original).equals(adjustWhitespace(revised)) }
+
+val LINE_NORMALIZER_FOR_HTML: Function<String, String> = StringUtils::normalize
+
+// Splitting lines by character to achieve char by char diff checking.
+val SPLITTER_BY_CHARACTER: Function<String, List<String>> = { line ->
+    val list = ArrayList<String>(line.length())
+    for (character in line.toCharArray()) {
+        list.add(String.valueOf(character))
+    }
+    return list
+}
+
+val SPLIT_BY_WORD_PATTERN: Pattern = Pattern.compile("\\s+|[,.\\[\\](){}/\\\\*+\\-#<>;:&\\']+")
+
+// Splitting lines by word to achieve word by word diff checking.
+val SPLITTER_BY_WORD: Function<String, List<String>> = { line -> splitStringPreserveDelimiter(line, SPLIT_BY_WORD_PATTERN) }
+
+val DEFAULT_INLINE_DELTA_MERGER: Function<InlineDeltaMergeInfo, List<AbstractDelta<String>>> = InlineDeltaMergeInfo::getDeltas
+
+// Merge diffs which are separated by equalities consisting of whitespace only.
+val WHITESPACE_EQUALITIES_MERGER: Function<InlineDeltaMergeInfo, List<AbstractDelta<String>>> = { deltaMergeInfo ->
+    DeltaMergeUtils.mergeInlineDeltas(deltaMergeInfo, { equalities -> equalities |> allMatch { it.replaceAll("\\s+", "").equals("") } })
+}
+
+fn create() -> Builder = Builder()
+
+fn splitStringPreserveDelimiter(str: String?, splitPattern: Pattern) -> List<String> {
+    val list = ArrayList<String>()
+    if (str != null) {
+        val matcher = splitPattern.matcher(str)
+        var pos = 0
+        while (matcher.find()) {
+            if (pos < matcher.start()) {
+                list.add(str.substring(pos, matcher.start()))
+            }
+            list.add(matcher.group())
+            pos = matcher.end()
+        }
+        if (pos < str.length()) {
+            list.add(str.substring(pos))
+        }
+    }
+    return list
+}
+
+// Wrap the elements in the sequence with the given tag
+fn wrapInTag(sequence: List<String>, startPosition: Int, endPosition: Int, tag: Tag, tagGenerator: BiFunction<Tag, Boolean, String>,
+        processDiffs: Function<String, String>?, replaceLinefeedWithSpace: Boolean) {
+    var endPos = endPosition
+    while (endPos >= startPosition) {
+        // search position for end tag
+        while (endPos > startPosition) {
+            if (!"\n".equals(sequence.get(endPos - 1))) {
+                break
+            } else if (replaceLinefeedWithSpace) {
+                sequence.set(endPos - 1, " ")
+                break
+            }
+            endPos -= 1
+        }
+        if (endPos == startPosition) {
+            break
+        }
+        sequence.add(endPos, tagGenerator.apply(tag, false))
+        if (processDiffs != null) {
+            sequence.set(endPos - 1, processDiffs.apply(sequence.get(endPos - 1)))
+        }
+        endPos -= 1
+        // search position for end tag
+        while (endPos > startPosition) {
+            if ("\n".equals(sequence.get(endPos - 1))) {
+                if (replaceLinefeedWithSpace) {
+                    sequence.set(endPos - 1, " ")
+                } else {
+                    break
+                }
+            }
+            if (processDiffs != null) {
+                sequence.set(endPos - 1, processDiffs.apply(sequence.get(endPos - 1)))
+            }
+            endPos -= 1
+        }
+        sequence.add(endPos, tagGenerator.apply(tag, true))
+        endPos -= 1
+    }
+}
+
+// This class used for building the DiffRowGenerator.
+// PORT: the fields are public because DiffRowGenerator reads them; Java's constructor was private.
+class Builder {
+    var showInlineDiffs: Boolean = false
+    var ignoreWhiteSpaces: Boolean = false
+    var decompressDeltas: Boolean = true
+    var oldTag: BiFunction<Tag, Boolean, String> = { tag, f -> if (f) "<span class=\"editOldInline\">" else "</span>" }
+    var newTag: BiFunction<Tag, Boolean, String> = { tag, f -> if (f) "<span class=\"editNewInline\">" else "</span>" }
+    var columnWidth: Int = 0
+    var mergeOriginalRevised: Boolean = false
+    var reportLinesUnchanged: Boolean = false
+    var inlineDiffSplitter: Function<String, List<String>> = SPLITTER_BY_CHARACTER
+    var lineNormalizer: Function<String, String> = LINE_NORMALIZER_FOR_HTML
+    var processDiffs: Function<String, String>? = null
+    var equalizer: BiPredicate<String, String>? = null
+    var replaceOriginalLinefeedInChangesWithSpaces: Boolean = false
+    var inlineDeltaMerger: Function<InlineDeltaMergeInfo, List<AbstractDelta<String>>> = DEFAULT_INLINE_DELTA_MERGER
+    // Processor for equalities
+    var equalityProcessor: Function<String, String>? = null
+
+    // Show inline diffs in generating diff rows or not.
+    fn showInlineDiffs(value: Boolean) -> Builder {
+        showInlineDiffs = value
+        return this
+    }
+
+    // Ignore white spaces in generating diff rows or not.
+    fn ignoreWhiteSpaces(value: Boolean) -> Builder {
+        ignoreWhiteSpaces = value
+        return this
+    }
+
+    // Give the originial old and new text lines to Diffrow without any additional processing and without
+    // any tags to highlight the change.
+    fn reportLinesUnchanged(value: Boolean) -> Builder {
+        reportLinesUnchanged = value
+        return this
+    }
+
+    // Generator for Old-Text-Tags.
+    fn oldTag(generator: BiFunction<Tag, Boolean, String>) -> Builder {
+        oldTag = generator
+        return this
+    }
+
+    fn oldTag(generator: Function<Boolean, String>) -> Builder {
+        oldTag = { tag, f -> generator.apply(f) }
+        return this
+    }
+
+    // Generator for New-Text-Tags.
+    fn newTag(generator: BiFunction<Tag, Boolean, String>) -> Builder {
+        newTag = generator
+        return this
+    }
+
+    fn newTag(generator: Function<Boolean, String>) -> Builder {
+        newTag = { tag, f -> generator.apply(f) }
+        return this
+    }
+
+    // Processor for diffed text parts. Here e.g. whitecharacters could be replaced by something visible.
+    fn processDiffs(processDiffs: Function<String, String>?) -> Builder {
+        this.processDiffs = processDiffs
+        return this
+    }
+
+    // Processor for equal (unchanged) text parts.
+    fn processEqualities(equalityProcessor: Function<String, String>?) -> Builder {
+        this.equalityProcessor = equalityProcessor
+        return this
+    }
+
+    // Set the column width of generated lines of original and revised texts.
+    fn columnWidth(width: Int) -> Builder {
+        if (width >= 0) {
+            columnWidth = width
+        }
+        return this
+    }
+
+    // Build the DiffRowGenerator. If some parameters is not set, the default values are used.
+    fn build() -> DiffRowGenerator = DiffRowGenerator(this)
+
+    // Merge the complete result within the original text. This makes sense for one line display.
+    fn mergeOriginalRevised(mergeOriginalRevised: Boolean) -> Builder {
+        this.mergeOriginalRevised = mergeOriginalRevised
+        return this
+    }
+
+    // Deltas could be in a state, that would produce some unreasonable results within an inline diff. So
+    // the deltas are decompressed into smaller parts and rebuild. But this could result in more differences.
+    fn decompressDeltas(decompressDeltas: Boolean) -> Builder {
+        this.decompressDeltas = decompressDeltas
+        return this
+    }
+
+    // Per default each character is separatly processed. This variant introduces processing by word, which
+    // does not deliver in word changes. Therefore the whole word will be tagged as changed.
+    fn inlineDiffByWord(inlineDiffByWord: Boolean) -> Builder {
+        inlineDiffSplitter = if (inlineDiffByWord) SPLITTER_BY_WORD else SPLITTER_BY_CHARACTER
+        return this
+    }
+
+    // To provide some customized splitting a splitter can be provided.
+    fn inlineDiffBySplitter(inlineDiffSplitter: Function<String, List<String>>) -> Builder {
+        this.inlineDiffSplitter = inlineDiffSplitter
+        return this
+    }
+
+    // By default DiffRowGenerator preprocesses lines for HTML output. Tabs and special HTML characters like
+    // "<" are replaced with its encoded value. To change this you can provide a customized line normalizer.
+    fn lineNormalizer(lineNormalizer: Function<String, String>) -> Builder {
+        this.lineNormalizer = lineNormalizer
+        return this
+    }
+
+    // Provide an equalizer for diff processing.
+    fn equalizer(equalizer: BiPredicate<String, String>?) -> Builder {
+        this.equalizer = equalizer
+        return this
+    }
+
+    // Sometimes it happens that a change contains multiple lines. If there is no correspondence in old and
+    // new. To keep the merged line more readable the linefeeds could be replaced by spaces.
+    fn replaceOriginalLinefeedInChangesWithSpaces(replace: Boolean) -> Builder {
+        replaceOriginalLinefeedInChangesWithSpaces = replace
+        return this
+    }
+
+    // Provide an inline delta merger for use case specific delta optimizations.
+    fn inlineDeltaMerger(inlineDeltaMerger: Function<InlineDeltaMergeInfo, List<AbstractDelta<String>>>) -> Builder {
+        this.inlineDeltaMerger = inlineDeltaMerger
+        return this
+    }
+}

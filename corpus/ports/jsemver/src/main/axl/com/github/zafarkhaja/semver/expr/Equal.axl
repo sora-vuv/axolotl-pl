@@ -1,0 +1,9 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.Equal.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.Version
+
+class Equal(private val parsedVersion: Version) : Expression {
+    fn interpret(version: Version) -> Boolean = version.isEquivalentTo(parsedVersion)
+}

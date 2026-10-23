@@ -1,0 +1,492 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.commons.cli
+
+// Port of DefaultParser.java.
+// API differences forced by the language:
+// - the parse methods take String[] (and one takes varargs) and throw the checked ParseException, so they live
+//   in the Java interface DefaultParserApi as default methods over parseList, which returns a Result;
+// - the private constructor that the builder calls is public;
+// - the protected fields and methods are public; the protected handle methods return Result instead of
+//   throwing ParseException;
+// - the internal steps return Result<Void?, ParseException> and propagate errors with `try`.
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+import java.util.Properties
+import java.util.function.Consumer
+import java.util.function.Supplier
+import org.apache.commons.cli.help.OptionFormatter
+
+/** Enumerates parsing behavior for non-option arguments. */
+enum NonOptionAction {
+    /** Parsing continues and the non-option is ignored. */
+    IGNORE,
+    /** Parsing continues and the non-option is added to the arguments. */
+    SKIP,
+    /** Parsing stops and the non-option and remaining arguments are added to the arguments. */
+    STOP,
+    /** Parsing throws an UnrecognizedOptionException. */
+    THROW
+}
+
+/** Creates a new {@link Builder} to create an {@link DefaultParser} using descriptive methods. */
+fn builder() -> Builder = Builder()
+
+/** Gets the index of the first '=' in the token, or -1. */
+fn indexOfEqual(token: String) -> Int = token.indexOf(Char.EQUAL)
+
+/** A nested builder class to create {@code DefaultParser} instances using descriptive methods. */
+class Builder : Supplier<DefaultParser> {
+    private var allowPartialMatching = true
+    private var deprecatedHandler: Consumer<Option>? = CommandLine.DEPRECATED_HANDLER
+    private var stripLeadingAndTrailingQuotes: Boolean? = null
+
+    /** Builds a DefaultParser with the values declared by this {@link Builder}. */
+    @Deprecated
+    fn build() -> DefaultParser = get()
+
+    /** Builds a DefaultParser with the values declared by this {@link Builder}. */
+    fn get() -> DefaultParser = DefaultParser(allowPartialMatching, stripLeadingAndTrailingQuotes, deprecatedHandler)
+
+    /** Sets if partial matching of long options is supported. */
+    fn setAllowPartialMatching(allowPartialMatching: Boolean) -> Builder {
+        this.allowPartialMatching = allowPartialMatching
+        return this
+    }
+
+    /** Sets the deprecated option handler. */
+    fn setDeprecatedHandler(deprecatedHandler: Consumer<Option>?) -> Builder {
+        this.deprecatedHandler = deprecatedHandler
+        return this
+    }
+
+    /** Sets if balanced leading and trailing double quotes should be stripped from option arguments. */
+    fn setStripLeadingAndTrailingQuotes(stripLeadingAndTrailingQuotes: Boolean?) -> Builder {
+        this.stripLeadingAndTrailingQuotes = stripLeadingAndTrailingQuotes
+        return this
+    }
+}
+
+/** Default parser. */
+class DefaultParser(
+    private val allowPartialMatching: Boolean,
+    private val stripLeadingAndTrailingQuotes: Boolean?,
+    private val deprecatedHandler: Consumer<Option>?
+) : DefaultParserApi {
+    /** Creates a new DefaultParser instance with partial matching enabled. */
+    constructor() = this(true, null, CommandLine.DEPRECATED_HANDLER)
+
+    /** Create a new DefaultParser instance with the specified partial matching policy. */
+    constructor(allowPartialMatching: Boolean) = this(allowPartialMatching, null, CommandLine.DEPRECATED_HANDLER)
+
+    /** The command-line instance. */
+    var cmd: CommandLine = CommandLine()
+    /** The current options. */
+    var options: Options = Options()
+    /** Flag indicating how unrecognized tokens are handled. */
+    @Deprecated
+    var stopAtNonOption = false
+    /** Flag indicating how unrecognized tokens are handled. */
+    var nonOptionAction: NonOptionAction? = null
+    /** The token currently processed. */
+    var currentToken: String? = null
+    /** The last option parsed. */
+    var currentOption: Option? = null
+    /** Flag indicating if tokens should no longer be analyzed and simply added as arguments of the command line. */
+    var skipParsing = false
+    /** The required options and groups expected to be found when parsing the command line. */
+    var expectedOpts: List<Object> = ArrayList<Object>()
+
+    /** Adds token to command line {@link CommandLine#addArg(String)}. */
+    fn addArg(token: String) {
+        cmd.addArg(token)
+    }
+
+    /** Throws a {@link MissingArgumentException} if the current option did not receive the number of arguments expected. */
+    private fn checkRequiredArgs() -> Result<Void?, ParseException> {
+        val current = currentOption
+        if (current != null && current.requiresArg()) {
+            if (isJavaProperty(current.getKey()) && current.getValuesList().size() == 1) {
+                return Ok(null)
+            }
+            return Err(MissingArgumentException(current))
+        }
+        return Ok(null)
+    }
+
+    /** Throws a {@link MissingOptionException} if all of the required options are not present. */
+    fn checkRequiredOptions() -> Result<Void?, ParseException> {
+        if (!expectedOpts.isEmpty()) {
+            return Err(MissingOptionException(expectedOpts))
+        }
+        return Ok(null)
+    }
+
+    /** Searches for a prefix that is the long name of an option (-Xmx512m). */
+    private fn getLongPrefix(token: String) -> String? {
+        val t = Util.stripLeadingHyphens(token)!!
+        var i = t.length() - 2
+        while (i > 1) {
+            val prefix = t.substring(0, i)
+            if (options.hasLongOption(prefix)) {
+                return prefix
+            }
+            i -= 1
+        }
+        return null
+    }
+
+    /** Gets a list of matching option strings for the given token, depending on the selected partial matching policy. */
+    private fn getMatchingLongOptions(token: String) -> List<String> {
+        if (allowPartialMatching) {
+            return options.getMatchingOptions(token)
+        }
+        val matches = ArrayList<String>(1)
+        if (options.hasLongOption(token)) {
+            matches.add(options.getOption(token)!!.getLongOpt()!!)
+        }
+        return matches
+    }
+
+    /** Breaks {@code token} into its constituent parts using the following algorithm. */
+    fn handleConcatenatedOptions(token: String) -> Result<Void?, ParseException> {
+        var i = 1
+        while (i < token.length()) {
+            val ch = String.valueOf(token.charAt(i))
+            if (!options.hasOption(ch)) {
+                try handleUnknownToken(if (nonOptionAction == NonOptionAction.STOP && i > 1) token.substring(i) else token)
+                break
+            }
+            try handleOption(options.getOption(ch)!!)
+            val current = currentOption
+            if (current != null && token.length() != i + 1) {
+                // add the trail as an argument of the option
+                current.processValue(stripLeadingAndTrailingQuotesDefaultOff(token.substring(i + 1)))
+                break
+            }
+            i += 1
+        }
+        return Ok(null)
+    }
+
+    /** Handles the following tokens: --L, --L=V, --L V, --l. */
+    private fn handleLongOption(token: String) -> Result<Void?, ParseException> =
+        if (indexOfEqual(token) == -1) handleLongOptionWithoutEqual(token) else handleLongOptionWithEqual(token)
+
+    /** Handles the following tokens: --L=V, -L=V, --l=V, -l=V. */
+    private fn handleLongOptionWithEqual(token: String) -> Result<Void?, ParseException> {
+        val pos = indexOfEqual(token)
+        val value = token.substring(pos + 1)
+        val opt = token.substring(0, pos)
+        val matchingOpts = getMatchingLongOptions(opt)
+        if (matchingOpts.isEmpty()) {
+            try handleUnknownToken(currentToken!!)
+        } else if (matchingOpts.size() > 1 && !options.hasLongOption(opt)) {
+            return Err(AmbiguousOptionException(opt, matchingOpts))
+        } else {
+            val key = if (options.hasLongOption(opt)) opt else matchingOpts.get(0)
+            val option = options.getOption(key)!!
+            if (option.acceptsArg()) {
+                try handleOption(option)
+                currentOption!!.processValue(stripLeadingAndTrailingQuotesDefaultOff(value))
+                currentOption = null
+            } else {
+                try handleUnknownToken(currentToken!!)
+            }
+        }
+        return Ok(null)
+    }
+
+    /** Handles the following tokens: --L, -L, --l, -l. */
+    private fn handleLongOptionWithoutEqual(token: String) -> Result<Void?, ParseException> {
+        val matchingOpts = getMatchingLongOptions(token)
+        if (matchingOpts.isEmpty()) {
+            try handleUnknownToken(currentToken!!)
+        } else if (matchingOpts.size() > 1 && !options.hasLongOption(token)) {
+            return Err(AmbiguousOptionException(token, matchingOpts))
+        } else {
+            val key = if (options.hasLongOption(token)) token else matchingOpts.get(0)
+            try handleOption(options.getOption(key)!!)
+        }
+        return Ok(null)
+    }
+
+    private fn handleOption(option: Option) -> Result<Void?, ParseException> {
+        // check the previous option before handling the next one
+        try checkRequiredArgs()
+        val copy = option.copy()
+        try updateRequiredOptions(copy)
+        cmd.addOption(copy)
+        currentOption = if (copy.hasArg()) copy else null
+        return Ok(null)
+    }
+
+    /** Sets the values of Options using the values in {@code properties}. */
+    private fn handleProperties(properties: Properties?) -> Result<Void?, ParseException> {
+        if (properties == null) {
+            return Ok(null)
+        }
+        val names = properties.propertyNames()
+        while (names.hasMoreElements()) {
+            val option = names.nextElement()!!.toString()
+            val opt = options.getOption(option)
+            if (opt == null) {
+                return Err(UnrecognizedOptionException("Default option wasn't defined", option))
+            }
+            // if the option is part of a group, check if another option of the group has been selected
+            val optionGroup = options.getOptionGroup(opt)
+            val selected = optionGroup != null && optionGroup.isSelected()
+            if (!cmd.hasOption(option) && !selected) {
+                // get the value from the properties
+                val value = properties.getProperty(option)
+                if (opt.hasArg()) {
+                    if (opt.isValuesEmpty()) {
+                        opt.processValue(stripLeadingAndTrailingQuotesDefaultOff(value))
+                    }
+                } else if (!("yes".equalsIgnoreCase(value) || "true".equalsIgnoreCase(value) || "1".equalsIgnoreCase(value))) {
+                    // if the value is not yes, true or 1 then don't add the option to the CommandLine
+                    continue
+                }
+                try handleOption(opt)
+                currentOption = null
+            }
+        }
+        return Ok(null)
+    }
+
+    /** Handles the following tokens: -S, -SV, -S V, -S=V, -S1S2, -S1S2 V, -SV1=V2, -L, -LV, -L V, -L=V, -l. */
+    private fn handleShortAndLongOption(hyphenToken: String) -> Result<Void?, ParseException> {
+        val token = Util.stripLeadingHyphens(hyphenToken)!!
+        val pos = indexOfEqual(token)
+        if (token.length() == 1) {
+            // -S
+            if (options.hasShortOption(token)) {
+                try handleOption(options.getOption(token)!!)
+            } else {
+                try handleUnknownToken(hyphenToken)
+            }
+        } else if (pos == -1) {
+            // no equal sign found (-xxx)
+            if (options.hasShortOption(token)) {
+                try handleOption(options.getOption(token)!!)
+            } else if (!getMatchingLongOptions(token).isEmpty()) {
+                // -L or -l
+                try handleLongOptionWithoutEqual(hyphenToken)
+            } else {
+                // look for a long prefix (-Xmx512m)
+                val opt = getLongPrefix(token)
+                if (opt != null && options.getOption(opt)!!.acceptsArg()) {
+                    try handleOption(options.getOption(opt)!!)
+                    currentOption!!.processValue(stripLeadingAndTrailingQuotesDefaultOff(token.substring(opt.length())))
+                    currentOption = null
+                } else if (isJavaProperty(token)) {
+                    // -SV1 (-Dflag)
+                    try handleOption(options.getOption(token.substring(0, 1))!!)
+                    currentOption!!.processValue(stripLeadingAndTrailingQuotesDefaultOff(token.substring(1)))
+                    currentOption = null
+                } else {
+                    // -S1S2S3 or -S1S2V
+                    try handleConcatenatedOptions(hyphenToken)
+                }
+            }
+        } else {
+            // equal sign found (-xxx=yyy)
+            val opt = token.substring(0, pos)
+            val value = token.substring(pos + 1)
+            if (opt.length() == 1) {
+                // -S=V
+                val option = options.getOption(opt)
+                if (option != null && option.acceptsArg()) {
+                    try handleOption(option)
+                    currentOption!!.processValue(value)
+                    currentOption = null
+                } else {
+                    try handleUnknownToken(hyphenToken)
+                }
+            } else if (isJavaProperty(opt)) {
+                // -SV1=V2 (-Dkey=value)
+                try handleOption(options.getOption(opt.substring(0, 1))!!)
+                currentOption!!.processValue(opt.substring(1))
+                currentOption!!.processValue(value)
+                currentOption = null
+            } else {
+                // -L=V or -l=V
+                try handleLongOptionWithEqual(hyphenToken)
+            }
+        }
+        return Ok(null)
+    }
+
+    /** Handles any command line token. */
+    private fn handleToken(token: String?) -> Result<Void?, ParseException> {
+        if (token != null) {
+            currentToken = token
+            val current = currentOption
+            if (skipParsing) {
+                addArg(token)
+            } else if (OptionFormatter.DEFAULT_LONG_OPT_PREFIX.equals(token)) {
+                skipParsing = true
+            } else if (current != null && current.acceptsArg() && isArgument(token)) {
+                current.processValue(stripLeadingAndTrailingQuotesDefaultOn(token))
+            } else if (token.startsWith(OptionFormatter.DEFAULT_LONG_OPT_PREFIX)) {
+                try handleLongOption(token)
+            } else if (token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) && !OptionFormatter.DEFAULT_OPT_PREFIX.equals(token)) {
+                try handleShortAndLongOption(token)
+            } else {
+                try handleUnknownToken(token)
+            }
+            val after = currentOption
+            if (after != null && !after.acceptsArg()) {
+                currentOption = null
+            }
+        }
+        return Ok(null)
+    }
+
+    /** Handles an unknown token. */
+    fn handleUnknownToken(token: String) -> Result<Void?, ParseException> {
+        if (token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) && token.length() > 1 && nonOptionAction == NonOptionAction.THROW) {
+            return Err(UnrecognizedOptionException("Unrecognized option: " + token, token))
+        }
+        if (!token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) || token.equals(OptionFormatter.DEFAULT_OPT_PREFIX)
+            || token.length() > 1 && nonOptionAction != NonOptionAction.IGNORE) {
+            addArg(token)
+        }
+        if (nonOptionAction == NonOptionAction.STOP) {
+            skipParsing = true
+        }
+        return Ok(null)
+    }
+
+    /** Tests if the token is a valid argument. */
+    private fn isArgument(token: String) -> Boolean = !isOption(token) || isNegativeNumber(token)
+
+    /** Tests if the specified token is a Java-like property (-Dkey=value). */
+    private fn isJavaProperty(token: String) -> Boolean {
+        val opt = if (token.isEmpty()) null else token.substring(0, 1)
+        val option = options.getOption(opt)
+        return option != null && (option.getArgs() >= 2 || option.getArgs() == Option.UNLIMITED_VALUES)
+    }
+
+    /** Tests if the token looks like a long option. */
+    private fn isLongOption(token: String?) -> Boolean {
+        if (token == null || !token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) || token.length() == 1) {
+            return false
+        }
+        val pos = indexOfEqual(token)
+        val t = if (pos == -1) token else token.substring(0, pos)
+        if (!getMatchingLongOptions(t).isEmpty()) {
+            // long or partial long options (--L, -L, --L=V, -L=V, --l, --l=V)
+            return true
+        }
+        if (getLongPrefix(token) != null && !token.startsWith(OptionFormatter.DEFAULT_LONG_OPT_PREFIX)) {
+            // -LV
+            return true
+        }
+        return false
+    }
+
+    /** Tests if the token is a negative number. */
+    private fn isNegativeNumber(token: String) -> Boolean {
+        val parsed = attempt Double.parseDouble(token) else e: NumberFormatException -> false
+        return parsed.isOk()
+    }
+
+    /** Tests if the token looks like an option. */
+    private fn isOption(token: String) -> Boolean = isLongOption(token) || isShortOption(token)
+
+    /** Tests if the token looks like a short option. */
+    private fn isShortOption(token: String?) -> Boolean {
+        // short options (-S, -SV, -S=V, -SV1=V2, -S1S2)
+        if (token == null || !token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) || token.length() == 1) {
+            return false
+        }
+        // remove leading "-" and "=value"
+        val pos = indexOfEqual(token)
+        val optName = if (pos == -1) token.substring(1) else token.substring(1, pos)
+        if (options.hasShortOption(optName)) {
+            return true
+        }
+        // check for several concatenated short options
+        return !optName.isEmpty() && options.hasShortOption(String.valueOf(optName.charAt(0)))
+    }
+
+    /**
+     * Port addition: parses the arguments; the error is the ParseException the parse methods of DefaultParserApi
+     * throw.
+     */
+    fn parseList(options: Options, properties: Properties?, nonOptionAction: NonOptionAction, arguments: List<String?>?) ->
+        Result<CommandLine, ParseException> {
+        this.options = Objects.requireNonNull(options, "options")
+        this.nonOptionAction = nonOptionAction
+        skipParsing = false
+        currentOption = null
+        expectedOpts = ArrayList<Object>(options.getRequiredOptions())
+        // clear the data from the groups
+        for (optionGroup in options.getOptionGroups()) {
+            try optionGroup.select(null)
+        }
+        cmd = CommandLine.builder().setDeprecatedHandler(deprecatedHandler).get()
+        if (arguments != null) {
+            for (argument in arguments) {
+                try handleToken(argument)
+            }
+        }
+        // check the arguments of the last option
+        try checkRequiredArgs()
+        // add the default options
+        try handleProperties(properties)
+        try checkRequiredOptions()
+        return Ok(cmd)
+    }
+
+    /** Strips balanced leading and trailing quotes if the stripLeadingAndTrailingQuotes is set. */
+    private fn stripLeadingAndTrailingQuotesDefaultOff(token: String?) -> String? {
+        val strip = stripLeadingAndTrailingQuotes
+        if (strip != null && strip) {
+            return Util.stripLeadingAndTrailingQuotes(token)
+        }
+        return token
+    }
+
+    /** Strips balanced leading and trailing quotes if the stripLeadingAndTrailingQuotes is unset or set. */
+    private fn stripLeadingAndTrailingQuotesDefaultOn(token: String?) -> String? {
+        val strip = stripLeadingAndTrailingQuotes
+        if (strip == null || strip) {
+            return Util.stripLeadingAndTrailingQuotes(token)
+        }
+        return token
+    }
+
+    /** Removes the option or its group from the list of expected elements. */
+    private fn updateRequiredOptions(option: Option) -> Result<Void?, ParseException> {
+        if (option.isRequired()) {
+            expectedOpts.remove(option.getKey())
+        }
+        // if the option is in an OptionGroup make that option the selected option of the group
+        val optionGroup = options.getOptionGroup(option)
+        if (optionGroup != null) {
+            if (optionGroup.isRequired()) {
+                expectedOpts.remove(optionGroup)
+            }
+            try optionGroup.select(option)
+        }
+        return Ok(null)
+    }
+}

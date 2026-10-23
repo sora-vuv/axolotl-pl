@@ -1,0 +1,13 @@
+package com.github.difflib.text.deltamerge
+
+import com.github.difflib.patch.AbstractDelta
+import java.util.List
+
+// Holds the information required to merge deltas originating from an inline diff.
+class InlineDeltaMergeInfo(private val deltas: List<AbstractDelta<String>>, private val origList: List<String>, private val revList: List<String>) {
+    fn getDeltas() -> List<AbstractDelta<String>> = deltas
+
+    fn getOrigList() -> List<String> = origList
+
+    fn getRevList() -> List<String> = revList
+}

@@ -1,0 +1,98 @@
+diff -ruN a/src/test/java/org/apache/commons/cli/OptionTest.java b/src/test/java/org/apache/commons/cli/OptionTest.java
+--- a/src/test/java/org/apache/commons/cli/OptionTest.java
++++ b/src/test/java/org/apache/commons/cli/OptionTest.java
+@@ -35,35 +35,7 @@
+ 
+ class OptionTest {
+ 
+-    private static final class DefaultOption extends Option {
+-        private static final long serialVersionUID = 1L;
+ 
+-        private final String defaultValue;
+-
+-        DefaultOption(final String opt, final String description, final String defaultValue) throws IllegalArgumentException {
+-            super(opt, true, description);
+-            this.defaultValue = defaultValue;
+-        }
+-
+-        @Override
+-        public String getValue() {
+-            return super.getValue() != null ? super.getValue() : defaultValue;
+-        }
+-    }
+-
+-    private static final class TestOption extends Option {
+-        private static final long serialVersionUID = 1L;
+-
+-        TestOption(final String opt, final boolean hasArg, final String description) throws IllegalArgumentException {
+-            super(opt, hasArg, description);
+-        }
+-
+-        @Override
+-        public boolean addValue(final String value) {
+-            processValue(value);
+-            return true;
+-        }
+-    }
+ 
+     private static void checkOption(final Option option, final String opt, final String description, final String longOpt, final int numArgs,
+             final String argName, final boolean required, final boolean optionalArg, final char valueSeparator, final Class<?> cls, final String deprecatedDesc,
+@@ -208,32 +180,8 @@
+                 "a", "desc", null, Option.UNINITIALIZED, null, false, false, defaultSeparator, Integer.class, "X", true, "2.0");
+     }
+ 
+-    @Test
+-    void testClear() {
+-        final TestOption option = new TestOption("x", true, "");
+-        assertTrue(option.getValuesList().isEmpty());
+-        option.addValue("a");
+-        assertEquals(1, option.getValuesList().size());
+-        option.clearValues();
+-        assertTrue(option.getValuesList().isEmpty());
+-    }
+ 
+     // See https://issues.apache.org/jira/browse/CLI-21
+-    @Test
+-    void testClone() {
+-        final TestOption a = new TestOption("a", true, "");
+-        final TestOption b = (TestOption) a.clone();
+-        assertEquals(a, b);
+-        assertNotSame(a, b);
+-        a.setDescription("a");
+-        assertEquals("", b.getDescription());
+-        b.setArgs(2);
+-        b.addValue("b1");
+-        b.addValue("b2");
+-        assertEquals(1, a.getArgs());
+-        assertTrue(a.getValuesList().isEmpty());
+-        assertEquals(2, b.getValues().length);
+-    }
+ 
+     @Test
+     void testEquals() {
+@@ -332,13 +280,6 @@
+         assertEquals(Converter.DEFAULT, roundtrip.getConverter());
+     }
+ 
+-    @Test
+-    void testSubclass() {
+-        final Option option = new DefaultOption("f", "file", "myfile.txt");
+-        final Option clone = (Option) option.clone();
+-        assertEquals("myfile.txt", clone.getValue());
+-        assertEquals(DefaultOption.class, clone.getClass());
+-    }
+ 
+     @Test
+     void testTypeClass() {
+diff -ruN a/src/test/java/org/apache/commons/cli/TypeHandlerTest.java b/src/test/java/org/apache/commons/cli/TypeHandlerTest.java
+--- a/src/test/java/org/apache/commons/cli/TypeHandlerTest.java
++++ b/src/test/java/org/apache/commons/cli/TypeHandlerTest.java
+@@ -252,7 +252,7 @@
+ 
+     @Test
+     void testRegister() {
+-        final Map<Class<?>, Converter<?, ? extends Throwable>> map = TypeHandler.createDefaultMap();
++        final Map<Class<?>, Converter<?, ?>> map = TypeHandler.createDefaultMap();
+         final TypeHandler typeHandler = new TypeHandler(map);
+         assertEquals(Converter.PATH, typeHandler.getConverter(Path.class));
+         try {

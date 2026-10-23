@@ -1,0 +1,12 @@
+package com.github.difflib.algorithm
+
+interface DiffAlgorithmListener {
+    fn diffStart()
+
+    // This is a step within the diff algorithm. Due to different implementations the value
+    // is not strict incrementing to the max and is not guarantee to reach the max. It could
+    // stop before.
+    fn diffStep(value: Int, max: Int)
+
+    fn diffEnd()
+}

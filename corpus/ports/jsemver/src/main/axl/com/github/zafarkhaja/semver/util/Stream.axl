@@ -1,0 +1,116 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's util.Stream.
+package com.github.zafarkhaja.semver.util
+
+import java.util.ArrayList
+import java.util.Iterator
+import java.util.List
+import java.util.NoSuchElementException
+
+// The type of an element of the stream, such as a character class or a token type.
+interface ElementType<E> {
+    fn isMatchedBy(element: E?) -> Boolean
+}
+
+// A simple stream over a list of elements with lookahead.
+// The array and varargs forms of the original API are in the Java interface StreamArrays.
+class Stream<E>(private val input: List<E>) : Iterable<E>, StreamArrays<E> {
+    private val elements: List<E> = ArrayList<E>(input)
+    private var offset = 0
+
+    // Consumes the next element, or gives null at the end of the stream.
+    fn consume() -> E? {
+        if (offset >= elements.size()) {
+            return null
+        }
+        val element = elements.get(offset)
+        offset += 1
+        return element
+    }
+
+    // Consumes the next element if it is of one of the expected types.
+    fn consume<T : ElementType<E>>(expected: List<T>) -> E? {
+        val lookahead = lookahead(1)
+        for (type in expected) {
+            if (type.isMatchedBy(lookahead)) {
+                return consume()
+            }
+        }
+        throw UnexpectedElementException(lookahead, offset, ArrayList<ElementType<*>>(expected))
+    }
+
+    fn pushBack() {
+        if (offset > 0) {
+            offset -= 1
+        }
+    }
+
+    fn lookahead() -> E? = lookahead(1)
+
+    fn lookahead(position: Int) -> E? {
+        val idx = offset + position - 1
+        if (idx < elements.size()) {
+            return elements.get(idx)
+        }
+        return null
+    }
+
+    fn currentOffset() -> Int = offset
+
+    fn positiveLookahead<T : ElementType<E>>(expected: List<T>) -> Boolean {
+        for (type in expected) {
+            if (type.isMatchedBy(lookahead(1))) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fn positiveLookaheadBefore<T : ElementType<E>>(before: ElementType<E>, expected: List<T>) -> Boolean {
+        for (i in 1..elements.size()) {
+            val lookahead = lookahead(i)
+            if (before.isMatchedBy(lookahead)) {
+                break
+            }
+            for (type in expected) {
+                if (type.isMatchedBy(lookahead)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fn positiveLookaheadUntil<T : ElementType<E>>(until: Int, expected: List<T>) -> Boolean {
+        for (i in 1..until) {
+            for (type in expected) {
+                if (type.isMatchedBy(lookahead(i))) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fn iterator() -> Iterator<E> = StreamIterator<E>(elements, offset)
+
+    // The elements that are left in the stream.
+    fn remaining() -> List<E> = List.copyOf(elements.subList(offset, elements.size()))
+}
+
+private class StreamIterator<E>(private val elements: List<E>, private var index: Int) : Iterator<E> {
+    fn hasNext() -> Boolean = index < elements.size()
+
+    fn next() -> E {
+        if (index >= elements.size()) {
+            throw NoSuchElementException()
+        }
+        val element = elements.get(index)
+        index += 1
+        return element
+    }
+
+    fn remove() {
+        throw UnsupportedOperationException()
+    }
+}

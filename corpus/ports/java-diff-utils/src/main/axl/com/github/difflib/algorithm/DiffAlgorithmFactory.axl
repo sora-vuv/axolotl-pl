@@ -1,0 +1,9 @@
+package com.github.difflib.algorithm
+
+import java.util.function.BiPredicate
+
+interface DiffAlgorithmFactory {
+    fn create<T>() -> DiffAlgorithmI<T>
+
+    fn create<T>(equalizer: BiPredicate<T, T>) -> DiffAlgorithmI<T>
+}

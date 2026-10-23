@@ -1,0 +1,136 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.Serializable
+import java.util.ArrayList
+import java.util.Iterator
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import java.util.stream.Stream
+
+private val serialVersionUID: Long = 1L
+
+// A CSV record parsed from a CSV file. The original keeps the values in a String[] and the parser in a transient
+// field; Axolotl has neither arrays nor `transient`, so the values are a list and the parser is held by Transient.
+class CSVRecord(
+    private val parser: CSVParser?,
+    private val valueList: List<String?>?,
+    private val comment: String?,
+    private val recordNumber: Long,
+    private val characterPosition: Long,
+    private val bytePosition: Long
+) : Serializable, Iterable<String?>, CSVRecordApi {
+    private val values: List<String?> = valueList ?: List.of()
+    private val parserRef: Transient<CSVParser?>? = Transient<CSVParser?>(parser)
+
+    // Returns a value by Enum.
+    fn get(e: Enum<*>?) -> String? = get(e?.name())
+
+    // Returns a value by index. The original reads an array, which throws ArrayIndexOutOfBoundsException rather than
+    // the IndexOutOfBoundsException of List.get.
+    fn get(i: Int) -> String? {
+        if (i < 0 || i >= values.size()) {
+            throw ArrayIndexOutOfBoundsException(i)
+        }
+        return values.get(i)
+    }
+
+    // Returns a value by name. If multiple instances of the header name exist, only the last occurrence is returned.
+    fn get(name: String?) -> String? {
+        val headerMap = getHeaderMapRaw()
+            ?: throw IllegalStateException("No header mapping was specified, the record values can't be accessed by name")
+        val index = if (name == null) null else headerMap.get(name)
+        if (index == null) {
+            throw IllegalArgumentException(String.format("Mapping for %s not found, expected one of %s", name, headerMap.keySet()))
+        }
+        if (index >= values.size()) {
+            throw IllegalArgumentException(String.format("Index for header '%s' is %d but CSVRecord only has %d values!", name,
+                index, values.size()))
+        }
+        return values.get(index)
+    }
+
+    // Returns the starting position of this record in the source stream, measured in bytes.
+    fn getBytePosition() -> Long = bytePosition
+
+    // Returns the start position of this record as a character position in the source stream.
+    fn getCharacterPosition() -> Long = characterPosition
+
+    // Returns the comment for this record, if any.
+    fn getComment() -> String? = comment
+
+    private fn getHeaderMapRaw() -> Map<String, Int>? = getParser()?.getHeaderMapRaw()
+
+    // Returns the parser, or null after deserialization.
+    fn getParser() -> CSVParser? = parserRef?.get()
+
+    // Returns the number of this record in the parsed CSV file.
+    fn getRecordNumber() -> Long = recordNumber
+
+    // Checks whether this record has a comment, false otherwise.
+    fn hasComment() -> Boolean = comment != null
+
+    // Tells whether the record size matches the header size.
+    fn isConsistent() -> Boolean {
+        val headerMap = getHeaderMapRaw()
+        return headerMap == null || headerMap.size() == values.size()
+    }
+
+    // Checks whether a given column is mapped, i.e. its name has been defined to the parser.
+    fn isMapped(name: String?) -> Boolean {
+        val headerMap = getHeaderMapRaw()
+        return name != null && headerMap != null && headerMap.containsKey(name)
+    }
+
+    // Checks whether a column with a given index has a value.
+    fn isSet(index: Int) -> Boolean = 0 <= index && index < values.size()
+
+    // Checks whether a given column is mapped and has a value.
+    fn isSet(name: String?) -> Boolean {
+        val headerMap = getHeaderMapRaw()
+        if (name == null || headerMap == null) {
+            return false
+        }
+        val index = headerMap.get(name)
+        return index != null && index < values.size()
+    }
+
+    // Returns an iterator over the values of this record.
+    fn iterator() -> Iterator<String?> = toList().iterator()
+
+    // Puts all values of this record into the given Map.
+    fn putIn<M : Map<String, String?>>(map: M) -> M {
+        val headerMap = getHeaderMapRaw()
+        if (headerMap == null) {
+            return map
+        }
+        headerMap.forEach({ key, value ->
+            if (value < values.size()) {
+                map.put(key, values.get(value))
+            }
+        })
+        return map
+    }
+
+    // Returns the number of values in this record.
+    fn size() -> Int = values.size()
+
+    // Returns a sequential ordered stream whose elements are the values.
+    fn stream() -> Stream<String?> = values.stream()
+
+    // Converts the values to a new List.
+    fn toList() -> List<String?> = ArrayList<String?>(values)
+
+    // Copies this record into a new Map of header name to record value.
+    fn toMap() -> Map<String, String?> {
+        // `return putIn(map)` is rejected (probe bounded-typevar-nullable-arg).
+        val map = LinkedHashMap<String, String?>(values.size())
+        putIn(map)
+        return map
+    }
+
+    // Returns a string representation of the contents of this record.
+    fn toString() -> String =
+        "CSVRecord [comment='" + String.valueOf(comment) + "', recordNumber=" + recordNumber + ", values=" + values.toString() + "]"
+}
