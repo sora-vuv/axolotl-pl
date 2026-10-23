@@ -12,6 +12,9 @@ import java.util.List;
         String label(String prefix);
     }
     public record Money(long cents) implements Comparable<Money> {
+        public Money withCents(long cents) {
+            return new Money(cents);
+        }
         public int compareTo(Money other) {
             Nulls.param(other, "other");
             return Long.compare(cents, other.cents());
@@ -28,6 +31,12 @@ import java.util.List;
         public Item {
             Nulls.param(name, "name");
             Nulls.param(money, "money");
+        }
+        public Item withName(String name) {
+            return new Item(name, money);
+        }
+        public Item withMoney(Money money) {
+            return new Item(name, money);
         }
         @Override public long price() {
             return money.cents();

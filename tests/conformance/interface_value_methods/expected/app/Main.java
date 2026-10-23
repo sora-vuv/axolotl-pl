@@ -8,11 +8,17 @@ import org.jspecify.annotations.*;
         String title();
     }
     public record Hall(boolean lit) implements Room {
+        public Hall withLit(boolean lit) {
+            return new Hall(lit);
+        }
         @Override public String title() {
             return (lit ? "Bright hall" : "Dark hall");
         }
     }
     public record Cellar(int depth) implements Room {
+        public Cellar withDepth(int depth) {
+            return new Cellar(depth);
+        }
         @Override public String title() {
             return "Cellar at " + depth;
         }

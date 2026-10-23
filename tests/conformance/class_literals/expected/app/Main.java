@@ -5,7 +5,11 @@ import java.util.List;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Todo(int id) {}
+    public record Todo(int id) {
+        public Todo withId(int id) {
+            return new Todo(id);
+        }
+    }
     public static void main(String[] args) {
         System.out.println(String.class.getSimpleName());
         System.out.println(Integer.class.getName());

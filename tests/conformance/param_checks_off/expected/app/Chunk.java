@@ -4,6 +4,12 @@ import org.jspecify.annotations.*;
 import java.util.List;
 
 @NullMarked public record Chunk(int position, List<String> lines) {
+    public Chunk withPosition(int position) {
+        return new Chunk(position, lines);
+    }
+    public Chunk withLines(List<String> lines) {
+        return new Chunk(position, lines);
+    }
     public static final class Patch {
         public final String name;
         public Patch(String name) {

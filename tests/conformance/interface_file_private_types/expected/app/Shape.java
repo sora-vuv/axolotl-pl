@@ -6,6 +6,9 @@ import app.Shape.Private$.Square;
 @NullMarked public sealed interface Shape {
     double area();
     public record Circle(double r) implements Shape {
+        public Circle withR(double r) {
+            return new Circle(r);
+        }
         @Override public double area() {
             return 3.0 * r * r;
         }

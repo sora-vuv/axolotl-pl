@@ -657,6 +657,15 @@ import static org.axl.compiler.check.Implementations.erasedName;
                         data.name() +
                         "`; give the method another name");
             }
+            final var changed = Nulls.stream(data.fields()).filter(f -> Decl.witherName(f.name()).equals(m.name())).toList();
+            if (m.params().size() == 1 && !changed.isEmpty()) {
+                final var field = changed.getFirst().name();
+                error(m.namePos(), ErrorCode.DUPLICATE_NAME, "`" + m.name() + "(" + field + ")` is already a method of `" + data.name() +
+                        "`, as every data class has for each field: it returns a copy with `" +
+                        field +
+                        "` changed; give this method " +
+                        "another name");
+            }
         }
         bodyMethods(data.fields(), data.typeParams(), data.supertypes(), data.methods(), data.methods());
     }
@@ -2540,6 +2549,15 @@ import static org.axl.compiler.check.Implementations.erasedName;
         public Symbol {
             Nulls.param(kind, "kind");
             Nulls.param(pos, "pos");
+        }
+        public Symbol withKind(Kind kind) {
+            return new Symbol(kind, pos, type);
+        }
+        public Symbol withPos(Pos pos) {
+            return new Symbol(kind, pos, type);
+        }
+        public Symbol withType(@Nullable TypeRef type) {
+            return new Symbol(kind, pos, type);
         }
     }
     public static final class Scope {

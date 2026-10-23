@@ -728,6 +728,13 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 error(m.namePos(), ErrorCode.DUPLICATE_NAME, "`" + m.name() + "()` already reads the field `" + m.name() +
                     "` of `" + data.name() + "`; give the method another name")
             }
+            val changed = data.fields() |> filter { f -> Decl.witherName(f.name()).equals(m.name()) }
+            if (m.params().size() == 1 && !changed.isEmpty()) {
+                val field = changed.getFirst().name()
+                error(m.namePos(), ErrorCode.DUPLICATE_NAME, "`" + m.name() + "(" + field + ")` is already a method of `" + data.name() +
+                    "`, as every data class has for each field: it returns a copy with `" + field + "` changed; give this method " +
+                    "another name")
+            }
         }
         bodyMethods(data.fields(), data.typeParams(), data.supertypes(), data.methods(), data.methods())
     }

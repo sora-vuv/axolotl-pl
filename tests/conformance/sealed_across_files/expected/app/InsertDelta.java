@@ -7,4 +7,7 @@ import java.util.List;
     public InsertDelta {
         Nulls.elements(lines, "lines");
     }
+    public InsertDelta withLines(List<String> lines) {
+        return new InsertDelta(lines);
+    }
 }

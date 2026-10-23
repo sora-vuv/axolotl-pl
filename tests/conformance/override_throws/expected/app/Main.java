@@ -35,6 +35,9 @@ import lib.Rows;
         }
     }
     public record Job(long millis) implements Callable<Integer> {
+        public Job withMillis(long millis) {
+            return new Job(millis);
+        }
         public Integer call() {
             try {
                 Thread.sleep(millis);

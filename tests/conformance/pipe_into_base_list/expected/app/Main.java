@@ -6,10 +6,17 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Token {}
-    public record Num(int n) implements Token {}
+    public record Num(int n) implements Token {
+        public Num withN(int n) {
+            return new Num(n);
+        }
+    }
     public record Word(String w) implements Token {
         public Word {
             Nulls.param(w, "w");
+        }
+        public Word withW(String w) {
+            return new Word(w);
         }
     }
     public static List<Token> numbers(List<Token> tokens) {

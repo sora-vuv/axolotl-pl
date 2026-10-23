@@ -7,8 +7,19 @@ import org.jspecify.annotations.*;
     public sealed interface Option<T extends @Nullable Object> {
         boolean present();
     }
-    public record Some<T extends @Nullable Object>(boolean present, T value) implements Option<T> {}
-    public record None<T extends @Nullable Object>(boolean present) implements Option<T> {}
+    public record Some<T extends @Nullable Object>(boolean present, T value) implements Option<T> {
+        public Some<T> withPresent(boolean present) {
+            return new Some<>(present, value);
+        }
+        public Some<T> withValue(T value) {
+            return new Some<>(present, value);
+        }
+    }
+    public record None<T extends @Nullable Object>(boolean present) implements Option<T> {
+        public None<T> withPresent(boolean present) {
+            return new None<>(present);
+        }
+    }
     public interface Mapper<T extends @Nullable Object, R extends @Nullable Object> {
         R map(T x);
     }

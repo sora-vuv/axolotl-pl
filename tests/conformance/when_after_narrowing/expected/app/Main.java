@@ -5,8 +5,16 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Circle(int r) implements Shape {}
-    public record Sq(int side) implements Shape {}
+    public record Circle(int r) implements Shape {
+        public Circle withR(int r) {
+            return new Circle(r);
+        }
+    }
+    public record Sq(int side) implements Shape {
+        public Sq withSide(int side) {
+            return new Sq(side);
+        }
+    }
     public static int size(Shape s) {
         Nulls.param(s, "s");
         if (!(s instanceof Sq s$1)) {

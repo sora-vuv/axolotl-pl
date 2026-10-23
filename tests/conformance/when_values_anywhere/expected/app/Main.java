@@ -9,8 +9,16 @@ import java.util.function.Function;
     private Main() {}
     public enum Level { LOW, HIGH }
     public sealed interface Shape {}
-    public record Circle(double r) implements Shape {}
-    public record Square(double side) implements Shape {}
+    public record Circle(double r) implements Shape {
+        public Circle withR(double r) {
+            return new Circle(r);
+        }
+    }
+    public record Square(double side) implements Shape {
+        public Square withSide(double side) {
+            return new Square(side);
+        }
+    }
     public static final class Alarm {
         public final Level level;
         public final String label;

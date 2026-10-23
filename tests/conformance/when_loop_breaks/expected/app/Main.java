@@ -7,10 +7,17 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Circle(int r) implements Shape {}
+    public record Circle(int r) implements Shape {
+        public Circle withR(int r) {
+            return new Circle(r);
+        }
+    }
     public record Dot(String tag) implements Shape {
         public Dot {
             Nulls.param(tag, "tag");
+        }
+        public Dot withTag(String tag) {
+            return new Dot(tag);
         }
     }
     public static void main(String[] args) {

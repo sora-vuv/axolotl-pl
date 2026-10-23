@@ -11,6 +11,21 @@ import java.util.List;
         Nulls.elements(args, "args");
         Nulls.elements(annotations, "annotations");
     }
+    public TypeRef withPos(Pos pos) {
+        return new TypeRef(pos, name, args, nullable, annotations);
+    }
+    public TypeRef withName(String name) {
+        return new TypeRef(pos, name, args, nullable, annotations);
+    }
+    public TypeRef withArgs(List<TypeRef> args) {
+        return new TypeRef(pos, name, args, nullable, annotations);
+    }
+    public TypeRef withNullable(boolean nullable) {
+        return new TypeRef(pos, name, args, nullable, annotations);
+    }
+    public TypeRef withAnnotations(List<Decl.Annotation> annotations) {
+        return new TypeRef(pos, name, args, nullable, annotations);
+    }
     /** The name of the type argument `*`, Java's `?`. */
     public static final String ANY = "*";
 }

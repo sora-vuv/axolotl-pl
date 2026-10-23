@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:5:33: error: `p` of type `Point` has no method `copy(Int, Int)`: a data class has no `copy`, but each of its fields has a method that returns a copy with that field changed, as in `p.withX(...).withY(...)`

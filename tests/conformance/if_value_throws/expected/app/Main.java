@@ -6,8 +6,16 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Circle(int radius) implements Shape {}
-    public record Square(int side) implements Shape {}
+    public record Circle(int radius) implements Shape {
+        public Circle withRadius(int radius) {
+            return new Circle(radius);
+        }
+    }
+    public record Square(int side) implements Shape {
+        public Square withSide(int side) {
+            return new Square(side);
+        }
+    }
     public static int length(String s) {
         Nulls.param(s, "s");
         if (s.isEmpty()) {

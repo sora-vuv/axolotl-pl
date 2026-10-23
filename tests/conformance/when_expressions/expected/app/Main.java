@@ -5,9 +5,24 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Circle(double radius) implements Shape {}
-    public record Rect(double width, double height) implements Shape {}
-    public record Empty(@Nullable String label) implements Shape {}
+    public record Circle(double radius) implements Shape {
+        public Circle withRadius(double radius) {
+            return new Circle(radius);
+        }
+    }
+    public record Rect(double width, double height) implements Shape {
+        public Rect withWidth(double width) {
+            return new Rect(width, height);
+        }
+        public Rect withHeight(double height) {
+            return new Rect(width, height);
+        }
+    }
+    public record Empty(@Nullable String label) implements Shape {
+        public Empty withLabel(@Nullable String label) {
+            return new Empty(label);
+        }
+    }
     public static double area(Shape shape) {
         Nulls.param(shape, "shape");
         switch (shape) {

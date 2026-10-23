@@ -6,7 +6,11 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Option<T extends @Nullable Object> {}
-    public record Some<T extends @Nullable Object>(T value) implements Option<T> {}
+    public record Some<T extends @Nullable Object>(T value) implements Option<T> {
+        public Some<T> withValue(T value) {
+            return new Some<>(value);
+        }
+    }
     public record None<T extends @Nullable Object>() implements Option<T> {}
     public static Result<Integer, String> parse(String s) {
         Nulls.param(s, "s");

@@ -39,6 +39,9 @@ import java.util.HashMap;
         }
     }
     public record Vec(double x) implements Scalable<Double> {
+        public Vec withX(double x) {
+            return new Vec(x);
+        }
         @Override public Scalable<Double> scale(Double factor) {
             Nulls.param(factor, "factor");
             return new Vec(x * factor);

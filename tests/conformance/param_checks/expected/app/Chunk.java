@@ -7,6 +7,15 @@ import java.util.List;
     public Chunk {
         Nulls.elements(lines, "lines");
     }
+    public Chunk withPosition(int position) {
+        return new Chunk(position, lines, origin);
+    }
+    public Chunk withLines(List<String> lines) {
+        return new Chunk(position, lines, origin);
+    }
+    public Chunk withOrigin(@Nullable String origin) {
+        return new Chunk(position, lines, origin);
+    }
     public Chunk shifted(int by, String reason) {
         Nulls.param(reason, "reason");
         return new Chunk(position + by, lines, reason);
@@ -15,10 +24,19 @@ import java.util.List;
         public Box {
             Nulls.param(label, "label");
         }
+        public Box<T> withValue(T value) {
+            return new Box<>(value, label);
+        }
+        public Box<T> withLabel(String label) {
+            return new Box<>(value, label);
+        }
     }
     public record Ranked<T extends Comparable<T>>(T value) {
         public Ranked {
             Nulls.param(value, "value");
+        }
+        public Ranked<T> withValue(T value) {
+            return new Ranked<>(value);
         }
     }
     @SuppressWarnings("EffectivelyPrivate") private record Pair(String left, String right) {}

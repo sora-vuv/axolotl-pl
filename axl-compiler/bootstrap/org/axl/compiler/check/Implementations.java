@@ -22,11 +22,23 @@ import org.axl.compiler.ast.TypeRef;
             Nulls.param(pos, "pos");
             Nulls.param(message, "message");
         }
+        public Mismatch withPos(Pos pos) {
+            return new Mismatch(pos, message);
+        }
+        public Mismatch withMessage(String message) {
+            return new Mismatch(pos, message);
+        }
     }
     /** A value a type gives, with where it is declared. */
     public record Given(Pos pos, @Nullable TypeRef type) {
         public Given {
             Nulls.param(pos, "pos");
+        }
+        public Given withPos(Pos pos) {
+            return new Given(pos, type);
+        }
+        public Given withType(@Nullable TypeRef type) {
+            return new Given(pos, type);
         }
     }
     /** An interface a type implements, with the types it writes for the interface's type parameters. */
@@ -35,11 +47,23 @@ import org.axl.compiler.ast.TypeRef;
             Nulls.param(iface, "iface");
             Nulls.elements(args, "args");
         }
+        public Implemented withIface(Decl.Interface iface) {
+            return new Implemented(iface, args);
+        }
+        public Implemented withArgs(List<TypeRef> args) {
+            return new Implemented(iface, args);
+        }
     }
     /** A method of an interface the type implements, or of the type itself when from is null. */
     public record Inherited(Decl.Function method, @Nullable Implemented from) {
         public Inherited {
             Nulls.param(method, "method");
+        }
+        public Inherited withMethod(Decl.Function method) {
+            return new Inherited(method, from);
+        }
+        public Inherited withFrom(@Nullable Implemented from) {
+            return new Inherited(method, from);
         }
     }
     public static List<Mismatch> check(SourceFile file, List<SourceFile> siblings) {
@@ -354,6 +378,18 @@ import org.axl.compiler.ast.TypeRef;
             Nulls.param(name, "name");
             Nulls.elements(boxedParams, "boxedParams");
         }
+        public RequiredMethod withName(String name) {
+            return new RequiredMethod(name, boxedParams, boxedResult, method);
+        }
+        public RequiredMethod withBoxedParams(List<Boolean> boxedParams) {
+            return new RequiredMethod(name, boxedParams, boxedResult, method);
+        }
+        public RequiredMethod withBoxedResult(boolean boxedResult) {
+            return new RequiredMethod(name, boxedParams, boxedResult, method);
+        }
+        public RequiredMethod withMethod(@Nullable Inherited method) {
+            return new RequiredMethod(name, boxedParams, boxedResult, method);
+        }
     }
     /** Whether the method of a class is the one required: the name, as many parameters, and the same types where known. */
     public static boolean isRequired(RequiredMethod r, Decl.Function f) {
@@ -449,6 +485,12 @@ import org.axl.compiler.ast.TypeRef;
             Nulls.param(file, "file");
             Nulls.param(decl, "decl");
         }
+        public Located withFile(SourceFile file) {
+            return new Located(file, decl);
+        }
+        public Located withDecl(Decl decl) {
+            return new Located(file, decl);
+        }
     }
     /** The data class, class or interface of the build a type name means in the file: its own, its package's or an imported one. */
     public static @Nullable Located typeNamed(SourceFile file, List<SourceFile> siblings, String name) {
@@ -507,6 +549,12 @@ import org.axl.compiler.ast.TypeRef;
         public Overridable {
             Nulls.elements(values, "values");
             Nulls.elements(methods, "methods");
+        }
+        public Overridable withValues(Set<String> values) {
+            return new Overridable(values, methods);
+        }
+        public Overridable withMethods(List<Inherited> methods) {
+            return new Overridable(values, methods);
         }
     }
     public static Overridable overridable(SourceFile file, List<SourceFile> siblings, List<TypeRef> supertypes) {

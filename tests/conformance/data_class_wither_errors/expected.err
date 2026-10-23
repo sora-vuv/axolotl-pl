@@ -1,0 +1,1 @@
+AXL010 app/Main.axl:4:8: error: `withX(x)` is already a method of `Point`, as every data class has for each field: it returns a copy with `x` changed; give this method another name

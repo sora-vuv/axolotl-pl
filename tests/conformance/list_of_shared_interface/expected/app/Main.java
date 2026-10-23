@@ -8,8 +8,16 @@ import java.util.Set;
     private Main() {}
     public sealed interface Shape {}
     public non-sealed interface Named extends Shape {}
-    public record Dot(int x) implements Named {}
-    public record Box(int w) implements Shape {}
+    public record Dot(int x) implements Named {
+        public Dot withX(int x) {
+            return new Dot(x);
+        }
+    }
+    public record Box(int w) implements Shape {
+        public Box withW(int w) {
+            return new Box(w);
+        }
+    }
     public static final class Circle implements Named {
         public final int r;
         public Circle(int r) {

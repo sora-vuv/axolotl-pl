@@ -40,4 +40,28 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.entries(superOwners, "superOwners", true, true);
         Nulls.entries(spreads, "spreads", true, true);
     }
+    public Analysis withMutableRefs(Set<Expr.Name> mutableRefs) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withImplicitIt(Set<Expr.Lambda> implicitIt) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withStableNames(Set<Expr.Name> stableNames) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withStaticNames(Set<Expr.Name> staticNames) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withFieldNames(Set<Expr.Name> fieldNames) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withMapResultTypes(Map<Expr.Stage, TypeRef> mapResultTypes) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withSuperOwners(Map<Expr.Name, String> superOwners) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
+    public Analysis withSpreads(Map<Expr, String> spreads) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads);
+    }
 }

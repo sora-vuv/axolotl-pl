@@ -10,6 +10,12 @@ import java.util.List;
         public Person {
             Nulls.param(name, "name");
         }
+        public Person withName(String name) {
+            return new Person(name, age);
+        }
+        public Person withAge(int age) {
+            return new Person(name, age);
+        }
     }
     public static final Comparator<Person> byAge = Comparator.comparingInt(p -> p.age());
     public static void main(String[] args) {

@@ -5,7 +5,11 @@ import java.util.List;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Box<T extends @Nullable Object>(T value) {}
+    public record Box<T extends @Nullable Object>(T value) {
+        public Box<T> withValue(T value) {
+            return new Box<>(value);
+        }
+    }
     public static <T extends @Nullable Object> String shown(T x) {
         if (x == null) {
             return "null";

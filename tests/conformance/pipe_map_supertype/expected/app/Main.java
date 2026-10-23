@@ -6,11 +6,22 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Dot(int x) implements Shape {}
-    public record Box(int w) implements Shape {}
+    public record Dot(int x) implements Shape {
+        public Dot withX(int x) {
+            return new Dot(x);
+        }
+    }
+    public record Box(int w) implements Shape {
+        public Box withW(int w) {
+            return new Box(w);
+        }
+    }
     public record Group(List<Shape> shapes) {
         public Group {
             Nulls.elements(shapes, "shapes");
+        }
+        public Group withShapes(List<Shape> shapes) {
+            return new Group(shapes);
         }
     }
     public static List<Shape> dots(List<Integer> xs) {

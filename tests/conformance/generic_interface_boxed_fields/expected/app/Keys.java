@@ -21,6 +21,12 @@ import java.util.List;
             Nulls.param(key, "key");
             Nulls.param(label, "label");
         }
+        public Entry withKey(Integer key) {
+            return new Entry(key, label);
+        }
+        public Entry withLabel(String label) {
+            return new Entry(key, label);
+        }
         public boolean sameKey(Entry other) {
             Nulls.param(other, "other");
             return ((int) key) == ((int) other.key());
@@ -30,26 +36,44 @@ import java.util.List;
         public Tagged {
             Nulls.param(key, "key");
         }
+        public Tagged withKey(Long key) {
+            return new Tagged(key);
+        }
     }
     public record Flag(Boolean key) implements Named<Boolean> {
         public Flag {
             Nulls.param(key, "key");
+        }
+        public Flag withKey(Boolean key) {
+            return new Flag(key);
         }
     }
     public record Weight(Double key) implements Keyed<Double> {
         public Weight {
             Nulls.param(key, "key");
         }
+        public Weight withKey(Double key) {
+            return new Weight(key);
+        }
     }
     public record Slot(Integer key) implements IntKeyed {
         public Slot {
             Nulls.param(key, "key");
+        }
+        public Slot withKey(Integer key) {
+            return new Slot(key);
         }
     }
     public record Range(Integer low, Integer high) implements Bounds<Integer> {
         public Range {
             Nulls.param(low, "low");
             Nulls.param(high, "high");
+        }
+        public Range withLow(Integer low) {
+            return new Range(low, high);
+        }
+        public Range withHigh(Integer high) {
+            return new Range(low, high);
         }
         public boolean empty() {
             return ((int) low) == ((int) high);

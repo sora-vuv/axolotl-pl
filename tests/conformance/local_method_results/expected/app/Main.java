@@ -15,6 +15,9 @@ import java.io.StringReader;
         public Cell {
             Nulls.param(text, "text");
         }
+        public Cell withText(String text) {
+            return new Cell(text);
+        }
         public Character first() {
             return text.charAt(0);
         }

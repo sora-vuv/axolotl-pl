@@ -9,11 +9,20 @@ import org.jspecify.annotations.*;
         public Leaf {
             Nulls.param(text, "text");
         }
+        public Leaf withText(String text) {
+            return new Leaf(text);
+        }
     }
     public record Pair(Node left, Node right) implements Node {
         public Pair {
             Nulls.param(left, "left");
             Nulls.param(right, "right");
+        }
+        public Pair withLeft(Node left) {
+            return new Pair(left, right);
+        }
+        public Pair withRight(Node right) {
+            return new Pair(left, right);
         }
     }
     public static final class Holder {

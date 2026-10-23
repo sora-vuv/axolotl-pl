@@ -27,6 +27,9 @@ import java.util.List;
         }
     }
     public record Above(int limit) implements Expr {
+        public Above withLimit(int limit) {
+            return new Above(limit);
+        }
         @Override public boolean interpret(int n) {
             return n > limit;
         }

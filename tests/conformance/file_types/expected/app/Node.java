@@ -8,11 +8,20 @@ import org.jspecify.annotations.*;
         public Leaf {
             Nulls.param(label, "label");
         }
+        public Leaf withLabel(String label) {
+            return new Leaf(label);
+        }
     }
     public record Branch(String label, java.util.List<Node> children) implements Node {
         public Branch {
             Nulls.param(label, "label");
             Nulls.elements(children, "children");
+        }
+        public Branch withLabel(String label) {
+            return new Branch(label, children);
+        }
+        public Branch withChildren(java.util.List<Node> children) {
+            return new Branch(label, children);
         }
     }
     public static final Node root = new Branch("root", java.util.List.of(new Leaf("a"), new Leaf("b")));

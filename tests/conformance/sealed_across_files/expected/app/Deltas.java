@@ -9,6 +9,9 @@ import java.util.List;
         public EqualDelta {
             Nulls.elements(lines, "lines");
         }
+        public EqualDelta withLines(List<String> lines) {
+            return new EqualDelta(lines);
+        }
     }
     public static Delta equal(List<String> lines) {
         Nulls.param(lines, "lines");

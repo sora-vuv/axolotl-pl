@@ -8,10 +8,23 @@ import static app.Views.view;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Input(@Nullable String title, int priority) {}
+    public record Input(@Nullable String title, int priority) {
+        public Input withTitle(@Nullable String title) {
+            return new Input(title, priority);
+        }
+        public Input withPriority(int priority) {
+            return new Input(title, priority);
+        }
+    }
     public record Pair(String left, int right) {
         public Pair {
             Nulls.param(left, "left");
+        }
+        public Pair withLeft(String left) {
+            return new Pair(left, right);
+        }
+        public Pair withRight(int right) {
+            return new Pair(left, right);
         }
     }
     public static final class Plain {

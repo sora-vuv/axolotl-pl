@@ -869,7 +869,7 @@ import org.axl.compiler.check.Whens;
                 ")" +
                 typeList(" implements ", dataClass.supertypes());
         emitDoc(dataClass.pos(), dataClass.fields());
-        if (dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
+        if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
             em.line(line, head + " {}");
             return;
         }
@@ -949,8 +949,37 @@ import org.axl.compiler.check.Whens;
             em.dedent();
             em.line(line, "}");
         }
+        emitWithers(dataClass);
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
                 boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()));
+    }
+    /**
+     * `withRoom(room)` for each field: a copy of the record with that field changed, `state.withRoom(next).withTurns(n)`,
+     * which Java code calls as well. The constructor checks the new value as it checks the others. Only its file sees a
+     * private data class, which gets the ones the file uses.
+     */
+    private void emitWithers(Decl.DataClass dataClass) {
+        final var boxed = boxedFieldsOf(dataClass);
+        final var typeArgs = Nulls.stream(dataClass.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+        final var self = dataClass.name() + ((typeArgs.isEmpty() ? "" : "<" + String.join(", ", typeArgs) + ">"));
+        final var created = dataClass.name() + ((typeArgs.isEmpty() ? "" : "<>"));
+        final var names = Nulls.stream(dataClass.fields()).map(Nulls.asGiven(f -> f.name())).toList();
+        for (final var f : witherFields(dataClass)) {
+            final var line = f.pos().line();
+            final var type = (boxed.contains(f.name()) ? boxedType(memberType(f)) : javaType(memberType(f)));
+            em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {");
+            em.indent();
+            em.line(line, "return new " + created + "(" + String.join(", ", names) + ");");
+            em.dedent();
+            em.line(line, "}");
+        }
+    }
+    private List<Expr.Param> witherFields(Decl.DataClass dataClass) {
+        if (!dataClass.isPrivate()) {
+            return dataClass.fields();
+        }
+        final var used = References.usedNames(file, options.classes());
+        return Nulls.stream(dataClass.fields()).filter(f -> used.contains(Decl.witherName(f.name()))).toList();
     }
     /** The methods of a data class or an enum, which read the fields by name. */
     private void emitBodyMethods(List<TypeRef> supertypes, List<Decl.Function> methods, boolean isPrivate,
@@ -5196,6 +5225,12 @@ import org.axl.compiler.check.Whens;
         public Lifted {
             Nulls.param(code, "code");
         }
+        public Lifted withCode(String code) {
+            return new Lifted(code, pure);
+        }
+        public Lifted withPure(boolean pure) {
+            return new Lifted(code, pure);
+        }
     }
     public static GeneratedUnit generate(String sourcePath, SourceFile file, Analysis analysis, Options options,
             Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes) {
@@ -5944,6 +5979,12 @@ import org.axl.compiler.check.Whens;
         public Pattern {
             Nulls.param(label, "label");
             Nulls.param(marker, "marker");
+        }
+        public Pattern withLabel(String label) {
+            return new Pattern(label, marker);
+        }
+        public Pattern withMarker(String marker) {
+            return new Pattern(label, marker);
         }
     }
 }

@@ -101,6 +101,9 @@ import java.util.List;
         public Prefix {
             Nulls.param(text, "text");
         }
+        public Prefix withText(String text) {
+            return new Prefix(text);
+        }
         @Override public String shout(String... words$) {
             List<String> words = Nulls.varargs(words$, "words");
             return text + String.join(" ", words).toUpperCase();

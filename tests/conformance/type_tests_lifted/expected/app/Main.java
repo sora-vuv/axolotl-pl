@@ -5,8 +5,16 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Circle(double radius) implements Shape {}
-    public record Square(double side) implements Shape {}
+    public record Circle(double radius) implements Shape {
+        public Circle withRadius(double radius) {
+            return new Circle(radius);
+        }
+    }
+    public record Square(double side) implements Shape {
+        public Square withSide(double side) {
+            return new Square(side);
+        }
+    }
     public static Result<Boolean, String> check(double r) {
         return (r >= 0.0 ? new Ok<>(r > 1.0) : new Err<>("negative"));
     }

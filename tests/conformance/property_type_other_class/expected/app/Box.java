@@ -6,6 +6,12 @@ import org.jspecify.annotations.*;
     public Box {
         Nulls.param(label, "label");
     }
+    public Box<T> withValue(T value) {
+        return new Box<>(value, label);
+    }
+    public Box<T> withLabel(String label) {
+        return new Box<>(value, label);
+    }
     public static final class Holder<T extends @Nullable Object> {
         private final T item;
         public Holder(T item) {

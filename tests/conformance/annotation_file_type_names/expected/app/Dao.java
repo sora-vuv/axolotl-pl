@@ -10,6 +10,12 @@ import org.jspecify.annotations.*;
         public Summary {
             Nulls.param(title, "title");
         }
+        public Summary withId(long id) {
+            return new Summary(id, title);
+        }
+        public Summary withTitle(String title) {
+            return new Summary(id, title);
+        }
     }
     public enum Level { LOW, HIGH }
     public static final class Impl implements Dao {

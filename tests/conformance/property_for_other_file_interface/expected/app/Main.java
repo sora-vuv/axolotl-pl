@@ -20,7 +20,11 @@ import org.jspecify.annotations.*;
             return count;
         }
     }
-    public record Bag(int size) implements Sized {}
+    public record Bag(int size) implements Sized {
+        public Bag withSize(int size) {
+            return new Bag(size);
+        }
+    }
     public static void main(String[] args) {
         final java.util.List<Sized> sized = java.util.List.of(new Box(1), new Crate(2), new Bag(3));
         var total = 0;

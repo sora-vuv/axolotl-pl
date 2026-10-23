@@ -9,6 +9,12 @@ import java.util.List;
         public View {
             Nulls.elements(tags, "tags");
         }
+        public View withId(long id) {
+            return new View(id, tags);
+        }
+        public View withTags(List<String> tags) {
+            return new View(id, tags);
+        }
     }
     public static View view(String text) {
         Nulls.param(text, "text");

@@ -925,7 +925,7 @@ class Generator(
             typeParamList(dataClass.typeParams()) + "(" + parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) + ")" +
             typeList(" implements ", dataClass.supertypes())
         emitDoc(dataClass.pos(), dataClass.fields())
-        if (dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
+        if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
             em.line(line, head + " {}")
             return
         }
@@ -1009,8 +1009,39 @@ class Generator(
             em.dedent()
             em.line(line, "}")
         }
+        emitWithers(dataClass)
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
             boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()))
+    }
+
+    /**
+     * `withRoom(room)` for each field: a copy of the record with that field changed, `state.withRoom(next).withTurns(n)`,
+     * which Java code calls as well. The constructor checks the new value as it checks the others. Only its file sees a
+     * private data class, which gets the ones the file uses.
+     */
+    private fn emitWithers(dataClass: Decl.DataClass) {
+        val boxed = boxedFieldsOf(dataClass)
+        val typeArgs = dataClass.typeParams() |> map { p -> p.name() }
+        val self = dataClass.name() + (if (typeArgs.isEmpty()) "" else "<" + String.join(", ", typeArgs) + ">")
+        val created = dataClass.name() + (if (typeArgs.isEmpty()) "" else "<>")
+        val names = dataClass.fields() |> map { f -> f.name() }
+        for (f in witherFields(dataClass)) {
+            val line = f.pos().line()
+            val type = if (boxed.contains(f.name())) boxedType(memberType(f)) else javaType(memberType(f))
+            em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {")
+            em.indent()
+            em.line(line, "return new " + created + "(" + String.join(", ", names) + ");")
+            em.dedent()
+            em.line(line, "}")
+        }
+    }
+
+    private fn witherFields(dataClass: Decl.DataClass) -> List<Expr.Param> {
+        if (!dataClass.isPrivate()) {
+            return dataClass.fields()
+        }
+        val used = References.usedNames(file, options.classes())
+        return dataClass.fields() |> filter { f -> used.contains(Decl.witherName(f.name())) }
     }
 
     /** The methods of a data class or an enum, which read the fields by name. */
