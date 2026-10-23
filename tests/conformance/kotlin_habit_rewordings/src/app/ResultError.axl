@@ -1,0 +1,10 @@
+package app
+
+sealed interface MoneyError
+data class Overflow() : MoneyError
+data class Money(val cents: Long)
+
+fn add(a: Long, b: Long) -> Result<Money, MoneyError> {
+    val sum = attempt Math.addExact(a, b) else Overflow()
+    return sum.map({ Money(it) })
+}

@@ -1,0 +1,16 @@
+package app
+
+sealed interface Note {
+    fn text() -> String = when (this) {
+        is Plain -> this.body
+        is Empty -> ""
+    }
+
+    fn size() -> Int = when (this) {
+        is Plain -> body.length()
+        is Empty -> 0
+    }
+}
+
+data class Plain(val body: String) : Note
+data class Empty() : Note

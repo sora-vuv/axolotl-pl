@@ -41,6 +41,8 @@ final class Names {
             Map.entry("toInt", "write `Integer.parseInt(s)`"), Map.entry("toDouble", "write `Double.parseDouble(s)`"),
             Map.entry("count", "write `size()`, or count the elements that match with `xs |> filter { ... } |> count`"),
             Map.entry("isNotEmpty", "write `!xs.isEmpty()`"),
+            Map.entry("orEmpty", "give a default with `?:`: `s ?: \"\"` for text, `xs ?: List.of()` for a list"),
+            Map.entry("lowercase", "write `toLowerCase()`"), Map.entry("uppercase", "write `toUpperCase()`"),
             Map.entry("let", "keep the value in a `val` instead, and check one that may be null with `if (v != null) { ... }`"),
             Map.entry("joinToString", "write `String.join(\", \", xs)`, after `xs |> map { it.toString() }` for elements that "
                     + "are not strings"),

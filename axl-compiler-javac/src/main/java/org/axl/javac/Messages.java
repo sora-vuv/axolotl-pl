@@ -51,7 +51,7 @@ final class Messages {
     private static final Pattern LAMBDA_RETURN = Pattern.compile("^incompatible types: bad return type in lambda expression; (.+) cannot be converted to (.+)$");
     // In the reason of a candidate, the parenthesis that closes the reason ends the message.
     private static final Pattern NO_INSTANCE = Pattern.compile(
-            "no instance\\(s\\) of type variable\\(s\\) [\\w,]+ exist so that ([\\w.$]+(?:<.*>)?) conforms to (.+?)\\)?$");
+            "no instance\\(s\\) of type variable\\(s\\) ([\\w,]+) exist so that ([\\w.$]+(?:<.*>)?) conforms to (.+?)\\)?$");
     private static final Pattern LOSSY = Pattern.compile("^incompatible types: possible lossy conversion from (\\w+) to (\\w+)$");
     private static final Pattern INCOMPATIBLE = Pattern.compile(
             "^incompatible types: (?:bad type in conditional expression; )?(.+) cannot be converted to (.+?)(?: \\(.+ is a subtype of .+\\))?$");
@@ -59,6 +59,9 @@ final class Messages {
     private static final Pattern BOUNDS = Pattern.compile(
             "inference variable \\w+ has incompatible bounds; (?:equality constraints|upper bounds): (.+?); lower bounds: ([^;)]+)");
     private static final Pattern UNKNOWN = Pattern.compile("^cannot find symbol; symbol: (variable|method|class) (.+?); location: (.+)$");
+    private static final Pattern UNKNOWN_VARIABLE = Pattern.compile("^cannot find symbol; symbol: variable (\\w+)(?:;.*)?$");
+    // An arm of `when (this)`, which binds the case to a name the code does not use.
+    private static final Pattern CASE_OF_THIS = Pattern.compile("^\\s*case (?:[\\w$]+\\.)*([\\w$]+) \\$s\\d+ ->");
     // javac names no location for the annotation of a class.
     private static final Pattern UNKNOWN_ANNOTATION = Pattern.compile("^cannot find symbol; symbol: class (\\w+)$");
     private static final Pattern UNKNOWN_STATIC = Pattern.compile("^cannot find symbol; symbol: static (\\w+); location: \\w+ (.+)$");
@@ -748,6 +751,25 @@ final class Messages {
         }
     }
 
+    /** The type of the arm of a `when (this)` that the line is in, or null when it is in none. */
+    private static String caseOfThis(String[] javaLines, int javaLine) {
+        String type = null;
+        for (int i = Math.min(javaLine, javaLines.length) - 1; i >= 0; i--) {
+            String line = javaLines[i];
+            Matcher arm = CASE_OF_THIS.matcher(line);
+            if (type == null && arm.find()) {
+                type = arm.group(1);
+            }
+            if (line.contains("switch (this)")) {
+                return type;
+            }
+            if (METHOD_DECLARATION.matcher(line).find()) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     /** Warnings about the shape of generated code, which the author cannot change. */
     static boolean ignored(String message) {
         // javac reports an unknown type a second time when it is thrown.
@@ -916,6 +938,14 @@ final class Messages {
             String plain = SUGGESTION.matcher(ERROR_PRONE_LINK.matcher(message).replaceAll("")).replaceAll("");
             String translated = ErrorProneMessages.translate(plain, text);
             return new Translated(ErrorCode.JAVAC, translated + listAsFormatValue(translated, text, javaLines, javaLine));
+        }
+        Matcher unknownVariable = UNKNOWN_VARIABLE.matcher(message);
+        String narrowedCase = unknownVariable.find() ? caseOfThis(javaLines, javaLine) : null;
+        if (narrowedCase != null) {
+            String field = unknownVariable.group(1);
+            return new Translated(ErrorCode.JAVAC, "`when (this)` does not narrow `this`, so `" + field + "` of `" + narrowedCase
+                    + "` is unknown here; name the value to narrow it: `when (val e = this) { is " + narrowedCase + " -> e."
+                    + field + " ... }`");
         }
         Matcher imported = IMPORTED_CLASS.matcher(text.strip());
         if (imported.find() && message.startsWith("cannot find symbol; symbol: class ")) {
@@ -1314,11 +1344,25 @@ final class Messages {
         }
         Matcher noInstance = NO_INSTANCE.matcher(message);
         if (noInstance.find()) {
-            String found = axlType(noInstance.group(1).replaceFirst("<.*", ""));
-            String expected = axlType(noInstance.group(2));
-            return found.equals("Result") && text.contains("Result.attempt(")
-                    ? "`attempt` gives a `Result`, but `" + expected + "` is expected" + ATTEMPT_VALUE
-                    : "type mismatch: expected `" + expected + "`, found `" + found + "`";
+            String expected = axlType(noInstance.group(3));
+            if (noInstance.group(2).startsWith("axl.lang.Result") && text.contains("Result.attempt(")) {
+                return "`attempt` gives a `Result`, but `" + expected + "` is expected" + ATTEMPT_VALUE;
+            }
+            List<String> variables = List.of(noInstance.group(1).split(","));
+            List<String> foundArguments = splitTopLevel(typeArgumentList(noInstance.group(2)));
+            List<String> expectedArguments = splitTopLevel(typeArgumentList(noInstance.group(3)));
+            String base = noInstance.group(2).replaceFirst("<.*", "");
+            if (foundArguments.isEmpty() || foundArguments.size() != expectedArguments.size()
+                    || !base.equals(noInstance.group(3).replaceFirst("<.*", ""))) {
+                return "type mismatch: expected `" + expected + "`, found `" + axlType(base) + "`";
+            }
+            // The type the code leaves open is the one expected; the other arguments are what tells them apart.
+            List<String> shown = new ArrayList<>();
+            for (int i = 0; i < foundArguments.size(); i++) {
+                shown.add(variables.contains(foundArguments.get(i)) ? expectedArguments.get(i) : foundArguments.get(i));
+            }
+            String found = base + "<" + String.join(",", shown) + ">";
+            return "type mismatch: expected `" + expected + "`, found `" + axlType(found) + "`" + resultError(noInstance.group(3), found);
         }
         Matcher lossy = LOSSY.matcher(message);
         if (lossy.find()) {
@@ -1511,7 +1555,7 @@ final class Messages {
             }
             if (unknown.group(1).equals("method") && resultMember && symbol.equals(name + "()")) {
                 String filtered = filteredSide(location, name, axlText);
-                return filtered != null ? filtered : resultSide(location, name);
+                return filtered != null ? filtered : resultSide(location, name, axlText);
             }
             if (unknown.group(1).equals("method") && location.contains("axl.lang.Result") && RESULT_CHAINS.contains(name)) {
                 return memberOwner(location) + " has no method `" + withoutLambdas(symbol) + "`" + resultChain(name, axlText);
@@ -2299,10 +2343,16 @@ final class Messages {
     }
 
     /** `r.value()` on a `Result` that no `is Ok` test has narrowed: javac sees only the sealed interface. */
-    private static String resultSide(String location, String side) {
+    private static String resultSide(String location, String side, String axlText) {
         String receiver = variableName(location);
         boolean value = side.equals("value");
         String problem = memberOwner(location) + " may be an `" + (value ? "Err" : "Ok") + "`, so it has no `" + side + "()` yet; ";
+        String other = value ? "Err" : "Ok";
+        if (receiver != null && Pattern.compile("\\b" + Pattern.quote(receiver) + " is " + other + "\\s*\\|\\|").matcher(axlText).find()) {
+            // Only a negative test narrows the right of `||`, although `is Err` being false leaves only `Ok`.
+            return problem + "`" + receiver + " is " + other + "` does not narrow it on the right of `||`; write `" + receiver + " !is "
+                    + (value ? "Ok" : "Err") + " || ...`, which does";
+        }
         if (receiver == null) {
             return problem + "test it with `is " + (value ? "Ok" : "Err") + "` first" + (value ? ", or write `try` before it" : "");
         }
@@ -2619,7 +2669,23 @@ final class Messages {
             return "type mismatch: expected `" + axlType(expected) + "`, found values of different types; give every "
                     + "branch of the `if` or `?:`, or every element, the same type";
         }
-        return "type mismatch: expected `" + axlType(expected) + "`, found `" + axlType(found) + "`" + objectArgument(expected, found);
+        String object = objectArgument(expected, found);
+        return "type mismatch: expected `" + axlType(expected) + "`, found `" + axlType(found) + "`"
+                + (object.isEmpty() ? resultError(expected, found) : object);
+    }
+
+    /** `Result` is invariant, as Java's generic types are, so `Result<T, Overflow>` is no `Result<T, MoneyError>`. */
+    private static String resultError(String expected, String found) {
+        String result = "axl.lang.Result<";
+        List<String> wanted = splitTopLevel(typeArgumentList(expected));
+        List<String> given = splitTopLevel(typeArgumentList(found));
+        if (!expected.startsWith(result) || !found.startsWith(result) || wanted.size() != 2 || given.size() != 2
+                || wanted.get(1).equals(given.get(1))) {
+            return "";
+        }
+        String error = axlType(wanted.get(1));
+        return "; a `Result` takes no other error type in place of `" + error + "`, not even a subtype: declare the type where "
+                + "the `Result` is made, as in `val r: Result<T, " + error + "> = attempt ...`";
     }
 
     /**
