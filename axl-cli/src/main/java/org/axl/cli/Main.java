@@ -23,7 +23,7 @@ import picocli.CommandLine.ScopeType;
 // INHERIT gives every subcommand --help and --version too.
 @Command(name = "axl", mixinStandardHelpOptions = true, scope = ScopeType.INHERIT, versionProvider = Main.Version.class,
         description = "Axolotl compiler: translates .axl files to Java and compiles them.",
-        subcommands = {BuildCommand.class, RunCommand.class, CheckCommand.class, FmtCommand.class, RetraceCommand.class, SetupCommand.class,
+        subcommands = {BuildCommand.class, RunCommand.class, CheckCommand.class, FmtCommand.class, FixCommand.class, RetraceCommand.class, SetupCommand.class,
                 DaemonCommand.class, HelpCommand.class})
 public final class Main {
 
@@ -71,9 +71,9 @@ public final class Main {
         CommandLine commandLine = new CommandLine(new Main(daemon));
         // Everything after the .axl file belongs to the program, options included.
         commandLine.getSubcommands().get("run").setStopAtPositional(true);
-        // `axl daemon` and `axl fmt` compile nothing, so the inherited options about compiling only confuse
-        // their help; they are still accepted.
-        for (String command : List.of("daemon", "fmt")) {
+        // `axl daemon` and `axl fmt` compile nothing, and `axl fix` compiles in its own process, so the inherited options
+        // about the daemon only confuse their help; they are still accepted.
+        for (String command : List.of("daemon", "fmt", "fix")) {
             CommandSpec spec = commandLine.getSubcommands().get(command).getCommandSpec();
             for (String name : List.of("--no-daemon", "--verbose")) {
                 OptionSpec option = spec.findOption(name);

@@ -80,7 +80,7 @@ class CliTest {
 
     @Test
     void everyCommandHasHelp() {
-        for (String command : List.of("build", "run", "check", "fmt", "retrace", "setup")) {
+        for (String command : List.of("build", "run", "check", "fmt", "fix", "retrace", "setup")) {
             out.reset();
             assertEquals(0, axl(command, "--help"), err.toString());
             assertTrue(out.toString().startsWith("Usage: axl " + command), out.toString());
@@ -95,6 +95,10 @@ class CliTest {
         out.reset();
         assertEquals(0, axl("fmt", "--help"), err.toString());
         assertFalse(out.toString().contains("[--no-daemon]") || out.toString().contains("--verbose"), out.toString());
+        out.reset();
+        assertEquals(0, axl("fix", "--help"), err.toString());
+        assertFalse(out.toString().contains("[--no-daemon]") || out.toString().contains("--verbose"), out.toString());
+        assertTrue(out.toString().contains("--check") && out.toString().contains("--explain"), out.toString());
     }
 
     @Test
@@ -113,6 +117,73 @@ class CliTest {
         assertEquals("", out.toString());
         assertEquals("package app\n\nfn f(a: Int) -> Int {\n    return a + 1\n}\n", Files.readString(messy));
         assertEquals(0, axl("fmt", "--check", tmp.resolve("src").toString()), out.toString());
+    }
+
+    private static final String FIX_DATA = "package app\n\ndata class Item(val name: String, val size: Int)\n\nenum Color { RED, GREEN }\n";
+
+    private static final String FIX_MAIN = """
+            package app
+
+            fn same(a: String, b: String, c: Color, xs: java.util.List<Item>) -> Boolean {
+                println(c.equals(Color.RED))
+                println(xs.size() + xs.getFirst().size())
+                return !a.equals(b)
+            }
+            """;
+
+    @Test
+    void fixRewritesFilesAndCheckListsThoseItWouldChange(@TempDir Path tmp) throws Exception {
+        Path data = Files.writeString(Files.createDirectories(tmp.resolve("src/app")).resolve("Data.axl"), FIX_DATA);
+        Path main = Files.writeString(tmp.resolve("src/app/Main.axl"), FIX_MAIN);
+        Path src = tmp.resolve("src");
+
+        assertEquals(1, axl("fix", "--check", src.toString()), err.toString());
+        assertEquals(main + ": 1 equals, 1 field reads\naxl fix: would rewrite 1 equals, 1 field reads in 1 file\n",
+                out.toString().replace("\r\n", "\n"));
+        assertEquals(FIX_MAIN, Files.readString(main));
+
+        out.reset();
+        err.reset();
+        assertEquals(0, axl("fix", src.toString()), err.toString());
+        assertEquals(main + ": 1 equals, 1 field reads\naxl fix: rewrote 1 equals, 1 field reads in 1 file\n",
+                out.toString().replace("\r\n", "\n"));
+        assertEquals(FIX_MAIN.replace("!a.equals(b)", "a != b").replace("xs.getFirst().size()", "xs.getFirst().size"),
+                Files.readString(main));
+        assertEquals(FIX_DATA, Files.readString(data));
+        String refusal = main + ":4:13: not rewritten: `==` would not compare by value there";
+        assertTrue(err.toString().replace("\r\n", "\n").contains(refusal), err.toString());
+        assertTrue(err.toString().contains("1 calls of the name of a field or val are not reads of it there and stay"), err.toString());
+
+        out.reset();
+        err.reset();
+        assertEquals(0, axl("fix", "--check", src.toString()), err.toString());
+        assertEquals("", out.toString());
+
+        err.reset();
+        assertEquals(0, axl("fix", "--explain", "--check", src.toString()), err.toString());
+        assertTrue(err.toString().replace("\r\n", "\n").contains(main + ":5:16: not rewritten: it is not read as a field there"), err.toString());
+    }
+
+    @Test
+    void fixTakesAFileAndReadsItsNeighboursAsTheCodeAroundIt(@TempDir Path tmp) throws Exception {
+        Files.writeString(Files.createDirectories(tmp.resolve("src/app")).resolve("Data.axl"), FIX_DATA);
+        Path main = Files.writeString(tmp.resolve("src/app/Main.axl"), "package app\n\nfn f(a: Item) -> Int = a.size()\n");
+        Path other = Files.writeString(tmp.resolve("src/app/Other.axl"), "package app\n\nfn g(a: Item) -> Int = a.size()\n");
+        assertEquals(0, axl("fix", main.toString()), err.toString());
+        assertEquals("package app\n\nfn f(a: Item) -> Int = a.size\n", Files.readString(main));
+        assertEquals("package app\n\nfn g(a: Item) -> Int = a.size()\n", Files.readString(other));
+    }
+
+    @Test
+    void fixLeavesFilesWithErrorsAndReportsThem(@TempDir Path tmp) throws Exception {
+        Files.writeString(Files.createDirectories(tmp.resolve("src/app")).resolve("Data.axl"), FIX_DATA);
+        Path broken = Files.writeString(tmp.resolve("src/app/Broken.axl"), "package app\nfn f( {\n");
+        Path fine = Files.writeString(tmp.resolve("src/app/Fine.axl"), "package app\n\nfn f(a: Item) -> Int = a.size()\n");
+        assertEquals(1, axl("fix", tmp.resolve("src").toString()));
+        assertEquals("package app\nfn f( {\n", Files.readString(broken));
+        assertTrue(err.toString().contains(broken + " has errors; it is left unchanged"), err.toString());
+        assertEquals("package app\n\nfn f(a: Item) -> Int = a.size\n", Files.readString(fine));
+        assertEquals(2, axl("fix", tmp.resolve("Missing.axl").toString()));
     }
 
     @Test
