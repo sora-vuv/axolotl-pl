@@ -1,0 +1,27 @@
+package app
+
+// Without a type of the file's name the types are nested in the class of the file, and see each other the same way.
+class Left private constructor(private val value: Int) {
+    private fn twice() -> Int = value * 2
+
+    fn pair(right: Right) -> Int = right.hidden + right.helper() + Right(4).hidden
+
+    constructor() = this(1)
+}
+
+class Right private constructor(private val hidden: Int) {
+    constructor() = this(2)
+
+    private fn helper() -> Int = hidden + 1
+
+    fn pair(left: Left) -> Int = left.value + left.twice() + Left(5).value
+}
+
+fn main() {
+    val spec = FieldSpec.builder("ab").tagged(3).build()
+    println(spec.toBuilder().build().name)
+    println(spec.peek(FieldSpec.builder("xyz")))
+    println(FieldSpec.builder("q").describe(spec))
+    println(Left().pair(Right()))
+    println(Right().pair(Left()))
+}

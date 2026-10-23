@@ -1,2 +1,2 @@
-AXL100 app/Main.axl:15:28: error: `secret` is private to `C`; only the code of `C` can use it
-AXL100 app/Main.axl:17:30: error: `hidden` is private to `C`; only the code of `C` can use it
+AXL100 app/Main.axl:15:28: error: `secret` is private to `C`; only the code of `C` and the types of its file can use it
+AXL100 app/Main.axl:17:30: error: `hidden` is private to `C`; only the code of `C` and the types of its file can use it

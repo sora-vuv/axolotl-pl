@@ -5,8 +5,10 @@ import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
@@ -23,8 +25,9 @@ import javax.tools.Diagnostic;
 
 /**
  * The classes of a file are nested in its Java class, where Java lets any of them reach the private
- * members of the others. Axolotl keeps `p.x` on a data class and the private members and constructors
- * of a class closed in the same file too, as other files see them.
+ * members of the others, and Axolotl lets the types of a file do the same. The functions of a file that
+ * declares no type of its name are not one of its types: they and other files cannot use the private
+ * members and constructors of a class, nor `p.x` on a data class, which the plugin reports here.
  */
 final class PrivateAccess implements TaskListener {
 
@@ -58,7 +61,7 @@ final class PrivateAccess implements TaskListener {
         if (member.getEnclosingElement().getKind() == ElementKind.RECORD) {
             return "read the field `" + name + "` of the data class `" + owner + "` with parentheses: `" + name + "()`";
         }
-        return "`" + name + "` is private to `" + owner + "`; only the code of `" + owner + "` can use it";
+        return "`" + name + "` is private to `" + owner + "`; only the code of `" + owner + "` and the types of its file can use it";
     }
 
     private final class Scanner extends TreePathScanner<Void, Void> {
@@ -75,7 +78,7 @@ final class PrivateAccess implements TaskListener {
             boolean checked = member != null && member.getModifiers().contains(Modifier.PRIVATE)
                     && (member.getKind() == ElementKind.FIELD || member.getKind() == ElementKind.METHOD);
             boolean reported = !assigned(select) || !member.getModifiers().contains(Modifier.FINAL);
-            if (checked && reported && sameFile(member) && !inside(member.getEnclosingElement())) {
+            if (checked && reported && sameFile(member) && !visible(member)) {
                 String message = PREFIX + message(member);
                 found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, select, unit));
             }
@@ -90,9 +93,9 @@ final class PrivateAccess implements TaskListener {
             boolean hidden = constructor != null && constructor.getKind() == ElementKind.CONSTRUCTOR
                     && constructor.getModifiers().contains(Modifier.PRIVATE)
                     && elements.getOrigin(constructor) != Elements.Origin.MANDATED;
-            if (hidden && sameFile(constructor) && !inside(constructor.getEnclosingElement())) {
+            if (hidden && sameFile(constructor) && !visible(constructor)) {
                 String owner = constructor.getEnclosingElement().getSimpleName().toString();
-                String message = PREFIX + "this constructor is private to `" + owner + "`; only the code of `" + owner + "` can use it";
+                String message = PREFIX + "this constructor is private to `" + owner + "`; only the code of `" + owner + "` and the types of its file can use it";
                 found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, creation, unit));
             }
             return super.visitNewClass(creation, unused);
@@ -108,6 +111,44 @@ final class PrivateAccess implements TaskListener {
             Tree parent = getCurrentPath().getParentPath().getLeaf();
             return parent instanceof AssignmentTree a && a.getVariable() == select
                     || parent instanceof CompoundAssignmentTree c && c.getVariable() == select;
+        }
+
+        /** The members of a data class are not private to Java, so a type of the file reads them as other code does. */
+        private boolean visible(Element member) {
+            Element owner = member.getEnclosingElement();
+            return inside(owner) || owner.getKind() != ElementKind.RECORD && insideType();
+        }
+
+        /** In a type of the file: a named class that is not the class a file with no type of its name makes of its functions. */
+        private boolean insideType() {
+            for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
+                if (path.getLeaf() instanceof ClassTree type && !type.getSimpleName().isEmpty() && !holder(type, path)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** `private Main() {}` with nothing but static members: the generated class of the functions of `Main.axl`. */
+        private boolean holder(ClassTree type, TreePath path) {
+            if (!(path.getParentPath().getLeaf() instanceof CompilationUnitTree) || type.getKind() != Tree.Kind.CLASS) {
+                return false;
+            }
+            boolean closed = false;
+            for (Tree member : type.getMembers()) {
+                if (member instanceof MethodTree method && method.getName().contentEquals("<init>")) {
+                    closed = method.getModifiers().getFlags().contains(Modifier.PRIVATE) && method.getParameters().isEmpty();
+                } else if (member instanceof MethodTree method) {
+                    if (!method.getModifiers().getFlags().contains(Modifier.STATIC)) {
+                        return false;
+                    }
+                } else if (member instanceof VariableTree field) {
+                    if (!field.getModifiers().getFlags().contains(Modifier.STATIC)) {
+                        return false;
+                    }
+                }
+            }
+            return closed;
         }
 
         private boolean inside(Element owner) {
