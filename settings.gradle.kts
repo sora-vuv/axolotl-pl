@@ -15,6 +15,8 @@ include(
     "axl-cli",
     "axl-gradle-plugin",
     "axl-maven-plugin",
+    "axl-quarkus",
+    "axl-quarkus-deployment",
     "axl-lsp",
     "axl-intellij",
     "benchmarks",
