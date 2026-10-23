@@ -148,6 +148,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 }
                 case Decl.DataClass decl$5 -> {
                     members(decl$5.fields(), "field");
+                    if (!decl$5.isPrivate()) {
+                        for (final var f : decl$5.fields()) {
+                            warnUselessNotNull(f.annotations(), f.name(), f.type(), decl$5.typeParams(), "val");
+                        }
+                    }
                     checkObjectMethodNames(decl$5.methods());
                     checkJavaOverrides(decl$5.methods(), decl$5.supertypes(), decl$5.typeParams());
                     dataClassMethods(decl$5);
@@ -461,6 +466,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var p : c.parameters()) {
             declare(p.namePos(), p.name(), fieldKind(p), p.type());
             annotations(p.annotations());
+            if (!c.isPrivate() && !c.privateConstructor()) {
+                warnUselessNotNull(p.annotations(), p.name(), p.type(), c.typeParams(), (p.mutable() ? "var" : "val"));
+            }
         }
         final var superArgs = c.superArgs();
         if (superArgs != null) {
@@ -2619,6 +2627,50 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
         }
     }
+    /**
+     * Bean Validation's `@NotNull` on a field or parameter of a public constructor whose type has no `?`: the constructor
+     * rejects null first, so the validator never sees one. `@NotBlank` and `@NotEmpty` still report blank and empty values.
+     */
+    private void warnUselessNotNull(List<Decl.Annotation> list, String name, @Nullable TypeRef type, List<Decl.TypeParam> typeParams, String keyword) {
+        if (type == null || type.nullable() || (typeParams.stream().anyMatch(p -> p.name().equals(type.name())))) {
+            return;
+        }
+        for (final var a : list) {
+            if (isValidationNotNull(a.name())) {
+                final var simple = a.name().substring(a.name().lastIndexOf('.') + 1);
+                diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.UNNEEDED,
+                        "`@" + simple + "` on `" + name + "` can never report: the constructor rejects null first, so Bean Validation " +
+                        "never sees it; to have it name the field, write the type with `?`: `@" +
+                        simple +
+                        " " +
+                        keyword +
+                        " " +
+                        name +
+                        ": " +
+                        typeSource(type) +
+                        "?`"));
+            }
+        }
+    }
+    private boolean isValidationNotNull(String name) {
+        final var dot = name.indexOf(".");
+        final var head = (dot < 0 ? name : name.substring(0, dot));
+        @Nullable String qualified = (dot < 0 ? null : name);
+        for (final var i : file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(head)) {
+                qualified = i.name() + ((dot < 0 ? "" : name.substring(dot)));
+            }
+        }
+        final var known = qualified;
+        return known != null && VALIDATION_NOT_NULL.contains(known);
+    }
+    /** A type as written, `Map<String, Int>`, without its `?`. */
+    private String typeSource(TypeRef type) {
+        if (type.args().isEmpty()) {
+            return type.name();
+        }
+        return type.name() + "<" + String.join(", ", Nulls.stream(type.args()).map(Nulls.nonNull(a -> typeSource(a) + ((a.nullable() ? "?" : "")))).toList()) + ">";
+    }
     /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */
     private void typeArgAnnotations(TypeRef type) {
         for (final var arg : type.args()) {
@@ -2768,6 +2820,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private static final Map<String, String> JAVA_PRIMITIVES = Map.of("int", "Int", "long", "Long", "boolean", "Boolean",
             "double", "Double", "char", "Character", "byte", "Byte", "short", "Short", "float", "Float");
     private static final Set<String> NULLNESS_ANNOTATIONS = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked");
+    private static final Set<String> VALIDATION_NOT_NULL = Set.of("jakarta.validation.constraints.NotNull", "javax.validation.constraints.NotNull");
     private static final Set<String> NULLNESS_PACKAGES = Set.of("org.jspecify.annotations", "org.jetbrains.annotations", "javax.annotation",
             "jakarta.annotation", "org.checkerframework.checker.nullness.qual", "org.checkerframework.checker.nullness.compatqual",
             "android.annotation", "androidx.annotation", "android.support.annotation", "org.springframework.lang", "lombok",

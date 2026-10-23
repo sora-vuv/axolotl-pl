@@ -82,6 +82,9 @@ private val JAVA_PRIMITIVES: Map<String, String> = Map.of("int", "Int", "long", 
 private val NULLNESS_ANNOTATIONS: Set<String> = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked")
 
 // Where nullness annotations come from; Bean Validation's `@NotNull` is a check at run time, which `?` does not replace.
+// Bean Validation's `@NotNull`, which a constructor that rejects null first makes useless.
+private val VALIDATION_NOT_NULL: Set<String> = Set.of("jakarta.validation.constraints.NotNull", "javax.validation.constraints.NotNull")
+
 private val NULLNESS_PACKAGES: Set<String> = Set.of("org.jspecify.annotations", "org.jetbrains.annotations", "javax.annotation",
     "jakarta.annotation", "org.checkerframework.checker.nullness.qual", "org.checkerframework.checker.nullness.compatqual",
     "android.annotation", "androidx.annotation", "android.support.annotation", "org.springframework.lang", "lombok",
@@ -234,6 +237,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 }
                 is Decl.DataClass -> {
                     members(decl.fields(), "field")
+                    if (!decl.isPrivate()) {
+                        for (f in decl.fields()) {
+                            warnUselessNotNull(f.annotations(), f.name(), f.type(), decl.typeParams(), "val")
+                        }
+                    }
                     checkObjectMethodNames(decl.methods())
                     checkJavaOverrides(decl.methods(), decl.supertypes(), decl.typeParams())
                     dataClassMethods(decl)
@@ -532,6 +540,9 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (p in c.parameters()) {
             declare(p.namePos(), p.name(), fieldKind(p), p.type())
             annotations(p.annotations())
+            if (!c.isPrivate() && !c.privateConstructor()) {
+                warnUselessNotNull(p.annotations(), p.name(), p.type(), c.typeParams(), if (p.mutable()) "var" else "val")
+            }
         }
         val superArgs = c.superArgs()
         if (superArgs != null) {
@@ -2684,6 +2695,46 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 annotationArg(arg)
             }
         }
+    }
+
+    /**
+     * Bean Validation's `@NotNull` on a field or parameter of a public constructor whose type has no `?`: the constructor
+     * rejects null first, so the validator never sees one. `@NotBlank` and `@NotEmpty` still report blank and empty values.
+     */
+    private fn warnUselessNotNull(list: List<Decl.Annotation>, name: String, type: TypeRef?, typeParams: List<Decl.TypeParam>, keyword: String) {
+        if (type == null || type.nullable() || (typeParams |> anyMatch { p -> p.name().equals(type.name()) })) {
+            return
+        }
+        for (a in list) {
+            if (isValidationNotNull(a.name())) {
+                val simple = a.name().substring(a.name().lastIndexOf('.') + 1)
+                diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.UNNEEDED,
+                    "`@" + simple + "` on `" + name + "` can never report: the constructor rejects null first, so Bean Validation " +
+                        "never sees it; to have it name the field, write the type with `?`: `@" + simple + " " + keyword + " " + name +
+                        ": " + typeSource(type) + "?`"))
+            }
+        }
+    }
+
+    private fn isValidationNotNull(name: String) -> Boolean {
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
+        var qualified: String? = if (dot < 0) null else name
+        for (i in file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(head)) {
+                qualified = i.name() + (if (dot < 0) "" else name.substring(dot))
+            }
+        }
+        val known = qualified
+        return known != null && VALIDATION_NOT_NULL.contains(known)
+    }
+
+    /** A type as written, `Map<String, Int>`, without its `?`. */
+    private fn typeSource(type: TypeRef) -> String {
+        if (type.args().isEmpty()) {
+            return type.name()
+        }
+        return type.name() + "<" + String.join(", ", type.args() |> map { a -> typeSource(a) + (if (a.nullable()) "?" else "") }) + ">"
     }
 
     /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */

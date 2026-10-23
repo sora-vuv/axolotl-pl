@@ -1,0 +1,31 @@
+package app
+
+import java.util.List
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
+
+// The constructor of a public data class rejects null first, so `@NotNull` on a field without `?` never reports.
+data class Request(
+    @NotNull val title: String,
+    @NotNull val subtitle: String?,
+    @NotBlank val name: String,
+    @javax.validation.constraints.NotNull val tags: List<String>
+)
+
+// A public class does the same for the parameters of its constructor.
+class Form(@NotNull val id: String, @NotNull var label: String, @NotNull val note: String?)
+
+// Not a public constructor, nor a type that may be null.
+class Hidden private constructor(@NotNull val id: String) {
+    fn again() -> Hidden = Hidden(id)
+}
+
+private data class Local(@NotNull val id: String)
+
+data class Box<T>(@NotNull val value: T)
+
+fn main() {
+    println(Request("a", null, "n", List.of()))
+    println(Form("1", "l", null).label)
+    println(Local("2").id + Box<String?>(null))
+}
