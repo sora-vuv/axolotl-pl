@@ -130,6 +130,57 @@ public class AxlPluginTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(myFixture.getEditor().getDocument().getText().contains("xs |> filter"));
     }
 
+    public void testCompletesTheNewPipeStagesAndInitInADataClass() {
+        myFixture.configureByText("Main.axl", "package app\n\nfn f(xs: java.util.List<Int>) = xs |> toS<caret>\n");
+        myFixture.completeBasic();
+        assertTrue(myFixture.getEditor().getDocument().getText().contains("xs |> toSet"));
+        myFixture.configureByText("Money.axl", "package app\n\ndata class Money(val units: Long) {\n    ini<caret>\n}\n");
+        myFixture.completeBasic();
+        assertTrue(myFixture.getEditor().getDocument().getText().contains("    init\n"));
+    }
+
+    public void testCompletesWithersAndTheLabelsOfArguments() {
+        String text = """
+                package app
+
+                private data class Pair(val left: Int, val right: Int)
+
+                fn make(label: String, size: Int) -> String = label
+
+                fn f(p: Pair) {
+                    println(p.wi<caret>)
+                }
+                """;
+        myFixture.configureByText("Main.axl", text);
+        myFixture.completeBasic();
+        List<String> withers = myFixture.getLookupElementStrings();
+        assertTrue(String.valueOf(withers), withers != null && withers.containsAll(List.of("withLeft", "withRight")));
+        myFixture.configureByText("Main.axl", text.replace("p.wi<caret>", "make(\"a\", <caret>)"));
+        myFixture.completeBasic();
+        List<String> labels = myFixture.getLookupElementStrings();
+        assertTrue(String.valueOf(labels), labels != null && labels.indexOf("size = ") >= 0
+                && labels.indexOf("size = ") < labels.indexOf("label = "));
+    }
+
+    public void testResolvesTheLabelsOfArgumentsAndWithersToTheirDeclarations() {
+        myFixture.configureByText("Main.axl", """
+                package app
+
+                data class Pair(val left: Int, val right: Int)
+
+                fn make(label: String, size: Int) -> String = label
+
+                fn f(p: Pair) -> String = make(label = "a", size = p.withLeft(left = 1).left)
+                """);
+        AxlFile file = (AxlFile) myFixture.getFile();
+        String text = file.getText();
+        assertEquals(file.functions().getFirst().parameters().getFirst(),
+                file.findReferenceAt(text.indexOf("label = ")).resolve());
+        AxlTypeDeclaration pair = file.typeDeclarations().getFirst();
+        assertEquals(pair.fields().getFirst(), file.findReferenceAt(text.indexOf("withLeft")).resolve());
+        assertEquals(pair.fields().getFirst(), file.findReferenceAt(text.indexOf("left = 1")).resolve());
+    }
+
     public void testReformatsWithTheCompilersFormatter() {
         myFixture.configureByText("Main.axl", "package app\nimport java.util.Map\nimport java.util.List\nfn f(a:Int)->Int{\n  return a+1\n}\n");
         WriteCommandAction.runWriteCommandAction(getProject(), () -> {

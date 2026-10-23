@@ -9,11 +9,17 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.refactoring.listeners.RefactoringElementListener;
 import com.intellij.refactoring.rename.RenamePsiElementProcessor;
+import com.intellij.refactoring.rename.RenameUtil;
 import com.intellij.refactoring.util.CommonRefactoringUtil;
+import com.intellij.usageView.UsageInfo;
+import com.intellij.util.IncorrectOperationException;
 import com.intellij.util.containers.MultiMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.axl.compiler.ast.Decl;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.axl.intellij.lexer.AxlTokenTypes;
 import org.axl.intellij.psi.AxlFile;
@@ -28,9 +34,10 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Rename with the language server's rules: the members of the same name in the .axl types connected through supertypes
- * are renamed together, and a type named like its file renames the file. A member that overrides a Java method is not
- * renamed, and a new name that is already taken where the name is used is a conflict. Java code that uses the name is
- * renamed with it, through the light classes, so unlike the language server the plugin does not refuse those names.
+ * are renamed together, a type named like its file renames the file, a field of a data class its withers, and a
+ * parameter the labels that name it. A member that overrides a Java method is not renamed, and a new name that is
+ * already taken where the name is used is a conflict. Java code that uses the name is renamed with it, through the light
+ * classes, so unlike the language server the plugin does not refuse those names.
  */
 public final class AxlRenameProcessor extends RenamePsiElementProcessor {
 
@@ -61,6 +68,25 @@ public final class AxlRenameProcessor extends RenamePsiElementProcessor {
         if (file != null) {
             allRenames.put(file, newName + ".axl");
         }
+    }
+
+    /** The withers of a renamed data class field follow its name: `withRoom` becomes `withPlace`, in .axl and Java code. */
+    @Override
+    public void renameElement(@NotNull PsiElement element, @NotNull String newName, UsageInfo @NotNull [] usages,
+                              @Nullable RefactoringElementListener listener) throws IncorrectOperationException {
+        String wither = element instanceof AxlVariable field && field.getParent() instanceof AxlTypeDeclaration owner && owner.isDataClass()
+                && field.getName() != null ? Decl.witherName(field.getName()) : null;
+        List<UsageInfo> others = new ArrayList<>();
+        for (UsageInfo usage : usages) {
+            PsiReference reference = usage.getReference();
+            if (wither != null && reference != null
+                    && wither.equals(reference.getRangeInElement().substring(reference.getElement().getText()).replace("`", ""))) {
+                reference.handleElementRename(Decl.witherName(newName));
+            } else {
+                others.add(usage);
+            }
+        }
+        RenameUtil.doRenameGenericNamedElement(element, newName, others.toArray(UsageInfo.EMPTY_ARRAY), listener);
     }
 
     @Override

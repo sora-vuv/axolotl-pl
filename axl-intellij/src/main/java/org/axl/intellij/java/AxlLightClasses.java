@@ -57,6 +57,7 @@ import org.axl.compiler.ErrorCode;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
+import org.axl.compiler.ast.Decl;
 import org.axl.intellij.parser.AxlElementTypes;
 import org.axl.intellij.psi.AxlFile;
 import org.axl.intellij.psi.AxlFunction;
@@ -303,13 +304,16 @@ public final class AxlLightClasses {
             return names;
         }
 
-        /** A method of the type, the accessor of a field, or a function of the file for its own class. */
+        /** A method of the type, the accessor of a field or the field a wither changes, or a function of the file for its own class. */
         private @Nullable PsiElement methodSource(PsiMethod method, @Nullable AxlTypeDeclaration declaration, boolean fileLevel) {
             List<AxlFunction> functions = new ArrayList<>(declaration != null ? declaration.methods() : List.of());
             if (fileLevel) {
                 functions.addAll(file.functions());
             }
             AxlFunction function = function(functions, method);
+            if (function == null && declaration != null && method.getParameterList().getParametersCount() == 1) {
+                return declaration.witherField(method.getName());
+            }
             if (function != null || declaration == null || method.getParameterList().getParametersCount() > 0) {
                 return function;
             }
@@ -543,6 +547,20 @@ public final class AxlLightClasses {
             }
         }
         return result;
+    }
+
+    /** The wither of a field of a data class in the class Java sees, `withRoom`; null when its Java has none. */
+    public static @Nullable PsiMethod witherOf(AxlVariable field) {
+        PsiClass cls = field.getParent() instanceof AxlTypeDeclaration declaration && declaration.isDataClass() ? ownerOf(field) : null;
+        if (cls == null || field.getName() == null) {
+            return null;
+        }
+        for (PsiMethod method : cls.findMethodsByName(Decl.witherName(field.getName()), false)) {
+            if (method.getNavigationElement() == field) {
+                return method;
+            }
+        }
+        return null;
     }
 
     private static @Nullable PsiClass ownerOf(PsiElement member) {

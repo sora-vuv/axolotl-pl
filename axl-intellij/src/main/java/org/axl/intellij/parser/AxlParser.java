@@ -1399,9 +1399,11 @@ public final class AxlParser implements PsiParser {
         b.advanceLexer();
         if (startsExpression() || at(STAR)) {
             do {
-                // `customer = c`: the label stays two tokens, so that the arguments are still the elements of the list.
+                // `customer = c`: the label is no AxlPsiElement, so that the arguments are still the AxlPsiElements of the list.
                 if (at(IDENTIFIER) && b.lookAhead(1) == AxlTokenTypes.of(ASSIGN)) {
+                    PsiBuilder.Marker label = b.mark();
                     b.advanceLexer();
+                    label.done(AxlElementTypes.ARGUMENT_LABEL);
                     b.advanceLexer();
                 }
                 consume(STAR);

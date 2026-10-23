@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.axl.compiler.ast.Decl;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.axl.intellij.lexer.AxlTokenTypes;
 import org.axl.intellij.parser.AxlElementTypes;
@@ -59,6 +60,13 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
 
         String text() {
             return before + "(" + String.join(", ", parameters) + ")" + after;
+        }
+
+        /** The name of the parameter at an index, which a label of its argument writes; null when it is not known. */
+        @Nullable String name(int index) {
+            String parameter = parameters.get(index).replaceFirst("^vararg ", "");
+            int colon = parameter.indexOf(": ");
+            return colon < 0 ? null : parameter.substring(0, colon);
         }
     }
 
@@ -159,6 +167,7 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
             switch (target) {
                 case AxlFunction function -> result.add(function(function));
                 case AxlTypeDeclaration declaration -> result.addAll(constructors(declaration));
+                case AxlVariable field when field.getParent() instanceof AxlTypeDeclaration owner -> result.add(wither(owner, field));
                 case PsiMethod method when method.getNavigationElement() instanceof AxlFunction function -> result.add(function(function));
                 case PsiMethod method -> result.add(java(method, method.getName()));
                 case PsiClass cls when cls.getNavigationElement() instanceof AxlTypeDeclaration declaration -> result.addAll(constructors(declaration));
@@ -214,6 +223,11 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
                 .toList();
     }
 
+    /** `fn withRoom(room: String) -> Player`: the copy of a data class with one field changed. */
+    private static Signature wither(AxlTypeDeclaration owner, AxlVariable field) {
+        return new Signature("fn " + Decl.witherName(field.getName()), parameters(List.of(field)), " -> " + owner.selfType(), false);
+    }
+
     /** A data class's fields, a class's parameters and its other constructors; enums and interfaces are not called. */
     private static List<Signature> constructors(AxlTypeDeclaration declaration) {
         IElementType kind = declaration.getNode().getElementType();
@@ -224,34 +238,10 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
             return List.of();
         }
         List<Signature> result = new ArrayList<>();
-        result.add(new Signature(declaration.getName(), parameters(primaryParameters(declaration)), "", false));
-        for (PsiElement child : declaration.getChildren()) {
-            PsiElement list = child.getNode().getElementType() == AxlElementTypes.CONSTRUCTOR
-                    ? child.getNode().findChildByType(AxlElementTypes.PARAMETER_LIST) == null ? null
-                    : child.getNode().findChildByType(AxlElementTypes.PARAMETER_LIST).getPsi() : null;
-            if (list != null) {
-                List<AxlVariable> parameters = PsiTreeUtil.getChildrenOfTypeAsList(list, AxlVariable.class);
-                boolean vararg = !parameters.isEmpty() && parameters.getLast().isVararg();
-                result.add(new Signature(declaration.getName(), parameters(parameters), "", vararg));
-            }
-        }
-        return result;
-    }
-
-    /** `class Counter(val name: String, var step: Int)`: the fields in the parentheses after the name. */
-    private static List<AxlVariable> primaryParameters(AxlTypeDeclaration declaration) {
-        List<AxlVariable> result = new ArrayList<>();
-        boolean inside = false;
-        for (PsiElement child = declaration.getFirstChild(); child != null; child = child.getNextSibling()) {
-            IElementType type = child.getNode().getElementType();
-            if (type == AxlTokenTypes.LBRACE || type == AxlTokenTypes.RPAREN && inside) {
-                break;
-            }
-            if (type == AxlTokenTypes.LPAREN) {
-                inside = true;
-            } else if (inside && child instanceof AxlVariable variable) {
-                result.add(variable);
-            }
+        result.add(new Signature(declaration.getName(), parameters(declaration.classParameters()), "", false));
+        for (List<AxlVariable> parameters : declaration.constructorParameters()) {
+            boolean vararg = !parameters.isEmpty() && parameters.getLast().isVararg();
+            result.add(new Signature(declaration.getName(), parameters(parameters), "", vararg));
         }
         return result;
     }

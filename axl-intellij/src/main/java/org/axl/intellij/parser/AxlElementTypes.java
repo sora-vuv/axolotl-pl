@@ -32,6 +32,7 @@ public final class AxlElementTypes {
     public static final IElementType LAMBDA = type("LAMBDA");
     public static final IElementType LAMBDA_PARAMETER = type("LAMBDA_PARAMETER");
     public static final IElementType ARGUMENTS = type("ARGUMENTS");
+    public static final IElementType ARGUMENT_LABEL = type("ARGUMENT_LABEL");
     public static final IElementType TYPE_ARGUMENTS = type("TYPE_ARGUMENTS");
     public static final IElementType REFERENCE = type("REFERENCE");
     public static final IElementType CALL = type("CALL");

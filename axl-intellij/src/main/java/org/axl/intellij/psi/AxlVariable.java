@@ -9,6 +9,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import javax.swing.Icon;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.axl.intellij.lexer.AxlTokenTypes;
+import org.axl.intellij.parser.AxlElementTypes;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,13 +44,17 @@ public final class AxlVariable extends AxlNamedElement {
         return getNode().findChildByType(AxlTokenTypes.of(AxolotlLexer.VAR)) != null;
     }
 
-    /** Locals and parameters are only visible inside their function. */
+    /** Locals are only visible inside their function; a parameter also where its function is called, by the labels that name it. */
     @Override
     public @NotNull SearchScope getUseScope() {
         if (isTopLevel()) {
             return super.getUseScope();
         }
         AxlFunction function = PsiTreeUtil.getParentOfType(this, AxlFunction.class);
+        if (function != null && getNode().getElementType() == AxlElementTypes.PARAMETER && getParent() != null
+                && getParent().getParent() == function) {
+            return function.getUseScope();
+        }
         return function != null ? new LocalSearchScope(function) : super.getUseScope();
     }
 

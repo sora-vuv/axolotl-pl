@@ -27,6 +27,7 @@ public final class AxlColorSettingsPage implements ColorSettingsPage {
         new AttributesDescriptor("Type declaration", AxlSyntaxHighlighter.TYPE_DECLARATION),
         new AttributesDescriptor("Type parameter", AxlSyntaxHighlighter.TYPE_PARAMETER),
         new AttributesDescriptor("Enum constant", AxlSyntaxHighlighter.ENUM_CONSTANT),
+        new AttributesDescriptor("Argument label", AxlSyntaxHighlighter.ARGUMENT_LABEL),
         new AttributesDescriptor("Annotation", AxlSyntaxHighlighter.ANNOTATION),
         new AttributesDescriptor("Bad character", AxlSyntaxHighlighter.BAD_CHARACTER),
     };
@@ -83,6 +84,7 @@ public final class AxlColorSettingsPage implements ColorSettingsPage {
                     }
                     println(greet(null))   // Hello, stranger
                     println(doubled("21"))
+                    println(Counter(<label>name</label> = "c", <label>step</label> = 2))
                 }
                 """;
     }
@@ -91,7 +93,7 @@ public final class AxlColorSettingsPage implements ColorSettingsPage {
     public Map<String, TextAttributesKey> getAdditionalHighlightingTagToDescriptorMap() {
         return Map.of("fn", AxlSyntaxHighlighter.FUNCTION_DECLARATION, "type", AxlSyntaxHighlighter.TYPE_DECLARATION,
                 "typeParameter", AxlSyntaxHighlighter.TYPE_PARAMETER, "const", AxlSyntaxHighlighter.ENUM_CONSTANT,
-                "annotation", AxlSyntaxHighlighter.ANNOTATION);
+                "annotation", AxlSyntaxHighlighter.ANNOTATION, "label", AxlSyntaxHighlighter.ARGUMENT_LABEL);
     }
 
     @Override

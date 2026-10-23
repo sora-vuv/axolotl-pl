@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import org.axl.intellij.lexer.AxlTokenTypes;
 import org.axl.intellij.parser.AxlElementTypes;
+import org.axl.intellij.psi.AxlArgumentLabel;
 import org.axl.intellij.psi.AxlFile;
 import org.axl.intellij.psi.AxlFunction;
 import org.axl.intellij.psi.AxlPsiElement;
@@ -298,6 +299,8 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
         PsiElement arguments = PsiTreeUtil.collectElements(file, e -> e.getNode().getElementType() == AxlElementTypes.ARGUMENTS)[0];
         assertEquals(2, PsiTreeUtil.getChildrenOfTypeAsList(arguments, AxlPsiElement.class).size());
+        assertEquals(List.of("x", "y"), PsiTreeUtil.getChildrenOfTypeAsList(arguments, AxlArgumentLabel.class).stream()
+                .map(AxlArgumentLabel::labelName).toList());
     }
 
     public void testReadsAWhenWithoutASubject() {

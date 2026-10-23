@@ -13,6 +13,7 @@ import com.intellij.psi.tree.IFileElementType;
 import com.intellij.psi.tree.TokenSet;
 import org.axl.intellij.lexer.AxlLexer;
 import org.axl.intellij.lexer.AxlTokenTypes;
+import org.axl.intellij.psi.AxlArgumentLabel;
 import org.axl.intellij.psi.AxlFile;
 import org.axl.intellij.psi.AxlFunction;
 import org.axl.intellij.psi.AxlImport;
@@ -82,6 +83,9 @@ public final class AxlParserDefinition implements ParserDefinition {
         }
         if (type == AxlElementTypes.IMPORT) {
             return new AxlImport(node);
+        }
+        if (type == AxlElementTypes.ARGUMENT_LABEL) {
+            return new AxlArgumentLabel(node);
         }
         return new AxlPsiElement(node);
     }

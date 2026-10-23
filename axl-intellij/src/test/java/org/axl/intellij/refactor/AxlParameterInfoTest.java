@@ -34,6 +34,7 @@ public class AxlParameterInfoTest extends LightJavaCodeInsightFixtureTestCase {
                 val b = StringBuilder("x").append("y", 0, 1)
                 val c = Counter("c", 1, 2)
                 java.util.List.of(1).forEach({ println(it) })
+                val q = p.withX(x = 3).moved(dx = 1, dy = 2)
             }
             """;
 
@@ -87,6 +88,12 @@ public class AxlParameterInfoTest extends LightJavaCodeInsightFixtureTestCase {
                 info("p.moved("));
         assertEquals(List.of("[Counter(name: String), Counter(name: String, vararg steps: Int)]",
                 "Counter(name: String, vararg steps: Int)", "vararg steps: Int"), info("Counter(\"c\", 1, "));
+    }
+
+    public void testShowsWithersAsFunctionsAndTheParameterOfALabeledArgument() {
+        assertEquals(List.of("[fn withX(x: Int) -> Point]", "fn withX(x: Int) -> Point", "x: Int"), info("p.withX("));
+        assertEquals(List.of("[fn moved(dx: Int, dy: Int) -> Point]", "fn moved(dx: Int, dy: Int) -> Point", "dy: Int"),
+                info("dx = 1, dy = "));
     }
 
     public void testShowsJavaMethodsWithAxolotlTypeNames() {

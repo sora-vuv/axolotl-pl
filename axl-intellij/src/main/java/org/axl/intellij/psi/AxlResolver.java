@@ -55,7 +55,8 @@ public final class AxlResolver {
 
     /**
      * The functions, methods and types (for their constructors) that a call may be of, before its arguments choose one
-     * of the overloads; none for a call of a value. call: a `CALL` or a `GENERIC_NEW` such as `ArrayList<String>()`.
+     * of the overloads, and for a wither the field it changes; none for a call of a value. call: a `CALL` or a
+     * `GENERIC_NEW` such as `ArrayList<String>()`.
      */
     public static List<PsiElement> callTargets(PsiElement call) {
         List<PsiElement> found;
@@ -86,8 +87,11 @@ public final class AxlResolver {
         } else {
             found = List.of();
         }
+        String called = call.getFirstChild() instanceof AxlReferenceExpression ref ? ref.referenceName() : "";
         return found.stream().filter(f -> f instanceof AxlFunction || f instanceof PsiMethod || f instanceof AxlTypeDeclaration
-                || f instanceof PsiClass && !(f instanceof PsiTypeParameter)).toList();
+                || f instanceof PsiClass && !(f instanceof PsiTypeParameter)
+                || f instanceof AxlVariable field && field.getParent() instanceof AxlTypeDeclaration owner && owner.witherField(called) == field)
+                .toList();
     }
 
     /** narrow: of the overloads of a called function, the ones its arguments fit. */
@@ -218,8 +222,15 @@ public final class AxlResolver {
         return cls != null ? cls : JavaPsiFacade.getInstance(place.getProject()).findPackage(qualified);
     }
 
-    /** Methods and fields of a class by name; members of Axolotl files resolve to their declarations. */
+    /**
+     * Methods and fields of a class by name; members of Axolotl files resolve to their declarations, and the wither of a
+     * data class, `withRoom`, to the field it changes, also where the Java of a private data class has none.
+     */
     static List<PsiElement> members(PsiClass cls, String name) {
+        AxlVariable changed = cls.getNavigationElement() instanceof AxlTypeDeclaration declaration ? declaration.witherField(name) : null;
+        if (changed != null) {
+            return List.of(changed);
+        }
         LinkedHashSet<PsiElement> result = new LinkedHashSet<>();
         for (PsiMethod method : withoutOverridden(cls.findMethodsByName(name, true))) {
             result.add(source(method));

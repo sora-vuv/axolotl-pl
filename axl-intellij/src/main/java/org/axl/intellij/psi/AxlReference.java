@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.axl.compiler.ast.Decl;
 import org.axl.intellij.lexer.AxlTokenTypes;
 import org.axl.intellij.parser.AxlElementTypes;
 import org.axl.intellij.refactor.AxlNamesValidator;
@@ -106,7 +107,15 @@ public final class AxlReference extends PsiPolyVariantReferenceBase<AxlReference
             return new Object[0];
         }
         List<LookupElement> members = new ArrayList<>();
+        AxlTypeDeclaration data = !statics && cls.getNavigationElement() instanceof AxlTypeDeclaration declaration
+                && declaration.isDataClass() ? declaration : null;
+        if (data != null) {
+            members.addAll(withers(data));
+        }
         for (PsiMethod method : cls.getAllMethods()) {
+            if (data != null && data.witherField(method.getName()) != null) {
+                continue;
+            }
             if (visible(method, cls, self) && !method.isConstructor() && statics == method.hasModifierProperty(PsiModifier.STATIC)) {
                 members.add(asWritten(method, method.getName())
                         .withTailText(method.getParameterList().getText(), true)
@@ -119,6 +128,22 @@ public final class AxlReference extends PsiPolyVariantReferenceBase<AxlReference
             }
         }
         return members.toArray();
+    }
+
+    /**
+     * The withers of a data class, `withRoom(room: String)`, as its file writes them; a private data class has only the
+     * ones its file calls in its Java.
+     */
+    private static List<LookupElement> withers(AxlTypeDeclaration data) {
+        List<LookupElement> result = new ArrayList<>();
+        for (AxlVariable field : data.fields()) {
+            if (field.getName() != null) {
+                result.add(LookupElementBuilder.create(field, Decl.witherName(field.getName()))
+                        .withTailText("(" + field.getName() + ": " + (field.type() == null ? "?" : field.type().getText()) + ")", true)
+                        .withTypeText(data.selfType()));
+            }
+        }
+        return result;
     }
 
     /** A declaration inserted as it is written, Mockito's `when` in backticks, and found by its name as typed. */

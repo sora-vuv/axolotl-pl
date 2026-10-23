@@ -113,6 +113,12 @@ final class AxlExpressionTypes {
         if (constructed != null) {
             return factory(callee).createType(constructed);
         }
+        if (target instanceof AxlVariable field && !callee.referenceName().equals(field.getName())) {
+            // A wither, `p.withRoom(r)`, gives a copy of what is before the dot.
+            PsiType receiver = callee.qualifier() == null ? null : typeOf(callee.qualifier());
+            PsiClass owner = AxlResolver.asClass(field.getParent());
+            return receiver != null ? receiver : owner == null ? null : factory(callee).createType(owner);
+        }
         if (target instanceof AxlVariable field) {
             // The accessor of a data class field or of a value an interface requires: `p.first()`.
             return field.type() == null ? null : memberType(callee, field, of(field.type()));

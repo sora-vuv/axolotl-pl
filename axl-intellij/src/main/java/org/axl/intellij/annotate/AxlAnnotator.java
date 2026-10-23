@@ -19,6 +19,7 @@ import org.axl.intellij.java.TranslationOptions;
 import org.axl.intellij.lexer.AxlTokenTypes;
 import org.axl.intellij.highlight.AxlSyntaxHighlighter;
 import org.axl.intellij.parser.AxlElementTypes;
+import org.axl.intellij.psi.AxlArgumentLabel;
 import org.axl.intellij.psi.AxlFile;
 import org.axl.intellij.psi.AxlFunction;
 import org.axl.intellij.psi.AxlNamedElement;
@@ -63,6 +64,10 @@ public final class AxlAnnotator implements Annotator {
         if (element instanceof AxlReferenceExpression ref && isTypeParameterUse(ref)) {
             holder.newSilentAnnotation(HighlightSeverity.INFORMATION).range(ref.identifier())
                     .textAttributes(AxlSyntaxHighlighter.TYPE_PARAMETER).create();
+        }
+        if (element instanceof AxlArgumentLabel) {
+            holder.newSilentAnnotation(HighlightSeverity.INFORMATION).range(element)
+                    .textAttributes(AxlSyntaxHighlighter.ARGUMENT_LABEL).create();
         }
         if (element.getNode().getElementType() == AxlTokenTypes.CONTEXTUAL_KEYWORD) {
             holder.newSilentAnnotation(HighlightSeverity.INFORMATION).range(element)

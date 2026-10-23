@@ -59,6 +59,55 @@ public class AxlRenameTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(text, text.contains("n.title() + p.title() + q.name()"));
     }
 
+    private static final String PLAYERS = """
+            package app
+
+            data class Player(val room: String, val hp: Int)
+
+            private data class Pair(val left: Int, val right: Int)
+
+            fn heal(p: Player, amount: Int) -> Player = p.withHp(hp = p.hp + amount)
+
+            fn main() {
+                val p = Player(room = "hall", hp = 3)
+                val q = heal(p, amount = 2).withRoom("cellar")
+                println(q.room + Pair(1, 2).withRight(right = 3).right)
+            }
+            """;
+
+    public void testFindsAndRenamesTheWithersAndLabelsOfAFieldAndTheLabelsOfAParameter() {
+        myFixture.configureByText("Players.axl", PLAYERS);
+        assertEquals(3, myFixture.findUsages(type(0).fields().getFirst()).size());
+        assertEquals(2, myFixture.findUsages(((AxlFile) myFixture.getFile()).functions().getFirst().parameters().get(1)).size());
+
+        myFixture.renameElement(type(0).fields().getFirst(), "place");
+        myFixture.renameElement(type(0).fields().get(1), "health");
+        myFixture.renameElement(((AxlFile) myFixture.getFile()).functions().getFirst().parameters().get(1), "bonus");
+        myFixture.renameElement(type(1).fields().get(1), "side");
+        String text = myFixture.getFile().getText();
+        assertTrue(text, text.contains("data class Player(val place: String, val health: Int)"));
+        assertTrue(text, text.contains("fn heal(p: Player, bonus: Int) -> Player = p.withHealth(health = p.health + bonus)"));
+        assertTrue(text, text.contains("val p = Player(place = \"hall\", health = 3)"));
+        assertTrue(text, text.contains("val q = heal(p, bonus = 2).withPlace(\"cellar\")"));
+        assertTrue(text, text.contains("println(q.place + Pair(1, 2).withSide(side = 3).side)"));
+    }
+
+    public void testRenamesTheWithersJavaCodeCalls() {
+        PsiFile caller = myFixture.addFileToProject("app/Caller.java", """
+                package app;
+
+                class Caller {
+                    Players.Player moved(Players.Player p) {
+                        return p.withRoom("cellar").withHp(p.hp());
+                    }
+                }
+                """);
+        myFixture.configureFromExistingVirtualFile(myFixture.addFileToProject("app/Players.axl", PLAYERS).getVirtualFile());
+        myFixture.renameElement(type(0).fields().getFirst(), "place");
+        myFixture.renameElement(type(0).fields().get(1), "health");
+        assertTrue(caller.getText(), caller.getText().contains("return p.withPlace(\"cellar\").withHealth(p.health());"));
+    }
+
     public void testRefusesAMemberThatOverridesAJavaMethod() {
         myFixture.configureByText("Job.axl", """
                 package app
