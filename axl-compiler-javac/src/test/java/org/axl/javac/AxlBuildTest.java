@@ -416,9 +416,13 @@ class AxlBuildTest {
                     fn rnu() {}
                 }
                 """);
-        assertEquals(List.of("6:8 `Check` overrides nothing, and `Base` has `check` with the same parameters; did you mean `check`?",
-                "8:8 `watch` overrides nothing: `Base` has `watch(String)`, with other parameter types; declare the same types to override it",
-                "27:8 `rnu` overrides nothing, and `Thread` has `run` with the same parameters; did you mean `run`?"), warnings);
+        String silence = "`@SuppressWarnings(\"AXL001\")`";
+        assertEquals(List.of("6:8 `Check` overrides nothing, and `Base` has `check` with the same parameters; did you mean `check`? If not, "
+                        + silence + " on the method turns this warning off",
+                "8:8 `watch` overrides nothing: `Base` has `watch(String)`, with other parameter types; declare the same types to override it, "
+                        + "or write " + silence + " on the method when it is not meant to",
+                "27:8 `rnu` overrides nothing, and `Thread` has `run` with the same parameters; did you mean `run`? If not, "
+                        + silence + " on the method turns this warning off"), warnings);
     }
 
     @Test

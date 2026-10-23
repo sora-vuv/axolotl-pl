@@ -65,8 +65,14 @@ public interface JavaClasses {
      *
      * @param parameters    the parameter types, erased and canonical as in {@link Signature}, a type variable by its name
      * @param typeVariables for each parameter, whether its type is a type variable, of the class or of the method
+     * @param result        the erased result type, as javac erases it, `void`, `int` or `java.lang.String[]`; empty when
+     *                      unknown
      */
-    record OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables) {}
+    record OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables, String result) {
+        public OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables) {
+            this(name, parameters, typeVariables, "");
+        }
+    }
 
     /** The class, or null when it cannot be read. */
     ClassShape shape(String qualifiedName);

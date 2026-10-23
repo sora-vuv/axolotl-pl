@@ -4,6 +4,7 @@ import org.jspecify.annotations.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.axl.compiler.JavaClasses;
 import org.axl.compiler.JavaClasses.OverridableMethod;
 import org.axl.compiler.ast.Decl;
@@ -18,6 +19,9 @@ import org.axl.compiler.check.Implementations.Overridable;
     private static final Map<String, String> BOXES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean", "Double", "Double",
             "Float", "Float");
     private static final Map<String, String> ARRAYS = Map.of("ByteArray", "byte[]", "CharArray", "char[]");
+    private static final Set<String> JAVA_PRIMITIVES = Set.of("int", "long", "boolean", "double", "float", "char", "byte", "short");
+    private static final Set<String> NARROW_PRIMITIVES = Set.of("Char", "Byte", "Short");
+    private static final String SILENCE = "`@SuppressWarnings(\"AXL001\")`";
     /**
      * A method of a Java class or interface, with the supertype written in the class that it comes through; boxes: that is a
      * generic interface, whose type variables the class's methods take as boxes, `Integer` where `Int` is written.
@@ -77,7 +81,8 @@ import org.axl.compiler.check.Implementations.Overridable;
      * The warning for a public method of a class that overrides nothing although a Java supertype has a method of the same
      * name and as many parameters of other types, or a method with the same parameters whose name is the case or one or two
      * letters away; null when there is none. Methods with annotations, which frameworks call, those the build's
-     * interfaces ask for, and overloads the class declares get none.
+     * interfaces ask for, and overloads the class declares get none. Nor does a method whose result could not override
+     * the near one, or a getter next to its plural, as `getValue` and `getValues` of Java APIs.
      */
     public static @Nullable String nearMiss(Decl.Function f, List<JavaMethod> methods, List<Decl.Function> own, List<Decl.TypeParam> typeParams,
             Overridable fromBuild) {
@@ -100,21 +105,64 @@ import org.axl.compiler.check.Implementations.Overridable;
             }
             final var meant = sameName.getFirst();
             return "`" + f.name() + "` overrides nothing: `" + simpleName(meant.through().name()) + "` has `" + shown(meant.method()) +
-                    "`, with other parameter types; declare the same types to override it";
+                    "`, with other parameter types; declare the same types to override it, or write " +
+                    SILENCE +
+                    " on the method when it is not meant to";
         }
         if (methods.stream().anyMatch(m -> m.method().name().equals(f.name()))) {
             return null;
         }
         final var close = Nulls.first(methods.stream().filter(m -> m.method().parameters().size() == arity && closeNames(m.method().name(), f.name()) &&
                 (own.stream().noneMatch(o -> o.name().equals(m.method().name()))) &&
-                sameParameters(f, m, typeParams, true))
+                sameParameters(f, m, typeParams, true) &&
+                resultFits(f, m, typeParams) &&
+                !(givesValue(f) && plural(m.method().name(), f.name())))
                 .iterator());
         return (close == null ? null : "`" + f.name() + "` overrides nothing, and `" + simpleName(close.through().name()) +
                 "` has `" +
                 close.method().name() +
                 "` with the same parameters; did you mean `" +
                 close.method().name() +
-                "`?");
+                "`? If not, " +
+                SILENCE +
+                " on the method turns this warning off");
+    }
+    /**
+     * Whether the method's result could override the Java method's: not a value for `void` or none for a value, and the
+     * same type where the Java method gives a primitive or an array, which an override cannot change. A class may be a
+     * subtype of another, so only a primitive is known not to fit a class; an unknown result fits.
+     */
+    private static boolean resultFits(Decl.Function f, JavaMethod inherited, List<Decl.TypeParam> typeParams) {
+        final var result = inherited.method().result();
+        final var type = f.returnType();
+        if (result.isEmpty()) {
+            return true;
+        }
+        if (type == null) {
+            return f.exprBody() != null || result.equals("void");
+        }
+        final var written = erasedName(type, f.typeParams(), typeParams);
+        if (result.equals("void") || written == null) {
+            return !result.equals("void");
+        }
+        if (result.endsWith("[]")) {
+            return written.equals(simpleName(result));
+        }
+        if (JAVA_PRIMITIVES.contains(result)) {
+            return written.equals(result) || NARROW_PRIMITIVES.contains(written);
+        }
+        return !PRIMITIVES.containsValue(written) || inherited.boxes();
+    }
+    /** Whether the method gives a value: one written with a result type or as `= expression`. */
+    private static boolean givesValue(Decl.Function f) {
+        return f.returnType() != null || f.exprBody() != null;
+    }
+    /** `getValues` for `getValue`, or `getBoxes` for `getBox`, either way round. */
+    private static boolean plural(String a, String b) {
+        final var one = (a.length() < b.length() ? a : b);
+        final var many = (a.length() < b.length() ? b : a);
+        return many.startsWith(one) && ((many.length() == one.length() + 1 && many.endsWith("s")) ||
+                (many.length() == one.length() + 2 && many.endsWith("es")));
     }
     private static boolean sameParameters(Decl.Function f, JavaMethod inherited, List<Decl.TypeParam> typeParams, boolean loose) {
         final var m = inherited.method();

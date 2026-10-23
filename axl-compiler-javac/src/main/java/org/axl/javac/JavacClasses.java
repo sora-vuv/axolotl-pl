@@ -444,7 +444,8 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
                         && !owner.getQualifiedName().contentEquals("java.lang.Object")) {
                     List<String> parameters = method.getParameters().stream().map(p -> erased(p.asType())).toList();
                     List<Boolean> variables = method.getParameters().stream().map(p -> p.asType() instanceof TypeVariable).toList();
-                    result.add(new OverridableMethod(method.getSimpleName().toString(), parameters, variables));
+                    result.add(new OverridableMethod(method.getSimpleName().toString(), parameters, variables,
+                            erased(types.erasure(method.getReturnType()))));
                 }
             }
             return result;

@@ -266,9 +266,10 @@ public final class ReflectedClasses implements JavaClasses {
                 Type[] types = method.getGenericParameterTypes();
                 List<String> parameters = Arrays.stream(types).map(ReflectedClasses::erasedParameter).toList();
                 List<Boolean> variables = Arrays.stream(types).map(t -> t instanceof TypeVariable<?>).toList();
-                var found = new OverridableMethod(method.getName(), parameters, variables);
-                // An override in a subclass and the method it overrides are one method here.
-                if (!result.contains(found)) {
+                String returned = method.getReturnType().getCanonicalName();
+                var found = new OverridableMethod(method.getName(), parameters, variables, returned == null ? "" : returned);
+                // An override in a subclass and the method it overrides are one method here, also with a narrower result.
+                if (result.stream().noneMatch(m -> m.name().equals(found.name()) && m.parameters().equals(found.parameters()))) {
                     result.add(found);
                 }
             }
