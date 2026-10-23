@@ -31,6 +31,9 @@ final class Habits {
             + "for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in "
             + "the project and call it";
 
+    private static final String SHIFT_LEFT = BIT_OPERATORS + "; to double a value, multiply: `n * 2`, `Math.multiplyExact(n, 2)` "
+            + "to catch an overflow, or `Math.round(Math.pow(2.0, n))` for `1L << n`";
+
     private static final Pattern CONSTANT = Pattern.compile("[A-Z][A-Z0-9_]*");
 
     static final String RANGES = "Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with "
@@ -93,7 +96,7 @@ final class Habits {
                     ? "Axolotl has no `===` or `!==`; `==` and `!=` compare values" : null;
             case AxolotlLexer.STAR -> followedBy(tokens, i, AxolotlLexer.STAR) && type(tokens, i - 1) != AxolotlLexer.DOT
                     ? "Axolotl has no `**`; use `Math.pow(a, b)`" : null;
-            case AxolotlLexer.LT -> followedBy(tokens, i, AxolotlLexer.LT) ? BIT_OPERATORS : null;
+            case AxolotlLexer.LT -> followedBy(tokens, i, AxolotlLexer.LT) ? SHIFT_LEFT : null;
             // A generic type ends in `>>` with no space before it.
             case AxolotlLexer.GT -> followedBy(tokens, i, AxolotlLexer.GT) && i > 0 && type(tokens, i - 1) == AxolotlLexer.WS
                     && VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))
@@ -385,7 +388,7 @@ final class Habits {
             case "and", "or" -> VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))
                     && VALUE_STARTS.contains(next) ? andOr(tokens, i, next) : null;
             case "xor", "shl", "shr", "ushr" -> VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))
-                    && VALUE_STARTS.contains(next) ? BIT_OPERATORS : null;
+                    && VALUE_STARTS.contains(next) ? (text(tokens, i).equals("shl") ? SHIFT_LEFT : BIT_OPERATORS) : null;
             case "not" -> !VALUE_ENDS.contains(type(tokens, SourceParser.previousCode(tokens, i)))
                     && (next == AxolotlLexer.IDENTIFIER || next == AxolotlLexer.TRUE || next == AxolotlLexer.FALSE)
                     ? AND_OR_NOT : null;
