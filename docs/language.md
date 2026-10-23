@@ -298,7 +298,8 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - `a?.m()` calls `m` only when `a` is not null; otherwise the whole rest of the chain is skipped and
   the value is `null`. As a statement, `listener?.onEvent(e)` works with void methods, and so does a lambda that is only
   such a call, `{ e -> listener?.onEvent(e) }` for a `Consumer`.
-- `a ?: b` is `a` unless it is null, then `b`; `b` is evaluated only when needed. `?: throw NotFound(id)` throws instead;
+- `a ?: b` is `a` unless it is null, then `b`; `b` is evaluated only when needed. `?:` binds looser than `+`, so inside
+  text it is written in parentheses, as above. `?: throw NotFound(id)` throws instead;
   `return` cannot be the fallback of `?:`, so keep the value in a `val` and check it.
 - `a!!` is `a` when it is not null and throws `NullPointerException` otherwise, at the `!!`.
 - After `if (x != null)`, an early `return`, inside `&&`/`||`, or after `x!!` (also later in the same expression:
@@ -308,25 +309,14 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - A local written with a type without `?` cannot hold a value that may be null, and a lambda passed
   to Java cannot return null where the interface's result type has no `?`: `Supplier<String>` must
   not return null, `Supplier<String?>` may.
-
-### Common errors
-
-- `?:` binds looser than `+`: `"Hello, " + name ?: "x"` applies `?:` to the whole text, which is never null (AXL018
-  warns, as it does when the left side of `?:` is the result of an operator or a literal); write
-  `"Hello, " + (name ?: "x")`.
-- A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`: give a default
-  in parentheses, `"id " + (item.id() ?: "")` or `s += (x ?: "")`, which writes nothing for null, or write
-  `String.valueOf(x)`, which keeps the text `null` (the Java behavior, for ports). For `e.getMessage()`, `e.toString()`
-  gives the class and the message. A value of a type parameter `T` is shown as it is.
-- A `var` property or the result of a call such as `m.get(k)` may change between the check and the use, so it is not
-  narrowed: copy it to a local `val` first.
-- `Map.get` may return null, and so may the JDK methods that return null when there is no value or in normal use,
-  such as `Queue.poll`, `System.getenv`, `System.getProperty`, `BufferedReader.readLine` and `Throwable.getMessage`
-  (`e.getMessage() ?: e.toString()`). A top-level `val` inferred from one of them is nullable.
-  [The null-safety reference](null-safety.md#jdk-methods-that-may-return-null) lists them.
-- JDK methods that throw on null do not take a value that may be null: `"abc".contains(x)`, `StringBuilder(x)`,
-  `TreeMap.get(x)`, `Pattern.compile(x)`, `Path.of(x)`, `String.format(x)` and
-  [others](null-safety.md#jdk-methods-that-throw-on-null).
+- A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
+  parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
+  check, since it may change in between: copy it to a local `val` first.
+- `Map.get` and the JDK methods that return null when there is no value or in normal use, such as `Queue.poll`,
+  `System.getenv` and `BufferedReader.readLine`, are nullable in both modes, and a top-level `val` inferred from one of
+  them is nullable. The JDK methods that throw on null, such as `"abc".contains(x)`, do not take a value that may be
+  null. [The null-safety reference](null-safety.md#jdk-methods-that-may-return-null) lists
+  [both](null-safety.md#jdk-methods-that-throw-on-null).
 
 ### Type arguments and method references
 
@@ -361,20 +351,18 @@ Axolotl function or stored where the type is written without `?` until it is che
 `val log: Logger = ...!!`, `Logger?`, or trust the package; an array, which has no type to write, takes `...!!`. A
 lambda passed to unannotated, untrusted Java code gets nullable parameters, unless they are written with a type without
 `?`, which the lambda checks on entry: `{ s: String -> ... }`. A lambda whose type is written in Axolotl (a `val`, a
-parameter, a result type) gets the type's arguments. A lambda parameter is not null when the interface's method says so (`handle(@NotNull
-Context ctx)` of Javalin's `Handler`, or an interface in a `@NullMarked` scope), and takes the type argument when the
-method that receives the lambda is `@NullMarked` or trusted: `headers(Consumer<HttpHeaders>)` of Spring gives an
-`HttpHeaders`, a `Consumer<@Nullable X>` an `X?`, `thenApply` on a `CompletableFuture<String>` a `String`. A method
+parameter, a result type) gets the type's arguments. A lambda parameter is not null when the interface's method says so
+or the method that receives the lambda is `@NullMarked` or trusted, and then takes its type argument (the cases are in
+[the null-safety reference](null-safety.md#what-strict-mode-trusts)). A method
 reference passed to untrusted code must accept null: not `Main::print` with a parameter without
 `?`, `String::length` or `ys::add` on an `ArrayList<String>`.
 
-Strict mode trusts constants, the Axolotl runtime, the build's own Java, code in a `@NullMarked` scope (not a class or method marked
-`@NullUnmarked` inside it), the JDK methods whose
-specification never returns null, fluent methods, a few test and logging libraries, and what the build trusts with
-`--trust <package>` or `trustedPackages` (a package and its subpackages, a class and its nested classes, or
-`Class.member`; `@Nullable` still wins). What a JDK class gives out of a type argument written in Axolotl without `?`,
-such as `get` on an `ArrayList<String>`, and the stream operations that pipes expand to are trusted too.
-[The null-safety reference](null-safety.md#what-strict-mode-trusts) has the whole list.
+Strict mode trusts constants, the Axolotl runtime, the build's own Java, code in a `@NullMarked` scope (not a class or
+method marked `@NullUnmarked` inside it), the JDK methods whose specification never returns null, fluent methods, a few
+libraries, and what the build trusts with `--trust <package>` or `trustedPackages` (a package and its subpackages, a
+class and its nested classes, or `Class.member`; `@Nullable` still wins). What a JDK class gives out of a type argument
+written in Axolotl without `?`, such as `get` on an `ArrayList<String>`, and the stream operations that pipes expand to
+are trusted too. [The null-safety reference](null-safety.md#what-strict-mode-trusts) has the whole list.
 
 Strict mode can be turned off for a build, a source set or a command: `axl { strictNull = false }` in Gradle,
 `-Daxl.strictNull=false` in Maven, `axl build --no-strict-null`, `"strictNull": false` in `axl.json`. Values from Java
@@ -382,17 +370,16 @@ code without annotations are then trusted to be non-null, as NullAway does, exce
 null, which are nullable in both modes. It suits code that leans on unannotated Java of other teams, on Kotlin
 libraries (whose nullness lives in metadata Axolotl does not read), or a project that moves over in steps.
 
-Edge cases:
+The elements of a `List<String>` returned by unannotated Java code may be null, also after `!!`, and so may what
+`get` of an unannotated generic Java class returns. Such a list cannot be stored where Axolotl writes
+`List<String>` (a local, a parameter, a property, a top-level value, a result type, what a lambda kept in such a value
+returns, `addAll` or `ArrayList<String>(...)`), also through `?:`, sorted or copied with `List.copyOf` until its
+nulls are dropped with `|> filter { it != null }`. It can be stored as `List<String?>`, in either mode.
 
-- The elements of a `List<String>` returned by unannotated Java code may be null, also after `!!`, and so may what
-  `get` of an unannotated generic Java class returns. Such a list cannot be stored where Axolotl writes
-  `List<String>` (a local, a parameter, a property, a top-level value, a result type, what a lambda kept in such a value
-  returns, `addAll` or `ArrayList<String>(...)`), also through `?:`, sorted or copied with `List.copyOf` until its
-  nulls are dropped with `|> filter { it != null }`. It can be stored as `List<String?>`, in either mode.
-- Such code says nothing about the nullness of its type arguments either. A class that implements
-  `Result<Void, String> select(String)` of it may write `fn select(name: String) -> Result<Void?, String>` and return
-  `Ok(null)`. Against `@NullMarked` Java code, write the type arguments as it does, or annotate the Java type argument
-  `@Nullable` (`Result<@Nullable Void, String>`).
+Such code says nothing about the nullness of its type arguments either. A class that implements
+`Result<Void, String> select(String)` of it may write `fn select(name: String) -> Result<Void?, String>` and return
+`Ok(null)`. Against `@NullMarked` Java code, write the type arguments as it does, or annotate the Java type argument
+`@Nullable` (`Result<@Nullable Void, String>`).
 
 ### Java code calling Axolotl
 
@@ -420,7 +407,7 @@ there: `parameter tags[1] of the Request constructor must not be null`. Nested c
 what makes a deserializer that builds the record fail early; see
 [Frameworks](frameworks.md#json-jackson-and-micronaut-serialization).
 
-Edge cases: a body that begins by passing a parameter to a validator checks it itself, with the library's own
+A body that begins by passing a parameter to a validator checks it itself, with the library's own
 exception and message, and gets no generated check for it. A validator is a function whose parameter there takes null
 and whose result is that type without `?`: `Objects.requireNonNull(p, "p is null")`, a function of the build such as
 `fn nonNull<T : Object>(value: T?, name: String) -> T`, or a static Java method that returns the type of its first

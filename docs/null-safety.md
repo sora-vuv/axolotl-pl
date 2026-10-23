@@ -193,9 +193,10 @@ the members above, and picocli only for its writers and color scheme, since unse
 `trustedPackages` to trust all of it (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
 
 The parameters of lambdas and method references are not null when the functional interface's method annotates them
-so or is in a `@NullMarked` scope. Otherwise they follow the type arguments when the method that receives the
-function is trusted: a `@NullMarked` signature such as Spring's `headers(Consumer<HttpHeaders>)`, `trustedPackages`,
-or the JDK methods above (`CompletableFuture.thenApply`, `Comparator.comparing`), or the functional interface is one
+so (`handle(@NotNull Context ctx)` of Javalin's `Handler`) or is in a `@NullMarked` scope. Otherwise they follow the type arguments when the method that receives the
+function is trusted: a `@NullMarked` signature such as Spring's `headers(Consumer<HttpHeaders>)`, which gives an
+`HttpHeaders` (a `Consumer<@Nullable X>` gives an `X?`), `trustedPackages`, or the JDK methods above
+(`CompletableFuture.thenApply` on a `CompletableFuture<String>` gives a `String`, `Comparator.comparing`), or the functional interface is one
 of JDBI's mappers and callbacks (`RowMapper`, `ColumnMapper`, `RowViewMapper`, `HandleCallback`, `HandleConsumer`,
 `ExtensionCallback`, `ExtensionConsumer`) or the JDK HTTP server's `HttpHandler`, which their libraries call only with
 values. `CompletableFuture`'s `handle` and
@@ -204,7 +205,9 @@ value, keep nullable parameters. A type written in Axolotl states its nullness: 
 type is a `val`, `var` or property type, a function's result type, or a parameter of an Axolotl function or
 constructor gets that type's arguments, as does one kept in a value of an interface of a trusted package. Only one
 stored into a field of a Java class may be called with null by any Java code. A parameter written with a type without
-`?`, `{ s: String -> ... }`, is not null: the lambda checks it when Java calls it.
+`?`, `{ s: String -> ... }`, is not null: the lambda checks it when Java calls it. A method reference passed to untrusted
+code must accept null: `Main::print` with a parameter without `?`, `String::length` or `ys::add` on an
+`ArrayList<String>` are errors there.
 
 In both modes, JSpecify's `@NonNull` on the use of a type variable takes null out of it: `@NonNull T single()` of
 Spring's `MappedQuerySpec<@Nullable T>` gives a value that is not null, as does `Optional<@NonNull T> optional()`,
