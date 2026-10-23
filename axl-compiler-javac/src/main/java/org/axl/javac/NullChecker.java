@@ -53,6 +53,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -454,19 +456,134 @@ final class NullChecker implements TaskListener {
         return name.endsWith(".java") && Files.exists(java.resolveSibling(name.substring(0, name.length() - 5) + ".axlmap"));
     }
 
+    /**
+     * A map of elements that counts its changes, so that the scanner can tell that it holds what it held without
+     * comparing every entry; looking into its views counts as a change.
+     */
+    private static final class Flow<V> extends HashMap<Element, V> {
+
+        private int changes;
+
+        Flow() {}
+
+        Flow(Map<Element, V> from) {
+            super(from);
+        }
+
+        int changes() {
+            return changes;
+        }
+
+        @Override
+        public V put(Element key, V value) {
+            changes++;
+            return super.put(key, value);
+        }
+
+        @Override
+        public void putAll(Map<? extends Element, ? extends V> map) {
+            changes++;
+            super.putAll(map);
+        }
+
+        @Override
+        public V putIfAbsent(Element key, V value) {
+            changes++;
+            return super.putIfAbsent(key, value);
+        }
+
+        @Override
+        public V remove(Object key) {
+            changes++;
+            return super.remove(key);
+        }
+
+        @Override
+        public boolean remove(Object key, Object value) {
+            changes++;
+            return super.remove(key, value);
+        }
+
+        @Override
+        public void clear() {
+            changes++;
+            super.clear();
+        }
+
+        @Override
+        public V merge(Element key, V value, BiFunction<? super V, ? super V, ? extends V> remapping) {
+            changes++;
+            return super.merge(key, value, remapping);
+        }
+
+        @Override
+        public V compute(Element key, BiFunction<? super Element, ? super V, ? extends V> remapping) {
+            changes++;
+            return super.compute(key, remapping);
+        }
+
+        @Override
+        public V computeIfAbsent(Element key, Function<? super Element, ? extends V> mapping) {
+            changes++;
+            return super.computeIfAbsent(key, mapping);
+        }
+
+        @Override
+        public V computeIfPresent(Element key, BiFunction<? super Element, ? super V, ? extends V> remapping) {
+            changes++;
+            return super.computeIfPresent(key, remapping);
+        }
+
+        @Override
+        public V replace(Element key, V value) {
+            changes++;
+            return super.replace(key, value);
+        }
+
+        @Override
+        public boolean replace(Element key, V oldValue, V newValue) {
+            changes++;
+            return super.replace(key, oldValue, newValue);
+        }
+
+        @Override
+        public void replaceAll(BiFunction<? super Element, ? super V, ? extends V> function) {
+            changes++;
+            super.replaceAll(function);
+        }
+
+        @Override
+        public Set<Element> keySet() {
+            changes++;
+            return super.keySet();
+        }
+
+        @Override
+        public Collection<V> values() {
+            changes++;
+            return super.values();
+        }
+
+        @Override
+        public Set<Map.Entry<Element, V>> entrySet() {
+            changes++;
+            return super.entrySet();
+        }
+    }
+
     private final class Scanner extends TreePathScanner<Void, Void> {
 
         private final CompilationUnitTree unit;
         private final TreePath unitPath;
         private final String source;
         // Values whose nullness is known at this point; locals that are absent are not null.
-        private Map<Element, Origin> state = new HashMap<>();
+        private Map<Element, Origin> state = new Flow<>();
         // Locals declared with `var`, whose nullness follows their value.
         private final Set<Element> inferredLocals = new HashSet<>();
         // The `var` locals among them whose first value is not null, which keeps them from taking null later.
         private final Set<Element> nonNullLocals = new HashSet<>();
         // The type arguments of `var` locals, lambda parameters and loop variables; their own nullness is in `state`.
-        private final Map<Element, Shape> shapes = new HashMap<>();
+        private final Flow<Shape> shapes = new Flow<>();
         // The lambda parameters that Java code without nullness annotations passes values to.
         private final Set<Element> javaParameters = new HashSet<>();
         // The variables of `r instanceof Ok(var r$1)`, with what the code reads them as: `r.value()` or `r.error()`.
@@ -492,9 +609,15 @@ final class NullChecker implements TaskListener {
         private final Map<ExpressionTree, Shape> knownShapes = new HashMap<>();
         private Map<Element, Origin> knownForState = Map.of();
         private Map<Element, Shape> knownForShapes = Map.of();
+        // `state` and `shapes` as they were, by identity and number of changes, when they last equalled those.
+        private Map<Element, Origin> verifiedState = Map.of();
+        private int verifiedStateChanges = -1;
+        private int verifiedShapesChanges = -1;
         private int computing;
         // The lambdas whose result `lambdaResult` is working out.
         private final Set<Tree> enteredLambdas = Collections.newSetFromMap(new IdentityHashMap<>());
+        // The paths of the lambdas to the file, which `lambdaResult` asks for again and again.
+        private final Map<LambdaExpressionTree, TreePath> lambdaPaths = new IdentityHashMap<>();
 
         Scanner(CompilationUnitTree unit) {
             this.unit = unit;
@@ -1014,11 +1137,11 @@ final class NullChecker implements TaskListener {
         public Void visitIf(IfTree ifTree, Void unused) {
             scan(ifTree.getCondition(), null);
             checkUnboxing(ifTree.getCondition(), true);
-            Map<Element, Origin> before = new HashMap<>(state);
+            Map<Element, Origin> before = new Flow<>(state);
             narrow(ifTree.getCondition(), true);
             scan(ifTree.getThenStatement(), null);
             Map<Element, Origin> afterThen = state;
-            state = new HashMap<>(before);
+            state = new Flow<>(before);
             narrow(ifTree.getCondition(), false);
             if (ifTree.getElseStatement() != null) {
                 scan(ifTree.getElseStatement(), null);
@@ -1056,7 +1179,7 @@ final class NullChecker implements TaskListener {
             if (!takesNull(cases)) {
                 reportValue(selector, selector, true, ", but `when` needs a value to test");
             }
-            Map<Element, Origin> entry = new HashMap<>(state);
+            Map<Element, Origin> entry = new Flow<>(state);
             boolean hasDefault = cases.stream().anyMatch(c -> c.getLabels().stream().anyMatch(l -> l instanceof DefaultCaseLabelTree));
             Map<Element, Origin> result = hasDefault ? null : entry;
             Element subject = narrowable(selector);
@@ -1064,7 +1187,7 @@ final class NullChecker implements TaskListener {
                 switchedBoxes.add(subject);
             }
             for (CaseTree branch : cases) {
-                state = new HashMap<>(entry);
+                state = new Flow<>(entry);
                 if (subject != null && !takesNull(List.of(branch))) {
                     // Null goes to the `case null` branch, or the switch throws before any branch.
                     markNonNull(selector);
@@ -1128,11 +1251,11 @@ final class NullChecker implements TaskListener {
          * reporting until nothing changes, then once more to report. Returns the state after the loop.
          */
         private Map<Element, Origin> loopBody(ExpressionTree condition, StatementTree body, Map.Entry<Element, Origin> variable) {
-            Map<Element, Origin> entry = new HashMap<>(state);
+            Map<Element, Origin> entry = new Flow<>(state);
             boolean wasReporting = reporting;
             reporting = false;
             while (true) {
-                state = new HashMap<>(entry);
+                state = new Flow<>(entry);
                 enterIteration(condition, variable);
                 scan(body, null);
                 Map<Element, Origin> next = merged(entry, state);
@@ -1147,7 +1270,7 @@ final class NullChecker implements TaskListener {
                 // time, which grows with each level of nested loops.
                 return merged(entry, state);
             }
-            state = new HashMap<>(entry);
+            state = new Flow<>(entry);
             enterIteration(condition, variable);
             scan(body, null);
             return merged(entry, state);
@@ -1188,7 +1311,7 @@ final class NullChecker implements TaskListener {
             }
             scan(binary.getLeftOperand(), null);
             checkUnboxing(binary.getLeftOperand(), true);
-            Map<Element, Origin> before = new HashMap<>(state);
+            Map<Element, Origin> before = new Flow<>(state);
             narrow(binary.getLeftOperand(), and);
             scan(binary.getRightOperand(), null);
             checkUnboxing(binary.getRightOperand(), true);
@@ -1209,13 +1332,13 @@ final class NullChecker implements TaskListener {
         public Void visitConditionalExpression(ConditionalExpressionTree conditional, Void unused) {
             scan(conditional.getCondition(), null);
             checkUnboxing(conditional.getCondition(), true);
-            Map<Element, Origin> before = new HashMap<>(state);
+            Map<Element, Origin> before = new Flow<>(state);
             narrow(conditional.getCondition(), true);
             scan(conditional.getTrueExpression(), null);
             if (isPrimitive(conditional)) {
                 checkPromotedBranch(conditional.getTrueExpression());
             }
-            state = new HashMap<>(before);
+            state = new Flow<>(before);
             narrow(conditional.getCondition(), false);
             scan(conditional.getFalseExpression(), null);
             if (isPrimitive(conditional)) {
@@ -1239,7 +1362,7 @@ final class NullChecker implements TaskListener {
 
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) {
-            Map<Element, Origin> before = new HashMap<>(state);
+            Map<Element, Origin> before = new Flow<>(state);
             enterLambda(getCurrentPath());
             super.visitLambdaExpression(lambda, unused);
             if (lambda.getBody() instanceof ExpressionTree body) {
@@ -1292,12 +1415,12 @@ final class NullChecker implements TaskListener {
          * being worked out, as the parameters of a pipe's `map` ask for the shape of the call around it.
          */
         private Shape lambdaResult(LambdaExpressionTree lambda, ExpressionTree body) {
-            TreePath path = TreePath.getPath(unit, lambda);
+            TreePath path = lambdaPaths.computeIfAbsent(lambda, l -> TreePath.getPath(unit, l));
             if (path == null || !enteredLambdas.add(lambda)) {
                 return null;
             }
             Map<Element, Origin> before = state;
-            state = new HashMap<>(before);
+            state = new Flow<>(before);
             try {
                 enterLambda(path);
                 Shape given = valueShape(body);
@@ -2337,7 +2460,7 @@ final class NullChecker implements TaskListener {
             checkOverride(method);
             // What one function checked says nothing about another.
             Map<Element, Origin> outer = state;
-            state = new HashMap<>();
+            state = new Flow<>();
             super.visitMethod(method, unused);
             state = outer;
             return null;
@@ -2445,7 +2568,7 @@ final class NullChecker implements TaskListener {
         }
 
         private Map<Element, Origin> merged(Map<Element, Origin> a, Map<Element, Origin> b) {
-            Map<Element, Origin> result = new HashMap<>();
+            Map<Element, Origin> result = new Flow<>();
             Set<Element> keys = new HashSet<>(a.keySet());
             keys.addAll(b.keySet());
             for (Element key : keys) {
@@ -2488,11 +2611,12 @@ final class NullChecker implements TaskListener {
          * a conditional, whose trees are always computed with that change.
          */
         private <T> T known(Map<ExpressionTree, T> known, ExpressionTree expression, Function<ExpressionTree, T> compute) {
-            if (computing == 0 && (!state.equals(knownForState) || !shapes.equals(knownForShapes))) {
+            if (computing == 0 && !unchanged()) {
                 knownOrigins.clear();
                 knownShapes.clear();
                 knownForState = new HashMap<>(state);
                 knownForShapes = new HashMap<>(shapes);
+                remember();
             }
             T value = known.get(expression);
             if (value == null) {
@@ -2505,6 +2629,25 @@ final class NullChecker implements TaskListener {
                 known.put(expression, value);
             }
             return value;
+        }
+
+        /** Whether `state` and `shapes` hold what they held when the known values were computed. */
+        private boolean unchanged() {
+            if (state == verifiedState && state instanceof Flow<Origin> flow && flow.changes() == verifiedStateChanges
+                    && shapes.changes() == verifiedShapesChanges) {
+                return true;
+            }
+            if (!state.equals(knownForState) || !shapes.equals(knownForShapes)) {
+                return false;
+            }
+            remember();
+            return true;
+        }
+
+        private void remember() {
+            verifiedState = state;
+            verifiedStateChanges = state instanceof Flow<Origin> flow ? flow.changes() : -1;
+            verifiedShapesChanges = shapes.changes();
         }
 
         private Origin computeOrigin(ExpressionTree expression) {
@@ -2550,7 +2693,7 @@ final class NullChecker implements TaskListener {
         /** A value computed with what the condition says in one branch of `c ? a : b`. */
         private <T> T inBranch(ExpressionTree condition, boolean when, Supplier<T> value) {
             Map<Element, Origin> before = state;
-            state = new HashMap<>(before);
+            state = new Flow<>(before);
             narrow(condition, when);
             try {
                 return value.get();
@@ -2884,7 +3027,7 @@ final class NullChecker implements TaskListener {
                 return false;
             }
             Element param = trees.getElement(new TreePath(new TreePath(unitPath, lambda), lambda.getParameters().getFirst()));
-            Map<Element, Origin> before = new HashMap<>(state);
+            Map<Element, Origin> before = new Flow<>(state);
             state.put(param, Origin.DECLARED);
             narrow(body, true);
             boolean checked = state.get(param) == Origin.NONE;

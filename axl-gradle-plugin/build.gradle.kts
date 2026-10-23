@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation(project(":axl-compiler-javac"))
     implementation(project(":axl-smap"))
+    implementation(libs.asm)
     implementation(libs.errorprone.gradle)
 }
 
