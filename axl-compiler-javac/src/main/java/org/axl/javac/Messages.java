@@ -2159,7 +2159,8 @@ final class Messages {
         }
         String subject = variable != null ? "(?:\\w+\\.)*" + Pattern.quote(variable) : CALL_CHAIN;
         // An `if` condition, the left side of `&&`, or the subject of a `when`.
-        Pattern test = Pattern.compile("(?<![\\w.$])(" + subject + ") instanceof ([\\w.<>]+)(?:\\)| &&)"
+        // `r instanceof Err<?, ?>` for a test of a generic type.
+        Pattern test = Pattern.compile("(?<![\\w.$])(" + subject + ") instanceof ([\\w.]+(?:<[\\w.<>?, ]*>)?)(?:\\)| &&)"
                 + "|\\bswitch \\((" + subject + ")\\) \\{");
         int line = Arrays.asList(javaLines).lastIndexOf(text);
         for (int j = line; j >= 0 && !METHOD_DECLARATION.matcher(javaLines[j]).find(); j--) {
