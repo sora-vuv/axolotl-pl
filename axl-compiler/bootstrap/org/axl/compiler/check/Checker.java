@@ -1532,6 +1532,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void expr(Expr e) {
         switch (e) {
             case Expr.Literal e$1 -> {
+                template(e$1);
             }
             case Expr.Name e$2 -> {
                 name(e$2);
@@ -1630,6 +1631,31 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var item : list) {
             expr(item);
         }
+    }
+    /**
+     * Kotlin's `"Hello, $name"` where `name` is a value here. Other text with a `$` is meant as it is: the formats of
+     * JavaPoet and shell text, `"package $L;"`, `"$1"`.
+     */
+    private void template(Expr.Literal e) {
+        if (!e.text().startsWith("\"")) {
+            return;
+        }
+        final var words = TEMPLATE_NAME.matcher(e.text());
+        while (words.find()) {
+            if (isValue(Nulls.sure(words.group(1)))) {
+                diagnostics.add(AxlDiagnostic.warning(file.path(), e.pos().line(), e.pos().column(), ErrorCode.SYNTAX,
+                        "Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `\"value is \" + x`"));
+                return;
+            }
+        }
+    }
+    /** Whether the name is a local, a parameter, a field or a top-level `val` here. */
+    private boolean isValue(String name) {
+        final var symbol = scope.lookup(name);
+        if (symbol == null || symbol.kind() == Kind.IMPORTED) {
+            return false;
+        }
+        return symbol.kind() != Kind.TOP_LEVEL || (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Value d$1 && java.util.Objects.equals(d$1.name(), name)));
     }
     private void name(Expr.Name e) {
         if (java.util.Objects.equals(e.name(), "super")) {
@@ -2809,6 +2835,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public static final String RETURN_TRY =
             "`return try e` makes no sense: `try` unwraps the value, but the function returns `Result`; write `return e`";
     public static final String TRY_NEEDS_RESULT = "`try` can only be used in a function that returns `Result`";
+    private static final Pattern TEMPLATE_NAME = Pattern.compile("(?<!\\\\)\\$([A-Za-z_]\\w*)");
     private static final Set<String> STAGES_WITH_LAMBDA = Set.of("filter", "map", "flatMap", "peek", "mapResult", "forEach",
             "anyMatch", "allMatch", "noneMatch", "groupBy");
     private static final Set<String> STAGES_WITH_ARGUMENT = Set.of("limit", "skip");

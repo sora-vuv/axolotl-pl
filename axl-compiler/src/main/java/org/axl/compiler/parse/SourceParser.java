@@ -38,7 +38,6 @@ public final class SourceParser {
     // The class file format stores a string constant's length in two bytes.
     private static final int MAX_CONSTANT_BYTES = 65535;
 
-    private static final Pattern TEMPLATE = Pattern.compile("(?<!\\\\)\\$(\\{|[A-Za-z_]\\w*)");
     private static final Pattern BRACED_TEMPLATE = Pattern.compile("(?<!\\\\)\\$\\{");
 
     // The words the lexer takes as keywords, read from its vocabulary.
@@ -807,13 +806,6 @@ public final class SourceParser {
                 && token.getTokenIndex() <= n.getStop().getTokenIndex());
     }
 
-    /** Kotlin's `"Hello, $name"`; a string that is only `"$t"` is more likely meant as it is. */
-    private static boolean looksLikeTemplate(String literal) {
-        String inner = literal.substring(1, literal.length() - 1);
-        Matcher template = TEMPLATE.matcher(inner);
-        return template.find() && (template.group(1).equals("{") || template.group().length() < inner.length());
-    }
-
     /** A line that starts with `+` or `-` starts a new statement, which leaves the call on the line before open. */
     private static String missingParen(Token next) {
         boolean sign = next != null && (next.getType() == AxolotlLexer.PLUS || next.getType() == AxolotlLexer.MINUS);
@@ -1123,15 +1115,11 @@ public final class SourceParser {
             if (token.getType() != AxolotlLexer.STRING_LITERAL || within(annotations, token)) {
                 continue;
             }
-            // `${...}` is never meant as text, while `$` before a word may be a price or shell text.
+            // `${...}` is never meant as text; `$` before a word is, unless the word is a value there, see Checker.
             if (BRACED_TEMPLATE.matcher(token.getText()).find()) {
                 diagnostics.add(AxlDiagnostic.error(path, token.getLine(), token.getCharPositionInLine() + 1,
                         ErrorCode.SYNTAX, "Axolotl has no string templates, so `${...}` would stay in the text; "
                                 + "join the parts with `+`: `\"value is \" + x`; to keep `${` as text, write `\\u0024{`"));
-            } else if (looksLikeTemplate(token.getText())) {
-                diagnostics.add(AxlDiagnostic.warning(path, token.getLine(), token.getCharPositionInLine() + 1,
-                        ErrorCode.SYNTAX, "Axolotl has no string templates, so `$` stays in the text; "
-                                + "join the parts with `+`: `\"value is \" + x`"));
             }
         }
         signedLines(path, tree, diagnostics);

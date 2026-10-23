@@ -1,0 +1,5 @@
+AXL001 app/Main.axl:7:40: warning: Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `"value is " + x`
+AXL001 app/Main.axl:9:30: warning: Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `"value is " + x`
+AXL001 app/Main.axl:17:17: warning: Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `"value is " + x`
+AXL001 app/Main.axl:18:17: warning: Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `"value is " + x`
+AXL001 app/Main.axl:19:17: warning: Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `"value is " + x`
