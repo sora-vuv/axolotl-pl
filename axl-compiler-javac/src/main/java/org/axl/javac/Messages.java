@@ -628,10 +628,6 @@ final class Messages {
      * warnings that follow from another one about the .axl file axlSource.
      */
     static boolean ignored(String message, String javaText, String axlSource) {
-        // `when { x < 0 -> continue ... }` at the end of a loop becomes an `if` chain whose `continue` Java finds redundant.
-        if (message.startsWith("[RedundantControlFlow]") && axlSource.contains("->")) {
-            return true;
-        }
         // The error about the overloads of `Nulls.sum` says it for a pipe's `sum`.
         if (message.startsWith("incompatible types: invalid method reference") && message.contains("found for plus(")
                 && javaText.contains(".reduce(Nulls::plus), 0)")) {

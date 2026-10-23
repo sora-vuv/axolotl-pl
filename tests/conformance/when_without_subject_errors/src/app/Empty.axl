@@ -1,6 +1,0 @@
-package app
-
-fn nothing(n: Int) {
-    when {
-    }
-}

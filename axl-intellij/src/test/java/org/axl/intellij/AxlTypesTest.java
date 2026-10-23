@@ -734,19 +734,6 @@ public class AxlTypesTest extends LightJavaCodeInsightFixtureTestCase {
         assertSame(square.fields().get(1), resolveAt("o.|side() else"));
     }
 
-    public void testNarrowsInTheBranchesOfAWhenWithoutASubject() {
-        AxlFile file = (AxlFile) myFixture.configureByText("Conditions.axl", SHAPES + """
-
-                fn size(shape: Shape) -> Double = when {
-                    shape is Circle -> shape.radius()
-                    shape !is Square -> 0.0
-                    else -> shape.side()
-                }
-                """);
-        assertSame(file.typeDeclarations().get(1).fields().get(1), resolveAt("-> shape.|radius()"));
-        assertSame(file.typeDeclarations().get(2).fields().get(1), resolveAt("else -> shape.|side()"));
-    }
-
     public void testResolvesTypesAndMembersOfOtherFiles() {
         AxlFile shapes = (AxlFile) myFixture.addFileToProject("app/Shapes.axl", SHAPES);
         AxlFile counter = (AxlFile) myFixture.addFileToProject("app/Counter.axl", COUNTER);
@@ -982,7 +969,7 @@ public class AxlTypesTest extends LightJavaCodeInsightFixtureTestCase {
         for (String name : List.of("loop_jumps", "use_resources", "enum_fields", "java_superclass", "data_class_methods",
                 "attempt_in_lambda", "property_inference", "result_else_narrowing", "pipe_sorted_comparator", "console_io",
                 "when_arm_statements", "attempt_exits", "attempt_typed_handler", "class_constructors", "primary_constructors",
-                "counting_loops", "when_without_subject", "if_value_throws", "pipe_collecting_stages", "interface_value_methods",
+                "counting_loops", "if_value_throws", "pipe_collecting_stages", "interface_value_methods",
                 "data_class_init")) {
             myFixture.configureByText("Main.axl", read(Path.of("..", "tests", "conformance", name, "src", "app", "Main.axl")));
             assertEquals(name, List.of(), myFixture.doHighlighting().stream()

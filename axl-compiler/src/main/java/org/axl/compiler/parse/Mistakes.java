@@ -107,13 +107,6 @@ final class Mistakes {
         if (placed != null) {
             return placed;
         }
-        // `else e -> continue` of an `attempt` value: the parser may stop at the `->`, which a condition of a `when` takes.
-        Token afterArrow = at.getType() == AxolotlLexer.ARROW ? SourceParser.nextToken(tokens, at) : null;
-        String exit = afterArrow != null && Set.of(AxolotlLexer.BREAK, AxolotlLexer.CONTINUE, AxolotlLexer.RETURN).contains(afterArrow.getType())
-                ? attemptExit(tokens, afterArrow, at) : null;
-        if (exit != null) {
-            return new Placed(afterArrow, exit);
-        }
         String message = switch (at.getType()) {
             case AxolotlLexer.LT -> typeParameters(tokens, previous);
             case AxolotlLexer.AT -> previous.getType() == AxolotlLexer.RETURN

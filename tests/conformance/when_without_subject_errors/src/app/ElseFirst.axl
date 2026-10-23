@@ -1,8 +1,0 @@
-package app
-
-fn sign(n: Int) {
-    when {
-        else -> println("zero")
-        n < 0 -> println("negative")
-    }
-}

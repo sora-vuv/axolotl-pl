@@ -18,8 +18,6 @@ import org.jetbrains.annotations.NotNull;
 public final class AxlParser implements PsiParser {
 
     private PsiBuilder b;
-    // Inside the branches of a `when` with a subject, where `is T ->` on the line of a value starts the next branch.
-    private boolean armsTestTypes = true;
     // Where the expression statement being read starts: an `attempt` there may end in an exit.
     private int statementStart = -1;
 
@@ -908,7 +906,7 @@ public final class AxlParser implements PsiParser {
         PsiBuilder.Marker m = b.mark();
         elvis();
         boolean negated = at(BANG) && b.lookAhead(1) == AxlTokenTypes.of(IS);
-        if (!newlineBefore() && (negated || at(IS)) && !(armsTestTypes && startsWhenArm(negated ? 2 : 1))) {
+        if (!newlineBefore() && (negated || at(IS)) && !startsWhenArm(negated ? 2 : 1)) {
             consume(BANG);
             b.advanceLexer();
             typeName();
@@ -1132,25 +1130,10 @@ public final class AxlParser implements PsiParser {
                 || at(NULL);
     }
 
-    /**
-     * `when (subject) { is A -> ...; 1, 2 -> ...; else -> ... }`, also `when (val e = subject)`, or `when { a > b -> ...;
-     * else -> ... }` without a subject.
-     */
+    /** `when (subject) { is A -> ...; 1, 2 -> ...; else -> ... }`, also `when (val e = subject)`. */
     private PsiBuilder.Marker whenExpression() {
         PsiBuilder.Marker m = b.mark();
         b.advanceLexer();
-        boolean outer = armsTestTypes;
-        if (at(LBRACE)) {
-            b.advanceLexer();
-            armsTestTypes = false;
-            while (!at(RBRACE) && !b.eof()) {
-                conditionArm();
-            }
-            armsTestTypes = outer;
-            expect(RBRACE, "`}` expected");
-            m.done(AxlElementTypes.WHEN);
-            return m;
-        }
         if (expect(LPAREN, "`(` expected")) {
             if (at(VAL)) {
                 whenBinding();
@@ -1160,11 +1143,9 @@ public final class AxlParser implements PsiParser {
             expect(RPAREN, "`)` expected");
         }
         if (expect(LBRACE, "`{` expected")) {
-            armsTestTypes = true;
             while (!at(RBRACE) && !b.eof()) {
                 whenArm();
             }
-            armsTestTypes = outer;
             expect(RBRACE, "`}` expected");
         }
         m.done(AxlElementTypes.WHEN);
@@ -1188,25 +1169,6 @@ public final class AxlParser implements PsiParser {
                 whenCondition();
             } while (consume(COMMA));
         }
-        armBody();
-        m.done(AxlElementTypes.WHEN_ARM);
-    }
-
-    /** `a > b -> ...` or `else -> ...` in a `when` without a subject. */
-    private void conditionArm() {
-        PsiBuilder.Marker m = b.mark();
-        int start = b.getCurrentOffset();
-        if (!consume(ELSE)) {
-            expression();
-        }
-        armBody();
-        if (b.getCurrentOffset() == start) {
-            skip("a condition or `else` expected");
-        }
-        m.done(AxlElementTypes.CONDITION_ARM);
-    }
-
-    private void armBody() {
         if (expect(ARROW, "`->` expected")) {
             if (at(LBRACE) && !lambdaAhead()) {
                 block();
@@ -1225,6 +1187,7 @@ public final class AxlParser implements PsiParser {
             }
         }
         consume(SEMI);
+        m.done(AxlElementTypes.WHEN_ARM);
     }
 
     /** Whether the brace ahead starts a lambda with an arrow, `{ s: String -> ... }`, which no block can be. */

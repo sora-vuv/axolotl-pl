@@ -58,6 +58,6 @@ AXL001 app/UnderscoreParameter.axl:10:22: error: Axolotl has no `_` for a parame
 AXL001 app/Until.axl:5:19: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
 AXL001 app/UseLambda.axl:8:23: error: Axolotl has no `.use { }`; a `use` block closes the resource after it: `use (val r = reader) { ... }`
 AXL001 app/Vararg.axl:3:11: error: a class parameter or field cannot be `vararg`; declare it as a `List`, and to let a class take the values one by one, add `constructor(vararg xs: ...) = this(xs)`
-AXL001 app/WhenGuard.axl:8:15: error: a `when` arm has no guard; test both in a `when` without a subject: `when { s is Square && s.side > 3 -> ... }`
-AXL001 app/WhenRange.axl:4:8: error: Axolotl has no ranges; test the bounds in a `when` without a subject: `when { n >= 1 && n <= 3 -> ... }`
-AXL001 app/WhenUntil.axl:4:10: error: Axolotl has no ranges; test the bounds in a `when` without a subject: `when { n >= 0 && n < 3 -> ... }`
+AXL001 app/WhenGuard.axl:8:15: error: a `when` arm has no guard; test both with `if`: `if (s is Square && s.side > 3) ...`
+AXL001 app/WhenRange.axl:4:8: error: Axolotl has no ranges; test the bounds with `if` and `else if`: `if (n >= 1 && n <= 3) ...`
+AXL001 app/WhenUntil.axl:4:10: error: Axolotl has no ranges; test the bounds with `if` and `else if`: `if (n >= 0 && n < 3) ...`

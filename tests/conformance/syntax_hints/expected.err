@@ -7,7 +7,7 @@ AXL001 app/CollectionFunction.axl:4:14: error: unknown function `mutableListOf`;
 AXL001 app/ColonBlock.axl:3:20: error: a block goes in braces: `{ ... }`, not after `:`
 AXL001 app/CommaBetweenValues.axl:4:14: error: declare each value on a line of its own, or separate them with `;`
 AXL001 app/ComparisonAtEnd.axl:3:30: error: `>` needs a value after it
-AXL001 app/ConditionInWhenBranch.axl:4:7: error: a branch of a `when` with a subject compares it with a constant or tests its type with `is`; for other conditions, leave out the subject: `when { n > 0 -> ... }`
+AXL001 app/ConditionInWhenBranch.axl:4:7: error: a `when` branch compares with a constant or tests a type with `is`; for other conditions, use `if` and `else if`
 AXL001 app/DataClassProperty.axl:8:5: error: a data class body holds methods only; write `fn message() -> String = reason`
 AXL001 app/EmptyCondition.axl:4:9: error: `if` needs a condition: `if (c) { ... }`
 AXL001 app/FunctionType.axl:3:13: error: Axolotl has no function types; use an interface such as `java.util.function.Function<Int, Int>`
@@ -58,3 +58,4 @@ AXL001 app/UnclosedParameters.axl:3:13: error: missing `)` before `->`
 AXL001 app/ValWithoutName.axl:4:5: error: `val` needs a name: `val x = ...`
 AXL001 app/VarWithoutValue.axl:4:9: error: `var s` needs a first value: `var s: String = ...`; to choose it, compute it with `if`: `val s = if (c) a else b`
 AXL001 app/WhenBranchStatements.axl:5:26: error: several statements in a `when` branch go in braces: `1 -> { println("a"); println("b") }`
+AXL001 app/WhenWithoutSubject.axl:3:31: error: `when` needs a subject in parentheses: `when (x) { ... }`; to test conditions, chain `if` and `else if`: `if (a) x else if (b) y else z`

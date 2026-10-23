@@ -1,6 +1,0 @@
-package app
-
-fn odd(n: Int) -> String = when {
-    n < 0, n > 100 -> "outside"
-    else -> "inside"
-}

@@ -96,14 +96,6 @@ import org.axl.compiler.ast.Expr;
         final var otherwise = bare(c.otherwise());
         return (otherwise instanceof Expr.Throw otherwise$2 ? otherwise$2 : null);
     }
-    /** Whether a branch of an `if` value, or of one in its branches, throws. */
-    public static boolean throwsInChain(Expr.Conditional c) {
-        Nulls.param(c, "c");
-        final var then = bare(c.then());
-        final var otherwise = bare(c.otherwise());
-        return thrownBranch(c) != null || (then instanceof Expr.Conditional then$1 && throwsInChain(then$1)) ||
-                (otherwise instanceof Expr.Conditional otherwise$2 && throwsInChain(otherwise$2));
-    }
     private static Expr bare(Expr e) {
         return (e instanceof Expr.Paren e$1 ? bare(e$1.inner()) : e);
     }

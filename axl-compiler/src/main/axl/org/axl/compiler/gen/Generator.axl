@@ -3633,10 +3633,14 @@ class Generator(
     }
 
     private fn conditionalCode(c: Expr.Conditional, inLambda: Boolean) -> String =
-        if (Lifts.throwsInChain(c)) throwingChain(c, inLambda) else conditional(exprIn(c.condition(), inLambda), c, inLambda)
+        conditional(exprIn(c.condition(), inLambda), c, inLambda)
 
     /** The branches are evaluated only when chosen, so they stay expressions; the checker keeps `try` out. */
     private fn conditional(condition: String, c: Expr.Conditional, inLambda: Boolean) -> String {
+        val thrown = Lifts.thrownBranch(c)
+        if (thrown != null) {
+            return inlineThrowing(condition, c, thrown, inLambda)
+        }
         val branches = List.of(c.then(), c.otherwise())
         nestedValues += 1
         val thenCode = narrowedValue(whenTrue(c.condition()), { -> remembered(c.then(), inLambda) })
@@ -3650,17 +3654,13 @@ class Generator(
     }
 
     /**
-     * An `if` value with a branch that throws where it cannot go before the statement: inside an expression that is not
-     * split into statements, such as a lambda of one expression, or after a test that must come first, as in the
-     * `if (a) 1 else if (b) throw Bad() else 2` a `when` without a subject gives. A switch expression whose block is the
-     * `if` statement, whose branches yield the values or throw.
+     * An `if` value with a branch that throws inside an expression that is not split into statements, such as a lambda of
+     * one expression: a switch expression whose block tests and throws first, then yields the other branch.
      */
-    private fn throwingChain(c: Expr.Conditional, inLambda: Boolean) -> String {
+    private fn inlineThrowing(condition: String, c: Expr.Conditional, thrown: Expr.Throw, inLambda: Boolean) -> String {
         val line = c.pos().line()
-        val chain = ifOf(c)
-        for (tail in Whens.ifValues(chain)!!) {
-            ifTails.put(tail, WhenForm.VALUE)
-        }
+        val thenThrows = withoutParens(c.then()) is Expr.Throw
+        val value = if (thenThrows) c.otherwise() else c.then()
         val outer = em
         val outerCopied = readsCopies
         em = Emitter()
@@ -3669,27 +3669,20 @@ class Generator(
         em.indent()
         em.line(line, "default -> {")
         em.indent()
-        statement(chain)
+        em.line(line, "if (" + (if (thenThrows) condition else negated(condition)) + ") {")
+        emitThrown(thrown, if (thenThrows) whenTrue(c.condition()) else otherwiseOf(c.condition()))
+        em.line(line, "}")
+        val narrowing = if (thenThrows) otherwiseOf(c.condition()) else whenTrue(c.condition())
+        val valueLine = Math.max(line, startLine(value))
+        em.line(valueLine, "yield " + narrowedValue(narrowing, { -> lifted(valueLine, value).code() }) + ";")
         em.dedent()
-        em.line(blockEnd(chain), "}")
+        em.line(valueLine, "}")
         em.dedent()
-        em.line(blockEnd(chain), "}")
+        em.line(valueLine, "}")
         val code = em.inlined()
         em = outer
         readsCopies = outerCopied
         return code
-    }
-
-    /** The `if` statement an `if` value reads as, with each value alone in its branch. */
-    private fn ifOf(c: Expr.Conditional) -> Stmt.If {
-        val otherwise = withoutParens(c.otherwise())
-        return If(c.pos(), c.condition(), branchBlock(c.then()), if (otherwise is Expr.Conditional) ifOf(otherwise) else branchBlock(otherwise))
-    }
-
-    private fn branchBlock(value: Expr) -> Stmt.Block {
-        val inner = withoutParens(value)
-        val stmt: Stmt = if (inner is Expr.Conditional) ifOf(inner) else ExprStmt(value.pos(), value)
-        return Block(value.pos(), List.of(stmt), value.pos())
     }
 
     /** The code of a branch, whose type is noted while the names it uses are narrowed; boxedBranch reads it later. */
@@ -4962,7 +4955,6 @@ class Generator(
             is Expr.Conditional -> {
                 val thrown = Lifts.thrownBranch(e)
                 if (thrown != null) liftedThrowing(line, e, thrown)
-                else if (Lifts.throwsInChain(e)) Lifted(throwingChain(e, false), false)
                 else Lifted(conditional(withNullTests(lifted(line, e.condition()).code(), e.condition()), e, false), false)
             }
             is Expr.Is -> Lifted(liftedTypeCheck(line, e), false)

@@ -1,9 +1,0 @@
-package app
-
-fn first(n: Int) -> Int {
-    val x = when {
-        n < 0 -> return 0
-        else -> n
-    }
-    return x
-}

@@ -826,8 +826,8 @@ final class Habits {
 
     /** Whether the token at i stands in the header of `for (x in ...)`, where `until`, `..`, `downTo` and `step` count. */
     /**
-     * RANGES, or for Kotlin's `in 1..5 ->` and `in 0 until n ->` in a `when`, the bounds as the condition of a `when`
-     * without a subject; i is a token of the range.
+     * RANGES, or for Kotlin's `in 1..5 ->` and `in 0 until n ->` in a `when`, the bounds as the condition of an `if`;
+     * i is a token of the range.
      */
     static String ranges(List<Token> tokens, int i) {
         int line = tokens.get(i).getLine();
@@ -859,12 +859,12 @@ final class Habits {
         String low = source(tokens, SourceParser.nextCode(tokens, start), SourceParser.previousCode(tokens, operator)).strip();
         String high = source(tokens, afterOperator, SourceParser.previousCode(tokens, arrow)).strip();
         String subject = whenSubject(tokens, start);
-        return "Axolotl has no ranges; test the bounds in a `when` without a subject: `when { " + subject + " >= " + low + " && "
-                + subject + (inclusive ? " <= " : " < ") + high + " -> ... }`";
+        return "Axolotl has no ranges; test the bounds with `if` and `else if`: `if (" + subject + " >= " + low + " && "
+                + subject + (inclusive ? " <= " : " < ") + high + ") ...`";
     }
 
     /**
-     * Kotlin's and Java's guard, `is A if a.n > 3 ->`, at the `if`: the test and the condition of a `when` without a subject;
+     * Kotlin's and Java's guard, `is A if a.n > 3 ->`, at the `if`: the test and the condition in an `if`;
      * null when the arm is not an `is` test.
      */
     static String guard(List<Token> tokens, int i) {
@@ -880,8 +880,8 @@ final class Habits {
         }
         String subject = whenSubject(tokens, is);
         String condition = source(tokens, SourceParser.nextCode(tokens, i), SourceParser.previousCode(tokens, arrow)).strip();
-        return "a `when` arm has no guard; test both in a `when` without a subject: `when { " + subject + " is " + text(tokens, type)
-                + " && " + condition + " -> ... }`";
+        return "a `when` arm has no guard; test both with `if`: `if (" + subject + " is " + text(tokens, type)
+                + " && " + condition + ") ...`";
     }
 
     /** The name in `when (x) {` that the arm at i belongs to, or `x`. */

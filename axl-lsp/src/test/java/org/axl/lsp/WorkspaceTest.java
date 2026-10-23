@@ -1252,7 +1252,7 @@ class WorkspaceTest {
     }
 
     @Test
-    void classifiesLabelsAndInitAndWhenWithoutASubject() throws Exception {
+    void classifiesLabelsAndInit() throws Exception {
         String uri = open("Main.axl", """
                 package app
 
@@ -1262,11 +1262,11 @@ class WorkspaceTest {
                     }
                 }
 
-                fn f(n: Int) -> P = when { n > 0 -> P(x = n, y = 0); else -> P(0, y = 1) }
+                fn f(n: Int) -> P = if (n > 0) P(x = n, y = 0) else P(0, y = 1)
                 """);
         assertEquals(List.of(), workspace.document(uri).diagnostics());
         List<String> tokens = semanticTokens(workspace.document(uri));
-        assertTrue(tokens.containsAll(List.of("3:4:4:keyword", "8:38:1:parameter", "8:45:1:parameter", "8:66:1:parameter")),
+        assertTrue(tokens.containsAll(List.of("3:4:4:keyword", "8:33:1:parameter", "8:40:1:parameter", "8:57:1:parameter")),
                 tokens.toString());
     }
 

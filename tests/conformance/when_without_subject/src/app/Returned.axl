@@ -1,0 +1,9 @@
+package app
+
+fn size(n: Int) -> String {
+    return when {
+        n > 9 -> "big"
+        n > 3 -> "medium"
+        else -> "small"
+    }
+}

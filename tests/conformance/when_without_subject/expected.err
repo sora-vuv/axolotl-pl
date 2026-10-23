@@ -1,0 +1,4 @@
+AXL001 app/Inline.axl:4:18: error: `when` needs a subject in parentheses: `when (x) { ... }`; to test conditions, chain `if` and `else if`: `if (a) x else if (b) y else z`
+AXL001 app/Returned.axl:4:17: error: `when` needs a subject in parentheses: `when (x) { ... }`; to test conditions, chain `if` and `else if`: `if (a) x else if (b) y else z`
+AXL001 app/Statement.axl:5:10: error: `when` needs a subject in parentheses: `when (x) { ... }`; to test conditions, chain `if` and `else if`: `if (a) x else if (b) y else z`
+AXL001 app/Value.axl:3:34: error: `when` needs a subject in parentheses: `when (x) { ... }`; to test conditions, chain `if` and `else if`: `if (a) x else if (b) y else z`

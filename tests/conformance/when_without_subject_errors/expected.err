@@ -1,6 +1,0 @@
-AXL001 app/Commas.axl:4:10: error: a branch of a `when` without a subject has one condition; join several with `||`, as in `a || b -> ...`
-AXL001 app/ElseFirst.axl:5:9: error: `else` must be the last branch of a `when`
-AXL001 app/Empty.axl:4:5: error: this `when` has no branches; add one for each condition, or an `else ->` branch
-AXL001 app/Jump.axl:5:15: error: each branch of a `when` without a subject that gives a value is a value, as a branch of an `if` value is; a `when` statement may jump or assign instead
-AXL001 app/NoElse.axl:3:30: error: a `when` without a subject that gives a value needs an `else` branch, as an `if` does: `else -> ...`
-AXL001 app/Statements.axl:5:15: error: a branch of a `when` without a subject that gives a value holds the value alone, in braces or not, as a branch of an `if` value does; do the rest before the `when`

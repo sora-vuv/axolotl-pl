@@ -338,36 +338,11 @@ class FormatterTest {
     }
 
     @Test
-    void formatsWhenWithoutSubject() {
-        formats("""
-                package app
-
-                fn f(n: Int)->String = when{
-                  n<0->"negative"
-                      else->{ "other" }
-                }
-                """, """
-                package app
-
-                fn f(n: Int) -> String = when {
-                    n < 0 -> "negative"
-                    else -> { "other" }
-                }
-                """);
-    }
-
-    @Test
-    void indentsLabelsOnTheirOwnLinesAndAWhenWithoutSubjectAsAStatement() {
+    void indentsLabelsOnTheirOwnLines() {
         formats("""
                 package app
 
                 fn f(o: Order, n: Int) -> Order {
-                when {
-                n>9 -> {
-                println("big")
-                }
-                else->println(n)
-                }
                 return Order(
                 id=o.id,
                   total = o.total
@@ -377,12 +352,6 @@ class FormatterTest {
                 package app
 
                 fn f(o: Order, n: Int) -> Order {
-                    when {
-                        n > 9 -> {
-                            println("big")
-                        }
-                        else -> println(n)
-                    }
                     return Order(
                         id = o.id,
                         total = o.total
