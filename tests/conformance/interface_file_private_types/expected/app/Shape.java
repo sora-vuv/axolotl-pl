@@ -1,7 +1,8 @@
 package app;
 import axl.lang.*;
 import org.jspecify.annotations.*;
-import app.Shape.Private$.Square;
+import app.Shape$Private.Square;
+import static app.Shape.*;
 
 @NullMarked public sealed interface Shape {
     double area();
@@ -27,12 +28,13 @@ import app.Shape.Private$.Square;
             }
         }
     }
-    final class Private$ {
-        private Private$() {}
-        record Square(double side) implements Shape {
-            @Override public double area() {
-                return side * side;
-            }
+}
+
+@SuppressWarnings("MultipleTopLevelClasses") @NullMarked final class Shape$Private {
+    private Shape$Private() {}
+    record Square(double side) implements Shape {
+        @Override public double area() {
+            return side * side;
         }
     }
 }

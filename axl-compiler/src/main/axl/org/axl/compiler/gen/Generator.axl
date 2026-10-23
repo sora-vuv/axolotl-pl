@@ -57,8 +57,8 @@ private val LATE_INIT: String = "NullAway.Init"
 private val BOXED_NAMES: Map<String, String> = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
     "Double", "Double", "Float", "Float")
 // The buffers that Java's input and output read into and write from.
-/** The class nested in an interface that holds the private types of its file. */
-val PRIVATE_TYPES: String = "Private$"
+/** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
+val PRIVATE_TYPES: String = "$Private"
 
 private val ARRAY_NAMES: Map<String, String> = Map.of("ByteArray", "byte", "CharArray", "char")
 
@@ -266,8 +266,21 @@ class Generator(
             em.line(imp.pos().line(), keyword + imp.name() + ";")
         }
         val held = file.decls() |> filter { d -> isHeld(d) }
-        for (decl in held) {
-            em.line(0, "import " + packageName + "." + file.className() + "." + PRIVATE_TYPES + "." + decl.name() + ";")
+        if (!held.isEmpty()) {
+            val holder = packageName + "." + holderName()
+            val functions = LinkedHashSet<String>()
+            for (decl in held) {
+                if (decl is Decl.Function) {
+                    functions.add(decl.name())
+                } else {
+                    em.line(0, "import " + holder + "." + decl.name() + ";")
+                }
+            }
+            for (name in functions) {
+                em.line(0, "import static " + holder + "." + name + ";")
+            }
+            // The held types and functions see the rest of the file as they would nested in it.
+            em.line(0, "import static " + packageName + "." + file.className() + ".*;")
         }
         em.blank()
         val fileType = typeOfFile()
@@ -284,27 +297,46 @@ class Generator(
                 emitDecl(decl)
             }
         }
-        if (!held.isEmpty()) {
-            emitHeld(held)
-        }
         if (!probed.isEmpty()) {
             emitProbe()
         }
         em.dedent()
         em.line(0, "}")
+        if (!held.isEmpty()) {
+            emitHeld(held)
+        }
     }
 
     /**
-     * The members of a Java interface are public, so the private types of an interface's file are package-private
-     * types of a class nested in it, which the imports name: they still see the rest of the file, and other
-     * packages cannot see them.
+     * The members of a Java interface are public, so the private types of an interface's file, and the private functions
+     * that they may call, are members of a package-private class beside the interface, which the imports name: they still
+     * see the rest of the file, and other packages cannot see them.
      */
-    private fn isHeld(decl: Decl) -> Boolean = decl.isPrivate() && isTypeDecl(decl) && typeOfFile() is Decl.Interface
+    private fn isHeld(decl: Decl) -> Boolean =
+        decl.isPrivate() && typeOfFile() is Decl.Interface && (isTypeDecl(decl) || (decl is Decl.Function && hasHeldTypes()))
+
+    /**
+     * `Listener::twice` and `Listener.twice(5)` name a private function of an interface's file through the file's
+     * class; it is a member of the class beside the interface.
+     */
+    private fn heldQualifier(base: Expr, name: String, code: String) -> String {
+        val held = base is Expr.Name && base.name().equals(file.className()) &&
+            (file.decls() |> anyMatch { d -> d is Decl.Function && isHeld(d) && d.name().equals(name) })
+        return if (held) holderName() else code
+    }
+
+    private fn firstStep(chain: Chains.Chain) -> String = if (chain.steps().isEmpty()) "" else chain.steps().getFirst().name()
+
+    private fn hasHeldTypes() -> Boolean = typeOfFile() is Decl.Interface && (file.decls() |> anyMatch { d -> d.isPrivate() && isTypeDecl(d) })
+
+    /** `Config$Private`: the name keeps the class files of the file together, which the line maps look for by the name of the file's class. */
+    private fn holderName() -> String = file.className() + PRIVATE_TYPES
 
     private fn emitHeld(held: List<Decl>) {
-        em.line(0, "final class " + PRIVATE_TYPES + " {")
+        em.blank()
+        em.line(0, "@SuppressWarnings(\"MultipleTopLevelClasses\") @NullMarked final class " + holderName() + " {")
         em.indent()
-        em.line(0, "private " + PRIVATE_TYPES + "() {}")
+        em.line(0, "private " + holderName() + "() {}")
         holding = true
         for (decl in held) {
             resetCounters()
@@ -1307,7 +1339,7 @@ class Generator(
             else if (required != null && required.boxedResult()) boxedType(declaredReturn)
             else javaType(declaredReturn)
         // The methods of an interface are public in Java; those with a body and not private are default methods.
-        val modifier = if (isStatic) visibility(f) + " static " else if (inInterface && !f.isPrivate()) "default " else visibility(f) + " "
+        val modifier = if (isStatic) (if (holding) "" else visibility(f) + " ") + "static " else if (inInterface && !f.isPrivate()) "default " else visibility(f) + " "
         val written = f.annotations() |> anyMatch { a -> a.name().equals("Override") }
         val overrides = Implementations.overrides(f, overridden) || overridesObject(f)
         val overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams)
@@ -3047,7 +3079,7 @@ class Generator(
         is Expr.Member -> chainCode(deconstructed(flattened(e)), inLambda)
         is Expr.Call -> callExpr(e, inLambda)
         is Expr.GenericNew -> genericNew(e, argsCode(e.args(), inLambda, e.pos().line()))
-        is Expr.MethodRef -> exprIn(e.target(), inLambda) + "::" + e.name()
+        is Expr.MethodRef -> heldQualifier(e.target(), e.name(), exprIn(e.target(), inLambda)) + "::" + e.name()
         is Expr.ClassLiteral -> classLiteral(e)
         is Expr.NotNull -> "java.util.Objects.requireNonNull(" + exprIn(e.target(), inLambda) + ")"
         is Expr.Unary -> unary(e.op(), exprIn(e.operand(), inLambda))
@@ -4513,7 +4545,7 @@ class Generator(
             return chainFrom(start, steps, 1, inLambda, baseLine)
         }
         if (created < 0) {
-            return chainFrom(exprIn(chain.base(), inLambda), steps, 0, inLambda, startLine(chain.base()))
+            return chainFrom(heldQualifier(chain.base(), firstStep(chain), exprIn(chain.base(), inLambda)), steps, 0, inLambda, startLine(chain.base()))
         }
         // The steps before the constructor name its class: `java.sql.Timestamp(1L).getTime()`.
         val path = StringBuilder(exprIn(chain.base(), inLambda))
@@ -4799,7 +4831,7 @@ class Generator(
             is Expr.Call -> liftedCall(line, e)
             is Expr.Member -> chainLifted(line, deconstructed(flattened(e)))
             is Expr.GenericNew -> Lifted(genericNew(e, codes(operands(line, e.args()))), false)
-            is Expr.MethodRef -> Lifted(lifted(line, e.target()).code() + "::" + e.name(), false)
+            is Expr.MethodRef -> Lifted(heldQualifier(e.target(), e.name(), lifted(line, e.target()).code()) + "::" + e.name(), false)
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
             is Expr.NotNull -> Lifted("java.util.Objects.requireNonNull(" + lifted(line, e.target()).code() + ")", false)
             is Expr.Pipe -> pipeLifted(line, e)
@@ -4989,7 +5021,7 @@ class Generator(
         // `make()::run` calls make() where it stands; a type name such as `String::valueOf` evaluates nothing.
         val target = lifted(line, r.target())
         if (target.pure() || isPath(r.target())) {
-            return Lifted(target.code() + "::" + r.name(), true)
+            return Lifted(heldQualifier(r.target(), r.name(), target.code()) + "::" + r.name(), true)
         }
         val temp = newTemp()
         em.line(line, "final var " + temp + " = " + target.code() + ";")
@@ -5002,7 +5034,7 @@ class Generator(
             if (target == null) {
                 return callCode(e, argsText)
             }
-            return expr(target) + "." + e.name() + "(" + argsText + ")"
+            return heldQualifier(target, e.name(), expr(target)) + "." + e.name() + "(" + argsText + ")"
         }
         if (e is Expr.GenericNew) {
             return genericNew(e, argsText)
@@ -5114,7 +5146,7 @@ class Generator(
     private fn liftedPrefix(line: Int, chain: Chains.Chain, firstSafe: Int) -> String {
         val steps = chain.steps()
         val base = lifted(line, chain.base())
-        var current = base.code()
+        var current = heldQualifier(chain.base(), firstStep(chain), base.code())
         // fixed: no evaluation can change what `current` denotes; a type or package name is fixed too.
         var fixed = base.pure()
         var typeOrPackage = isStaticName(chain.base())

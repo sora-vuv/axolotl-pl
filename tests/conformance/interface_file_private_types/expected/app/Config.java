@@ -2,16 +2,24 @@ package app;
 import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.io.Writer;
-import app.Config.Private$.Minimal;
-import app.Config.Private$.Pair;
-import app.Config.Private$.Mode;
-import app.Config.Private$.Step;
+import java.util.List;
+import java.util.stream.Stream;
+import app.Config$Private.Minimal;
+import app.Config$Private.Pair;
+import app.Config$Private.Mode;
+import app.Config$Private.Step;
+import static app.Config$Private.prefix;
+import static app.Config$Private.decorate;
+import static app.Config.*;
 
 @NullMarked public interface Config {
     String create(Writer writer);
     public static final Config MINIMAL = new Minimal(Mode.PLAIN);
-    private static String prefix() {
-        return "minimal";
+    public static List<String> decorated() {
+        return Stream.of("a", "b").map(Config$Private::decorate).toList();
+    }
+    public static String qualified() {
+        return Config$Private.decorate("c");
     }
     public static String describe(Config config) {
         Nulls.param(config, "config");
@@ -24,28 +32,35 @@ import app.Config.Private$.Step;
             }
         }
     }
-    final class Private$ {
-        private Private$() {}
-        static final class Minimal implements Config, Step {
-            public final Mode mode;
-            public Minimal(Mode mode) {
-                this.mode = mode;
-            }
-            @Override public String create(Writer writer) {
-                return prefix() + " " + mode + " " + new Pair(1, 2).sum() + " " + apply(3);
-            }
-            @Override public int apply(int n) {
-                return n * 2;
-            }
+}
+
+@SuppressWarnings("MultipleTopLevelClasses") @NullMarked final class Config$Private {
+    private Config$Private() {}
+    static String prefix() {
+        return "minimal";
+    }
+    static String decorate(String text) {
+        return prefix() + ":" + text;
+    }
+    static final class Minimal implements Config, Step {
+        public final Mode mode;
+        public Minimal(Mode mode) {
+            this.mode = mode;
         }
-        record Pair(int a, int b) {
-            public int sum() {
-                return a + b;
-            }
+        @Override public String create(Writer writer) {
+            return prefix() + " " + mode + " " + new Pair(1, 2).sum() + " " + apply(3);
         }
-        enum Mode { PLAIN, PRETTY }
-        interface Step {
-            int apply(int n);
+        @Override public int apply(int n) {
+            return n * 2;
         }
+    }
+    record Pair(int a, int b) {
+        public int sum() {
+            return a + b;
+        }
+    }
+    enum Mode { PLAIN, PRETTY }
+    interface Step {
+        int apply(int n);
     }
 }

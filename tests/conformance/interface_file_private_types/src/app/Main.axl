@@ -5,5 +5,7 @@ import java.io.Writer
 fn main() {
     println(Config.MINIMAL.create(Writer.nullWriter()))
     println(Config.describe(Config.MINIMAL))
+    println(Config.decorated().toString() + Config.qualified())
+    println(Probe.describe())
     println(Shape.name(Shape.unit()) + " " + Shape.unit().area())
 }

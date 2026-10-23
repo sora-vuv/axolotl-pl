@@ -220,8 +220,20 @@ import org.axl.compiler.check.Whens;
             em.line(imp.pos().line(), keyword + imp.name() + ";");
         }
         final var held = Nulls.stream(file.decls()).filter(d -> isHeld(d)).toList();
-        for (final var decl : held) {
-            em.line(0, "import " + packageName + "." + file.className() + "." + PRIVATE_TYPES + "." + decl.name() + ";");
+        if (!held.isEmpty()) {
+            final var holder = packageName + "." + holderName();
+            final var functions = new LinkedHashSet<String>();
+            for (final var decl : held) {
+                if (decl instanceof Decl.Function decl$1) {
+                    functions.add(decl$1.name());
+                } else {
+                    em.line(0, "import " + holder + "." + decl.name() + ";");
+                }
+            }
+            for (final var name : functions) {
+                em.line(0, "import static " + holder + "." + name + ";");
+            }
+            em.line(0, "import static " + packageName + "." + file.className() + ".*;");
         }
         em.blank();
         final var fileType = typeOfFile();
@@ -238,27 +250,47 @@ import org.axl.compiler.check.Whens;
                 emitDecl(decl);
             }
         }
-        if (!held.isEmpty()) {
-            emitHeld(held);
-        }
         if (!probed.isEmpty()) {
             emitProbe();
         }
         em.dedent();
         em.line(0, "}");
+        if (!held.isEmpty()) {
+            emitHeld(held);
+        }
     }
     /**
-     * The members of a Java interface are public, so the private types of an interface's file are package-private
-     * types of a class nested in it, which the imports name: they still see the rest of the file, and other
-     * packages cannot see them.
+     * The members of a Java interface are public, so the private types of an interface's file, and the private functions
+     * that they may call, are members of a package-private class beside the interface, which the imports name: they still
+     * see the rest of the file, and other packages cannot see them.
      */
     private boolean isHeld(Decl decl) {
-        return decl.isPrivate() && isTypeDecl(decl) && typeOfFile() instanceof Decl.Interface;
+        return decl.isPrivate() && typeOfFile() instanceof Decl.Interface && (isTypeDecl(decl) || (decl instanceof Decl.Function decl$1 && hasHeldTypes()));
+    }
+    /**
+     * `Listener::twice` and `Listener.twice(5)` name a private function of an interface's file through the file's
+     * class; it is a member of the class beside the interface.
+     */
+    private String heldQualifier(Expr base, String name, String code) {
+        final var held = base instanceof Expr.Name base$1 && base$1.name().equals(file.className()) &&
+                (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$2 && isHeld(d$2) && d$2.name().equals(name)));
+        return (held ? holderName() : code);
+    }
+    private String firstStep(Chains.Chain chain) {
+        return (chain.steps().isEmpty() ? "" : chain.steps().getFirst().name());
+    }
+    private boolean hasHeldTypes() {
+        return typeOfFile() instanceof Decl.Interface && (Nulls.stream(file.decls()).anyMatch(d -> d.isPrivate() && isTypeDecl(d)));
+    }
+    /** `Config$Private`: the name keeps the class files of the file together, which the line maps look for by the name of the file's class. */
+    private String holderName() {
+        return file.className() + PRIVATE_TYPES;
     }
     private void emitHeld(List<Decl> held) {
-        em.line(0, "final class " + PRIVATE_TYPES + " {");
+        em.blank();
+        em.line(0, "@SuppressWarnings(\"MultipleTopLevelClasses\") @NullMarked final class " + holderName() + " {");
         em.indent();
-        em.line(0, "private " + PRIVATE_TYPES + "() {}");
+        em.line(0, "private " + holderName() + "() {}");
         holding = true;
         for (final var decl : held) {
             resetCounters();
@@ -1240,7 +1272,7 @@ import org.axl.compiler.check.Whens;
         final var resultType = (declaredReturn == null ? "void" :
                 (required != null && required.boxedResult() ? boxedType(declaredReturn) :
                 javaType(declaredReturn)));
-        final var modifier = (isStatic ? visibility(f) + " static " : (inInterface && !f.isPrivate() ? "default " : visibility(f) + " "));
+        final var modifier = (isStatic ? ((holding ? "" : visibility(f) + " ")) + "static " : (inInterface && !f.isPrivate() ? "default " : visibility(f) + " "));
         final var written = Nulls.stream(f.annotations()).anyMatch(a -> a.name().equals("Override"));
         final var overrides = Implementations.overrides(f, overridden) || overridesObject(f);
         final var overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams);
@@ -2913,7 +2945,7 @@ import org.axl.compiler.check.Whens;
                 return genericNew(e$5, argsCode(e$5.args(), inLambda, e$5.pos().line()));
             }
             case Expr.MethodRef e$6 -> {
-                return exprIn(e$6.target(), inLambda) + "::" + e$6.name();
+                return heldQualifier(e$6.target(), e$6.name(), exprIn(e$6.target(), inLambda)) + "::" + e$6.name();
             }
             case Expr.ClassLiteral e$7 -> {
                 return classLiteral(e$7);
@@ -4302,7 +4334,7 @@ import org.axl.compiler.check.Whens;
             return chainFrom(start, steps, 1, inLambda, baseLine);
         }
         if (created < 0) {
-            return chainFrom(exprIn(chain.base(), inLambda), steps, 0, inLambda, startLine(chain.base()));
+            return chainFrom(heldQualifier(chain.base(), firstStep(chain), exprIn(chain.base(), inLambda)), steps, 0, inLambda, startLine(chain.base()));
         }
         final var path = new StringBuilder(exprIn(chain.base(), inLambda));
         var i = 0;
@@ -4579,7 +4611,7 @@ import org.axl.compiler.check.Whens;
                 return new Lifted(genericNew(e$9, codes(operands(line, e$9.args()))), false);
             }
             case Expr.MethodRef e$10 -> {
-                return new Lifted(lifted(line, e$10.target()).code() + "::" + e$10.name(), false);
+                return new Lifted(heldQualifier(e$10.target(), e$10.name(), lifted(line, e$10.target()).code()) + "::" + e$10.name(), false);
             }
             case Expr.ClassLiteral e$11 -> {
                 return new Lifted(classLiteral(e$11), false);
@@ -4766,7 +4798,7 @@ import org.axl.compiler.check.Whens;
     private Lifted methodRefFirst(int line, Expr.MethodRef r) {
         final var target = lifted(line, r.target());
         if (target.pure() || isPath(r.target())) {
-            return new Lifted(target.code() + "::" + r.name(), true);
+            return new Lifted(heldQualifier(r.target(), r.name(), target.code()) + "::" + r.name(), true);
         }
         final var temp = newTemp();
         em.line(line, "final var " + temp + " = " + target.code() + ";");
@@ -4778,7 +4810,7 @@ import org.axl.compiler.check.Whens;
             if (target == null) {
                 return callCode(e$1, argsText);
             }
-            return expr(target) + "." + e$1.name() + "(" + argsText + ")";
+            return heldQualifier(target, e$1.name(), expr(target)) + "." + e$1.name() + "(" + argsText + ")";
         }
         if (e instanceof Expr.GenericNew e$2) {
             return genericNew(e$2, argsText);
@@ -4904,7 +4936,7 @@ import org.axl.compiler.check.Whens;
     private String liftedPrefix(int line, Chains.Chain chain, int firstSafe) {
         final var steps = chain.steps();
         final var base = lifted(line, chain.base());
-        var current = base.code();
+        var current = heldQualifier(chain.base(), firstStep(chain), base.code());
         var fixed = base.pure();
         var typeOrPackage = isStaticName(chain.base());
         var segment = (typeOrPackage ? baseName(chain) : "");
@@ -5280,8 +5312,8 @@ import org.axl.compiler.check.Whens;
     private static final String LATE_INIT = "NullAway.Init";
     private static final Map<String, String> BOXED_NAMES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
             "Double", "Double", "Float", "Float");
-    /** The class nested in an interface that holds the private types of its file. */
-    public static final String PRIVATE_TYPES = "Private$";
+    /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
+    public static final String PRIVATE_TYPES = "$Private";
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");
     private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet");
