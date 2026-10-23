@@ -168,10 +168,10 @@ final class JavaModel {
         Decl declared = file.decls().stream().filter(d -> isType(d) && d.name().equals(name)).findFirst().orElse(null);
         if (declared != null) {
             // The other data classes, classes, enums and interfaces are nested in the class of their file; an
-            // interface's private ones in the class it holds them in.
+            // interface's private ones in the class beside it that holds them.
             boolean held = declared.isPrivate() && file.decls().stream()
                     .anyMatch(d -> d instanceof Decl.Interface && d.name().equals(file.className()));
-            return elements.getTypeElement(fileClass + (held ? "." + Generator.PRIVATE_TYPES : "") + "." + name);
+            return elements.getTypeElement(fileClass + (held ? Generator.PRIVATE_TYPES : "") + "." + name);
         }
         for (String candidate : List.of(pkg.isEmpty() ? name : pkg + "." + name, "java.lang." + name, "axl.lang." + name)) {
             TypeElement type = elements.getTypeElement(candidate);

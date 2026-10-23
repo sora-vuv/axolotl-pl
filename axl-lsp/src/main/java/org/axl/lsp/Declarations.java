@@ -96,9 +96,9 @@ final class Declarations {
         }
         int dot = qualifiedName.lastIndexOf('.');
         String outerName = dot < 0 ? "" : qualifiedName.substring(0, dot);
-        String holder = "." + Generator.PRIVATE_TYPES;
+        String holder = Generator.PRIVATE_TYPES;
         if (outerName.endsWith(holder)) {
-            // The private types of an interface's file are nested in a class nested in the interface.
+            // The private types of an interface's file are nested in a class beside the interface.
             outerName = outerName.substring(0, outerName.length() - holder.length());
         }
         Document outer = dot < 0 ? null : axlFile(module, outerName);
