@@ -154,6 +154,7 @@ class LanguageServerTest {
         assertTrue(result.getCapabilities().getDocumentFormattingProvider().getLeft());
         assertTrue(result.getCapabilities().getReferencesProvider().getLeft());
         assertTrue(result.getCapabilities().getRenameProvider().getRight().getPrepareProvider());
+        assertEquals(List.of("quickfix"), result.getCapabilities().getCodeActionProvider().getRight().getCodeActionKinds());
     }
 
     @AfterEach

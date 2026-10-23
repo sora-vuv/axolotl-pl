@@ -3,6 +3,9 @@ package org.axl.lsp;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import org.axl.compiler.format.Formatter;
+import org.eclipse.lsp4j.CodeAction;
+import org.eclipse.lsp4j.CodeActionParams;
+import org.eclipse.lsp4j.Command;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.CompletionParams;
@@ -43,6 +46,7 @@ final class AxlTextDocumentService implements TextDocumentService {
     private final Outline outline;
     private final References references;
     private final Renames renames;
+    private final QuickFixes quickFixes;
 
     AxlTextDocumentService(Workspace workspace) {
         this.workspace = workspace;
@@ -52,6 +56,7 @@ final class AxlTextDocumentService implements TextDocumentService {
         this.outline = new Outline(workspace);
         this.references = new References(workspace);
         this.renames = new Renames(workspace);
+        this.quickFixes = new QuickFixes(workspace);
     }
 
     @Override
@@ -101,6 +106,12 @@ final class AxlTextDocumentService implements TextDocumentService {
     public CompletableFuture<List<? extends Location>> references(ReferenceParams params) {
         return workspace.submit(() -> references.references(params.getTextDocument().getUri(), params.getPosition().getLine(),
                 params.getPosition().getCharacter(), params.getContext() == null || params.getContext().isIncludeDeclaration()));
+    }
+
+    @Override
+    public CompletableFuture<List<Either<Command, CodeAction>>> codeAction(CodeActionParams params) {
+        return workspace.submit(() -> quickFixes.fixes(params.getTextDocument().getUri(), params.getContext().getDiagnostics()).stream()
+                .map(Either::<Command, CodeAction>forRight).toList());
     }
 
     /** A name that cannot be renamed gets an error that says why, which the editor shows. */
