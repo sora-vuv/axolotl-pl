@@ -1,0 +1,24 @@
+package app
+
+import java.util.List
+import lib.Reader
+
+data class Item(val id: Long?, val name: String)
+
+fn next(lines: List<String>, i: Int) -> String? = if (i < lines.size()) lines.get(i) else null
+
+// The fix names the value as the code writes it, in the form of the `+` or `+=` it is in.
+fn main() {
+    val item = Item(null, "pen")
+    println("/items/" + item.id())
+    var text = ""
+    text += next(List.of("a"), 0)
+    println(text)
+    println(item.id() + " items")
+    val e = IllegalStateException()
+    println("failed: " + e.getMessage())
+    val result = attempt Reader.read("x") else failure -> failure
+    if (result is Ok) {
+        println("read " + result.value())
+    }
+}

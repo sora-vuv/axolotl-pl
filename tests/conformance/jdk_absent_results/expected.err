@@ -9,7 +9,7 @@ AXL102 app/Main.axl:21:44: error: the result of `ceiling("a")` may be null: the 
 AXL102 app/Main.axl:22:45: error: the result of `get()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
 AXL102 app/Main.axl:23:26: error: the result of `pollLast()` may be null: the JDK method returns null when there is no value, but `head` is not nullable; use `?.`, `?:`, a null check or `!!`
 AXL102 app/Main.axl:36:59: error: the result of `computeIfPresent()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
-AXL104 app/Main.axl:37:35: error: `s` may be null: it holds a value from Java code without nullness annotations, but `+` would write it as the text `null`; give a default in parentheses, as in `"..." + (s ?: "")`, or write `String.valueOf(s)` when the text `null` is meant
+AXL104 app/Main.axl:37:35: error: `s` may be null: it holds a value from Java code without nullness annotations, but `+` would write it as the text `null`; give a default in parentheses, as in `(s ?: "") + "x"`, which writes nothing for null, or write `String.valueOf(s)`, which keeps the text `null`
 AXL102 app/Main.axl:37:46: error: the result of `getAndUpdate()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
 AXL102 app/Main.axl:38:28: error: the result of `getAcquire()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
 AXL102 app/Main.axl:39:26: error: the result of `getPlain()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`

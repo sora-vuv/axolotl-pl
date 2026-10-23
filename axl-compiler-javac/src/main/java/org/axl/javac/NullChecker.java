@@ -60,6 +60,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -103,6 +104,8 @@ final class NullChecker implements TaskListener {
     static final String RAW_PREFIX = "raw type: ";
 
     private static final String FIX = "use `?.`, `?:`, a null check or `!!`";
+    // What the parameter of the lambda of `?.` stands for while the .axl code of its body is written.
+    private static final String SAFE_CALL = "\0";
     private static final String FROM_JAVA = "a type argument of the value comes from Java code without nullness "
             + "annotations and may hold null, but ";
     private static final String DROP_NULLS = "drop the nulls first: `|> filter { it != null }`";
@@ -731,13 +734,115 @@ final class NullChecker implements TaskListener {
             if (origin == Origin.NONE || origin == Origin.OPEN || isPrimitive(operand)) {
                 return;
             }
-            String name = unwrap(operand) instanceof IdentifierTree identifier
-                    ? identifier.getName().toString().replaceAll("\\$e?\\d+$", "") : "";
-            String value = name.isEmpty() || name.startsWith("$") ? "value" : name;
+            String text = axlText(operand);
+            String value = text != null && text.length() <= 60 ? text : "value";
+            String defaulted = "(" + value + " ?: \"\")";
+            String operator = "+";
             String fix = elvisFix(concatenation, operand);
-            report(operand, origin, false, describe(operand) + ", but `+` would write it as the text `null`; give a default in "
-                    + "parentheses, as in `" + (fix != null ? fix : "\"...\" + (" + value + " ?: \"\")")
-                    + "`, or write `String.valueOf(" + value + ")` when the text `null` is meant");
+            String kept = "String.valueOf(" + value + ")";
+            if (concatenation instanceof CompoundAssignmentTree assignment) {
+                String variable = axlText(assignment.getVariable());
+                operator = "+=";
+                fix = (variable != null ? variable : "text") + " += " + defaulted;
+                kept = (variable != null ? variable : "text") + " += " + kept;
+            } else if (fix == null && concatenation instanceof BinaryTree binary) {
+                fix = binary.getLeftOperand() == operand ? defaulted + " + " + otherPart(binary.getRightOperand())
+                        : otherPart(binary.getLeftOperand()) + " + " + defaulted;
+            }
+            String receiver = unwrap(operand) instanceof MethodInvocationTree call && call.getArguments().isEmpty()
+                    && element(call) instanceof ExecutableElement method && isThrowable(method.getEnclosingElement())
+                    && (method.getSimpleName().contentEquals("getMessage") || method.getSimpleName().contentEquals("getLocalizedMessage"))
+                    && call.getMethodSelect() instanceof MemberSelectTree select ? axlText(select.getExpression()) : null;
+            // The fix for `"Hello, " + name ?: "stranger"` keeps the fallback, which is not empty.
+            String empty = fix.endsWith(defaulted) || fix.startsWith(defaulted) ? ", which writes nothing for null" : "";
+            String advice = receiver != null && text != null
+                    ? "write `" + fix + "`" + empty + ", or `" + receiver + ".toString()` in place of `"
+                    + text + "`, which gives the class of the exception and its message when it has one"
+                    : "give a default in parentheses, as in `" + fix + "`" + empty + ", or write `" + kept
+                    + "`, which keeps the text `null`";
+            report(operand, origin, false, describe(operand) + ", but `" + operator + "` would write it as the text `null`; " + advice);
+        }
+
+        // The parameter of the lambda that `?.` becomes while its body is written as .axl code, or null.
+        private String safeCallParameter;
+
+        /** The other side of a `+` in a suggested fix: a short literal or a name as written, `"..."` for anything else. */
+        private String otherPart(ExpressionTree other) {
+            ExpressionTree e = unwrap(other);
+            String text = e instanceof LiteralTree || e instanceof IdentifierTree ? axlText(e) : null;
+            return text != null && text.length() <= 24 ? text : "\"...\"";
+        }
+
+        /**
+         * The value as the .axl code writes it, as in `item.id()`, `next(lines, 0)` or `result.value()`; null when the
+         * generated code does not tell, as for the translator's temporaries, lambdas and `?.`.
+         */
+        private String axlText(ExpressionTree expression) {
+            ExpressionTree e = unwrap(expression);
+            if (e instanceof IdentifierTree identifier) {
+                if (resultParts.containsKey(element(e))) {
+                    return resultParts.get(element(e));
+                }
+                if (identifier.getName().contentEquals(Objects.requireNonNullElse(safeCallParameter, ""))) {
+                    return SAFE_CALL;
+                }
+                // `x$e1` holds the subject of `when (val x = ...)` and `x$1` a narrowed `x`.
+                String name = identifier.getName().toString().replaceAll("\\$e?\\d+$", "");
+                return name.isEmpty() || name.contains("$") ? null : name;
+            }
+            if (e instanceof LiteralTree) {
+                return e.toString();
+            }
+            ExpressionTree tried = tried(e);
+            if (tried != null) {
+                String result = ((MethodInvocationTree) e).getArguments().getFirst() == tried ? axlText(tried) : null;
+                return result == null ? null : result + ".value()";
+            }
+            if (e instanceof MemberSelectTree select) {
+                String target = receiverText(select.getExpression());
+                return target == null ? null : target + select.getIdentifier();
+            }
+            if (!(e instanceof MethodInvocationTree call) || !call.getTypeArguments().isEmpty()
+                    || !(element(call) instanceof ExecutableElement method)) {
+                return null;
+            }
+            if (isRuntime(method)) {
+                // `Nulls.box(x)` only gives `x` a boxed type, and `Nulls.map(x, $n1 -> $n1.trim())` is `x?.trim()`.
+                if (method.getSimpleName().contentEquals("map") && call.getArguments().size() == 2
+                        && unwrap(call.getArguments().get(1)) instanceof LambdaExpressionTree lambda
+                        && lambda.getParameters().size() == 1 && lambda.getBody() instanceof ExpressionTree body) {
+                    String target = axlText(call.getArguments().getFirst());
+                    String outer = safeCallParameter;
+                    safeCallParameter = lambda.getParameters().getFirst().getName().toString();
+                    String rest = axlText(body);
+                    safeCallParameter = outer;
+                    return target == null || rest == null || !rest.startsWith(SAFE_CALL + ".") || rest.indexOf(SAFE_CALL, 1) >= 0 ? null
+                            : target + "?" + rest.substring(SAFE_CALL.length());
+                }
+                return method.getSimpleName().contentEquals("box") && call.getArguments().size() == 1
+                        ? axlText(call.getArguments().getFirst()) : null;
+            }
+            String target = call.getMethodSelect() instanceof MemberSelectTree select
+                    ? receiverText(select.getExpression()) : "";
+            List<String> arguments = new ArrayList<>();
+            for (ExpressionTree argument : call.getArguments()) {
+                arguments.add(axlText(argument));
+            }
+            return target == null || arguments.contains(null) ? null
+                    : target + method.getSimpleName() + "(" + String.join(", ", arguments) + ")";
+        }
+
+        /** `item.` before a member, `List.` for a class, nothing for `this`; null when the receiver cannot be written. */
+        private String receiverText(ExpressionTree receiver) {
+            ExpressionTree e = unwrap(receiver);
+            if (e instanceof IdentifierTree identifier && identifier.getName().contentEquals("this")) {
+                return "";
+            }
+            if (isTypeName(e)) {
+                return element(e).getKind() == ElementKind.PACKAGE ? null : element(e).getSimpleName() + ".";
+            }
+            String text = axlText(e);
+            return text == null ? null : text + ".";
         }
 
         /**
