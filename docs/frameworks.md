@@ -21,7 +21,8 @@ constructor injection, deserialization and validation.
 
 picocli's `@Option` and `@Parameters`, Spring's `@Autowired` and `@Value`, `@Inject`, Mockito's `@Mock` and Spring's
 `@MockitoBean` set a field by reflection once the object is built, also a final one; Micronaut's `@Value`, `@Property`
-and `@Inject` set only a field that is not final and leave a `val` at its first value without a word. On a `val`
+and `@Inject` and Quarkus's handling of MicroProfile's `@ConfigProperty`, JAX-RS's `@Context` and `@InjectMock` set only
+a field that is not final and leave a `val` at its first value without a word. On a `val`
 property all of them get a warning (AXL008): declare such a property with `var` or `late var`, or take the value as a
 class parameter where the framework supports constructor injection.
 
@@ -62,7 +63,12 @@ another object of the class, such as the `other` of `equals` or `compareTo`, may
 an error there as well; call a method of it, `other.balance()`. The check runs in the javac plugin, so it also covers
 beans whose type only javac knows, such as the result of `getBean`.
 
-The message says what opened a class that Spring did not: an annotation that carries Micronaut's `@Around`, such as
+CDI's normal scopes work the same way: a bean annotated `@ApplicationScoped`, `@RequestScoped`, `@SessionScoped` or
+`@ConversationScoped`, or with a scope that carries `@NormalScope`, is reached through a client proxy that Quarkus's
+ArC makes at build time, so its properties are read and set through methods too. The class stays final in the Java,
+since ArC removes `final` itself. `@Singleton` and `@Dependent` beans have no client proxy.
+
+The message says what opened a class that Spring did not, or names the CDI scope: an annotation that carries Micronaut's `@Around`, such as
 `@Timed`, an annotation that `allOpen` lists or one that carries it, a class that `allOpen` names, or Micronaut's
 validation.
 
@@ -134,7 +140,8 @@ null by design, so `!!` would throw them), and
 JUnit's `assertThrows`, `assertThrowsExactly` and `assertInstanceOf`, and what Jackson (3 and 2) and the Servlet API
 document as never null, such as `JsonNode.path`, `writeValueAsString` and `getRequestURI`; `JsonNode.get`,
 `readValue` of the JSON `null` and `getHeader` stay nullable. picocli (its writers), Micronaut's HTTP factories and blocking
-client, Javalin, JDBI and the ANTLR runtime are trusted for what they guarantee (the list is in
+client, Javalin, JDBI, the ANTLR runtime, Panache, JAX-RS, Quarkus REST, JBoss Logging, RestAssured and Hamcrest are
+trusted for what they guarantee (the list is in
 [the null-safety reference](null-safety.md#what-strict-mode-trusts)). A project that wants a library trusted as a
 whole names it; trusting `org.jdbi` as a whole would also trust `one()` and `mapTo`, which give null for a SQL NULL:
 
@@ -165,6 +172,30 @@ A class whose methods carry `@Test` is a JUnit test class, and the assertions ar
 - Mockito's `when` is a keyword in Axolotl and is written in backticks: ``Mockito.`when`(supplier.get()).thenReturn("x")``
   or `` import fn org.mockito.Mockito.`when` ``.
 - Fields set by `@Mock`, `@TempDir` or `@MockitoBean` are `late var` properties.
+
+## Quarkus
+
+Quarkus reads the classes after javac, so it sees Axolotl's classes as any Java classes; a Quarkus 3.40 service with
+REST, CDI, Panache and `@QuarkusTest` builds and runs with the Gradle plugin and Quarkus's own.
+
+- Final classes need nothing: ArC opens normal-scoped and intercepted beans itself and adds the constructor without
+  parameters that CDI needs.
+- Bean state is read through methods, since other beans hold ArC's client proxy (see [Proxied fields](#proxied-fields)).
+- Configuration: `@ConfigProperty` on a class parameter (constructor injection) or a `late var`, not on a `val` (AXL008);
+  a `@ConfigMapping` interface with `fn name() -> String` methods.
+- Producers, observers and `@Scheduled` methods may be private; they get no "never used" warning.
+- Panache's entity pattern works with class parameters; `Item.find(...)` calls the static methods. The top-level
+  functions of an entity's file are static methods of the entity, so they must not reuse Panache's names such as `count`.
+- `jakarta.transaction.Transactional` commits when a method returns an `Err` after a write; call
+  `QuarkusTransaction.setRollbackOnly()` before returning it.
+- When a `RestResponse` builder leaves `Object` as its type argument, put the call in a `val` with its type written.
+  Container element constraints are written on type arguments: `List<@Valid Item>`, `List<@NotBlank String>`.
+- Strict null mode trusts what Panache, JAX-RS, Quarkus REST, JBoss Logging and RestAssured guarantee; `findById`,
+  `firstResult` and `PanacheEntity.id` stay nullable.
+- Tests: `@QuarkusTest` classes with `@Inject late var` and `@InjectMock late var`, and RestAssured with `` `when`() ``.
+- Dev mode (`quarkusDev`) does not watch `.axl` files yet. A watcher that runs `axl build` into
+  `build/generated/axl/main` after each change makes Quarkus reload the generated Java, 4 to 5 seconds after saving;
+  reloaded classes report Java lines.
 
 ## Building a Micronaut application with `axl`
 

@@ -121,6 +121,17 @@ annotations as `T?`, except what it trusts:
 - ANTLR's `ParserRuleContext.start` and `getStart`, `TerminalNode.getSymbol`, `RuleContext.getText`, and the
   accessors without parameters that a generated context class gives for a rule or token that may occur more than
   once; `stop` and the single-child accessors stay untrusted;
+- Panache's `find`, `findAll`, `list`, `listAll`, `stream` and `streamAll` of entities and repositories,
+  `getEntityManager` and `getSession`, the steps of a query that give the query again (`page(index, size)`, `nextPage`,
+  `range`, `withLock`, `filter`, `project`) and its `list` and `stream`, and `Sort`, `Page` and `Parameters`;
+  `findById`, `firstResult`, `singleResult`, `page()`, `findByIds` (whose list holds null for a missing id) and
+  `PanacheEntity.id` stay untrusted;
+- JAX-RS's `Response.status`, `ok` and the other factories, `ResponseBuilder`, `UriBuilder`, and the getters of
+  `UriInfo` that always have a value (`getPath`, `getPathSegments`, `getRequestUri`, `getAbsolutePath`, `getBaseUri`
+  and their builders, `getPathParameters`, `getQueryParameters`, `getMatchedURIs`, `getMatchedResources`, `resolve`,
+  `relativize`); Quarkus REST's `RestResponse` factories and builder; JBoss Logging's `Logger.getLogger`;
+- RestAssured's `given()`, `when()` and the other statics, the request specification, the request methods, `then()` and
+  the steps after it, and Hamcrest's `Matchers` and `CoreMatchers`; `extract().path(...)` stays untrusted;
 - what the build trusts with `--trust` or `trustedPackages`: a package and its subpackages, a class and its nested
   classes, or `Class.member`; `@Nullable` still wins;
 - the stream operations that pipes expand to, and what a JDK class gives out of a type argument written in Axolotl
@@ -163,7 +174,9 @@ errors in a file, the first error says how to trust the package.
 
 Everything else from Java code without annotations may be null in strict mode, in particular the methods that give
 null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System.getProperty` and `getenv`,
-`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`, `Path.getParent`. Jackson is trusted only for
+`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`, `Path.getParent`, Panache's `findById` and
+`firstResult`. A type argument written as a bare `?` in Java code without nullness annotations, as in `Matcher<?>`,
+takes any value. Jackson is trusted only for
 the members above, and picocli only for its writers and color scheme, since unset option getters return null. Name a package with
 `trustedPackages` to trust all of it (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
 

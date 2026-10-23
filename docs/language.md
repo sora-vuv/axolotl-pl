@@ -901,7 +901,9 @@ String msg = switch (util.Parse.doubled("x")) {
 property, a parameter or a field goes into the generated Java as it is, so JUnit, Jackson, JPA and
 Spring see what they expect. The arguments are constants, as in Java: literals, names such as
 `Color.RED`, `String.class` (`Int.class` is `Integer.class`), `name = value`, and `{ a, b }` for an
-array.
+array. An annotation may also stand before a type argument, `List<@NotBlank String>`, `Map<String, @Positive Int>` or
+`List<@Valid Item>`, where Java needs its `@Target` to include `TYPE_USE`; Bean Validation reads such container element
+constraints. Nullness is still written with `?`, so `List<@Nullable String>` is an error: write `List<String?>`.
 
 ```axl
 import org.junit.jupiter.api.Test
