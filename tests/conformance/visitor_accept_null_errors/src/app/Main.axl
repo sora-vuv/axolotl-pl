@@ -1,0 +1,13 @@
+package app
+
+import javax.lang.model.type.TypeMirror
+import javax.lang.model.util.SimpleTypeVisitor8
+
+// A `Void` written without `?` takes no null; the visitor of Java code has no `?` to add, and its `visit(x)` passes null.
+class Describer : SimpleTypeVisitor8<String, Void>()
+
+fn viaJava(mirror: TypeMirror) -> String? = mirror.accept(JavaVisitor(), null)
+
+fn viaDescriber(mirror: TypeMirror) -> String? = mirror.accept(Describer(), null)
+
+fn viaVisit(mirror: TypeMirror) -> String? = JavaVisitor().visit(mirror)

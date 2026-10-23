@@ -2076,7 +2076,7 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < args.size(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
                 if (param != null) {
-                    checkTypeArgumentValue(args.get(i), param, written, type, owner, takes);
+                    checkTypeArgumentValue(args.get(i), param, written, type, owner, takes, isVisitorAccept(method));
                 }
             }
         }
@@ -2089,7 +2089,12 @@ final class NullChecker implements TaskListener {
             }
             DeclaredType owner = asSuper(typeOf(receiver), type);
             Map<Element, Shape> written = writtenBindings(type, owner, receiverBindings(receiver, field));
-            checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds");
+            checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds", false);
+        }
+
+        /** `accept(visitor, p)` of `TypeMirror`, `Element` and the like, which Java code calls with `null` for a `Void` visitor. */
+        private boolean isVisitorAccept(ExecutableElement method) {
+            return method.getSimpleName().contentEquals("accept") && method.getParameters().size() == 2;
         }
 
         /**
@@ -2098,11 +2103,15 @@ final class NullChecker implements TaskListener {
          * takes anything.
          */
         private void checkTypeArgumentValue(ExpressionTree value, TypeMirror type, Map<Element, Shape> written,
-                                            TypeElement declaring, DeclaredType owner, String takes) {
+                                            TypeElement declaring, DeclaredType owner, String takes, boolean visitor) {
             Shape wanted = openWildcards(type, shapeOf(type, written));
             if (type instanceof TypeVariable variable && !nullableAnnotated(variable) && !wanted.nullable()) {
+                // `null` has no `?.` or `!!`; a visitor of Java code, whose `Void` has no `?` to add, has `visit(x)`.
+                String fix = unwrap(value).getKind() != Tree.Kind.NULL_LITERAL ? "add `?` to the type argument or " + FIX
+                        : visitor ? "add `?` to the `Void` of the visitor's supertype, or call `visitor.visit(x)`, which passes null itself"
+                        : "add `?` to the type argument";
                 report(value, origin(value), false, describe(value) + ", but " + takes
-                        + " a type argument written without `?` here; add `?` to the type argument or " + FIX);
+                        + " a type argument written without `?` here; " + fix);
             }
             TypeMirror seen = type instanceof TypeVariable variable ? writtenType(declaring, owner, variable) : type;
             if (!(unwrap(value) instanceof LambdaExpressionTree) && !(unwrap(value) instanceof MemberReferenceTree)
