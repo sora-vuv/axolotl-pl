@@ -699,6 +699,20 @@ class CliTest {
     }
 
     @Test
+    void runGivesTheProgramTheClasspathsLibrariesNotTheCompilers(@TempDir Path tmp, @TempDir(cleanup = CleanupMode.NEVER) Path libs) throws Exception {
+        // picocli is one of this tool's libraries; the program's own class of that name must win.
+        Path source = Files.createDirectories(libs.resolve("own-src/picocli")).resolve("CommandLine.java");
+        Files.writeString(source, "package picocli;\npublic class CommandLine { public static String origin() { return \"the program's\"; } }\n");
+        Path classes = libs.resolve("own-classes");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), source.toString()));
+        Path app = Files.createDirectories(tmp.resolve("src/app"));
+        Path main = Files.writeString(app.resolve("Main.axl"),
+                "package app\n\nimport picocli.CommandLine\n\nfn main() {\n    println(CommandLine.origin())\n}\n");
+        assertEquals(0, axl("run", "--no-null-checks", "-cp", classes.toString(), main.toString()), err.toString());
+        assertEquals("the program's\n", out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+    }
+
+    @Test
     void runLeavesOutTheSourcesOfAnotherTreeUnderItsRoot(@TempDir Path tmp, @TempDir(cleanup = CleanupMode.NEVER) Path libs) throws Exception {
         // The program's loader keeps the jar open, which Windows does not let JUnit delete; libs stays under build/.
         Path jar = libraryJar(libs);

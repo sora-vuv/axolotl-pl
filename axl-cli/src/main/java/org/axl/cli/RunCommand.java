@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
+import org.axl.javac.RuntimeClasspath;
 import org.axl.smap.Retracer;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -133,14 +134,18 @@ final class RunCommand implements Callable<Integer> {
     }
 
     private int runMain(Path classes, Path generated, String mainClass) throws IOException {
-        // The parent loader has the Axolotl runtime; the libraries of -cp come after the program's own classes.
+        // The program sees the JDK, the Axolotl runtime and -cp, not the compiler's own libraries: this tool's
+        // protobuf-java or Guava ahead of -cp would replace the versions the program was built for.
         List<URL> urls = new ArrayList<>();
         urls.add(classes.toUri().toURL());
+        for (Path entry : RuntimeClasspath.entries()) {
+            urls.add(entry.toUri().toURL());
+        }
         for (Path entry : classpath) {
             urls.add(entry.toUri().toURL());
         }
         // Not closed: threads the program starts may still load classes after main returns.
-        var loader = new URLClassLoader(urls.toArray(URL[]::new), getClass().getClassLoader());
+        var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
         Method main;
         try {
             main = loader.loadClass(mainClass).getMethod("main", String[].class);
