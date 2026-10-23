@@ -24,6 +24,7 @@ nav:
   - Installation: install.md
   - The language: language.md
   - Frameworks: frameworks.md
+  - Publishing a library: library.md
   - Null-safety reference: null-safety.md
   - Expansion rules: expansion.md
   - Migrating from Java: migration.md
