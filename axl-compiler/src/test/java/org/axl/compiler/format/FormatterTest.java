@@ -357,6 +357,41 @@ class FormatterTest {
     }
 
     @Test
+    void indentsLabelsOnTheirOwnLinesAndAWhenWithoutSubjectAsAStatement() {
+        formats("""
+                package app
+
+                fn f(o: Order, n: Int) -> Order {
+                when {
+                n>9 -> {
+                println("big")
+                }
+                else->println(n)
+                }
+                return Order(
+                id=o.id,
+                  total = o.total
+                ).withTotal(total=n*2L)
+                }
+                """, """
+                package app
+
+                fn f(o: Order, n: Int) -> Order {
+                    when {
+                        n > 9 -> {
+                            println("big")
+                        }
+                        else -> println(n)
+                    }
+                    return Order(
+                        id = o.id,
+                        total = o.total
+                    ).withTotal(total = n * 2L)
+                }
+                """);
+    }
+
+    @Test
     void writesConstructorsAsFunctions() {
         formats("""
                 package app
