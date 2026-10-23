@@ -197,7 +197,7 @@ class Generator(
     var nullableVariables: Set<String> = Set.of()
     // Those of the function being emitted, with the class's.
     var functionVariables: Set<String> = Set.of()
-    // Whether the function being emitted is an `equals`, where `this == other` tests identity, as it would never end otherwise.
+    // Whether the function being emitted is an `equals`, where `this === other` stays Java's `==`, which Error Prone accepts there.
     var inEquals: Boolean = false
     // Whether frameworks may subclass the class whose methods are being emitted, see Frameworks.
     var inOpenClass: Boolean = false
