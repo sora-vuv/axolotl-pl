@@ -3,4 +3,4 @@ AXL001 app/Main.axl:10:27: error: Axolotl has no array types, so no `Item[].clas
 AXL001 app/Main.axl:11:33: error: a class literal names a class, without type arguments: `List.class`; for a `List<Item>` itself, ask for it with a type token, such as Jackson's `TypeReference<List<Item>>() {}`
 AXL001 app/Main.axl:12:27: error: Axolotl has no array types, so no `byte[].class`; the class of the arrays is `ByteArray.class`; to read a JSON array, ask for a list with a type token, such as Jackson's `TypeReference<List<Byte>>() {}`
 AXL001 app/Main.axl:13:27: error: Axolotl has no array types, so no `char[].class`; the class of the arrays is `CharArray.class`; to read a JSON array, ask for a list with a type token, such as Jackson's `TypeReference<List<Character>>() {}`
-AXL001 app/Main.axl:14:27: error: Axolotl has no array types, so no `int[].class`; to read a JSON array, ask for a list with a type token, such as Jackson's `TypeReference<List<Int>>() {}`
+AXL001 app/Main.axl:14:26: error: Axolotl has no array types, so no `int[].class`; to read a JSON array, ask for a list with a type token, such as Jackson's `TypeReference<List<Int>>() {}`
