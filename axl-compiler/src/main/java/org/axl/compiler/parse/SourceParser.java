@@ -277,6 +277,36 @@ public final class SourceParser {
         }
     }
 
+    /** `downTo` and `step` of a counting `for` are going away; a `while` loop counts the same. */
+    private static void countingWords(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
+        if (node instanceof AxolotlParser.CountStatementContext count) {
+            boolean down = count.countKind().getText().equals("downTo");
+            AxolotlParser.CountStepContext step = count.countStep();
+            String variable = count.identifier().getText();
+            String compare = down ? " >= " : count.countKind().getText().equals("..") ? " <= " : " < ";
+            String by = step == null ? "1" : source(tokens, step.expression());
+            String loop = "`var " + variable + " = " + source(tokens, count.expression(0)) + "; while (" + variable + compare
+                    + source(tokens, count.expression(1)) + ") { ...; " + variable + (down ? " -= " : " += ") + by + " }`";
+            if (down) {
+                diagnostics.add(AxlDiagnostic.warning(path, count.countKind().getStart().getLine(),
+                        count.countKind().getStart().getCharPositionInLine() + 1, ErrorCode.SYNTAX,
+                        "`downTo` is deprecated and will be removed; count down with a `while` loop: " + loop));
+            }
+            if (step != null) {
+                diagnostics.add(AxlDiagnostic.warning(path, step.getStart().getLine(), step.getStart().getCharPositionInLine() + 1,
+                        ErrorCode.SYNTAX, "`step` is deprecated and will be removed; count with a `while` loop: " + loop));
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            countingWords(path, tokens, node.getChild(i), diagnostics);
+        }
+    }
+
+    /** The text of a rule on one line, as written. */
+    private static String source(CommonTokenStream tokens, ParserRuleContext rule) {
+        return tokens.getText(rule).replaceAll("\\s+", " ").strip();
+    }
+
     /** `reader.readValues<Entry>(json)`, Java's `reader.<Entry>readValues(json)`, which parses as comparisons. */
     private static void typeArgumentCalls(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
         Mistakes.Placed found = node instanceof AxolotlParser.ComparisonContext comparison
@@ -1106,6 +1136,7 @@ public final class SourceParser {
             }
         }
         signedLines(path, tree, diagnostics);
+        countingWords(path, tokens, tree, diagnostics);
         for (Token token : tokens.getTokens()) {
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().startsWith("`")) {
                 ((WritableToken) token).setText(token.getText().substring(1, token.getText().length() - 1));

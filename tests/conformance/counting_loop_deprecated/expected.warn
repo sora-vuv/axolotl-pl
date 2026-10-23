@@ -1,0 +1,4 @@
+AXL001 app/Main.axl:6:17: warning: `downTo` is deprecated and will be removed; count down with a `while` loop: `var i = n; while (i >= 1) { ...; i -= 1 }`
+AXL001 app/Main.axl:9:25: warning: `step` is deprecated and will be removed; count with a `while` loop: `var i = 0; while (i < n) { ...; i += 2 }`
+AXL001 app/Main.axl:12:21: warning: `downTo` is deprecated and will be removed; count down with a `while` loop: `var i = n - 1; while (i >= 0) { ...; i -= 2 }`
+AXL001 app/Main.axl:12:30: warning: `step` is deprecated and will be removed; count with a `while` loop: `var i = n - 1; while (i >= 0) { ...; i -= 2 }`

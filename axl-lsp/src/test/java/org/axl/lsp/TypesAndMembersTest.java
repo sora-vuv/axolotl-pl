@@ -311,7 +311,8 @@ class TypesAndMembersTest {
                 }
                 """;
         String uri = open("Count.axl", text);
-        assertEquals(List.of(), published.get(uri).stream().map(Diagnostic::getMessage).toList());
+        assertEquals(List.of("`step` is deprecated and will be removed; count with a `while` loop: "
+                + "`var k = -2; while (k <= big) { ...; k += 2 }`"), published.get(uri).stream().map(Diagnostic::getMessage).toList());
         assertContains(hoverAt(uri, text, "println(|i)"), "val i: Int");
         assertContains(hoverAt(uri, text, "for (|k in"), "val k: Long");
         assertContains(hoverAt(uri, text, "{ -> |d }"), "val d: Int");

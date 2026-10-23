@@ -1,0 +1,23 @@
+package app
+
+// `downTo` and `step` still count, and warn with the `while` loop that replaces them.
+fn main() {
+    val n = 3
+    for (i in n downTo 1) {
+        println("down " + i)
+    }
+    for (i in 0 until n step 2) {
+        println("step " + i)
+    }
+    for (i in n - 1 downTo 0 step 2) {
+        println("both " + i)
+    }
+    // Counting up by one has no warning.
+    for (i in 1..n) {
+        println("up " + i)
+    }
+    // The words are names elsewhere.
+    val step = 2
+    val downTo = step + 1
+    println(downTo)
+}
