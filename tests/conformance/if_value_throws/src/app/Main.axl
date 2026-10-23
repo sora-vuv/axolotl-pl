@@ -1,0 +1,57 @@
+package app
+
+import java.util.List
+
+sealed interface Shape
+
+data class Circle(val radius: Int) : Shape
+
+data class Square(val side: Int) : Shape
+
+fn length(s: String) -> Int {
+    val n = if (s.isEmpty()) throw IllegalArgumentException("empty") else s.length()
+    return n
+}
+
+fn radius(shape: Shape) -> Int {
+    val r = if (shape is Circle) shape.radius() else throw IllegalArgumentException("not a circle: " + shape)
+    return r
+}
+
+fn side(shape: Shape) -> Int {
+    return if (shape !is Square) throw IllegalArgumentException("not a square") else shape.side()
+}
+
+fn half(n: Int) -> Int = if (n % 2 != 0) throw IllegalArgumentException(n + " is odd") else n / 2
+
+fn sign(n: Int) -> String =
+    if (n < -100) throw IllegalArgumentException("too small")
+    else if (n > 100) throw IllegalArgumentException("too large")
+    else if (n < 0) "negative" else "not negative"
+
+fn doubled(xs: List<Int>) -> List<Int> = xs |> map { if (it < 0) throw IllegalArgumentException("negative " + it) else it * 2 }
+
+fn labelled(name: String?) -> String = "name: " + (if (name == null) throw IllegalStateException("no name") else name.trim())
+
+fn show(label: String, run: java.util.function.Supplier<Object>) {
+    val text = attempt run.get().toString() else e -> "failed: " + (e.getMessage() ?: "")
+    println(label + " " + text)
+}
+
+fn main() {
+    show("length", { -> length("four") })
+    show("length", { -> length("") })
+    show("radius", { -> radius(Circle(3)) })
+    show("radius", { -> radius(Square(2)) })
+    show("side", { -> side(Square(2)) })
+    show("side", { -> side(Circle(1)) })
+    show("half", { -> half(8) })
+    show("half", { -> half(7) })
+    show("sign", { -> sign(-5) })
+    show("sign", { -> sign(500) })
+    show("sign", { -> sign(-500) })
+    show("doubled", { -> doubled(List.of(1, 2)) })
+    show("doubled", { -> doubled(List.of(1, -2)) })
+    show("labelled", { -> labelled(" Ann ") })
+    show("labelled", { -> labelled(null) })
+}

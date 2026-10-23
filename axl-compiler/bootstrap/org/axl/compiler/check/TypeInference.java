@@ -94,7 +94,8 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return nonNull(of(expr$11.target()));
             }
             case Expr.Conditional expr$12 -> {
-                return common(of(expr$12.then()), of(expr$12.otherwise()));
+                return (isThrow(expr$12.then()) ? of(expr$12.otherwise()) : (isThrow(expr$12.otherwise()) ? of(expr$12.then()) :
+                        common(of(expr$12.then()), of(expr$12.otherwise()))));
             }
             case Expr.When expr$13 -> {
                 return whenType(expr$13);

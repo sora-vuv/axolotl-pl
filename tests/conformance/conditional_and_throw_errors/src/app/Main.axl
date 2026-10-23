@@ -8,3 +8,5 @@ fn tries(n: Int) -> Result<Int, String> {
     val x = if (n > 0) try load() else 0
     return Ok(x)
 }
+
+fn both(n: Int) -> Int = if (n > 0) throw IllegalStateException("up") else throw IllegalStateException("down")

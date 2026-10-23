@@ -2553,7 +2553,9 @@ import org.axl.compiler.check.Whens;
             return (target == null ? null : new TypeRef(target.pos(), target.name(), target.args(), false, target.annotations()));
         }
         if (inner instanceof Expr.Conditional inner$4) {
-            return commonBranchType(typeOf(inner$4.then()), typeOf(inner$4.otherwise()), inner$4);
+            final var thrown = Lifts.thrownBranch(inner$4);
+            return (thrown == null ? commonBranchType(typeOf(inner$4.then()), typeOf(inner$4.otherwise()), inner$4) :
+                    typeOf((withoutParens(inner$4.then()) instanceof Expr.Throw ? inner$4.otherwise() : inner$4.then())));
         }
         final var fromMap = mapGet(inner);
         if (fromMap != null) {
@@ -3257,6 +3259,10 @@ import org.axl.compiler.check.Whens;
     }
     /** The branches are evaluated only when chosen, so they stay expressions; the checker keeps `try` out. */
     private String conditional(String condition, Expr.Conditional c, boolean inLambda) {
+        final var thrown = Lifts.thrownBranch(c);
+        if (thrown != null) {
+            return inlineThrowing(condition, c, thrown, inLambda);
+        }
         final var branches = List.of(c.then(), c.otherwise());
         nestedValues += 1;
         final var thenCode = narrowedValue(whenTrue(c.condition()), () -> remembered(c.then(), inLambda));
@@ -3267,6 +3273,37 @@ import org.axl.compiler.check.Whens;
         final var thenLine = startLine(c.then());
         final var head = joined("(" + condition, " ? ", boxedBranch(thenCode, c.then(), branches), c.pos().line(), thenLine);
         return joined(head, " : ", boxedBranch(otherwise, c.otherwise(), branches), thenLine, startLine(c.otherwise())) + ")";
+    }
+    /**
+     * An `if` value with a branch that throws inside an expression that is not split into statements, such as a lambda of
+     * one expression: a switch expression whose block tests and throws first, then yields the other branch.
+     */
+    private String inlineThrowing(String condition, Expr.Conditional c, Expr.Throw thrown, boolean inLambda) {
+        final var line = c.pos().line();
+        final var thenThrows = withoutParens(c.then()) instanceof Expr.Throw;
+        final var value = (thenThrows ? c.otherwise() : c.then());
+        final var outer = em;
+        final var outerCopied = readsCopies;
+        em = new Emitter();
+        readsCopies = readsCopies || inLambda;
+        em.line(line, "switch (0) {");
+        em.indent();
+        em.line(line, "default -> {");
+        em.indent();
+        em.line(line, "if (" + ((thenThrows ? condition : negated(condition))) + ") {");
+        emitThrown(thrown, (thenThrows ? whenTrue(c.condition()) : otherwiseOf(c.condition())));
+        em.line(line, "}");
+        final var narrowing = (thenThrows ? otherwiseOf(c.condition()) : whenTrue(c.condition()));
+        final var valueLine = Math.max(line, startLine(value));
+        em.line(valueLine, "yield " + narrowedValue(narrowing, () -> lifted(valueLine, value).code()) + ";");
+        em.dedent();
+        em.line(valueLine, "}");
+        em.dedent();
+        em.line(valueLine, "}");
+        final var code = em.inlined();
+        em = outer;
+        readsCopies = outerCopied;
+        return code;
     }
     /** The code of a branch, whose type is noted while the names it uses are narrowed; boxedBranch reads it later. */
     private String remembered(Expr branch, boolean inLambda) {
@@ -4457,7 +4494,9 @@ import org.axl.compiler.check.Whens;
                 return pipeLifted(line, e$13);
             }
             case Expr.Conditional e$14 -> {
-                return new Lifted(conditional(withNullTests(lifted(line, e$14.condition()).code(), e$14.condition()), e$14, false), false);
+                final var thrown = Lifts.thrownBranch(e$14);
+                return (thrown != null ? liftedThrowing(line, e$14, thrown) :
+                        new Lifted(conditional(withNullTests(lifted(line, e$14.condition()).code(), e$14.condition()), e$14, false), false));
             }
             case Expr.Is e$15 -> {
                 return new Lifted(liftedTypeCheck(line, e$15), false);
@@ -4466,6 +4505,31 @@ import org.axl.compiler.check.Whens;
                 throw new IllegalStateException("nothing to lift in " + e);
             }
         }
+    }
+    /**
+     * `val n = if (s.isEmpty()) throw Bad() else s.length()`: the test and its `throw` come first as an `if` statement, as
+     * Java writes them, and the other branch is the value, where the names stay narrowed as after the test.
+     */
+    private Lifted liftedThrowing(int line, Expr.Conditional c, Expr.Throw thrown) {
+        final var thenThrows = withoutParens(c.then()) instanceof Expr.Throw;
+        final var condition = lifted(line, c.condition()).code();
+        em.line(line, "if (" + ((thenThrows ? condition : negated(condition))) + ") {");
+        emitThrown(thrown, (thenThrows ? whenTrue(c.condition()) : otherwiseOf(c.condition())));
+        em.line(line, "}");
+        final var value = (thenThrows ? c.otherwise() : c.then());
+        final var narrowing = (thenThrows ? otherwiseOf(c.condition()) : whenTrue(c.condition()));
+        return new Lifted(narrowedValue(narrowing, () -> lifted(Math.max(line, startLine(value)), value).code()), false);
+    }
+    private void emitThrown(Expr.Throw thrown, Map<String, String> narrowing) {
+        final var at = thrown.pos().line();
+        em.indent();
+        narrowed(narrowing, () -> em.line(at, "throw " + lifted(at, thrown.value()).code() + ";"));
+        em.dedent();
+    }
+    /** The names a condition narrows where it is false, as in the `else` of an `if`. */
+    private Map<String, String> otherwiseOf(Expr condition) {
+        final var negated = whenFalse(condition);
+        return (negated.isEmpty() ? otherCase(condition) : negated);
     }
     private Lifted liftedWhen(int line, Expr.When w) {
         final var temp = newTemp();

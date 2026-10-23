@@ -2674,7 +2674,9 @@ class Generator(
         // Nested `if` values over locals: without a type each level is boxed by a generic call, which
         // javac infers again at every level.
         if (inner is Expr.Conditional) {
-            return commonBranchType(typeOf(inner.then()), typeOf(inner.otherwise()), inner)
+            val thrown = Lifts.thrownBranch(inner)
+            return if (thrown == null) commonBranchType(typeOf(inner.then()), typeOf(inner.otherwise()), inner)
+                else typeOf(if (withoutParens(inner.then()) is Expr.Throw) inner.otherwise() else inner.then())
         }
         val fromMap = mapGet(inner)
         if (fromMap != null) {
@@ -3395,6 +3397,10 @@ class Generator(
 
     /** The branches are evaluated only when chosen, so they stay expressions; the checker keeps `try` out. */
     private fn conditional(condition: String, c: Expr.Conditional, inLambda: Boolean) -> String {
+        val thrown = Lifts.thrownBranch(c)
+        if (thrown != null) {
+            return inlineThrowing(condition, c, thrown, inLambda)
+        }
         val branches = List.of(c.then(), c.otherwise())
         nestedValues += 1
         val thenCode = narrowedValue(whenTrue(c.condition()), { -> remembered(c.then(), inLambda) })
@@ -3405,6 +3411,38 @@ class Generator(
         val thenLine = startLine(c.then())
         val head = joined("(" + condition, " ? ", boxedBranch(thenCode, c.then(), branches), c.pos().line(), thenLine)
         return joined(head, " : ", boxedBranch(otherwise, c.otherwise(), branches), thenLine, startLine(c.otherwise())) + ")"
+    }
+
+    /**
+     * An `if` value with a branch that throws inside an expression that is not split into statements, such as a lambda of
+     * one expression: a switch expression whose block tests and throws first, then yields the other branch.
+     */
+    private fn inlineThrowing(condition: String, c: Expr.Conditional, thrown: Expr.Throw, inLambda: Boolean) -> String {
+        val line = c.pos().line()
+        val thenThrows = withoutParens(c.then()) is Expr.Throw
+        val value = if (thenThrows) c.otherwise() else c.then()
+        val outer = em
+        val outerCopied = readsCopies
+        em = Emitter()
+        readsCopies = readsCopies || inLambda
+        em.line(line, "switch (0) {")
+        em.indent()
+        em.line(line, "default -> {")
+        em.indent()
+        em.line(line, "if (" + (if (thenThrows) condition else negated(condition)) + ") {")
+        emitThrown(thrown, if (thenThrows) whenTrue(c.condition()) else otherwiseOf(c.condition()))
+        em.line(line, "}")
+        val narrowing = if (thenThrows) otherwiseOf(c.condition()) else whenTrue(c.condition())
+        val valueLine = Math.max(line, startLine(value))
+        em.line(valueLine, "yield " + narrowedValue(narrowing, { -> lifted(valueLine, value).code() }) + ";")
+        em.dedent()
+        em.line(valueLine, "}")
+        em.dedent()
+        em.line(valueLine, "}")
+        val code = em.inlined()
+        em = outer
+        readsCopies = outerCopied
+        return code
     }
 
     /** The code of a branch, whose type is noted while the names it uses are narrowed; boxedBranch reads it later. */
@@ -4665,10 +4703,42 @@ class Generator(
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
             is Expr.NotNull -> Lifted("java.util.Objects.requireNonNull(" + lifted(line, e.target()).code() + ")", false)
             is Expr.Pipe -> pipeLifted(line, e)
-            is Expr.Conditional -> Lifted(conditional(withNullTests(lifted(line, e.condition()).code(), e.condition()), e, false), false)
+            is Expr.Conditional -> {
+                val thrown = Lifts.thrownBranch(e)
+                if (thrown != null) liftedThrowing(line, e, thrown)
+                else Lifted(conditional(withNullTests(lifted(line, e.condition()).code(), e.condition()), e, false), false)
+            }
             is Expr.Is -> Lifted(liftedTypeCheck(line, e), false)
             else -> throw IllegalStateException("nothing to lift in " + e)
         }
+    }
+
+    /**
+     * `val n = if (s.isEmpty()) throw Bad() else s.length()`: the test and its `throw` come first as an `if` statement, as
+     * Java writes them, and the other branch is the value, where the names stay narrowed as after the test.
+     */
+    private fn liftedThrowing(line: Int, c: Expr.Conditional, thrown: Expr.Throw) -> Lifted {
+        val thenThrows = withoutParens(c.then()) is Expr.Throw
+        val condition = lifted(line, c.condition()).code()
+        em.line(line, "if (" + (if (thenThrows) condition else negated(condition)) + ") {")
+        emitThrown(thrown, if (thenThrows) whenTrue(c.condition()) else otherwiseOf(c.condition()))
+        em.line(line, "}")
+        val value = if (thenThrows) c.otherwise() else c.then()
+        val narrowing = if (thenThrows) otherwiseOf(c.condition()) else whenTrue(c.condition())
+        return Lifted(narrowedValue(narrowing, { -> lifted(Math.max(line, startLine(value)), value).code() }), false)
+    }
+
+    private fn emitThrown(thrown: Expr.Throw, narrowing: Map<String, String>) {
+        val at = thrown.pos().line()
+        em.indent()
+        narrowed(narrowing, { -> em.line(at, "throw " + lifted(at, thrown.value()).code() + ";") })
+        em.dedent()
+    }
+
+    /** The names a condition narrows where it is false, as in the `else` of an `if`. */
+    private fn otherwiseOf(condition: Expr) -> Map<String, String> {
+        val negated = whenFalse(condition)
+        return if (negated.isEmpty()) otherCase(condition) else negated
     }
 
     private fn liftedWhen(line: Int, w: Expr.When) -> Lifted {

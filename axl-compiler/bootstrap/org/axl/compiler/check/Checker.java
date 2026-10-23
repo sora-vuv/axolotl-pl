@@ -1454,6 +1454,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
             case Expr.Conditional e$14 -> {
                 expr(e$14.condition());
+                conditionalThrows(e$14);
                 checkBranchTypes(e$14.pos(), "`if`", List.of(e$14.then(), e$14.otherwise()));
                 checkAllNull(e$14.pos(), "`if`", List.of(e$14.then(), e$14.otherwise()));
                 conditionalDepth = conditionalDepth + 1;
@@ -1463,8 +1464,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
             case Expr.Throw e$15 -> {
                 if (!allowedThrows.contains(e$15)) {
-                    error(e$15.pos(), ErrorCode.SYNTAX, "`throw` can stand as a statement, as a branch of a `when` or as " +
-                            "the handler of an `attempt`, not inside an expression");
+                    error(e$15.pos(), ErrorCode.SYNTAX, "`throw` can stand as a statement, as a branch of an `if` or a `when`, " +
+                            "after `?:` or as the handler of an `attempt`, not inside an expression");
                 }
                 expr(e$15.value());
             }
@@ -1923,6 +1924,21 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         valueWhenDepth = outerDepth;
         pop();
+    }
+    /** A branch of an `if` value may throw, as one of a `when` may; when both do, the `if` gives no value. */
+    private void conditionalThrows(Expr.Conditional c) {
+        final var then = unparenthesized(c.then());
+        final var otherwise = unparenthesized(c.otherwise());
+        if (then instanceof Expr.Throw then$1 && otherwise instanceof Expr.Throw otherwise$2) {
+            error(c.pos(), ErrorCode.SYNTAX, "both branches of this `if` throw, so it gives no value; write it as a statement: " +
+                    "`if (c) { throw ... } else { throw ... }`");
+        }
+        if (then instanceof Expr.Throw then$3) {
+            allowedThrows.add(then$3);
+        }
+        if (otherwise instanceof Expr.Throw otherwise$4) {
+            allowedThrows.add(otherwise$4);
+        }
     }
     /** Java would give such a value a type like `Object & Serializable`, which no Axolotl type names. */
     private void checkBranchTypes(Pos pos, String construct, List<Expr> branches) {

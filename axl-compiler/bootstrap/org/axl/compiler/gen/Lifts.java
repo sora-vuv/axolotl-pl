@@ -61,7 +61,7 @@ import org.axl.compiler.ast.Expr;
                 return needed(expr$12.target());
             }
             case Expr.Conditional expr$13 -> {
-                return needed(expr$13.condition()) || needed(expr$13.then()) || needed(expr$13.otherwise());
+                return needed(expr$13.condition()) || needed(expr$13.then()) || needed(expr$13.otherwise()) || thrownBranch(expr$13) != null;
             }
             case Expr.Throw expr$14 -> {
                 return needed(expr$14.value());
@@ -85,6 +85,19 @@ import org.axl.compiler.ast.Expr;
                 return false;
             }
         }
+    }
+    /** The branch of an `if` value that throws, `throw x` of `if (c) throw x else v`, or null. */
+    public static Expr.@Nullable Throw thrownBranch(Expr.Conditional c) {
+        Nulls.param(c, "c");
+        final var then = bare(c.then());
+        if (then instanceof Expr.Throw then$1) {
+            return then$1;
+        }
+        final var otherwise = bare(c.otherwise());
+        return (otherwise instanceof Expr.Throw otherwise$2 ? otherwise$2 : null);
+    }
+    private static Expr bare(Expr e) {
+        return (e instanceof Expr.Paren e$1 ? bare(e$1.inner()) : e);
     }
     private static boolean neededInCall(Expr.Call call) {
         final var target = call.target();
