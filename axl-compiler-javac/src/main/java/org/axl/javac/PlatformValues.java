@@ -147,6 +147,12 @@ final class PlatformValues {
                         ? hierarchy(outer) : List.of(), method.getParameters().size(), qualifiedName(method.getReturnType()));
     }
 
+    /** `Properties.propertyNames()`, whose elements are never null; see {@link JavaNullness#neverNullElements}. */
+    static boolean neverNullElements(ExecutableElement method) {
+        return method.getEnclosingElement() instanceof TypeElement owner
+                && JavaNullness.neverNullElements(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size());
+    }
+
     /** protoc's `getTagsOrDefault(key, defaultValue)`, which gives the default for a missing key. */
     static boolean protobufMapDefault(ExecutableElement method) {
         return method.getEnclosingElement() instanceof TypeElement owner

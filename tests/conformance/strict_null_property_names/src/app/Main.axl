@@ -1,0 +1,17 @@
+package app
+
+import java.util.Properties
+
+// The keys of a Properties are never null, also those that `propertyNames` gives as an `Enumeration<*>`.
+fn main() {
+    val props = Properties()
+    props.setProperty("a", "1")
+    val names = props.propertyNames()
+    while (names.hasMoreElements()) {
+        println(names.nextElement().toString())
+    }
+    println(props.propertyNames().nextElement().hashCode() == "a".hashCode())
+    for (n in props.stringPropertyNames()) {
+        println(n.length())
+    }
+}

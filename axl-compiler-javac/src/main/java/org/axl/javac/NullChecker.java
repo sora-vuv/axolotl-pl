@@ -2624,7 +2624,20 @@ final class NullChecker implements TaskListener {
             return PlatformValues.isJdk(owner) && position >= 0 && seen != null && position < seen.getTypeArguments().size()
                     && (seen.getTypeArguments().get(position).getKind() == TypeKind.DECLARED
                     || seen.getTypeArguments().get(position).getKind() == TypeKind.TYPEVAR
-                    || seen.getTypeArguments().get(position).getKind() == TypeKind.ERROR);
+                    || seen.getTypeArguments().get(position).getKind() == TypeKind.ERROR
+                    || seen.getTypeArguments().get(position).getKind() == TypeKind.WILDCARD && holdsNoNull(select.getExpression()));
+        }
+
+        /** `props.propertyNames()`, also through a `val` that holds it, whose elements are never null. */
+        private boolean holdsNoNull(ExpressionTree value) {
+            ExpressionTree e = unwrap(value);
+            Element local = e instanceof IdentifierTree ? element(e) : null;
+            if (local != null && local.getKind() == ElementKind.LOCAL_VARIABLE && !reassigned.contains(local)
+                    && initializers.containsKey(local)) {
+                e = unwrap(initializers.get(local));
+            }
+            return e instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
+                    && PlatformValues.neverNullElements(method);
         }
 
         /** NullAway infers the type arguments of a null-marked method from the types javac knows. */

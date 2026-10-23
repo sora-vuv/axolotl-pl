@@ -141,6 +141,9 @@ public final class JavaNullness {
             "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0",
             "java.lang.annotation.Annotation.annotationType/0", "java.util.concurrent.ThreadLocalRandom.current/0",
             "java.net.URI.toURL/0", "java.net.URL.openStream/0");
+    // Trusted members whose result holds no null although its type says nothing of the elements, as the
+    // `Enumeration<?>` of the keys of a Properties, which a Hashtable never has null. Found through the supertypes.
+    private static final Set<String> NEVER_NULL_ELEMENTS = Set.of("java.util.Properties.propertyNames/0");
     // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
     // is not null, `getProperty("k", null)` may be. Jackson's `asText("?")` and `asString("?")` give the default for a
     // missing node or a JSON null. Found through the supertypes.
@@ -525,6 +528,11 @@ public final class JavaNullness {
     /** `RowMapper`, whose `map` JDBI calls with the result set and the statement context. */
     public static boolean calledWithValues(String functionalInterface) {
         return CALLED_WITH_VALUES.contains(functionalInterface);
+    }
+
+    /** `Properties.propertyNames`, whose `Enumeration<?>` gives no null, although `?` says nothing of its elements. */
+    public static boolean neverNullElements(List<String> hierarchy, String name, int arity) {
+        return listed(NEVER_NULL_ELEMENTS, hierarchy, name + "/" + arity);
     }
 
     /** A method that NullAway's models treat as returning null, such as `Map.get`. */
