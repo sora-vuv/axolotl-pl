@@ -12,6 +12,13 @@ always gives byte-for-byte the same output.
 | `import a.b.C` | `import a.b.C;` |
 | `import fn a.B.f`, `import val a.B.v` | `import static a.B.f;`, `import static a.B.v;` |
 | `fn main()` | `public static void main(String[] args)` |
+| A `private` type of a class or record file | a `private` nested class |
+| A `private` type of an interface file, and the private functions of that file | a package-private class `File$Private` beside the interface, since Java makes the members of an interface public |
+| A type of `Shapes.axl` | nested in the class of the file: `Shapes.Circle`; a library of Axolotl files gives Java one class per file, so a Java consumer of `Rules.axl` sees `lib.Rules.Validator` |
+| A type declared in a file of its own name, `data class InsertDelta(...) : Delta` in `InsertDelta.axl` | `app.InsertDelta`, not nested; the sealed interface names it with `permits` |
+| A `data class` field of type `Int`, `Long`, `Boolean`, `Float` or `Double` that gives a method whose result is a type variable (`data class Entry(val key: Int) : Keyed<Int>` for `fn key() -> K`) | an `Integer` (`Long`, ...) component of the record, since Java cannot give the record a second `key()`; Axolotl code reads it as an `Int` |
+| A private `val` parameter of a class that only the values of properties and the superclass's arguments read | a parameter of the constructor and not a field; a method, a lambda written in a property or another class reading it makes it a field |
+| `vararg parts: String` | `String... parts`; for a type variable also `@SafeVarargs`, except in an interface, where Java does not allow it on methods a class can override |
 | `Int`, `Long`, `Boolean`, `Float`, `Double` | `int`, `long`, `boolean`, `float`, `double`; `Integer`, ... inside generics |
 | `Int?` | `@Nullable Integer` |
 | `T?` | `@Nullable T` (for a qualified name: `java.util.@Nullable List`) |

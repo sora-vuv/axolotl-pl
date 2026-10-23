@@ -93,9 +93,7 @@ function is called through its file, `Parse.number("42")`. A file whose name is 
 `Counter.axl` declaring `class Counter`, is that type, and its other declarations are its static members:
 `Counter.start("c")`. Every other type is nested in the class of its file (`Shapes.axl` makes `Shapes.Circle`).
 
-A `private` declaration stays in its file and is not part of the Java API: the private types of a class's or
-record's file are `private` nested classes, and those of an interface's file, whose members Java makes public, are in
-a package-private class `File$Private` beside the interface, with the file's private functions. The type of a top-level `val` may be left out. Literals, constructor
+A `private` declaration stays in its file and is not part of the Java API. The type of a top-level `val` may be left out. Literals, constructor
 calls and functions of the same file are typed directly; anything else (a Java method, a function of another `.axl`
 file) is typed by javac from a draft translation of the module. When no type can be found, AXL009 asks for one.
 
@@ -107,8 +105,8 @@ Edge cases:
   one name in several files are overloads.
 - A method or function named `println`, `print` or `readLine` in scope (of the class, inherited from a Java class, of
   the file, of another file of the package or imported with `import fn`) takes precedence over the built-in one.
-- A library written in Axolotl gives Java one class per file, with its other types nested: a Java consumer of
-  `Rules.axl` sees `lib.Rules.Validator`. For a top-level Java name, put the type in a file of its own name.
+- For a top-level Java name, put the type in a file of its own name; the other types of a file are nested in its class
+  (see [the expansion table](expansion.md)).
 
 ## Functions
 
@@ -474,21 +472,6 @@ The body holds methods, constructors (see [Constructors](#constructors)) and an 
 `fn area(c: Circle) -> Double = ...`, and behavior that differs between the implementations of a sealed interface
 stays in a function with `when` over it.
 
-Common errors:
-
-- The fields of a data class are public and cannot change: they cannot be `private`, `var` or `late` (make it a
-  `class` for that). They have no default values; a function that passes the default on stands in for one:
-  `fn point(x: Int) -> Point = Point(x, 0)`.
-
-Edge cases:
-
-- A data class nests in the class of its file (`Shapes.axl` makes `Shapes.Circle`). A type declared in a file of its
-  own name, such as `data class InsertDelta(...) : Delta` in `InsertDelta.axl`, keeps the Java name
-  `app.InsertDelta`, and the sealed interface names it with Java's `permits`.
-- A field of type `Int`, `Long`, `Boolean`, `Float` or `Double` that gives a method whose result is a type variable,
-  `data class Entry(val key: Int) : Keyed<Int>` for `fn key() -> K`, is an `Integer` (or `Long`, ...) in the Java
-  record, since Java cannot give the record a second `key()`; Axolotl code reads it as an `Int`.
-
 ## Interfaces
 
 An `interface` lists the values and methods its implementations provide. Methods are signatures without a body, or
@@ -576,9 +559,7 @@ Common errors:
 
 `private` before a parameter keeps it inside the class: `class Opt(val name: String?, private val description:
 String?)` makes `description` a private field that the class's properties and methods read and other code cannot see;
-`private var` likewise. The fields of a data class stay public. A private `val` parameter that only the values of
-properties and the superclass's arguments read is a parameter of the constructor and not a field; a method, a lambda
-written in a property or another class reading it makes it a field again.
+`private var` likewise. The fields of a data class stay public.
 
 ### Constructors
 
@@ -1017,8 +998,7 @@ Common errors:
 
 Edge cases: `vararg xs: Int` is Java's `int...`. For `*`, the method must be known: the receiver's type is written, it
 is created by a constructor, or it is the result of a function with a written result type or of a Java method whose
-overloads agree on it. A `vararg` of a type variable gets `@SafeVarargs`, so Java callers get no unchecked warning,
-except in an interface, where Java does not allow it on methods a class can override.
+overloads agree on it.
 
 ### Arrays and buffers
 
