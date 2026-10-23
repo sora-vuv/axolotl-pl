@@ -1,8 +1,8 @@
 # The Axolotl language
 
 Axolotl translates to readable Java 21. Every `.axl` file becomes one Java class; functions become
-static methods. This page describes the language one construct at a time. Each chapter starts with the basics,
-then the common errors, then the edge cases.
+static methods. This page describes the language one construct at a time. It states the rules; the compiler's messages
+explain the errors (see [Error codes](errors.md)).
 
 - New to Axolotl? Start with [the tour](tour.md), which shows each construct in one example.
 - [The expansion table](expansion.md) lists the exact Java for each construct.
@@ -97,37 +97,28 @@ A `private` declaration stays in its file and is not part of the Java API. The t
 calls and functions of the same file are typed directly; anything else (a Java method, a function of another `.axl`
 file) is typed by javac from a draft translation of the module. When no type can be found, AXL009 asks for one.
 
-Edge cases:
-
-- The file's own declarations come first, then its imports, then the other files of the package; a type of the
-  package hides one of `java.lang` of the same name.
-- A type or value that two files of the package declare needs an import that says which one is meant; functions of
-  one name in several files are overloads.
-- A method or function named `println`, `print` or `readLine` in scope (of the class, inherited from a Java class, of
-  the file, of another file of the package or imported with `import fn`) takes precedence over the built-in one.
-- For a top-level Java name, put the type in a file of its own name; the other types of a file are nested in its class
-  (see [the expansion table](expansion.md)).
+A name is looked up in the file's own declarations first, then its imports, then the other files of the package; a type
+of the package hides one of `java.lang` of the same name. A type or value that two files of the package declare needs an
+import that says which one is meant; functions of one name in several files are overloads. A method or function named
+`println`, `print` or `readLine` in scope (of the class, inherited from a Java class, of the file, of another file of
+the package or imported with `import fn`) takes precedence over the built-in one. For a top-level Java name, put the
+type in a file of its own name; the other types of a file are nested in its class (see
+[the expansion table](expansion.md)).
 
 ## Functions
 
 `fn name(parameters) -> Result = expression` has an expression body; `fn name(parameters) -> Result { ... }` a block
 body that returns with `return`. Without `-> Result` a function returns nothing (Java's `void`). Parameters are
-written `name: Type` and cannot be assigned; copy one into a `var` to change it. Calls of generic functions need no
-type arguments: `largest(numbers)`.
+written `name: Type`, cannot be assigned (copy one into a `var` to change it) and have no default values (write an
+overload). Calls of generic functions need no type arguments: `largest(numbers)`.
 
 Values and functions may share a name: `add(x)` always calls the function or method `add`, also where a local
 `add` is in scope, because Axolotl never calls a value with `(...)`.
 
-Common errors:
-
-- Axolotl has no default values of parameters: a parameter with a default value gets a message that shows the
-  overload or `constructor` to write.
-- An argument may carry the name of its parameter, `Order(id = "1", customer = c)`. Labels keep the order of the
-  parameters, with no reordering, skipping or defaults, and may be left out on any argument. They are checked
-  against the functions, constructors, withers and methods declared in `.axl` files of the build; a label on a call
-  of a Java method or constructor is an error. Enum constants, `this(...)`, superclass arguments and pipe stages take none.
-- Calls have no type arguments: `x.m<T>(args)` is an error; give the type to the value instead.
-- `main` starts the program and cannot be called.
+An argument may carry the name of its parameter, `Order(id = "1", customer = c)`. Labels keep the order of the
+parameters, with no reordering, skipping or defaults, and may be left out on any argument. They are checked
+against the functions, constructors, withers and methods declared in `.axl` files of the build; a label on a call
+of a Java method or constructor is an error. Enum constants, `this(...)`, superclass arguments and pipe stages take none.
 
 The last parameter may take any number of values, `vararg` (see [Varargs and spread](#varargs-and-spread)).
 
@@ -175,26 +166,20 @@ fn largest<T : Comparable<T>>(xs: List<T>) -> T? { ... }
 
 An object of a generic class is created with its arguments, `Pair<String, Int>("age", 41)`, or with `Pair<>(...)`
 where the type it is stored as tells them. `T : Object` takes every type without null, and `T : Comparable<T>` the
-types with an order; a type argument outside the bound, `Sorted<Object>`, is an error that names the bound and the
-types that fit it.
+types with an order; a type argument outside the bound, `Sorted<Object>`, is an error.
 
-Common errors:
+`T` on its own stands for any type, nullable ones included, so `Pair<String, Int?>` is allowed and a `T` value may
+be null inside the declaration: it is used like a `String?`, with `?.`, `?:` or a null check. `x.toString()` on it
+is an error, also as a lambda parameter of type `T` (`{ a, b -> a.equals(b) }` for a `BiPredicate<T, T>`) or the
+receiver of a method reference (`Object::equals`); `a == b` takes null. Write `T : Object` on the
+declaration when the values are never null. Passing a value of an unbounded `T` to a Java parameter also needs
+`T : Object` or a null check. A value of `T` can always be passed on where `T` itself is expected, such as returned
+from a `Supplier<T>` lambda or wrapped in `Ok(x)` for a `Result<T, E>`; only uses that need a value that is not null,
+such as a call on it or a parameter of type `Object`, need a check or `T : Object`.
 
-- `T` on its own stands for any type, nullable ones included, so `Pair<String, Int?>` is allowed and a `T` value may
-  be null inside the declaration: it is used like a `String?`, with `?.`, `?:` or a null check. `x.toString()` on it
-  is an error, also as a lambda parameter of type `T` (`{ a, b -> a.equals(b) }` for a `BiPredicate<T, T>`) or the
-  receiver of a method reference (`Object::equals`); `a == b` takes null. Write `T : Object` on the
-  declaration when the values are never null. Passing a value of an unbounded `T` to a Java parameter also needs
-  `T : Object` or a null check.
-- A value of `T` can always be passed on where `T` itself is expected, such as returned from a `Supplier<T>` lambda or
-  wrapped in `Ok(x)` for a `Result<T, E>`; only uses that need a value that is not null, such as a call on it or a
-  parameter of type `Object`, need a check or `T : Object`.
-
-Edge cases:
-
-- The functions of a file whose type has parameters are static and cannot use them; they take their own.
-- Axolotl has no bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of numbers is
-  `List<Number>`, or generic, `fn sum<T : Number>(xs: List<T>)`; a type argument that is not known is `*`, Java's `?`.
+The functions of a file whose type has parameters are static and cannot use them; they take their own. Axolotl has no
+bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of numbers is `List<Number>`, or generic,
+`fn sum<T : Number>(xs: List<T>)`; a type argument that is not known is `*`, Java's `?`.
 
 ## Statements and loops
 
@@ -208,13 +193,10 @@ Edge cases:
   loop; they have no labels.
 - Statements end at the end of a line or at `;`. Two statements on one line need a `;` between them.
 
-Common errors:
-
 - A line starting with `(`, `+` or `-` starts a new statement; break long lines after an operator or before `.`,
   `?.`, `?:` and `|>`.
-- An expression that does nothing, such as `x + 1`, cannot stand as a statement.
 
-Edge cases of counting loops: bounds and step are `Int` or `Long`, also where only javac knows their type, such as a
+In a counting loop, bounds and step are `Int` or `Long`, also where only javac knows their type, such as a
 chain of Java calls, and the variable is a `val` of their type, a `Long` if one of them is. They are read once, before
 the loop. A step that is not positive throws `IllegalArgumentException`, and an end at the limit of the type stops
 there. These forms exist only in the header of a `for`: Axolotl has no range values, and `until`, `downTo` and `step`
@@ -222,8 +204,8 @@ are names elsewhere.
 
 ## Expressions
 
-Calls, member access, `+ - * / %`, comparisons, `== !=`, `&& || !`, string concatenation, lambdas, method
-references `String::length` and class literals `String.class` work as in Java (`Int.class` is `Integer.class`, the
+Calls, member access, `+ - * / %`, comparisons, `== !=`, `&& || !`, string concatenation with `+` (there are no
+string templates and no bit operators), lambdas, method references `String::length` and class literals `String.class` work as in Java (`Int.class` is `Integer.class`, the
 class a Java API such as Jackson wants). A call of a capitalized name creates an object: `StringBuilder("x")`,
 `ArrayList<String>()`, also when it is qualified by a package: `java.sql.Timestamp(1L)`. Names use the letters A to Z
 and a to z, digits and `_`.
@@ -234,27 +216,13 @@ other value with `equals`, so a class's own `equals` is used and either side may
 `Long?`, `Float?` or `Double?` takes its type (`l == 3`). Floating point numbers compare as numbers whether or not they
 may be null: `NaN` is not equal to itself and `0.0` equals `-0.0` (inside collections and data classes `equals` decides,
 as in Kotlin). There is no identity comparison of objects, except that `this == other` in `fn equals` tests identity,
-since calling `equals` from `equals` would never end.
+since calling `equals` from `equals` would never end. Values that can never be equal, such as a `String` and a number,
+and arrays, are errors. Where the compiler knows the type of neither side, as for the parameter of a lambda passed to a
+Java stream method, `==` stays Java's: write the type, `{ u: String -> ... }`.
 
-Common errors:
-
-- Values that can never be equal are an error: a `String` and a number, two different number types such as `Long?`
-  and `Int`, two different data classes. Arrays are an error too, since Java compares them as objects; use
-  `java.util.Arrays.equals(a, b)`.
-- Where the compiler knows the type of neither side, such as the parameter of a lambda passed to a Java stream
-  method, `==` stays Java's and is an error for strings, data classes and boxed numbers: write the type,
-  `{ u: String -> ... }`.
-- A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
-  gives them; a bare `ArrayList()` is an error, since any value could go in, and so is `val xs = ArrayList<>()`, where
-  no type gives them.
-- `?:` binds looser than `+`: write `"Hello, " + (name ?: "x")` (see [Null safety](#null-safety)).
-- `+` joins text: a list, set or map on its left is an error, since `List.of("a") + "b"` would give `[a]b`. To add an
-  element copy the list (`ArrayList<String>(xs)`, then `add`); for text, start with the text or write
-  `xs.toString()`.
-- Axolotl has no string templates: `"${x}"` is an error and `"$x"` a warning; join with `+`. `\${` keeps `${` as text.
-
-Edge case: Axolotl has no bit operators (`&`, `|`, `^`, `~`, `<<`, `>>`); use a `Set` or `java.util.BitSet`, or write
-the arithmetic in a small Java class of the project (`src/main/java`) and call it.
+A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
+gives them. `+` joins text, so a list on its left is an error, and `?:` binds looser than `+` (see
+[Null safety](#null-safety)).
 
 ## Lambdas
 
@@ -263,28 +231,20 @@ Lambdas are written in braces: `{ x -> x + 1 }`, `{ a, b -> a.compareTo(b) }`. W
 expression gives that expression's value; a lambda with several statements gives its value with `return`:
 `{ s -> val t = s.trim(); return t.length() }`. A lambda parameter takes its type from the call.
 
-Common errors:
+A lambda cannot use a `var` that changes, also not inside a `?:`, `?.` or `attempt` in it; copy the `var` to a `val`
+first. Where Java cannot tell a parameter's type, as in `Comparator.comparing({ p -> p.city() }).thenComparing(...)`,
+write the type, `{ p: Person -> p.city() }`, or use a method reference, `Person::city`. A lambda can throw a checked
+exception only where its Java interface declares it (see [Checked exceptions](#checked-exceptions)).
 
-- A lambda cannot use a `var` that changes, also not inside a `?:`, `?.` or `attempt` in it; copy the `var` to a
-  `val` first.
-- Where Java cannot tell a parameter's type, as in `Comparator.comparing({ p -> p.city() }).thenComparing(...)`,
-  write the type: `{ p: Person -> p.city() }`, or use a method reference, `Person::city`.
-- Inside a lambda that has `it`, a nested lambda without an arrow takes no parameter of its own and reads the outer
-  `it`, which suits a `Supplier` or `Runnable`: `xs |> map { cached.orElseGet({ it * 10 }) }`. A nested lambda that
-  needs a parameter names it. For a nested pipe stage the compiler says so (AXL004, "this lambda's `it` would shadow
-  the `it` declared at line ..."): write `rows |> map { row -> row |> filter { it > 4 } |> count }`. A nested lambda
-  with an arrow may read the outer `it`: `rows |> map { it |> filter { x -> x > it.size() } |> count }`.
-- `try` cannot stand in a lambda (it would return from the lambda).
-- A lambda can throw a checked exception only where its Java interface declares it (see
-  [Checked exceptions](#checked-exceptions)).
+Inside a lambda that has `it`, a nested lambda without an arrow takes no parameter of its own and reads the outer
+`it`, which suits a `Supplier` or `Runnable`: `xs |> map { cached.orElseGet({ it * 10 }) }`. A nested lambda that
+needs a parameter names it; for a nested pipe stage that is required: `rows |> map { row -> row |> filter { it > 4 } |> count }`.
+A nested lambda with an arrow may read the outer `it`: `rows |> map { it |> filter { x -> x > it.size() } |> count }`.
 
-Edge cases:
-
-- A `when` or an `if` alone in a lambda gives its value. When each branch of such a `when` or `if` ends with a call,
-  it is the lambda's statement, as `forEach` needs, except in a pipe stage that gives a value such as `map`; write
-  `return when ...` to return the value of the calls.
-- A lambda written as a branch of an `if` value needs parentheses: `if (c) ({ -> 1 }) else other`.
-- A method reference is checked like the lambda it stands for, also for null (see [Null safety](#null-safety)).
+A `when`, an `if` or an `attempt` alone in a lambda gives its value. When each branch of such a `when` or `if` ends
+with a call, it is the lambda's statement, as `forEach` needs, except in a pipe stage that gives a value such as `map`;
+write `return when ...` to return the value of the calls. So `{ -> attempt Thread.sleep(1L) else e -> println(e) }` is
+a statement too. A lambda written as a branch of an `if` value needs parentheses: `if (c) ({ -> 1 }) else other`.
 
 ## Null safety
 
