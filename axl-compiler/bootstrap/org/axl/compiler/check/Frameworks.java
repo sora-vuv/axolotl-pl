@@ -49,10 +49,15 @@ import org.axl.compiler.ast.SourceFile;
             "org.springframework.beans.factory.annotation.Value",
             "io.micronaut.context.annotation.Value",
             "io.micronaut.context.annotation.Property",
+            "org.eclipse.microprofile.config.inject.ConfigProperty",
             "jakarta.inject.Inject",
             "javax.inject.Inject",
+            "jakarta.ws.rs.core.Context",
+            "javax.ws.rs.core.Context",
             "org.mockito.Mock",
-            "org.springframework.test.context.bean.override.mockito.MockitoBean");
+            "org.springframework.test.context.bean.override.mockito.MockitoBean",
+            "io.quarkus.test.InjectMock",
+            "io.quarkus.test.junit.mockito.InjectMock");
     private static final Set<String> JAVA_LANG = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings");
     /**
      * Whether the class or one of its methods carries an annotation of the presets or of `extra`, the build's own, or

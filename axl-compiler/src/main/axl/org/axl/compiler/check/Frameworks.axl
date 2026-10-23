@@ -58,8 +58,8 @@ private val ENTITY_ANNOTATIONS: Set<String> = Set.of(
     "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass")
 
 // Annotations whose framework sets the field once the object is built: picocli's options and parameters, Spring's,
-// Micronaut's and Jakarta's field injection, and the mocks of Mockito and Spring's tests. Most set a final field too,
-// by reflection; Micronaut skips it.
+// Micronaut's, MicroProfile Config's and Jakarta's field injection, JAX-RS's `@Context`, and the mocks of Mockito,
+// Spring's tests and Quarkus's tests. Most set a final field too, by reflection; Micronaut and Quarkus skip it.
 private val SET_BY_REFLECTION: Set<String> = Set.of(
     "picocli.CommandLine.Option",
     "picocli.CommandLine.Parameters",
@@ -67,10 +67,15 @@ private val SET_BY_REFLECTION: Set<String> = Set.of(
     "org.springframework.beans.factory.annotation.Value",
     "io.micronaut.context.annotation.Value",
     "io.micronaut.context.annotation.Property",
+    "org.eclipse.microprofile.config.inject.ConfigProperty",
     "jakarta.inject.Inject",
     "javax.inject.Inject",
+    "jakarta.ws.rs.core.Context",
+    "javax.ws.rs.core.Context",
     "org.mockito.Mock",
-    "org.springframework.test.context.bean.override.mockito.MockitoBean")
+    "org.springframework.test.context.bean.override.mockito.MockitoBean",
+    "io.quarkus.test.InjectMock",
+    "io.quarkus.test.junit.mockito.InjectMock")
 
 // The annotations of java.lang, which a file uses without an import.
 private val JAVA_LANG: Set<String> = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings")

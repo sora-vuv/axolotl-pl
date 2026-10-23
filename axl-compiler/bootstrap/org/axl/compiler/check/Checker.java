@@ -484,15 +484,15 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /**
      * picocli's `@Option`, Spring's `@Autowired` and Mockito's `@Mock` set the field by reflection once the object is built,
-     * also a final one, so a `val` would change; Micronaut's `@Value` leaves a final field as it is without a word. On a
-     * class parameter they are constructor injection, which is right.
+     * also a final one, so a `val` would change; Micronaut's `@Value` and Quarkus's `@ConfigProperty` leave a final field
+     * as it is without a word. On a class parameter they are constructor injection, which is right.
      */
     private void setByReflection(Decl.Property p) {
         final var a = (p.mutable() ? null : Frameworks.setByReflection(file, p.annotations()));
         if (a != null) {
             diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.ASSIGN_TO_VAL,
                     "`@" + a.name() + "` sets `" + p.name() + "` after the object is built, which a `val` does not allow: " +
-                    "Spring, picocli and Mockito change the final field anyway, Micronaut leaves it as it was; " +
+                    "Spring, picocli and Mockito change the final field anyway, Micronaut and Quarkus leave it as it was; " +
                     "declare it with `var` or `late var`"));
         }
     }
