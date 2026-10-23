@@ -43,7 +43,8 @@ JDK 21 is required. `./gradlew check` builds and tests everything, including the
 (through the Maven wrapper) and the Gradle plugin functional tests. `./gradlew publishToMavenLocal`
 installs the runtime, the compiler and the Gradle plugin into `~/.m2/repository`; the Maven plugin
 and the archetype are Maven projects, installed with `./mvnw install` as
-[installation](docs/install.md#maven) shows.
+[installation](docs/install.md#maven) shows. `./gradlew check` also builds the library ports of the corpus and runs their tests; `./gradlew corpus` adds the
+applications (about 12 minutes; the first run downloads the frameworks).
 
 | Directory | Contents |
 |-----------|----------|
@@ -58,6 +59,7 @@ and the archetype are Maven projects, installed with `./mvnw install` as
 | `axl-intellij` | IntelliJ IDEA plugin. |
 | `tests/conformance` | Translation cases with expected Java, errors and output. |
 | `samples` | Gradle and Maven example projects. |
+| `corpus` | Ports of Java libraries and applications written in Axolotl, kept as a regression corpus ([corpus/README.md](corpus/README.md)). |
 
 ## License
 
