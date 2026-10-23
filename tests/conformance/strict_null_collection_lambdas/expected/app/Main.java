@@ -20,6 +20,6 @@ import java.util.TreeMap;
         names.removeIf(name -> name.isEmpty());
         names.replaceAll(name -> name.toUpperCase());
         names.forEach(name -> System.out.println(name + " " + name.length()));
-        System.out.println(counts + " " + copy);
+        System.out.println(counts.toString() + " " + copy);
     }
 }

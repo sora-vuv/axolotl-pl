@@ -1,0 +1,16 @@
+package app
+
+import java.util.List
+import java.util.Map
+import java.util.Set
+
+// `+` joins text: a list or map on its left would become text such as `[a]b`, which Kotlin's `list + item` does not
+// mean. Text on the left is text, as in `"items: " + xs`.
+fn main() {
+    val xs = List.of("a")
+    val ys = xs + "b"
+    println(ys)
+    println("items: " + xs + ", " + Set.of(1))
+    println(Map.of("a", 1) + "!")
+    println(Set.of(1) + "" + xs)
+}

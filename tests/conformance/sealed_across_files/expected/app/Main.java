@@ -13,7 +13,7 @@ import java.util.List;
         final List<Delta> deltas = List.of(new InsertDelta(List.of("a")), new DeleteDelta(List.of("b", "c")),
                 new Delta.ChangeDelta(List.of("d"), List.of("e", "f")), equal(List.of("g")), new Clash(List.of(), "both"));
         for (final var d : deltas) {
-            System.out.println(d.lines() + " " + size(d));
+            System.out.println(d.lines().toString() + " " + size(d));
         }
         System.out.println(UseFromJava.sizes());
         System.out.println(Delta.class.isSealed());

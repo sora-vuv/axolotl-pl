@@ -19,5 +19,5 @@ fn main() {
     names.removeIf({ name -> name.isEmpty() })
     names.replaceAll({ name -> name.toUpperCase() })
     names.forEach({ name -> println(name + " " + name.length()) })
-    println(counts + " " + copy)
+    println(counts.toString() + " " + copy)
 }

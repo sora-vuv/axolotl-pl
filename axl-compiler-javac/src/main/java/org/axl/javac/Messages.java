@@ -278,7 +278,7 @@ final class Messages {
         boolean operator = translated.contains("` cannot be applied to `") || translated.equals(ErrorProneMessages.BOXED_EQUALITY)
                 || translated.equals(ErrorProneMessages.BOXED_CHARACTER_EQUALITY)
                 || translated.startsWith("`==` tests whether") || translated.equals("division by zero")
-                || translated.startsWith("both sides of this expression");
+                || translated.startsWith("both sides of this expression") || translated.startsWith(TextPlus.START);
         Pattern anchor = anchor(translated, javaText);
         return new Placement(operator, anchor, anchor != null && anchor != TRY);
     }
@@ -862,6 +862,9 @@ final class Messages {
         }
         if (message.startsWith(ListAsValues.PREFIX)) {
             return new Translated(ErrorCode.JAVAC, message.substring(ListAsValues.PREFIX.length()));
+        }
+        if (message.startsWith(TextPlus.PREFIX)) {
+            return new Translated(ErrorCode.JAVAC, message.substring(TextPlus.PREFIX.length()));
         }
         if (message.startsWith(InitCycles.PREFIX)) {
             return new Translated(ErrorCode.INIT_ORDER, message.substring(InitCycles.PREFIX.length()));
