@@ -31,7 +31,8 @@ import org.junit.jupiter.api.TestFactory;
  * Runs every case in tests/conformance. A case has a `src` tree and any of:
  * `expected/` with the exact generated .java files, `expected.err` with the expected errors
  * (`CODE file:line:column: error: message`, one per line), `expected.out` with the output of the
- * `main` class named in `case.properties`, which may also set `inlineElvis=true`, `strictNull=true`, `paramChecks=false`,
+ * `main` class named in `case.properties`, which may also set `inlineElvis=true`, `strictNull=false` for the null mode
+ * that trusts Java code without nullness annotations (strict is the default), `paramChecks=false`,
  * `allOpen=<annotations>`, the canonical names, separated by commas, of annotations that open a class,
  * `trust=<names>`, the packages, classes and members, separated by commas, that strict null mode trusts,
  * `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
@@ -97,7 +98,7 @@ class ConformanceTest {
                 .options(new Options(Boolean.parseBoolean(props.getProperty("inlineElvis")),
                         Boolean.parseBoolean(props.getProperty("paramChecks", "true")))
                         .withAllOpen(Stream.of(props.getProperty("allOpen", "").split(",")).filter(a -> !a.isEmpty()).toList()))
-                .strictNull(Boolean.parseBoolean(props.getProperty("strictNull")))
+                .strictNull(Boolean.parseBoolean(props.getProperty("strictNull", "true")))
                 .trust(Stream.of(props.getProperty("trust", "").split(",")).filter(n -> !n.isEmpty()).toList())
                 .classpath(classpath)
                 .javacOptions(Stream.of(props.getProperty("javacOptions", "").split(" ")).filter(o -> !o.isEmpty()).toList())

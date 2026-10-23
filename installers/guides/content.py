@@ -287,9 +287,11 @@ def commands(t, p):
                                       "directory).",
                                       "Куда писать сгенерированные `.java` и `.axlmap` (по умолчанию: каталог из "
                                       "`-d`).")],
-            ["`--strict-null`", "run, check, build",
-             t("Treats values from Java code without nullness annotations as nullable.",
-               "Считает значения из Java-кода без аннотаций null-безопасности nullable.")],
+            ["`--no-strict-null`", "run, check, build",
+             t("Takes values from Java code without nullness annotations as non-null, as NullAway does; by default "
+               "they may be null until checked.",
+               "Считает значения из Java-кода без аннотаций null-безопасности не равными null, как NullAway; по "
+               "умолчанию они могут быть null, пока их не проверят.")],
             ["`--no-null-checks`", "run, check, build",
              t("Skips Error Prone and NullAway: faster, but nulls are not checked.",
                "Отключает Error Prone и NullAway: быстрее, но null не проверяется.")],

@@ -27,7 +27,7 @@ fn describe(o: Object) -> String {
     }
     if (o is Map.Entry<*, *>) {
         val entry: Map.Entry<*, *> = o
-        return "entry " + entry.getKey()
+        return "entry " + String.valueOf(entry.getKey())
     }
     if (o is java.util.Map) {
         val map: Map<*, *> = o

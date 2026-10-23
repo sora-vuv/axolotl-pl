@@ -1,0 +1,12 @@
+package app
+
+import lib.Legacy
+
+// With strict null mode turned off (`--no-strict-null`, `strictNull = false`), the results of a library's methods
+// without nullness annotations are taken as not null, as NullAway takes them; strict mode, the default, asks for a check.
+val greeting = Legacy.greeting("top")
+
+fn main() {
+    println(Legacy.greeting("Ann").length())
+    println(greeting)
+}

@@ -41,8 +41,10 @@ final class BuildCommand implements Callable<Integer> {
             "By default they check only the Java translated from Axolotl."})
     boolean checkJava;
 
-    @Option(names = "--strict-null", description = "Treat values from Java code without nullness annotations as nullable.")
-    boolean strictNull;
+    @Option(names = "--no-strict-null", negatable = true, description = {
+            "Strict null mode, the default: values from Java code without nullness annotations may be null until checked.",
+            "--no-strict-null takes them as non-null, as NullAway does."})
+    boolean strictNull = true;
 
     @Option(names = "--inline-elvis", description = "Expand `?:` at statement level without a lambda.")
     boolean inlineElvis;

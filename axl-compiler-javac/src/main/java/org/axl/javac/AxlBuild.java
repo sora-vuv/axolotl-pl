@@ -32,7 +32,7 @@ public final class AxlBuild {
     private Predicate<Path> skipped = file -> false;
     private boolean nullChecks = true;
     private boolean checkJava;
-    private boolean strictNull;
+    private boolean strictNull = true;
     private List<String> trusted = List.of();
     private Options options = Options.DEFAULT;
 
@@ -77,7 +77,7 @@ public final class AxlBuild {
         return this;
     }
 
-    /** Treats values from Java code without nullness annotations as nullable. */
+    /** Treats values from Java code without nullness annotations as nullable; on by default. */
     public AxlBuild strictNull(boolean enabled) {
         this.strictNull = enabled;
         return this;

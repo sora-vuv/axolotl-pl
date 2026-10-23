@@ -510,11 +510,13 @@ class CliTest {
     }
 
     @Test
-    void strictNullIsOffUnlessAsked(@TempDir Path tmp) {
+    void strictNullIsOnUnlessTurnedOff(@TempDir Path tmp) {
         String src = CASES.resolve("strict_null_errors/src").toString();
-        assertEquals(0, axl("build", src, "-d", tmp.resolve("lenient").toString()), err.toString());
-        assertEquals(1, axl("build", src, "-d", tmp.resolve("strict").toString(), "--strict-null"));
+        assertEquals(1, axl("build", src, "-d", tmp.resolve("strict").toString()));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("Main.axl:9:18: error: `name` may be null"), err.toString());
+        // Scripts written when it had to be asked for keep working.
+        assertEquals(1, axl("build", src, "-d", tmp.resolve("asked").toString(), "--strict-null"));
+        assertEquals(0, axl("build", src, "-d", tmp.resolve("lenient").toString(), "--no-strict-null"), err.toString());
     }
 
     @Test
@@ -526,13 +528,12 @@ class CliTest {
         // The build's own Java is trusted, a library's only when the build says so.
         Files.writeString(src.resolve("Spec.java"), "package app;\n\npublic class Spec {\n"
                 + "    public String name() {\n        return \"s\";\n    }\n}\n");
-        assertEquals(1, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("strict").toString(), "--strict-null",
-                "-cp", jar.toString()));
+        assertEquals(1, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("strict").toString(), "-cp", jar.toString()));
         String printed = out.toString(StandardCharsets.UTF_8) + err;
         assertTrue(printed.contains("Main.axl:7:"), printed);
         assertFalse(printed.contains("Main.axl:5:"), printed);
-        assertEquals(0, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("trusted").toString(), "--strict-null",
-                "-cp", jar.toString(), "--trust", "org.other,lib"), err.toString());
+        assertEquals(0, axl("build", tmp.resolve("src").toString(), "-d", tmp.resolve("trusted").toString(), "-cp", jar.toString(),
+                "--trust", "org.other,lib"), err.toString());
     }
 
     @Test

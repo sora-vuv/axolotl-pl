@@ -29,7 +29,7 @@ import java.util.function.Function;
         }
         if (o instanceof Map.Entry<?, ?> o$2) {
             final Map.Entry<?, ?> entry = o$2;
-            return "entry " + entry.getKey();
+            return "entry " + String.valueOf(entry.getKey());
         }
         if (o instanceof java.util.Map<?, ?> o$3) {
             final Map<?, ?> map = o$3;
