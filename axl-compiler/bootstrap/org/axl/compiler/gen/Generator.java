@@ -1233,6 +1233,9 @@ import org.axl.compiler.check.Whens;
         return Nulls.<List<String>>or(result, () -> List.of());
     }
     private String referenceThrowsOf(Decl.Function f, boolean overrides) {
+        if (Frameworks.isTestMethod(file, f.annotations())) {
+            return " throws Exception";
+        }
         if (!f.isPrivate()) {
             final var allowed = Nulls.map(options.references().get(Nulls.or(file.packageName(), () -> "")), $n1 -> $n1.get(f.name()));
             if (allowed != null && !overrides && !inInterface && (f.exprBody() != null || f.body() != null)) {

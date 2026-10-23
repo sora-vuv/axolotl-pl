@@ -1,0 +1,10 @@
+started
+skips failed: Stream closed
+missing
+catchesMissingFile failed: java.io.IOException: Stream closed
+failsWhenClosed failed: java.io.IOException: Stream closed
+read first
+readsFirstLine passed
+after skip bc
+usesResource passed
+readsMissingFile failed: java.nio.file.NoSuchFileException: /no/such/file

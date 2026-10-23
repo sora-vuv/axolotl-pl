@@ -77,6 +77,22 @@ private val SET_BY_REFLECTION: Set<String> = Set.of(
     "io.quarkus.test.InjectMock",
     "io.quarkus.test.junit.mockito.InjectMock")
 
+// The test and lifecycle methods of JUnit 5 and JUnit 4, which only the test engine calls and which may therefore throw
+// checked exceptions, as Java's `throws Exception` lets them.
+private val TEST_METHODS: Set<String> = Set.of(
+    "org.junit.jupiter.api.Test",
+    "org.junit.jupiter.params.ParameterizedTest",
+    "org.junit.jupiter.api.RepeatedTest",
+    "org.junit.jupiter.api.TestFactory",
+    "org.junit.jupiter.api.TestTemplate",
+    "org.junit.jupiter.api.BeforeEach",
+    "org.junit.jupiter.api.AfterEach",
+    "org.junit.jupiter.api.BeforeAll",
+    "org.junit.jupiter.api.AfterAll",
+    "org.junit.Test",
+    "org.junit.Before",
+    "org.junit.After")
+
 // The annotations of java.lang, which a file uses without an import.
 private val JAVA_LANG: Set<String> = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings")
 
@@ -125,6 +141,10 @@ fn setByReflection(file: SourceFile, annotations: List<Decl.Annotation>) -> Decl
     }
     return null
 }
+
+/** A method of JUnit's test engine, by the annotations written on it: its Java declares `throws Exception`. */
+fn isTestMethod(file: SourceFile, annotations: List<Decl.Annotation>) -> Boolean =
+    annotations |> anyMatch { a -> TEST_METHODS.contains(qualifiedAnnotation(file, a.name())) }
 
 private fn carries(file: SourceFile, annotations: List<Decl.Annotation>, classes: JavaClasses, wanted: Set<String>) -> Boolean {
     val seen = HashSet<String>()

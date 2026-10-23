@@ -1297,6 +1297,9 @@ class Generator(
     }
 
     private fn referenceThrowsOf(f: Decl.Function, overrides: Boolean) -> String {
+        if (Frameworks.isTestMethod(file, f.annotations())) {
+            return " throws Exception"
+        }
         if (!f.isPrivate()) {
             val allowed = options.references().get(file.packageName() ?: "")?.get(f.name())
             if (allowed != null && !overrides && !inInterface && (f.exprBody() != null || f.body() != null)) {

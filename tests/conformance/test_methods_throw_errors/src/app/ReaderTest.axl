@@ -1,0 +1,22 @@
+package app
+
+import java.io.StringReader
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+class ReaderTest {
+    @BeforeEach
+    fn open() {
+        Thread.sleep(1L)
+    }
+
+    // A helper of the tests is a function like any other.
+    fn read(text: String) -> Int = StringReader(text).read()
+
+    // A lambda keeps the rule of its interface.
+    @Test
+    fn sleepsInLambda() {
+        val r: Runnable = { -> Thread.sleep(1L) }
+        r.run()
+    }
+}

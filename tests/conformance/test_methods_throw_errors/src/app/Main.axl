@@ -1,0 +1,8 @@
+package app
+
+// A direct call of a test method handles what it throws.
+fn main() {
+    val test = ReaderTest()
+    test.open()
+    println(test.read("a"))
+}

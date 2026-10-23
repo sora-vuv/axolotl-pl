@@ -58,6 +58,19 @@ import org.axl.compiler.ast.SourceFile;
             "org.springframework.test.context.bean.override.mockito.MockitoBean",
             "io.quarkus.test.InjectMock",
             "io.quarkus.test.junit.mockito.InjectMock");
+    private static final Set<String> TEST_METHODS = Set.of(
+            "org.junit.jupiter.api.Test",
+            "org.junit.jupiter.params.ParameterizedTest",
+            "org.junit.jupiter.api.RepeatedTest",
+            "org.junit.jupiter.api.TestFactory",
+            "org.junit.jupiter.api.TestTemplate",
+            "org.junit.jupiter.api.BeforeEach",
+            "org.junit.jupiter.api.AfterEach",
+            "org.junit.jupiter.api.BeforeAll",
+            "org.junit.jupiter.api.AfterAll",
+            "org.junit.Test",
+            "org.junit.Before",
+            "org.junit.After");
     private static final Set<String> JAVA_LANG = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings");
     /**
      * Whether the class or one of its methods carries an annotation of the presets or of `extra`, the build's own, or
@@ -111,6 +124,12 @@ import org.axl.compiler.ast.SourceFile;
             }
         }
         return null;
+    }
+    /** A method of JUnit's test engine, by the annotations written on it: its Java declares `throws Exception`. */
+    public static boolean isTestMethod(SourceFile file, List<Decl.Annotation> annotations) {
+        Nulls.param(file, "file");
+        Nulls.param(annotations, "annotations");
+        return annotations.stream().anyMatch(a -> TEST_METHODS.contains(qualifiedAnnotation(file, a.name())));
     }
     private static boolean carries(SourceFile file, List<Decl.Annotation> annotations, JavaClasses classes, Set<String> wanted) {
         final var seen = new HashSet<String>();
