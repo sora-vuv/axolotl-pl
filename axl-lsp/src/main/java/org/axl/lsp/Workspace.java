@@ -219,20 +219,20 @@ final class Workspace {
 
     private void updateWith(String uri, List<String> texts) {
         String newest = texts.getLast();
-        if (!parses(uri, newest)) {
-            texts.reversed().stream().skip(1).filter(text -> parses(uri, text)).findFirst()
-                    .ifPresent(text -> rememberParsed(new Document(uri, text, project, this::draftsOf, this::siblingsOf)));
+        SourceParser.Result parse = Document.parse(uri, newest);
+        if (parse.file() == null) {
+            texts.reversed().stream().skip(1).map(text -> new Document(uri, text, project, this::draftsOf, this::siblingsOf))
+                    .filter(d -> d.ast != null).findFirst().ifPresent(this::rememberParsed);
         }
-        update(uri, newest);
-    }
-
-    private static boolean parses(String uri, String text) {
-        String className = Translator.className(Path.of(URI.create(uri)).getFileName().toString());
-        return SourceParser.parse(uri, className, text).file() != null;
+        update(uri, newest, parse);
     }
 
     void update(String uri, String text) {
-        Document document = new Document(uri, text, project, this::draftsOf, this::siblingsOf);
+        update(uri, text, null);
+    }
+
+    private void update(String uri, String text, SourceParser.Result parse) {
+        Document document = new Document(uri, text, project, this::draftsOf, this::siblingsOf, parse);
         open.put(uri, document);
         rememberParsed(document);
         publish(document);

@@ -54,6 +54,11 @@ final class Document {
     }
 
     Document(String uri, String text, ProjectModel project, Function<Module, Path> drafts, Siblings siblings) {
+        this(uri, text, project, drafts, siblings, null);
+    }
+
+    /** parse: the text as {@link #parse} gives it, or null to parse it here; parsing a long file with errors takes long. */
+    Document(String uri, String text, ProjectModel project, Function<Module, Path> drafts, Siblings siblings, SourceParser.Result parse) {
         this.uri = uri;
         this.path = Path.of(URI.create(uri));
         this.text = text;
@@ -63,15 +68,20 @@ final class Document {
             bmpOnly[i] = lines.get(i).chars().noneMatch(c -> Character.isSurrogate((char) c));
         }
         this.tokens = indexed(new AxolotlLexer(CharStreams.fromString(text)).getAllTokens());
-        String className = Translator.className(path.getFileName().toString());
-        SourceFile parsed = SourceParser.parse(uri, className, text).file();
+        SourceParser.Result syntax = parse != null ? parse : parse(uri, text);
+        SourceFile parsed = syntax.file();
         this.module = project.moduleOf(path, parsed != null && parsed.packageName() != null ? parsed.packageName() : "");
         Path root = module.axlRootOf(path);
         this.sourcePath = (root != null ? root.relativize(path) : path.getFileName()).toString().replace('\\', '/');
         this.options = options(module, drafts.apply(module)).withSiblings(siblings.of(module, path));
         // The declarations of the other files of the package that the file names are its imports too.
         this.ast = parsed == null ? null : SamePackage.withImports(parsed, options.siblings(), text).file();
-        this.translation = Translator.translate(sourcePath, uri, text, options);
+        this.translation = Translator.translate(sourcePath, uri, text, syntax, options);
+    }
+
+    /** The parse the translation of a document starts with. */
+    static SourceParser.Result parse(String uri, String text) {
+        return SourceParser.parse(uri, Translator.className(Path.of(URI.create(uri)).getFileName().toString()), text);
     }
 
     /**
