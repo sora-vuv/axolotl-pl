@@ -5,6 +5,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.util.PsiTreeUtil;
 import org.axl.intellij.AxlFileType;
+import org.axl.intellij.refactor.AxlNamesValidator;
 
 /** Creates PSI from text, for refactorings and quick fixes. */
 public final class AxlPsiFactory {
@@ -15,8 +16,9 @@ public final class AxlPsiFactory {
         return (AxlFile) PsiFileFactory.getInstance(project).createFileFromText("dummy.axl", AxlFileType.INSTANCE, text);
     }
 
+    /** A name, in backticks when it is a word of Axolotl. */
     public static PsiElement identifier(Project project, String name) {
-        AxlFunction function = file(project, "package p\nfn " + name + "() {}\n").functions().getFirst();
+        AxlFunction function = file(project, "package p\nfn " + AxlNamesValidator.quoted(name) + "() {}\n").functions().getFirst();
         return function.getNameIdentifier();
     }
 

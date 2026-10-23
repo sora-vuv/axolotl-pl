@@ -12,14 +12,14 @@ import org.axl.compiler.parse.AxolotlLexer;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Names Axolotl accepts: one identifier token of the Axolotl lexer without `$`, and no Axolotl or
- * Java keyword, including the restricted identifiers the translator rejects.
+ * Names Axolotl accepts: one identifier token of the Axolotl lexer without `$`, or a word of Axolotl
+ * that Java does not reserve, such as `when`, which is written in backticks; no Java keyword,
+ * including the restricted identifiers the translator rejects.
  */
 public final class AxlNamesValidator implements NamesValidator {
 
-    private static final Set<String> KEYWORDS = Set.of("package", "import", "fn", "val", "var", "private", "return",
-            "if", "else", "while", "for", "is", "when", "class", "enum", "interface", "throw", "try", "attempt", "true", "false", "null",
-            "yield", "record", "sealed", "permits", "_");
+    /** Java's restricted identifiers, which the generated code cannot use as names; the keywords come from SourceVersion. */
+    private static final Set<String> KEYWORDS = Set.of("var", "yield", "record", "sealed", "permits", "_");
 
     /** The words the lexer takes as keywords; a name like one, such as Mockito's `when`, is written in backticks. */
     private static final Set<String> LEXER_KEYWORDS = IntStream.rangeClosed(1, AxolotlLexer.VOCABULARY.getMaxTokenType())
@@ -40,6 +40,9 @@ public final class AxlNamesValidator implements NamesValidator {
 
     @Override
     public boolean isIdentifier(@NotNull String name, Project project) {
+        if (LEXER_KEYWORDS.contains(name)) {
+            return !isKeyword(name, project);
+        }
         AxolotlLexer lexer = new AxolotlLexer(CharStreams.fromString(name));
         lexer.removeErrorListeners();
         List<? extends Token> tokens = lexer.getAllTokens();

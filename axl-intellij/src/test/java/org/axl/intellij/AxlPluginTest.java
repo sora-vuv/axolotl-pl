@@ -461,10 +461,10 @@ public class AxlPluginTest extends LightJavaCodeInsightFixtureTestCase {
 
     public void testAcceptsOnlyAxolotlNamesForRenaming() {
         AxlNamesValidator validator = new AxlNamesValidator();
-        for (String name : List.of("x1", "gr\u00f6\u00dfe", "_count", "data", "in")) {
+        for (String name : List.of("x1", "gr\u00f6\u00dfe", "_count", "data", "in", "fn", "is", "when")) {
             assertTrue(name, validator.isIdentifier(name, getProject()));
         }
-        for (String name : List.of("record", "yield", "sealed", "permits", "fn", "class", "is", "when", "interface", "for", "a\u20ac", "a$b", "1a", "a b")) {
+        for (String name : List.of("record", "yield", "sealed", "permits", "var", "class", "interface", "for", "true", "a\u20ac", "a$b", "1a", "a b")) {
             assertFalse(name, validator.isIdentifier(name, getProject()));
         }
     }

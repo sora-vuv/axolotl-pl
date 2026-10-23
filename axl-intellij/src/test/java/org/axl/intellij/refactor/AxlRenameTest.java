@@ -121,6 +121,12 @@ public class AxlRenameTest extends LightJavaCodeInsightFixtureTestCase {
         assertConflict(() -> myFixture.renameElement(axl.functions().getFirst(), "h"), "`h` is used already where the name is, at Shapes.axl:10");
     }
 
+    public void testWritesANewNameThatIsAWordOfAxolotlInBackticks() {
+        myFixture.configureByText("Main.axl", "package app\n\nfn check(x: Int) -> Int = x\n\nfn main() {\n    println(check(1))\n}\n");
+        myFixture.renameElement(((AxlFile) myFixture.getFile()).functions().getFirst(), "when");
+        myFixture.checkResult("package app\n\nfn `when`(x: Int) -> Int = x\n\nfn main() {\n    println(`when`(1))\n}\n");
+    }
+
     private static void assertConflict(Runnable rename, String message) {
         try {
             rename.run();
