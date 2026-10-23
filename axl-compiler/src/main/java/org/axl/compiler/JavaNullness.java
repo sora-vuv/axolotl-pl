@@ -68,6 +68,15 @@ public final class JavaNullness {
             "java.util.jar.Attributes.getValue/1", "java.sql.ResultSet.getString/1", "java.sql.ResultSet.getObject/1",
             "java.sql.ResultSet.getObject/2", "java.sql.ResultSet.getBigDecimal/1", "java.sql.ResultSet.getDate/1",
             "java.sql.ResultSet.getTime/1", "java.sql.ResultSet.getTimestamp/1", "java.sql.ResultSet.getBytes/1",
+            // A node that has no text, a list without that index, an attribute that is not there.
+            "org.w3c.dom.Node.getTextContent/0", "org.w3c.dom.Node.getNodeValue/0", "org.w3c.dom.Node.getParentNode/0",
+            "org.w3c.dom.Node.getFirstChild/0", "org.w3c.dom.Node.getLastChild/0", "org.w3c.dom.Node.getPreviousSibling/0",
+            "org.w3c.dom.Node.getNextSibling/0", "org.w3c.dom.Node.getAttributes/0", "org.w3c.dom.Node.getNamespaceURI/0",
+            "org.w3c.dom.Node.getPrefix/0", "org.w3c.dom.Node.getLocalName/0", "org.w3c.dom.NodeList.item/1",
+            "org.w3c.dom.NamedNodeMap.item/1", "org.w3c.dom.NamedNodeMap.getNamedItem/1", "org.w3c.dom.NamedNodeMap.getNamedItemNS/2",
+            "org.w3c.dom.Element.getAttributeNode/1", "org.w3c.dom.Element.getAttributeNodeNS/2",
+            "org.w3c.dom.Document.getDocumentElement/0", "org.w3c.dom.Document.getDoctype/0",
+            "org.w3c.dom.Document.getElementById/1", "org.w3c.dom.Attr.getOwnerElement/0",
             // An exception made without a message or a cause has none.
             "java.lang.Throwable.getMessage/0", "java.lang.Throwable.getLocalizedMessage/0", "java.lang.Throwable.getCause/0");
 
@@ -101,7 +110,7 @@ public final class JavaNullness {
             "java.nio.charset.Charset", "java.nio.charset.StandardCharsets", "java.net.URLEncoder", "java.net.URLDecoder");
     // Packages none of whose methods return null: values of java.time and java.math, formats of java.text.
     private static final Set<String> NEVER_NULL_PACKAGES = Set.of("java.time", "java.time.format", "java.time.temporal",
-            "java.time.chrono", "java.time.zone", "java.text", "java.math", "java.net.http");
+            "java.time.chrono", "java.time.zone", "java.text", "java.math", "java.net.http", "javax.xml.parsers", "org.w3c.dom");
     // The methods of those classes and packages that do return null when there is nothing to give, by name or by
     // name and number of parameters: a numbered or named group may match nothing, the whole match `group()` may not;
     // a closed reader has no encoding, a frame may have no file, and a default given to `Objects.toString` may be null.
@@ -119,7 +128,25 @@ public final class JavaNullness {
             "java.lang.StackTraceElement.getFileName", "java.lang.StackTraceElement.getModuleName",
             "java.lang.StackTraceElement.getModuleVersion", "java.lang.StackTraceElement.getClassLoaderName",
             "java.nio.file.Files.getFileAttributeView", "java.text.AttributedCharacterIterator.getAttribute",
-            "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2");
+            "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2",
+            // The schema and the settings of a JAXP factory or parser may not have been set. In the DOM, a node has no value,
+            // parent, siblings, attributes, namespace or document when its kind has none; `getTextContent` is null for a
+            // document or a document type, `item` for an index out of range, and `getAttributeNode` for an absent attribute.
+            "javax.xml.parsers.DocumentBuilderFactory.getSchema", "javax.xml.parsers.SAXParserFactory.getSchema",
+            "javax.xml.parsers.DocumentBuilder.getSchema", "javax.xml.parsers.SAXParser.getSchema",
+            "javax.xml.parsers.DocumentBuilderFactory.getAttribute", "javax.xml.parsers.SAXParser.getProperty",
+            "org.w3c.dom.Node.getNodeValue", "org.w3c.dom.Node.getParentNode", "org.w3c.dom.Node.getFirstChild",
+            "org.w3c.dom.Node.getLastChild", "org.w3c.dom.Node.getPreviousSibling", "org.w3c.dom.Node.getNextSibling",
+            "org.w3c.dom.Node.getAttributes", "org.w3c.dom.Node.getOwnerDocument", "org.w3c.dom.Node.getNamespaceURI",
+            "org.w3c.dom.Node.getPrefix", "org.w3c.dom.Node.getLocalName", "org.w3c.dom.Node.getBaseURI",
+            "org.w3c.dom.Node.getTextContent", "org.w3c.dom.Node.getUserData", "org.w3c.dom.Node.getFeature",
+            "org.w3c.dom.NodeList.item", "org.w3c.dom.NamedNodeMap.item", "org.w3c.dom.NamedNodeMap.getNamedItem",
+            "org.w3c.dom.NamedNodeMap.getNamedItemNS", "org.w3c.dom.Element.getAttributeNode",
+            "org.w3c.dom.Element.getAttributeNodeNS", "org.w3c.dom.Attr.getOwnerElement",
+            "org.w3c.dom.Document.getDocumentElement", "org.w3c.dom.Document.getDoctype", "org.w3c.dom.Document.getElementById",
+            "org.w3c.dom.Document.getInputEncoding", "org.w3c.dom.Document.getXmlEncoding", "org.w3c.dom.Document.getDocumentURI",
+            "org.w3c.dom.Document.adoptNode", "org.w3c.dom.DocumentType.getPublicId", "org.w3c.dom.DocumentType.getSystemId",
+            "org.w3c.dom.DocumentType.getInternalSubset");
     // Collection views, iterators and copies, which every implementation gives, and what the documentation of the
     // others promises: the keys of a Properties, a newly allocated buffer, the columns of a result set, the type of an
     // annotation, the random generator of the current thread, and the URL of a URI and its stream, which throw instead.
@@ -140,7 +167,9 @@ public final class JavaNullness {
             "java.util.Properties.stringPropertyNames/0", "java.nio.charset.CharsetEncoder.encode/1",
             "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0",
             "java.lang.annotation.Annotation.annotationType/0", "java.util.concurrent.ThreadLocalRandom.current/0",
-            "java.net.URI.toURL/0", "java.net.URL.openStream/0");
+            "java.net.URI.toURL/0", "java.net.URL.openStream/0",
+            // The thread a builder makes, started or not, and its factory.
+            "java.lang.Thread.Builder.start/1", "java.lang.Thread.Builder.unstarted/1", "java.lang.Thread.Builder.factory/0");
     // Trusted members whose result holds no null although its type says nothing of the elements, as the
     // `Enumeration<?>` of the keys of a Properties, which a Hashtable never has null. Found through the supertypes.
     private static final Set<String> NEVER_NULL_ELEMENTS = Set.of("java.util.Properties.propertyNames/0");
