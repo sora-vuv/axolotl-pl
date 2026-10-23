@@ -29,10 +29,14 @@ final class ErrorProneMessages {
     /** What CharacterEquality adds to the finding about boxed values when both are characters. */
     static final String CHARACTER_OPERANDS = "Both operands are characters. ";
 
+    /** Put before an InfiniteRecursion finding by HiddenStatics, with the method hidden: `Hides Owner.name. `. */
+    static final String HIDES = "Hides ";
+
     /** The check that evaluates a call with constant arguments, such as `LocalDate.parse("2026-13-40")`. */
     static final String ALWAYS_THROWS = "AlwaysThrows";
 
     private static final Pattern TAG = Pattern.compile("^\\[(\\w+)] ");
+    private static final Pattern HIDDEN = Pattern.compile("^\\[InfiniteRecursion] " + HIDES + "(\\w+)\\.(\\w+)\\. ");
     private static final Pattern ALWAYS_FAILS = Pattern.compile("^\\[AlwaysThrows] This call will fail at runtime with an? (\\w+)(?:: (.*))?$");
     private static final Pattern DIVISION_BY_ZERO = Pattern.compile("[/%]\\s*0[lL]?\\b(?!\\.)");
     private static final Pattern IDENTITY = Pattern.compile("^\\[IdentityBinaryExpression] .*equivalent to `(.+?)`");
@@ -114,8 +118,14 @@ final class ErrorProneMessages {
                 yield "the exception is created but not thrown; write `throw " + (created.find() ? created.group(1) : "E")
                         + "(...)`";
             }
-            case "InfiniteRecursion" -> "this function always calls itself, so it never ends; return without the call "
-                    + "in some case";
+            case "InfiniteRecursion" -> {
+                Matcher hidden = HIDDEN.matcher(message);
+                yield hidden.find() ? "this function calls itself, not `" + hidden.group(1) + "." + hidden.group(2) + "`: in a "
+                        + "file named after a type, a top-level function is a static method of that type and hides the static "
+                        + "method of the same name that the type inherits; give the function another name or move it to "
+                        + "another file"
+                        : "this function always calls itself, so it never ends; return without the call in some case";
+            }
             case "MathRoundIntLong" -> "`Math.round` of a whole number turns it into a `Float` first, which can change "
                     + "large values; remove `Math.round`";
             case "CompareToZero" -> "compare the result of `compareTo` with 0, as in `a.compareTo(b) > 0`; it need not be "

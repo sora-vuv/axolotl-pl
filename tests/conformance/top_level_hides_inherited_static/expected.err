@@ -1,0 +1,2 @@
+AXL100 app/Item.axl:6:27: error: this function calls itself, not `Entity.count`: in a file named after a type, a top-level function is a static method of that type and hides the static method of the same name that the type inherits; give the function another name or move it to another file
+AXL100 app/Item.axl:10:26: error: this function always calls itself, so it never ends; return without the call in some case

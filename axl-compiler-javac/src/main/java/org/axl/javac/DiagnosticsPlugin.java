@@ -99,6 +99,7 @@ public final class DiagnosticsPlugin implements Plugin {
             new CharacterEquality((BasicJavacTask) task);
             new RecordComponents((BasicJavacTask) task);
             new FrameworkCalls((BasicJavacTask) task);
+            new HiddenStatics((BasicJavacTask) task);
         }
         NullChecker nullChecker = new NullChecker(task, strict, trusted, nullAwayReports);
         InitCycles initCycles = new InitCycles(task);
