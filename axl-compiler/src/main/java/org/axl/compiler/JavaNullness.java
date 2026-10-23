@@ -102,7 +102,8 @@ public final class JavaNullness {
     private static final Set<String> NEVER_NULL_PACKAGES = Set.of("java.time", "java.time.format", "java.time.temporal",
             "java.time.chrono", "java.time.zone", "java.text", "java.math", "java.net.http");
     // The methods of those classes and packages that do return null when there is nothing to give, by name or by
-    // name and number of parameters: a numbered or named group may match nothing, the whole match `group()` may not.
+    // name and number of parameters: a numbered or named group may match nothing, the whole match `group()` may not;
+    // a closed reader has no encoding, a frame may have no file, and a default given to `Objects.toString` may be null.
     private static final Set<String> NULLABLE_IN_TRUSTED = Set.of(
             "java.util.Scanner.findInLine", "java.util.Scanner.findWithinHorizon",
             "java.util.regex.Matcher.group/1", "java.util.regex.MatchResult.group/1", "java.io.BufferedReader.readLine",
@@ -111,7 +112,13 @@ public final class JavaNullness {
             "java.nio.file.Path.getParent", "java.nio.file.Path.getRoot", "java.util.concurrent.ForkJoinPool.getUncaughtExceptionHandler",
             "java.time.format.DateTimeFormatter.getZone", "java.time.format.DateTimeFormatter.getResolverFields",
             "java.time.chrono.Chronology.getCalendarType", "java.time.zone.ZoneRules.getTransition",
-            "java.time.zone.ZoneRules.nextTransition", "java.time.zone.ZoneRules.previousTransition");
+            "java.time.zone.ZoneRules.nextTransition", "java.time.zone.ZoneRules.previousTransition",
+            "java.io.InputStreamReader.getEncoding", "java.io.OutputStreamWriter.getEncoding", "java.util.Scanner.ioException",
+            "java.util.Formatter.ioException", "java.util.Locale.getExtension", "java.util.Locale.getUnicodeLocaleType",
+            "java.lang.StackTraceElement.getFileName", "java.lang.StackTraceElement.getModuleName",
+            "java.lang.StackTraceElement.getModuleVersion", "java.lang.StackTraceElement.getClassLoaderName",
+            "java.nio.file.Files.getFileAttributeView", "java.text.AttributedCharacterIterator.getAttribute",
+            "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2");
     // Collection views, iterators and copies, which every implementation gives, and what the documentation of the
     // others promises: the keys of a Properties, a newly allocated buffer, the columns of a result set. Found through
     // the supertypes.
@@ -134,6 +141,7 @@ public final class JavaNullness {
     // is not null, `getProperty("k", null)` may be. Found through the supertypes.
     private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
             "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2",
+            "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2",
             "io.javalin.validation.Validator.getOrDefault/1");
     // A method declared to return an Optional gives an empty one for nothing: "a variable whose type is Optional should
     // never itself be null", says the documentation of Optional.
