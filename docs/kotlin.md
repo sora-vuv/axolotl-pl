@@ -26,6 +26,10 @@ Axolotl form; this page lists them in one place.
 | `xs.forEach { }` | `xs \|> forEach { }` or `xs.forEach({ ... })` |
 | `xs.joinToString(", ")`, `xs.groupBy { }`, `xs.sumOf { }` | `xs \|> join(", ")`, `xs \|> groupBy { }`, `xs \|> map { } \|> sum` |
 | `try { ... } catch (e: IOException) { ... }` | `attempt X else e -> ...`, a `Result`, and `try r` to pass on its `Err` |
+| `try { ... } finally { ... }` | `use (Cleanup(...)) { ... }` with a class whose `close()` does the cleanup ([Recipes](recipes.md#run-work-concurrently)) |
+| `synchronized(lock) { ... }`, `@Synchronized` | a `ReentrantLock` and `use (hold(lock)) { ... }`, or a class of `java.util.concurrent` |
+| `"""text"""` | `"line one\n" + "line two"`: there are no raw strings |
+| `a shl 1`, `a and b` | no bit operators: a multiplication, a `Set` or `java.util.BitSet`, or a small Java class |
 | `require(x > 0)` in `init` | `init { if (x <= 0) { throw IllegalArgumentException("...") } }` in a data class |
 | `lateinit var spec: Spec` | `late var spec: Spec` |
 | `val x: Int by lazy { ... }` | a function, or a value computed in the constructor |

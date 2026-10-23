@@ -133,6 +133,74 @@ axl {
 `--trust com.example.client` does the same for `axl`. A lambda parameter written with its type, `{ ex: HttpExchange
 -> ... }`, is not null and is checked when Java calls the lambda.
 
+## Run work concurrently
+
+Java's concurrency classes are used as they are. A lambda cannot change a `var`, so counters that threads share are
+`AtomicInteger` or `LongAdder`. Axolotl has no `finally` and no `synchronized`: what must happen at the end of a block,
+such as giving back a permit or unlocking a lock, is the `close()` of a small class in `use`:
+
+```axl
+class Permit(private val gate: Semaphore) : AutoCloseable {
+    fn close() {
+        gate.release()
+    }
+}
+
+class Locked(private val lock: Lock) : AutoCloseable {
+    fn close() {
+        lock.unlock()
+    }
+}
+
+fn hold(lock: Lock) -> Locked {
+    lock.lock()
+    return Locked(lock)
+}
+
+fn limited(gate: Semaphore, url: String) -> Int {
+    attempt gate.acquire() else e -> return -1
+    use (Permit(gate)) {
+        return fetch(url)
+    }
+}
+
+fn main() {
+    val done = AtomicInteger()
+    val lock = ReentrantLock()
+    val lines = ArrayList<String>()
+    val gate = Semaphore(2)
+    use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        val futures = List.of("a", "bb", "ccc") |> map { url ->
+            CompletableFuture.supplyAsync({ -> limited(gate, url) }, executor)
+                .thenAccept({ n ->
+                    done.incrementAndGet()
+                    use (hold(lock)) {
+                        lines.add(url + " " + n)
+                    }
+                })
+        }
+        CompletableFuture.allOf(futures).join()
+    }
+}
+```
+
+`attempt` restores the thread's interrupt flag when it catches an `InterruptedException`, as Java code should and
+often forgets. A `Callable` lambda, `executor.submit({ -> fetch(url) })`, may throw checked exceptions; a `Runnable`
+one handles them with `attempt`. `Future.get()` throws two checked exceptions, so its handler takes both and tells
+them apart:
+
+```axl
+fn describe(e: Exception) -> String {
+    if (e is ExecutionException) {
+        return "failed: " + (e.getCause()?.getMessage() ?: "unknown")
+    }
+    return "interrupted"
+}
+
+val answer = attempt future.get() else e -> describe(e)
+val text: String = answer.fold({ n -> "got " + n }, { error -> error })
+```
+
 ## Test with JUnit 5 and AssertJ
 
 ```kotlin
@@ -163,4 +231,5 @@ class OrdersTest {
 }
 ```
 
-A failing assertion reports the `.axl` file and line. More in [Frameworks](frameworks.md#junit-and-mockito).
+`assertInstanceOf(Rejected.class, check)` takes a sealed result apart in a test: it fails when the value is another
+kind and gives it as that kind. A failing assertion reports the `.axl` file and line. More in [Frameworks](frameworks.md#junit-and-mockito).

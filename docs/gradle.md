@@ -24,6 +24,30 @@ plugins {
 ```
 
 Put `.axl` files in `src/main/axl` and `src/test/axl`, next to `src/main/java`.
+
+To take Axolotl from another Maven repository than `mavenLocal()`, such as a company repository or a directory, name it
+in both blocks, for the plugin and for the libraries the plugin adds:
+
+```kotlin
+pluginManagement {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri("https://repo.example.com/axolotl") } }
+            filter { includeGroup("org.axl"); includeGroup("org.axl.lang") }
+        }
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri("https://repo.example.com/axolotl") } }
+            filter { includeGroup("org.axl") }
+        }
+        mavenCentral()
+    }
+}
+```
 Gradle 8.5 or newer and Java 21 are required; the configuration cache is supported.
 
 ## What the plugin does
