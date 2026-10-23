@@ -609,11 +609,21 @@ private fn leftFold(ctx: ParserRuleContext, operands: List<Expr>) -> Expr {
     var result = operands.getFirst()
     var i = 1
     while (i < operands.size()) {
-        result = Binary(result.pos, operators.get(i - 1), result, operands.get(i))
+        result = Binary(result.pos, nullTested(operators.get(i - 1), result, operands.get(i)), result, operands.get(i))
         i += 1
     }
     return result
 }
+
+/** `x === null` is `x == null`: null is the same object only as itself, so the null checks of the compiler need one form. */
+private fn nullTested(op: String, left: Expr, right: Expr) -> String {
+    if ((op != "===" && op != "!==") || !(isNullLiteral(left) || isNullLiteral(right))) {
+        return op
+    }
+    return op.substring(0, 2)
+}
+
+private fn isNullLiteral(e: Expr) -> Boolean = e is Expr.Literal && e.text == "null"
 
 private fn buildPrefix(ctx: PrefixExpressionContext) -> Expr = when (ctx) {
     is UnaryExpressionContext -> buildUnary(ctx)

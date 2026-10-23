@@ -731,8 +731,8 @@ public final class SourceParser {
         return switch (token.getType()) {
             case AxolotlLexer.PLUS, AxolotlLexer.MINUS, AxolotlLexer.STAR, AxolotlLexer.SLASH, AxolotlLexer.PERCENT,
                  AxolotlLexer.ANDAND, AxolotlLexer.OROR, AxolotlLexer.ELVIS, AxolotlLexer.EQ, AxolotlLexer.NEQ,
-                 AxolotlLexer.LE, AxolotlLexer.GE, AxolotlLexer.ASSIGN, AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT,
-                 AxolotlLexer.PIPE, AxolotlLexer.ARROW -> true;
+                 AxolotlLexer.IDENTICAL, AxolotlLexer.NOT_IDENTICAL, AxolotlLexer.LE, AxolotlLexer.GE, AxolotlLexer.ASSIGN,
+                 AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.PIPE, AxolotlLexer.ARROW -> true;
             default -> false;
         };
     }

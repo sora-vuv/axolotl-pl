@@ -1132,12 +1132,23 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
     private void equality(Expr.Binary e) {
-        if (!java.util.Objects.equals(e.op(), "==") && !java.util.Objects.equals(e.op(), "!=")) {
+        final var identity = java.util.Objects.equals(e.op(), "===") || java.util.Objects.equals(e.op(), "!==");
+        if (!java.util.Objects.equals(e.op(), "==") && !java.util.Objects.equals(e.op(), "!=") && !identity) {
             return;
         }
         final var inference = new TypeInference(file, knownTypes(true), siblings);
         inference.classes = classes;
         final var equality = new Equality(file, siblings, classes, openTypeParams);
+        if (identity) {
+            if (equality.hasNoIdentity(e.left(), inference.of(e.left()), e.right(), inference.of(e.right()))) {
+                final var plain = e.op().substring(0, 2);
+                error(e.pos(), ErrorCode.SYNTAX, "`" + e.op() + "` tests whether two references are the same object, which a number, " +
+                        "a boolean or a character is not; write `" +
+                        plain +
+                        "`");
+            }
+            return;
+        }
         final var problem = equality.problem(e.op(), e.left(), inference.of(e.left()), e.right(), inference.of(e.right()));
         if (problem != null) {
             error(e.pos(), ErrorCode.SYNTAX, problem);

@@ -92,8 +92,6 @@ final class Habits {
     private static String symbol(List<Token> tokens, int i) {
         int next = type(tokens, SourceParser.nextCode(tokens, i));
         return switch (tokens.get(i).getType()) {
-            case AxolotlLexer.EQ, AxolotlLexer.NEQ -> followedBy(tokens, i, AxolotlLexer.ASSIGN)
-                    ? "Axolotl has no `===` or `!==`; `==` and `!=` compare values" : null;
             case AxolotlLexer.STAR -> followedBy(tokens, i, AxolotlLexer.STAR) && type(tokens, i - 1) != AxolotlLexer.DOT
                     ? "Axolotl has no `**`; use `Math.pow(a, b)`" : null;
             case AxolotlLexer.COMMA -> endsListOnItsLine(tokens, i) ? "a `,` after the last item is allowed only in a list written "

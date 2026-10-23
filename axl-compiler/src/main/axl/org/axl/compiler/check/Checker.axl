@@ -1197,12 +1197,21 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
     private fn equality(e: Expr.Binary) {
-        if (e.op != "==" && e.op != "!=") {
+        val identity = e.op == "===" || e.op == "!=="
+        if (e.op != "==" && e.op != "!=" && !identity) {
             return
         }
         val inference = TypeInference(file, knownTypes(true), siblings)
         inference.classes = classes
         val equality = Equality(file, siblings, classes, openTypeParams)
+        if (identity) {
+            if (equality.hasNoIdentity(e.left, inference.of(e.left), e.right, inference.of(e.right))) {
+                val plain = e.op.substring(0, 2)
+                error(e.pos, ErrorCode.SYNTAX, "`" + e.op + "` tests whether two references are the same object, which a number, " +
+                    "a boolean or a character is not; write `" + plain + "`")
+            }
+            return
+        }
         val problem = equality.problem(e.op, e.left, inference.of(e.left), e.right, inference.of(e.right))
         if (problem != null) {
             error(e.pos, ErrorCode.SYNTAX, problem)

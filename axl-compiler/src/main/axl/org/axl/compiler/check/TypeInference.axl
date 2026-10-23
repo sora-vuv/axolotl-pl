@@ -629,7 +629,7 @@ private fn simpleName(name: String) -> String = name.substring(name.lastIndexOf(
 
 private fn isType(d: Decl) -> Boolean = d is Decl.DataClass || d is Decl.ClassDecl || d is Decl.Interface || d is Decl.EnumDecl
 
-private val comparisons: List<String> = List.of("==", "!=", "<", "<=", ">", ">=", "&&", "||")
+private val comparisons: List<String> = List.of("==", "!=", "===", "!==", "<", "<=", ">", ">=", "&&", "||")
 
 /** Infers every untyped top-level value it can; the result maps value names to types. */
 fn inferAll(file: SourceFile, known: Map<String, TypeRef>) {

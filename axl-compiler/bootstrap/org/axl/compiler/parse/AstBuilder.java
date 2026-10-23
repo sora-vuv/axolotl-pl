@@ -628,10 +628,20 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         var result = operands.getFirst();
         var i = 1;
         while (i < operands.size()) {
-            result = new Binary(result.pos(), operators.get(i - 1), result, operands.get(i));
+            result = new Binary(result.pos(), nullTested(operators.get(i - 1), result, operands.get(i)), result, operands.get(i));
             i += 1;
         }
         return result;
+    }
+    /** `x === null` is `x == null`: null is the same object only as itself, so the null checks of the compiler need one form. */
+    private static String nullTested(String op, Expr left, Expr right) {
+        if ((!op.equals("===") && !op.equals("!==")) || !(isNullLiteral(left) || isNullLiteral(right))) {
+            return op;
+        }
+        return op.substring(0, 2);
+    }
+    private static boolean isNullLiteral(Expr e) {
+        return e instanceof Expr.Literal e$1 && java.util.Objects.equals(e$1.text(), "null");
     }
     private static Expr buildPrefix(PrefixExpressionContext ctx) {
         switch (ctx) {

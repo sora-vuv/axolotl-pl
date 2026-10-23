@@ -33,6 +33,7 @@ import org.axl.compiler.ast.Expr.Unary;
 import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.check.Equality.Operand;
 import org.axl.compiler.check.Implementations.Overridable;
 import org.axl.compiler.check.Implementations.RequiredMethod;
 import org.axl.compiler.ast.Stmt;
@@ -3427,7 +3428,25 @@ import org.axl.compiler.check.Whens;
             final var same = joined("Nulls.same(" + left, ", ", right, startLine(b.left()), startLine(b.right())) + ")";
             return (java.util.Objects.equals(b.op(), "==") ? same : "!" + same);
         }
+        if (java.util.Objects.equals(b.op(), "===") || java.util.Objects.equals(b.op(), "!==")) {
+            return identity(b, left, right);
+        }
         return joined(left, " " + b.op() + " ", right, startLine(b.left()), startLine(b.right()));
+    }
+    /**
+     * `a === b` is Java's `==` on references. A call keeps Error Prone's ReferenceEquality, which reports `==` on values that
+     * have an `equals` even through a cast, from reporting what is meant; it does not report an enum constant, nor
+     * `this == other` in `equals`.
+     */
+    private String identity(Expr.Binary b, String left, String right) {
+        final var equality = equality();
+        final var enumeration = equality.operand(b.left(), comparedType(b.left())) == Operand.ENUM ||
+                equality.operand(b.right(), comparedType(b.right())) == Operand.ENUM;
+        if (enumeration || (inEquals && (isName(b.left(), "this") || isName(b.right(), "this")))) {
+            return joined(left, (java.util.Objects.equals(b.op(), "===") ? " == " : " != "), right, startLine(b.left()), startLine(b.right()));
+        }
+        final var same = joined("Nulls.identical(" + left, ", ", right, startLine(b.left()), startLine(b.right())) + ")";
+        return (java.util.Objects.equals(b.op(), "===") ? same : "!" + same);
     }
     /**
      * `try a() == try b()`, `(a ?: f()) == (b ?: g())` or `a!! == b!!` without a primitive type for either

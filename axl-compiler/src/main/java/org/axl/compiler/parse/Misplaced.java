@@ -24,7 +24,8 @@ final class Misplaced {
             AxolotlLexer.FOR, AxolotlLexer.WHEN, AxolotlLexer.THROW);
 
     private static final Set<Integer> CONDITION_OPERATORS = Set.of(AxolotlLexer.LT, AxolotlLexer.GT, AxolotlLexer.LE,
-            AxolotlLexer.GE, AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.ANDAND, AxolotlLexer.OROR);
+            AxolotlLexer.GE, AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.IDENTICAL, AxolotlLexer.NOT_IDENTICAL,
+            AxolotlLexer.ANDAND, AxolotlLexer.OROR);
 
     private Misplaced() {}
 
