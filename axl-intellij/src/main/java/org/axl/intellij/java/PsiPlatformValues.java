@@ -1,10 +1,13 @@
 package org.axl.intellij.java;
 
 import com.intellij.codeInsight.daemon.impl.analysis.JavaModuleGraphUtil;
+import com.intellij.openapi.roots.ProjectFileIndex;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.JavaPsiFacade;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassType;
+import com.intellij.psi.PsiCompiledElement;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiField;
@@ -21,6 +24,7 @@ import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.util.InheritanceUtil;
 import com.intellij.psi.util.PsiUtil;
+import com.intellij.psi.util.PsiUtilCore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -57,8 +61,17 @@ final class PsiPlatformValues {
         if (type == null || type instanceof PsiPrimitiveType || neverNull(member) || fluent(member)) {
             return false;
         }
-        return !trusted(member) && !trustedLibrary(member) && !named(trusted, member)
+        return !trusted(member) && !trustedLibrary(member) && !named(trusted, member) && !ownCode(member)
                 && !annotated(member, type, Set.of("NonNull", "NotNull", "Nonnull", "Nullable"));
+    }
+
+    /**
+     * Java of the project's own source roots, in this module or another, rather than of a library: strict mode trusts it
+     * as the default mode does, as the build does for the Java it compiles and the class directories of its projects.
+     */
+    private static boolean ownCode(PsiMember member) {
+        VirtualFile file = member instanceof PsiCompiledElement ? null : PsiUtilCore.getVirtualFile(member);
+        return file != null && ProjectFileIndex.getInstance(member.getProject()).isInSourceContent(file);
     }
 
     /** Whether a declaration states that it accepts or returns null, or NullAway's models say it returns null. */

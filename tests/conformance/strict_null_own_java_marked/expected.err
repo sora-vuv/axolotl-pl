@@ -1,0 +1,1 @@
+AXL102 app/Main.axl:10:51: error: `Names.nickname("Lovelace")` may be null: copy it to a `val` and check that, or use `?.`, `?:` or `!!`

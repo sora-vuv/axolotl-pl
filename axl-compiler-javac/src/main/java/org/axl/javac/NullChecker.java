@@ -637,7 +637,7 @@ final class NullChecker implements TaskListener {
             Element element = element(e);
             boolean returnsWritten = e instanceof MethodInvocationTree call && element instanceof ExecutableElement method
                     && returnsWrittenTypeArgument(call, method);
-            return PlatformValues.isPlatform(element, trusted) && !returnsWritten;
+            return PlatformValues.isPlatform(element, trusted, elements) && !returnsWritten;
         }
 
         /** `b` of `a ?: b`, which becomes `Nulls.or(a, () -> b)`, or null. */
@@ -1380,7 +1380,7 @@ final class NullChecker implements TaskListener {
             if (sam != null && index < sam.getParameters().size() && nonNullParameter(sam.getParameters().get(index))) {
                 return false;
             }
-            boolean javaType = type instanceof DeclaredType declared && !PlatformValues.trustedType(declared.asElement(), trusted);
+            boolean javaType = type instanceof DeclaredType declared && !PlatformValues.trustedType(declared.asElement(), trusted, elements);
             if (parent.getLeaf() instanceof MethodInvocationTree || parent.getLeaf() instanceof NewClassTree) {
                 Element method = trees.getElement(parent);
                 if (method == null) {
@@ -1393,7 +1393,7 @@ final class NullChecker implements TaskListener {
                 if (isAxolotlCode(method) && generated(method)) {
                     return false;
                 }
-                return !PlatformValues.trustedCallee(method, trusted)
+                return !PlatformValues.trustedCallee(method, trusted, elements)
                         || method instanceof ExecutableElement callee && isOneOf(callee, NULL_PASSING);
             }
             if (parent.getLeaf() instanceof VariableTree || parent.getLeaf() instanceof ReturnTree && returnedByFunction(parent)) {
@@ -2229,7 +2229,7 @@ final class NullChecker implements TaskListener {
             if (!(element instanceof ExecutableElement) && openTypeVariable(type)) {
                 return Origin.OPEN;
             }
-            return strict && PlatformValues.isPlatform(element, trusted) ? Origin.PLATFORM : Origin.NONE;
+            return strict && PlatformValues.isPlatform(element, trusted, elements) ? Origin.PLATFORM : Origin.NONE;
         }
 
         private Origin origin(ExpressionTree expression) {
@@ -2453,7 +2453,7 @@ final class NullChecker implements TaskListener {
          * annotations wrote are from Java; the JDK does not put nulls into the collections it returns.
          */
         private Shape declaredShape(Element member, TypeMirror type, Map<Element, Shape> bindings) {
-            return strict && PlatformValues.isPlatform(member, trusted) && !PlatformValues.isJdk(member)
+            return strict && PlatformValues.isPlatform(member, trusted, elements) && !PlatformValues.isJdk(member)
                     ? shapeFromJava(type, bindings) : shapeOf(type, bindings);
         }
 

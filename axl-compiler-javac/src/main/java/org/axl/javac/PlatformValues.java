@@ -16,6 +16,8 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Elements;
+import javax.tools.JavaFileObject;
 import org.axl.compiler.JavaNullness;
 
 /**
@@ -29,8 +31,9 @@ final class PlatformValues {
     /**
      * A method or field whose result says nothing about null; locals, classes and constants are not. trusted
      * holds the packages, classes and members the build trusts, whose results are not null unless annotated so.
+     * The build's own Java is trusted too, see {@link #ownCode}.
      */
-    static boolean isPlatform(Element element, Collection<String> trusted) {
+    static boolean isPlatform(Element element, Collection<String> trusted, Elements elements) {
         if (element == null || element.getKind() != ElementKind.METHOD && element.getKind() != ElementKind.FIELD) {
             return false;
         }
@@ -43,22 +46,40 @@ final class PlatformValues {
         if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID || neverNull(element) || fluent(element)) {
             return false;
         }
-        return !trusted(element) && !trustedLibrary(element) && !named(trusted, element)
+        return !trusted(element) && !trustedLibrary(element) && !named(trusted, element) && !ownCode(element, elements)
                 && !annotated(element, type, List.of("NonNull", "NotNull", "Nonnull", "Nullable"));
     }
 
     /**
      * Whether strict mode trusts what a method passes to the functions it is given, as it trusts what a method
      * returns: code in a `@NullMarked` scope and the other declarations of {@link #trusted}, what the build trusts,
-     * and the JDK and library methods trusted for their results. Fluent methods are trusted only for what they return.
+     * the JDK and library methods trusted for their results, and the build's own Java. Fluent methods are trusted only
+     * for what they return.
      */
-    static boolean trustedCallee(Element method, Collection<String> trusted) {
-        return trusted(method) || trustedLibrary(method) || named(trusted, method) || neverNull(method);
+    static boolean trustedCallee(Element method, Collection<String> trusted, Elements elements) {
+        return trusted(method) || trustedLibrary(method) || named(trusted, method) || neverNull(method) || ownCode(method, elements);
     }
 
-    /** A class that states its nullness or that the build trusts with its package or name. */
-    static boolean trustedType(Element type, Collection<String> trusted) {
-        return trusted(type) || type instanceof TypeElement element && JavaNullness.named(trusted, element.getQualifiedName().toString(), "");
+    /** A class that states its nullness, that the build trusts with its package or name, or that the build compiles. */
+    static boolean trustedType(Element type, Collection<String> trusted, Elements elements) {
+        return trusted(type) || type instanceof TypeElement element && JavaNullness.named(trusted, element.getQualifiedName().toString(), "")
+                || ownCode(type, elements);
+    }
+
+    /**
+     * Java the build compiles itself: a source file of this compilation or of its source path, or a class file in a
+     * directory of the class path, where Gradle puts the classes of the main source set for the tests and those of the
+     * build's other projects. Libraries come in jars and the JDK in modules. Strict mode trusts this code as the default
+     * mode does, since the team owns it and NullAway can check it in the same compile; in a `@NullMarked` scope its
+     * annotations count as those of a library.
+     */
+    static boolean ownCode(Element element, Elements elements) {
+        Element outermost = element;
+        while (outermost.getEnclosingElement() instanceof TypeElement || outermost.getEnclosingElement() instanceof ExecutableElement) {
+            outermost = outermost.getEnclosingElement();
+        }
+        JavaFileObject file = outermost instanceof TypeElement ? elements.getFileObjectOf(outermost) : null;
+        return file != null && (file.getKind() == JavaFileObject.Kind.SOURCE || "file".equals(file.toUri().getScheme()));
     }
 
     /**

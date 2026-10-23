@@ -35,7 +35,9 @@ import org.junit.jupiter.api.TestFactory;
  * `allOpen=<annotations>`, the canonical names, separated by commas, of annotations that open a class,
  * `trust=<names>`, the packages, classes and members, separated by commas, that strict null mode trusts,
  * `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
- * as a jar when `classpathJar=true` is set as well, and `javacOptions=<options>`, which javac gets. `expected.warn`
+ * as a jar when `classpathJar=true` is set as well, `javaLibrary=true`: the .java files of the case are compiled first and
+ * put on the classpath as a jar, as a library's, where strict null mode does not trust them as the build's own Java, and
+ * `javacOptions=<options>`, which javac gets. `expected.warn`
  * holds the expected warnings as `expected.err` the errors; an empty one expects none.
  */
 class ConformanceTest {
@@ -78,10 +80,20 @@ class ConformanceTest {
         Properties props = caseProperties(dir);
         List<Path> classpath = new ArrayList<>();
         if (props.getProperty("classpathCase") != null) {
-            classpath.add(library(props.getProperty("classpathCase"), work, Boolean.parseBoolean(props.getProperty("classpathJar"))));
+            classpath.add(library(CASES.resolve(props.getProperty("classpathCase")).resolve("src"), work.resolve("library"),
+                    Boolean.parseBoolean(props.getProperty("classpathJar"))));
         }
+        if (Boolean.parseBoolean(props.getProperty("javaLibrary"))) {
+            Path axl = work.resolve("src");
+            Path java = work.resolve("java");
+            copy(src, axl, false);
+            copy(src, java, true);
+            classpath.add(library(java, work.resolve("java-library"), true));
+            src = axl;
+        }
+        Path sources = src;
         AxlBuild.Result result = new AxlBuild(src, generated, classes)
-                .display(p -> src.relativize(p).toString().replace('\\', '/'))
+                .display(p -> sources.relativize(p).toString().replace('\\', '/'))
                 .options(new Options(Boolean.parseBoolean(props.getProperty("inlineElvis")),
                         Boolean.parseBoolean(props.getProperty("paramChecks", "true")))
                         .withAllOpen(Stream.of(props.getProperty("allOpen", "").split(",")).filter(a -> !a.isEmpty()).toList()))
@@ -118,12 +130,11 @@ class ConformanceTest {
         }
     }
 
-    /** Compiles the source tree of another case, as a class directory or a jar. */
-    private static Path library(String name, Path work, boolean asJar) throws IOException {
-        Path src = CASES.resolve(name).resolve("src");
-        Path classes = work.resolve("library-classes");
-        AxlBuild.Result result = new AxlBuild(src, work.resolve("library-generated"), classes).run();
-        assertTrue(result.success(), "the library " + name + " does not compile: " + result.diagnostics());
+    /** Compiles a source tree, as a class directory or a jar. */
+    private static Path library(Path src, Path work, boolean asJar) throws IOException {
+        Path classes = work.resolve("classes");
+        AxlBuild.Result result = new AxlBuild(src, work.resolve("generated"), classes).run();
+        assertTrue(result.success(), "the library " + src + " does not compile: " + result.diagnostics());
         if (!asJar) {
             return classes;
         }
@@ -136,6 +147,17 @@ class ConformanceTest {
             }
         }
         return jar;
+    }
+
+    /** Copies the .java files of a source tree, or the other files. */
+    private static void copy(Path from, Path to, boolean java) throws IOException {
+        try (Stream<Path> files = Files.walk(from)) {
+            for (Path file : files.filter(Files::isRegularFile).filter(f -> f.toString().endsWith(".java") == java).toList()) {
+                Path target = to.resolve(from.relativize(file).toString());
+                Files.createDirectories(target.getParent());
+                Files.copy(file, target);
+            }
+        }
     }
 
     private void checkGolden(Path dir, AxlBuild.Result result, boolean errorCase) throws IOException {
