@@ -144,7 +144,10 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
 
 @NullMarked public final class AstBuilder {
     private AstBuilder() {}
-    /** docs: the text of each doc comment by the position of the token after it. */
+    /**
+     * docs: the text of each doc comment by the position of the token after it. The tree comes from a parse without errors,
+     * so every rule has its last token (`stop`) and children, and every token its text.
+     */
     public static SourceFile build(String path, String className, CompilationUnitContext ctx, Map<Pos, String> docs) {
         Nulls.param(path, "path");
         Nulls.param(className, "className");
@@ -392,7 +395,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         return new AnnotationArg(name, null, elements);
     }
     private static Stmt.Block buildBlock(BlockContext ctx) {
-        return new Block(pos(ctx.start), buildStatements(ctx.statement()), pos(ctx.stop));
+        return new Block(pos(ctx.start), buildStatements(ctx.statement()), pos(Nulls.sure(ctx.stop)));
     }
     private static List<Stmt> buildStatements(List<StatementContext> contexts) {
         final var result = new ArrayList<Stmt>();
@@ -598,9 +601,9 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     /** Operators are the terminal children between the operand subtrees. */
     private static Expr leftFold(ParserRuleContext ctx, List<Expr> operands) {
         final var operators = new ArrayList<String>();
-        for (final var child : ctx.children) {
+        for (final var child : java.util.Objects.requireNonNull(ctx.children)) {
             if (child instanceof TerminalNode child$1) {
-                operators.add(child$1.getText());
+                operators.add(Nulls.sure(child$1.getText()));
             }
         }
         var result = operands.getFirst();
@@ -637,7 +640,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (ctx.BANGBANG() != null) {
             return new Unary(pos(ctx.start), "!", new Unary(pos(ctx.start), "!", buildPrefix(ctx.prefixExpression())));
         }
-        return new Unary(pos(ctx.start), ctx.start.getText(), buildPrefix(ctx.prefixExpression()));
+        return new Unary(pos(ctx.start), Nulls.sure(ctx.start.getText()), buildPrefix(ctx.prefixExpression()));
     }
     private static Expr buildAttempt(AttemptExpressionContext ctx) {
         final var param = ctx.handlerParam();
@@ -798,7 +801,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var binding = ctx.identifier();
         final @Nullable String bindingName = (binding == null ? null : nameOf(binding));
         final @Nullable Pos bindingPos = (binding == null ? null : pos(binding.start));
-        return new When(pos(ctx.start), bindingName, bindingPos, buildExpr(ctx.expression()), arms, pos(ctx.stop));
+        return new When(pos(ctx.start), bindingName, bindingPos, buildExpr(ctx.expression()), arms, pos(Nulls.sure(ctx.stop)));
     }
     private static Expr.Arm buildArm(WhenArmContext arm) {
         final var conditions = new ArrayList<Expr.Cond>();
@@ -846,7 +849,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         for (final var p : ctx.lambdaParam()) {
             params.add(new Param(pos(p.start), nameOf(p.identifier()), typeOrNull(p.type()), List.of()));
         }
-        return new Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(ctx.stop));
+        return new Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(Nulls.sure(ctx.stop)));
     }
     private static @Nullable TypeRef typeOrNull(@Nullable TypeContext ctx) {
         if (ctx == null) {

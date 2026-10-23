@@ -143,7 +143,10 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext
 
 /* Turns an ANTLR parse tree without syntax errors into the AST. */
 
-/** docs: the text of each doc comment by the position of the token after it. */
+/**
+ * docs: the text of each doc comment by the position of the token after it. The tree comes from a parse without errors,
+ * so every rule has its last token (`stop`) and children, and every token its text.
+ */
 fn build(path: String, className: String, ctx: CompilationUnitContext, docs: Map<Pos, String>) -> SourceFile {
     val packageDecl = ctx.packageDecl()
     val packagePos: Pos? = if (packageDecl == null) null else pos(packageDecl.start)
@@ -386,7 +389,7 @@ private fn annotationValue(name: String?, ctx: AnnotationValueContext) -> Decl.A
 }
 
 private fn buildBlock(ctx: BlockContext) -> Stmt.Block =
-    Block(pos(ctx.start), buildStatements(ctx.statement()), pos(ctx.stop))
+    Block(pos(ctx.start), buildStatements(ctx.statement()), pos(ctx.stop!!))
 
 private fn buildStatements(contexts: List<StatementContext>) -> List<Stmt> {
     val result = ArrayList<Stmt>()
@@ -580,9 +583,9 @@ private fn buildMultiplicative(ctx: MultiplicativeContext) -> Expr {
 /** Operators are the terminal children between the operand subtrees. */
 private fn leftFold(ctx: ParserRuleContext, operands: List<Expr>) -> Expr {
     val operators = ArrayList<String>()
-    for (child in ctx.children) {
+    for (child in ctx.children!!) {
         if (child is TerminalNode) {
-            operators.add(child.getText())
+            operators.add(child.getText()!!)
         }
     }
     var result = operands.getFirst()
@@ -607,7 +610,7 @@ private fn buildUnary(ctx: UnaryExpressionContext) -> Expr {
     if (ctx.BANGBANG() != null) {
         return Unary(pos(ctx.start), "!", Unary(pos(ctx.start), "!", buildPrefix(ctx.prefixExpression())))
     }
-    return Unary(pos(ctx.start), ctx.start.getText(), buildPrefix(ctx.prefixExpression()))
+    return Unary(pos(ctx.start), ctx.start.getText()!!, buildPrefix(ctx.prefixExpression()))
 }
 
 private fn buildAttempt(ctx: AttemptExpressionContext) -> Expr {
@@ -757,7 +760,7 @@ private fn buildWhen(ctx: WhenExpressionContext) -> Expr {
     val binding = ctx.identifier()
     val bindingName: String? = if (binding == null) null else nameOf(binding)
     val bindingPos: Pos? = if (binding == null) null else pos(binding.start)
-    return When(pos(ctx.start), bindingName, bindingPos, buildExpr(ctx.expression()), arms, pos(ctx.stop))
+    return When(pos(ctx.start), bindingName, bindingPos, buildExpr(ctx.expression()), arms, pos(ctx.stop!!))
 }
 
 private fn buildArm(arm: WhenArmContext) -> Expr.Arm {
@@ -810,7 +813,7 @@ private fn buildLambda(ctx: LambdaContext) -> Expr.Lambda {
     for (p in ctx.lambdaParam()) {
         params.add(Param(pos(p.start), nameOf(p.identifier()), typeOrNull(p.type()), List.of()))
     }
-    return Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(ctx.stop))
+    return Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(ctx.stop!!))
 }
 
 private fn typeOrNull(ctx: TypeContext?) -> TypeRef? {

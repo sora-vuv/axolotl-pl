@@ -37,8 +37,14 @@ val translateCompiler = tasks.register<JavaExec>("translateCompiler") {
     val sources = rootProject.layout.projectDirectory.dir("axl-compiler/src/main/axl")
     val output = layout.buildDirectory.dir("bootstrap")
     val compilerClasspath = sourceSets.main.get().runtimeClasspath
+    // The compiler's hand-written Java and parser go on the classpath as class directories, which strict null mode
+    // trusts as the build's own Java; in the jar they would count as a library's.
+    val compiler = project(":axl-compiler")
+    val compilerClasses = compiler.the<SourceSetContainer>()["main"].output.classesDirs
+    val compilerJar = compiler.tasks.named<Jar>("jar").flatMap { it.archiveFile }
     inputs.dir(sources)
     inputs.files(compilerClasspath)
+    inputs.files(compilerClasses)
     outputs.dir(output)
     classpath = compilerClasspath
     mainClass = "org.axl.cli.Main"
@@ -55,7 +61,7 @@ val translateCompiler = tasks.register<JavaExec>("translateCompiler") {
             // A daemon would outlive the build, with the classes of this build loaded.
             "--no-daemon",
             // A project without resources has no resources directory, which axl would warn about.
-            "-cp", compilerClasspath.filter { it.exists() }.asPath,
+            "-cp", (compilerClasses + compilerClasspath.filter { it.exists() && it != compilerJar.get().asFile }).asPath,
         )
     })
 }
