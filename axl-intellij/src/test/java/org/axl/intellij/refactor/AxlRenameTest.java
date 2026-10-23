@@ -1,0 +1,132 @@
+package org.axl.intellij.refactor;
+
+import com.intellij.psi.PsiFile;
+import com.intellij.refactoring.BaseRefactoringProcessor;
+import com.intellij.refactoring.rename.RenamePsiElementProcessor;
+import com.intellij.refactoring.util.CommonRefactoringUtil;
+import com.intellij.testFramework.LightProjectDescriptor;
+import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+import org.axl.intellij.psi.AxlFile;
+import org.axl.intellij.psi.AxlNamedElement;
+import org.axl.intellij.psi.AxlTypeDeclaration;
+import org.jetbrains.annotations.NotNull;
+
+/** Rename and find usages with the language server's rules. */
+public class AxlRenameTest extends LightJavaCodeInsightFixtureTestCase {
+
+    private static final String NAMED = """
+            package app
+
+            interface Named {
+                val name: String
+                fn greet(other: String) -> String
+            }
+
+            data class Person(val name: String, val age: Int) : Named {
+                fn greet(other: String) -> String = "hi " + other
+            }
+
+            data class Pet(val name: String) : Named {
+                fn greet(other: String) -> String = "woof"
+            }
+
+            data class Place(val name: String)
+
+            fn show(n: Named, p: Person, q: Place) -> String = n.name() + p.name() + q.name() + n.greet("a") + p.greet("b")
+            """;
+
+    @Override
+    protected @NotNull LightProjectDescriptor getProjectDescriptor() {
+        return JAVA_21;
+    }
+
+    private AxlTypeDeclaration type(int index) {
+        return ((AxlFile) myFixture.getFile()).typeDeclarations().get(index);
+    }
+
+    public void testFindsAndRenamesTheMembersOfANameInTypesConnectedThroughSupertypes() {
+        myFixture.configureByText("Named.axl", NAMED);
+        assertEquals(2, myFixture.findUsages(type(1).fields().getFirst()).size());
+        assertEquals(2, myFixture.findUsages(type(0).methods().getFirst()).size());
+        assertEquals(1, myFixture.findUsages(type(3).fields().getFirst()).size());
+
+        myFixture.renameElement(type(1).fields().getFirst(), "title");
+        String text = myFixture.getFile().getText();
+        assertTrue(text, text.contains("    val title: String\n"));
+        assertTrue(text, text.contains("data class Person(val title: String, val age: Int)"));
+        assertTrue(text, text.contains("data class Pet(val title: String)"));
+        assertTrue(text, text.contains("data class Place(val name: String)"));
+        assertTrue(text, text.contains("n.title() + p.title() + q.name()"));
+    }
+
+    public void testRefusesAMemberThatOverridesAJavaMethod() {
+        myFixture.configureByText("Job.axl", """
+                package app
+
+                class Job : Runnable {
+                    fn run() {
+                        println(1)
+                    }
+                }
+
+                data class Point(val x: Int) {
+                    fn toString() -> String = "p"
+                }
+                """);
+        for (AxlNamedElement method : java.util.List.of(type(0).methods().getFirst(), type(1).methods().getFirst())) {
+            try {
+                RenamePsiElementProcessor.forElement(method).substituteElementToRename(method, myFixture.getEditor());
+                fail(method.getName());
+            } catch (CommonRefactoringUtil.RefactoringErrorHintException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("which renaming it would stop overriding"));
+            }
+        }
+        AxlNamedElement x = type(1).fields().getFirst();
+        assertSame(x, RenamePsiElementProcessor.forElement(x).substituteElementToRename(x, myFixture.getEditor()));
+    }
+
+    public void testRenamesTheFileOfATypeNamedLikeIt() {
+        PsiFile point = myFixture.addFileToProject("app/Point.axl", "package app\n\ndata class Point(val x: Int)\n");
+        PsiFile main = myFixture.addFileToProject("app/Main.axl", "package app\n\nfn main() {\n    println(Point(1))\n}\n");
+        myFixture.configureFromExistingVirtualFile(point.getVirtualFile());
+        myFixture.renameElement(type(0), "Spot");
+        assertEquals("Spot.axl", point.getName());
+        assertTrue(main.getText(), main.getText().contains("println(Spot(1))"));
+    }
+
+    public void testReportsANewNameThatIsTakenAlready() {
+        myFixture.addFileToProject("app/Spot.axl", "package app\n\nfn spot() = 1\n");
+        PsiFile file = myFixture.addFileToProject("app/Shapes.axl", """
+                package app
+
+                data class Point(val x: Int, val y: Int)
+
+                fn f(a: Int) -> Int {
+                    val b = 2
+                    return a + b
+                }
+
+                fn g() -> Int = f(1)
+
+                fn h() -> Int = 2
+                """);
+        myFixture.configureFromExistingVirtualFile(file.getVirtualFile());
+        AxlFile axl = (AxlFile) myFixture.getFile();
+        assertConflict(() -> myFixture.renameElement(axl.functions().getFirst().parameters().getFirst(), "b"),
+                "`b` is used already where the name is, at Shapes.axl:6");
+        assertConflict(() -> myFixture.renameElement(type(0).fields().getFirst(), "y"), "`Point` has a member named `y` already");
+        assertConflict(() -> myFixture.renameElement(type(0).fields().getFirst(), "hashCode"),
+                "`hashCode` is a member of `java.lang.Object`, which `Point` would then override");
+        assertConflict(() -> myFixture.renameElement(type(0), "Spot"), "the package `app` has a file Spot.axl, whose class is named `Spot`");
+        assertConflict(() -> myFixture.renameElement(axl.functions().getFirst(), "h"), "`h` is used already where the name is, at Shapes.axl:10");
+    }
+
+    private static void assertConflict(Runnable rename, String message) {
+        try {
+            rename.run();
+            fail(message);
+        } catch (BaseRefactoringProcessor.ConflictsInTestsException e) {
+            assertTrue(e.getMessages().toString(), e.getMessages().stream().anyMatch(m -> m.contains(message)));
+        }
+    }
+}

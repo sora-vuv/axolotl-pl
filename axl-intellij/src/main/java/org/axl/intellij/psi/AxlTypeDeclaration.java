@@ -47,6 +47,11 @@ public final class AxlTypeDeclaration extends AxlNamedElement {
         return PsiTreeUtil.getChildrenOfTypeAsList(this, AxlVariable.class);
     }
 
+    /** The types after `:`: the interfaces it implements and the class it extends. */
+    public List<AxlType> supertypes() {
+        return PsiTreeUtil.getChildrenOfTypeAsList(this, AxlType.class);
+    }
+
     public List<AxlFunction> methods() {
         return PsiTreeUtil.getChildrenOfTypeAsList(this, AxlFunction.class);
     }
