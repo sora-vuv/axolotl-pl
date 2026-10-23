@@ -232,6 +232,25 @@ public final class JavaNullness {
             "jakarta.servlet.http.HttpSession.getId/0", "jakarta.servlet.http.HttpSession.getServletContext/0",
             "jakarta.servlet.http.HttpSession.getAttributeNames/0");
 
+    // The JDK's HTTP server, whose documentation says these always have a value: the server and contexts it makes, and
+    // what an exchange holds for the request it was made for. `HttpServer.getAddress` is null for a server not yet
+    // bound, `getExecutor`, `HttpContext.getHandler`, `getAuthenticator` and `HttpExchange.getPrincipal` are null when
+    // none was set, and `getAttribute` and `Headers.getFirst` for a name that is not there; they stay untrusted.
+    // Found through the supertypes, so `HttpsServer` and `HttpsExchange` are covered.
+    private static final Set<String> NEVER_NULL_IN_HTTPSERVER = Set.of("com.sun.net.httpserver.HttpServer.create/0",
+            "com.sun.net.httpserver.HttpServer.create/2", "com.sun.net.httpserver.HttpServer.create/5",
+            "com.sun.net.httpserver.HttpServer.createContext/1", "com.sun.net.httpserver.HttpServer.createContext/2",
+            "com.sun.net.httpserver.HttpExchange.getRequestHeaders/0", "com.sun.net.httpserver.HttpExchange.getResponseHeaders/0",
+            "com.sun.net.httpserver.HttpExchange.getRequestURI/0", "com.sun.net.httpserver.HttpExchange.getRequestMethod/0",
+            "com.sun.net.httpserver.HttpExchange.getHttpContext/0", "com.sun.net.httpserver.HttpExchange.getRequestBody/0",
+            "com.sun.net.httpserver.HttpExchange.getResponseBody/0", "com.sun.net.httpserver.HttpExchange.getRemoteAddress/0",
+            "com.sun.net.httpserver.HttpExchange.getLocalAddress/0", "com.sun.net.httpserver.HttpExchange.getProtocol/0",
+            "com.sun.net.httpserver.HttpContext.getPath/0", "com.sun.net.httpserver.HttpContext.getServer/0",
+            "com.sun.net.httpserver.HttpContext.getAttributes/0", "com.sun.net.httpserver.HttpContext.getFilters/0",
+            "com.sun.net.httpserver.SimpleFileServer.createFileServer/3",
+            "com.sun.net.httpserver.SimpleFileServer.createFileHandler/1",
+            "com.sun.net.httpserver.SimpleFileServer.createOutputFilter/2");
+
     // Members of libraries that their documentation or their code makes non-null, named with the number of parameters
     // or, for every overload, without it, and found through the supertypes. A trusted method is also trusted to pass
     // non-null values to the functions it is given.
@@ -281,8 +300,10 @@ public final class JavaNullness {
             "org.antlr.v4.runtime.ParserRuleContext.getTokens/1");
 
     // Functional interfaces that their library calls only with values, never with null, so that a lambda of one gets
-    // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks.
-    private static final Set<String> CALLED_WITH_VALUES = Set.of("org.jdbi.v3.core.mapper.RowMapper",
+    // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks, and the handler of
+    // the JDK's HTTP server, which always gets the exchange it handles.
+    private static final Set<String> CALLED_WITH_VALUES = Set.of("com.sun.net.httpserver.HttpHandler",
+            "org.jdbi.v3.core.mapper.RowMapper",
             "org.jdbi.v3.core.mapper.ColumnMapper", "org.jdbi.v3.core.mapper.RowViewMapper", "org.jdbi.v3.core.HandleCallback",
             "org.jdbi.v3.core.HandleConsumer", "org.jdbi.v3.core.extension.ExtensionCallback",
             "org.jdbi.v3.core.extension.ExtensionConsumer");
@@ -305,9 +326,10 @@ public final class JavaNullness {
      * `for (e in m.entrySet())` and `pool.submit({ -> ... })`.
      * Methods that return null for a missing value stay untrusted: `Map.get`, `Queue.poll`,
      * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`...
-     * The same goes for what Jackson, the Servlet API and the libraries of NEVER_NULL_IN_LIBRARIES document or make
-     * non-null, such as `JsonNode.path`, `HttpServletRequest.getRequestURI` and `HttpResponse.ok`, while
-     * `JsonNode.get`, `getHeader` and `BlockingHttpClient.retrieve` stay untrusted.
+     * The same goes for what Jackson, the Servlet API, the JDK's HTTP server and the libraries of NEVER_NULL_IN_LIBRARIES
+     * document or make non-null, such as `JsonNode.path`, `HttpServletRequest.getRequestURI`, `HttpExchange.getRequestURI`
+     * and `HttpResponse.ok`, while `JsonNode.get`, `getHeader`, `Headers.getFirst` and `BlockingHttpClient.retrieve` stay
+     * untrusted.
      *
      * @param hierarchy the class that declares the method, then its supertypes
      * @param pkg       the package of that class
@@ -330,6 +352,7 @@ public final class JavaNullness {
         }
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)
+                || listed(NEVER_NULL_IN_HTTPSERVER, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)) {
             return true;
         }
