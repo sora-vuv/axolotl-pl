@@ -1,0 +1,14 @@
+package app
+
+import legacy.Store
+
+// A method declared to return an Optional gives an empty one, not null, so strict mode trusts it without being told;
+// what the Optional holds is another matter.
+fn first(store: Store) -> String = store.find("a").orElse("none")
+
+fn present(store: Store) -> Boolean = store.count().isPresent()
+
+fn mapped(store: Store) -> Int = store.find("a").map({ it.length() }).orElse(0)
+
+// A value of another type stays untrusted.
+fn name(store: Store) -> String = store.name()

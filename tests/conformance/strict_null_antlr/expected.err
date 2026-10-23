@@ -1,0 +1,5 @@
+AXL104 app/Main.axl:26:47: error: the value of `stop` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:28:60: error: the result of `PLUS()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:30:70: error: the result of `term(0)` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:32:51: error: the result of `getText()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:34:44: error: the result of `notes()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`

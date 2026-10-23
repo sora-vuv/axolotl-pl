@@ -58,7 +58,8 @@ final class PsiPlatformValues {
             return false;
         }
         PsiType type = typeOf(member);
-        if (type == null || type instanceof PsiPrimitiveType || neverNull(member) || fluent(member)) {
+        if (type == null || type instanceof PsiPrimitiveType || neverNull(member) || fluent(member)
+                || member instanceof PsiMethod && JavaNullness.returnsOptional(qualifiedName(type))) {
             return false;
         }
         return !trusted(member) && !trustedLibrary(member) && !argumentMatcher(member) && !named(trusted, member) && !ownCode(member)
@@ -162,7 +163,21 @@ final class PsiPlatformValues {
         PsiClass owner = method.getContainingClass();
         return JavaNullness.neverNull(hierarchy(owner), PsiUtil.getPackageName(owner) == null ? "" : PsiUtil.getPackageName(owner),
                 method.getName(), method.getParameterList().getParametersCount(), method.hasModifierProperty(PsiModifier.STATIC),
-                method.hasModifierProperty(PsiModifier.DEFAULT));
+                method.hasModifierProperty(PsiModifier.DEFAULT))
+                || JavaNullness.antlrListAccessor(hierarchy(owner), owner.getContainingClass() == null ? List.of()
+                        : hierarchy(owner.getContainingClass()), method.getParameterList().getParametersCount(),
+                        qualifiedName(method.getReturnType()));
+    }
+
+    /** `System.getProperty("k", "d")` gives its last argument when it has nothing else to give. */
+    static boolean returnsDefault(PsiMethod method) {
+        return method.getContainingClass() != null && JavaNullness.returnsDefault(hierarchy(method.getContainingClass()),
+                method.getName(), method.getParameterList().getParametersCount());
+    }
+
+    private static String qualifiedName(@Nullable PsiType type) {
+        PsiClass resolved = type instanceof PsiClassType classType ? classType.resolve() : null;
+        return resolved == null || resolved.getQualifiedName() == null ? "" : resolved.getQualifiedName();
     }
 
     /**

@@ -154,6 +154,11 @@ public final class PsiJavaTypes implements JavaTypes {
                 && lambda.getBody() instanceof PsiExpression body) {
             return isNullable(body, nullableLocals);
         }
+        // `getProperty("k", "d")` gives the default when the property is missing.
+        if (strictNull && PsiPlatformValues.returnsDefault(method) && arguments.length > 0 && method.getReturnType() != null
+                && !PsiPlatformValues.isNullable(method, method.getReturnType())) {
+            return isNullable(arguments[arguments.length - 1], nullableLocals);
+        }
         return declaredNullable(method);
     }
 
@@ -176,6 +181,11 @@ public final class PsiJavaTypes implements JavaTypes {
         }
         PsiElement member = expression instanceof PsiMethodCallExpression call ? call.resolveMethod()
                 : expression instanceof PsiReferenceExpression ref && ref.getQualifierExpression() != null ? ref.resolve() : null;
+        if (expression instanceof PsiMethodCallExpression call && member instanceof PsiMethod method
+                && PsiPlatformValues.returnsDefault(method) && call.getArgumentList().getExpressionCount() > 0) {
+            PsiExpression[] arguments = call.getArgumentList().getExpressions();
+            return unannotatedMember(arguments[arguments.length - 1]);
+        }
         if (!strictNull || hasNullableType(expression) || !(member instanceof PsiMember named) || !PsiPlatformValues.isPlatform(member, trusted)) {
             return null;
         }

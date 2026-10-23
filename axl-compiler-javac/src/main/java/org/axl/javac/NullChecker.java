@@ -78,6 +78,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
+import org.axl.compiler.JavaNullness;
 
 /**
  * The null checks NullAway cannot make in generated code. NullAway trusts JDK generics and lambdas,
@@ -122,7 +123,7 @@ final class NullChecker implements TaskListener {
     // keys and values that are there, so the type arguments of the receiver say whether they may be null. Not `compute`,
     // which passes null for a missing value.
     private static final Set<String> COLLECTION_CALLBACKS = Set.of("forEach", "removeIf", "replaceAll", "computeIfAbsent",
-            "computeIfPresent", "merge");
+            "computeIfPresent", "merge", "sort");
     // Trusted JDK methods that call their function with null: `handle` and `whenComplete` give the result or the
     // exception and null for the other, `compute` gives null for a missing value.
     private static final Set<String> NULL_PASSING = Set.of("java.util.concurrent.CompletableFuture.handle",
@@ -2330,6 +2331,10 @@ final class NullChecker implements TaskListener {
                 return Origin.ABSENT;
             }
             Origin declared = unknownOrigin(method);
+            if (declared == Origin.PLATFORM && PlatformValues.returnsDefault(method) && !call.getArguments().isEmpty()) {
+                // `getProperty("k", "d")` gives the default when the property is missing; NullAway does not know that.
+                return origin(call.getArguments().getLast()) == Origin.NONE ? Origin.NONE : Origin.HIDDEN;
+            }
             if (declared == Origin.PLATFORM && returnsWrittenTypeArgument(call, method)) {
                 // `List<String>.get` returns what went in, and a type argument without `?` holds no nulls.
                 declared = Origin.NONE;
@@ -2680,6 +2685,9 @@ final class NullChecker implements TaskListener {
                         : interfaceValue(e, element) || element != null && isAxolotlCode(element) && interfaceMember(e, element)
                         ? "the value `" + element.getSimpleName() + "` of the interface"
                         : "the result of `" + name(e) + "`";
+                if (origin == Origin.HIDDEN && element instanceof ExecutableElement method && PlatformValues.returnsDefault(method)) {
+                    return name + " may be null: it gives its default, the last argument, which may be null";
+                }
                 return switch (origin) {
                     case PLATFORM -> name + " comes from Java code without nullness annotations and may be null";
                     case HIDDEN -> name + " may be null: its type is a type argument written with `?`";
@@ -3117,11 +3125,15 @@ final class NullChecker implements TaskListener {
         return Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(type.getAnnotationMirrors(), n));
     }
 
-    /** `@NonNull String`, or `String` in a `@NullMarked` scope; a type variable there takes what its type argument says. */
+    /**
+     * `@NonNull String`, or `String` in a `@NullMarked` scope; a type variable there takes what its type argument says.
+     * So is a parameter of a functional interface that its library calls only with values, such as JDBI's `RowMapper`.
+     */
     private static boolean nonNullParameter(VariableElement parameter) {
         TypeMirror type = parameter.asType();
         List<? extends AnnotationMirror> annotations = parameter.getAnnotationMirrors();
-        if (nonNullAnnotated(type)
+        if (nonNullAnnotated(type) || parameter.getEnclosingElement().getEnclosingElement() instanceof TypeElement iface
+                && JavaNullness.calledWithValues(iface.getQualifiedName().toString())
                 || Stream.of("NonNull", "NotNull", "Nonnull").anyMatch(n -> PlatformValues.hasAnnotation(annotations, n))) {
             return true;
         }

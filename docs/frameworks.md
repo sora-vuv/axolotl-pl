@@ -132,13 +132,15 @@ for Spring itself. Lambdas get non-null parameters from Spring 7's signatures (`
 trusts SLF4J's `LoggerFactory`, AssertJ's assertions, Mockito's and BDDMockito's mocks, stubs and verifications, and
 JUnit's `assertThrows`, `assertThrowsExactly` and `assertInstanceOf`, and what Jackson (3 and 2) and the Servlet API
 document as never null, such as `JsonNode.path`, `writeValueAsString` and `getRequestURI`; `JsonNode.get`,
-`readValue` of the JSON `null` and `getHeader` stay nullable. picocli is not trusted, since unset option getters return
-null; a project that wants a library trusted as a whole names it:
+`readValue` of the JSON `null` and `getHeader` stay nullable. picocli (its writers), Micronaut's HTTP factories and blocking
+client, Javalin, JDBI and the ANTLR runtime are trusted for what they guarantee (the list is in
+[the null-safety reference](null-safety.md#what-strict-mode-trusts)). A project that wants a library trusted as a
+whole names it; trusting `org.jdbi` as a whole would also trust `one()` and `mapTo`, which give null for a SQL NULL:
 
 ```kotlin
 axl {
     strictNull = true
-    trustedPackages = listOf("picocli", "io.javalin", "org.jdbi")
+    trustedPackages = listOf("picocli")
 }
 ```
 

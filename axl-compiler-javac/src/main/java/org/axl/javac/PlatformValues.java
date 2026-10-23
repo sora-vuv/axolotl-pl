@@ -47,7 +47,8 @@ final class PlatformValues {
             return false;
         }
         TypeMirror type = element instanceof ExecutableElement method ? method.getReturnType() : element.asType();
-        if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID || neverNull(element) || fluent(element)) {
+        if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID || neverNull(element) || fluent(element)
+                || element instanceof ExecutableElement && JavaNullness.returnsOptional(qualifiedName(type))) {
             return false;
         }
         return !trusted(element) && !trustedLibrary(element) && !argumentMatcher(element) && !named(trusted, element)
@@ -131,7 +132,20 @@ final class PlatformValues {
             return false;
         }
         return JavaNullness.neverNull(hierarchy(owner), packageOf(owner), method.getSimpleName().toString(),
-                method.getParameters().size(), method.getModifiers().contains(Modifier.STATIC), method.isDefault());
+                method.getParameters().size(), method.getModifiers().contains(Modifier.STATIC), method.isDefault())
+                || JavaNullness.antlrListAccessor(hierarchy(owner), owner.getEnclosingElement() instanceof TypeElement outer
+                        ? hierarchy(outer) : List.of(), method.getParameters().size(), qualifiedName(method.getReturnType()));
+    }
+
+    /** `System.getProperty("k", "d")` gives its last argument when it has nothing else to give. */
+    static boolean returnsDefault(ExecutableElement method) {
+        return method.getEnclosingElement() instanceof TypeElement owner
+                && JavaNullness.returnsDefault(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size());
+    }
+
+    private static String qualifiedName(TypeMirror type) {
+        return type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement element
+                ? element.getQualifiedName().toString() : "";
     }
 
     private static String packageOf(Element element) {

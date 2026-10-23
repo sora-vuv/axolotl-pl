@@ -1,0 +1,58 @@
+package app
+
+import com.fasterxml.jackson.databind.MappingIterator
+import com.fasterxml.jackson.dataformat.csv.CsvMapper
+import io.micronaut.core.beans.BeanIntrospection
+import io.micronaut.http.HttpResponse
+import io.micronaut.http.client.HttpClient
+import io.micronaut.http.client.exceptions.HttpClientResponseException
+import io.micronaut.inject.MethodReference
+import java.io.File
+import java.util.List
+import org.springframework.boot.test.web.client.TestRestTemplate
+import picocli.CommandLine
+
+// What picocli, Jackson's CSV module, Micronaut and Spring Boot's TestRestTemplate document or make non-null, which
+// strict mode trusts without being told.
+fn report(commandLine: CommandLine, text: String) {
+    commandLine.getOut().println(text)
+    commandLine.getErr().println(commandLine.getColorScheme().errorText(text))
+}
+
+fn rows(file: File) -> List<String> {
+    val mapper = CsvMapper.builder().build()
+    val reader = mapper.readerFor(String.class)
+    val iterator: MappingIterator<String> = reader.readValues(file)
+    return iterator.readAll()
+}
+
+fn columns(mapper: CsvMapper) -> Int = mapper.schemaFor(String.class).size()
+
+fn created(name: String) -> HttpResponse<String> = HttpResponse.created(name)
+
+fn answers(name: String) -> Int = HttpResponse.ok(name).hashCode() + HttpResponse.status(404, "gone").hashCode()
+
+fn timed(method: MethodReference) -> String = "timed " + method.getMethodName()
+
+fn introspected() -> BeanIntrospection<String> = BeanIntrospection.getIntrospection(String.class)
+
+fn exchanged(client: HttpClient) -> HttpResponse<String> = client.toBlocking().exchange("/items", String.class)
+
+fn failed(e: HttpClientResponseException) -> Int = e.getResponse().hashCode()
+
+fn status(rest: TestRestTemplate) -> Int =
+    rest.getForEntity("/books", String.class).getStatusCode() + rest.postForEntity("/books", "body", String.class).getStatusCode()
+
+// What they give as null stays untrusted: the command line of a spec no CommandLine wraps, a value read as it is, the
+// body or header of a response, an empty body of `retrieve`, and an object TestRestTemplate reads.
+fn wrapping(spec: CommandLine.Model.CommandSpec) -> CommandLine = spec.commandLine()
+
+fn single(mapper: CsvMapper, file: File) -> String = mapper.readerFor(String.class).readValue(file)
+
+fn body(name: String) -> String = HttpResponse.ok(name).body()
+
+fn location(name: String) -> String = HttpResponse.created(name).header("Location")
+
+fn retrieved(client: HttpClient) -> String = client.toBlocking().retrieve("/items", String.class)
+
+fn read(rest: TestRestTemplate) -> String = rest.getForObject("/books", String.class)

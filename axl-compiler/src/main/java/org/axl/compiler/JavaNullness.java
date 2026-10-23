@@ -71,9 +71,12 @@ public final class JavaNullness {
             "java.lang.Throwable.getMessage/0", "java.lang.Throwable.getLocalizedMessage/0", "java.lang.Throwable.getCause/0");
 
     // JDK classes none of whose methods return null: strings, numbers, immutable values, factories and
-    // helpers. A method of one that does return null is listed in NULLABLE_IN_TRUSTED.
+    // helpers. A method of one that does return null is listed in NULLABLE_IN_TRUSTED. A method is named by the
+    // class that declares it, so the package-private AbstractStringBuilder stands for the `substring` and
+    // `subSequence` that StringBuilder and StringBuffer inherit from it.
     private static final Set<String> NEVER_NULL_CLASSES = Set.of(
-            "java.lang.String", "java.lang.StringBuilder", "java.lang.StringBuffer", "java.lang.CharSequence",
+            "java.lang.String", "java.lang.StringBuilder", "java.lang.StringBuffer", "java.lang.AbstractStringBuilder",
+            "java.lang.CharSequence",
             "java.lang.Math", "java.lang.StrictMath", "java.lang.Object", "java.lang.Enum", "java.lang.Record",
             "java.lang.Runtime", "java.lang.Process", "java.lang.StackTraceElement", "java.lang.StackWalker",
             "java.util.Arrays", "java.util.Collections", "java.util.Objects", "java.util.Optional", "java.util.OptionalInt",
@@ -98,17 +101,27 @@ public final class JavaNullness {
     // Packages none of whose methods return null: values of java.time and java.math, formats of java.text.
     private static final Set<String> NEVER_NULL_PACKAGES = Set.of("java.time", "java.time.format", "java.time.temporal",
             "java.time.chrono", "java.time.zone", "java.text", "java.math", "java.net.http");
-    // The methods of those classes and packages that do return null when there is nothing to give.
+    // The methods of those classes and packages that do return null when there is nothing to give, by name or by
+    // name and number of parameters: a numbered or named group may match nothing, the whole match `group()` may not;
+    // a closed reader has no encoding, a frame may have no file, and a default given to `Objects.toString` may be null.
     private static final Set<String> NULLABLE_IN_TRUSTED = Set.of(
             "java.util.Scanner.findInLine", "java.util.Scanner.findWithinHorizon",
-            "java.util.regex.Matcher.group", "java.util.regex.MatchResult.group", "java.io.BufferedReader.readLine",
+            "java.util.regex.Matcher.group/1", "java.util.regex.MatchResult.group/1", "java.io.BufferedReader.readLine",
             "java.io.File.getParent", "java.io.File.getParentFile", "java.io.File.list", "java.io.File.listFiles",
             "java.nio.file.Files.probeContentType", "java.nio.file.Files.getAttribute", "java.nio.file.Path.getFileName",
             "java.nio.file.Path.getParent", "java.nio.file.Path.getRoot", "java.util.concurrent.ForkJoinPool.getUncaughtExceptionHandler",
             "java.time.format.DateTimeFormatter.getZone", "java.time.format.DateTimeFormatter.getResolverFields",
             "java.time.chrono.Chronology.getCalendarType", "java.time.zone.ZoneRules.getTransition",
-            "java.time.zone.ZoneRules.nextTransition", "java.time.zone.ZoneRules.previousTransition");
-    // Collection views, iterators and copies, which every implementation gives; found through the supertypes.
+            "java.time.zone.ZoneRules.nextTransition", "java.time.zone.ZoneRules.previousTransition",
+            "java.io.InputStreamReader.getEncoding", "java.io.OutputStreamWriter.getEncoding", "java.util.Scanner.ioException",
+            "java.util.Formatter.ioException", "java.util.Locale.getExtension", "java.util.Locale.getUnicodeLocaleType",
+            "java.lang.StackTraceElement.getFileName", "java.lang.StackTraceElement.getModuleName",
+            "java.lang.StackTraceElement.getModuleVersion", "java.lang.StackTraceElement.getClassLoaderName",
+            "java.nio.file.Files.getFileAttributeView", "java.text.AttributedCharacterIterator.getAttribute",
+            "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2");
+    // Collection views, iterators and copies, which every implementation gives, and what the documentation of the
+    // others promises: the keys of a Properties, a newly allocated buffer, the columns of a result set. Found through
+    // the supertypes.
     private static final Set<String> NEVER_NULL_MEMBERS = Set.of("java.util.Map.entrySet/0", "java.util.Map.keySet/0",
             "java.util.Map.values/0", "java.lang.Iterable.iterator/0", "java.lang.Iterable.spliterator/0",
             "java.util.Collection.toArray/0", "java.util.Collection.toArray/1", "java.util.Collection.stream/0",
@@ -121,7 +134,19 @@ public final class JavaNullness {
             "java.util.NavigableMap.descendingKeySet/0", "java.util.SortedSet.headSet/1", "java.util.SortedSet.tailSet/1",
             "java.util.SortedSet.subSet/2", "java.util.NavigableSet.headSet/2", "java.util.NavigableSet.tailSet/2",
             "java.util.NavigableSet.subSet/4", "java.util.NavigableSet.descendingSet/0", "java.util.NavigableSet.descendingIterator/0",
-            "java.util.Deque.descendingIterator/0");
+            "java.util.Deque.descendingIterator/0", "java.util.Properties.propertyNames/0",
+            "java.util.Properties.stringPropertyNames/0", "java.nio.charset.CharsetEncoder.encode/1",
+            "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0");
+    // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
+    // is not null, `getProperty("k", null)` may be. Found through the supertypes.
+    private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
+            "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2",
+            "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2",
+            "io.javalin.validation.Validator.getOrDefault/1");
+    // A method declared to return an Optional gives an empty one for nothing: "a variable whose type is Optional should
+    // never itself be null", says the documentation of Optional.
+    private static final Set<String> OPTIONAL_TYPES = Set.of("java.util.Optional", "java.util.OptionalInt",
+            "java.util.OptionalLong", "java.util.OptionalDouble");
     // The getters of Class and the reflection classes that the specification makes non-null; the others,
     // such as getAnnotation, getSuperclass, getEnumConstants or getRecordComponents, return null for a class
     // that has no such thing.
@@ -142,7 +167,9 @@ public final class JavaNullness {
     // documentation says these never return null: the tree accessors that give a missing node instead, the coercions
     // to text, the views and copies of a node, and the mapper's factories and serializers. `JsonNode.get`, `findValue`
     // and `stringValue` give null for a missing field or a JSON null, `readValue`, `treeToValue` and `convertValue` for
-    // the JSON `null`, and `readTree` for empty content; they stay untrusted. Overrides are found through the supertypes.
+    // the JSON `null`, and `readTree` for empty content; they stay untrusted. So do the elements of `readValues` and
+    // `readAll`, which are null for a JSON `null`, but the iterator and the list they give are not, as CSV's schemas and
+    // builder are not. Overrides are found through the supertypes.
     private static final Set<String> NEVER_NULL_IN_JACKSON = Set.of("databind.JsonNode.path/1",
             "databind.JsonNode.at/1", "databind.JsonNode.findPath/1", "databind.JsonNode.required/1",
             "databind.JsonNode.requiredAt/1", "databind.JsonNode.require/0", "databind.JsonNode.requireNonNull/0",
@@ -167,7 +194,11 @@ public final class JavaNullness {
             "databind.ObjectWriter.writeValueAsString/1", "databind.ObjectWriter.writeValueAsBytes/1",
             "databind.json.JsonMapper.builder/0", "databind.json.JsonMapper.builder/1", "databind.json.JsonMapper.shared/0",
             "databind.cfg.MapperBuilder.build/0", "databind.type.TypeFactory.defaultInstance/0",
-            "databind.type.TypeFactory.createDefaultInstance/0");
+            "databind.type.TypeFactory.createDefaultInstance/0", "databind.ObjectReader.readValues/1",
+            "databind.ObjectReader.readValues/3", "databind.MappingIterator.readAll/0", "databind.MappingIterator.readAll/1",
+            "dataformat.csv.CsvMapper.builder/0", "dataformat.csv.CsvMapper.builder/1", "dataformat.csv.CsvMapper.schemaFor/1",
+            "dataformat.csv.CsvMapper.typedSchemaFor/1", "dataformat.csv.CsvMapper.schemaWithHeader/0",
+            "dataformat.csv.CsvMapper.schema/0");
     private static final List<String> JACKSON_ROOTS = List.of("tools.jackson.", "com.fasterxml.jackson.");
     // The Servlet API, whose specification says these never return null. `getHeader`, `getParameter`,
     // `getParameterValues`, `getQueryString`, `getPathInfo`, `getCookies`, `getAttribute`, `getContentType`,
@@ -198,12 +229,69 @@ public final class JavaNullness {
             "jakarta.servlet.http.HttpSession.getId/0", "jakarta.servlet.http.HttpSession.getServletContext/0",
             "jakarta.servlet.http.HttpSession.getAttributeNames/0");
 
+    // Members of libraries that their documentation or their code makes non-null, named with the number of parameters
+    // or, for every overload, without it, and found through the supertypes. A trusted method is also trusted to pass
+    // non-null values to the functions it is given.
+    //   picocli: the writers and the color scheme, which default to System.out, System.err and the default scheme.
+    //     `CommandSpec.commandLine()` is null for a spec that no CommandLine wraps and stays untrusted.
+    //   Micronaut (statics of HttpResponse in `neverNull`): the name of a method, whose `@NonNull` getName gives it; an
+    //     introspection, which throws when there is none; the blocking client and its full responses, which throw
+    //     HttpClientResponseException for an error status, and the response of that exception. `retrieve` gives null
+    //     for an empty body and stays untrusted.
+    //   Spring Boot's TestRestTemplate, whose package has no `@NonNullApi`: the entities of RestTemplate, which it gives
+    //     on. `getForObject` and the like stay untrusted, as in RestTemplate.
+    //   Javalin: the application and what it passes to its configuration, its SSE and WebSocket handlers and its
+    //     listeners; a body read with the JSON mapper, whose Kotlin type is not null; the value a Validator checks, which
+    //     it checks only when present; the server and client of javalin-testtools. Kotlin's `@NotNull` already covers
+    //     the rest; a function type's parameters and a result of a type variable say nothing in bytecode.
+    //   JDBI: the Jdbi, its handles, statements and extensions, what it passes to callbacks and row mappers, and the
+    //     results of a query as a list, set or stream; a callback's result is what the callback returns. `one()` and
+    //     `mapTo` stay untrusted: a SQL NULL gives a null row.
+    //   ANTLR: the first token of a context, the token of a leaf, the text of a context, which is "" without children,
+    //     and the children of one rule or token type, an empty list without them. `stop` is null for a rule that
+    //     matched nothing at the start of the input, and a leaf's `getText` for a token without text.
+    private static final Set<String> NEVER_NULL_IN_LIBRARIES = Set.of("picocli.CommandLine.getOut/0",
+            "picocli.CommandLine.getErr/0", "picocli.CommandLine.getColorScheme/0",
+            "io.micronaut.inject.MethodReference.getMethodName/0", "io.micronaut.core.beans.BeanIntrospection.getIntrospection/1",
+            "io.micronaut.http.client.HttpClient.toBlocking/0", "io.micronaut.http.client.BlockingHttpClient.exchange",
+            "io.micronaut.http.client.exceptions.HttpClientResponseException.getResponse/0",
+            "org.springframework.boot.test.web.client.TestRestTemplate.getForEntity",
+            "org.springframework.boot.test.web.client.TestRestTemplate.postForEntity",
+            "org.springframework.boot.test.web.client.TestRestTemplate.exchange",
+            "io.javalin.Javalin.create", "io.javalin.Javalin.createAndStart/1", "io.javalin.Javalin.events/1",
+            "io.javalin.router.JavalinDefaultRoutingApi.sse", "io.javalin.router.JavalinDefaultRoutingApi.ws",
+            "io.javalin.http.Context.bodyAsClass/1", "io.javalin.http.Context.bodyStreamAsClass/1",
+            "io.javalin.validation.Validator.check/2", "io.javalin.validation.BodyValidator.check",
+            "io.javalin.testtools.JavalinTest.test", "io.javalin.testtools.TestTool.test",
+            "org.jdbi.v3.core.Jdbi.create", "org.jdbi.v3.core.Jdbi.onDemand/1", "org.jdbi.v3.core.Jdbi.withHandle/1",
+            "org.jdbi.v3.core.Jdbi.useHandle/1", "org.jdbi.v3.core.Jdbi.inTransaction", "org.jdbi.v3.core.Jdbi.useTransaction",
+            "org.jdbi.v3.core.Jdbi.withExtension/2", "org.jdbi.v3.core.Jdbi.useExtension/2",
+            "org.jdbi.v3.core.Handle.inTransaction", "org.jdbi.v3.core.Handle.useTransaction",
+            "org.jdbi.v3.core.Handle.createQuery/1", "org.jdbi.v3.core.Handle.createUpdate/1",
+            "org.jdbi.v3.core.Handle.createBatch/0", "org.jdbi.v3.core.Handle.prepareBatch/1",
+            "org.jdbi.v3.core.Handle.createCall/1", "org.jdbi.v3.core.Handle.select/2",
+            "org.jdbi.v3.core.result.ResultBearing.map/1", "org.jdbi.v3.core.statement.Update.executeAndReturnGeneratedKeys/1",
+            "org.jdbi.v3.core.result.ResultIterable.list/0", "org.jdbi.v3.core.result.ResultIterable.set/0",
+            "org.jdbi.v3.core.result.ResultIterable.stream/0",
+            "org.antlr.v4.runtime.ParserRuleContext.getStart/0", "org.antlr.v4.runtime.tree.TerminalNode.getSymbol/0",
+            "org.antlr.v4.runtime.RuleContext.getText/0", "org.antlr.v4.runtime.ParserRuleContext.getRuleContexts/1",
+            "org.antlr.v4.runtime.ParserRuleContext.getTokens/1");
+
+    // Functional interfaces that their library calls only with values, never with null, so that a lambda of one gets
+    // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks.
+    private static final Set<String> CALLED_WITH_VALUES = Set.of("org.jdbi.v3.core.mapper.RowMapper",
+            "org.jdbi.v3.core.mapper.ColumnMapper", "org.jdbi.v3.core.mapper.RowViewMapper", "org.jdbi.v3.core.HandleCallback",
+            "org.jdbi.v3.core.HandleConsumer", "org.jdbi.v3.core.extension.ExtensionCallback",
+            "org.jdbi.v3.core.extension.ExtensionConsumer");
+
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
-    // which return null by design), and the JUnit assertions that return the exception or value they checked.
+    // which return null by design), and the JUnit assertions that return the exception or value they checked. Also
+    // the first token of an ANTLR context, which the parser sets for every context it builds.
     private static final Set<String> TRUSTED_LIBRARIES = Set.of("org.slf4j.LoggerFactory", "org.assertj.core.api",
             "org.mockito.Mockito", "org.mockito.BDDMockito", "org.junit.jupiter.api.Assertions.assertThrows",
-            "org.junit.jupiter.api.Assertions.assertThrowsExactly", "org.junit.jupiter.api.Assertions.assertInstanceOf");
+            "org.junit.jupiter.api.Assertions.assertThrowsExactly", "org.junit.jupiter.api.Assertions.assertInstanceOf",
+            "org.antlr.v4.runtime.ParserRuleContext.start");
 
     private JavaNullness() {}
 
@@ -213,9 +301,10 @@ public final class JavaNullness {
      * specification makes non-null. Without them strict mode would flag `s.trim().length()`,
      * `for (e in m.entrySet())` and `pool.submit({ -> ... })`.
      * Methods that return null for a missing value stay untrusted: `Map.get`, `Queue.poll`,
-     * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`...
-     * The same goes for what Jackson and the Servlet API document as never null, such as `JsonNode.path`
-     * and `HttpServletRequest.getRequestURI`, while `JsonNode.get` and `getHeader` stay untrusted.
+     * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`...
+     * The same goes for what Jackson, the Servlet API and the libraries of NEVER_NULL_IN_LIBRARIES document or make
+     * non-null, such as `JsonNode.path`, `HttpServletRequest.getRequestURI` and `HttpResponse.ok`, while
+     * `JsonNode.get`, `getHeader` and `BlockingHttpClient.retrieve` stay untrusted.
      *
      * @param hierarchy the class that declares the method, then its supertypes
      * @param pkg       the package of that class
@@ -225,7 +314,7 @@ public final class JavaNullness {
         if (name.equals("toString") && arity == 0) {
             return true;
         }
-        if (NULLABLE_IN_TRUSTED.contains(type + "." + name)) {
+        if (NULLABLE_IN_TRUSTED.contains(type + "." + name) || NULLABLE_IN_TRUSTED.contains(type + "." + name + "/" + arity)) {
             return false;
         }
         if (NEVER_NULL_PACKAGES.contains(pkg)) {
@@ -233,7 +322,8 @@ public final class JavaNullness {
             return !(pkg.startsWith("java.time") && name.equals("query")) && !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
         }
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
-                || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)) {
+                || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)
+                || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)) {
             return true;
         }
         return switch (type) {
@@ -242,6 +332,10 @@ public final class JavaNullness {
                  "java.lang.Short", "java.lang.Byte", "java.lang.Float" -> !name.startsWith("get");
             // `List.of`, `Map.copyOf`, `Map.entry` and the like.
             case "java.util.List", "java.util.Set", "java.util.Map", "java.net.URI", "java.net.URL" -> isStatic;
+            // `EnumSet.of` and `noneOf` make a set, `Logger.getLogger` finds or makes a logger.
+            case "java.util.EnumSet", "java.util.logging.Logger" -> isStatic;
+            // `HttpResponse.ok()`, `created(body)` and `status(code)` make a response.
+            case "io.micronaut.http.HttpResponse" -> isStatic;
             // `wrap` and `allocate`, which reach the elements of a `CharArray` or `ByteArray`.
             case "java.nio.ByteBuffer", "java.nio.CharBuffer", "java.nio.ShortBuffer", "java.nio.IntBuffer", "java.nio.LongBuffer",
                  "java.nio.FloatBuffer", "java.nio.DoubleBuffer" -> isStatic;
@@ -257,6 +351,34 @@ public final class JavaNullness {
         };
     }
 
+    /** `System.getProperty("k", "d")`, which gives its last argument when the property is missing. */
+    public static boolean returnsDefault(List<String> hierarchy, String name, int arity) {
+        return listed(DEFAULT_LAST, hierarchy, name + "/" + arity);
+    }
+
+    /** A method declared to return `Optional`, `OptionalInt`, `OptionalLong` or `OptionalDouble`. */
+    public static boolean returnsOptional(String resultType) {
+        return OPTIONAL_TYPES.contains(resultType);
+    }
+
+    /**
+     * `ctx.expr()` and `ctx.ID()` of a context class that ANTLR generates inside its parser: a rule or token that may
+     * occur more than once gets a method without parameters that gives `getRuleContexts` or `getTokens`, an empty list
+     * when there is none. The methods for a single child, `expr(i)` and `ID(i)`, give null when it is missing.
+     *
+     * @param hierarchy the class that declares the method, then its supertypes
+     * @param outer     the class around it, then its supertypes
+     */
+    public static boolean antlrListAccessor(List<String> hierarchy, List<String> outer, int arity, String resultType) {
+        return arity == 0 && resultType.equals("java.util.List") && hierarchy.contains("org.antlr.v4.runtime.ParserRuleContext")
+                && outer.contains("org.antlr.v4.runtime.Parser");
+    }
+
+    /** `RowMapper`, whose `map` JDBI calls with the result set and the statement context. */
+    public static boolean calledWithValues(String functionalInterface) {
+        return CALLED_WITH_VALUES.contains(functionalInterface);
+    }
+
     /** A method that NullAway's models treat as returning null, such as `Map.get`. */
     public static boolean modeledNullable(List<String> hierarchy, String name, int arity) {
         return listed(MODELED_NULLABLE, hierarchy, name + "/" + arity);
@@ -267,7 +389,7 @@ public final class JavaNullness {
         return listed(NULL_BY_CONTRACT, hierarchy, name + "/" + arity);
     }
 
-    /** A member of a library whose documentation says it never returns null: SLF4J, AssertJ, Mockito, JUnit. */
+    /** A member of a library whose documentation says it never returns null: SLF4J, AssertJ, Mockito, JUnit, ANTLR's `start`. */
     public static boolean trustedLibrary(String owner, String name) {
         // AssertJ's `catchThrowable` gives null when nothing is thrown, and `actual()` the value under test.
         return !name.startsWith("catch") && !name.equals("actual") && named(TRUSTED_LIBRARIES, owner, name);

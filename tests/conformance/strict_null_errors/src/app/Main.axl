@@ -1,12 +1,14 @@
 package app
 
+import java.util.logging.Logger
+
 fn main() {
     val text = " a "
     println(text.trim().length())
-    val home = System.getProperty("user.home", "")
-    println(home.length())
-    if (home != null) {
-        println(home.isEmpty())
+    val name = Logger.getAnonymousLogger().getName()
+    println(name.length())
+    if (name != null) {
+        println(name.isEmpty())
     }
     val shout = text.toUpperCase()
     if (shout == null) {

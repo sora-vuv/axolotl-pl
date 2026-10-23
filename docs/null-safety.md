@@ -88,12 +88,33 @@ annotations as `T?`, except what it trusts:
   `getLocale` of a request, `getWriter`, `getOutputStream` and `getCharacterEncoding` of a response, `getId` of a
   session; `getHeader`, `getParameter`, `getQueryString`, `getPathInfo`, `getCookies`, `getAttribute` and
   `getSession(false)` stay untrusted;
+- a method declared to return `Optional`, `OptionalInt`, `OptionalLong` or `OptionalDouble`, unless it is `@Nullable`;
+- the two-argument `System.getProperty`, `Properties.getProperty`, `Integer.getInteger`, `Long.getLong`,
+  `Objects.toString` and `Charset.forName`, and Javalin's `Validator.getOrDefault`, when the default is not null;
+- picocli's `CommandLine.getOut`, `getErr` and `getColorScheme` (not `CommandSpec.commandLine()`, which is null for a
+  spec that no `CommandLine` wraps, or the option getters);
+- Jackson's `ObjectReader.readValues`, `MappingIterator.readAll`, `CsvMapper.builder` and `schemaFor` (the elements
+  they give stay as nullable as their type says);
+- Micronaut's `HttpResponse.ok`, `created`, `status` and the other factories, `HttpClient.toBlocking`,
+  `BlockingHttpClient.exchange`, `HttpClientResponseException.getResponse`, `MethodReference.getMethodName` and
+  `BeanIntrospection.getIntrospection`; `retrieve` stays untrusted;
+- Spring Boot's `TestRestTemplate.getForEntity`, `postForEntity` and `exchange`;
+- Javalin's `Javalin.create` and what it passes to its configuration, `sse`, `ws` and `events`,
+  `Context.bodyAsClass`, `Validator.check` and `BodyValidator.check`, and javalin-testtools' `JavalinTest.test`;
+  Kotlin's `@NotNull` covers the rest of Javalin;
+- JDBI's `Jdbi.create`, `onDemand`, `withHandle`, `useHandle`, `inTransaction` and `withExtension` (their result is
+  what the callback returns), the statements of a `Handle`, `map`, `executeAndReturnGeneratedKeys` and
+  `ResultIterable.list`, `set` and `stream`; `one()` and `mapTo` stay untrusted, since a SQL NULL gives a null row;
+- ANTLR's `ParserRuleContext.start` and `getStart`, `TerminalNode.getSymbol`, `RuleContext.getText`, and the
+  accessors without parameters that a generated context class gives for a rule or token that may occur more than
+  once; `stop` and the single-child accessors stay untrusted;
 - what the build trusts with `--trust` or `trustedPackages`: a package and its subpackages, a class and its nested
   classes, or `Class.member`; `@Nullable` still wins;
 - the stream operations that pipes expand to, and what a JDK class gives out of a type argument written in Axolotl
   without `?`, such as `get` on an `ArrayList<String>`;
 - and the JDK methods whose specification never returns null although nothing in the code says so:
-    - `toString()`, and the methods of `String`, `StringBuilder`, `CharSequence`, `Math`, `Object`
+    - `toString()`, and the methods of `String`, `StringBuilder` (with `substring` and `subSequence`, which it
+      inherits), `CharSequence`, `Math`, `Object`
       (`getClass`), `Enum` (`name`, `getDeclaringClass`), `Record`, `Runtime`, `Thread.currentThread`,
       `Throwable.getStackTrace` and the number classes (except `Integer.getInteger` and `Long.getLong`,
       which read system properties);
@@ -102,7 +123,11 @@ annotations as `T?`, except what it trusts:
       and the like, `Arrays`, `Collections`, `Optional`, `Objects.requireNonNull`, the combinators of
       `Comparator`, `Map.Entry` and `java.util.function`, and the results of `Collectors`;
     - `UUID`, `Locale`, `Random`, `Scanner`, `StringJoiner`, `Base64`, `Executors`, `CompletableFuture`,
-      `Pattern` and `Matcher` (except `group`, which is null for a group that did not match);
+      `Pattern` and `Matcher` (except `group(n)` and `group(name)`, which are null for a group that did not match;
+      `group()` is trusted), `Logger.getLogger`, the `EnumSet` factories, `Properties.propertyNames` and
+      `stringPropertyNames`, `CharsetEncoder.encode`, `CharsetDecoder.decode` and `ResultSet.getMetaData`, except
+      the members that document null, such as `InputStreamReader.getEncoding`, `Scanner.ioException`,
+      `Locale.getExtension` and `StackTraceElement.getFileName`;
     - the `wrap` and `allocate` factories of the `java.nio` buffers;
     - `Files` (except `probeContentType` and `getAttribute`), `Path` (except `getFileName`, `getParent`
       and `getRoot`), `File` (except `getParent`, `getParentFile`, `list` and `listFiles`), `Paths`,
@@ -114,20 +139,22 @@ annotations as `T?`, except what it trusts:
       `getAnnotation`, `getSuperclass` and `getEnumConstants` are null for a class without them and
       stay untrusted.
 
-The lambdas given to `forEach`, `removeIf`, `replaceAll`, `computeIfAbsent`, `computeIfPresent` and `merge` of a JDK
+The lambdas given to `forEach`, `removeIf`, `replaceAll`, `sort`, `computeIfAbsent`, `computeIfPresent` and `merge` of a JDK
 collection or map get the receiver's type arguments as their parameter types, and the functions given to `Optional`'s
 `ifPresent`, `ifPresentOrElse`, `map`, `flatMap`, `filter` and `or` get its value, which is never null.
 
 Everything else from Java code without annotations may be null in strict mode, in particular the methods that give
 null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System.getProperty` and `getenv`,
-`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group`, `Path.getParent`. Jackson is trusted only for
-the members above, and picocli not at all, since unset option getters return null. Name a package with
+`Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`, `Path.getParent`. Jackson is trusted only for
+the members above, and picocli only for its writers and color scheme, since unset option getters return null. Name a package with
 `trustedPackages` to trust all of it (see [Frameworks](frameworks.md#strict-null-mode-and-libraries)).
 
 The parameters of lambdas and method references are not null when the functional interface's method annotates them
 so or is in a `@NullMarked` scope. Otherwise they follow the type arguments when the method that receives the
 function is trusted: a `@NullMarked` signature such as Spring's `headers(Consumer<HttpHeaders>)`, `trustedPackages`,
-or the JDK methods above (`CompletableFuture.thenApply`, `Comparator.comparing`). `CompletableFuture`'s `handle` and
+or the JDK methods above (`CompletableFuture.thenApply`, `Comparator.comparing`), or the functional interface is one
+of JDBI's mappers and callbacks (`RowMapper`, `ColumnMapper`, `RowViewMapper`, `HandleCallback`, `HandleConsumer`,
+`ExtensionCallback`, `ExtensionConsumer`), which JDBI calls only with values. `CompletableFuture`'s `handle` and
 `whenComplete`, which give null for the result or the exception, and `Map.compute`, which gives null for a missing
 value, keep nullable parameters. A lambda kept in a value of an interface of a trusted package is trusted too.
 
