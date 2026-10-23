@@ -1,4 +1,4 @@
-AXL001 app/Main.axl:6:17: warning: `downTo` is deprecated and will be removed; count down with a `while` loop: `var i = n; while (i >= 1) { ...; i -= 1 }`
-AXL001 app/Main.axl:9:25: warning: `step` is deprecated and will be removed; count with a `while` loop: `var i = 0; while (i < n) { ...; i += 2 }`
-AXL001 app/Main.axl:12:21: warning: `downTo` is deprecated and will be removed; count down with a `while` loop: `var i = n - 1; while (i >= 0) { ...; i -= 2 }`
-AXL001 app/Main.axl:12:30: warning: `step` is deprecated and will be removed; count with a `while` loop: `var i = n - 1; while (i >= 0) { ...; i -= 2 }`
+AXL001 app/Main.axl:6:17: warning: `downTo` is deprecated and will be removed; count up and compute the value, so that `continue` keeps working: `for (j in 0..(n - 1)) { val i = n - j; ... }`
+AXL001 app/Main.axl:9:25: warning: `step` is deprecated and will be removed; count the steps and compute the value, so that `continue` keeps working: `for (j in 0 until (n + 1) / 2) { val i = j * 2; ... }`
+AXL001 app/Main.axl:12:21: warning: `downTo` is deprecated and will be removed; count up and compute the value, so that `continue` keeps working: `for (j in 0 until ((n - 1) + 2) / 2) { val i = (n - 1) - j * 2; ... }`
+AXL001 app/Main.axl:12:30: warning: `step` is deprecated and will be removed; count the steps and compute the value, so that `continue` keeps working: `for (j in 0 until ((n - 1) + 2) / 2) { val i = (n - 1) - j * 2; ... }`

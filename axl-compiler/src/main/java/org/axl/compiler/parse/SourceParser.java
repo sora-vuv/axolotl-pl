@@ -277,24 +277,23 @@ public final class SourceParser {
         }
     }
 
-    /** `downTo` and `step` of a counting `for` are going away; a `while` loop counts the same. */
+    /** `downTo` and `step` of a counting `for` are going away; counting up and computing the value does the same. */
     private static void countingWords(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
         if (node instanceof AxolotlParser.CountStatementContext count) {
-            boolean down = count.countKind().getText().equals("downTo");
+            String kind = count.countKind().getText();
             AxolotlParser.CountStepContext step = count.countStep();
-            String variable = count.identifier().getText();
-            String compare = down ? " >= " : count.countKind().getText().equals("..") ? " <= " : " < ";
-            String by = step == null ? "1" : source(tokens, step.expression());
-            String loop = "`var " + variable + " = " + source(tokens, count.expression(0)) + "; while (" + variable + compare
-                    + source(tokens, count.expression(1)) + ") { ...; " + variable + (down ? " -= " : " += ") + by + " }`";
-            if (down) {
+            String loop = CountingRewrite.of(count.identifier().getText(), source(tokens, count.expression(0)), kind,
+                    source(tokens, count.expression(1)), step == null ? null : source(tokens, step.expression()));
+            if (kind.equals("downTo")) {
                 diagnostics.add(AxlDiagnostic.warning(path, count.countKind().getStart().getLine(),
                         count.countKind().getStart().getCharPositionInLine() + 1, ErrorCode.SYNTAX,
-                        "`downTo` is deprecated and will be removed; count down with a `while` loop: " + loop));
+                        "`downTo` is deprecated and will be removed; count up and compute the value, so that `continue` "
+                                + "keeps working: " + loop));
             }
             if (step != null) {
                 diagnostics.add(AxlDiagnostic.warning(path, step.getStart().getLine(), step.getStart().getCharPositionInLine() + 1,
-                        ErrorCode.SYNTAX, "`step` is deprecated and will be removed; count with a `while` loop: " + loop));
+                        ErrorCode.SYNTAX, "`step` is deprecated and will be removed; count the steps and compute the value, "
+                                + "so that `continue` keeps working: " + loop));
             }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
