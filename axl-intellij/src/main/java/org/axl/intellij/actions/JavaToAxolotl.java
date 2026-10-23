@@ -132,6 +132,12 @@ final class JavaToAxolotl {
             "org.springframework.boot.test.mock.mockito.MockBean",
             "org.springframework.test.context.bean.override.mockito.MockitoBean", "picocli.CommandLine.Spec",
             "picocli.CommandLine.ParentCommand");
+    // JUnit's test and lifecycle methods, whose `throws` Axolotl writes for them.
+    private static final Set<String> TEST_METHODS = Set.of("org.junit.jupiter.api.Test",
+            "org.junit.jupiter.params.ParameterizedTest", "org.junit.jupiter.api.RepeatedTest", "org.junit.jupiter.api.TestFactory",
+            "org.junit.jupiter.api.TestTemplate", "org.junit.jupiter.api.BeforeEach", "org.junit.jupiter.api.AfterEach",
+            "org.junit.jupiter.api.BeforeAll", "org.junit.jupiter.api.AfterAll", "org.junit.Test", "org.junit.Before",
+            "org.junit.After");
 
     private final StringBuilder out = new StringBuilder();
     private PsiJavaFile source;
@@ -644,7 +650,8 @@ final class JavaToAxolotl {
             throw new Unsupported("abstract and native methods have no Axolotl form");
         }
         PsiClassType[] thrown = method.getThrowsList().getReferencedTypes();
-        if (Arrays.stream(thrown).anyMatch(t -> !ExceptionUtil.isUncheckedException(t))) {
+        boolean test = Arrays.stream(method.getModifierList().getAnnotations()).anyMatch(a -> TEST_METHODS.contains(a.getQualifiedName()));
+        if (!test && Arrays.stream(thrown).anyMatch(t -> !ExceptionUtil.isUncheckedException(t))) {
             throw new Unsupported("functions cannot throw checked exceptions; return a Result instead");
         }
         boolean main = method.getName().equals("main") && method.getParameterList().getParametersCount() == 1
@@ -656,7 +663,8 @@ final class JavaToAxolotl {
         out.append("\n");
         leadingComments(method, indent);
         // A method that overrides one of a Java class stays public, whatever Java allowed it: Axolotl overrides by name.
-        String visibility = method.findSuperMethods().length > 0 ? "" : visibility(method);
+        // So does a test method, which JUnit does not run when it is private.
+        String visibility = method.findSuperMethods().length > 0 || test ? "" : visibility(method);
         out.append(indent).append(annotations(method, "\n" + indent)).append(visibility).append("fn ")
                 .append(name(method.getName())).append(typeParameters(method)).append("(");
         if (!main) {

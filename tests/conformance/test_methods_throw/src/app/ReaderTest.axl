@@ -1,0 +1,66 @@
+package app
+
+import java.io.BufferedReader
+import java.io.StringReader
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+
+// Only the test engine calls test and lifecycle methods, so they may throw checked exceptions without `attempt`.
+@BeforeAll
+fn start() {
+    Thread.sleep(1L)
+    println("started")
+}
+
+class ReaderTest {
+    late var reader: BufferedReader
+
+    @BeforeEach
+    fn open() {
+        reader = BufferedReader(StringReader("first\nsecond"))
+        reader.mark(100)
+    }
+
+    @AfterEach
+    fn close() {
+        reader.close()
+    }
+
+    @Test
+    fn readsFirstLine() {
+        println("read " + (reader.readLine() ?: ""))
+    }
+
+    @Test
+    fn failsWhenClosed() {
+        reader.close()
+        println("read " + (reader.readLine() ?: ""))
+    }
+
+    @Test
+    fn usesResource() {
+        use (val r = BufferedReader(StringReader("abc"))) {
+            r.skip(1L)
+            println("after skip " + (r.readLine() ?: ""))
+        }
+    }
+
+    // A typed handler lets the other checked exceptions through.
+    @Test
+    fn catchesMissingFile() {
+        attempt Files.readString(Path.of("/no/such/file")) else e: NoSuchFileException -> println("missing")
+        reader.close()
+        attempt reader.readLine() else e: NoSuchFileException -> println("missing")
+    }
+
+    @ParameterizedTest
+    fn skips(count: Long) {
+        reader.skip(count)
+    }
+}

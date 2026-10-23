@@ -1,0 +1,13 @@
+package app
+
+// Axolotl code that calls a test method directly handles what it throws, as for a Java method with `throws Exception`.
+fn main() {
+    attempt ReaderTest.start() else e -> throw IllegalStateException(e)
+    val test = ReaderTest()
+    attempt test.open() else e -> throw IllegalStateException(e)
+    attempt test.skips(6L) else e -> throw IllegalStateException(e)
+    attempt test.close() else e -> throw IllegalStateException(e)
+    attempt test.skips(1L) else e -> println("skips failed: " + (e.getMessage() ?: ""))
+    attempt Engine.run(ReaderTest.class) else e -> throw IllegalStateException(e)
+    attempt Engine.run(LegacyTest.class) else e -> throw IllegalStateException(e)
+}

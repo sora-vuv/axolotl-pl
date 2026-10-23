@@ -1,0 +1,11 @@
+package app
+
+import org.testng.annotations.Test
+
+// Only JUnit's annotations make a test method of the rule.
+class OtherTest {
+    @Test
+    fn sleeps() {
+        Thread.sleep(1L)
+    }
+}

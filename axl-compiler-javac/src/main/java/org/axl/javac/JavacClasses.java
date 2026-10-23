@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
@@ -54,6 +55,8 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, List<String>> targets = new HashMap<>();
     private final Map<String, List<String>> thrown = new HashMap<>();
     private final boolean keepOpen;
+    // The number of runs of keptOpenFor under way, during which a compiler made per question stays open.
+    private int keptOpen;
     private StandardJavaFileManager files;
     private Elements elements;
     private Types types;
@@ -141,6 +144,25 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             thrown.put(key, readThrown(qualifiedName, name, arity));
         }
         return thrown.get(key);
+    }
+
+    /**
+     * Runs work, such as a translation, with the compiler started once for all its questions: starting it costs more
+     * than most answers, and a translation of a long file asks hundreds of them. A compiler made per question is
+     * released again at the end.
+     */
+    public <T> T keptOpenFor(Supplier<T> work) {
+        synchronized (this) {
+            keptOpen++;
+        }
+        try {
+            return work.get();
+        } finally {
+            synchronized (this) {
+                keptOpen--;
+                release();
+            }
+        }
     }
 
     @Override
@@ -428,7 +450,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     }
 
     private void release() {
-        if (!keepOpen) {
+        if (!keepOpen && keptOpen == 0) {
             try {
                 close();
             } catch (IOException e) {

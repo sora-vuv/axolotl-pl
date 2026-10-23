@@ -354,6 +354,23 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertRefused("Plain.java", "package util;\npublic class Plain {\n    String s;\n}\n");
     }
 
+    public void testDropsTheThrowsOfTestMethods() {
+        myFixture.addFileToProject("org/junit/jupiter/api/Test.java", "package org.junit.jupiter.api;\npublic @interface Test {}\n");
+        String axl = convert("ReadTest.java", """
+                package util;
+                import org.junit.jupiter.api.Test;
+                public class ReadTest {
+                    @Test
+                    void reads() throws Exception {
+                        Thread.sleep(1L);
+                    }
+                }
+                """);
+        assertTrue(axl, axl.contains("    @Test\n    fn reads() {\n"));
+        assertRefused("Helper.java", "package util;\npublic class Helper {\n    void sleep() throws Exception {\n"
+                + "        Thread.sleep(1L);\n    }\n}\n");
+    }
+
     public void testRefusesInterfacesWithMethodsThatHaveNoAxolotlForm() {
         assertRefused("Static.java", "package util;\npublic interface Static {\n    static int one() { return 1; }\n}\n");
         assertRefused("Checked.java", "package util;\npublic interface Checked {\n    void close() throws java.io.IOException;\n}\n");

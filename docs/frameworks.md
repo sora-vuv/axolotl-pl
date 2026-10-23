@@ -166,9 +166,9 @@ A class whose methods carry `@Test` is a JUnit test class, and the assertions ar
 - In strict null mode Mockito's argument matchers need no `!!`: `verify(items, never()).save(any())`.
 - `Assertions.fail` is not an exit: after it the compiler still wants a value or a `return`. Write
   `throw AssertionError("...")` instead.
-- A Java method that declares a checked exception is called in a test as
-  `attempt client.send(request, handler) else e -> throw IllegalStateException(e)`, which gives its value and fails
-  the test if it throws.
+- Test and lifecycle methods may call Java methods that declare checked exceptions directly, as with `throws
+  Exception` in Java: `val response = client.send(request, handler)`; an exception fails the test. Helper functions of
+  the test class still need `attempt`.
 - Mockito's `when` is a keyword in Axolotl and is written in backticks: ``Mockito.`when`(supplier.get()).thenReturn("x")``
   or `` import fn org.mockito.Mockito.`when` ``.
 - Fields set by `@Mock`, `@TempDir` or `@MockitoBean` are `late var` properties.

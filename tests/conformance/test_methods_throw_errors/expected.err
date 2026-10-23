@@ -1,0 +1,4 @@
+AXL100 app/Main.axl:6:10: error: this call can throw `Exception`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`
+AXL100 app/OtherTest.axl:9:16: error: this call can throw `InterruptedException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`
+AXL100 app/ReaderTest.axl:14:55: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`
+AXL100 app/ReaderTest.axl:19:39: error: this call can throw `InterruptedException`, but `Runnable.run`, which the lambda implements, does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`

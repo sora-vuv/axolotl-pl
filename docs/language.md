@@ -783,7 +783,7 @@ Axolotl has no `throws` clause. A call that can throw a checked exception goes i
 whose `else` handles it; elsewhere it is an error: "this call can throw `IOException`, which Axolotl functions
 cannot pass on". This holds for functions, methods and lambdas alike.
 
-Three places may let a checked exception through, because a Java signature declares it:
+Four places may let a checked exception through, because a Java signature declares it:
 
 - A method that overrides or implements a Java method may throw what that method declares, as Java's could:
   `fn doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)` of a
@@ -802,6 +802,12 @@ Three places may let a checked exception through, because a Java signature decla
   written type, the result type of a function, the parameter of a Java method or constructor of a class it knows
   (also of an `import fn`), or of a local created by a constructor or static factory. A chain such as
   `jdbc.sql(...).query(Main::mapAuthor)` is not covered; use a lambda or an `attempt` there.
+- A JUnit test or lifecycle method (`@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`,
+  `@BeforeEach`, `@AfterEach`, `@BeforeAll`, `@AfterAll`, and JUnit 4's `@Test`, `@Before`, `@After`) may throw any
+  checked exception, as a Java test method with `throws Exception` may: `Files.readString(path)` and
+  `Thread.sleep(10L)` need no `attempt` there, nor does a `use` need an `else`. Only the test engine calls these
+  methods; their Java declares `throws Exception`, so a call from Axolotl code needs `attempt`. A lambda inside keeps
+  the rule of its interface.
 
 In these places the exceptions pass on unchanged and undeclared: the method itself declares nothing in Java, so
 calling it on the class, or `use` on an `AutoCloseable` class, needs no `else`, and frameworks see the exception as

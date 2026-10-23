@@ -832,6 +832,36 @@ class WorkspaceTest {
     }
 
     @Test
+    void letsTestMethodsThrowCheckedExceptions() throws Exception {
+        Path java = Files.createDirectories(project.resolve("src/main/java/org/junit/jupiter/api"));
+        Files.writeString(java.resolve("Test.java"), "package org.junit.jupiter.api;\n\npublic @interface Test {}\n");
+        Files.writeString(project.resolve("axl.json"), "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"]}");
+        workspace.open(List.of(project));
+        String text = """
+                package app
+
+                import org.junit.jupiter.api.Test
+
+                class SleepTest {
+                    @Test
+                    fn sleeps() {
+                        Thread.sleep(1L)
+                    }
+                }
+                """;
+        String uri = open("SleepTest.axl", text);
+        assertEquals(List.of(), workspace.document(uri).diagnostics());
+        workspace.saved(uri);
+        assertEquals(List.of(), published.get(uri));
+
+        workspace.update(uri, text + "\nfn main() {\n    SleepTest().sleeps()\n}\n");
+        workspace.saved(uri);
+        assertEquals(List.of(12), published.get(uri).stream().map(d -> d.getRange().getStart().getLine()).toList());
+        assertTrue(published.get(uri).getFirst().getMessage().startsWith("this call can throw `Exception`"),
+                String.valueOf(published.get(uri)));
+    }
+
+    @Test
     void compilesTheModuleAroundAFileThatDoesNotTranslate() throws Exception {
         Path broken = project.resolve("src/main/axl/app/Broken.axl");
         Files.writeString(broken, "package app\n\nfn broken( {\n");
