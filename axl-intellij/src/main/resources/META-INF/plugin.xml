@@ -10,7 +10,7 @@
     <ul>
       <li>Highlighting, brace matching, commenting, folding and structure view for <code>.axl</code> files</li>
       <li>Errors while typing; javac, Error Prone and NullAway errors on save</li>
-      <li>Completion, go to declaration, find usages and rename across <code>.axl</code> and Java</li>
+      <li>Completion, parameter info, go to declaration, find usages and rename across <code>.axl</code> and Java</li>
       <li>Java code sees <code>.axl</code> functions without a build</li>
       <li>Run <code>fn main()</code> and classes with <code>@Test</code> methods from the gutter, breakpoints and stepping in <code>.axl</code> files</li>
       <li>Show Generated Java, Convert Java File to Axolotl, quick fixes</li>
@@ -40,6 +40,8 @@
     <externalAnnotator language="Axolotl" implementationClass="org.axl.intellij.annotate.AxlExternalAnnotator"/>
     <completion.contributor language="Axolotl"
                             implementationClass="org.axl.intellij.refactor.AxlCompletionContributor"/>
+    <codeInsight.parameterInfo language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlParameterInfoHandler"/>
+    <typedHandler implementation="org.axl.intellij.refactor.AxlTypedHandler"/>
     <lang.findUsagesProvider language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlFindUsagesProvider"/>
     <lang.refactoringSupport language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlRefactoringSupport"/>
     <lang.namesValidator language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlNamesValidator"/>

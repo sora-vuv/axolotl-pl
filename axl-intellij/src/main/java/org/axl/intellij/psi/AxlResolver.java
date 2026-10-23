@@ -50,6 +50,48 @@ public final class AxlResolver {
 
     /** What a plain name refers to; several overloads when the call's arguments do not decide. */
     static List<PsiElement> resolveName(PsiElement place, String name) {
+        return resolveName(place, name, true);
+    }
+
+    /**
+     * The functions, methods and types (for their constructors) that a call may be of, before its arguments choose one
+     * of the overloads; none for a call of a value. call: a `CALL` or a `GENERIC_NEW` such as `ArrayList<String>()`.
+     */
+    public static List<PsiElement> callTargets(PsiElement call) {
+        List<PsiElement> found;
+        if (call.getNode().getElementType() == AxlElementTypes.GENERIC_NEW) {
+            PsiElement arguments = call.getNode().findChildByType(AxlElementTypes.TYPE_ARGUMENTS) == null ? null
+                    : call.getNode().findChildByType(AxlElementTypes.TYPE_ARGUMENTS).getPsi();
+            String name = arguments == null ? "" : call.getText().substring(0, arguments.getStartOffsetInParent()).strip();
+            PsiClass cls = name.contains(".") ? findClass(call, name) : null;
+            found = cls != null ? List.of(cls) : name.contains(".") ? List.of() : resolveName(call, name, false);
+        } else if (call.getFirstChild() instanceof AxlReferenceExpression ref && ref.qualifier() == null) {
+            List<PsiElement> locals = localDeclarations(ref).stream()
+                    .filter(d -> d instanceof AxlNamedElement named && ref.referenceName().equals(named.getName())).toList();
+            found = locals.isEmpty() ? resolveName(ref, ref.referenceName(), false) : locals;
+        } else if (call.getFirstChild() instanceof AxlReferenceExpression ref) {
+            PsiElement qualifier = ref.qualifier();
+            PsiElement owner = qualifier instanceof AxlReferenceExpression q && q.getReference() != null ? q.getReference().resolve() : null;
+            PsiClass cls = asClass(owner);
+            PsiClass nested = cls == null ? null : cls.findInnerClassByName(ref.referenceName(), true);
+            if (owner instanceof PsiPackage pkg) {
+                PsiElement member = inPackage(ref, pkg, ref.referenceName());
+                found = member == null ? List.of() : List.of(member);
+            } else if (nested != null) {
+                found = List.of(nested.getNavigationElement() instanceof AxlTypeDeclaration declaration ? declaration : nested);
+            } else {
+                PsiClass type = cls != null ? cls : typeOf(qualifier);
+                found = type == null ? List.of() : members(type, ref.referenceName());
+            }
+        } else {
+            found = List.of();
+        }
+        return found.stream().filter(f -> f instanceof AxlFunction || f instanceof PsiMethod || f instanceof AxlTypeDeclaration
+                || f instanceof PsiClass && !(f instanceof PsiTypeParameter)).toList();
+    }
+
+    /** narrow: of the overloads of a called function, the ones its arguments fit. */
+    private static List<PsiElement> resolveName(PsiElement place, String name, boolean narrow) {
         for (PsiElement local : localDeclarations(place)) {
             if (local instanceof AxlNamedElement named && name.equals(named.getName())) {
                 return List.of(named);
@@ -75,7 +117,7 @@ public final class AxlResolver {
         }
         List<AxlFunction> functions = file.functions().stream().filter(f -> name.equals(f.getName())).toList();
         if (!functions.isEmpty()) {
-            return overloadsFor(place, functions);
+            return narrow ? overloadsFor(place, functions) : new ArrayList<>(functions);
         }
         for (AxlVariable value : file.values()) {
             if (name.equals(value.getName())) {
@@ -98,12 +140,12 @@ public final class AxlResolver {
                 return cls == null ? List.of() : List.of(cls);
             }
             PsiClass owner = findClass(place, qualified.substring(0, Math.max(0, qualified.lastIndexOf('.'))));
-            return owner == null ? List.of() : overloadsFor(place, members(owner, name));
+            return owner == null ? List.of() : narrow ? overloadsFor(place, members(owner, name)) : members(owner, name);
         }
         if (!inImport) {
             List<PsiElement> inPackage = declaredInPackage(file, name);
             if (!inPackage.isEmpty()) {
-                return inPackage.getFirst() instanceof AxlFunction ? overloadsFor(place, inPackage) : inPackage;
+                return inPackage.getFirst() instanceof AxlFunction && narrow ? overloadsFor(place, inPackage) : inPackage;
             }
         }
         String pkg = file.packageName();
