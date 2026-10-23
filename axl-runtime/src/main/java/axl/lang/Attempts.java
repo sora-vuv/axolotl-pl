@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>This class is public only because generated code in other packages calls it. It is not for direct use: the
  * methods may change or move in any release, and the Java the compiler writes is not an interface. Java and Kotlin
- * code reads a {@link Result} with its own methods, such as {@link Result#map}, {@link Result#getOrElse} and
- * {@link Result#fold}, or with a {@code switch} over {@link Ok} and {@link Err}.
+ * code reads a {@link Result} with its own methods, such as {@link Result#map} and {@link Result#getOrElse},
+ * or with a {@code switch} over {@link Ok} and {@link Err}.
  */
 @NullMarked
 public final class Attempts {

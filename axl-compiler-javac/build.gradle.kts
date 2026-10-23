@@ -19,6 +19,11 @@ tasks.compileJava {
     options.compilerArgs.addAll(listOf("api", "processing", "util").map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" })
 }
 
+tasks.javadoc {
+    (options as StandardJavadocDocletOptions).addMultilineStringsOption("-add-exports").value =
+        listOf("api", "processing", "util").map { "jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" }
+}
+
 val conformanceDir = rootProject.layout.projectDirectory.dir("tests/conformance")
 
 tasks.test {

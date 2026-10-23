@@ -14,6 +14,11 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+/**
+ * Support for the Java that the Axolotl compiler writes for null safety (the elvis operator, the null checks of
+ * parameters, pipes). It is public only because generated code in other packages calls it and is not for direct use:
+ * the methods may change or move in any release.
+ */
 @NullMarked public final class Nulls {
     private Nulls() {}
     // NullAway does not check what a lambda returns for JDK interfaces such as Supplier, so `a ?: b`
