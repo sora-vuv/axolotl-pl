@@ -59,9 +59,10 @@ public final class SourceParser {
 
     /**
      * The faster SLL prediction first; the line predicates make full LL prediction slow on long
-     * expressions. Only input that SLL cannot handle, which includes all broken input, is parsed again.
+     * expressions. Only input that SLL cannot handle, which includes all broken input, is parsed again,
+     * with LL prediction around the places where it fails; windowed: false predicts with LL throughout.
      */
-    private static AxolotlParser.CompilationUnitContext parseTree(CommonTokenStream tokens, BaseErrorListener errors) {
+    private static AxolotlParser.CompilationUnitContext parseTree(CommonTokenStream tokens, BaseErrorListener errors, boolean windowed) {
         var fast = new AxolotlParser(tokens);
         fast.removeErrorListeners();
         fast.getInterpreter().setPredictionMode(PredictionMode.SLL);
@@ -69,6 +70,9 @@ public final class SourceParser {
         try {
             return fast.compilationUnit();
         } catch (ParseCancellationException e) {
+            if (windowed) {
+                return WindowedParse.parse(tokens, errors, e.getCause() instanceof RecognitionException cause ? cause : null);
+            }
             tokens.seek(0);
             var full = new AxolotlParser(tokens);
             full.removeErrorListeners();
@@ -972,16 +976,25 @@ public final class SourceParser {
         var tokens = new BlockTokens(lexer);
         tokens.fill();
         tokens.markIfBlocks();
-        return new Syntax(tokens.getTokens(), parseTree(tokens, new BaseErrorListener()));
+        return new Syntax(tokens.getTokens(), parseTree(tokens, new BaseErrorListener(), true));
     }
 
     public static Result parse(String path, String className, String source) {
-        return LargeStack.call(() -> parseHere(path, className, source), () -> new Result(null, List.of(
+        return parse(path, className, source, true);
+    }
+
+    /** The parse with LL prediction throughout where SLL fails, whose errors the windowed one has; for tests. */
+    static Result parseWithLl(String path, String className, String source) {
+        return parse(path, className, source, false);
+    }
+
+    private static Result parse(String path, String className, String source, boolean windowed) {
+        return LargeStack.call(() -> parseHere(path, className, source, windowed), () -> new Result(null, List.of(
                 AxlDiagnostic.error(path, 1, 1, ErrorCode.SYNTAX, "the code is nested too deeply to translate; "
                         + "split it into smaller expressions"))));
     }
 
-    private static Result parseHere(String path, String className, String source) {
+    private static Result parseHere(String path, String className, String source, boolean windowed) {
         List<AxlDiagnostic> diagnostics = new ArrayList<>();
         // A byte order mark is not code, and a lone \r ends a line in every editor.
         String text = source.replaceFirst("^\uFEFF", "").replace("\r\n", "\n").replace('\r', '\n');
@@ -1078,7 +1091,7 @@ public final class SourceParser {
                 }
             }
         };
-        var tree = parseTree(tokens, parserErrors);
+        var tree = parseTree(tokens, parserErrors, windowed);
         if (diagnostics.isEmpty()) {
             sharedLines(path, tokens, tree, diagnostics);
             typeArgumentCalls(path, tokens, tree, diagnostics);
