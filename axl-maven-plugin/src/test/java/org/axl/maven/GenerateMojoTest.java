@@ -156,7 +156,6 @@ class GenerateMojoTest {
         Files.writeString(Files.createDirectories(base.resolve("src/main/axl/app")).resolve("A.axl"),
                 "package app\n\nfn a() -> Int = 1\n");
         GenerateMojo mojo = mojo(base);
-        mojo.strictNull = true;
         mojo.trustedPackages = List.of("picocli", "com.fasterxml.jackson");
         mojo.execute();
         mojo.execute();
@@ -169,6 +168,7 @@ class GenerateMojoTest {
                 "package app\n\nfn b() -> Int = 2\n");
         GenerateTestMojo tests = testMojo(base);
         tests.project = mojo.project;
+        tests.strictNull = false;
         tests.execute();
         option = mojo.project.getProperties().getProperty("axl.javacPlugin");
         assertTrue(option.endsWith(" no-strict") && !option.contains("trust="), option);

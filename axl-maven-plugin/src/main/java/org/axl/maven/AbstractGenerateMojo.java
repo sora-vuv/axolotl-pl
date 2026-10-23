@@ -68,9 +68,9 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
     @Parameter(property = "axl.allOpen")
     List<String> allOpen = new ArrayList<>();
 
-    /** Treat values from Java code without nullness annotations as nullable. */
-    @Parameter(property = "axl.strictNull", defaultValue = "false")
-    boolean strictNull;
+    /** Treat values from Java code without nullness annotations as nullable; `false` takes them as non-null, as NullAway does. */
+    @Parameter(property = "axl.strictNull", defaultValue = "true")
+    boolean strictNull = true;
 
     /**
      * In strict null mode, the packages, classes or members, such as `com.fasterxml.jackson` or `picocli`, whose

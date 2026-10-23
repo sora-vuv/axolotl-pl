@@ -13,3 +13,4 @@ assert test.classpath.any { it.contains('junit') }
 assert !test.classpath.any { it == classes }
 assert main.allOpen == ['com.example.Proxied']
 assert main.trustedPackages == ['picocli'] && test.trustedPackages == ['picocli']
+assert main.strictNull && test.strictNull

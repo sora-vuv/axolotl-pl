@@ -35,8 +35,8 @@ public class LspConfigMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.basedir}/src/test/axl")
     File testSourceDirectory;
 
-    @Parameter(property = "axl.strictNull", defaultValue = "false")
-    boolean strictNull;
+    @Parameter(property = "axl.strictNull", defaultValue = "true")
+    boolean strictNull = true;
 
     @Parameter(property = "axl.trustedPackages")
     List<String> trustedPackages = new ArrayList<>();

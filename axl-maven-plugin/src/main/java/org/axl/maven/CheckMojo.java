@@ -46,9 +46,9 @@ public class CheckMojo extends AbstractMojo {
     @Parameter(property = "axl.checkJava", defaultValue = "false")
     boolean checkJava;
 
-    /** Treat values from Java code without nullness annotations as nullable. */
-    @Parameter(property = "axl.strictNull", defaultValue = "false")
-    boolean strictNull;
+    /** Treat values from Java code without nullness annotations as nullable; `false` takes them as non-null, as NullAway does. */
+    @Parameter(property = "axl.strictNull", defaultValue = "true")
+    boolean strictNull = true;
 
     /** In strict null mode, the packages, classes or members whose methods count as annotated non-null. */
     @Parameter(property = "axl.trustedPackages")
