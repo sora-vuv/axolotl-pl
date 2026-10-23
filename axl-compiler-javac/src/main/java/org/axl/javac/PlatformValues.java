@@ -103,7 +103,9 @@ final class PlatformValues {
             return false;
         }
         return JavaNullness.neverNull(hierarchy(owner), packageOf(owner), method.getSimpleName().toString(),
-                method.getParameters().size(), method.getModifiers().contains(Modifier.STATIC), method.isDefault());
+                method.getParameters().size(), method.getModifiers().contains(Modifier.STATIC), method.isDefault())
+                || JavaNullness.antlrListAccessor(hierarchy(owner), owner.getEnclosingElement() instanceof TypeElement outer
+                        ? hierarchy(outer) : List.of(), method.getParameters().size(), qualifiedName(method.getReturnType()));
     }
 
     /** `System.getProperty("k", "d")` gives its last argument when it has nothing else to give. */

@@ -239,6 +239,9 @@ public final class JavaNullness {
     //   JDBI: the Jdbi, its handles, statements and extensions, what it passes to callbacks and row mappers, and the
     //     results of a query as a list, set or stream; a callback's result is what the callback returns. `one()` and
     //     `mapTo` stay untrusted: a SQL NULL gives a null row.
+    //   ANTLR: the first token of a context, the token of a leaf, the text of a context, which is "" without children,
+    //     and the children of one rule or token type, an empty list without them. `stop` is null for a rule that
+    //     matched nothing at the start of the input, and a leaf's `getText` for a token without text.
     private static final Set<String> NEVER_NULL_IN_LIBRARIES = Set.of("picocli.CommandLine.getOut/0",
             "picocli.CommandLine.getErr/0", "picocli.CommandLine.getColorScheme/0",
             "io.micronaut.inject.MethodReference.getMethodName/0", "io.micronaut.core.beans.BeanIntrospection.getIntrospection/1",
@@ -261,14 +264,19 @@ public final class JavaNullness {
             "org.jdbi.v3.core.Handle.createCall/1", "org.jdbi.v3.core.Handle.select/2",
             "org.jdbi.v3.core.result.ResultBearing.map/1", "org.jdbi.v3.core.statement.Update.executeAndReturnGeneratedKeys/1",
             "org.jdbi.v3.core.result.ResultIterable.list/0", "org.jdbi.v3.core.result.ResultIterable.set/0",
-            "org.jdbi.v3.core.result.ResultIterable.stream/0");
+            "org.jdbi.v3.core.result.ResultIterable.stream/0",
+            "org.antlr.v4.runtime.ParserRuleContext.getStart/0", "org.antlr.v4.runtime.tree.TerminalNode.getSymbol/0",
+            "org.antlr.v4.runtime.RuleContext.getText/0", "org.antlr.v4.runtime.ParserRuleContext.getRuleContexts/1",
+            "org.antlr.v4.runtime.ParserRuleContext.getTokens/1");
 
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
-    // which return null by design), and the JUnit assertions that return the exception or value they checked.
+    // which return null by design), and the JUnit assertions that return the exception or value they checked. Also
+    // the first token of an ANTLR context, which the parser sets for every context it builds.
     private static final Set<String> TRUSTED_LIBRARIES = Set.of("org.slf4j.LoggerFactory", "org.assertj.core.api",
             "org.mockito.Mockito", "org.mockito.BDDMockito", "org.junit.jupiter.api.Assertions.assertThrows",
-            "org.junit.jupiter.api.Assertions.assertThrowsExactly", "org.junit.jupiter.api.Assertions.assertInstanceOf");
+            "org.junit.jupiter.api.Assertions.assertThrowsExactly", "org.junit.jupiter.api.Assertions.assertInstanceOf",
+            "org.antlr.v4.runtime.ParserRuleContext.start");
 
     private JavaNullness() {}
 
@@ -338,6 +346,19 @@ public final class JavaNullness {
         return OPTIONAL_TYPES.contains(resultType);
     }
 
+    /**
+     * `ctx.expr()` and `ctx.ID()` of a context class that ANTLR generates inside its parser: a rule or token that may
+     * occur more than once gets a method without parameters that gives `getRuleContexts` or `getTokens`, an empty list
+     * when there is none. The methods for a single child, `expr(i)` and `ID(i)`, give null when it is missing.
+     *
+     * @param hierarchy the class that declares the method, then its supertypes
+     * @param outer     the class around it, then its supertypes
+     */
+    public static boolean antlrListAccessor(List<String> hierarchy, List<String> outer, int arity, String resultType) {
+        return arity == 0 && resultType.equals("java.util.List") && hierarchy.contains("org.antlr.v4.runtime.ParserRuleContext")
+                && outer.contains("org.antlr.v4.runtime.Parser");
+    }
+
     /** A method that NullAway's models treat as returning null, such as `Map.get`. */
     public static boolean modeledNullable(List<String> hierarchy, String name, int arity) {
         return listed(MODELED_NULLABLE, hierarchy, name + "/" + arity);
@@ -348,7 +369,7 @@ public final class JavaNullness {
         return listed(NULL_BY_CONTRACT, hierarchy, name + "/" + arity);
     }
 
-    /** A member of a library whose documentation says it never returns null: SLF4J, AssertJ, Mockito, JUnit. */
+    /** A member of a library whose documentation says it never returns null: SLF4J, AssertJ, Mockito, JUnit, ANTLR's `start`. */
     public static boolean trustedLibrary(String owner, String name) {
         // AssertJ's `catchThrowable` gives null when nothing is thrown, and `actual()` the value under test.
         return !name.startsWith("catch") && !name.equals("actual") && named(TRUSTED_LIBRARIES, owner, name);

@@ -1,0 +1,34 @@
+package app
+
+import grammar.CalcParser
+import grammar.Notes
+import java.util.List
+import org.antlr.v4.runtime.ParserRuleContext
+import org.antlr.v4.runtime.Token
+import org.antlr.v4.runtime.tree.TerminalNode
+
+// What ANTLR's runtime sets for every context its parser builds, which strict mode trusts without being told: the first
+// token, the token of a leaf, the text of a context, and the lists of children a generated context gives.
+fn line(ctx: ParserRuleContext) -> Int = ctx.start.getLine() + ctx.getStart().getLine()
+
+fn text(ctx: CalcParser.ExprContext) -> String = ctx.getText()
+
+fn symbol(node: TerminalNode) -> Token = node.getSymbol()
+
+fn count(ctx: CalcParser.ExprContext) -> Int = ctx.term().size() + ctx.NUMBER().size()
+
+fn firstTerm(ctx: CalcParser.ExprContext) -> String = ctx.term().get(0).getText()
+
+fn lines(ctx: CalcParser.ExprContext) -> List<Int> = ctx.NUMBER() |> map { it.getSymbol().getLine() }
+
+// What may be null stays untrusted: the last token of a rule that matched nothing, a child that is not there, the text
+// of a token, and a list that a context written by hand gives.
+fn end(ctx: ParserRuleContext) -> Token = ctx.stop
+
+fn plus(ctx: CalcParser.ExprContext) -> TerminalNode = ctx.PLUS()
+
+fn term(ctx: CalcParser.ExprContext) -> CalcParser.TermContext = ctx.term(0)
+
+fn tokenText(node: TerminalNode) -> String = node.getText()
+
+fn notes(ctx: Notes) -> List<String> = ctx.notes()
