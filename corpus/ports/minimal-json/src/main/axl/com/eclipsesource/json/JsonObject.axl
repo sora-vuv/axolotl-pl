@@ -216,7 +216,7 @@ class JsonObject private constructor(private val names: List<String>, private va
     }
 
     fn equals(obj: Object?) -> Boolean {
-        if (this == obj) {
+        if (this === obj) {
             return true
         }
         if (obj == null || getClass() != obj.getClass()) {
@@ -255,7 +255,7 @@ class Member(private val name: String, private val value: JsonValue) {
     }
 
     fn equals(object: Object?) -> Boolean {
-        if (this == object) {
+        if (this === object) {
             return true
         }
         if (object == null || getClass() != object.getClass()) {

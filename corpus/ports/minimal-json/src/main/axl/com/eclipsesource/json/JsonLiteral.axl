@@ -25,7 +25,7 @@ class JsonLiteral(private val value: String) : JsonValue() {
     fn asBoolean() -> Boolean = if (isNull) super.asBoolean() else isTrue
 
     fn equals(object: Object?) -> Boolean {
-        if (this == object) {
+        if (this === object) {
             return true
         }
         if (object == null || getClass() != object.getClass()) {

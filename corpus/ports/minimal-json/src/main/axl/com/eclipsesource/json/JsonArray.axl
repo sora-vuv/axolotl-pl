@@ -133,7 +133,7 @@ class JsonArray private constructor(private val values: List<JsonValue>) : JsonV
     fn hashCode() -> Int = values.hashCode()
 
     fn equals(object: Object?) -> Boolean {
-        if (this == object) {
+        if (this === object) {
             return true
         }
         if (object == null || getClass() != object.getClass()) {

@@ -258,7 +258,7 @@ class Option(private val opt: String?, private var longOption: String?, private 
 
     @Override
     fn equals(obj: Object?) -> Boolean {
-        if (this == obj) {
+        if (this === obj) {
             return true
         }
         if (obj !is Option) {
