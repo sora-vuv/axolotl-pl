@@ -100,6 +100,28 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void recompilesAFileThatUsesADataClassWithNullableTypeArgumentsFromItsClass() throws IOException {
+        Path box = project.resolve("core/src/main/axl/app/Box.axl");
+        Path make = project.resolve("core/src/main/axl/app/Make.axl");
+        Files.createDirectories(box.getParent());
+        Files.writeString(box, "package app\n\nimport java.util.List\n\ndata class Box(val items: List<String?>)\n");
+        Files.writeString(make, """
+                package app
+
+                import java.util.List
+
+                fn make(xs: List<String?>) -> Box = Box(xs)
+
+                fn count(b: Box) -> Int = b.items().size()
+                """);
+        gradle(":core:compileJava").build();
+        Files.writeString(make, Files.readString(make).replace("size()", "size() + 1"));
+        // Only Make is compiled again, and Box is read from its class file.
+        BuildResult result = gradle(":core:compileJava").build();
+        assertEquals(TaskOutcome.SUCCESS, result.task(":core:compileJava").getOutcome());
+    }
+
+    @Test
     void removingAFileRetranslatesValuesInferredFromIt() throws IOException {
         Path maker = project.resolve("core/src/main/axl/core/Maker.axl");
         Path values = project.resolve("core/src/main/axl/core/Values.axl");
