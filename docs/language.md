@@ -204,8 +204,8 @@ are names elsewhere.
 ## Expressions
 
 Calls, member access, `+ - * / %`, comparisons, `== !=`, `&& || !`, string concatenation with `+` (there are no
-string templates and no bit operators), lambdas, method references `String::length` and class literals `String.class` work as in Java (`Int.class` is `Integer.class`, the
-class a Java API such as Jackson wants). A call of a capitalized name creates an object: `StringBuilder("x")`,
+string templates and no bit operators), lambdas, method references `String::length` and class literals `String.class`
+work as in Java (`Int.class` is `Integer.class`, the class a Java API such as Jackson wants). A call of a capitalized name creates an object: `StringBuilder("x")`,
 `ArrayList<String>()`, also when it is qualified by a package: `java.sql.Timestamp(1L)`. Names use the letters A to Z
 and a to z, digits and `_`.
 
@@ -240,10 +240,10 @@ Inside a lambda that has `it`, a nested lambda without an arrow takes no paramet
 needs a parameter names it; for a nested pipe stage that is required: `rows |> map { row -> row |> filter { it > 4 } |> count }`.
 A nested lambda with an arrow may read the outer `it`: `rows |> map { it |> filter { x -> x > it.size() } |> count }`.
 
-A `when`, an `if` or an `attempt` alone in a lambda gives its value. When each branch of such a `when` or `if` ends
+A `when` or an `if` alone in a lambda gives its value. When each branch of such a `when` or `if` ends
 with a call, it is the lambda's statement, as `forEach` needs, except in a pipe stage that gives a value such as `map`;
-write `return when ...` to return the value of the calls. So `{ -> attempt Thread.sleep(1L) else e -> println(e) }` is
-a statement too. A lambda written as a branch of an `if` value needs parentheses: `if (c) ({ -> 1 }) else other`.
+write `return when ...` to return the value of the calls. An `attempt` alone in a lambda,
+`{ -> attempt Thread.sleep(1L) else e -> println(e) }`, is the lambda's statement too, with the same exception. A lambda written as a branch of an `if` value needs parentheses: `if (c) ({ -> 1 }) else other`.
 
 ## Null safety
 
