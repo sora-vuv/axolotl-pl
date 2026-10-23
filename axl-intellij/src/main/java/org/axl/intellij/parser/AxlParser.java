@@ -876,7 +876,7 @@ public final class AxlParser implements PsiParser {
     }
 
     private static final int[][] LEVELS = {
-        {OROR}, {ANDAND}, {EQ, NEQ}, {LT, LE, GT, GE}, {}, {PLUS, MINUS}, {STAR, SLASH, PERCENT}
+        {OROR}, {ANDAND}, {EQ, NEQ, IDENTICAL, NOT_IDENTICAL}, {LT, LE, GT, GE}, {}, {PLUS, MINUS}, {STAR, SLASH, PERCENT}
     };
     private static final int ELVIS_LEVEL = 4;
 

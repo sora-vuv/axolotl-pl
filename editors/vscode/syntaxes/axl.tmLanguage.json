@@ -162,7 +162,7 @@
         { "name": "keyword.operator.pipe.axl", "match": "\\|>" },
         { "name": "keyword.operator.arrow.axl", "match": "->" },
         { "name": "keyword.operator.method-reference.axl", "match": "::" },
-        { "name": "keyword.operator.axl", "match": "==|!=|<=|>=|&&|\\|\\||[-+*/%!<>=]=?" }
+        { "name": "keyword.operator.axl", "match": "===|!==|==|!=|<=|>=|&&|\\|\\||[-+*/%!<>=]=?" }
       ]
     },
     "types": {

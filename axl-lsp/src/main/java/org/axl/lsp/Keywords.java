@@ -26,8 +26,8 @@ final class Keywords {
     private static final Set<Integer> BEFORE_EXPRESSION = Set.of(AxolotlLexer.ASSIGN, AxolotlLexer.LPAREN, AxolotlLexer.COMMA,
             AxolotlLexer.ARROW, AxolotlLexer.RETURN, AxolotlLexer.THROW, AxolotlLexer.PLUS, AxolotlLexer.MINUS,
             AxolotlLexer.STAR, AxolotlLexer.SLASH, AxolotlLexer.PERCENT, AxolotlLexer.ANDAND, AxolotlLexer.OROR,
-            AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.LT, AxolotlLexer.LE, AxolotlLexer.GT, AxolotlLexer.GE,
-            AxolotlLexer.ELVIS, AxolotlLexer.BANG, AxolotlLexer.BANGBANG, AxolotlLexer.PLUS_ASSIGN, AxolotlLexer.MINUS_ASSIGN,
+            AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.IDENTICAL, AxolotlLexer.NOT_IDENTICAL, AxolotlLexer.LT, AxolotlLexer.LE,
+            AxolotlLexer.GT, AxolotlLexer.GE, AxolotlLexer.ELVIS, AxolotlLexer.BANG, AxolotlLexer.BANGBANG, AxolotlLexer.PLUS_ASSIGN, AxolotlLexer.MINUS_ASSIGN,
             AxolotlLexer.STAR_ASSIGN, AxolotlLexer.SLASH_ASSIGN, AxolotlLexer.PERCENT_ASSIGN, AxolotlLexer.ELSE, AxolotlLexer.TRY);
 
     /** Tokens of the type arguments written before the cursor: names, dots, commas, `?` and `*`. */

@@ -22,8 +22,8 @@ final class ParameterTokens {
     /** Tokens after which an expression goes on at the next line: an operator or a dot that wants a right side. */
     private static final Set<Integer> CONTINUING = Set.of(AxolotlLexer.ARROW, AxolotlLexer.PLUS, AxolotlLexer.MINUS,
             AxolotlLexer.STAR, AxolotlLexer.SLASH, AxolotlLexer.PERCENT, AxolotlLexer.ANDAND, AxolotlLexer.OROR,
-            AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.LT, AxolotlLexer.LE, AxolotlLexer.GT, AxolotlLexer.GE,
-            AxolotlLexer.ELVIS, AxolotlLexer.PIPE, AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.ASSIGN,
+            AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.IDENTICAL, AxolotlLexer.NOT_IDENTICAL, AxolotlLexer.LT, AxolotlLexer.LE,
+            AxolotlLexer.GT, AxolotlLexer.GE, AxolotlLexer.ELVIS, AxolotlLexer.PIPE, AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.ASSIGN,
             AxolotlLexer.ELSE, AxolotlLexer.IS);
 
     /** Tokens that start a line of an expression that goes on: `.`, `?.`, `?:` and `|>`. */

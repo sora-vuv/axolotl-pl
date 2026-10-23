@@ -104,6 +104,13 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertEquals(1, PsiTreeUtil.collectElements(file, e -> e.getNode().getElementType() == AxlElementTypes.GENERIC_NEW).length);
     }
 
+    public void testReadsIdentityComparisonsAsBinaryExpressions() {
+        PsiFile file = myFixture.configureByText("Identity.axl",
+                "package app\n\nfn f(a: String, b: String) = a === b && a !== b || a == b\n");
+        assertNull(PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
+        assertEquals(5, PsiTreeUtil.collectElements(file, e -> e.getNode().getElementType() == AxlElementTypes.BINARY).length);
+    }
+
     public void testReadsABraceAfterAWhenArmWithAnArrowInsideAsALambda() {
         PsiFile file = myFixture.configureByText("Arm.axl",
                 "package app\n\nfn f(n: Int) -> Function<String, Int> = when (n) {\n    1 -> { s: String -> s.length() }\n    else -> { 0 }\n}\n");
