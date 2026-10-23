@@ -34,9 +34,13 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
   incremental: changed files are translated again, together with the other files of their package,
   whose checks read their declarations, and files whose top-level values have inferred types; the
   unchanged files are read but not written, and removed files lose their outputs. A change of the Java
-  sources, the classpath or an option translates every file again. The Gradle daemon keeps the parses of
-  the files and what the translation read of the classpath and the Java sources between builds; they are
-  read again when a jar, class file or Java source changes. Each generated `.java` ends with a `// axlmap`
+  sources, an option or a jar of the classpath translates every file again. So does a change in the
+  declarations, annotations or parameter names of a class in a class directory of the classpath, such as the
+  main classes for `test` or the classes of another project, or a class that is added or removed; a change
+  only in the code of such a class does not. The task keeps a digest of those classes in
+  `.axl-classpath-api` next to its output. The Gradle daemon keeps the parses of the files and what the
+  translation read of the classpath and the Java sources between builds; they are read again when a jar or
+  Java source changes, or a class changes its declarations. Each generated `.java` ends with a `// axlmap`
   line, a hash of its line map, so a change that only moves code to other `.axl` lines compiles the file
   again and its classes get the new lines.
 - A source set reads the declarations of the `.axl` files of the source sets and projects it compiles

@@ -1,12 +1,12 @@
-# Cost of `?:` and `?.`
+# Performance
+
+## Cost of `?:` and `?.`
 
 `a ?: b` expands to `Nulls.or(a, () -> b)` and `a?.m()` to `Nulls.map(a, $n1 -> $n1.m())`.
 The benchmark in `benchmarks/` compares them with the hand-written checks
 `a != null ? a : b` and `a == null ? null : a.m()`.
 
 Run it with `./gradlew :benchmarks:jmh`.
-
-## Results
 
 OpenJDK 21.0.12, Linux x86_64, 4 cores; 2 forks, 5 warmup and 5 measurement iterations of 1 s.
 
@@ -38,3 +38,50 @@ return $t1 != null ? $t1 : b;
 
 Only the root of a `val`/`var` initializer, an assignment or a `return` value is expanded,
 because hoisting `a` from deeper inside an expression could change the evaluation order.
+
+## Compile time after an edit
+
+Measured in round 43 on a 4-core machine with warm Gradle and `axl` daemons, an idle machine before each run, and
+medians of 5 to 6 edits (noise about 0.15 s). A body edit changes a literal in a method body; a signature edit adds a
+public function.
+
+### Where the time goes
+
+The recompile set of one edit, warm JVM:
+
+| Recompiled set | javac | + Axolotl checks | + Error Prone and NullAway | Ratio |
+|---|---|---|---|---|
+| commons-cli, 25 files (an edit of `Option.axl`) | 212 ms | 301 ms | 1146 ms | 5.4x |
+| spring-boot3-bookshelf, 5 files (an edit of `BookService.axl`) | 121 ms | 157 ms | 456 ms | 3.8x |
+| the compiler, 2 files (`Reads.axl` and `Generator.axl`) | 354 ms | 956 ms | 4586 ms | 13x |
+
+Error Prone's checks take 57 to 73% of a compile and NullAway 7 to 9%, so the two are about two thirds to four
+fifths of a recompile; the Axolotl checks take 6 to 16%, javac itself the rest. Gradle recompiles the changed class
+and the classes that use it, not every class.
+
+### Gradle, `./gradlew` wall time in seconds, before and after round 43
+
+| Project and task | Clean | No change | Body edit | Signature edit |
+|---|---|---|---|---|
+| bookshelf `compileJava` | 4.0 / 3.9 | 1.3 / 1.7 | 2.41 / 2.36 | 2.29 / 2.36 |
+| bookshelf `compileTestJava` (edit in main) | | 1.8 / 2.0 | 2.89 / 2.77 | 5.33 / 5.39 |
+| commons-cli `compileJava` | 9.3 / 9.8 | 1.56 / 1.39 | 3.85 / 3.67 | 3.42 / 3.37 |
+| the compiler `compileJava` | 15.8 / 15.3 | 1.32 / 1.25 | 8.06 / 6.88 | 7.50 / 6.50 |
+
+A body edit in the main sources no longer translates the test files again (bookshelf: 10 test files before, 3
+after), which saves more the larger the test suite, and in a multi-module build every downstream module.
+
+### `axl build`, wall time in seconds, before and after round 43
+
+| Project | Clean (cold daemon) | No change | Body edit | Signature edit |
+|---|---|---|---|---|
+| bookshelf | 7.6 / 7.5 | 2.62 / 2.45 | 1.55 / 1.65 | 1.56 / 1.54 |
+| commons-cli | 3.06 / 3.31 | 2.32 / 2.34 | 2.14 / 2.06 | 2.05 / 2.03 |
+| the compiler | 14.6 / 14.6 | 11.9 / 10.7 | 11.35 / 10.33 | 10.79 / 10.30 |
+
+`axl build` translates and compiles every file each time; it is meant for small programs and scripts.
+
+The largest remaining gain would be to skip Error Prone, NullAway and the Axolotl checks for the classes that Gradle
+recompiles only because they use the changed one, when its declarations did not change: on bookshelf's 5 files 494 ms
+instead of 841 ms. It needs per-file state that survives the build cache and failed builds, and a wrong skip would
+silently drop null errors, so it is not done.
