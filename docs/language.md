@@ -192,7 +192,6 @@ bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of
 - `break` leaves the loop around it and `continue` goes on with its next round, also from inside a `when` in the
   loop; they have no labels.
 - Statements end at the end of a line or at `;`. Two statements on one line need a `;` between them.
-
 - A line starting with `(`, `+` or `-` starts a new statement; break long lines after an operator or before `.`,
   `?.`, `?:` and `|>`.
 
@@ -434,7 +433,7 @@ interface Named {
 data class Person(val name: String) : Named
 ```
 
-A body reads the interface's values by name and calls its other methods; a `private fn` with a body is a helper that
+A body reads the interface's values by name, which cannot be assigned, and calls its other methods; a `private fn` with a body is a helper that
 only the interface sees. A class, data class or enum that implements the interface inherits such a method or writes
 its own, and `super.suffix()` in its method calls the body of the interface, when only one of its interfaces has
 one. `sealed` limits the implementations to the package, so that a `when` can cover them all (see
@@ -443,24 +442,14 @@ one. `sealed` limits the implementations to the package, so that a `when` can co
 Each implementation writes the methods that have no body in the interface (`fn add(text: String) -> Int { ... }`),
 with the same parameter types and a result type that fits: `String` where `String?` is required, never the other way.
 A data class writes them in its body: `data class Money(val cents: Long) : Comparable<Money> { fn compareTo(o: Money) -> Int =
-Long.compare(cents, o.cents) }`.
+Long.compare(cents, o.cents) }`. A method without parameters may be given by a data class field of the same name and a
+fitting type, as a record's accessor: `data class Insert(val lines: List<String>) : Delta` gives
+`fn lines() -> List<String>`; a class's property is a field and gives no method.
 
-Common errors:
-
-- A method without parameters may be given by a data class field of the same name and a fitting type, as a record's
-  accessor: `data class Insert(val lines: List<String>) : Delta` gives `fn lines() -> List<String>`. A class's
-  property is a field and gives no method; declare it in the interface as `val lines: List<String>` instead.
-- Methods of `Object` such as `toString` cannot have a body in an interface, since every class already has them, and
-  values of an interface cannot be assigned.
-
-Edge cases:
-
-- A class may also have other methods of the same name with other parameter types, overloads, as in Java: only the
-  method whose parameter types match the interface's implements it. An interface may itself overload a method with as
-  many parameters when Java tells the types apart, `fn interpret(n: Int)` and `fn interpret(text: String) = ...`; two
-  methods whose types are the same once `?` and type arguments are left out are an error, as for constructors.
-- Java code sees default methods and may implement the interface with an anonymous class, as it does with JDK
-  interfaces.
+A class may also have other methods of the same name with other parameter types, overloads, as in Java: only the
+method whose parameter types match the interface's implements it. An interface may itself overload a method with as
+many parameters when Java tells the types apart, `fn interpret(n: Int)` and `fn interpret(text: String) = ...`; two
+methods whose types are the same once `?` and type arguments are left out are an error, as for constructors.
 
 ## Classes
 
@@ -492,15 +481,9 @@ A class may implement interfaces of its package and Java interfaces. For a gener
 Function<Int, Int> { fn apply(x: Int) -> Int = x * 2 }`. This holds for the JDK, a library on the classpath and your
 own Java files, since the compiler reads their signatures.
 
-Common errors:
-
-- Every parameter of a class is a property and is written with `val` or `var`: `class Dice(seed: Long) { val random =
-  Random(seed) }` is rejected, write `class Dice(val seed: Long)`. The same holds for a parameter forwarded to a
-  superclass: `class E(val code: Int, msg: String) : RuntimeException(msg)` is rejected, write `val msg: String`.
-- A class cannot extend another Axolotl class, and a class written in Axolotl cannot be extended: keep one in a
-  property and give both an interface. (Frameworks may subclass some classes; see
-  [Frameworks](frameworks.md#classes-that-frameworks-subclass).)
-- Axolotl has no `lateinit`; a property that a framework sets is a [late property](#late-properties).
+Every parameter of a class is a property and is written with `val` or `var`, also one forwarded to a superclass. A
+class written in Axolotl cannot be extended, and a class cannot extend one (frameworks may subclass some classes; see
+[Frameworks](frameworks.md#classes-that-frameworks-subclass)).
 
 ### Private parameters
 
@@ -567,12 +550,12 @@ initializer. Reading it before it is set throws
 `IllegalStateException: late property spec of Ledger has not been set`; once set, it is not null, in both null modes.
 
 The class's own code reads it as `spec`, `this.spec`, or on another object of the class as `other.spec` (as in
-`equals`), each checked the same way. Common errors: other code reads it through a method of the class (AXL100); in a
-class that frameworks may proxy, `other.spec` is an error too, since the other object may be a proxy. It must be a `var` with a written, non-nullable class type
-and no value: a `val` is final and only the constructor sets it; `Int`, `Long`, `Boolean`, `Double` and `Float` would
-read as 0 or false before they are set; a `T?` property needs no `late`. Top-level values, class parameters and data
-class fields cannot be late, since they get their values when they are made. `late` is a word only before `var` in a
-class body.
+`equals`), each checked the same way. Other code reads it through a method of the class (AXL100); in a
+class that frameworks may proxy, `other.spec` is an error too, since the other object may be a proxy. It must be a `var`
+with a written, non-nullable class type and no value: `Int`, `Long`, `Boolean`, `Double` and `Float` would read as 0 or
+false before they are set, and a `T?` property needs no `late`. Top-level values, class parameters and data class
+fields cannot be late, since they get their values when they are made. `late` is Axolotl's `lateinit` and a word only
+before `var` in a class body.
 
 ## Enumerations
 
@@ -582,9 +565,6 @@ class body.
 read as `Planet.EARTH.mass`. Methods follow the constants, after an optional `;`, and read the fields by name; `this`
 is the constant. After a colon an enum implements interfaces: `enum Predefined(val format: String) : Supplier<String>
 { DEFAULT(","), TDF("\t"); fn get() -> String = format }`.
-
-Common errors: constants have no bodies and every method has one: what differs between the constants is a field.
-The methods every Java enum has, such as `name()` and `ordinal()`, cannot be redefined.
 
 ## Type tests and `when`
 
@@ -626,26 +606,16 @@ Constants are literals, negative numbers or names of constants such as `Color.RE
 after `return`, as the body of a function, or gives a value wherever an expression stands: in a `val`, an argument, a
 lambda, a branch of an `if`, a class property or a top-level value.
 
-Common errors:
+A type test checks the class only: `is List<*>` is the same as `is List`, and other type arguments are an error. The
+narrowed value is a `Class<*>` after `is Class` (a `List<*>` after `is List`), since the type arguments are not
+checked at run time; it fits `Class<*>` but not `Class<String>`, so store it as `List<*>` and test its elements with
+`is`.
 
-- A `var` can be tested but is not narrowed, since it may change. Neither is the result of a call, such as
-  `first.value() is Punct`: copy it to a `val` first (`val value = first.value()`) and test that, or name the
-  subject of a `when`: `when (val value = first.value())`.
-- A `when` that gives a value cannot be left with `break`, `continue` or `return`, and cannot contain `try`.
-- A type test checks the class only: `is List<*>` is the same as `is List`; other type arguments are an error.
-
-Edge cases:
-
-- The narrowed value is a `Class<*>` after `is Class` (a `List<*>` after `is List`), since the type arguments are not
-  checked at run time; it fits `Class<*>` but not `Class<String>`, so store it as `List<*>` and test its elements with
-  `is`.
-- A `Long`, `Double` or `Boolean` subject is compared branch by branch. A subject that may be null goes to `else`, or
-  to a `null ->` branch, which may also stand next to `is` branches.
-- A branch may end with an `if` whose branches end with the values: `else -> if (n < 0) { "negative" } else
-  { "positive" }`.
-- The sealed types and enums may be declared in the build or come from the classpath. Exhaustiveness holds for the
-  versions the build compiles against: a subtype or an enum constant that a library adds later reaches the `when` only
-  at run time, where Java throws `MatchException`.
+A `Long`, `Double` or `Boolean` subject is compared branch by branch. A subject that may be null goes to `else`, or
+to a `null ->` branch, which may also stand next to `is` branches. A branch may end with an `if` whose branches end with
+the values: `else -> if (n < 0) { "negative" } else { "positive" }`. The sealed types and enums may be declared in the
+build or come from the classpath. Exhaustiveness holds for the versions the build compiles against: a subtype or an
+enum constant that a library adds later reaches the `when` only at run time, where Java throws `MatchException`.
 
 A `when` compares its subject with constants or tests its type; other conditions are an `if` and `else if` chain,
 which gives a value too: `if (n < 10) "small" else if (n < 100) "medium" else "large"`.
@@ -661,10 +631,6 @@ fn sign(n: Int) -> String = if (n < 0) "negative" else if (n == 0) "zero" else "
 
 `throw e` stands as a statement, as a branch of an `if` value (`if (n < 0) throw IllegalArgumentException() else n`)
 or of a `when` value (`else -> throw IllegalStateException("x")`), or as the fallback of `?:`: `val user = users.get(id) ?: throw NotFound(id)` gives a `User` that is not null.
-
-Common errors: statements before the value go before the `if`, or in a branch of a `when`. `try` cannot be in the
-branches; a `when` that gives a value can. An `if` with `Ok(...)` and `Err(...)` branches needs a written type (see
-[Errors as values](#errors-as-values)).
 
 ## Errors as values
 
