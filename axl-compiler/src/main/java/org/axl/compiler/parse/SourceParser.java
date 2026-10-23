@@ -479,6 +479,19 @@ public final class SourceParser {
                 ? hint + "; for a collection, use a pipe: `xs |> " + name.getText() + " { ... }`" : hint;
     }
 
+    /** `is Ok -> for (u in users) { ... }`: a branch holds a value, a block or a single statement such as `return`. */
+    private static String loopInBranch(CommonTokenStream tokens, Token arrow, Token loop) {
+        Token before = previousToken(tokens, arrow);
+        int start = arrow.getTokenIndex();
+        // The condition of the branch as written, from the start of its line.
+        while (start > 0 && tokens.get(start - 1).getLine() == arrow.getLine()) {
+            start--;
+        }
+        String condition = before == null ? "..." : tokens.getText(tokens.get(start), before).strip();
+        return "a `for` or `while` in a branch goes inside braces: `" + (condition.isEmpty() ? "..." : condition) + " -> { "
+                + loop.getText() + " (...) { ... } }`";
+    }
+
     private static AxlDiagnostic error(String path, Token at, String message) {
         return AxlDiagnostic.error(path, at.getLine(), at.getCharPositionInLine() + 1, ErrorCode.SYNTAX, message);
     }
@@ -1016,6 +1029,8 @@ public final class SourceParser {
                 unclosedParen = reportLine < line && (openParens(tokens, reportLine) > 0 || parenDepth(tokens, at) > 0);
                 String message = unclosedParen ? missingParen(at)
                         : notFinished ? "the declaration is not finished at the end of this line"
+                        : previous != null && previous.getType() == AxolotlLexer.ARROW && at != null
+                        && (at.getType() == AxolotlLexer.FOR || at.getType() == AxolotlLexer.WHILE) ? loopInBranch(tokens, previous, at)
                         : previous != null && unfinished(previous) ? "`" + previous.getText() + "` needs "
                                 + (previous.getType() == AxolotlLexer.DOT ? "a name"
                                 : previous.getType() == AxolotlLexer.ARROW ? "a value or a block" : "a value") + " after it"
