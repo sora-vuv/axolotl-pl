@@ -687,7 +687,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var type = p.type();
             erased.add((type == null ? "?" : Implementations.erasedName(type, typeParams, false)));
         }
-        return String.join(",", erased);
+        return String.join(",", erased) + ((m.vararg() ? "[]" : ""));
     }
     /** The open type parameters inside a declaration with these parameters; `T : Object` closes a `T` of the class. */
     private Set<String> openTypeParams(List<Decl.TypeParam> params) {

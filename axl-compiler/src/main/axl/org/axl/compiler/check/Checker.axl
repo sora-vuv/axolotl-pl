@@ -762,7 +762,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val type = p.type
             erased.add(if (type == null) "?" else Implementations.erasedName(type, typeParams, false))
         }
-        return String.join(",", erased)
+        // A `vararg` is an array in Java, which a `List` next to it is not.
+        return String.join(",", erased) + (if (m.vararg) "[]" else "")
     }
 
     /** The open type parameters inside a declaration with these parameters; `T : Object` closes a `T` of the class. */

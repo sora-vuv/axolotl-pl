@@ -21,4 +21,8 @@ interface Store<T> {
     fn name(text: String) -> String
 
     fn name(text: String?) -> String = "none"
+
+    fn join(vararg parts: String) -> String
+
+    fn join(vararg parts: String?) -> String = "none"
 }
