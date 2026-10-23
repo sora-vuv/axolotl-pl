@@ -1,0 +1,14 @@
+package app
+
+// A `var` is not narrowed by `is`, and a `Result` that was not tested holds a value only when it is `Ok`.
+fn first(r: Result<Int, String>) {
+    var latest = r
+    latest = Ok(1)
+    if (latest is Ok) {
+        println(latest.value)
+    }
+}
+
+fn second(r: Result<Int, String>) {
+    println(r.error)
+}

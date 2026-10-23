@@ -46,7 +46,8 @@ import org.jspecify.annotations.*;
     public enum Size {
         SMALL(10), LARGE(30);
         public final int cm;
-        Size(int cm) {
+        Size(
+                int cm) {
             this.cm = cm;
         }
     }

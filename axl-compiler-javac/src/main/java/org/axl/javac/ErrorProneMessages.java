@@ -79,6 +79,10 @@ final class ErrorProneMessages {
     private static final Pattern QUALIFIED_TYPE = Pattern.compile("\\b(?:[a-z]\\w*\\.)+[A-Z][\\w$]*(?:<\\S*>)?");
     private static final Pattern SUPPRESSION = Pattern.compile(" \\(Error Prone check \\w+; @SuppressWarnings\\(\"\\w+\"\\) turns it off\\)$");
 
+    /** A `Void` is null at run time: the body of an `HttpResponse<Void>` or the result of a `CompletableFuture<Void>`. */
+    private static final String VOID_IS_NULL = "a `Void` is always null (the body of an `HttpResponse<Void>`, "
+            + "the result of a `CompletableFuture<Void>`)";
+
     private ErrorProneMessages() {}
 
     /** message has no link or suggestion any more; text is the Java line it is about. */
@@ -208,6 +212,8 @@ final class ErrorProneMessages {
                 yield CLASS_TYPE + (type.find() ? "use `" + type.group(1) + "` instead" : "use an interface, such as `List`");
             }
             case "ReturnAtTheEndOfVoidFunction" -> "the `return` at the end of this function is unnecessary";
+            case "VoidUsed" -> VOID_IS_NULL + ", so it holds nothing to use; remove it, or write `null` if that is meant";
+            case "DereferenceWithNullBranch" -> "this value is null in some case, so it has no members to read; " + VOID_IS_NULL;
             case "StreamResourceLeak" -> streamLeak(text);
             default -> identityOrToString(message, text);
         };
@@ -236,6 +242,9 @@ final class ErrorProneMessages {
         Matcher toString = OBJECT_TO_STRING.matcher(message);
         if (toString.find()) {
             String type = Messages.simpleNames(Messages.axlType(toString.group(1)));
+            if (toString.group(1).equals("Void") || toString.group(1).equals("java.lang.Void")) {
+                return VOID_IS_NULL + ", so it has nothing to show; leave it out";
+            }
             return "`" + type + "` has no `toString`, so it is shown as `" + type + "@4488aabb`; give it "
                     + "`fn toString() -> String`";
         }

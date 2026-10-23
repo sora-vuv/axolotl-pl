@@ -1,0 +1,17 @@
+package app
+
+import java.net.http.HttpResponse
+import java.util.concurrent.CompletableFuture
+
+// A `Void` is null at run time, so using it as a value is a mistake.
+fn shown(f: CompletableFuture<Void>) {
+    println(f.join())
+    val done = f.join()
+    println("done " + done)
+    f.join()
+}
+
+fn length(response: HttpResponse<Void>) -> Int {
+    val body: Void = response.body()
+    return body.hashCode()
+}

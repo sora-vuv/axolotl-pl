@@ -4017,6 +4017,9 @@ import org.axl.compiler.check.Whens;
         if (m.equals(assignedMember)) {
             return false;
         }
+        if (takenApart(m)) {
+            return true;
+        }
         final var receiver = receiverType(m.target());
         if (receiver == null) {
             if (componentNames().contains(m.name())) {
@@ -4029,7 +4032,7 @@ import org.axl.compiler.check.Whens;
             return Nulls.stream(decl$1.fields()).anyMatch(f -> f.name().equals(m.name()));
         }
         if (decl instanceof Decl.Interface decl$2) {
-            return Nulls.stream(decl$2.members()).anyMatch(v -> v.name().equals(m.name()));
+            return hasValue(decl$2, m.name(), new HashSet<String>());
         }
         if (decl != null) {
             return false;
@@ -4037,7 +4040,35 @@ import org.axl.compiler.check.Whens;
         final var library = Libraries.classNamed(file, options.classes(), receiver.name());
         return library != null && library.shape().components().contains(m.name());
     }
-    /** The names of the fields of the data classes of the build and of the records the file imports. */
+    /** `r.value` of a `Result` that an `is Ok` or `is Err` test narrowed: the call `r.value()` reads the pattern variable. */
+    private boolean takenApart(Expr.Member m) {
+        final var target = withoutParens(m.target());
+        final var known = (target instanceof Expr.Name target$1 ? smart.get(target$1.name()) : null);
+        if (known == null || m.safe()) {
+            return false;
+        }
+        if (known.startsWith("!")) {
+            return known.substring(1, known.indexOf(":")).equals(m.name());
+        }
+        return known.startsWith("@") && (m.name().equals("value") || m.name().equals("error")) && patternVariableOf(known, m.name()) != null;
+    }
+    /** Whether the interface requires a `val` of that name itself or through the interfaces it extends. */
+    private boolean hasValue(Decl.Interface iface, String name, Set<String> seen) {
+        if (Nulls.stream(iface.members()).anyMatch(v -> v.name().equals(name))) {
+            return true;
+        }
+        if (!seen.add(iface.name())) {
+            return false;
+        }
+        for (final var parent : iface.supertypes()) {
+            final var decl = buildType(parent.name());
+            if (decl instanceof Decl.Interface decl$1 && hasValue(decl$1, name, seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /** The names of the fields of the data classes and the values of the interfaces of the build and of the records the file imports. */
     private Set<String> componentNames() {
         final var known = components;
         if (known != null) {
@@ -4050,6 +4081,9 @@ import org.axl.compiler.check.Whens;
             for (final var decl : source.decls()) {
                 if (decl instanceof Decl.DataClass decl$1) {
                     decl$1.fields().forEach(f -> names.add(f.name()));
+                }
+                if (decl instanceof Decl.Interface decl$2) {
+                    decl$2.members().forEach(v -> names.add(v.name()));
                 }
             }
         }

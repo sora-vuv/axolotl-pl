@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:8:24: error: `latest` of type `Result<Int, String>` has no field `value`; a `Result` holds a value only when it is `Ok`: read `value` where an `is Ok` test of a `val` or parameter holds (a `var` is not narrowed), or use `try`
+AXL100 app/Main.axl:13:15: error: `r` of type `Result<Int, String>` has no field `error`; a `Result` holds an error only when it is `Err`: read `error` where an `is Err` test of a `val` or parameter holds (a `var` is not narrowed), or use `try`

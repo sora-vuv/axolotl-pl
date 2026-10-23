@@ -1,0 +1,35 @@
+package app
+
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+
+// A pipe stage is told to count with a pipe; a lambda that goes to a Java method may run on other threads.
+fn pipe() {
+    var total = 0
+    List.of("a") |> forEach { total += it.length() }
+    println(total)
+}
+
+fn executor() {
+    var failures = 0
+    use (val ex = Executors.newVirtualThreadPerTaskExecutor()) {
+        ex.execute({ -> failures += 1 })
+    }
+    println(failures)
+}
+
+fn thread() {
+    var last = 0
+    val t = Thread({ ->
+        last += 1
+    })
+    t.start()
+    println(last)
+}
+
+fn future() {
+    var done = 0
+    CompletableFuture.runAsync({ -> done += 1 })
+    println(done)
+}

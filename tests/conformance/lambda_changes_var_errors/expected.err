@@ -1,0 +1,4 @@
+AXL100 app/Main.axl:10:31: error: a lambda cannot change `total`; use a `for` loop, or compute the value with a pipe, such as `|> count`
+AXL100 app/Main.axl:17:25: error: a lambda cannot change `failures`; use a `for` loop, or compute the value with a pipe, such as `|> count`; a counter that other threads share is an `AtomicInteger` (or `AtomicLong`, `LongAdder`)
+AXL100 app/Main.axl:25:9: error: a lambda cannot change `last`; use a `for` loop, or compute the value with a pipe, such as `|> count`; a counter that other threads share is an `AtomicInteger` (or `AtomicLong`, `LongAdder`)
+AXL100 app/Main.axl:33:37: error: a lambda cannot change `done`; use a `for` loop, or compute the value with a pipe, such as `|> count`; a counter that other threads share is an `AtomicInteger` (or `AtomicLong`, `LongAdder`)

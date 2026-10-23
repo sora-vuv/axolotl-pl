@@ -1,0 +1,2 @@
+AXL001 app/Main.axl:4:12: warning: write `Int` instead of `Integer`; they are the same type, and `Int?` allows null
+AXL001 app/Main.axl:4:24: warning: write `Int` instead of `Integer`; they are the same type, and `Int?` allows null

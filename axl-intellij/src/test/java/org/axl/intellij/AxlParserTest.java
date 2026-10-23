@@ -25,11 +25,17 @@ import org.axl.intellij.psi.AxlVariable;
 /** Syntax errors in IntelliJ are the ones the compiler reports. */
 public class AxlParserTest extends BasePlatformTestCase {
 
-    public void testRejectsTrailingCommas() {
-        assertErrors("fn f(a: Int,) -> Int = a\n");
-        assertErrors("fn f(a: Int) -> Int = a\n\nfn g() = f(1,)\n");
+    public void testRejectsTrailingCommasOutsideParentheses() {
         assertErrors("fn f() = { a, -> a }\n");
         assertErrors("fn f() = Box<String,>(1)\n");
+        assertErrors("fn f(a: Int,,) -> Int = a\n");
+    }
+
+    public void testAcceptsTrailingCommasInParentheses() {
+        assertNoErrors("fn f(\n    a: Int,\n) -> Int = a\n\nfn g() = f(\n    1,\n)\n");
+        assertNoErrors("data class P(\n    val x: Int,\n)\n\nclass C(\n    val y: Int,\n) : Base(\n    1,\n)\n");
+        assertNoErrors("enum E(\n    val x: Int,\n) {\n    A(\n        1,\n    )\n}\n");
+        assertNoErrors("@Suppress(\n    \"a\",\n)\nfn f() = 1\n");
     }
 
     public void testRejectsAssignmentsToOperatorExpressions() {
@@ -687,7 +693,7 @@ public class AxlParserTest extends BasePlatformTestCase {
         assertErrors("data class P(val x: Int) {\n    val y: Int = 1\n}\n");
         assertErrors("data class P(val x: Int) : Shape()\n");
         assertErrors("interface I : Named()\n");
-        assertErrors("class C : Base(1,) {}\n");
+        assertErrors("class C : Base(1,,) {}\n");
     }
 
     public void testRejectsWhatTheGrammarRejectsInNewConstructs() {
@@ -773,6 +779,11 @@ public class AxlParserTest extends BasePlatformTestCase {
     private int calls(String body) {
         PsiFile file = myFixture.configureByText("Calls.axl", "package app\n\nfn f(x: Int) -> Int = x\n\n" + body);
         return PsiTreeUtil.collectElements(file, e -> e.getNode().getElementType() == AxlElementTypes.CALL).length;
+    }
+
+    private void assertNoErrors(String body) {
+        PsiFile file = myFixture.configureByText("Good.axl", "package app\n\n" + body);
+        assertNull(body, PsiTreeUtil.findChildOfType(file, PsiErrorElement.class));
     }
 
     private void assertErrors(String body) {

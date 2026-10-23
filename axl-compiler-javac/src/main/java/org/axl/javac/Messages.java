@@ -204,6 +204,7 @@ final class Messages {
             + "|`[\\w.]+\\.(\\w+)` is not a type: |`(?:\\w+\\.)*(\\w+)` is the type of the file )");
     private static final Pattern UNKNOWN_USE = Pattern.compile("^unknown (?:function|name|type) `(\\w+)");
     private static final String UNKNOWN_TYPE = "unknown type `";
+    private static final Pattern OBJECT_MISMATCH = Pattern.compile("^type mismatch: expected `[^`]+`, found `Object`");
     private static final Pattern OBJECT_MEMBER = Pattern.compile("^`\\w+` of type `Object` has no (?:method|field) ");
     private static final String UNKNOWN_NAME = "unknown name `";
     private static final String ADD_IMPORT = "`; add `import ";
@@ -429,6 +430,10 @@ final class Messages {
         if (cause.message().startsWith(UNKNOWN_TYPE) && OBJECT_MEMBER.matcher(effect.message()).find()) {
             return true;
         }
+        // The result of a call on a value of an unknown type is an `Object` to Java, which then fits no other type.
+        if (cause.message().startsWith(UNKNOWN_TYPE) && cause.line() <= effect.line() && OBJECT_MISMATCH.matcher(effect.message()).find()) {
+            return true;
+        }
         // A pipe stage whose lambda gives no value leaves Java without the type of its parameter.
         if (cause.message().startsWith(LAMBDA_BLOCK_VALUE) && cause.line() < effect.line()
                 && OBJECT_MEMBER.matcher(effect.message()).find()) {
@@ -459,14 +464,29 @@ final class Messages {
         return false;
     }
 
+    /** Whether the lambda around the Java line is the argument of a stage of a pipe, `xs.stream().forEach(it -> {`. */
+    private static boolean inPipeStage(String[] javaLines, int javaLine) {
+        if (javaLine < 1) {
+            return true;
+        }
+        for (int line = Math.min(javaLine, javaLines.length); line >= 1; line--) {
+            if (javaLines[line - 1].contains("->")) {
+                return javaLines[line - 1].contains(".stream()");
+            }
+        }
+        return false;
+    }
+
     /** `s.length` for `s.length()`: a method of a JDK class without its parentheses. */
     private static String methodHint(String location, String name) {
         int ofType = location.indexOf(" of type ");
         String type = (ofType > 0 ? location.substring(ofType + " of type ".length()) : location.substring(location.indexOf(' ') + 1))
                 .replaceAll("@\\S+ ", "").replaceAll("<.*", "");
         if (type.equals("axl.lang.Result")) {
-            return "; a `Result` holds a value only when it is `Ok`: check it with `is Ok` and read it with parentheses, `"
-                    + name + "()`, or use `try`";
+            String variant = name.equals("error") ? "Err" : "Ok";
+            return "; a `Result` holds " + (name.equals("error") ? "an error" : "a value") + " only when it is `" + variant
+                    + "`: read `" + name + "` where an `is " + variant + "` test of a `val` or parameter holds (a `var` is not narrowed),"
+                    + " or use `try`";
         }
         try {
             boolean method = Arrays.stream(Class.forName(type, false, Messages.class.getClassLoader()).getMethods())
@@ -1034,7 +1054,7 @@ final class Messages {
                     + " does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as "
                     + "`else e -> throw IllegalStateException(e)`");
         }
-        return new Translated(ErrorCode.JAVAC, SUGGESTION.matcher(javacMessage(message, text, javaLines, javaColumn, axlText)).replaceAll(""));
+        return new Translated(ErrorCode.JAVAC, SUGGESTION.matcher(javacMessage(message, text, javaLines, javaColumn, axlText, javaLine)).replaceAll(""));
     }
 
     /**
@@ -1295,11 +1315,16 @@ final class Messages {
         return javacMessage(message, text, javaLines, javaColumn, "");
     }
 
+    private static String javacMessage(String message, String text, String[] javaLines, long javaColumn, String axlText) {
+        return javacMessage(message, text, javaLines, javaColumn, axlText, -1);
+    }
+
     /**
      * Plain javac errors, in Axolotl's words and type names; javaColumn is where javac points in text, if
      * known, and axlText is the .axl line, if known.
      */
-    private static String javacMessage(String message, String text, String[] javaLines, long javaColumn, String axlText) {
+    private static String javacMessage(String message, String text, String[] javaLines, long javaColumn, String axlText,
+                                       int javaLine) {
         Matcher lambdaReturn = LAMBDA_RETURN.matcher(message);
         if (lambdaReturn.find()) {
             return "the lambda returns `" + axlType(lambdaReturn.group(1)) + "`, but `" + axlType(lambdaReturn.group(2))
@@ -1676,7 +1701,8 @@ final class Messages {
         if (message.equals("local variables referenced from a lambda expression must be final or effectively final")
                 && assignment.find()) {
             return "a lambda cannot change `" + assignment.group(1) + "`; use a `for` loop, or compute the value with a "
-                    + "pipe, such as `|> count`";
+                    + "pipe, such as `|> count`" + (inPipeStage(javaLines, javaLine) ? "" : "; a counter that other threads "
+                    + "share is an `AtomicInteger` (or `AtomicLong`, `LongAdder`)");
         }
         if (message.equals("local variables referenced from a lambda expression must be final or effectively final")) {
             return "a lambda uses a `var` that changes; copy it to a `val` first";

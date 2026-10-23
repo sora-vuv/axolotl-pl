@@ -126,7 +126,7 @@ public final class AxlParser implements PsiParser {
                             b.advanceLexer();
                         }
                         annotationValue();
-                    } while (consume(COMMA));
+                    } while (consumeSeparator());
                 }
                 expect(RPAREN, "`)` expected");
             }
@@ -179,7 +179,7 @@ public final class AxlParser implements PsiParser {
             if (!at(RPAREN)) {
                 do {
                     field(false);
-                } while (consume(COMMA));
+                } while (consumeSeparator());
             }
             expect(RPAREN, "`)` expected");
         }
@@ -241,7 +241,7 @@ public final class AxlParser implements PsiParser {
             if (!at(RPAREN)) {
                 do {
                     field(true);
-                } while (consume(COMMA));
+                } while (consumeSeparator());
             }
             expect(RPAREN, "`)` expected");
         }
@@ -364,7 +364,7 @@ public final class AxlParser implements PsiParser {
         if (consume(LPAREN)) {
             do {
                 field(false);
-            } while (consume(COMMA));
+            } while (consumeSeparator());
             expect(RPAREN, "`)` expected");
         }
         supertypes(false);
@@ -510,7 +510,7 @@ public final class AxlParser implements PsiParser {
         if (!at(RPAREN)) {
             do {
                 parameter();
-            } while (consume(COMMA));
+            } while (consumeSeparator());
         }
         expect(RPAREN, "`)` expected");
         m.done(AxlElementTypes.PARAMETER_LIST);
@@ -1361,6 +1361,11 @@ public final class AxlParser implements PsiParser {
         return m;
     }
 
+    /** The comma between two items of a list in parentheses; one before the `)` ends the list, as Kotlin allows. */
+    private boolean consumeSeparator() {
+        return consume(COMMA) && !at(RPAREN);
+    }
+
     /** `(a, b)`, also with the elements of a list as the last values: `(a, *rest)`. */
     private void arguments() {
         PsiBuilder.Marker m = b.mark();
@@ -1376,7 +1381,7 @@ public final class AxlParser implements PsiParser {
                 }
                 consume(STAR);
                 expression();
-            } while (consume(COMMA));
+            } while (consumeSeparator());
         }
         expect(RPAREN, "`)` expected");
         m.done(AxlElementTypes.ARGUMENTS);

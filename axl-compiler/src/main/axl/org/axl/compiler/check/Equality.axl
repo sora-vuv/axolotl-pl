@@ -30,7 +30,7 @@ class Equality(val file: SourceFile, val siblings: List<SourceFile>, val classes
         }
         val name = canonical(type.name())
         if (isBasic(name)) {
-            return if (type.nullable()) Operand.OBJECT else Operand.PRIMITIVE
+            return if (type.nullable() || isBoxed(type.name())) Operand.OBJECT else Operand.PRIMITIVE
         }
         return if (isEnum(name)) Operand.ENUM else Operand.OBJECT
     }
@@ -141,6 +141,9 @@ private val NUMBER_TYPES: Set<String> = Set.of("Int", "Long", "Short", "Byte", "
 
 /** Numbers, booleans and characters: the types Java compares as primitives when they cannot be null. */
 private fn isBasic(name: String) -> Boolean = NUMBER_TYPES.contains(name) || name.equals("Boolean") || name.equals("Character")
+
+/** `Integer` and `java.lang.Long` as written are the classes of Java, which hold null like `Int?` and `Long?`. */
+private fn isBoxed(name: String) -> Boolean = name.equals("Integer") || name.startsWith("java.lang.")
 
 private fn canonical(name: String) -> String {
     val simple = if (name.startsWith("java.lang.")) name.substring("java.lang.".length()) else name
