@@ -33,8 +33,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -319,7 +322,33 @@ public final class JavacTypes implements JavaTypes {
                 && !call.getArguments().isEmpty() && !PlatformValues.isNullable(method, executable.getReturnType())) {
             return isNullable(trees, elements, new TreePath(path, call.getArguments().getLast()), nullableLocals);
         }
+        if (method instanceof ExecutableElement executable && returnsWrittenTypeArgument(trees, path, call, executable)) {
+            return PlatformValues.isNullable(method, executable.getReturnType()) || PlatformValues.returnsNullByContract(executable);
+        }
         return declaredNullable(elements, method);
+    }
+
+    /**
+     * `Map.entry("k", 1).getKey()`: a JDK class gives back what went in, so a method that returns a type variable of its
+     * class is as nullable as the type argument the receiver's type writes there, as NullChecker takes it. A wildcard or
+     * a raw type says nothing.
+     */
+    private static boolean returnsWrittenTypeArgument(Trees trees, TreePath path, MethodInvocationTree call, ExecutableElement method) {
+        if (!(method.getReturnType() instanceof TypeVariable variable) || !(method.getEnclosingElement() instanceof TypeElement owner)
+                || !variable.asElement().getEnclosingElement().equals(owner) || !PlatformValues.isJdk(owner)
+                || !(call.getMethodSelect() instanceof MemberSelectTree select)) {
+            return false;
+        }
+        TreePath receiver = new TreePath(new TreePath(path, select), select.getExpression());
+        Element named = trees.getElement(receiver);
+        if (named != null && (named.getKind().isClass() || named.getKind().isInterface())) {
+            return false;
+        }
+        boolean raw = trees.getTypeMirror(receiver) instanceof DeclaredType declared && declared.getTypeArguments().isEmpty()
+                && !((TypeElement) declared.asElement()).getTypeParameters().isEmpty();
+        TypeMirror result = trees.getTypeMirror(path);
+        return !raw && result != null && (result.getKind() == TypeKind.DECLARED
+                || result.getKind() == TypeKind.TYPEVAR && !result.toString().startsWith("capture#"));
     }
 
     private boolean declaredNullable(Elements elements, Element element) {
