@@ -162,7 +162,7 @@ annotations as `T?`, except what it trusts:
     - `UUID`, `Locale`, `Random`, `Scanner`, `StringJoiner`, `Base64`, `Executors`, `CompletableFuture`,
       `Pattern` and `Matcher` (except `group(n)` and `group(name)`, which are null for a group that did not match;
       `group()` is trusted), `Logger.getLogger`, `ThreadLocalRandom.current`, `Annotation.annotationType`, the `EnumSet` factories, `Properties.propertyNames` and
-      `stringPropertyNames`, `CharsetEncoder.encode`, `CharsetDecoder.decode` and `ResultSet.getMetaData`, except
+      `stringPropertyNames` (and their elements) (and their elements), `CharsetEncoder.encode`, `CharsetDecoder.decode` and `ResultSet.getMetaData`, except
       the members that document null, such as `InputStreamReader.getEncoding`, `Scanner.ioException`,
       `Locale.getExtension` and `StackTraceElement.getFileName`;
     - the `wrap` and `allocate` factories of the `java.nio` buffers;
@@ -182,7 +182,7 @@ collection or map get the receiver's type arguments as their parameter types, an
 
 The value of `attempt` is checked as `X` itself: `attempt mapper.readValue(json, Post.class) else e -> throw ...` may be
 null, and in the `Result` form `!!` turns a null into an `Err`. When values of one untrusted package give three or more
-errors in a file, the first error says how to trust the package.
+errors in the build, the first of them says how to trust the package, once per package.
 
 Everything else from Java code without annotations may be null in strict mode, in particular the methods that give
 null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System.getProperty` and `getenv`,

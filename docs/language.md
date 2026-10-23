@@ -307,8 +307,10 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - `?:` binds looser than `+`: `"Hello, " + name ?: "x"` applies `?:` to the whole text, which is never null (AXL018
   warns, as it does when the left side of `?:` is the result of an operator or a literal); write
   `"Hello, " + (name ?: "x")`.
-- A value that may be null cannot be joined into a string with `+`, which would write `null`: give a default with
-  `?:`, or write `String.valueOf(x)` when the text `null` is meant. A value of a type parameter `T` is shown as it is.
+- A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`: give a default
+  in parentheses, `"id " + (item.id() ?: "")` or `s += (x ?: "")`, which writes nothing for null, or write
+  `String.valueOf(x)`, which keeps the text `null` (the Java behavior, for ports). For `e.getMessage()`, `e.toString()`
+  gives the class and the message. A value of a type parameter `T` is shown as it is.
 - A `var` property or the result of a call such as `m.get(k)` may change between the check and the use, so it is not
   narrowed: copy it to a local `val` first.
 - `Map.get` may return null, and so may the JDK methods that return null when there is no value or in normal use,
@@ -601,7 +603,10 @@ A class may extend a Java class by calling its constructor after the colon: `cla
 String) : RuntimeException("not found: " + id)`, `class Worker : Thread("worker") { fn run() { ... } }`.
 Its methods override the Java class's by name and parameter types, and interfaces follow after a comma. A method that
 overrides a Java method gets `@Override`, which javac checks; one that overrides nothing although a supertype has a
-method of its name with other parameter types, or of a close name with the same parameters, gets a warning. They call the methods of that class
+method of its name with other parameter types, or of a close name with the same parameters, gets a warning. The
+warning is left out when the method's result could not override the other method's (a `String?` for a `String[]`, a
+value for `void`) and for a getter next to its plural, as `getValue` and `getValues`. Any annotation on the method, such
+as `@SuppressWarnings("AXL001")`, turns it off. They call the methods of that class
 with `super`: `fn read() -> Int = ... super.read() ...` runs the method it overrides. `super` stands only before such a
 call. In a class that extends a Java class and implements an interface, `super.m()` calls the Java class's `m`, or the
 interface's body of `m` when the Java class has none, as in any implementation of an interface.
