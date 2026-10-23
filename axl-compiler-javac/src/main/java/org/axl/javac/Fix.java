@@ -69,12 +69,8 @@ public final class Fix {
         State(String text, List<Rewrites.Site> sites) {
             this.text = text;
             this.sites = sites;
-            for (boolean reads : new boolean[] {false, true}) {
-                List<Integer> group = IntStream.range(0, sites.size()).filter(i -> (sites.get(i).kind() == Rewrites.Kind.READ) == reads)
-                        .boxed().toList();
-                if (!group.isEmpty()) {
-                    pending.add(group);
-                }
+            if (!sites.isEmpty()) {
+                pending.add(IntStream.range(0, sites.size()).boxed().toList());
             }
         }
 
