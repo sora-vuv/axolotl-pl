@@ -8,6 +8,7 @@ import com.intellij.platform.lsp.api.LspServerManager;
 import com.intellij.platform.lsp.api.LspServerState;
 import com.intellij.platform.lsp.api.LspServerSupportProvider;
 import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor;
+import com.intellij.platform.lsp.api.customization.FindReferencesSupport;
 import com.intellij.platform.lsp.api.customization.LspCompletionSupport;
 import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport;
 import java.util.Map;
@@ -16,8 +17,8 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * In IntelliJ IDEA Ultimate the Axolotl language server supplies module-wide javac, Error Prone and
- * NullAway diagnostics on save, and hover. Completion, navigation, highlighting and the translator's
- * errors stay with the plugin's own PSI, which also works in Community.
+ * NullAway diagnostics on save with their quick fixes, and hover. Completion, navigation, find usages,
+ * highlighting and the translator's errors stay with the plugin's own PSI, which also works in Community.
  */
 public final class AxlLspServerSupportProvider implements LspServerSupportProvider {
 
@@ -76,6 +77,12 @@ public final class AxlLspServerSupportProvider implements LspServerSupportProvid
 
         @Override
         public LspSemanticTokensSupport getLspSemanticTokensSupport() {
+            return null;
+        }
+
+        /** Find usages of the plugin's PSI also finds the Java callers, which the server does not see. */
+        @Override
+        public FindReferencesSupport getLspFindReferencesSupport() {
             return null;
         }
     }
