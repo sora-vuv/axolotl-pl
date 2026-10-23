@@ -20,4 +20,5 @@ include(
     "axl-lsp",
     "axl-intellij",
     "benchmarks",
+    "corpus",
 )
