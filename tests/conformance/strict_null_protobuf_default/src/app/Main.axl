@@ -1,0 +1,9 @@
+package app
+
+// Generated protobuf code is trusted as the build's own, but `get<Map>OrDefault` gives its default for a missing key.
+fn award(book: Book) -> Int = book.getTagsOrDefault("award", "").length()
+
+fn series(book: Book) -> Int {
+    val name = book.getTagsOrDefault("series", null)
+    return name.length()
+}

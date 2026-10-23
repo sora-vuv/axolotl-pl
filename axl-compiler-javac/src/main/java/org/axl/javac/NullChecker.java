@@ -2466,6 +2466,10 @@ final class NullChecker implements TaskListener {
             if (PlatformValues.returnsNullByContract(method)) {
                 return Origin.ABSENT;
             }
+            // Generated protobuf code is trusted as the build's own, but this accessor gives a null default back.
+            if (strict && PlatformValues.protobufMapDefault(method) && origin(call.getArguments().getLast()) != Origin.NONE) {
+                return Origin.HIDDEN;
+            }
             Origin declared = unknownOrigin(method);
             if (declared == Origin.PLATFORM && PlatformValues.returnsDefault(method) && !call.getArguments().isEmpty()) {
                 // `getProperty("k", "d")` gives the default when the property is missing; NullAway does not know that.
@@ -2803,7 +2807,9 @@ final class NullChecker implements TaskListener {
                 return switch (origin) {
                     case PLATFORM -> name + ": it holds a value from Java code without nullness annotations";
                     case UNANNOTATED -> writtenNullable(e) ? name : name + ": it holds a value from Java code without nullness annotations";
-                    case HIDDEN -> name + ": it holds a value of a type argument written with `?`";
+                    case HIDDEN -> givesDefault(initializers.get(element(e)))
+                            ? name + ": it holds a default, the last argument of a call, which may be null"
+                            : name + ": it holds a value of a type argument written with `?`";
                     case OPEN -> name + ": `" + typeOf(e) + "` stands for any type, nullable ones too";
                     case ABSENT -> name + ": it holds the result of a JDK method that returns null when there is no value";
                     default -> name;
@@ -2845,7 +2851,7 @@ final class NullChecker implements TaskListener {
                         : interfaceValue(e, element) || element != null && isAxolotlCode(element) && interfaceMember(e, element)
                         ? "the value `" + element.getSimpleName() + "` of the interface"
                         : "the result of `" + name(e) + "`";
-                if (origin == Origin.HIDDEN && element instanceof ExecutableElement method && PlatformValues.returnsDefault(method)) {
+                if (origin == Origin.HIDDEN && givesDefault(e)) {
                     return name + " may be null: it gives its default, the last argument, which may be null";
                 }
                 return switch (origin) {
@@ -2858,6 +2864,12 @@ final class NullChecker implements TaskListener {
                 };
             }
             return "the value may be null";
+        }
+
+        /** `getProperty("k", d)` and protobuf's `getTagsOrDefault("k", d)`, which give their last argument for a missing value. */
+        private boolean givesDefault(ExpressionTree e) {
+            return e instanceof MethodInvocationTree && element(e) instanceof ExecutableElement method
+                    && (PlatformValues.returnsDefault(method) || PlatformValues.protobufMapDefault(method));
         }
 
         /** `getMessage` and `getCause`, which give null for `RuntimeException()`. */

@@ -47,7 +47,9 @@ final class PlatformValues {
         }
         // JDK constants like `System.out` are set once at class init; flagging them would bury real problems.
         if (element.getKind() == ElementKind.FIELD && element.getModifiers().containsAll(Set.of(Modifier.STATIC, Modifier.FINAL))
-                && (isJdk(element) || element instanceof VariableElement field && field.getConstantValue() != null)) {
+                && (isJdk(element) || element instanceof VariableElement field && field.getConstantValue() != null
+                || element.getEnclosingElement() instanceof TypeElement owner
+                && JavaNullness.neverNullConstant(owner.getQualifiedName().toString()))) {
             return false;
         }
         TypeMirror type = element instanceof ExecutableElement method ? method.getReturnType() : element.asType();
@@ -143,6 +145,12 @@ final class PlatformValues {
                 method.getParameters().size(), method.getModifiers().contains(Modifier.STATIC), method.isDefault())
                 || JavaNullness.antlrListAccessor(hierarchy(owner), owner.getEnclosingElement() instanceof TypeElement outer
                         ? hierarchy(outer) : List.of(), method.getParameters().size(), qualifiedName(method.getReturnType()));
+    }
+
+    /** protoc's `getTagsOrDefault(key, defaultValue)`, which gives the default for a missing key. */
+    static boolean protobufMapDefault(ExecutableElement method) {
+        return method.getEnclosingElement() instanceof TypeElement owner
+                && JavaNullness.protobufMapDefault(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size());
     }
 
     /** `System.getProperty("k", "d")` gives its last argument when it has nothing else to give. */

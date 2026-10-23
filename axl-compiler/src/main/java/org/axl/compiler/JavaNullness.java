@@ -349,7 +349,39 @@ public final class JavaNullness {
             "jakarta.ws.rs.core.UriBuilder", "org.jboss.resteasy.reactive.RestResponse.ResponseBuilder",
             "io.restassured.specification.RequestSpecification", "io.restassured.specification.RequestSenderOptions",
             "io.restassured.response.Validatable", "io.restassured.response.ValidatableResponseOptions",
-            "org.hamcrest.Matchers", "org.hamcrest.CoreMatchers");
+            "org.hamcrest.Matchers", "org.hamcrest.CoreMatchers", "io.grpc.ManagedChannelBuilder", "io.grpc.ServerBuilder",
+            "io.grpc.ForwardingChannelBuilder", "io.grpc.ForwardingChannelBuilder2", "io.grpc.ForwardingServerBuilder",
+            "io.grpc.inprocess.InProcessChannelBuilder", "io.grpc.inprocess.InProcessServerBuilder",
+            "io.grpc.netty.NettyChannelBuilder", "io.grpc.netty.NettyServerBuilder",
+            "io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder", "io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder",
+            "io.grpc.okhttp.OkHttpChannelBuilder", "com.google.protobuf.util.Timestamps", "com.google.protobuf.util.Durations",
+            "com.google.protobuf.util.JsonFormat.Printer", "com.google.protobuf.util.JsonFormat.Parser");
+
+    // grpc-java and protobuf-java-util, which annotate what may be null with JSR-305's `@Nullable`, which strict mode
+    // reads, but not what their documentation says is never null: `Status` and what makes or changes one, the status of
+    // its exceptions, the current context and its keys, the metadata keys, a channel's calls, the interceptors and
+    // their helpers, the factories of builders; and protobuf-java-util's `Timestamps`, `Durations` and `JsonFormat`.
+    // `Context.getDeadline`, `cancellationCause`, `Contexts.statusFromCancelled` and `Context.Key.get` give null
+    // without saying so (outside a call, or for a key without a default) and stay untrusted. Named as in
+    // NEVER_NULL_IN_LIBRARIES; the builders are in NEVER_NULL_BUILDERS and Status's constants in NEVER_NULL_CONSTANTS.
+    private static final Set<String> NEVER_NULL_IN_GRPC = Set.of("io.grpc.Status.fromCode/1", "io.grpc.Status.fromCodeValue/1",
+            "io.grpc.Status.fromThrowable/1", "io.grpc.Status.withCause/1", "io.grpc.Status.withDescription/1",
+            "io.grpc.Status.augmentDescription/1", "io.grpc.Status.getCode/0", "io.grpc.Status.asRuntimeException",
+            "io.grpc.Status.asException", "io.grpc.StatusRuntimeException.getStatus/0", "io.grpc.StatusException.getStatus/0",
+            "io.grpc.Context.current/0", "io.grpc.Context.key/1", "io.grpc.Context.keyWithDefault/2", "io.grpc.Context.withValue/2",
+            "io.grpc.Context.withValues", "io.grpc.Context.withCancellation/0", "io.grpc.Context.withDeadline/2",
+            "io.grpc.Context.withDeadlineAfter/3", "io.grpc.Context.fork/0", "io.grpc.Context.attach/0", "io.grpc.Context.wrap/1",
+            "io.grpc.Context.fixedContextExecutor/1", "io.grpc.Context.currentContextExecutor/1",
+            "io.grpc.Contexts.interceptCall/4", "io.grpc.Metadata.Key.of/2", "io.grpc.Metadata.Key.name/0",
+            "io.grpc.Metadata.Key.originalName/0", "io.grpc.Channel.newCall/2", "io.grpc.Channel.authority/0",
+            "io.grpc.ServerInterceptors.intercept", "io.grpc.ServerInterceptors.interceptForward",
+            "io.grpc.ClientInterceptors.intercept", "io.grpc.ClientInterceptors.interceptForward",
+            "io.grpc.Grpc.newChannelBuilder", "io.grpc.Grpc.newChannelBuilderForAddress/3", "io.grpc.Grpc.newServerBuilderForPort/2",
+            "io.grpc.stub.MetadataUtils.newAttachHeadersInterceptor/1", "io.grpc.stub.MetadataUtils.newCaptureMetadataInterceptor/2",
+            "com.google.protobuf.util.JsonFormat.printer/0", "com.google.protobuf.util.JsonFormat.parser/0");
+    // Classes whose `static final` fields are all set, as grpc's `Status.NOT_FOUND` and `Context.ROOT`.
+    private static final Set<String> NEVER_NULL_CONSTANTS = Set.of("io.grpc.Status", "io.grpc.Context", "io.grpc.CallOptions",
+            "io.grpc.Attributes", "io.grpc.Metadata");
 
     // Functional interfaces that their library calls only with values, never with null, so that a lambda of one gets
     // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks, and the handler of
@@ -407,7 +439,8 @@ public final class JavaNullness {
                 || listed(NEVER_NULL_IN_HTTPSERVER, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)
                 || NEVER_NULL_BUILDERS.contains(type) || listed(NEVER_NULL_IN_QUARKUS, hierarchy, name + "/" + arity)
-                || listed(NEVER_NULL_IN_QUARKUS, hierarchy, name)) {
+                || listed(NEVER_NULL_IN_QUARKUS, hierarchy, name) || listed(NEVER_NULL_IN_GRPC, hierarchy, name + "/" + arity)
+                || listed(NEVER_NULL_IN_GRPC, hierarchy, name)) {
             return true;
         }
         return switch (type) {
@@ -448,8 +481,22 @@ public final class JavaNullness {
             return true;
         }
         return Stream.of(NULL_BY_CONTRACT, NEVER_NULL_IN_HTTPSERVER, NEVER_NULL_IN_SERVLET, NEVER_NULL_IN_LIBRARIES,
-                        NEVER_NULL_IN_QUARKUS, NEVER_NULL_BUILDERS, CALLED_WITH_VALUES, TRUSTED_LIBRARIES).flatMap(Set::stream)
+                        NEVER_NULL_IN_QUARKUS, NEVER_NULL_BUILDERS, NEVER_NULL_IN_GRPC, NEVER_NULL_CONSTANTS, CALLED_WITH_VALUES,
+                        TRUSTED_LIBRARIES).flatMap(Set::stream)
                 .anyMatch(member -> member.startsWith(pkg + ".") && Character.isUpperCase(member.charAt(pkg.length() + 1)));
+    }
+
+    /** A `static final` field of one of these classes, which are all set when the class is loaded, as `Status.NOT_FOUND`. */
+    public static boolean neverNullConstant(String owner) {
+        return NEVER_NULL_CONSTANTS.contains(owner);
+    }
+
+    /**
+     * `book.getTagsOrDefault("series", null)`: protoc's accessor of a map field gives its last argument for a missing key,
+     * so it gives null for a null default, although generated code is trusted.
+     */
+    public static boolean protobufMapDefault(List<String> hierarchy, String name, int arity) {
+        return arity == 2 && name.startsWith("get") && name.endsWith("OrDefault") && hierarchy.contains("com.google.protobuf.MessageOrBuilder");
     }
 
     /** `System.getProperty("k", "d")`, which gives its last argument when the property is missing. */

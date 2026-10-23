@@ -54,7 +54,8 @@ final class PsiPlatformValues {
         PsiMember member = (PsiMember) element;
         // JDK constants like `System.out` are set once at class init; flagging them would bury real problems.
         if (member instanceof PsiField field && field.hasModifierProperty(PsiModifier.STATIC) && field.hasModifierProperty(PsiModifier.FINAL)
-                && (isJdk(field) || field.computeConstantValue() != null)) {
+                && (isJdk(field) || field.computeConstantValue() != null || field.getContainingClass() != null
+                && JavaNullness.neverNullConstant(String.valueOf(field.getContainingClass().getQualifiedName())))) {
             return false;
         }
         PsiType type = typeOf(member);
