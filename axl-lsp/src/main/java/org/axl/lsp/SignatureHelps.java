@@ -28,15 +28,22 @@ import org.eclipse.lsp4j.jsonrpc.messages.Tuple;
 final class SignatureHelps {
 
     /** A signature: what comes before the parentheses, the parameters, and what comes after. */
-    private record Signature(String before, List<String> parameters, String after, boolean vararg) {
+    record Signature(String before, List<String> parameters, String after, boolean vararg) {
         /** Whether the signature takes an argument at an index. */
         boolean takes(int index) {
             return index < parameters.size() || vararg && !parameters.isEmpty();
         }
+
+        /** The name of the parameter at an index, which a label of its argument writes; null when it is not known. */
+        String name(int index) {
+            String parameter = parameters.get(index).replaceFirst("^vararg ", "");
+            int colon = parameter.indexOf(": ");
+            return colon < 0 ? null : parameter.substring(0, colon);
+        }
     }
 
     /** The name of a call and the argument the cursor is in. */
-    private record Call(Token name, int argument) {}
+    record Call(Token name, int argument) {}
 
     // javac names the parameters of a class file compiled without `-parameters` arg0, arg1, ...
     private static final Pattern UNKNOWN_NAME = Pattern.compile("arg\\d+");
@@ -102,7 +109,7 @@ final class SignatureHelps {
      * The name before the innermost `(` that is open at the cursor, and how many commas of its arguments come before the
      * cursor; null when the cursor is in no parentheses of a call, or in a lambda inside them.
      */
-    private static Call callAt(Document document, int line, int character) {
+    static Call callAt(Document document, int line, int character) {
         int column = document.codePointColumn(line, character);
         int index = document.firstTokenFrom(new Pos(line + 1, column + 1));
         int depth = 0;
@@ -136,7 +143,7 @@ final class SignatureHelps {
 
     /**
      * The name a `(` calls: the token before it, before the type arguments of `ArrayList<String>(`; null for the
-     * parameters of a function or class being declared.
+     * parameters of a function or class being declared and for the arguments of an annotation.
      */
     private static Token callee(Document document, Token open) {
         Token before = document.previous(open);
@@ -154,10 +161,21 @@ final class SignatureHelps {
         Token keyword = before == null ? null : document.previous(before);
         boolean declared = keyword != null && (keyword.getType() == AxolotlLexer.FN || keyword.getType() == AxolotlLexer.CLASS
                 || keyword.getType() == AxolotlLexer.ENUM);
-        return before != null && before.getType() == AxolotlLexer.IDENTIFIER && !declared ? before : null;
+        return before != null && before.getType() == AxolotlLexer.IDENTIFIER && !declared && !annotation(document, before) ? before : null;
     }
 
-    private List<Signature> signatures(Document current, Document parsed, Pos pos, Token name) {
+    /** Whether a name is that of an annotation: `@Size(` or `@jakarta.validation.constraints.Size(`. */
+    private static boolean annotation(Document document, Token name) {
+        Token before = document.previous(name);
+        while (before != null && before.getType() == AxolotlLexer.DOT && document.previous(before) != null
+                && document.previous(before).getType() == AxolotlLexer.IDENTIFIER) {
+            before = document.previous(document.previous(before));
+        }
+        return before != null && before.getType() == AxolotlLexer.AT;
+    }
+
+    /** The signatures a call by a name may be of; current: the text the name is in, parsed: its version that parsed. */
+    List<Signature> signatures(Document current, Document parsed, Pos pos, Token name) {
         Token dot = current.previous(name);
         JavaModel java = workspace.javaModel(parsed.module);
         if (dot != null && (dot.getType() == AxolotlLexer.DOT || dot.getType() == AxolotlLexer.SAFE_DOT)) {
@@ -204,6 +222,11 @@ final class SignatureHelps {
             List<Decl.Function> declared = new ArrayList<>();
             if (axl.decl() != null) {
                 methodsOf(axl.decl()).stream().filter(m -> m.name().equals(name)).forEach(declared::add);
+            }
+            Expr.Param field = axl.decl() instanceof Decl.DataClass data ? Declarations.witherField(data, name) : null;
+            if (declared.isEmpty() && field != null) {
+                Decl.DataClass data = (Decl.DataClass) axl.decl();
+                return List.of(new Signature("fn " + name, parameters(List.of(field), false), " -> " + Declarations.selfType(data), false));
             }
             boolean fileClass = axl.decl() == null || axl.decl().name().equals(axl.document().ast.className());
             if (fileClass) {

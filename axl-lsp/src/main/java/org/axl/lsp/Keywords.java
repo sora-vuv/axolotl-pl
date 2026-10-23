@@ -76,6 +76,12 @@ final class Keywords {
         };
     }
 
+    /** The default-channel token before a 0-based position, without a name being typed there; null at the start. */
+    static Token previous(Document document, int line, int character) {
+        List<Token> before = tokensBefore(document, line, document.codePointColumn(line, character));
+        return before.isEmpty() ? null : before.getLast();
+    }
+
     /**
      * Whether a type is wanted at a 0-based position: after `is`, after `:`, after the `->` of a
      * function header and among type arguments.

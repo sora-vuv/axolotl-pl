@@ -14,7 +14,7 @@ import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 
-/** Go to definition: names in .axl files, functions of other .axl files and Java classes and members. */
+/** Go to definition: names in .axl files, functions of other .axl files, Java classes and members, and the parameters labels name. */
 final class Definitions {
 
     private final Workspace workspace;
@@ -50,6 +50,9 @@ final class Definitions {
                 .findFirst().orElse(null);
         if (imp != null) {
             return imported(document, imp, line, token);
+        }
+        if (Labels.isLabel(document, token)) {
+            return Labels.declaration(workspace, this, current, document, token);
         }
         String name = token.getText();
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);

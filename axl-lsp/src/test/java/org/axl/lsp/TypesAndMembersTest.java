@@ -923,6 +923,64 @@ class TypesAndMembersTest {
         assertTrue(labels.containsAll(List.of("use", "break", "continue", "print", "readLine", "println")), labels.toString());
     }
 
+    private static final String WITHERS = """
+            package app
+
+            data class Box<T>(val value: T, val label: String)
+
+            private data class Pair(val left: Int, val right: Int)
+
+            fn make(label: String, size: Int) -> Box<String> = Box<String>("x", label)
+
+            fn main() {
+                val b = make(label = "a", size = 2)
+                println(b.withLabel("c"))
+                println(Pair(1, 2).withRight(3))
+                println(java.util.List.of(1, 2) |> toSet)
+            }
+            """;
+
+    @Test
+    void hoversGoesToAndCompletesWithers() throws Exception {
+        String uri = open("Withers.axl", WITHERS);
+        assertContains(hoverAt(uri, WITHERS, "b.with|Label"), "fn withLabel(label: String) -> Box<T>");
+        assertContains(hoverAt(uri, WITHERS, ".with|Right"), "fn withRight(right: Int) -> Pair");
+        assertEquals(List.of("Withers.axl:" + at(WITHERS, "val |label")[0] + ":" + at(WITHERS, "val |label")[1]),
+                definitionsAt(uri, WITHERS, "b.|withLabel"));
+        String typed = WITHERS.replace("println(b.withLabel(\"c\"))", "println(b.wi)").replace("Pair(1, 2).withRight(3)", "Pair(1, 2).wi");
+        uri = open("Withers.axl", typed);
+        List<String> box = membersAt(uri, typed, "b.wi|");
+        assertTrue(box.containsAll(List.of("withValue", "withLabel")), box.toString());
+        // A private data class has in its Java only the withers its file calls; completion offers them all.
+        List<String> pair = membersAt(uri, typed, "2).wi|");
+        assertTrue(pair.containsAll(List.of("withLeft", "withRight")), pair.toString());
+        assertEquals(1, pair.stream().filter("withRight"::equals).count(), pair.toString());
+    }
+
+    @Test
+    void hoversGoesToAndCompletesTheLabelsOfArguments() throws Exception {
+        String uri = open("Withers.axl", WITHERS);
+        assertContains(hoverAt(uri, WITHERS, "make(|label ="), "label: String");
+        assertContains(hoverAt(uri, WITHERS, "|size = 2"), "size: Int");
+        assertEquals(List.of("Withers.axl:" + at(WITHERS, "fn make(|label")[0] + ":" + at(WITHERS, "fn make(|label")[1]),
+                definitionsAt(uri, WITHERS, "make(|label ="));
+        List<String> labels = labelsAt(uri, WITHERS, "\"a\", |size");
+        assertEquals(List.of("size =", "label ="), labels.subList(0, 2));
+        assertEquals(List.of("label =", "size ="), labelsAt(uri, WITHERS, "= make(|label").subList(0, 2));
+        assertTrue(labelsAt(uri, WITHERS, "Box<String>(|").containsAll(List.of("value =", "label =")));
+    }
+
+    @Test
+    void completesTheNewPipeStagesAndInitInADataClass() throws Exception {
+        String text = WITHERS.replace("|> toSet", "|> ").replace("data class Box<T>(val value: T, val label: String)",
+                "data class Box<T>(val value: T, val label: String) {\n    \n}");
+        String uri = open("Withers.axl", text);
+        List<String> stages = labelsAt(uri, text, "> |)\n");
+        assertTrue(stages.containsAll(List.of("flatMap", "toSet", "join", "groupBy", "sum")), stages.toString());
+        List<String> body = labelsAt(uri, text, "{\n    |\n}");
+        assertTrue(body.containsAll(List.of("init", "fn")), body.toString());
+    }
+
     private static String location(String text, String snippet) {
         int[] position = at(text, snippet);
         return "Extended.axl:" + position[0] + ":" + position[1];

@@ -52,8 +52,14 @@ final class Hovers {
         return parts.isEmpty() ? null : new Hover(new MarkupContent(MarkupKind.MARKDOWN, String.join("\n\n", parts)));
     }
 
-    /** A member, a type parameter, a name in scope, a field or constant being declared, or a class of the package; null if none. */
+    /**
+     * The parameter a label names, a member, a type parameter, a name in scope, a field or constant being declared, or a
+     * class of the package; null if none.
+     */
     private String axl(Document document, Token token) {
+        if (Labels.isLabel(document, token)) {
+            return Labels.parameterText(new SignatureHelps(workspace), document, token);
+        }
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);
         if (isMember(document, token)) {
             Declarations.Found member = declarations.member(document, token, argumentTypes);

@@ -31,15 +31,19 @@ import org.eclipse.lsp4j.jsonrpc.messages.ResponseError;
 import org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode;
 
 /**
- * Rename: the uses that find references gives, with the file of a type named like it. Refused where the result could
- * mean something else or break code it does not change: a name Java code may use, a member that overrides a Java
- * method, and a new name that is already taken where the name is used.
+ * Rename: the uses that find references gives, with the file of a type named like it; a field of a data class renames
+ * its withers too, and a parameter the labels that name it. Refused where the result could mean something else or break
+ * code it does not change: a name Java code may use, a member that overrides a Java method, and a new name that is
+ * already taken where the name is used.
  */
 final class Renames {
 
-    /** What a rename changes: the name, its declarations, and the kind of declaration. */
-    private record Target(Document document, Range range, String name, Set<References.Place> declarations, References.Member member,
-                          Decl topLevel) {}
+    /**
+     * What a rename changes: the name, its declarations, and the kind of declaration. written: the name at the cursor,
+     * which for a wither, `withRoom`, is not the name of the field.
+     */
+    private record Target(Document document, Range range, String name, String written, Set<References.Place> declarations,
+                          References.Member member, Decl topLevel) {}
 
     private final Workspace workspace;
     private final References references;
@@ -58,20 +62,24 @@ final class Renames {
     /** The name at a position and its range; an error that says why when it cannot be renamed. */
     PrepareRenameResult prepare(String uri, int line, int character) {
         Target target = target(uri, line, character);
-        return new PrepareRenameResult(target.range(), target.name());
+        return new PrepareRenameResult(target.range(), target.written());
     }
 
     WorkspaceEdit rename(String uri, int line, int character, String newName) {
         Target target = target(uri, line, character);
-        if (newName.equals(target.name())) {
+        if (newName.equals(target.written())) {
             return new WorkspaceEdit(Map.of());
         }
         checkName(newName);
+        if (!target.written().equals(target.name())) {
+            newName = fieldOfWither(target, newName);
+        }
         List<References.Use> uses = references.uses(target.document().module, target.declarations(), target.name());
         checkClashes(target, uses, newName);
         Map<String, List<TextEdit>> edits = new LinkedHashMap<>();
         for (References.Use use : uses) {
-            edits.computeIfAbsent(use.document().uri, u -> new ArrayList<>()).add(new TextEdit(use.range(), Keywords.quoted(newName)));
+            String written = use.kind() == References.Kind.WITHER ? Decl.witherName(newName) : newName;
+            edits.computeIfAbsent(use.document().uri, u -> new ArrayList<>()).add(new TextEdit(use.range(), Keywords.quoted(written)));
         }
         Path file = fileToRename(target);
         if (file == null) {
@@ -95,22 +103,26 @@ final class Renames {
         if (token == null || token.getType() != AxolotlLexer.IDENTIFIER) {
             throw refused("put the cursor on a name to rename it");
         }
-        String name = token.getText();
+        String written = token.getText();
         References.Place place = references.target(current, parsed, line, character);
         if (place == null) {
-            throw refused("the declaration of `" + name + "` is not found in the project's Axolotl files");
+            throw refused("the declaration of `" + written + "` is not found in the project's Axolotl files");
         }
         String file = place.file().getFileName().toString();
         if (file.endsWith(".java")) {
-            throw refused("`" + name + "` is declared in Java code, in " + file + "; rename it there");
+            throw refused("`" + written + "` is declared in Java code, in " + file + "; rename it there");
         }
-        if (!file.endsWith(".axl") || !name.equals(references.nameAt(place))) {
+        String declared = references.nameAt(place);
+        // A wither is renamed with its field: `withRoom` names the field `room`.
+        String name = declared != null && !declared.equals(written) && Decl.witherName(declared).equals(written)
+                && references.dataClassField(place, declared) ? declared : written;
+        if (!file.endsWith(".axl") || !name.equals(declared)) {
             throw refused("`" + name + "` is not declared by name in an Axolotl file; for the class of a file, rename the file");
         }
         Set<References.Place> declarations = references.related(place, name);
         References.Member member = references.memberAt(place, name);
         Decl topLevel = member == null ? topLevelAt(place) : null;
-        Target target = new Target(workspace.load(place.file()), tokenRange(current, line, parsedLine, parsed, token), name,
+        Target target = new Target(workspace.load(place.file()), tokenRange(current, line, parsedLine, parsed, token), name, written,
                 declarations, member, topLevel);
         if (member != null) {
             checkOverrides(target);
@@ -147,6 +159,17 @@ final class Renames {
         Decl type = target.topLevel();
         SourceFile ast = target.document().ast;
         return type != null && References.isType(type) && ast != null && type.name().equals(ast.className()) ? target.document().path : null;
+    }
+
+    /** The field a new name of a wither names: `place` for `withPlace`. */
+    private static String fieldOfWither(Target target, String newName) {
+        String field = newName.length() > 4 ? Character.toLowerCase(newName.charAt(4)) + newName.substring(5) : "";
+        if (!newName.startsWith("with") || field.isEmpty() || !Decl.witherName(field).equals(newName)) {
+            throw refused("`" + target.written() + "` is the wither of the field `" + target.name() + "`, which renaming it renames: "
+                    + "give a name of `with` and the new name of the field, such as `withPlace`");
+        }
+        checkName(field);
+        return field;
     }
 
     /** Java and Axolotl reserve some words; an Axolotl keyword is written in backticks, a `$` is not allowed in names. */
@@ -204,14 +227,17 @@ final class Renames {
         } else if (!References.isType(target.topLevel())) {
             owners.add(target.document().ast.className());
         }
-        Pattern name = word(target.name());
+        List<Pattern> names = new ArrayList<>(List.of(word(target.name())));
+        if (references.dataClassField(target.declarations().iterator().next(), target.name())) {
+            names.add(word(Decl.witherName(target.name())));
+        }
         Set<Path> files = new LinkedHashSet<>();
         Set<Module> modules = new LinkedHashSet<>(List.of(target.document().module));
         modules.addAll(workspace.modulesWith(target.document().path));
         modules.forEach(m -> files.addAll(JavaSources.of(m)));
         for (Path file : files) {
             String text = workspace.text(file);
-            if (text != null && name.matcher(text).find() && (owners.isEmpty() || owners.stream().anyMatch(o -> word(o).matcher(text).find()))) {
+            if (text != null && names.stream().anyMatch(n -> n.matcher(text).find()) && (owners.isEmpty() || owners.stream().anyMatch(o -> word(o).matcher(text).find()))) {
                 throw refused("`" + target.name() + "` may be used by Java code in " + file.getFileName()
                         + ", which rename does not change");
             }
@@ -249,7 +275,7 @@ final class Renames {
             Document current = use.document();
             Document parsed = workspace.parsed(current.uri) != null ? workspace.parsed(current.uri) : current;
             int line = current.sameLineIn(parsed, use.range().getStart().getLine());
-            if (use.member() || line < 0 || parsed.ast == null) {
+            if (use.kind() != References.Kind.NAME || line < 0 || parsed.ast == null) {
                 continue;
             }
             Pos pos = parsed.pos(line, use.range().getStart().getCharacter());
@@ -273,7 +299,7 @@ final class Renames {
             Token previous = parsed.previous(token);
             boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT || previous.getType() == AxolotlLexer.SAFE_DOT);
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().equals(newName) && !member
-                    && Outline.within(parsed, enclosing, Document.start(token))) {
+                    && Outline.within(parsed, enclosing, Document.start(token)) && !Labels.isLabel(parsed, token)) {
                 int at = parsed.sameLineIn(current, token.getLine() - 1);
                 throw taken(newName, current, at < 0 ? token.getLine() - 1 : at);
             }

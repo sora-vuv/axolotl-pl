@@ -31,6 +31,7 @@ class SignatureHelpTest {
                 val p = Point(1, 2)
                 println(pad("a", Tools.scale(p.moved(1, 2).x(), 3)))
                 val b = StringBuilder("x").append("y", 0, 1)
+                val q = p.withX(x = 3).moved(dx = 1, dy = 2)
             }
             """;
 
@@ -85,6 +86,13 @@ class SignatureHelpTest {
                 "fn pad(s: String) -> String", "s: String"), help(12, "pad("));
         assertEquals(List.of("[fn moved(dx: Int, dy: Int) -> Point]", "fn moved(dx: Int, dy: Int) -> Point", "dx: Int"),
                 help(12, "p.moved("));
+    }
+
+    @Test
+    void showsWithersAsFunctionsAndTheParameterOfALabeledArgument() throws Exception {
+        assertEquals(List.of("[fn withX(x: Int) -> Point]", "fn withX(x: Int) -> Point", "x: Int"), help(14, "p.withX("));
+        assertEquals(List.of("[fn moved(dx: Int, dy: Int) -> Point]", "fn moved(dx: Int, dy: Int) -> Point", "dy: Int"),
+                help(14, "dx = 1, dy = "));
     }
 
     @Test

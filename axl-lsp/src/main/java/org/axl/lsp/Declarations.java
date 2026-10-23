@@ -3,6 +3,7 @@ package org.axl.lsp;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
@@ -123,7 +124,10 @@ final class Declarations {
         return switch (decl) {
             case Decl.DataClass data -> {
                 Found field = field(document, data.fields(), name);
-                yield field != null ? field : method(document, data.methods(), name, argumentTypes);
+                Found found = field != null ? field : method(document, data.methods(), name, argumentTypes);
+                Expr.Param changed = found == null ? witherField(data, name) : null;
+                yield changed == null ? found
+                        : new Found(document, Outline.fieldName(document, changed), witherSignature(data, changed));
             }
             case Decl.Interface iface -> {
                 Found value = field(document, iface.members(), name);
@@ -137,6 +141,22 @@ final class Declarations {
             }
             default -> null;
         };
+    }
+
+    /** The field whose wither a name is, `room` for `withRoom`; null when the data class has none. */
+    static Expr.Param witherField(Decl.DataClass data, String name) {
+        return data.fields().stream().filter(f -> Decl.witherName(f.name()).equals(name)).findFirst().orElse(null);
+    }
+
+    /** `fn withRoom(room: String) -> Player`: the copy of a data class with one field changed. */
+    static String witherSignature(Decl.DataClass data, Expr.Param field) {
+        return "fn " + Decl.witherName(field.name()) + "(" + field.name() + ": " + Hovers.typeText(field.type()) + ") -> " + selfType(data);
+    }
+
+    /** `Box<T>`: a data class as its own methods name it. */
+    static String selfType(Decl.DataClass data) {
+        return data.name() + (data.typeParams().isEmpty() ? ""
+                : data.typeParams().stream().map(Decl.TypeParam::name).collect(Collectors.joining(", ", "<", ">")));
     }
 
     private static Found field(Document document, List<Expr.Param> fields, String name) {

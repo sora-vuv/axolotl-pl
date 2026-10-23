@@ -219,6 +219,70 @@ class RefactoringTest {
         assertEquals(List.of("Tasks.axl:2:14=key", "Tasks.axl:4:16=key"), edits(renames(false).rename(reopened, 2, 15, "key")));
     }
 
+    private static final String PLAYERS = """
+            package app
+
+            data class Player(val room: String, val hp: Int)
+
+            class Counter(val name: String, var step: Int)
+
+            fn heal(p: Player, amount: Int) -> Player = p.withHp(hp = p.hp + amount)
+
+            fn main() {
+                val p = Player(room = "hall", hp = 3)
+                val q = heal(p, amount = 2).withRoom("cellar")
+                println(q.room + Counter(name = "c", step = 1).name)
+            }
+            """;
+
+    /** `Players.axl:line:character` of the `|` in a snippet of PLAYERS. */
+    private static String at(String snippet) {
+        int offset = PLAYERS.indexOf(snippet.replace("|", "")) + snippet.indexOf('|');
+        int line = (int) PLAYERS.substring(0, offset).chars().filter(c -> c == '\n').count();
+        return "Players.axl:" + line + ":" + (offset - PLAYERS.lastIndexOf('\n', offset - 1) - 1);
+    }
+
+    private List<String> referencesAt(String uri, String snippet) {
+        String[] place = at(snippet).split(":");
+        return references(uri, Integer.parseInt(place[1]), Integer.parseInt(place[2]));
+    }
+
+    private List<String> renamed(String uri, String snippet, String newName) {
+        String[] place = at(snippet).split(":");
+        return edits(renames(false).rename(uri, Integer.parseInt(place[1]), Integer.parseInt(place[2]), newName)).stream().sorted().toList();
+    }
+
+    @Test
+    void findsTheWithersAndLabelsOfAFieldAndTheLabelsOfAParameter() throws Exception {
+        String uri = open("src/main/axl/app/Players.axl", PLAYERS);
+        List<String> room = List.of(at("val |room"), at("Player(|room ="), at(".|withRoom"), at("q.|room"));
+        assertEquals(room, referencesAt(uri, "val |room"));
+        assertEquals(room, referencesAt(uri, ".with|Room"));
+        assertEquals(room, referencesAt(uri, "Player(|room ="));
+        assertEquals(List.of(at("Player, |amount"), at("p.hp + |amount"), at("heal(p, |amount")), referencesAt(uri, "heal(p, |amount"));
+        assertEquals(List.of(at("var |step"), at("|step = 1")), referencesAt(uri, "|step = 1"));
+    }
+
+    @Test
+    void renamesTheWithersAndLabelsOfAFieldAndTheLabelsOfAParameter() throws Exception {
+        String uri = open("src/main/axl/app/Players.axl", PLAYERS);
+        List<String> room = List.of(at("val |room") + "=place", at("Player(|room =") + "=place", at(".|withRoom") + "=withPlace",
+                at("q.|room") + "=place");
+        assertEquals(room.stream().sorted().toList(), renamed(uri, "val |room", "place"));
+        assertEquals(room.stream().sorted().toList(), renamed(uri, ".with|Room", "withPlace"));
+        assertEquals("Cannot rename: `withRoom` is the wither of the field `room`, which renaming it renames: give a name of `with` "
+                + "and the new name of the field, such as `withPlace`", refusal(() -> renamed(uri, ".with|Room", "spot")));
+        assertEquals(new Range(new Position(10, 32), new Position(10, 40)), renames(false).prepare(uri, 10, 34).getRange());
+        assertEquals("withRoom", renames(false).prepare(uri, 10, 34).getPlaceholder());
+        assertEquals(List.of(at("val |hp") + "=health", at("withHp(|hp =") + "=health", at("p.|hp +") + "=health",
+                at(".|withHp") + "=withHealth", at("\"hall\", |hp =") + "=health").stream().sorted().toList(),
+                renamed(uri, "withHp(|hp", "health"));
+        assertEquals(List.of(at("Player, |amount") + "=bonus", at("p.hp + |amount") + "=bonus", at("heal(p, |amount") + "=bonus")
+                .stream().sorted().toList(), renamed(uri, "Player, |amount", "bonus"));
+        assertEquals(List.of(at("var |step") + "=stride", at("|step = 1") + "=stride").stream().sorted().toList(),
+                renamed(uri, "|step = 1", "stride"));
+    }
+
     @Test
     void renamesTheFileOfATypeNamedLikeIt() throws Exception {
         String uri = open("src/main/axl/app/Counter.axl", "package app\n\nclass Counter(var count: Int)\n");

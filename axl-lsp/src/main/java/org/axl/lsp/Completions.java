@@ -14,6 +14,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
+import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.eclipse.lsp4j.CompletionItem;
@@ -110,6 +111,9 @@ final class Completions {
             builtinTypes(current).stream().filter(item -> !declared.contains(item.getLabel())).forEach(items::add);
             return items;
         }
+        if (parsed != null) {
+            items.addAll(0, labels(current, parsed, pos, line, character));
+        }
         List<String> keywords = Keywords.at(current, line, character);
         // The prelude's functions are values, which only fit where an expression does.
         for (String name : keywords.contains("null") ? PRELUDE : List.<String>of()) {
@@ -123,6 +127,41 @@ final class Completions {
             items.add(item);
         }
         return items;
+    }
+
+    /**
+     * At the start of an argument of a call, `Order(|` or `Order(id = "1", |`: the labels of the parameters of what it
+     * calls, the parameter of this argument first.
+     */
+    private List<CompletionItem> labels(Document current, Document parsed, Pos pos, int line, int character) {
+        Token previous = Keywords.previous(current, line, character);
+        SignatureHelps.Call call = previous != null && (previous.getType() == AxolotlLexer.LPAREN || previous.getType() == AxolotlLexer.COMMA)
+                ? SignatureHelps.callAt(current, line, character) : null;
+        if (call == null) {
+            return List.of();
+        }
+        Map<String, CompletionItem> labels = new LinkedHashMap<>();
+        List<SignatureHelps.Signature> signatures = new SignatureHelps(workspace).signatures(current, parsed, pos, call.name());
+        for (boolean expected : List.of(true, false)) {
+            for (SignatureHelps.Signature signature : signatures) {
+                for (int i = 0; i < signature.parameters().size(); i++) {
+                    String name = signature.name(i);
+                    if (name != null && (i == call.argument()) == expected && !labels.containsKey(name)) {
+                        CompletionItem item = new CompletionItem(name + " =");
+                        item.setKind(CompletionItemKind.Variable);
+                        item.setInsertText(Keywords.quoted(name) + " = ");
+                        item.setFilterText(name);
+                        item.setDetail(signature.parameters().get(i));
+                        item.setSortText(String.format("0%03d", labels.size()));
+                        if (expected && labels.isEmpty()) {
+                            item.setPreselect(true);
+                        }
+                        labels.put(name, item);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(labels.values());
     }
 
     /**
@@ -225,7 +264,32 @@ final class Completions {
             }
             members.removeIf(m -> m.getKind() != ElementKind.METHOD);
         }
-        return items(members);
+        List<CompletionItem> items = items(members);
+        if (!type.statics()) {
+            withers(document.module, element, items);
+        }
+        return items;
+    }
+
+    /**
+     * The withers of a data class of an .axl file, `withRoom(room: String)`, as its file writes them; a private data class
+     * has only the ones its file calls in its Java.
+     */
+    private void withers(Module module, TypeElement element, List<CompletionItem> items) {
+        Declarations.TypeAt type = new Declarations(workspace).type(module, element.getQualifiedName().toString());
+        if (type == null || !(type.decl() instanceof Decl.DataClass data)) {
+            return;
+        }
+        for (Expr.Param field : data.fields()) {
+            String name = Decl.witherName(field.name());
+            items.removeIf(item -> name.equals(item.getFilterText()));
+            CompletionItem item = new CompletionItem(name + "(" + field.name() + ": " + Hovers.typeText(field.type()) + ")");
+            item.setKind(CompletionItemKind.Method);
+            item.setInsertText(name);
+            item.setFilterText(name);
+            item.setDetail(Declarations.selfType(data));
+            items.add(item);
+        }
     }
 
     /**

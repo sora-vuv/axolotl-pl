@@ -23,8 +23,9 @@ import org.eclipse.lsp4j.Range;
 
 /**
  * Find references: the uses of a declaration in the .axl files of the modules that see it, found by going to the
- * definition of every name spelled like it. The members a type shares with the types it implements or that implement
- * it, such as an interface's `val name` and the `name` field of a data class, are one declaration.
+ * definition of every name spelled like it, and of the withers of a data class field. The members a type shares with the
+ * types it implements or that implement it, such as an interface's `val name` and the `name` field of a data class, are
+ * one declaration. Labels of arguments are uses of the parameters they name.
  */
 final class References {
 
@@ -36,12 +37,18 @@ final class References {
         }
     }
 
-    /** A use of a name: the document with its current text, the range of the name there, and whether it is after a dot. */
-    record Use(Document document, Range range, boolean member) {
+    /** A use of a name: the document with its current text, the range of the name there, and how the name is written. */
+    record Use(Document document, Range range, Kind kind) {
         Place place() {
             return new Place(document.path, range.getStart().getLine(), range.getStart().getCharacter());
         }
     }
+
+    /**
+     * How a use writes the name: as a name in scope, after a dot, as the wither of a data class field (`withRoom` for
+     * `room`), or as the label of an argument.
+     */
+    enum Kind { NAME, MEMBER, WITHER, LABEL }
 
     /** A member of an .axl type: the document and the type that declare it. */
     record Member(Document document, Decl type, String name) {}
@@ -127,26 +134,27 @@ final class References {
 
     /**
      * The uses of the declarations at the places, in the files of the modules that see them: every name spelled like
-     * them whose definition is one of them, the declarations included.
+     * them whose definition is one of them, the declarations included, and for a field of a data class its wither.
      */
     List<Use> uses(Module from, Set<Place> declarations, String name) {
         List<Use> result = new ArrayList<>();
         if (name == null || declarations.isEmpty()) {
             return result;
         }
+        String wither = declarations.stream().anyMatch(d -> dataClassField(d, name)) ? Decl.witherName(name) : null;
         Set<Path> files = new LinkedHashSet<>();
         for (Place declaration : declarations) {
             files.addAll(workspace.axlFilesSeeing(declaration.file(), from));
         }
         for (Path file : files) {
             String text = workspace.text(file);
-            if (text == null || !text.contains(name)) {
+            if (text == null || !text.contains(name) && (wither == null || !text.contains(wither))) {
                 continue;
             }
             Document current = workspace.load(file);
             Document parsed = parsedVersion(current);
             for (Token token : parsed.tokens) {
-                if (token.getType() != AxolotlLexer.IDENTIFIER || !token.getText().equals(name)) {
+                if (token.getType() != AxolotlLexer.IDENTIFIER || !token.getText().equals(name) && !token.getText().equals(wither)) {
                     continue;
                 }
                 int line = parsed.sameLineIn(current, token.getLine() - 1);
@@ -160,7 +168,9 @@ final class References {
                     Token previous = parsed.previous(token);
                     boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT
                             || previous.getType() == AxolotlLexer.SAFE_DOT || previous.getType() == AxolotlLexer.COLONCOLON);
-                    result.add(new Use(current, new Range(new Position(line, start), new Position(line, end)), member));
+                    Kind kind = !token.getText().equals(name) ? Kind.WITHER : member ? Kind.MEMBER
+                            : Labels.isLabel(parsed, token) ? Kind.LABEL : Kind.NAME;
+                    result.add(new Use(current, new Range(new Position(line, start), new Position(line, end)), kind));
                 }
             }
         }
@@ -187,6 +197,12 @@ final class References {
             }
         }
         return result;
+    }
+
+    /** Whether a place declares a field of a data class, which has a wither. */
+    boolean dataClassField(Place place, String name) {
+        Member member = memberAt(place, name);
+        return member != null && member.type() instanceof Decl.DataClass data && data.fields().stream().anyMatch(f -> f.name().equals(name));
     }
 
     /** The member of an .axl type declared at a place; null for any other declaration. */
