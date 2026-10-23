@@ -1,4 +1,4 @@
-AXL100 app/ArrayEquals.axl:3:57: error: `equals` of Java arrays tests whether both are the same array, not their elements; use `java.util.Arrays.equals(a, b)`
+AXL100 app/ArrayEquals.axl:3:57: error: `equals` and `==` on Java arrays test whether both are the same array, not their elements; use `java.util.Arrays.equals(a, b)`
 AXL100 app/DeadException.axl:4:5: error: the exception is created but not thrown; write `throw IllegalStateException(...)`
 AXL100 app/DivisionByZero.axl:4:16: error: division by zero
 AXL100 app/EqualsNull.axl:3:32: error: `equals(null)` is always false, and fails when the value itself is null; test with `== null`

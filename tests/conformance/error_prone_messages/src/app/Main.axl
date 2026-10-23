@@ -2,8 +2,7 @@ package app
 
 import java.util.List
 
-fn findings(x: Int?, y: Int?, xs: List<String>, ns: List<Long>) {
-    println(x == y)
+fn findings(xs: List<String>, ns: List<Long>) {
     println(xs.contains(1))
     println(String.format("%d", "x"))
     println(ns.get(0) == ns.get(1))

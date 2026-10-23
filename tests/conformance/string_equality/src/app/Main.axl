@@ -8,5 +8,8 @@ fn samePoint(a: Point, b: Point) -> Boolean = a != b
 
 fn main() {
     println(same("a", "a"))
+    println(same("a", "b"))
+    println(same("ab", "a".concat("b")))
     println(samePoint(Point(1, 2), Point(1, 2)))
+    println(samePoint(Point(1, 2), Point(3, 4)))
 }

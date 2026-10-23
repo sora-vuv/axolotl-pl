@@ -90,8 +90,7 @@ final class Habits {
         int next = type(tokens, SourceParser.nextCode(tokens, i));
         return switch (tokens.get(i).getType()) {
             case AxolotlLexer.EQ, AxolotlLexer.NEQ -> followedBy(tokens, i, AxolotlLexer.ASSIGN)
-                    ? "Axolotl has no `===` or `!==`; `==` compares numbers by value, and other objects by identity; "
-                    + "compare objects with `a.equals(b)`" : null;
+                    ? "Axolotl has no `===` or `!==`; `==` and `!=` compare values" : null;
             case AxolotlLexer.STAR -> followedBy(tokens, i, AxolotlLexer.STAR) && type(tokens, i - 1) != AxolotlLexer.DOT
                     ? "Axolotl has no `**`; use `Math.pow(a, b)`" : null;
             case AxolotlLexer.LT -> followedBy(tokens, i, AxolotlLexer.LT) ? BIT_OPERATORS : null;

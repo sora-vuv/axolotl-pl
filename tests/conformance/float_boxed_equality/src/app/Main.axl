@@ -1,3 +1,25 @@
 package app
 
+// Floating point numbers compare as numbers, whether or not they may be null: NaN is not equal to itself, 0.0 equals -0.0.
 fn same(x: Float?, y: Float?) -> Boolean = x == y
+
+fn sameDouble(x: Double?, y: Double) -> Boolean = x == y || y == x
+
+fn different(x: Double?, y: Double?) -> Boolean = x != y
+
+fn main() {
+    val nan: Double = 0.0 / 0.0
+    val zero: Double = 0.0
+    val minusZero: Double = -0.0
+    println(same(1.5f, 1.5f))
+    println(same(1.5f, null))
+    println(same(null, null))
+    println(same(0.0f / 0.0f, 0.0f / 0.0f))
+    println(sameDouble(nan, nan))
+    println(sameDouble(zero, minusZero))
+    println(sameDouble(null, 2.0))
+    println(different(nan, nan))
+    println(different(zero, minusZero))
+    println(different(null, 1.0))
+    println(different(null, null))
+}

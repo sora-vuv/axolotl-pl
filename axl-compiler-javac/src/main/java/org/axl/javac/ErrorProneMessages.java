@@ -17,15 +17,21 @@ final class ErrorProneMessages {
     private static final String STACK = "`Stack` is an old class; use `ArrayDeque`, which has `push`, `pop` and `peek` too";
     private static final String LOCKS = " locks on every call, which is rarely needed; use `";
 
-    static final String REFERENCE_EQUALITY = "`==` tests whether both sides are the same object, not whether they are equal; "
-            + "compare them with `a.equals(b)`";
-    /** What to write for `==` on a number that may be null: language.md gives the same advice. */
-    static final String NULLABLE_EQUALITY = "compare with `java.util.Objects.equals(a, b)`, which takes null, or give a "
-            + "default with `?:`";
-    static final String BOXED_EQUALITY = "`==` compares these numbers as objects, not by value, since they may be null; "
-            + "use `java.util.Objects.equals(a, b)`";
-    static final String BOXED_CHARACTER_EQUALITY = "`==` compares these characters as objects, not by value, since they may be "
-            + "null; use `java.util.Objects.equals(a, b)`";
+    /**
+     * `==` that stays Java's when the compiler knows the type of neither side; it calls `equals` where it knows one, so these
+     * findings ask for a written type.
+     */
+    static final String REFERENCE_EQUALITY = "the compiler does not know the types of both sides, so `==` would compare the "
+            + "objects themselves, not their values; write the type of one side, as in `{ u: String -> ... }` or "
+            + "`val name: String = ...`";
+    /** What to write for `==` on a number that may be null, when the compiler does not know that it is one. */
+    static final String NULLABLE_EQUALITY = "write its type with `?`, as in `{ n: Int? -> ... }` or `val n: Int? = ...`, so that "
+            + "`==` compares values, or give a default with `?:`";
+    static final String BOXED_EQUALITY = "the compiler does not know the types of these numbers, so `==` would compare them "
+            + "as objects, not by value; write the type of one, as in `{ n: Int? -> ... }` or `val n: Int? = ...`";
+    static final String BOXED_CHARACTER_EQUALITY = "the compiler does not know the types of these characters, so `==` would "
+            + "compare them as objects, not by value; write the type of one, as in `{ c: Character? -> ... }` or "
+            + "`val c: Character? = ...`";
     /** What CharacterEquality adds to the finding about boxed values when both are characters. */
     static final String CHARACTER_OPERANDS = "Both operands are characters. ";
 
@@ -158,8 +164,8 @@ final class ErrorProneMessages {
                     + "`java.util.Arrays.hashCode(a)`";
             case "ArrayToString" -> "`toString` of a Java array shows only its type and address; use "
                     + "`java.util.Arrays.toString(a)`, or `String(chars)` for characters";
-            case "ArrayEquals" -> "`equals` of Java arrays tests whether both are the same array, not their elements; use "
-                    + "`java.util.Arrays.equals(a, b)`";
+            case "ArrayEquals" -> "`equals` and `==` on Java arrays test whether both are the same array, not their elements; "
+                    + "use `java.util.Arrays.equals(a, b)`";
             case "DefaultCharset" -> "this uses the computer's default character set, which differs between computers; "
                     + "pass one, such as `java.nio.charset.StandardCharsets.UTF_8`";
             case "MisusedWeekYear" -> "`YYYY` in a date pattern is the year of the week, which differs around New Year; "

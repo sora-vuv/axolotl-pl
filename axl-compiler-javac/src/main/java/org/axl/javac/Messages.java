@@ -281,7 +281,7 @@ final class Messages {
     static Placement placement(String translated, String javaText) {
         boolean operator = translated.contains("` cannot be applied to `") || translated.equals(ErrorProneMessages.BOXED_EQUALITY)
                 || translated.equals(ErrorProneMessages.BOXED_CHARACTER_EQUALITY)
-                || translated.startsWith("`==` tests whether") || translated.equals("division by zero")
+                || translated.equals(ErrorProneMessages.REFERENCE_EQUALITY) || translated.equals("division by zero")
                 || translated.startsWith("both sides of this expression") || translated.startsWith(TextPlus.START);
         Pattern anchor = anchor(translated, javaText);
         return new Placement(operator, anchor, anchor != null && anchor != TRY);

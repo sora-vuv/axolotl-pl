@@ -50,6 +50,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public final Set<Expr.Throw> allowedThrows;
     public final IdentityHashMap<Expr.Stage, TypeRef> mapResultTypes;
     public Scope scope;
+    /** The types that the values of `val` locals without a written type tell, by where the local is declared. */
+    public final HashMap<Pos, TypeRef> inferred;
     public Decl.@Nullable Function current;
     /** Type parameters of the enclosing declarations without a bound, or with a nullable one: their values may be null. */
     public Set<String> openTypeParams;
@@ -101,6 +103,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.allowedThrows = Collections.newSetFromMap(new IdentityHashMap<Expr.Throw, Boolean>());
         this.mapResultTypes = new IdentityHashMap<Expr.Stage, TypeRef>();
         this.scope = new Scope(null, true);
+        this.inferred = new HashMap<Pos, TypeRef>();
         this.current = null;
         this.openTypeParams = new HashSet<String>();
         this.enclosingTypeParams = List.of();
@@ -1110,18 +1113,35 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (inner instanceof Expr.Literal inner$1 && inner$1.text().startsWith("'")) {
             return "Char";
         }
+        return Nulls.map(new TypeInference(file, knownTypes(false), siblings).of(inner), $n1 -> $n1.name());
+    }
+    /** The types of the names in scope, as written and, with told, as their values tell. */
+    private Map<String, TypeRef> knownTypes(boolean told) {
         final var known = new HashMap<String, TypeRef>();
         @Nullable Scope s = scope;
         while (s != null) {
             for (final var entry : s.names.entrySet()) {
-                final var written = entry.getValue().type();
+                final var written = Nulls.or(entry.getValue().type(), () -> ((told ? inferred.get(entry.getValue().pos()) : null)));
                 if (written != null) {
                     known.putIfAbsent(entry.getKey(), written);
                 }
             }
             s = s.parent;
         }
-        return Nulls.map(new TypeInference(file, known, siblings).of(inner), $n1 -> $n1.name());
+        return known;
+    }
+    /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
+    private void equality(Expr.Binary e) {
+        if (!e.op().equals("==") && !e.op().equals("!=")) {
+            return;
+        }
+        final var inference = new TypeInference(file, knownTypes(true), siblings);
+        inference.classes = classes;
+        final var equality = new Equality(file, siblings, classes, openTypeParams);
+        final var problem = equality.problem(e.op(), e.left(), inference.of(e.left()), e.right(), inference.of(e.right()));
+        if (problem != null) {
+            error(e.pos(), ErrorCode.SYNTAX, problem);
+        }
     }
     private void local(Stmt.Local stmt) {
         final var init = unparenthesized(stmt.init());
@@ -1150,6 +1170,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
             error(value.pos(), ErrorCode.NULLABLE_DEREFERENCE, notNullable(stmt.name(), type));
         }
         final var kind = (stmt.mutable() ? Kind.MUTABLE_LOCAL : Kind.LOCAL);
+        if (type == null) {
+            final var told = new TypeInference(file, knownTypes(true), siblings).of(init);
+            if (told != null) {
+                inferred.put(stmt.namePos(), told);
+            }
+        }
         declare(stmt.namePos(), stmt.name(), kind, type);
         if (type == null && init instanceof Expr.Call init$4 && init$4.target() == null && typeOfBuild(init$4.name()) != null) {
             createdTypes.put(stmt.namePos(), init$4.name());
@@ -1541,6 +1567,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
             case Expr.Binary e$10 -> {
                 nullComparison(e$10);
+                equality(e$10);
                 expr(e$10.left());
                 expr(e$10.right());
             }
@@ -2535,11 +2562,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
         @Nullable Scope s = scope;
         while (s != null && !s.fileScope) {
             final var existing = s.names.get(name);
-            final var property = existing != null && s != scope && (existing.kind() == Kind.FIELD || existing.kind() == Kind.MUTABLE_FIELD);
+            final var property = existing != null && !java.util.Objects.equals(s, scope) && (existing.kind() == Kind.FIELD || existing.kind() == Kind.MUTABLE_FIELD);
             if (existing == null || property) {
                 s = s.parent;
             } else {
-                if (s == scope) {
+                if (java.util.Objects.equals(s, scope)) {
                     error(pos, ErrorCode.DUPLICATE_NAME, "`" + name + "` is already declared at line " + existing.pos().line());
                 } else {
                     error(pos, ErrorCode.SHADOWING, "`" + name + "` shadows the `" + name + "` declared at line " +

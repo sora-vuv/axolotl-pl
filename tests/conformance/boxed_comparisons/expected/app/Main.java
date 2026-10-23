@@ -54,6 +54,6 @@ import java.util.Map;
         final var y = Nulls.<Integer>or(a, () -> f());
         System.out.println(((int) x) == ((int) y));
         System.out.println(((int) java.util.Objects.requireNonNull(n())) == ((int) Nulls.<Integer>or(a, () -> f())));
-        System.out.println(Nulls.same(Nulls.<String>or(s, () -> "x"), Nulls.<String>or(s, () -> "x")));
+        System.out.println(Nulls.<String>or(s, () -> "x").equals(Nulls.<String>or(s, () -> "x")));
     }
 }

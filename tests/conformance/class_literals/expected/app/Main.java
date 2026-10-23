@@ -23,7 +23,7 @@ import java.util.List;
         System.out.println(List.class.getSimpleName());
         System.out.println(Todo.class.getSimpleName());
         final Class<String> c = String.class;
-        System.out.println(c == String.class);
+        System.out.println(c.equals(String.class));
         final var boxes = List.of(Integer.class, Long.class, Double.class, Boolean.class);
         System.out.println(boxes);
     }

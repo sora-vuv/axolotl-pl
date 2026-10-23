@@ -178,6 +178,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     val allowedThrows: Set<Expr.Throw> = Collections.newSetFromMap(IdentityHashMap<Expr.Throw, Boolean>())
     val mapResultTypes: IdentityHashMap<Expr.Stage, TypeRef> = IdentityHashMap<Expr.Stage, TypeRef>()
     var scope: Scope = Scope(null, true)
+    /** The types that the values of `val` locals without a written type tell, by where the local is declared. */
+    val inferred: HashMap<Pos, TypeRef> = HashMap<Pos, TypeRef>()
     var current: Decl.Function? = null
     /** Type parameters of the enclosing declarations without a bound, or with a nullable one: their values may be null. */
     var openTypeParams: Set<String> = HashSet<String>()
@@ -1173,18 +1175,37 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (inner is Expr.Literal && inner.text().startsWith("'")) {
             return "Char"
         }
+        return TypeInference(file, knownTypes(false), siblings).of(inner)?.name()
+    }
+
+    /** The types of the names in scope, as written and, with told, as their values tell. */
+    private fn knownTypes(told: Boolean) -> Map<String, TypeRef> {
         val known = HashMap<String, TypeRef>()
         var s: Scope? = scope
         while (s != null) {
             for (entry in s.names.entrySet()) {
-                val written = entry.getValue().type()
+                val written = entry.getValue().type() ?: (if (told) inferred.get(entry.getValue().pos()) else null)
                 if (written != null) {
                     known.putIfAbsent(entry.getKey(), written)
                 }
             }
             s = s.parent
         }
-        return TypeInference(file, known, siblings).of(inner)?.name()
+        return known
+    }
+
+    /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
+    private fn equality(e: Expr.Binary) {
+        if (!e.op().equals("==") && !e.op().equals("!=")) {
+            return
+        }
+        val inference = TypeInference(file, knownTypes(true), siblings)
+        inference.classes = classes
+        val equality = Equality(file, siblings, classes, openTypeParams)
+        val problem = equality.problem(e.op(), e.left(), inference.of(e.left()), e.right(), inference.of(e.right()))
+        if (problem != null) {
+            error(e.pos(), ErrorCode.SYNTAX, problem)
+        }
     }
 
     private fn local(stmt: Stmt.Local) {
@@ -1208,6 +1229,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             error(value.pos(), ErrorCode.NULLABLE_DEREFERENCE, notNullable(stmt.name(), type))
         }
         val kind = if (stmt.mutable()) Kind.MUTABLE_LOCAL else Kind.LOCAL
+        if (type == null) {
+            val told = TypeInference(file, knownTypes(true), siblings).of(init)
+            if (told != null) {
+                inferred.put(stmt.namePos(), told)
+            }
+        }
         declare(stmt.namePos(), stmt.name(), kind, type)
         if (type == null && init is Expr.Call && init.target() == null && typeOfBuild(init.name()) != null) {
             createdTypes.put(stmt.namePos(), init.name())
@@ -1597,6 +1624,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             is Expr.Unary -> expr(e.operand())
             is Expr.Binary -> {
                 nullComparison(e)
+                equality(e)
                 expr(e.left())
                 expr(e.right())
             }

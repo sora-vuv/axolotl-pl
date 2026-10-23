@@ -42,6 +42,7 @@ import org.axl.compiler.ast.Stmt.Return;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.check.Analysis;
 import org.axl.compiler.check.Checker;
+import org.axl.compiler.check.Equality;
 import org.axl.compiler.check.Exhaustiveness;
 import org.axl.compiler.check.Frameworks;
 import org.axl.compiler.check.Implementations;
@@ -3287,9 +3288,81 @@ import org.axl.compiler.check.Whens;
         return c.args();
     }
     private String binaryCode(Expr.Binary b, boolean inLambda) {
+        if (comparesValues(b)) {
+            final var operands = widenedOperands(b);
+            return valueEquality(b, exprIn(operands.get(0), inLambda), exprIn(operands.get(1), inLambda));
+        }
         final var left = compared(b, b.left(), b.right(), exprIn(b.left(), inLambda));
         final var right = compared(b, b.right(), b.left(), narrowedValue(rightNarrowing(b), () -> exprIn(b.right(), inLambda)));
         return comparison(b, left, right);
+    }
+    private Equality equality() {
+        final var variables = new HashSet<String>(nullableVariables);
+        variables.addAll(functionVariables);
+        variables.addAll(currentTypeParams.stream().map(Nulls.nonNull(p -> p.name())).toList());
+        return new Equality(file, options.siblings(), options.classes(), variables);
+    }
+    /**
+     * The type of an operand of `==` or `!=`: what the code tells, or else what the classes of the classpath give as the result
+     * of a call, `Path.getFileName()` or `s.toCharArray()`. Java does not say whether such a result may be null, so it counts as
+     * nullable.
+     */
+    private @Nullable TypeRef comparedType(Expr e) {
+        final var known = receiverType(e);
+        final var call = withoutParens(e);
+        if (known != null || !(call instanceof Expr.Call call$1) || call$1.safe()) {
+            return known;
+        }
+        final var target = call$1.target();
+        if (target == null) {
+            return null;
+        }
+        final var owner = (target instanceof Expr.Name target$2 && isStaticName(target$2) ? Nulls.box(target$2.name()) : Nulls.box(Nulls.map(receiverType(target), $n1 -> $n1.name())));
+        final var library = (owner == null ? null : Libraries.classNamed(file, options.classes(), owner));
+        final var result = (library == null ? null : options.classes().result(library.name(), call$1.name(), call$1.args().size()));
+        if (result == null || result.equals("void")) {
+            return null;
+        }
+        final var primitive = RESULT_TYPES.get(result);
+        return new TypeRef(call$1.pos(), Nulls.or(primitive, () -> result), List.of(), primitive == null, List.of());
+    }
+    /** `a == b` that calls `equals`, see Equality. */
+    private boolean comparesValues(Expr.Binary b) {
+        if (!b.op().equals("==") && !b.op().equals("!=")) {
+            return false;
+        }
+        final var equality = equality();
+        final var left = equality.operand(b.left(), comparedType(b.left()));
+        return equality.byValue(left, equality.operand(b.right(), comparedType(b.right())));
+    }
+    /** The operands of a comparison of values, a number written without a type, `5`, in the type of the other side: `5L`. */
+    private List<Expr> widenedOperands(Expr.Binary b) {
+        return List.of(widened(b.left(), comparedType(b.right())), widened(b.right(), comparedType(b.left())));
+    }
+    /**
+     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`. Two floating point numbers compare as numbers
+     * whether or not they may be null, as `<` does: `NaN` is not equal to itself and `0.0` equals `-0.0`.
+     */
+    private String valueEquality(Expr.Binary b, String left, String right) {
+        final var leftType = comparedType(b.left());
+        final var line = startLine(b.left());
+        final var rightLine = startLine(b.right());
+        final var negation = (b.op().equals("==") ? "" : "!");
+        if (floatingBoth(b, leftType, comparedType(b.right()))) {
+            return negation + joined("Nulls.same(" + left, ", ", right, line, rightLine) + ")";
+        }
+        if (equality().callsEquals(leftType)) {
+            final var receiver = (b.left() instanceof Expr.Try || b.left() instanceof Expr.NotNull ? left : parenthesized(left, b.left()));
+            return negation + joined(receiver + ".equals(", "", right, line, rightLine) + ")";
+        }
+        return negation + joined("java.util.Objects.equals(" + left, ", ", right, line, rightLine) + ")";
+    }
+    private boolean floatingBoth(Expr.Binary b, @Nullable TypeRef left, @Nullable TypeRef right) {
+        final var l = nameOf(left);
+        final var r = nameOf(right);
+        final var equality = equality();
+        return (FLOATING.contains(l) && (FLOATING.contains(r) || equality.widensTo(b.right(), l))) ||
+                (FLOATING.contains(r) && equality.widensTo(b.left(), r));
     }
     private String comparison(Expr.Binary b, String left, String right) {
         if (boxedOnBothSides(b)) {
@@ -4469,12 +4542,20 @@ import org.axl.compiler.check.Whens;
         for (final var name : hidden) {
             localTypes.put(name, null);
         }
-        final var code = lambdaCodeIn(l);
+        final var code = withTypedParams(l.params(), () -> lambdaCodeIn(l));
         for (final var name : hidden) {
             localTypes.remove(name);
         }
         lambdaDepth -= 1;
         return code;
+    }
+    /** Runs emit with the written types of a lambda's parameters known. */
+    private String withTypedParams(List<Expr.Param> params, Supplier<String> emit) {
+        if (params.isEmpty()) {
+            return emit.get();
+        }
+        final var rest = params.subList(1, params.size());
+        return withElement(params.getFirst().name(), params.getFirst().type(), () -> withTypedParams(rest, emit));
     }
     /** The body of a lambda that becomes a Java lambda with an expression body. */
     private @Nullable Expr javaExpression(Expr.Lambda l) {
@@ -4694,6 +4775,10 @@ import org.axl.compiler.check.Whens;
     private Lifted liftedBinary(int line, Expr.Binary b) {
         if (shortCircuitWithLift(b) != null) {
             return shortCircuit(line, b);
+        }
+        if (comparesValues(b)) {
+            final var ops = operands(line, widenedOperands(b));
+            return new Lifted(valueEquality(b, ops.get(0).code(), ops.get(1).code()), false);
         }
         final var ops = operands(line, List.of(b.left(), b.right()));
         final var left = compared(b, b.left(), b.right(), ops.get(0).code());
@@ -5352,6 +5437,9 @@ import org.axl.compiler.check.Whens;
     private static final Set<String> NUMBERS = Set.of("Int", "Long", "Double", "Float", "Short", "Byte", "Integer", "Character");
     private static final Map<String, String> NARROW_NUMBERS = Map.of("Short", "short", "Byte", "byte", "Character", "char");
     private static final List<String> WIDENING = List.of("Int", "Long", "Float", "Double");
+    private static final Set<String> FLOATING = Set.of("Float", "Double");
+    private static final Map<String, String> RESULT_TYPES = Map.of("int", "Int", "long", "Long", "float", "Float", "double", "Double",
+            "boolean", "Boolean", "char", "Character", "short", "Short", "byte", "Byte");
     private static final Set<String> TARGET_TYPED_FACTORIES = Set.of("of", "copyOf", "ofEntries", "entry", "empty",
             "emptyList", "emptySet", "emptyMap", "naturalOrder", "reverseOrder", "nullsFirst", "nullsLast", "identity");
     private static final Set<String> INTERRUPT_CATCHERS = Set.of("Exception", "Throwable", "java.lang.Exception", "java.lang.Throwable");

@@ -41,6 +41,7 @@ import org.axl.compiler.ast.Stmt.Return
 import org.axl.compiler.ast.TypeRef
 import org.axl.compiler.check.Analysis
 import org.axl.compiler.check.Checker
+import org.axl.compiler.check.Equality
 import org.axl.compiler.check.Exhaustiveness
 import org.axl.compiler.check.Frameworks
 import org.axl.compiler.check.Implementations
@@ -89,6 +90,12 @@ private val NUMBERS: Set<String> = Set.of("Int", "Long", "Double", "Float", "Sho
 private val NARROW_NUMBERS: Map<String, String> = Map.of("Short", "short", "Byte", "byte", "Character", "char")
 
 private val WIDENING: List<String> = List.of("Int", "Long", "Float", "Double")
+
+private val FLOATING: Set<String> = Set.of("Float", "Double")
+
+// The primitive results of methods of the classpath, as the classes give them.
+private val RESULT_TYPES: Map<String, String> = Map.of("int", "Int", "long", "Long", "float", "Float", "double", "Double",
+    "boolean", "Boolean", "char", "Character", "short", "Short", "byte", "Byte")
 
 private val TARGET_TYPED_FACTORIES: Set<String> = Set.of("of", "copyOf", "ofEntries", "entry", "empty",
     "emptyList", "emptySet", "emptyMap", "naturalOrder", "reverseOrder", "nullsFirst", "nullsLast", "identity")
@@ -3416,9 +3423,86 @@ class Generator(
     }
 
     private fn binaryCode(b: Expr.Binary, inLambda: Boolean) -> String {
+        if (comparesValues(b)) {
+            val operands = widenedOperands(b)
+            return valueEquality(b, exprIn(operands.get(0), inLambda), exprIn(operands.get(1), inLambda))
+        }
         val left = compared(b, b.left(), b.right(), exprIn(b.left(), inLambda))
         val right = compared(b, b.right(), b.left(), narrowedValue(rightNarrowing(b), { -> exprIn(b.right(), inLambda) }))
         return comparison(b, left, right)
+    }
+
+    private fn equality() -> Equality {
+        val variables = HashSet<String>(nullableVariables)
+        variables.addAll(functionVariables)
+        variables.addAll(currentTypeParams |> map { p -> p.name() })
+        return Equality(file, options.siblings(), options.classes(), variables)
+    }
+
+    /**
+     * The type of an operand of `==` or `!=`: what the code tells, or else what the classes of the classpath give as the result
+     * of a call, `Path.getFileName()` or `s.toCharArray()`. Java does not say whether such a result may be null, so it counts as
+     * nullable.
+     */
+    private fn comparedType(e: Expr) -> TypeRef? {
+        val known = receiverType(e)
+        val call = withoutParens(e)
+        if (known != null || call !is Expr.Call || call.safe()) {
+            return known
+        }
+        val target = call.target()
+        if (target == null) {
+            return null
+        }
+        val owner = if (target is Expr.Name && isStaticName(target)) target.name() else receiverType(target)?.name()
+        val library = if (owner == null) null else Libraries.classNamed(file, options.classes(), owner)
+        val result = if (library == null) null else options.classes().result(library.name(), call.name(), call.args().size())
+        if (result == null || result.equals("void")) {
+            return null
+        }
+        val primitive = RESULT_TYPES.get(result)
+        return TypeRef(call.pos(), primitive ?: result, List.of(), primitive == null, List.of())
+    }
+
+    /** `a == b` that calls `equals`, see Equality. */
+    private fn comparesValues(b: Expr.Binary) -> Boolean {
+        if (!b.op().equals("==") && !b.op().equals("!=")) {
+            return false
+        }
+        val equality = equality()
+        val left = equality.operand(b.left(), comparedType(b.left()))
+        return equality.byValue(left, equality.operand(b.right(), comparedType(b.right())))
+    }
+
+    /** The operands of a comparison of values, a number written without a type, `5`, in the type of the other side: `5L`. */
+    private fn widenedOperands(b: Expr.Binary) -> List<Expr> =
+        List.of(widened(b.left(), comparedType(b.right())), widened(b.right(), comparedType(b.left())))
+
+    /**
+     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`. Two floating point numbers compare as numbers
+     * whether or not they may be null, as `<` does: `NaN` is not equal to itself and `0.0` equals `-0.0`.
+     */
+    private fn valueEquality(b: Expr.Binary, left: String, right: String) -> String {
+        val leftType = comparedType(b.left())
+        val line = startLine(b.left())
+        val rightLine = startLine(b.right())
+        val negation = if (b.op().equals("==")) "" else "!"
+        if (floatingBoth(b, leftType, comparedType(b.right()))) {
+            return negation + joined("Nulls.same(" + left, ", ", right, line, rightLine) + ")"
+        }
+        if (equality().callsEquals(leftType)) {
+            val receiver = if (b.left() is Expr.Try || b.left() is Expr.NotNull) left else parenthesized(left, b.left())
+            return negation + joined(receiver + ".equals(", "", right, line, rightLine) + ")"
+        }
+        return negation + joined("java.util.Objects.equals(" + left, ", ", right, line, rightLine) + ")"
+    }
+
+    private fn floatingBoth(b: Expr.Binary, left: TypeRef?, right: TypeRef?) -> Boolean {
+        val l = nameOf(left)
+        val r = nameOf(right)
+        val equality = equality()
+        return (FLOATING.contains(l) && (FLOATING.contains(r) || equality.widensTo(b.right(), l))) ||
+            (FLOATING.contains(r) && equality.widensTo(b.left(), r))
     }
 
     private fn comparison(b: Expr.Binary, left: String, right: String) -> String {
@@ -4695,12 +4779,21 @@ class Generator(
         for (name in hidden) {
             localTypes.put(name, null)
         }
-        val code = lambdaCodeIn(l)
+        val code = withTypedParams(l.params(), { -> lambdaCodeIn(l) })
         for (name in hidden) {
             localTypes.remove(name)
         }
         lambdaDepth -= 1
         return code
+    }
+
+    /** Runs emit with the written types of a lambda's parameters known. */
+    private fn withTypedParams(params: List<Expr.Param>, emit: Supplier<String>) -> String {
+        if (params.isEmpty()) {
+            return emit.get()
+        }
+        val rest = params.subList(1, params.size())
+        return withElement(params.getFirst().name(), params.getFirst().type(), { -> withTypedParams(rest, emit) })
     }
 
     /** The body of a lambda that becomes a Java lambda with an expression body. */
@@ -4907,6 +5000,10 @@ class Generator(
     private fn liftedBinary(line: Int, b: Expr.Binary) -> Lifted {
         if (shortCircuitWithLift(b) != null) {
             return shortCircuit(line, b)
+        }
+        if (comparesValues(b)) {
+            val ops = operands(line, widenedOperands(b))
+            return Lifted(valueEquality(b, ops.get(0).code(), ops.get(1).code()), false)
         }
         val ops = operands(line, List.of(b.left(), b.right()))
         val left = compared(b, b.left(), b.right(), ops.get(0).code())

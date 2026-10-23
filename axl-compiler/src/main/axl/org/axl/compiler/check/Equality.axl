@@ -1,0 +1,154 @@
+package org.axl.compiler.check
+
+import java.util.List
+import java.util.Set
+import org.axl.compiler.JavaClasses
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.ast.TypeRef
+
+/** What one side of `==` or `!=` is, as far as the compiler knows its type. */
+enum Operand { NULL, PRIMITIVE, ENUM, OBJECT, UNKNOWN }
+
+/**
+ * How `==` and `!=` compare. Numbers, booleans and characters that cannot be null, enum constants and `null` are compared
+ * as Java's `==` does. Any other value is compared with `equals`, so that `a == b` holds for equal strings, data classes and
+ * lists. A comparison of two values whose types the compiler does not know stays Java's `==`, where Error Prone reports the
+ * objects that define their own `equals`.
+ */
+class Equality(val file: SourceFile, val siblings: List<SourceFile>, val classes: JavaClasses?, val variables: Set<String>) {
+
+    fn operand(e: Expr, written: TypeRef?) -> Operand {
+        val inner = unparenthesized(e)
+        if (inner is Expr.Literal && inner.text().equals("null")) {
+            return Operand.NULL
+        }
+        val type = typed(inner, written)
+        if (type == null) {
+            return Operand.UNKNOWN
+        }
+        val name = canonical(type.name())
+        if (isBasic(name)) {
+            return if (type.nullable()) Operand.OBJECT else Operand.PRIMITIVE
+        }
+        return if (isEnum(name)) Operand.ENUM else Operand.OBJECT
+    }
+
+    /** Whether the comparison calls `equals`: a value that has one, against anything but `null` and an enum constant. */
+    fn byValue(left: Operand, right: Operand) -> Boolean {
+        if (left == Operand.NULL || right == Operand.NULL || left == Operand.ENUM || right == Operand.ENUM) {
+            return false
+        }
+        return left == Operand.OBJECT || right == Operand.OBJECT
+    }
+
+    /** Whether `equals` can be called on a value of this type: it is an object that is not null, and not a type variable. */
+    fn callsEquals(type: TypeRef?) -> Boolean {
+        if (type == null || type.nullable() || variables.contains(type.name())) {
+            return false
+        }
+        val name = canonical(type.name())
+        return !isBasic(name) && !isArray(name)
+    }
+
+    /**
+     * Why two values can never be equal, or null: types that are different and final (a `String` and an `Int`, a `Long?` and
+     * an `Int`, two data classes), and arrays, whose `equals` is Java's `==`. Types the compiler does not know, interfaces
+     * and type variables may be equal to anything.
+     */
+    fn problem(op: String, left: Expr, leftWritten: TypeRef?, right: Expr, rightWritten: TypeRef?) -> String? {
+        if (!byValue(operand(left, leftWritten), operand(right, rightWritten))) {
+            return null
+        }
+        val leftType = typed(unparenthesized(left), leftWritten)
+        val rightType = typed(unparenthesized(right), rightWritten)
+        val array = (leftType != null && isArray(canonical(leftType.name()))) || (rightType != null && isArray(canonical(rightType.name())))
+        if (array) {
+            return "`" + op + "` on arrays compares the arrays, not their elements; compare the elements with " +
+                "`java.util.Arrays.equals(a, b)`"
+        }
+        if (leftType == null || rightType == null) {
+            return null
+        }
+        val ln = canonical(leftType.name())
+        val rn = canonical(rightType.name())
+        if (ln.equals(rn) || !isFinal(ln) || !isFinal(rn) || widensTo(left, rn) || widensTo(right, ln)) {
+            return null
+        }
+        return "`" + op + "` cannot be applied to `" + shown(leftType) + "` and `" + shown(rightType) +
+            "`: values of different types are never equal"
+    }
+
+    /** `5` beside a `Long?`, a `Float?` or a `Double?`: the number is written in that type. */
+    fn widensTo(e: Expr, name: String) -> Boolean {
+        if (!name.equals("Long") && !name.equals("Float") && !name.equals("Double")) {
+            return false
+        }
+        val inner = unparenthesized(e)
+        val digits = if (inner is Expr.Unary && inner.op().equals("-")) unparenthesized(inner.operand()) else inner
+        return digits is Expr.Literal && digits.text().matches("[0-9][0-9_]*")
+    }
+
+    /** A character literal is a `Character`, which the inference of types leaves out. */
+    private fn typed(e: Expr, type: TypeRef?) -> TypeRef? {
+        if (type == null && e is Expr.Literal && e.text().startsWith("'")) {
+            return TypeRef(e.pos(), "Character", List.of(), false, List.of())
+        }
+        return type
+    }
+
+    /** The types that no other type's values equal: strings, numbers and booleans, and the data classes of the build. */
+    private fn isFinal(name: String) -> Boolean = name.equals("String") || isBasic(name) || declared(name) is Decl.DataClass
+
+    private fn isEnum(name: String) -> Boolean {
+        val decl = declared(name)
+        if (decl != null) {
+            return decl is Decl.EnumDecl
+        }
+        val known = classes
+        if (known == null) {
+            return false
+        }
+        val library = Libraries.classNamed(file, known, name)
+        return library != null && !library.shape().constants().isEmpty()
+    }
+
+    /** The type of the build that the name stands for, or null for a qualified name and for a type of the classpath. */
+    private fn declared(name: String) -> Decl? {
+        if (name.contains(".") || variables.contains(name)) {
+            return null
+        }
+        for (decl in file.decls()) {
+            if (isTypeDecl(decl) && decl.name().equals(name)) {
+                return decl
+            }
+        }
+        for (sibling in siblings) {
+            for (decl in sibling.decls()) {
+                if (isTypeDecl(decl) && !decl.isPrivate() && decl.name().equals(name)) {
+                    return decl
+                }
+            }
+        }
+        return null
+    }
+
+    private fn shown(type: TypeRef) -> String = canonical(type.name()) + (if (type.nullable()) "?" else "")
+}
+
+private val NUMBER_TYPES: Set<String> = Set.of("Int", "Long", "Short", "Byte", "Float", "Double")
+
+/** Numbers, booleans and characters: the types Java compares as primitives when they cannot be null. */
+private fn isBasic(name: String) -> Boolean = NUMBER_TYPES.contains(name) || name.equals("Boolean") || name.equals("Character")
+
+private fn canonical(name: String) -> String {
+    val simple = if (name.startsWith("java.lang.")) name.substring("java.lang.".length()) else name
+    return if (simple.equals("Integer")) "Int" else simple
+}
+
+private fn isArray(name: String) -> Boolean = name.equals("ByteArray") || name.equals("CharArray") || name.endsWith("[]")
+
+private fn isTypeDecl(d: Decl) -> Boolean = d is Decl.DataClass || d is Decl.ClassDecl || d is Decl.Interface || d is Decl.EnumDecl
+
+private fn unparenthesized(e: Expr) -> Expr = if (e is Expr.Paren) unparenthesized(e.inner()) else e

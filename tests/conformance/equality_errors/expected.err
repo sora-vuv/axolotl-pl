@@ -1,0 +1,11 @@
+AXL001 app/Main.axl:11:13: error: `==` cannot be applied to `String` and `Int`: values of different types are never equal
+AXL001 app/Main.axl:12:13: error: `==` cannot be applied to `Long?` and `Int`: values of different types are never equal
+AXL001 app/Main.axl:13:13: error: `==` cannot be applied to `Point` and `Size`: values of different types are never equal
+AXL001 app/Main.axl:14:13: error: `!=` cannot be applied to `String` and `Point`: values of different types are never equal
+AXL001 app/Main.axl:15:13: error: `==` cannot be applied to `Int` and `String`: values of different types are never equal
+AXL001 app/Main.axl:16:13: error: `==` cannot be applied to `Long?` and `Int`: values of different types are never equal
+AXL001 app/Main.axl:17:13: error: `==` cannot be applied to `Int` and `String`: values of different types are never equal
+AXL001 app/Main.axl:18:13: error: `==` cannot be applied to `Character?` and `String`: values of different types are never equal
+AXL001 app/Main.axl:19:13: error: `==` cannot be applied to `Double?` and `String`: values of different types are never equal
+AXL001 app/Main.axl:23:13: error: `==` on arrays compares the arrays, not their elements; compare the elements with `java.util.Arrays.equals(a, b)`
+AXL001 app/Main.axl:24:13: error: `!=` on arrays compares the arrays, not their elements; compare the elements with `java.util.Arrays.equals(a, b)`

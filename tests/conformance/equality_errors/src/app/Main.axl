@@ -1,0 +1,25 @@
+package app
+
+data class Point(val x: Int, val y: Int)
+
+data class Size(val w: Int)
+
+// Values of different final types are never equal.
+fn mismatches(s: String, n: Int, l: Long?, i: Int, p: Point, q: Size, c: Character?, d: Double?) {
+    val text = "x"
+    val five = 5
+    println(s == n)
+    println(l == i)
+    println(p == q)
+    println(s != p)
+    println(five == text)
+    println(l == five)
+    println(n == "5")
+    println(c == s)
+    println(d == five.toString())
+}
+
+fn arrays(a: ByteArray, b: ByteArray, c: CharArray?) {
+    println(a == b)
+    println(a != c)
+}

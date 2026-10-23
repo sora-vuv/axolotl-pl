@@ -1,0 +1,95 @@
+package app
+
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+
+data class Point(val x: Int, val y: Int)
+
+data class Person(val name: String, val nickname: String?)
+
+enum Color { RED, GREEN }
+
+interface Shape
+
+data class Circle(val r: Int) : Shape
+
+// `==` and `!=` compare values: with `equals` for objects, as Java's `==` for numbers, booleans and enum constants.
+fn strings(a: String, b: String, c: String?) -> Boolean = a == b && a != "x" && c != a && "k" != c
+
+fn concatenated(a: String, b: String) -> Boolean = a + b == "ab" && "ab" == a + b
+
+fn dataClasses(p: Point, q: Point, r: Point?) -> Boolean = p == q && p != r && r != null
+
+fn fields(a: Person, b: Person) -> Boolean = a.name() == b.name() && a.nickname() == b.nickname() && a.nickname() != b.name()
+
+fn lists(xs: List<Int>, ys: List<Int>) -> Boolean = xs == ys && xs.get(0) == ys.get(0) && xs.size() == ys.size()
+
+fn javaObjects(a: Path, b: Path) -> Boolean = a == b && a.getFileName() == b.getFileName()
+
+fn interfaces(a: Shape, b: Shape) -> Boolean = a == b
+
+fn generic<T>(a: T, b: T, c: T?) -> Boolean = a == b && a != c
+
+fn boxed(n: Int?, k: Int?, m: Int, l: Long?) -> Boolean = n == k && n == m && m == n && n == 2 && l == 3 && l != 5L && 3 == l
+
+fn boxedKinds(b: Boolean?, c: Character?) -> Boolean = b == true && c == 'x' && 'x' == c
+
+fn anyObject(o: Object, p: Point, s: Shape, c: Circle) -> Boolean = o == p && p == o && o != "x" && s == c && c == s
+
+fn widened(f: Float?, d: Double?) -> Boolean = f == 2 && d == 1 && 1 == d
+
+fn map(m: Map<String, Int>) -> Boolean = m.get("a") == 1000 && m.get("a") == m.get("b") && m.get("c") != 1000
+
+fn primitives(a: Int, b: Int, c: Long, d: Double, e: Boolean) -> Boolean = a == b && a == c && d == 1 && e == true && a != 4
+
+fn enums(c: Color, d: Color?) -> Boolean = c == d && c != Color.GREEN && d != null
+
+fn lambdas(people: List<Person>, wanted: Person) -> Int {
+    val named = people |> filter { it.name() == wanted.name() } |> map { it.nickname() }
+    val same = people |> filter { it == wanted }
+    return named.size() + same.size()
+}
+
+fn main() {
+    println(strings("a", "a", null))
+    println(strings("a", "b", "a"))
+    println(concatenated("a", "b"))
+    println("a".concat("b") == "ab")
+    println(dataClasses(Point(1, 2), Point(1, 2), Point(3, 4)))
+    println(dataClasses(Point(1, 2), Point(1, 3), null))
+    println(fields(Person("a", null), Person("a", null)))
+    println(fields(Person("a", "b"), Person("a", "b")))
+    println(lists(List.of(1000, 2), List.of(1000, 2)))
+    println(lists(List.of(1000, 2), List.of(1001, 2)))
+    println(javaObjects(Path.of("a/b"), Path.of("a/b")))
+    println(interfaces(Circle(1), Circle(1)))
+    println(interfaces(Circle(1), Circle(2)))
+    println(anyObject(Point(1, 2), Point(1, 2), Circle(1), Circle(1)))
+    println(anyObject(Point(1, 2), Point(1, 2), Circle(1), Circle(2)))
+    println(widened(2.0f, 1.0))
+    println(widened(2.0f, null))
+    println(generic("x", "x", null))
+    println(generic(1000, 1000, 1000))
+    println(boxed(2, 2, 2, 3))
+    println(boxed(null, null, 2, 3))
+    println(boxed(2, 2, 2, 5))
+    println(boxedKinds(true, 'x'))
+    println(boxedKinds(null, 'x'))
+    val m = HashMap<String, Int>()
+    m.put("a", 1000)
+    m.put("b", 1000)
+    println(map(m))
+    m.put("c", 1000)
+    println(map(m))
+    println(primitives(3, 3, 3L, 1.0, true))
+    println(enums(Color.RED, Color.RED))
+    println(enums(Color.RED, null))
+    println(lambdas(List.of(Person("a", "x"), Person("b", null)), Person("a", "x")))
+    val parts = ArrayList<String>()
+    parts.add("ab")
+    println(parts.get(0) == "a" + "b")
+    println(parts.get(0) != "a" + "c")
+}
