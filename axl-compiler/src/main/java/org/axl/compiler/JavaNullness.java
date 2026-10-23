@@ -120,8 +120,9 @@ public final class JavaNullness {
             "java.nio.file.Files.getFileAttributeView", "java.text.AttributedCharacterIterator.getAttribute",
             "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2");
     // Collection views, iterators and copies, which every implementation gives, and what the documentation of the
-    // others promises: the keys of a Properties, a newly allocated buffer, the columns of a result set. Found through
-    // the supertypes.
+    // others promises: the keys of a Properties, a newly allocated buffer, the columns of a result set, the type of an
+    // annotation, the random generator of the current thread, and the URL of a URI and its stream, which throw instead.
+    // Found through the supertypes.
     private static final Set<String> NEVER_NULL_MEMBERS = Set.of("java.util.Map.entrySet/0", "java.util.Map.keySet/0",
             "java.util.Map.values/0", "java.lang.Iterable.iterator/0", "java.lang.Iterable.spliterator/0",
             "java.util.Collection.toArray/0", "java.util.Collection.toArray/1", "java.util.Collection.stream/0",
@@ -136,7 +137,9 @@ public final class JavaNullness {
             "java.util.NavigableSet.subSet/4", "java.util.NavigableSet.descendingSet/0", "java.util.NavigableSet.descendingIterator/0",
             "java.util.Deque.descendingIterator/0", "java.util.Properties.propertyNames/0",
             "java.util.Properties.stringPropertyNames/0", "java.nio.charset.CharsetEncoder.encode/1",
-            "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0");
+            "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0",
+            "java.lang.annotation.Annotation.annotationType/0", "java.util.concurrent.ThreadLocalRandom.current/0",
+            "java.net.URI.toURL/0", "java.net.URL.openStream/0");
     // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
     // is not null, `getProperty("k", null)` may be. Found through the supertypes.
     private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
@@ -161,7 +164,7 @@ public final class JavaNullness {
             "getGenericExceptionTypes", "getDeclaringClass", "getAccessor", "getParameters", "getParameterizedType",
             "getAnnotations", "getDeclaredAnnotations", "getAnnotationsByType", "getDeclaredAnnotationsByType",
             "getTypeParameters", "newInstance", "toGenericString", "getActualTypeArguments", "getRawType", "getBounds",
-            "getUpperBounds", "getLowerBounds", "getGenericComponentType");
+            "getUpperBounds", "getLowerBounds", "getGenericComponentType", "getTypeName");
 
     // Jackson 3 (`tools.jackson`) and 2 (`com.fasterxml.jackson`), named from below the package root, whose
     // documentation says these never return null: the tree accessors that give a missing node instead, the coercions
@@ -316,6 +319,10 @@ public final class JavaNullness {
         }
         if (NULLABLE_IN_TRUSTED.contains(type + "." + name) || NULLABLE_IN_TRUSTED.contains(type + "." + name + "/" + arity)) {
             return false;
+        }
+        // What the compiler gives every enum: `valueOf` throws for a name that is not one of the constants.
+        if (isStatic && hierarchy.contains("java.lang.Enum") && (name.equals("valueOf") && arity == 1 || name.equals("values") && arity == 0)) {
+            return true;
         }
         if (NEVER_NULL_PACKAGES.contains(pkg)) {
             // `TemporalAccessor.query` gives what the query finds, and a format parsed at a position gives null when it fails.
