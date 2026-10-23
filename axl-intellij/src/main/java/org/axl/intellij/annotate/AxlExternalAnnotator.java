@@ -6,6 +6,7 @@ import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.ExternalAnnotator;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.modcommand.ModCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
@@ -158,6 +159,10 @@ public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnn
             AxlImport imp = PsiTreeUtil.getParentOfType(at, AxlImport.class);
             if (imp != null && problem.message().contains("for a function write `import fn")) {
                 annotation = annotation.withFix(new ImportMemberFix(imp, "fn"));
+            }
+            ModCommandAction fix = MessageFixes.fixFor(file, offset, problem.message());
+            if (fix != null) {
+                annotation = annotation.withFix(fix);
             }
             annotation.create();
         }

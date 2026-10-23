@@ -5,6 +5,7 @@ import com.intellij.lang.ASTNode;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.modcommand.ModCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.util.TextRange;
@@ -32,7 +33,8 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Runs the translator's checks (shadowing, `try` placement, `$` in names, ...) on the file. The
  * translator's syntax errors are shown only when the PSI parser found none: it accepts a few
- * constructs that the translator rejects, such as `g() = 2`.
+ * constructs that the translator rejects, such as `g() = 2`. A syntax error whose message shows a
+ * fix, such as `unknown word `fun`; did you mean `fn`?`, is shown with its fix in any case.
  */
 public final class AxlAnnotator implements Annotator {
 
@@ -83,10 +85,15 @@ public final class AxlAnnotator implements Annotator {
         Translator.Result result = Translator.translate(file.sourcePath(), file.getName(), file.getText(), TranslationOptions.of(file));
         boolean psiErrors = PsiTreeUtil.hasErrorElements(file);
         for (AxlDiagnostic d : result.diagnostics()) {
-            if (d.code() == ErrorCode.SYNTAX && psiErrors || d.line() < 1 || d.line() > document.getLineCount()) {
+            if (d.line() < 1 || d.line() > document.getLineCount()) {
                 continue;
             }
             int offset = offsetOf(document, d.line(), d.column());
+            ModCommandAction messageFix = MessageFixes.fixFor(file, offset, d.message());
+            // A habit such as `fun` breaks the PSI parse too, but only the translator's message says what to write.
+            if (d.code() == ErrorCode.SYNTAX && psiErrors && messageFix == null) {
+                continue;
+            }
             PsiElement leaf = file.findElementAt(offset);
             // Errors about a declaration point at its keyword; the name is the better place to mark.
             if (leaf != null && leaf.getParent() instanceof AxlNamedElement named && named.getNameIdentifier() != null
@@ -99,6 +106,9 @@ public final class AxlAnnotator implements Annotator {
             CommonIntentionAction fix = fixFor(d.code(), leaf);
             if (fix != null) {
                 annotation = annotation.withFix(fix);
+            }
+            if (messageFix != null) {
+                annotation = annotation.withFix(messageFix);
             }
             annotation.create();
         }

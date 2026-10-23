@@ -443,7 +443,7 @@ public final class AxlResolver {
     }
 
     /** Locals, parameters, top-level declarations and imports visible at a place, innermost first. */
-    static List<PsiElement> visibleDeclarations(PsiElement place) {
+    public static List<PsiElement> visibleDeclarations(PsiElement place) {
         List<PsiElement> result = new ArrayList<>(localDeclarations(place));
         AxlFile file = file(place);
         if (file != null) {
