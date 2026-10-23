@@ -66,6 +66,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     public boolean valueStage;
     public Decl.@Nullable ClassDecl currentClass;
+    /** The data class whose `init` block is being checked. */
+    public Decl.@Nullable DataClass initOf;
     /** The supertypes of the type whose methods are being checked, whose default methods `super` reaches. */
     public List<TypeRef> currentSupertypes;
     /** Inside the methods of a data class, an enum or an interface. */
@@ -111,6 +113,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.integerAllowed = false;
         this.valueStage = false;
         this.currentClass = null;
+        this.initOf = null;
         this.currentSupertypes = List.of();
         this.inBodyMethods = false;
         this.interfaceValues = List.of();
@@ -145,6 +148,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     members(decl$5.fields(), "field");
                     checkObjectMethodNames(decl$5.methods());
                     dataClassMethods(decl$5);
+                    dataClassInit(decl$5);
                 }
                 case Decl.Interface decl$6 -> {
                     members(decl$6.members(), "member");
@@ -647,6 +651,25 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private boolean isOpenTypeParam(TypeRef type) {
         return type.args().isEmpty() && openTypeParams.contains(type.name());
+    }
+    /**
+     * `init { ... }` of a data class is Java's compact canonical constructor: it sees the values by the names of the fields
+     * before they are set, so it may check them and throw, but not change them, and the methods, which read the fields,
+     * are not called yet.
+     */
+    private void dataClassInit(Decl.DataClass data) {
+        final var init = data.init();
+        if (init == null) {
+            return;
+        }
+        final var outerOpen = openTypeParams;
+        openTypeParams = openTypeParams(data.typeParams());
+        enclosingTypeParams = Nulls.stream(data.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+        initOf = data;
+        function(new Decl.Function(init.pos(), init.pos(), false, "init", data.fields(), null, null, init, List.of(), List.of(), false));
+        initOf = null;
+        enclosingTypeParams = List.of();
+        openTypeParams = outerOpen;
     }
     /** The methods of a data class see its fields by name, like the methods of a class. */
     private void dataClassMethods(Decl.DataClass data) {
@@ -1153,6 +1176,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private void returnStatement(Stmt.Return stmt) {
+        if (initOf != null && lambdaDepth == 0) {
+            error(stmt.pos(), ErrorCode.SYNTAX, "an `init` block runs to its end, where Java sets the fields, so it has no " +
+                    "`return`; to reject the values, `throw`");
+        }
         if (valueWhenDepth == lambdaDepth) {
             error(stmt.pos(), ErrorCode.SYNTAX, "`return` cannot leave a `when` that gives a value; " +
                     "write the `when` as a statement or as `return when ...`");
@@ -1345,6 +1372,13 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private String assignmentProblem(String name, Symbol symbol) {
         final var kind = symbol.kind();
+        final var init = initOf;
+        if (init != null && kind == Kind.PARAM && (Nulls.stream(init.fields()).anyMatch(f -> f.name().equals(name)))) {
+            return "an `init` block checks the values `" + init.name() + "` is made with and cannot change them; give the " +
+                    "changed value where it is made, as in a function that returns `" +
+                    init.name() +
+                    "(...)`";
+        }
         if (kind == Kind.PARAM) {
             return "cannot assign to the parameter `" + name + "`; copy it into a `var` first: `var current = " + name + "`";
         }
@@ -1514,6 +1548,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "extends or of an interface it implements, as in `super.read()`");
             return;
         }
+        final var init = initOf;
+        if (init != null && e.name().equals("this")) {
+            error(e.pos(), ErrorCode.SYNTAX, "`init` runs before the fields of `" + init.name() + "` are set, so it has no " +
+                    "`this` yet; read the values by their names");
+        }
         final var symbol = scope.lookup(e.name());
         if (symbol == null) {
             staticNames.add(e);
@@ -1531,6 +1570,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private void call(Expr.Call e) {
         final var target = e.target();
+        final var init = initOf;
+        if (init != null && target == null && ((Nulls.stream(init.methods()).anyMatch(m -> m.name().equals(e.name()))) ||
+                (Nulls.stream(init.fields()).anyMatch(f -> Decl.witherName(f.name()).equals(e.name()))))) {
+            error(e.pos(), ErrorCode.SYNTAX, "`" + e.name() + "` is a method of `" + init.name() + "`, which reads the fields, " +
+                    "and `init` runs before they are set; call a function of the file with the values instead");
+        }
         if (target != null && e.safe()) {
             warnNeverNull(target, "write `.` instead of `?.`");
         }

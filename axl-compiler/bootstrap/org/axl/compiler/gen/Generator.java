@@ -869,7 +869,8 @@ import org.axl.compiler.check.Whens;
                 ")" +
                 typeList(" implements ", dataClass.supertypes());
         emitDoc(dataClass.pos(), dataClass.fields());
-        if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
+        if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
+                dataClass.init() == null) {
             em.line(line, head + " {}");
             return;
         }
@@ -924,10 +925,14 @@ import org.axl.compiler.check.Whens;
     private Set<String> boxedFieldsOf(Decl.DataClass dataClass) {
         return Implementations.boxedFields(file, options.siblings(), options.classes(), dataClass);
     }
-    /** The checks of the fields in a compact constructor, then the methods, which read the fields by name as a class's do. */
+    /**
+     * The checks of the fields and the `init` block in a compact constructor, then the methods, which read the fields by name
+     * as a class's do.
+     */
     private void emitDataClassMethods(Decl.DataClass dataClass) {
         final var checked = checkedFields(dataClass);
-        if (!checked.isEmpty()) {
+        final var init = dataClass.init();
+        if (!checked.isEmpty() || init != null) {
             final var line = dataClass.pos().line();
             final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
             em.line(line, "public " + dataClass.name() + " {");
@@ -946,12 +951,32 @@ import org.axl.compiler.check.Whens;
                     }
                 }
             }
+            if (init != null) {
+                emitInit(dataClass, init);
+            }
             em.dedent();
-            em.line(line, "}");
+            em.line((init == null ? line : init.end().line()), "}");
         }
         emitWithers(dataClass);
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
                 boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()));
+    }
+    /** The statements of `init`, after the checks, where the fields are the parameters of the compact constructor. */
+    private void emitInit(Decl.DataClass dataClass, Stmt.Block init) {
+        resetCounters();
+        returnType = null;
+        resultTypeRef = null;
+        localTypes.clear();
+        elementTypes.clear();
+        boxedLocals.clear();
+        boxedLocals.addAll(boxedFieldsOf(dataClass));
+        collectionLocals.clear();
+        for (final var f : dataClass.fields()) {
+            localTypes.put(f.name(), f.type());
+        }
+        functionVariables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+        emitStatements(init.statements());
+        functionVariables = Set.of();
     }
     /**
      * `withRoom(room)` for each field: a copy of the record with that field changed, `state.withRoom(next).withTurns(n)`,

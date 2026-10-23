@@ -155,7 +155,8 @@ import java.util.List;
     }
     /**
      * An immutable class: a Java record. supertypes are interfaces of the same file.
-     * @param methods The methods of its body, for the interfaces it implements; a data class has no other members.
+     * @param methods The methods of its body, for the interfaces it implements.
+     * @param init `init { ... }`: Java's compact canonical constructor, which checks the fields' values before they are set; null without one.
      */
     public record DataClass(
             Pos pos,
@@ -166,7 +167,8 @@ import java.util.List;
             List<TypeRef> supertypes,
             List<Annotation> annotations,
             List<TypeParam> typeParams,
-            List<Function> methods) implements Decl {
+            List<Function> methods,
+            Stmt.@Nullable Block init) implements Decl {
         public DataClass {
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
@@ -178,31 +180,34 @@ import java.util.List;
             Nulls.elements(methods, "methods");
         }
         public DataClass withPos(Pos pos) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withNamePos(Pos namePos) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withIsPrivate(boolean isPrivate) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withName(String name) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withFields(List<Expr.Param> fields) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withSupertypes(List<TypeRef> supertypes) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withAnnotations(List<Annotation> annotations) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withTypeParams(List<TypeParam> typeParams) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
         public DataClass withMethods(List<Function> methods) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+        }
+        public DataClass withInit(Stmt.@Nullable Block init) {
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
         }
     }
     /**

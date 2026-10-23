@@ -26,7 +26,12 @@ final class Statements {
                     c.methods().forEach(this::function);
                     c.properties().stream().filter(p -> p.init() != null).forEach(p -> expr(p.init()));
                 }
-                case Decl.DataClass d -> d.methods().forEach(this::function);
+                case Decl.DataClass d -> {
+                    d.methods().forEach(this::function);
+                    if (d.init() != null) {
+                        block(d.init());
+                    }
+                }
                 case Decl.EnumDecl e -> e.methods().forEach(this::function);
                 case Decl.Interface i -> i.methods().forEach(this::function);
             }

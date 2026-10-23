@@ -62,8 +62,10 @@ data class DataClass(
     val supertypes: List<TypeRef>,
     val annotations: List<Annotation>,
     val typeParams: List<TypeParam>,
-    /** The methods of its body, for the interfaces it implements; a data class has no other members. */
-    val methods: List<Function>
+    /** The methods of its body, for the interfaces it implements. */
+    val methods: List<Function>,
+    /** `init { ... }`: Java's compact canonical constructor, which checks the fields' values before they are set; null without one. */
+    val init: Stmt.Block?
 ) : Decl
 
 /** members are the values it requires, such as `val pos: Pos`. */

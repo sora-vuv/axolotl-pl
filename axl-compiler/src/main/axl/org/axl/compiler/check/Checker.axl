@@ -191,6 +191,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
     var valueStage: Boolean = false
     var currentClass: Decl.ClassDecl? = null
+    /** The data class whose `init` block is being checked. */
+    var initOf: Decl.DataClass? = null
     /** The supertypes of the type whose methods are being checked, whose default methods `super` reaches. */
     var currentSupertypes: List<TypeRef> = List.of()
     /** Inside the methods of a data class, an enum or an interface. */
@@ -229,6 +231,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                     members(decl.fields(), "field")
                     checkObjectMethodNames(decl.methods())
                     dataClassMethods(decl)
+                    dataClassInit(decl)
                 }
                 is Decl.Interface -> {
                     members(decl.members(), "member")
@@ -722,6 +725,26 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn isOpenTypeParam(type: TypeRef) -> Boolean = type.args().isEmpty() && openTypeParams.contains(type.name())
 
+    /**
+     * `init { ... }` of a data class is Java's compact canonical constructor: it sees the values by the names of the fields
+     * before they are set, so it may check them and throw, but not change them, and the methods, which read the fields,
+     * are not called yet.
+     */
+    private fn dataClassInit(data: Decl.DataClass) {
+        val init = data.init()
+        if (init == null) {
+            return
+        }
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(data.typeParams())
+        enclosingTypeParams = data.typeParams() |> map { p -> p.name() }
+        initOf = data
+        function(Decl.Function(init.pos(), init.pos(), false, "init", data.fields(), null, null, init, List.of(), List.of(), false))
+        initOf = null
+        enclosingTypeParams = List.of()
+        openTypeParams = outerOpen
+    }
+
     /** The methods of a data class see its fields by name, like the methods of a class. */
     private fn dataClassMethods(data: Decl.DataClass) {
         for (m in data.methods()) {
@@ -1212,6 +1235,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn returnStatement(stmt: Stmt.Return) {
+        if (initOf != null && lambdaDepth == 0) {
+            error(stmt.pos(), ErrorCode.SYNTAX, "an `init` block runs to its end, where Java sets the fields, so it has no " +
+                "`return`; to reject the values, `throw`")
+        }
         if (valueWhenDepth == lambdaDepth) {
             error(stmt.pos(), ErrorCode.SYNTAX, "`return` cannot leave a `when` that gives a value; " +
                 "write the `when` as a statement or as `return when ...`")
@@ -1406,6 +1433,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn assignmentProblem(name: String, symbol: Symbol) -> String {
         val kind = symbol.kind()
+        val init = initOf
+        if (init != null && kind == Kind.PARAM && (init.fields() |> anyMatch { f -> f.name().equals(name) })) {
+            return "an `init` block checks the values `" + init.name() + "` is made with and cannot change them; give the " +
+                "changed value where it is made, as in a function that returns `" + init.name() + "(...)`"
+        }
         if (kind == Kind.PARAM) {
             return "cannot assign to the parameter `" + name + "`; copy it into a `var` first: `var current = " + name + "`"
         }
@@ -1557,6 +1589,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 "extends or of an interface it implements, as in `super.read()`")
             return
         }
+        val init = initOf
+        if (init != null && e.name().equals("this")) {
+            error(e.pos(), ErrorCode.SYNTAX, "`init` runs before the fields of `" + init.name() + "` are set, so it has no " +
+                "`this` yet; read the values by their names")
+        }
         val symbol = scope.lookup(e.name())
         if (symbol == null) {
             staticNames.add(e)
@@ -1575,6 +1612,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn call(e: Expr.Call) {
         val target = e.target()
+        val init = initOf
+        if (init != null && target == null && ((init.methods() |> anyMatch { m -> m.name().equals(e.name()) }) ||
+                (init.fields() |> anyMatch { f -> Decl.witherName(f.name()).equals(e.name()) }))) {
+            error(e.pos(), ErrorCode.SYNTAX, "`" + e.name() + "` is a method of `" + init.name() + "`, which reads the fields, " +
+                "and `init` runs before they are set; call a function of the file with the values instead")
+        }
         if (target != null && e.safe()) {
             warnNeverNull(target, "write `.` instead of `?.`")
         }

@@ -1,0 +1,10 @@
+package app
+
+data class Twice(val n: Int) {
+    init {
+        println(n)
+    }
+    init {
+        println(n)
+    }
+}

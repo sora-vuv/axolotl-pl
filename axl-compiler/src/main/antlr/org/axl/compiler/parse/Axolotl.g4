@@ -151,10 +151,15 @@ annotationValue
     ;
 
 // `data class Point(val x: Int, val y: Int) : Shape`; `data` is a word only here.
-// A body holds methods only, for the interfaces the data class implements, such as `Comparable`.
+// A body holds methods, for the interfaces the data class implements, such as `Comparable`, and an `init` block.
 dataClassDecl
     : annotation* PRIVATE? {_input.LT(1).getText().equals("data")}? IDENTIFIER CLASS identifier typeParams?
-      LPAREN (field (COMMA field)*)? RPAREN (COLON type (COMMA type)*)? (LBRACE functionDecl* RBRACE)?
+      LPAREN (field (COMMA field)*)? RPAREN (COLON type (COMMA type)*)? (LBRACE (functionDecl | initBlock)* RBRACE)?
+    ;
+// `init { if (units < 0) { throw ... } }`: Java's compact canonical constructor, which checks the values before the fields
+// are set; `init` is a word only here.
+initBlock
+    : {_input.LT(1).getText().equals("init")}? IDENTIFIER block
     ;
 // `<T>` or `<K, V : Comparable<V>>`: the type parameters of a type or a function.
 typeParams

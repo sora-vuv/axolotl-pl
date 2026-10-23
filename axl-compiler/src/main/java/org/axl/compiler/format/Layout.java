@@ -92,7 +92,10 @@ final class Layout {
             case AxolotlParser.BlockContext block -> block.statement().forEach(this::item);
             case AxolotlParser.LambdaContext lambda -> lambda.statement().forEach(this::item);
             case AxolotlParser.ClassDeclContext decl -> decl.classMember().forEach(this::item);
-            case AxolotlParser.DataClassDeclContext decl -> decl.functionDecl().forEach(this::item);
+            case AxolotlParser.DataClassDeclContext decl -> {
+                decl.functionDecl().forEach(this::item);
+                decl.initBlock().forEach(this::item);
+            }
             case AxolotlParser.InterfaceDeclContext decl -> {
                 decl.field().forEach(this::item);
                 decl.interfaceMethod().forEach(this::item);

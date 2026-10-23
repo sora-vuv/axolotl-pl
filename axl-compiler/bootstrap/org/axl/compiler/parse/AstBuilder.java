@@ -190,7 +190,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (data != null) {
             return new DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
                     nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
-                    buildTypeParams(data.typeParams()), Nulls.stream(data.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList());
+                    buildTypeParams(data.typeParams()), Nulls.stream(data.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(), buildInit(data));
         }
         final var enumeration = top.enumDecl();
         if (enumeration != null) {
@@ -213,6 +213,15 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                     nameOf(value.identifier()), typeOrNull(value.type()), buildExpr(value.expression()), buildAnnotations(value.annotation()));
         }
         return null;
+    }
+    /** The one `init` block of a data class, which becomes its one compact constructor. */
+    private static Stmt.@Nullable Block buildInit(DataClassDeclContext data) {
+        final var blocks = data.initBlock();
+        if (blocks.size() > 1) {
+            throw new Rejected(pos(blocks.get(1).start), "a data class has one `init` block, which runs before its fields are set; " +
+                    "put the checks together in the first");
+        }
+        return (blocks.isEmpty() ? null : buildBlock(blocks.getFirst().block()));
     }
     private static Decl.EnumDecl buildEnum(EnumDeclContext enumeration) {
         final var constants = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> nameOf(c.identifier()))).toList();

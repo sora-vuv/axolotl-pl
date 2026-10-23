@@ -188,14 +188,21 @@ public final class AxlParser implements PsiParser {
         supertypes(false);
         if (consume(LBRACE)) {
             while (!at(RBRACE) && !b.eof()) {
-                dataClassMember();
+                if ("init".equals(b.getTokenText()) && b.lookAhead(1) == AxlTokenTypes.of(LBRACE)) {
+                    // `init { ... }`, the compact constructor that checks the fields' values; `init` is a word only here.
+                    b.remapCurrentToken(AxlTokenTypes.CONTEXTUAL_KEYWORD);
+                    b.advanceLexer();
+                    block();
+                } else {
+                    dataClassMember();
+                }
             }
             expect(RBRACE, "`}` expected");
         }
         m.done(AxlElementTypes.DATA_CLASS);
     }
 
-    /** The body of a data class, or of an enum after its constants, holds methods only. */
+    /** The body of a data class, besides its `init` block, or of an enum after its constants, holds methods only. */
     private void dataClassMember() {
         PsiBuilder.Marker m = b.mark();
         annotations();

@@ -185,7 +185,7 @@ private fn buildTopLevel(top: TopLevelContext) -> Decl? {
     if (data != null) {
         return DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
             nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
-            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) })
+            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) }, buildInit(data))
     }
     val enumeration = top.enumDecl()
     if (enumeration != null) {
@@ -208,6 +208,16 @@ private fn buildTopLevel(top: TopLevelContext) -> Decl? {
             nameOf(value.identifier()), typeOrNull(value.type()), buildExpr(value.expression()), buildAnnotations(value.annotation()))
     }
     return null
+}
+
+/** The one `init` block of a data class, which becomes its one compact constructor. */
+private fn buildInit(data: DataClassDeclContext) -> Stmt.Block? {
+    val blocks = data.initBlock()
+    if (blocks.size() > 1) {
+        throw Rejected(pos(blocks.get(1).start), "a data class has one `init` block, which runs before its fields are set; " +
+            "put the checks together in the first")
+    }
+    return if (blocks.isEmpty()) null else buildBlock(blocks.getFirst().block())
 }
 
 private fn buildEnum(enumeration: EnumDeclContext) -> Decl.EnumDecl {

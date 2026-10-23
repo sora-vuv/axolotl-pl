@@ -277,6 +277,27 @@ class FormatterTest {
     }
 
     @Test
+    void indentsTheInitBlockOfADataClass() {
+        formats("""
+                package app
+
+                data class Money(val units: Long) {
+                init {
+                if (units<0L) { throw IllegalArgumentException("negative") }
+                }
+                }
+                """, """
+                package app
+
+                data class Money(val units: Long) {
+                    init {
+                        if (units < 0L) { throw IllegalArgumentException("negative") }
+                    }
+                }
+                """);
+    }
+
+    @Test
     void formatsWhenWithoutSubject() {
         formats("""
                 package app

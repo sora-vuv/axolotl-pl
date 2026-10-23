@@ -655,6 +655,40 @@ final class Habits {
         return i;
     }
 
+    /** Whether the token at i is in the braces of a data class, whose `init` block is Java's compact constructor. */
+    private static boolean inDataClassBody(List<Token> tokens, int i) {
+        int depth = 0;
+        for (int j = i - 1; j >= 0; j--) {
+            int t = type(tokens, j);
+            if (t == AxolotlLexer.RBRACE) {
+                depth++;
+            } else if (t == AxolotlLexer.LBRACE && depth-- == 0) {
+                return startsDataClass(tokens, j);
+            }
+        }
+        return false;
+    }
+
+    /** Whether the brace at i opens the body of a data class: before it come `data class`, its name, fields and supertypes. */
+    private static boolean startsDataClass(List<Token> tokens, int brace) {
+        int parens = 0;
+        for (int k = brace - 1; k >= 0; k--) {
+            int t = type(tokens, k);
+            if (t == AxolotlLexer.RPAREN) {
+                parens++;
+            } else if (t == AxolotlLexer.LPAREN) {
+                parens--;
+            } else if (parens == 0 && t == AxolotlLexer.CLASS) {
+                int before = SourceParser.previousCode(tokens, k);
+                return before >= 0 && text(tokens, before).equals("data");
+            } else if (parens == 0 && (t == AxolotlLexer.LBRACE || t == AxolotlLexer.RBRACE || t == AxolotlLexer.FN
+                    || t == AxolotlLexer.ASSIGN)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     /** The code from first to last as written. */
     private static String source(List<Token> tokens, int first, int last) {
         StringBuilder text = new StringBuilder();
@@ -685,7 +719,7 @@ final class Habits {
                     ? "a class names its interfaces after `:`: `class " + className(tokens, i) + "(...) : "
                     + source(tokens, SourceParser.nextCode(tokens, i), lineEnd(tokens, i)) + "`" : null;
             case "readonly" -> next == AxolotlLexer.IDENTIFIER ? "write `val` instead of `readonly`" : null;
-            case "init" -> startsLine(tokens, i) && next == AxolotlLexer.LBRACE
+            case "init" -> startsLine(tokens, i) && next == AxolotlLexer.LBRACE && !inDataClassBody(tokens, i)
                     ? "a class has no `init` block; give each property its value where it is declared" : null;
             // Kotlin's `class Opt constructor(...)`; in the body `constructor(...) = this(...)` is a constructor of Axolotl.
             case "constructor" -> previous == AxolotlLexer.IDENTIFIER && next == AxolotlLexer.LPAREN

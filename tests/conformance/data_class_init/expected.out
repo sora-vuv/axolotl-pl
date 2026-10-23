@@ -1,0 +1,8 @@
+Money[units=12, currency=EUR]
+negative failed: negative amount: -1
+currency failed: not a currency: EURO
+wither failed: negative amount: -2
+Range[low=1, high=3]
+range failed: empty range 3..1
+Tags[items=[a]]
+tags failed: no tags

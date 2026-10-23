@@ -982,7 +982,8 @@ public class AxlTypesTest extends LightJavaCodeInsightFixtureTestCase {
         for (String name : List.of("loop_jumps", "use_resources", "enum_fields", "java_superclass", "data_class_methods",
                 "attempt_in_lambda", "property_inference", "result_else_narrowing", "pipe_sorted_comparator", "console_io",
                 "when_arm_statements", "attempt_exits", "attempt_typed_handler", "class_constructors", "primary_constructors",
-                "counting_loops", "when_without_subject", "if_value_throws", "pipe_collecting_stages", "interface_value_methods")) {
+                "counting_loops", "when_without_subject", "if_value_throws", "pipe_collecting_stages", "interface_value_methods",
+                "data_class_init")) {
             myFixture.configureByText("Main.axl", read(Path.of("..", "tests", "conformance", name, "src", "app", "Main.axl")));
             assertEquals(name, List.of(), myFixture.doHighlighting().stream()
                     .filter(h -> h.getSeverity() == HighlightSeverity.ERROR).map(h -> h.getDescription()).toList());
