@@ -1707,7 +1707,7 @@ class Generator(
      */
     private fn functionsCalled(owner: String?, name: String, arity: Int, methods: List<Decl.Function>) -> List<Decl.Function>? {
         if (owner == null) {
-            val own = methods |> filter { m -> m.name == name && m.params.size() == arity }
+            val own = methods |> filter { m -> m.name == name && Decl.takes(m, arity) }
             if (!own.isEmpty()) {
                 return own
             }
@@ -1752,7 +1752,7 @@ class Generator(
         val own = source.className.equals(file.className) && samePackage(source)
         val result = ArrayList<Decl.Function>()
         for (decl in source.decls) {
-            if (decl is Decl.Function && decl.name.equals(name) && decl.params.size() == arity && (own || !decl.isPrivate)) {
+            if (decl is Decl.Function && decl.name.equals(name) && Decl.takes(decl, arity) && (own || !decl.isPrivate)) {
                 result.add(decl)
             }
         }

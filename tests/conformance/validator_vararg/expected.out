@@ -1,0 +1,3 @@
+plain: name == null
+vararg: name == null
+none: name == null

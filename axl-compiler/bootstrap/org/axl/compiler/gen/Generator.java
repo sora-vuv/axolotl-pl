@@ -1620,7 +1620,7 @@ import org.axl.compiler.check.Whens;
      */
     private @Nullable List<Decl.Function> functionsCalled(@Nullable String owner, String name, int arity, List<Decl.Function> methods) {
         if (owner == null) {
-            final var own = methods.stream().filter(m -> java.util.Objects.equals(m.name(), name) && m.params().size() == arity).toList();
+            final var own = methods.stream().filter(m -> java.util.Objects.equals(m.name(), name) && Decl.takes(m, arity)).toList();
             if (!own.isEmpty()) {
                 return own;
             }
@@ -1662,7 +1662,7 @@ import org.axl.compiler.check.Whens;
         final var own = source.className().equals(file.className()) && samePackage(source);
         final var result = new ArrayList<Decl.Function>();
         for (final var decl : source.decls()) {
-            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(name) && decl$1.params().size() == arity && (own || !decl$1.isPrivate())) {
+            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(name) && Decl.takes(decl$1, arity) && (own || !decl$1.isPrivate())) {
                 result.add(decl$1);
             }
         }

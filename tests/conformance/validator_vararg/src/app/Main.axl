@@ -1,0 +1,33 @@
+package app
+
+// A function whose last parameter is a `vararg` checks its first like the plain one: Guava's `checkNotNull(x, "m", args...)`.
+fn checkNotNull<T : Object>(value: T?, message: String) -> T {
+    if (value == null) {
+        throw NullPointerException(message)
+    }
+    return value
+}
+
+fn checkNotNullWith<T : Object>(value: T?, message: String, vararg args: Object?) -> T {
+    if (value == null) {
+        throw NullPointerException(String.format(message, *args))
+    }
+    return value
+}
+
+class Names {
+    fn plain(name: String) -> Int {
+        checkNotNull(name, "name == null")
+        return name.length()
+    }
+
+    fn withVararg(name: String) -> Int {
+        checkNotNullWith(name, "%s == null", "name")
+        return name.length()
+    }
+
+    fn withoutValues(name: String) -> Int {
+        checkNotNullWith(name, "name == null")
+        return name.length()
+    }
+}
