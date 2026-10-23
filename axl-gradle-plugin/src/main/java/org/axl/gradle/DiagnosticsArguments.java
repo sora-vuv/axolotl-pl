@@ -54,11 +54,10 @@ public abstract class DiagnosticsArguments implements CommandLineArgumentProvide
         for (String context : getContext().get()) {
             option.append(' ').append(context);
         }
-        if (getStrictNull().get()) {
-            option.append(" strict");
-            if (!getTrustedPackages().get().isEmpty()) {
-                option.append(' ').append(DiagnosticsPlugin.trustArgument(getTrustedPackages().get()));
-            }
+        if (!getStrictNull().get()) {
+            option.append(' ').append(DiagnosticsPlugin.NO_STRICT);
+        } else if (!getTrustedPackages().get().isEmpty()) {
+            option.append(' ').append(DiagnosticsPlugin.trustArgument(getTrustedPackages().get()));
         }
         if (!getAllOpen().get().isEmpty()) {
             option.append(' ').append(DiagnosticsPlugin.openArgument(getAllOpen().get()));

@@ -141,7 +141,7 @@ public final class JavaCompilation {
                 options.addAll(List.of("-processorpath", String.join(java.io.File.pathSeparator, processorPath)));
             }
             if (nullChecks || strictNull) {
-                options.add("-Xplugin:" + DiagnosticsPlugin.NAME + (strictNull ? " " + DiagnosticsPlugin.STRICT : "")
+                options.add("-Xplugin:" + DiagnosticsPlugin.NAME + (strictNull ? "" : " " + DiagnosticsPlugin.NO_STRICT)
                         + (strictNull && !trusted.isEmpty() ? " " + DiagnosticsPlugin.trustArgument(trusted) : "")
                         + (allOpen.isEmpty() ? "" : " " + DiagnosticsPlugin.openArgument(allOpen)));
             }

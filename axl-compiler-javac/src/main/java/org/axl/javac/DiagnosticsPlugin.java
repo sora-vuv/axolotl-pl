@@ -14,13 +14,15 @@ import java.util.stream.Stream;
  * javac plugin that reports errors in generated .java files at their .axl lines.
  * Build tools enable it with {@code -Xplugin:AxlDiagnostics <generated-dir>=<axl-dir> ...}. Directories are
  * file URIs, so that paths with spaces survive javac's argument splitting, or plain paths. The plugin
- * also makes the null checks NullAway cannot make; the argument {@code strict} turns on strict null
- * mode (see NullChecker), and {@code trust=<names>} names the packages, classes and members it trusts,
+ * also makes the null checks NullAway cannot make, in strict null mode (see NullChecker) unless the argument
+ * {@code no-strict} turns it off; {@code trust=<names>} names the packages, classes and members it trusts,
  * separated by commas. {@code open=<names>} gives the build's `allOpen`, which messages about the classes it opens name.
  */
 public final class DiagnosticsPlugin implements Plugin {
 
     public static final String NAME = "AxlDiagnostics";
+    public static final String NO_STRICT = "no-strict";
+    /** Asked for strict null mode before it was the default; still read. */
     public static final String STRICT = "strict";
     /**
      * Marks the generated Java and .axl directories of a source set that this one compiles against, such as main for
@@ -67,12 +69,14 @@ public final class DiagnosticsPlugin implements Plugin {
     public void init(JavacTask task, String... args) {
         List<Root> roots = new ArrayList<>();
         List<Root> context = new ArrayList<>();
-        boolean strict = false;
+        boolean strict = true;
         List<String> trusted = new ArrayList<>();
         List<String> allOpen = new ArrayList<>();
         for (String arg : args) {
             if (arg.equals(STRICT)) {
                 strict = true;
+            } else if (arg.equals(NO_STRICT)) {
+                strict = false;
             } else if (arg.startsWith(CONTEXT)) {
                 context.add(Root.parse(arg.substring(CONTEXT.length())));
             } else if (arg.startsWith(TRUST)) {
