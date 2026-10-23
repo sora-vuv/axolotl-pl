@@ -150,7 +150,12 @@ final class PsiPlatformValues {
                 return false;
             }
             PsiClassType[] bounds = variable.getExtendsListTypes();
-            returned = bounds.length == 0 ? null : bounds[0].resolve();
+            PsiClass bound = bounds.length == 0 ? null : bounds[0].resolve();
+            // A self type bounded by a class the builder extends, as grpc's `ForwardingChannelBuilder2<T extends ManagedChannelBuilder<T>>`.
+            boolean self = bounds.length > 0 && Arrays.stream(bounds[0].getParameters())
+                    .anyMatch(p -> p instanceof PsiClassType c && method.getManager().areElementsEquivalent(c.resolve(), variable));
+            return bound != null && (method.getManager().areElementsEquivalent(bound, owner)
+                    || self && hierarchy(owner).contains(String.valueOf(bound.getQualifiedName())));
         }
         return returned != null && method.getManager().areElementsEquivalent(returned, owner);
     }

@@ -1,5 +1,6 @@
 package app
 
+import lib.LocalBuilder
 import lib.Mapper
 
 // A method that returns its own class or the builder's self type gives back the receiver: trusted.
@@ -17,3 +18,12 @@ fn parent(m: Mapper) -> Mapper = m.getParent()
 fn child(m: Mapper) -> Mapper = m.findChild("a")
 
 fn fallback(m: Mapper) -> Mapper = m.fallback()
+
+// A step inherited from a base whose self type is bounded by a class it extends, and the first step after a factory
+// that gives the builder with a wildcard: trusted too.
+fn retried(b: LocalBuilder) -> LocalBuilder = b.retry().addModule("a").retry()
+
+fn afterWildcard() -> Mapper = LocalBuilder.forAddress("h")!!.addModule("a").addModule("b").build()!!
+
+// A class literal is never null.
+fn mapperName() -> String = Mapper.class.getName()

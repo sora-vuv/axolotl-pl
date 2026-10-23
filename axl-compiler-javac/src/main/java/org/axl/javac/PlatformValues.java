@@ -41,6 +41,10 @@ final class PlatformValues {
         if (element == null || element.getKind() != ElementKind.METHOD && element.getKind() != ElementKind.FIELD) {
             return false;
         }
+        // javac takes `Status.class` for a field `class` of the class, which is never null.
+        if (element.getKind() == ElementKind.FIELD && element.getSimpleName().contentEquals("class")) {
+            return false;
+        }
         // JDK constants like `System.out` are set once at class init; flagging them would bury real problems.
         if (element.getKind() == ElementKind.FIELD && element.getModifiers().containsAll(Set.of(Modifier.STATIC, Modifier.FINAL))
                 && (isJdk(element) || element instanceof VariableElement field && field.getConstantValue() != null)) {
@@ -90,10 +94,11 @@ final class PlatformValues {
     /**
      * `builder.addModule(m)`, `reader.with(schema)`, `assertThat(x).isEqualTo(y)`: an instance method that returns
      * its own class, or the type parameter a builder or an assertion declares for itself (`B extends Builder<B>`),
-     * gives back the receiver or a changed copy. Getters and finders of the same class, such as `getParent`,
-     * `getCause` or `findValue`, may give null and are not counted.
+     * gives back the receiver or a changed copy. The bound may be a class the builder extends, as grpc's
+     * `ForwardingChannelBuilder2<T extends ManagedChannelBuilder<T>>` has it. Getters and finders of the same class,
+     * such as `getParent`, `getCause` or `findValue`, may give null and are not counted.
      */
-    private static boolean fluent(Element element) {
+    static boolean fluent(Element element) {
         if (!(element instanceof ExecutableElement method) || method.getModifiers().contains(Modifier.STATIC)
                 || !(method.getEnclosingElement() instanceof TypeElement owner)) {
             return false;
@@ -104,10 +109,13 @@ final class PlatformValues {
         }
         TypeMirror result = method.getReturnType();
         if (result instanceof TypeVariable variable) {
-            if (!variable.asElement().getEnclosingElement().equals(owner)) {
+            if (!variable.asElement().getEnclosingElement().equals(owner) || !(variable.getUpperBound() instanceof DeclaredType bound)) {
                 return false;
             }
-            result = variable.getUpperBound();
+            // A self type names itself in its bound, `T extends ManagedChannelBuilder<T>`; `B body()` of `Response<B>` does not.
+            boolean self = bound.getTypeArguments().stream().anyMatch(a -> a instanceof TypeVariable v && v.asElement().equals(variable.asElement()));
+            return bound.asElement().equals(owner) || self && bound.asElement() instanceof TypeElement boundClass
+                    && hierarchy(owner).contains(boundClass.getQualifiedName().toString());
         }
         return result instanceof DeclaredType declared && declared.asElement().equals(owner);
     }

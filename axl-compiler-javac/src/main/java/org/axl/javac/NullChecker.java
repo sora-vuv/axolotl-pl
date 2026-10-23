@@ -2478,6 +2478,10 @@ final class NullChecker implements TaskListener {
             if (declared != Origin.NONE) {
                 return declared;
             }
+            // A fluent step gives the builder back, also where its self type is the `?` of `ManagedChannelBuilder<?>`.
+            if (PlatformValues.fluent(method)) {
+                return Origin.NONE;
+            }
             // javac types the call with the type argument, `String` for `Box<String>.value()`, and with `T` inside generic code.
             if (openTypeVariable(typeOf(call))) {
                 return Origin.OPEN;
