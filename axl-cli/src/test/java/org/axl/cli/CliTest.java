@@ -716,6 +716,17 @@ class CliTest {
     }
 
     @Test
+    void runSaysWhyItCompiledABrokenFileTheProgramDoesNotImport(@TempDir Path tmp) throws Exception {
+        Path main = Files.writeString(Files.createDirectories(tmp.resolve("j")).resolve("J.axl"),
+                "package j\n\nfn main() {\n    println(\"hi\")\n}\n");
+        Files.writeString(Files.createDirectories(tmp.resolve("t")).resolve("T.axl"), "package t\n\nfn f() -> Int = \"x\"\n");
+        assertEquals(1, axl("run", "--no-null-checks", main.toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("axl: note: the errors are in files that J.axl does not import: "
+                + "`axl run` compiles the whole source tree at `" + tmp + "`; move the program into a directory of its own, or fix "
+                + "those files"), err.toString());
+    }
+
+    @Test
     void checkFindsClassesOfTheClasspath(@TempDir Path tmp) throws Exception {
         Path jar = libraryJar(tmp);
         Path app = Files.createDirectories(tmp.resolve("src/app"));

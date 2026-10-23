@@ -70,7 +70,36 @@ final class LocalCompiler implements Compiler {
                 .skip(p -> Paths.isInWorkDirectory(p) || otherTrees.contains(p.toAbsolutePath().normalize()))
                 .run();
         report(result.diagnostics());
+        if (!result.success() && parsed != null) {
+            noteUnusedFiles(result.diagnostics(), job, file, root, parsed);
+        }
         return new CompileJob.Result(result.success(), packageName.isEmpty() ? className : packageName + "." + className);
+    }
+
+    /**
+     * When every error is in a file of another package that the program does not import, such as a broken probe next to
+     * it, says why that file was compiled at all.
+     */
+    private static void noteUnusedFiles(List<AxlDiagnostic> diagnostics, CompileJob job, Path file, Path root, SourceFile program)
+            throws IOException {
+        String own = program.packageName() == null ? "" : program.packageName();
+        List<AxlDiagnostic> errors = diagnostics.stream().filter(AxlDiagnostic::isError).toList();
+        if (errors.isEmpty()) {
+            return;
+        }
+        for (AxlDiagnostic error : errors) {
+            Path errorFile = job.workingDirectory().resolve(error.file()).normalize();
+            String pkg = Files.isRegularFile(errorFile) ? Paths.declaredPackage(errorFile) : own;
+            String other = pkg == null ? "" : pkg;
+            boolean imported = program.imports().stream().anyMatch(i -> i.name().startsWith(other + "."));
+            if (errorFile.equals(file) || other.equals(own) || imported) {
+                return;
+            }
+        }
+        String shownRoot = job.display(root);
+        System.err.println("axl: note: the errors are in files that " + file.getFileName() + " does not import: `axl run` "
+                + "compiles the whole source tree at `" + (shownRoot.isEmpty() ? "." : shownRoot) + "`; move the program into a "
+                + "directory of its own, or fix those files");
     }
 
     private static AxlBuild configure(AxlBuild build, CompileJob job) {
