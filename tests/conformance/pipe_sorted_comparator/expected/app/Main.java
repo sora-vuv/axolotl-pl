@@ -15,7 +15,7 @@ import java.util.List;
     public static void main(String[] args) {
         final var people = List.of(new Person("ann", 41), new Person("bob", 29), new Person("cid", 35));
         System.out.println(people.stream().sorted(byAge).map(Nulls.nonNull(it -> it.name())).toList());
-        System.out.println(people.stream().sorted(Comparator.comparing((Person p) -> p.name()).reversed()).map(Nulls.nonNull(it -> it.name())).toList());
+        System.out.println(people.stream().sorted(Comparator.comparing((Person p) -> Nulls.param(p, "p").name()).reversed()).map(Nulls.nonNull(it -> it.name())).toList());
         System.out.println(people.stream().sorted((a, b) -> b.age() - a.age()).map(Nulls.nonNull(it -> it.age())).toList());
     }
 }

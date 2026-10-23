@@ -180,6 +180,8 @@ class Generator(
     // them, and its type variables that may stand for a nullable type.
     var inPrivateType: Boolean = false
     var nullableVariables: Set<String> = Set.of()
+    // Those of the function being emitted, with the class's.
+    var functionVariables: Set<String> = Set.of()
     // Whether frameworks may subclass the class whose methods are being emitted, see Frameworks.
     var inOpenClass: Boolean = false
 
@@ -1241,6 +1243,7 @@ class Generator(
         }
         em.indent()
         val variables = nullableVariablesOf(f.typeParams(), nullableVariables)
+        functionVariables = variables
         val checks = !f.isPrivate() && (isStatic || !inPrivateType)
         val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
         if (checks) {
@@ -1273,6 +1276,7 @@ class Generator(
             em.dedent()
             em.line(body.end().line(), "}")
         }
+        functionVariables = Set.of()
     }
 
     /**
@@ -4511,13 +4515,22 @@ class Generator(
 
     private fn lambdaCodeIn(l: Expr.Lambda) -> String {
         val params = lambdaParams(l)
+        val checked = lambdaChecks(l)
         val body = l.body()
         val outerCopies = copies
         copies = Map.of()
         val single = javaExpression(l)
         if (single != null) {
             val bodyLine = startLine(single)
+            // An expression body has no statement to check the parameters in first, so it reads them through their checks.
+            val unchecked = smart
+            val reads = HashMap<String, String>()
+            for (name in checked) {
+                reads.put(name, paramCheck(name))
+            }
+            smart = union(smart, reads)
             val code = expr(single)
+            smart = unchecked
             copies = outerCopies
             // A body on its own line keeps that line, for errors, stack traces and breakpoints.
             return if (bodyLine > l.pos().line()) params + " ->" + Emitter.continued(bodyLine, code) else params + " -> " + code
@@ -4528,6 +4541,7 @@ class Generator(
         returnType = null
         em = Emitter()
         em.indent()
+        emitParamChecks(l.pos().line(), checked)
         // `{ x -> if (x > 0) { "a" } else { "b" } }` returns the value of the branch taken.
         val tails = if (Checker.isIfValue(body, valueStage)) Whens.ifValues(body.getFirst()) else null
         if (tails != null) {
@@ -4591,6 +4605,25 @@ class Generator(
         val plain = params |> allMatch { p -> isPlainParam(p) }
         val names = if (plain) params |> map { p -> p.name() } else params |> map { p -> typedParam(p) }
         return "(" + String.join(", ", names) + ")"
+    }
+
+    /**
+     * The parameters of a lambda written with a type without `?`, which Java code may still call it with null: they are
+     * checked as those of a public function. Not those of a lambda whose parameters are all numbers, characters or
+     * booleans, which Java gets without their types and unboxes.
+     */
+    private fn lambdaChecks(l: Expr.Lambda) -> List<String> {
+        if (!options.paramChecks() || analysis.implicitIt().contains(l) || (l.params() |> allMatch { p -> isPlainParam(p) })) {
+            return List.of()
+        }
+        val variables = HashSet<String>(nullableVariables)
+        variables.addAll(functionVariables)
+        return l.params() |> filter { p -> isCheckedParam(p, variables) } |> map { p -> p.name() }
+    }
+
+    private fn isCheckedParam(p: Expr.Param, variables: Set<String>) -> Boolean {
+        val type = p.type()
+        return type != null && isChecked(type, true, variables)
     }
 
     private fn isPlainParam(p: Expr.Param) -> Boolean {

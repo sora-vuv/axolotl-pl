@@ -93,6 +93,7 @@ import org.axl.compiler.check.Whens;
     public Set<String> constructorOnly;
     public boolean inPrivateType;
     public Set<String> nullableVariables;
+    public Set<String> functionVariables;
     public boolean inOpenClass;
     public boolean holding;
     public String elseLabel;
@@ -167,6 +168,7 @@ import org.axl.compiler.check.Whens;
         this.constructorOnly = Set.of();
         this.inPrivateType = false;
         this.nullableVariables = Set.of();
+        this.functionVariables = Set.of();
         this.inOpenClass = false;
         this.holding = false;
         this.elseLabel = "default";
@@ -1180,6 +1182,7 @@ import org.axl.compiler.check.Whens;
         }
         em.indent();
         final var variables = nullableVariablesOf(f.typeParams(), nullableVariables);
+        functionVariables = variables;
         final var checks = !f.isPrivate() && (isStatic || !inPrivateType);
         final Set<String> own = (checks ? ownChecks(f, (isStatic ? List.of() : currentMethods)) : Set.of());
         if (checks) {
@@ -1211,6 +1214,7 @@ import org.axl.compiler.check.Whens;
             em.dedent();
             em.line(body.end().line(), "}");
         }
+        functionVariables = Set.of();
     }
     /**
      * The checked exceptions that the Java methods a method overrides declare, which its body may throw as Java's could:
@@ -4287,13 +4291,21 @@ import org.axl.compiler.check.Whens;
     }
     private String lambdaCodeIn(Expr.Lambda l) {
         final var params = lambdaParams(l);
+        final var checked = lambdaChecks(l);
         final var body = l.body();
         final var outerCopies = copies;
         copies = Map.of();
         final var single = javaExpression(l);
         if (single != null) {
             final var bodyLine = startLine(single);
+            final var unchecked = smart;
+            final var reads = new HashMap<String, String>();
+            for (final var name : checked) {
+                reads.put(name, paramCheck(name));
+            }
+            smart = union(smart, reads);
             final var code = expr(single);
+            smart = unchecked;
             copies = outerCopies;
             return (bodyLine > l.pos().line() ? params + " ->" + Emitter.continued(bodyLine, code) : params + " -> " + code);
         }
@@ -4303,6 +4315,7 @@ import org.axl.compiler.check.Whens;
         returnType = null;
         em = new Emitter();
         em.indent();
+        emitParamChecks(l.pos().line(), checked);
         final var tails = (Checker.isIfValue(body, valueStage) ? Whens.ifValues(body.getFirst()) : null);
         if (tails != null) {
             for (final var tail : tails) {
@@ -4362,6 +4375,23 @@ import org.axl.compiler.check.Whens;
         final var plain = Nulls.stream(params).allMatch(p -> isPlainParam(p));
         final var names = (plain ? Nulls.stream(params).map(Nulls.nonNull(p -> p.name())).toList() : Nulls.stream(params).map(Nulls.nonNull(p -> typedParam(p))).toList());
         return "(" + String.join(", ", names) + ")";
+    }
+    /**
+     * The parameters of a lambda written with a type without `?`, which Java code may still call it with null: they are
+     * checked as those of a public function. Not those of a lambda whose parameters are all numbers, characters or
+     * booleans, which Java gets without their types and unboxes.
+     */
+    private List<String> lambdaChecks(Expr.Lambda l) {
+        if (!options.paramChecks() || analysis.implicitIt().contains(l) || (Nulls.stream(l.params()).allMatch(p -> isPlainParam(p)))) {
+            return List.of();
+        }
+        final var variables = new HashSet<String>(nullableVariables);
+        variables.addAll(functionVariables);
+        return Nulls.stream(l.params()).filter(p -> isCheckedParam(p, variables)).map(Nulls.nonNull(p -> p.name())).toList();
+    }
+    private boolean isCheckedParam(Expr.Param p, Set<String> variables) {
+        final var type = p.type();
+        return type != null && isChecked(type, true, variables);
     }
     private boolean isPlainParam(Expr.Param p) {
         final var type = p.type();

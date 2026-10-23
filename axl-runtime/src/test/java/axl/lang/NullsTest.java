@@ -95,6 +95,13 @@ class NullsTest {
     }
 
     @Test
+    void lambdaParametersNameTheLambda() {
+        java.util.function.Function<String, String> f = s -> Nulls.param(s, "s");
+        var failure = assertThrows(NullPointerException.class, () -> f.apply(null));
+        assertEquals("parameter s of a lambda in NullsTest.lambdaParametersNameTheLambda must not be null", failure.getMessage());
+    }
+
+    @Test
     void elementChecksNameTheNull() {
         Nulls.elements(List.of("a"), "tags");
         var list = assertThrows(NullPointerException.class, () -> Nulls.elements(null, "tags"));

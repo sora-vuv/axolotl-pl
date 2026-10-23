@@ -1094,11 +1094,21 @@ final class NullChecker implements TaskListener {
                 // NullAway sees the `?` of a parameter written with its type, not that of the type argument it comes
                 // from; the function of `a?.b` gets `a` only when it is not null.
                 boolean written = annotatedNullable(lambda.getParameters().get(i).getType()) || afterSafeCall(path);
+                // `{ s: String -> ... }` checks its parameter on entry, as a public function does.
+                boolean checked = writtenType(lambda.getParameters().get(i)) && !written;
                 state.put(element, element.asType().getKind().isPrimitive() ? Origin.NONE
                         : fromType.nullable() && written ? Origin.DECLARED : fromType.nullable() || fromCall.nullable() ? Origin.HIDDEN
                         : openTypeVariable(element.asType()) && !afterSafeCall(path) ? Origin.OPEN
-                        : fromJava || fromCall.fromJava() ? Origin.PLATFORM : Origin.NONE);
+                        : (fromJava || fromCall.fromJava()) && !checked ? Origin.PLATFORM : Origin.NONE);
             }
+        }
+
+        /** `(String s) -> ...`: a lambda parameter written with its type, which javac does not have to infer. */
+        private boolean writtenType(VariableTree parameter) {
+            long start = start(unit, parameter);
+            long end = end(unit, parameter);
+            return start >= 0 && end <= source.length()
+                    && !parameter.getName().contentEquals(source.substring((int) start, (int) end).strip());
         }
 
         /**

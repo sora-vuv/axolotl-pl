@@ -218,7 +218,14 @@ import org.jspecify.annotations.Nullable;
     private static String methodName(StackTraceElement frame) {
         String className = frame.getClassName();
         String simple = className.substring(Math.max(className.lastIndexOf('.'), className.lastIndexOf('$')) + 1);
-        return frame.getMethodName().equals("<init>") ? "the " + simple + " constructor" : simple + "." + frame.getMethodName();
+        String method = frame.getMethodName();
+        // javac names the method of a lambda `lambda$main$0` after the method it is written in.
+        if (method.startsWith("lambda$") && method.indexOf('$', 7) > 7) {
+            String enclosing = method.substring(7, method.indexOf('$', 7));
+            return "a lambda in " + (enclosing.equals("new") ? "the " + simple + " constructor"
+                    : enclosing.equals("static") ? simple : simple + "." + enclosing);
+        }
+        return method.equals("<init>") ? "the " + simple + " constructor" : simple + "." + method;
     }
     // `(a ?: f()) == (b ?: g())` whose types the translator does not know: both may be boxed, and `==`
     // compares numbers by value, as Axolotl does for Int, and other objects by reference.
