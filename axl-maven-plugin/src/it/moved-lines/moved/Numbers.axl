@@ -1,0 +1,7 @@
+package app
+
+// Two comment lines move the code,
+// which gives the same Java.
+fn number(text: String) -> Int {
+    return Integer.parseInt(text)
+}
