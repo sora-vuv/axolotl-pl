@@ -62,7 +62,9 @@ class FormatterTest {
                     val total: Int,
                 )
 
-                enum Size(val cm: Int , ) {
+                enum Size(
+                    val cm: Int ,
+                ) {
                     SMALL(1)
                 }
                 """, """
@@ -73,7 +75,9 @@ class FormatterTest {
                     val total: Int,
                 )
 
-                enum Size(val cm: Int,) {
+                enum Size(
+                    val cm: Int,
+                ) {
                     SMALL(1)
                 }
                 """);
@@ -313,6 +317,39 @@ class FormatterTest {
                 package app
 
                 fn f() = Order(id = "1", total = 5L)
+                """);
+    }
+
+    @Test
+    void keepsTheCommaAfterTheLastParameterOrArgument() {
+        formats("""
+                package app
+
+                fn total(
+                  a: Int ,
+                    b: Int,
+                ) -> Int = a + b
+
+                fn main() {
+                    println(total(
+                          1,
+                       2 ,
+                    ))
+                }
+                """, """
+                package app
+
+                fn total(
+                    a: Int,
+                    b: Int,
+                ) -> Int = a + b
+
+                fn main() {
+                    println(total(
+                        1,
+                        2,
+                    ))
+                }
                 """);
     }
 

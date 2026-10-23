@@ -96,6 +96,8 @@ final class Habits {
                     ? "Axolotl has no `===` or `!==`; `==` and `!=` compare values" : null;
             case AxolotlLexer.STAR -> followedBy(tokens, i, AxolotlLexer.STAR) && type(tokens, i - 1) != AxolotlLexer.DOT
                     ? "Axolotl has no `**`; use `Math.pow(a, b)`" : null;
+            case AxolotlLexer.COMMA -> endsListOnItsLine(tokens, i) ? "a `,` after the last item is allowed only in a list written "
+                    + "over several lines; remove it" : null;
             case AxolotlLexer.LT -> followedBy(tokens, i, AxolotlLexer.LT) ? SHIFT_LEFT : null;
             // A generic type ends in `>>` with no space before it.
             case AxolotlLexer.GT -> followedBy(tokens, i, AxolotlLexer.GT) && i > 0 && type(tokens, i - 1) == AxolotlLexer.WS
@@ -290,6 +292,24 @@ final class Habits {
         }
         return "lambdas are written in braces: `{ " + String.join(", ", names) + (names.isEmpty() ? "" : " ")
                 + "-> ... }`";
+    }
+
+    /** `f(a, b,)`: a comma before the `)` of a list that starts and ends on one line. */
+    private static boolean endsListOnItsLine(List<Token> tokens, int comma) {
+        int close = SourceParser.nextCode(tokens, comma);
+        if (type(tokens, close) != AxolotlLexer.RPAREN) {
+            return false;
+        }
+        int depth = 0;
+        for (int j = comma - 1; j >= 0; j--) {
+            int type = tokens.get(j).getType();
+            if (type == AxolotlLexer.RPAREN) {
+                depth++;
+            } else if (type == AxolotlLexer.LPAREN && depth-- == 0) {
+                return tokens.get(j).getLine() == tokens.get(close).getLine();
+            }
+        }
+        return false;
     }
 
     /** Characters that start no Axolotl token. */

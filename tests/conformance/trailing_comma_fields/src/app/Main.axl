@@ -16,7 +16,9 @@ class Counter(
     }
 }
 
-enum Size(val cm: Int,) {
+enum Size(
+    val cm: Int,
+) {
     SMALL(10), LARGE(30)
 }
 

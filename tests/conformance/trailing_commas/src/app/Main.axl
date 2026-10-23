@@ -1,0 +1,91 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+
+// A list in parentheses written one item per line may end with a comma: parameters, arguments and fields.
+data class Order(
+    val id: String,
+    val total: Int,
+)
+
+class Counter(
+    val name: String,
+    private var count: Int,
+) {
+    constructor(
+        name: String,
+    ) = this(
+        name,
+        0,
+    )
+
+    fn next(
+        step: Int,
+    ) -> Int {
+        count += step
+        return count
+    }
+}
+
+class Failure(
+    val code: Int,
+) : RuntimeException(
+    "failed",
+)
+
+interface Shape {
+    fn area(
+        scale: Int,
+    ) -> Int
+}
+
+enum Size(
+    val cm: Int,
+) {
+    SMALL(
+        10,
+    ),
+    LARGE(
+        30,
+    )
+}
+
+fn total(
+    a: Int,
+    b: Int,
+) -> Int = a + b
+
+@SuppressWarnings(
+    "unused",
+)
+fn main() {
+    val order = Order(
+        "a1",
+        3,
+    )
+    println(order)
+    val items = List.of(
+        1,
+        2,
+    )
+    println(items)
+    println(total(
+        1,
+        2,
+    ))
+    val counter = Counter(
+        "c",
+    )
+    println(counter.next(
+        5,
+    ))
+    println(Size.LARGE.cm)
+    println(Failure(7).getMessage())
+    val copy = ArrayList<Int>(
+        items,
+    )
+    println(copy |> limit(
+        1,
+    ))
+}

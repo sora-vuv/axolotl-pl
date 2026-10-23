@@ -401,12 +401,7 @@ final class Mistakes {
             return new Placed(at, "`" + keyword + "` needs a condition: `" + keyword + " (c) { ... }`", true);
         }
         if (at.getType() == AxolotlLexer.RPAREN && previous.getType() == AxolotlLexer.COMMA) {
-            // Kotlin allows a `,` after the last parameter or argument, which is usually followed by a line break.
-            int keyword = type(before(tokens, before(tokens, paren)));
-            String last = keyword == AxolotlLexer.FN || keyword == AxolotlLexer.CLASS ? "parameter"
-                    : previous.getLine() < at.getLine() ? "argument" : null;
-            return new Placed(previous, last != null ? "Axolotl has no trailing comma; remove the `,` after the last " + last
-                    : "`,` needs a value after it; remove it or add the value", true);
+            return new Placed(previous, "`,` needs a value after it; remove it or add the value", true);
         }
         Token next = SourceParser.nextToken(tokens, at);
         if (BINARY_OPERATORS.contains(at.getType()) && (next.getType() == Token.EOF

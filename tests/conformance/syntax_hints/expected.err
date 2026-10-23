@@ -49,7 +49,7 @@ AXL001 app/SignatureAtEnd.axl:3:14: error: the declaration is not finished at th
 AXL001 app/StrayElse.axl:4:5: error: `else` needs an `if` before it: `if (c) { ... } else { ... }`
 AXL001 app/StringWithoutPlus.axl:3:33: error: missing `+` before `a`
 AXL001 app/TopLevelStatement.axl:3:1: error: statements go inside a function, such as `fn main() { ... }`
-AXL001 app/TrailingComma.axl:6:18: error: `,` needs a value after it; remove it or add the value
+AXL001 app/TrailingComma.axl:6:18: error: a `,` after the last item is allowed only in a list written over several lines; remove it
 AXL001 app/TwoOperators.axl:3:25: error: `+` needs a value after it
 AXL001 app/UnclosedBeforeFunction.axl:6:1: error: the `{` at line 3 is not closed; add `}` before this `fn`
 AXL001 app/UnclosedCall.axl:6:20: error: missing `)` at the end of the line

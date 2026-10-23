@@ -138,7 +138,7 @@ topLevel
 
 // `@Name(x = 1, "y")` before a declaration, passed to Java as it is; `{ a, b }` is an array element.
 annotation
-    : AT qualifiedName (LPAREN (annotationArg (COMMA annotationArg)*)? RPAREN)?
+    : AT qualifiedName (LPAREN (annotationArg (COMMA annotationArg)* COMMA?)? RPAREN)?
     ;
 
 annotationArg
@@ -153,7 +153,7 @@ annotationValue
 // `data class Point(val x: Int, val y: Int) : Shape`; `data` is a word only here.
 // A body holds methods, for the interfaces the data class implements, such as `Comparable`, an `init` block and
 // constructors that pass their values on to the fields.
-// The fields of a data class, an enum or a class may end with a comma, as a list written one per line does in Kotlin.
+// Every list in parentheses (parameters, arguments, fields) may end with a comma, as a list written one per line does in Kotlin.
 dataClassDecl
     : annotation* PRIVATE? {_input.LT(1).getText().equals("data")}? IDENTIFIER CLASS identifier typeParams?
       LPAREN (field (COMMA field)* COMMA?)? RPAREN (COLON type (COMMA type)*)? (LBRACE (functionDecl | initBlock | constructorDecl)* RBRACE)?
@@ -182,14 +182,14 @@ enumDecl
       LBRACE (enumConstant (COMMA enumConstant)* COMMA?)? SEMI? functionDecl* RBRACE
     ;
 enumConstant
-    : identifier (LPAREN arguments? RPAREN)?
+    : identifier (LPAREN (arguments COMMA?)? RPAREN)?
     ;
 
 // A class with state: constructor parameters and properties are fields, functions are methods.
 // `: Thread()` extends the Java class Thread, passing the arguments to its constructor; `: Runnable` implements.
 classDecl
     : annotation* PRIVATE? CLASS identifier typeParams? (primaryConstructor? LPAREN (classParam (COMMA classParam)* COMMA?)? RPAREN)?
-      (COLON type (LPAREN arguments? RPAREN)? (COMMA type)*)?
+      (COLON type (LPAREN (arguments COMMA?)? RPAREN)? (COMMA type)*)?
       (LBRACE classMember* RBRACE)?
     ;
 
@@ -208,7 +208,7 @@ classParam
 // `constructor` is a word only here.
 constructorDecl
     : annotation* PRIVATE? {_input.LT(1).getText().equals("constructor")}? IDENTIFIER
-      LPAREN (param (COMMA param)*)? RPAREN functionBody
+      LPAREN (param (COMMA param)* COMMA?)? RPAREN functionBody
     ;
 
 // `late var spec: CommandSpec` is a property a framework sets after the object is
@@ -227,11 +227,11 @@ interfaceDecl
     ;
 // A method without a body is required of each implementation; one with a body is Java's default method.
 interfaceMethod
-    : annotation* PRIVATE? FN identifier typeParams? LPAREN (param (COMMA param)*)? RPAREN (ARROW type)? (functionBody | SEMI?)
+    : annotation* PRIVATE? FN identifier typeParams? LPAREN (param (COMMA param)* COMMA?)? RPAREN (ARROW type)? (functionBody | SEMI?)
     ;
 
 functionDecl
-    : annotation* PRIVATE? FN identifier typeParams? LPAREN (param (COMMA param)*)? RPAREN (ARROW type)? functionBody
+    : annotation* PRIVATE? FN identifier typeParams? LPAREN (param (COMMA param)* COMMA?)? RPAREN (ARROW type)? functionBody
     ;
 
 functionBody
@@ -314,7 +314,7 @@ expression
 
 // `xs |> filter { it > 0 } |> limit(10)`
 pipeStage
-    : identifier ({sameLine()}? LPAREN arguments? RPAREN)? ({sameLine()}? lambda)?
+    : identifier ({sameLine()}? LPAREN (arguments COMMA?)? RPAREN)? ({sameLine()}? lambda)?
     ;
 
 disjunction
@@ -368,7 +368,7 @@ postfixExpression
     ;
 
 postfixSuffix
-    : {sameLine()}? LPAREN (arguments (COMMA spread)? | spread)? RPAREN   # callSuffix
+    : {sameLine()}? LPAREN ((arguments (COMMA spread)? | spread) COMMA?)? RPAREN   # callSuffix
     | (DOT | SAFE_DOT) identifier                           # memberSuffix
     | DOT CLASS                                             # classSuffix
     | COLONCOLON identifier                                 # methodRefSuffix
@@ -390,7 +390,7 @@ spread
 
 // `TypeReference<List<Book>>() {}` is an anonymous subclass without members, a type token; its braces stay empty.
 primary
-    : {genericConstructor()}? qualifiedName typeArgs LPAREN arguments? RPAREN ({sameLine()}? LBRACE RBRACE)?   # genericConstructor
+    : {genericConstructor()}? qualifiedName typeArgs LPAREN (arguments COMMA?)? RPAREN ({sameLine()}? LBRACE RBRACE)?   # genericConstructor
     | literal                                                       # literalPrimary
     | identifier                                                    # namePrimary
     | LPAREN expression RPAREN                                      # parenPrimary
