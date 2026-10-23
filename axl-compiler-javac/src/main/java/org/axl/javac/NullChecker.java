@@ -3515,13 +3515,13 @@ final class NullChecker implements TaskListener {
         return null;
     }
 
-    /** The shape of a value of the type seen as its supertype that the target class declares. */
+    /**
+     * The shape of a value of the type seen as its supertype that the target class declares. The supertypes are read from the
+     * declarations, not from {@code Types.directSupertypes}, which leaves out the `?` of a type argument written in an
+     * {@code extends} clause, as in {@code class V : SimpleTypeVisitor8<String, Void?>()}.
+     */
     private Shape shapeAs(Shape shape, TypeMirror type, TypeElement target) {
         if (!(type instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)) {
-            return Shape.NONE;
-        }
-        DeclaredType generic = asSuper(element.asType(), target);
-        if (generic == null) {
             return Shape.NONE;
         }
         Map<Element, Shape> bindings = new HashMap<>();
@@ -3529,7 +3529,36 @@ final class NullChecker implements TaskListener {
         for (int i = 0; i < params.size(); i++) {
             bindings.put(params.get(i), shape.arg(i));
         }
-        return new Shape(shape.nullable(), shapeOf(generic, bindings).args());
+        Shape found = shapeUp(element, bindings, target, new HashSet<>());
+        return found == null ? Shape.NONE : new Shape(shape.nullable(), found.args());
+    }
+
+    /** The type arguments of the target as the element declares them, with the shapes of its type variables; null if it is no supertype. */
+    private Shape shapeUp(TypeElement element, Map<Element, Shape> bindings, TypeElement target, Set<Element> visited) {
+        if (element.equals(target)) {
+            return new Shape(false, element.getTypeParameters().stream().map(v -> bindings.getOrDefault(v, Shape.NONE)).toList());
+        }
+        if (!visited.add(element)) {
+            return null;
+        }
+        List<TypeMirror> parents = new ArrayList<>(element.getInterfaces());
+        parents.addFirst(element.getSuperclass());
+        for (TypeMirror parent : parents) {
+            if (!(parent instanceof DeclaredType declaredParent) || !(declaredParent.asElement() instanceof TypeElement above)) {
+                continue;
+            }
+            Map<Element, Shape> next = new HashMap<>();
+            List<? extends TypeParameterElement> aboveParams = above.getTypeParameters();
+            List<? extends TypeMirror> given = declaredParent.getTypeArguments();
+            for (int i = 0; i < aboveParams.size() && i < given.size(); i++) {
+                next.put(aboveParams.get(i), shapeOf(given.get(i), bindings));
+            }
+            Shape found = shapeUp(above, next, target, visited);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     /** The shape of a type, with the given shapes for its type variables. */
