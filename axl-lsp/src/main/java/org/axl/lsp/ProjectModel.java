@@ -20,8 +20,10 @@ import java.util.Set;
  * Finds modules in the workspace. A module is described by `axl.json` in its directory, or by the
  * `build/axl/axl.json` and `target/axl/axl.json` files the Gradle and Maven plugins write:
  *
- * <pre>{"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["lib/a.jar"], "strictNull": false,
+ * <pre>{"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["lib/a.jar"], "strictNull": true,
  * "trustedPackages": ["picocli"], "allOpen": ["com.example.Proxied"]}</pre>
+ *
+ * Without `"strictNull"`, and without a description, strict null mode is on.
  *
  * A description of several modules, such as the main and test sources, lists them under
  * `"modules"`; each lists its own source roots first, then the ones it only sees, as tests see the
@@ -36,7 +38,7 @@ final class ProjectModel {
         List<String> javaSourceRoots = List.of();
         List<String> javaSourcepath = List.of();
         List<String> classpath = List.of();
-        boolean strictNull;
+        boolean strictNull = true;
         List<String> trustedPackages = List.of();
         List<String> allOpen = List.of();
         List<Config> modules;
@@ -156,7 +158,7 @@ final class ProjectModel {
             javaRoots.add(main.resolveSibling("java"));
         }
         javaRoots.removeIf(java -> !Files.isDirectory(java));
-        return new Module(axl.getParent().getParent().getParent(), axlRoots, javaRoots, List.of(), List.of(), false, List.of(), List.of());
+        return new Module(axl.getParent().getParent().getParent(), axlRoots, javaRoots, List.of(), List.of(), true, List.of(), List.of());
     }
 
     /** A `src/NAME/axl` directory. */
@@ -236,7 +238,7 @@ final class ProjectModel {
                 root = root.getParent();
             }
         }
-        return new Module(root, List.of(root), List.of(), List.of(), List.of(), false, List.of(), List.of());
+        return new Module(root, List.of(root), List.of(), List.of(), List.of(), true, List.of(), List.of());
     }
 
     List<Module> modules() {
