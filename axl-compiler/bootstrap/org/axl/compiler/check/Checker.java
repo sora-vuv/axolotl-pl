@@ -174,7 +174,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "`" + entry.getValue() + "` is never assigned again; declare it with `val`"));
         }
         checkFileTypeMembers();
-        for (final var mismatch : Implementations.check(file, siblings)) {
+        for (final var mismatch : Implementations.check(file, siblings, classes)) {
             error(mismatch.pos(), ErrorCode.INTERFACE_MEMBER, mismatch.message());
         }
         for (final var mismatch : Implementations.foreignSealed(file, siblings)) {

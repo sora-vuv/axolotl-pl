@@ -118,22 +118,23 @@ import org.axl.compiler.ast.TypeRef;
             return new Inherited(method, from);
         }
     }
-    public static List<Mismatch> check(SourceFile file, List<SourceFile> siblings) {
+    public static List<Mismatch> check(SourceFile file, List<SourceFile> siblings, JavaClasses classes) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
+        Nulls.param(classes, "classes");
         final var problems = new ArrayList<Mismatch>();
         for (final var decl : file.decls()) {
             if (decl instanceof Decl.DataClass decl$1) {
-                implementer(file, siblings, decl$1, withMethods(fieldsOf(decl$1.fields()), decl$1.methods()), decl$1.supertypes(), problems);
+                implementer(file, siblings, classes, decl$1, withMethods(fieldsOf(decl$1.fields()), decl$1.methods()), decl$1.supertypes(), problems);
             } else if (decl instanceof Decl.ClassDecl decl$2) {
-                implementer(file, siblings, decl$2, propertiesOf(decl$2), decl$2.supertypes(), problems);
+                implementer(file, siblings, classes, decl$2, propertiesOf(decl$2), decl$2.supertypes(), problems);
             } else if (decl instanceof Decl.EnumDecl decl$3) {
-                implementer(file, siblings, decl$3, withMethods(fieldsOf(decl$3.fields()), decl$3.methods()), decl$3.supertypes(), problems);
+                implementer(file, siblings, classes, decl$3, withMethods(fieldsOf(decl$3.fields()), decl$3.methods()), decl$3.supertypes(), problems);
             }
         }
         return problems;
     }
-    private static void implementer(SourceFile file, List<SourceFile> siblings, Decl decl, Map<String, Given> given,
+    private static void implementer(SourceFile file, List<SourceFile> siblings, JavaClasses classes, Decl decl, Map<String, Given> given,
             List<TypeRef> supertypes, List<Mismatch> problems) {
         final var seen = new HashSet<String>();
         final var all = interfaces(file, siblings, supertypes, new HashSet<String>());
@@ -164,7 +165,7 @@ import org.axl.compiler.ast.TypeRef;
                             text(required) +
                             "`"));
                 } else {
-                    compare(member.name(), field, required, iface, problems);
+                    compare(new Resolver(file, siblings, classes), member.name(), field, required, iface, problems);
                 }
             }
             for (final var method : iface.methods()) {
@@ -173,7 +174,7 @@ import org.axl.compiler.ast.TypeRef;
                 } else {
                     final var hasDefault = inherited.stream().anyMatch(d -> hasBody(d.method()) && d.method().name().equals(method.name()) &&
                             sameParameters(d, new Inherited(method, implemented)));
-                    implementation(decl, methodsOf(decl), method, implemented, inherited, hasDefault, problems);
+                    implementation(new Resolver(file, siblings, classes), decl, methodsOf(decl), method, implemented, inherited, hasDefault, problems);
                 }
             }
         }
@@ -265,9 +266,10 @@ import org.axl.compiler.ast.TypeRef;
      * A class or data class gives a method with the name, as many parameters, and types that fit the interface's; it
      * inherits one that has a default, or overrides it by the same rules. A method of the name whose parameter types
      * Java tells apart is an overload when another method implements the interface's, or implements another method of
-     * the interfaces; otherwise it is taken as the implementation, with the wrong types.
+     * the interfaces; otherwise it is taken as the implementation, with the wrong types. The result may be a subtype of the
+     * required one, as in Java.
      */
-    private static void implementation(Decl c, List<Decl.Function> methods, Decl.Function method, Implemented implemented,
+    private static void implementation(Resolver resolver, Decl c, List<Decl.Function> methods, Decl.Function method, Implemented implemented,
             List<Inherited> interfaceMethods, boolean hasDefault, List<Mismatch> problems) {
         final var iface = implemented.iface();
         final var named = methods.stream().filter(m -> m.name().equals(method.name()) && m.params().size() == method.params().size()).toList();
@@ -280,7 +282,7 @@ import org.axl.compiler.ast.TypeRef;
         final var property = (own == null && method.params().isEmpty() ? propertyNamed(c, method.name()) : null);
         if (own == null && property != null && c instanceof Decl.DataClass c$1) {
             final var type = property.type();
-            if (required == null || (type != null && !fits(type, required))) {
+            if (required == null || (type != null && !resultFits(resolver, type, required, iface))) {
                 problems.add(new Mismatch(property.pos(), "`" + property.name() + "` is `" + returnText(type) + "` here, but the interface `" +
                         iface.name() +
                         "` requires `" +
@@ -313,7 +315,8 @@ import org.axl.compiler.ast.TypeRef;
                     "`, so it cannot be private"));
         }
         final var givenReturn = own.returnType();
-        if ((required == null && givenReturn != null) || (required != null && (givenReturn == null || !fits(givenReturn, required)))) {
+        if ((required == null && givenReturn != null) ||
+                (required != null && (givenReturn == null || !resultFits(resolver, givenReturn, required, iface)))) {
             problems.add(new Mismatch(own.namePos(), "`" + own.name() + "` returns `" + returnText(givenReturn) + "` here, but the interface `" +
                     iface.name() +
                     "` requires `" +
@@ -379,9 +382,9 @@ import org.axl.compiler.ast.TypeRef;
     private static String returnText(@Nullable TypeRef type) {
         return (type == null ? "nothing" : text(type));
     }
-    private static void compare(String name, Given field, TypeRef required, Decl.Interface iface, List<Mismatch> problems) {
+    private static void compare(Resolver resolver, String name, Given field, TypeRef required, Decl.Interface iface, List<Mismatch> problems) {
         final var type = field.type();
-        if (type != null && !fits(type, required)) {
+        if (type != null && !resultFits(resolver, type, required, iface)) {
             problems.add(new Mismatch(field.pos(), "`" + name + "` is `" + text(type) + "` here, but the interface `" +
                     iface.name() +
                     "` requires `val " +
@@ -587,17 +590,21 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
         Nulls.param(name, "name");
+        return located(file, siblings, name, false);
+    }
+    /** As typeNamed, an enum too when withEnums. */
+    private static @Nullable Located located(SourceFile file, List<SourceFile> siblings, String name, boolean withEnums) {
         final var qualified = qualifiedName(file, name);
         if (qualified == null) {
             for (final var decl : file.decls()) {
-                if (isImplementer(decl) && java.util.Objects.equals(decl.name(), name)) {
+                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$1)) && java.util.Objects.equals(decl.name(), name)) {
                     return new Located(file, decl);
                 }
             }
         }
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if (isImplementer(decl) && ((qualified == null ? samePackage(file, sibling) && java.util.Objects.equals(decl.name(), name) :
+                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$2)) && ((qualified == null ? samePackage(file, sibling) && java.util.Objects.equals(decl.name(), name) :
                         java.util.Objects.equals(qualified, javaName(sibling, decl))))) {
                     return new Located(sibling, decl);
                 }
@@ -789,6 +796,86 @@ import org.axl.compiler.ast.TypeRef;
         final var own = file.packageName();
         final var theirs = other.packageName();
         return (own == null ? Boolean.valueOf(theirs == null) : own.equals(theirs));
+    }
+    /** What the subtype of a result is looked up with. */
+    @SuppressWarnings("EffectivelyPrivate") private record Resolver(SourceFile file, List<SourceFile> siblings, JavaClasses classes) {}
+    /**
+     * A result may be a subtype of the required one, as in Java: `ClassName` for the `TypeName` its class implements. The type
+     * arguments of a path through types of the build must match; a Java class is read from the classpath, and its type
+     * arguments are left to javac.
+     */
+    private static boolean resultFits(Resolver resolver, TypeRef given, TypeRef required, Decl.Interface iface) {
+        if (fits(given, required)) {
+            return true;
+        }
+        if ((given.nullable() && !required.nullable()) || PRIMITIVES.contains(given.name()) || given.name().equals(required.name())) {
+            return false;
+        }
+        final var file = resolver.file();
+        final var siblings = resolver.siblings();
+        var home = file;
+        for (final var candidate : siblings) {
+            if (candidate.decls().contains(iface)) {
+                home = candidate;
+            }
+        }
+        return reaches(resolver, given, file, required, home, 0);
+    }
+    /** Whether the type is the required one or has it among the supertypes it inherits, where each is read in its own file. */
+    private static boolean reaches(Resolver resolver, TypeRef given, SourceFile givenFile, TypeRef required, SourceFile requiredFile, int depth) {
+        if (depth > 16) {
+            return false;
+        }
+        final var siblings = resolver.siblings();
+        final var wanted = located(requiredFile, siblings, required.name(), true);
+        final var own = located(givenFile, siblings, given.name(), true);
+        if (own != null) {
+            if (wanted == null && "Object".equals(required.name())) {
+                return true;
+            }
+            if (wanted != null && own.decl().equals(wanted.decl())) {
+                return required.args().isEmpty() || sameArgs(given.args(), required.args());
+            }
+            final var params = typeParamsOf(own.decl());
+            for (final var parent : supertypesOf(own.decl())) {
+                if (reaches(resolver, substitute(parent, params, given.args()), own.file(), required, requiredFile, depth + 1)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (wanted != null) {
+            return false;
+        }
+        final var library = Libraries.classNamed(givenFile, resolver.classes(), given.name());
+        final var target = Libraries.classNamed(requiredFile, resolver.classes(), required.name());
+        return library != null && target != null && javaSubtype(resolver.classes(), library.name(), target.name(), depth);
+    }
+    private static boolean javaSubtype(JavaClasses classes, String name, String target, int depth) {
+        if (name.equals(target)) {
+            return true;
+        }
+        final var shape = classes.shape(name);
+        if (shape == null || depth > 16) {
+            return false;
+        }
+        return Nulls.stream(shape.supertypes()).anyMatch(s -> javaSubtype(classes, s.name(), target, depth + 1));
+    }
+    private static List<Decl.TypeParam> typeParamsOf(Decl decl) {
+        switch (decl) {
+            case Decl.DataClass decl$1 -> {
+                return decl$1.typeParams();
+            }
+            case Decl.ClassDecl decl$2 -> {
+                return decl$2.typeParams();
+            }
+            case Decl.Interface decl$3 -> {
+                return decl$3.typeParams();
+            }
+            default -> {
+                return List.of();
+            }
+        }
     }
     /** A value may be narrower than required, `String` for `String?`, but its type arguments must match. */
     private static boolean fits(TypeRef given, TypeRef required) {

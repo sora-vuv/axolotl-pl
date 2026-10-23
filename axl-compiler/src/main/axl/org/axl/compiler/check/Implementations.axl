@@ -31,21 +31,21 @@ data class Implemented(val iface: Decl.Interface, val args: List<TypeRef>)
 /** A method of an interface the type implements, or of the type itself when from is null. */
 data class Inherited(val method: Decl.Function, val from: Implemented?)
 
-fn check(file: SourceFile, siblings: List<SourceFile>) -> List<Mismatch> {
+fn check(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses) -> List<Mismatch> {
     val problems = ArrayList<Mismatch>()
     for (decl in file.decls) {
         if (decl is Decl.DataClass) {
-            implementer(file, siblings, decl, withMethods(fieldsOf(decl.fields), decl.methods), decl.supertypes, problems)
+            implementer(file, siblings, classes, decl, withMethods(fieldsOf(decl.fields), decl.methods), decl.supertypes, problems)
         } else if (decl is Decl.ClassDecl) {
-            implementer(file, siblings, decl, propertiesOf(decl), decl.supertypes, problems)
+            implementer(file, siblings, classes, decl, propertiesOf(decl), decl.supertypes, problems)
         } else if (decl is Decl.EnumDecl) {
-            implementer(file, siblings, decl, withMethods(fieldsOf(decl.fields), decl.methods), decl.supertypes, problems)
+            implementer(file, siblings, classes, decl, withMethods(fieldsOf(decl.fields), decl.methods), decl.supertypes, problems)
         }
     }
     return problems
 }
 
-private fn implementer(file: SourceFile, siblings: List<SourceFile>, decl: Decl, given: Map<String, Given>,
+private fn implementer(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, decl: Decl, given: Map<String, Given>,
                        supertypes: List<TypeRef>, problems: List<Mismatch>) {
     val seen = HashSet<String>()
     val all = interfaces(file, siblings, supertypes, HashSet<String>())
@@ -71,7 +71,7 @@ private fn implementer(file: SourceFile, siblings: List<SourceFile>, decl: Decl,
                     (if (decl is Decl.EnumDecl) "fields" else "parameters") + ", or compute it in a method `fn " + member.name +
                     "() -> " + text(required) + "`"))
             } else {
-                compare(member.name, field, required, iface, problems)
+                compare(Resolver(file, siblings, classes), member.name, field, required, iface, problems)
             }
         }
         for (method in iface.methods) {
@@ -82,7 +82,7 @@ private fn implementer(file: SourceFile, siblings: List<SourceFile>, decl: Decl,
                 // A default method gives what another interface requires, as in Java.
                 val hasDefault = inherited |> anyMatch { d -> hasBody(d.method) && d.method.name.equals(method.name) &&
                     sameParameters(d, Inherited(method, implemented)) }
-                implementation(decl, methodsOf(decl), method, implemented, inherited, hasDefault, problems)
+                implementation(Resolver(file, siblings, classes), decl, methodsOf(decl), method, implemented, inherited, hasDefault, problems)
             }
         }
     }
@@ -151,9 +151,10 @@ private fn methodsOf(decl: Decl) -> List<Decl.Function> = when (decl) {
  * A class or data class gives a method with the name, as many parameters, and types that fit the interface's; it
  * inherits one that has a default, or overrides it by the same rules. A method of the name whose parameter types
  * Java tells apart is an overload when another method implements the interface's, or implements another method of
- * the interfaces; otherwise it is taken as the implementation, with the wrong types.
+ * the interfaces; otherwise it is taken as the implementation, with the wrong types. The result may be a subtype of the
+ * required one, as in Java.
  */
-private fn implementation(c: Decl, methods: List<Decl.Function>, method: Decl.Function, implemented: Implemented,
+private fn implementation(resolver: Resolver, c: Decl, methods: List<Decl.Function>, method: Decl.Function, implemented: Implemented,
                           interfaceMethods: List<Inherited>, hasDefault: Boolean, problems: List<Mismatch>) {
     val iface = implemented.iface
     val named = methods |> filter { m -> m.name.equals(method.name) && m.params.size() == method.params.size() }
@@ -166,7 +167,7 @@ private fn implementation(c: Decl, methods: List<Decl.Function>, method: Decl.Fu
     if (own == null && property != null && c is Decl.DataClass) {
         // The accessor Java gives the field of a record is that method.
         val type = property.type
-        if (required == null || (type != null && !fits(type, required))) {
+        if (required == null || (type != null && !resultFits(resolver, type, required, iface))) {
             problems.add(Mismatch(property.pos, "`" + property.name + "` is `" + returnText(type) + "` here, but the interface `" +
                 iface.name + "` requires `" + signature(method) + "`"))
         }
@@ -190,7 +191,8 @@ private fn implementation(c: Decl, methods: List<Decl.Function>, method: Decl.Fu
             "`, so it cannot be private"))
     }
     val givenReturn = own.returnType
-    if ((required == null && givenReturn != null) || (required != null && (givenReturn == null || !fits(givenReturn, required)))) {
+    if ((required == null && givenReturn != null) ||
+        (required != null && (givenReturn == null || !resultFits(resolver, givenReturn, required, iface)))) {
         problems.add(Mismatch(own.namePos, "`" + own.name + "` returns `" + returnText(givenReturn) + "` here, but the interface `" +
             iface.name + "` requires `" + signature(method) + "`"))
     }
@@ -240,9 +242,9 @@ private fn signature(method: Decl.Function) -> String {
 
 private fn returnText(type: TypeRef?) -> String = if (type == null) "nothing" else text(type)
 
-private fn compare(name: String, field: Given, required: TypeRef, iface: Decl.Interface, problems: List<Mismatch>) {
+private fn compare(resolver: Resolver, name: String, field: Given, required: TypeRef, iface: Decl.Interface, problems: List<Mismatch>) {
     val type = field.type
-    if (type != null && !fits(type, required)) {
+    if (type != null && !resultFits(resolver, type, required, iface)) {
         problems.add(Mismatch(field.pos, "`" + name + "` is `" + text(type) + "` here, but the interface `" +
             iface.name + "` requires `val " + name + ": " + text(required) + "`"))
     }
@@ -363,18 +365,21 @@ fn boxedResult(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasse
 data class Located(val file: SourceFile, val decl: Decl)
 
 /** The data class, class or interface of the build a type name means in the file: its own, its package's or an imported one. */
-fn typeNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Located? {
+fn typeNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Located? = located(file, siblings, name, false)
+
+/** As typeNamed, an enum too when withEnums. */
+private fn located(file: SourceFile, siblings: List<SourceFile>, name: String, withEnums: Boolean) -> Located? {
     val qualified = qualifiedName(file, name)
     if (qualified == null) {
         for (decl in file.decls) {
-            if (isImplementer(decl) && decl.name == name) {
+            if ((isImplementer(decl) || (withEnums && decl is Decl.EnumDecl)) && decl.name == name) {
                 return Located(file, decl)
             }
         }
     }
     for (sibling in siblings) {
         for (decl in sibling.decls) {
-            if (isImplementer(decl) && (if (qualified == null) samePackage(file, sibling) && decl.name == name
+            if ((isImplementer(decl) || (withEnums && decl is Decl.EnumDecl)) && (if (qualified == null) samePackage(file, sibling) && decl.name == name
                     else qualified == javaName(sibling, decl))) {
                 return Located(sibling, decl)
             }
@@ -536,6 +541,82 @@ private fn samePackage(file: SourceFile, other: SourceFile) -> Boolean {
     val own = file.packageName
     val theirs = other.packageName
     return if (own == null) theirs == null else own.equals(theirs)
+}
+
+/** What the subtype of a result is looked up with. */
+private data class Resolver(val file: SourceFile, val siblings: List<SourceFile>, val classes: JavaClasses)
+
+/**
+ * A result may be a subtype of the required one, as in Java: `ClassName` for the `TypeName` its class implements. The type
+ * arguments of a path through types of the build must match; a Java class is read from the classpath, and its type
+ * arguments are left to javac.
+ */
+private fn resultFits(resolver: Resolver, given: TypeRef, required: TypeRef, iface: Decl.Interface) -> Boolean {
+    if (fits(given, required)) {
+        return true
+    }
+    if ((given.nullable && !required.nullable) || PRIMITIVES.contains(given.name) || given.name.equals(required.name)) {
+        return false
+    }
+    val file = resolver.file
+    val siblings = resolver.siblings
+    var home = file
+    for (candidate in siblings) {
+        if (candidate.decls.contains(iface)) {
+            home = candidate
+        }
+    }
+    return reaches(resolver, given, file, required, home, 0)
+}
+
+/** Whether the type is the required one or has it among the supertypes it inherits, where each is read in its own file. */
+private fn reaches(resolver: Resolver, given: TypeRef, givenFile: SourceFile, required: TypeRef, requiredFile: SourceFile, depth: Int) -> Boolean {
+    if (depth > 16) {
+        return false
+    }
+    val siblings = resolver.siblings
+    val wanted = located(requiredFile, siblings, required.name, true)
+    val own = located(givenFile, siblings, given.name, true)
+    if (own != null) {
+        if (wanted == null && "Object".equals(required.name)) {
+            // Every class is an `Object`, also one written in Axolotl.
+            return true
+        }
+        if (wanted != null && own.decl == wanted.decl) {
+            return required.args.isEmpty() || sameArgs(given.args, required.args)
+        }
+        val params = typeParamsOf(own.decl)
+        for (parent in supertypesOf(own.decl)) {
+            if (reaches(resolver, substitute(parent, params, given.args), own.file, required, requiredFile, depth + 1)) {
+                return true
+            }
+        }
+        return false
+    }
+    if (wanted != null) {
+        return false
+    }
+    val library = Libraries.classNamed(givenFile, resolver.classes, given.name)
+    val target = Libraries.classNamed(requiredFile, resolver.classes, required.name)
+    return library != null && target != null && javaSubtype(resolver.classes, library.name, target.name, depth)
+}
+
+private fn javaSubtype(classes: JavaClasses, name: String, target: String, depth: Int) -> Boolean {
+    if (name == target) {
+        return true
+    }
+    val shape = classes.shape(name)
+    if (shape == null || depth > 16) {
+        return false
+    }
+    return shape.supertypes() |> anyMatch { s -> javaSubtype(classes, s.name(), target, depth + 1) }
+}
+
+private fn typeParamsOf(decl: Decl) -> List<Decl.TypeParam> = when (decl) {
+    is Decl.DataClass -> decl.typeParams
+    is Decl.ClassDecl -> decl.typeParams
+    is Decl.Interface -> decl.typeParams
+    else -> List.of()
 }
 
 /** A value may be narrower than required, `String` for `String?`, but its type arguments must match. */

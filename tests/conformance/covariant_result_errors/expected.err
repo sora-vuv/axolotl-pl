@@ -1,0 +1,5 @@
+AXL017 app/Main.axl:18:8: error: `parts` returns `Round` here, but the interface `Shape` requires `fn parts() -> Wrap<Shape>`
+AXL017 app/Main.axl:19:8: error: `size` returns `Int` here, but the interface `Shape` requires `fn size() -> Number`
+AXL017 app/Main.axl:32:8: error: `outline` returns `Stranger` here, but the interface `Shape` requires `fn outline() -> Shape`
+AXL017 app/Main.axl:33:8: error: `parts` returns `Round` here, but the interface `Shape` requires `fn parts() -> Wrap<Shape>`
+AXL017 app/Main.axl:39:8: error: `outline` returns `Shape?` here, but the interface `Shape` requires `fn outline() -> Shape`
