@@ -21,7 +21,7 @@ class DiffRow(private var tag: Tag, private val oldLine: String, private val new
         if (obj !is DiffRow) {
             return false
         }
-        return newLine.equals(obj.getNewLine()) && oldLine.equals(obj.getOldLine()) && tag == obj.getTag()
+        return newLine == obj.getNewLine() && oldLine == obj.getOldLine() && tag == obj.getTag()
     }
 
     fn toString() -> String = "[" + tag + "," + oldLine + "," + newLine + "]"

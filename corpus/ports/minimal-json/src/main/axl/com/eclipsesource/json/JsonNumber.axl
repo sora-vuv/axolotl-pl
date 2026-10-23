@@ -35,6 +35,6 @@ class JsonNumber(private val text: String) : NumberValue() {
         if (object !is JsonNumber) {
             return false
         }
-        return string.equals(object.string)
+        return string == object.string
     }
 }

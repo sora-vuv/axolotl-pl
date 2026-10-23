@@ -340,13 +340,13 @@ class DefaultParser(
             val current = currentOption
             if (skipParsing) {
                 addArg(token)
-            } else if (OptionFormatter.DEFAULT_LONG_OPT_PREFIX.equals(token)) {
+            } else if (OptionFormatter.DEFAULT_LONG_OPT_PREFIX == token) {
                 skipParsing = true
             } else if (current != null && current.acceptsArg() && isArgument(token)) {
                 current.processValue(stripLeadingAndTrailingQuotesDefaultOn(token))
             } else if (token.startsWith(OptionFormatter.DEFAULT_LONG_OPT_PREFIX)) {
                 try handleLongOption(token)
-            } else if (token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) && !OptionFormatter.DEFAULT_OPT_PREFIX.equals(token)) {
+            } else if (token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) && OptionFormatter.DEFAULT_OPT_PREFIX != token) {
                 try handleShortAndLongOption(token)
             } else {
                 try handleUnknownToken(token)
@@ -364,7 +364,7 @@ class DefaultParser(
         if (token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) && token.length() > 1 && nonOptionAction == NonOptionAction.THROW) {
             return Err(UnrecognizedOptionException("Unrecognized option: " + token, token))
         }
-        if (!token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) || token.equals(OptionFormatter.DEFAULT_OPT_PREFIX)
+        if (!token.startsWith(OptionFormatter.DEFAULT_OPT_PREFIX) || token == OptionFormatter.DEFAULT_OPT_PREFIX
             || token.length() > 1 && nonOptionAction != NonOptionAction.IGNORE) {
             addArg(token)
         }

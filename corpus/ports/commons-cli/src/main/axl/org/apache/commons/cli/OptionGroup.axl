@@ -65,7 +65,7 @@ class OptionGroup : OptionGroupApi, java.io.Serializable {
             return Ok(null)
         }
         val current = selected
-        if (current != null && !current.equals(option.getKey())) {
+        if (current != null && current != option.getKey()) {
             return Err(AlreadySelectedException(this, option))
         }
         selected = option.getKey()

@@ -318,7 +318,7 @@ class CSVParser private constructor(
 
     // Gets a copy of the header map as defined in the CSVFormat's header.
     fn getHeaderMap() -> Map<String, Int>? {
-        val headerMap = headers.headerMap()
+        val headerMap = headers.headerMap
         if (headerMap == null) {
             return null
         }
@@ -328,10 +328,10 @@ class CSVParser private constructor(
     }
 
     // Gets the underlying header map.
-    fn getHeaderMapRaw() -> Map<String, Int>? = headers.headerMap()
+    fn getHeaderMapRaw() -> Map<String, Int>? = headers.headerMap
 
     // Gets a read-only list of header names that iterates in column order as defined in the CSVFormat's header.
-    fn getHeaderNames() -> List<String> = Collections.unmodifiableList(headers.headerNames())
+    fn getHeaderNames() -> List<String> = Collections.unmodifiableList(headers.headerNames)
 
     // Gets the current record number in the input stream.
     fn getRecordNumber() -> Long = recordNumber
@@ -347,7 +347,7 @@ class CSVParser private constructor(
         val isQuoted = reusableToken.isQuoted
         val nullString = format.getNullString()
         val strictQuoteMode = isStrictQuoteMode()
-        if (input.equals(nullString)) {
+        if (input == nullString) {
             // nullString = NULL(String), distinguish between "NULL" and NULL in ALL_NON_NULL or NON_NUMERIC quote mode
             return if (reusableToken.isEscaped || (strictQuoteMode && isQuoted)) input else null
         }

@@ -253,7 +253,7 @@ val DEFAULT_EQUALIZER: BiPredicate<String, String> = Object::equals
 
 val WHITESPACE_PATTERN: Pattern = Pattern.compile("\\s+")
 
-val IGNORE_WHITESPACE_EQUALIZER: BiPredicate<String, String> = { original, revised -> adjustWhitespace(original).equals(adjustWhitespace(revised)) }
+val IGNORE_WHITESPACE_EQUALIZER: BiPredicate<String, String> = { original, revised -> adjustWhitespace(original) == adjustWhitespace(revised) }
 
 val LINE_NORMALIZER_FOR_HTML: Function<String, String> = StringUtils::normalize
 
@@ -275,7 +275,7 @@ val DEFAULT_INLINE_DELTA_MERGER: Function<InlineDeltaMergeInfo, List<AbstractDel
 
 // Merge diffs which are separated by equalities consisting of whitespace only.
 val WHITESPACE_EQUALITIES_MERGER: Function<InlineDeltaMergeInfo, List<AbstractDelta<String>>> = { deltaMergeInfo ->
-    DeltaMergeUtils.mergeInlineDeltas(deltaMergeInfo, { equalities -> equalities |> allMatch { it.replaceAll("\\s+", "").equals("") } })
+    DeltaMergeUtils.mergeInlineDeltas(deltaMergeInfo, { equalities -> equalities |> allMatch { it.replaceAll("\\s+", "") == "" } })
 }
 
 fn create() -> Builder = Builder()
@@ -306,7 +306,7 @@ fn wrapInTag(sequence: List<String>, startPosition: Int, endPosition: Int, tag: 
     while (endPos >= startPosition) {
         // search position for end tag
         while (endPos > startPosition) {
-            if (!"\n".equals(sequence.get(endPos - 1))) {
+            if ("\n" != sequence.get(endPos - 1)) {
                 break
             } else if (replaceLinefeedWithSpace) {
                 sequence.set(endPos - 1, " ")
@@ -324,7 +324,7 @@ fn wrapInTag(sequence: List<String>, startPosition: Int, endPosition: Int, tag: 
         endPos -= 1
         // search position for end tag
         while (endPos > startPosition) {
-            if ("\n".equals(sequence.get(endPos - 1))) {
+            if ("\n" == sequence.get(endPos - 1)) {
                 if (replaceLinefeedWithSpace) {
                     sequence.set(endPos - 1, " ")
                 } else {

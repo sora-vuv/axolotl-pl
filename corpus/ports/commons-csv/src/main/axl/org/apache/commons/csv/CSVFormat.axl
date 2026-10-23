@@ -536,15 +536,15 @@ class CSVFormat private constructor(
         }
         val other = obj
         return allowMissingColumnNames == other.allowMissingColumnNames && autoFlush == other.autoFlush &&
-            Objects.equals(commentMarker, other.commentMarker) && Objects.equals(delimiter, other.delimiter) &&
-            duplicateHeaderMode == other.duplicateHeaderMode && Objects.equals(escapeCharacter, other.escapeCharacter) &&
-            Objects.equals(headerComments, other.headerComments) && Objects.equals(headers, other.headers) &&
+            commentMarker == other.commentMarker && delimiter == other.delimiter &&
+            duplicateHeaderMode == other.duplicateHeaderMode && escapeCharacter == other.escapeCharacter &&
+            headerComments == other.headerComments && headers == other.headers &&
             ignoreEmptyLines == other.ignoreEmptyLines && ignoreHeaderCase == other.ignoreHeaderCase &&
             ignoreSurroundingSpaces == other.ignoreSurroundingSpaces && lenientEof == other.lenientEof &&
-            maxRows == other.maxRows && Objects.equals(nullString, other.nullString) &&
-            Objects.equals(quoteCharacter, other.quoteCharacter) && quoteMode == other.quoteMode &&
-            Objects.equals(quotedNullString, other.quotedNullString) &&
-            Objects.equals(recordSeparator, other.recordSeparator) && skipHeaderRecord == other.skipHeaderRecord &&
+            maxRows == other.maxRows && nullString == other.nullString &&
+            quoteCharacter == other.quoteCharacter && quoteMode == other.quoteMode &&
+            quotedNullString == other.quotedNullString &&
+            recordSeparator == other.recordSeparator && skipHeaderRecord == other.skipHeaderRecord &&
             trailingData == other.trailingData && trailingDelimiter == other.trailingDelimiter && trim == other.trim
     }
 
@@ -990,7 +990,7 @@ class CSVFormat private constructor(
                         // encapsulate if we start in anything less than '#'. We are being conservative
                         // by including the default comment char too.
                         quote = true
-                    } else if (Character.isWhitespace(c.charValue()) || (isCommentMarkerSet() && Objects.equals(c, commentMarker))) {
+                    } else if (Character.isWhitespace(c.charValue()) || (isCommentMarkerSet() && c == commentMarker)) {
                         quote = true
                     } else {
                         while (pos < len) {
@@ -1140,10 +1140,10 @@ class CSVFormat private constructor(
         if (commentMarker != null && contains(delimiter, commentMarker)) {
             throw IllegalArgumentException("The comment start character and the delimiter cannot be the same ('" + commentMarker + "')")
         }
-        if (quoteCharacter != null && quoteCharacter.equals(commentMarker)) {
+        if (quoteCharacter != null && quoteCharacter == commentMarker) {
             throw IllegalArgumentException("The comment start character and the quoteChar cannot be the same ('" + (commentMarker ?: "") + "')")
         }
-        if (escapeCharacter != null && escapeCharacter.equals(commentMarker)) {
+        if (escapeCharacter != null && escapeCharacter == commentMarker) {
             throw IllegalArgumentException("The comment start and the escape character cannot be the same ('" + (commentMarker ?: "") + "')")
         }
         if (escapeCharacter == null && quoteMode == QuoteMode.NONE) {

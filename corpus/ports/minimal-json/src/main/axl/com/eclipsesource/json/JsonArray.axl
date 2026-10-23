@@ -142,7 +142,7 @@ class JsonArray private constructor(private val values: List<JsonValue>) : JsonV
         if (object !is JsonArray) {
             return false
         }
-        return values.equals(object.values)
+        return values == object.values
     }
 
     private fn writeValue(value: JsonValue, writer: JsonWriter) {

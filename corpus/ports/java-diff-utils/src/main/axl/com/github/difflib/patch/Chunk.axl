@@ -25,7 +25,7 @@ class Chunk<T>(private val position: Int, private val initialLines: List<T>, pri
         }
         var i = startIndex
         while (i < lastIndex) {
-            if (!Objects.equals(target.get(position + i), lines.get(i))) {
+            if (target.get(position + i) != lines.get(i)) {
                 return VerifyChunk.CONTENT_DOES_NOT_MATCH_TARGET
             }
             i += 1
@@ -54,7 +54,7 @@ class Chunk<T>(private val position: Int, private val initialLines: List<T>, pri
         if (obj !is Chunk) {
             return false
         }
-        return lines.equals(obj.getLines()) && position == obj.getPosition()
+        return lines == obj.getLines() && position == obj.getPosition()
     }
 
     fn toString() -> String = "[position: " + position + ", size: " + size() + ", lines: " + lines + "]"

@@ -28,6 +28,6 @@ class JsonString(private val text: String) : JsonValue() {
         if (object !is JsonString) {
             return false
         }
-        return string.equals(object.string)
+        return string == object.string
     }
 }

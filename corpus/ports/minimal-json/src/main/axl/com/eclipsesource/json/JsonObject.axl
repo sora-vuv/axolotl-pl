@@ -225,12 +225,12 @@ class JsonObject private constructor(private val names: List<String>, private va
         if (obj !is JsonObject) {
             return false
         }
-        return names.equals(obj.names) && values.equals(obj.values)
+        return names == obj.names && values == obj.values
     }
 
     fn indexOf(name: String) -> Int {
         val index = table.get(name)
-        if (index != -1 && name.equals(names.get(index))) {
+        if (index != -1 && name == names.get(index)) {
             return index
         }
         return names.lastIndexOf(name)
@@ -264,7 +264,7 @@ class Member(private val name: String, private val value: JsonValue) {
         if (object !is Member) {
             return false
         }
-        return name.equals(object.name) && value.equals(object.value)
+        return name == object.name && value == object.value
     }
 }
 

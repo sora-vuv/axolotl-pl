@@ -89,7 +89,7 @@ class UnifiedDiffReader(private val reader: Reader) {
                 headerTxt += line + "\n"
                 line = nextLine()
             }
-            if (!"".equals(headerTxt)) {
+            if ("" != headerTxt) {
                 data.setHeader(headerTxt)
             }
             if (line != null && !CHUNK.validLine(line)) {
@@ -139,7 +139,7 @@ class UnifiedDiffReader(private val reader: Reader) {
     }
 
     private fn checkForNoNewLineAtTheEndOfTheFile(line: String?) -> String? {
-        if ("\\ No newline at end of file".equals(line)) {
+        if ("\\ No newline at end of file" == line) {
             actualFile!!.setNoNewLineAtTheEndOfTheFile(true)
             return nextLine()
         }

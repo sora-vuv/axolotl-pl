@@ -2,9 +2,9 @@
 package com.eclipsesource.json
 
 class JsonLiteral(private val value: String) : JsonValue() {
-    private val isNull = "null".equals(value)
-    private val isTrue = "true".equals(value)
-    private val isFalse = "false".equals(value)
+    private val isNull = "null" == value
+    private val isTrue = "true" == value
+    private val isFalse = "false" == value
 
     fn write(writer: JsonWriter) {
         writer.writeLiteral(value)
@@ -34,6 +34,6 @@ class JsonLiteral(private val value: String) : JsonValue() {
         if (object !is JsonLiteral) {
             return false
         }
-        return value.equals(object.value)
+        return value == object.value
     }
 }

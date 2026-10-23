@@ -50,7 +50,7 @@ class VersionParser(private val input: String?, private val isStrictModeOn: Bool
             build = parseBuild()
         }
         consumeNextCharacter(List.of(CharType.EOI))
-        return Version.ofIds(core.major(), core.minor(), core.patch(), preRelease, build)
+        return Version.ofIds(core.major, core.minor, core.patch, preRelease, build)
     }
 
     private fn parseVersionCore() -> VersionCore {
@@ -209,7 +209,7 @@ fn parseValidSemVer(version: String, strictModeOn: Boolean) -> Version = Version
 
 fn parseVersionCore(versionCore: String) -> Version {
     val core = VersionParser(versionCore).parseVersionCore()
-    return Version.of(core.major(), core.minor(), core.patch())
+    return Version.of(core.major, core.minor, core.patch)
 }
 
 // parsePreRelease and parseBuild with arrays, as the original has them, are in VersionParserStatics.

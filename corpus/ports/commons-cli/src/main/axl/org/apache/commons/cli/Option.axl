@@ -264,7 +264,7 @@ class Option(private val opt: String?, private var longOption: String?, private 
         if (obj !is Option) {
             return false
         }
-        return Objects.equals(longOption, obj.getLongOpt()) && Objects.equals(option, obj.getOpt())
+        return longOption == obj.getLongOpt() && option == obj.getOpt()
     }
 
     /** Gets the display name for the argument value. */

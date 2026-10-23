@@ -44,7 +44,7 @@ class Token(val type: Type, private val lexemeOrNull: String?, val position: Int
         if (other !is Token) {
             return false
         }
-        return type == other.type && lexeme.equals(other.lexeme) && position == other.position
+        return type == other.type && lexeme == other.lexeme && position == other.position
     }
 
     fn hashCode() -> Int {
