@@ -1,0 +1,5 @@
+package app
+
+import cli.Spec
+
+fn name(spec: Spec) -> String = spec.name()

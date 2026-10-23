@@ -307,7 +307,7 @@ final class NullChecker implements TaskListener {
         }
     }
 
-    // How many errors about values of one package a file needs before one of them says how to trust the package.
+    // How many errors about values of one package a build needs before one of them says how to trust the package.
     private static final int UNTRUSTED_REPEATS = 3;
 
     // Error Prone skips its analysis once the compilation has errors, so these wait until every class is analyzed.
@@ -330,28 +330,28 @@ final class NullChecker implements TaskListener {
     }
 
     /**
-     * When the values of one package that strict mode does not trust give several errors in a file, the first of them
+     * When the values of one package that strict mode does not trust give several errors in the build, the first of them
      * says how to trust the package or check a lambda parameter, instead of a `!!` at each of them.
      */
     private static Map<Report, String> untrustedNotes(List<Report> shown) {
-        Map<CompilationUnitTree, Map<String, List<Report>>> bySource = new IdentityHashMap<>();
+        Map<String, List<Report>> bySource = new LinkedHashMap<>();
         for (Report r : shown) {
             if (r.source() != null) {
-                bySource.computeIfAbsent(r.unit(), u -> new LinkedHashMap<>())
-                        .computeIfAbsent(r.source(), k -> new ArrayList<>()).add(r);
+                bySource.computeIfAbsent(r.source(), k -> new ArrayList<>()).add(r);
             }
         }
         Map<Report, String> notes = new IdentityHashMap<>();
-        bySource.values().forEach(sources -> sources.forEach((source, found) -> {
+        bySource.forEach((source, found) -> {
             if (found.size() < UNTRUSTED_REPEATS) {
                 return;
             }
+            long files = found.stream().map(Report::unit).distinct().count();
             String parameter = found.stream().map(Report::parameter).filter(p -> p != null).findFirst().orElse(null);
-            notes.put(found.getFirst(), "; " + found.size() + " errors of this file are about values from `" + source
-                    + "`, which strict mode does not trust: when its methods do not return null, trust the package with "
-                    + "`trustedPackages` in the build or `--trust " + source + "`"
+            notes.put(found.getFirst(), "; " + found.size() + (files == 1 ? " errors of this file" : " errors in " + files
+                    + " files") + " are about values from `" + source + "`, which strict mode does not trust: when its "
+                    + "methods do not return null, trust the package with `trustedPackages` in the build or `--trust " + source + "`"
                     + (parameter == null ? "" : ", or write the type of the lambda parameter, as in `{ " + parameter + " -> ... }`"));
-        }));
+        });
         return notes;
     }
 

@@ -1,0 +1,5 @@
+package app
+
+import cli.Spec
+
+fn version(spec: Spec) -> String = spec.version()
