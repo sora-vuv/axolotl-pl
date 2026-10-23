@@ -459,6 +459,19 @@ final class Messages {
         return false;
     }
 
+    /** Whether the lambda around the Java line is the argument of a stage of a pipe, `xs.stream().forEach(it -> {`. */
+    private static boolean inPipeStage(String[] javaLines, int javaLine) {
+        if (javaLine < 1) {
+            return true;
+        }
+        for (int line = Math.min(javaLine, javaLines.length); line >= 1; line--) {
+            if (javaLines[line - 1].contains("->")) {
+                return javaLines[line - 1].contains(".stream()");
+            }
+        }
+        return false;
+    }
+
     /** `s.length` for `s.length()`: a method of a JDK class without its parentheses. */
     private static String methodHint(String location, String name) {
         int ofType = location.indexOf(" of type ");
@@ -1036,7 +1049,7 @@ final class Messages {
                     + " does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as "
                     + "`else e -> throw IllegalStateException(e)`");
         }
-        return new Translated(ErrorCode.JAVAC, SUGGESTION.matcher(javacMessage(message, text, javaLines, javaColumn, axlText)).replaceAll(""));
+        return new Translated(ErrorCode.JAVAC, SUGGESTION.matcher(javacMessage(message, text, javaLines, javaColumn, axlText, javaLine)).replaceAll(""));
     }
 
     /**
@@ -1297,11 +1310,16 @@ final class Messages {
         return javacMessage(message, text, javaLines, javaColumn, "");
     }
 
+    private static String javacMessage(String message, String text, String[] javaLines, long javaColumn, String axlText) {
+        return javacMessage(message, text, javaLines, javaColumn, axlText, -1);
+    }
+
     /**
      * Plain javac errors, in Axolotl's words and type names; javaColumn is where javac points in text, if
      * known, and axlText is the .axl line, if known.
      */
-    private static String javacMessage(String message, String text, String[] javaLines, long javaColumn, String axlText) {
+    private static String javacMessage(String message, String text, String[] javaLines, long javaColumn, String axlText,
+                                       int javaLine) {
         Matcher lambdaReturn = LAMBDA_RETURN.matcher(message);
         if (lambdaReturn.find()) {
             return "the lambda returns `" + axlType(lambdaReturn.group(1)) + "`, but `" + axlType(lambdaReturn.group(2))
@@ -1678,7 +1696,8 @@ final class Messages {
         if (message.equals("local variables referenced from a lambda expression must be final or effectively final")
                 && assignment.find()) {
             return "a lambda cannot change `" + assignment.group(1) + "`; use a `for` loop, or compute the value with a "
-                    + "pipe, such as `|> count`";
+                    + "pipe, such as `|> count`" + (inPipeStage(javaLines, javaLine) ? "" : "; a counter that other threads "
+                    + "share is an `AtomicInteger` (or `AtomicLong`, `LongAdder`)");
         }
         if (message.equals("local variables referenced from a lambda expression must be final or effectively final")) {
             return "a lambda uses a `var` that changes; copy it to a `val` first";
