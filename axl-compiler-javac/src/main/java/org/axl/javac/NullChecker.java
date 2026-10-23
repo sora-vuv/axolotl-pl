@@ -1364,12 +1364,14 @@ final class NullChecker implements TaskListener {
          * Whether Java code without nullness annotations may call a lambda or method reference with null as the
          * parameter at the index. The functional interface's method decides when it says its parameter is not
          * null, with an annotation or in a `@NullMarked` scope; otherwise the method the function is passed to
-         * decides, which gives the interface its type arguments in a `@NullMarked` scope or is trusted. A function
-         * kept in a value of an interface type that is not trusted, such as a JDK one, may reach any Java code.
+         * decides, which gives the interface its type arguments in a `@NullMarked` scope or is trusted. A type written
+         * in Axolotl states its nullness: a function kept in a `val`, `var` or property, returned by a function or
+         * passed to a function or constructor of Axolotl code gets what the type arguments say. One kept in a Java
+         * field of an interface type that is not trusted, such as a JDK one, may reach any Java code.
          */
         private boolean passedToJava(TreePath function, int index) {
             TreePath parent = function.getParentPath();
-            while (parent.getLeaf() instanceof ParenthesizedTree) {
+            while (parent.getLeaf() instanceof ParenthesizedTree || parent.getLeaf() instanceof ConditionalExpressionTree) {
                 parent = parent.getParentPath();
             }
             TypeMirror type = trees.getTypeMirror(function);
@@ -1388,14 +1390,33 @@ final class NullChecker implements TaskListener {
                         || collectionCallback(method)) {
                     return false;
                 }
-                // An Axolotl function may hand a parameter of a JDK interface type on to Java code.
                 if (isAxolotlCode(method) && generated(method)) {
-                    return javaType;
+                    return false;
                 }
                 return !PlatformValues.trustedCallee(method, trusted)
                         || method instanceof ExecutableElement callee && isOneOf(callee, NULL_PASSING);
             }
+            if (parent.getLeaf() instanceof VariableTree || parent.getLeaf() instanceof ReturnTree && returnedByFunction(parent)) {
+                return false;
+            }
+            if (parent.getLeaf() instanceof AssignmentTree assignment
+                    && trees.getElement(new TreePath(parent, assignment.getVariable())) instanceof VariableElement variable) {
+                return javaType && variable.getKind() == ElementKind.FIELD && !generated(variable.getEnclosingElement());
+            }
             return javaType;
+        }
+
+        /** A `return` of a function rather than of a lambda, whose result type the function's signature writes. */
+        private boolean returnedByFunction(TreePath returned) {
+            for (TreePath path = returned.getParentPath(); path != null; path = path.getParentPath()) {
+                if (path.getLeaf() instanceof LambdaExpressionTree) {
+                    return false;
+                }
+                if (path.getLeaf() instanceof MethodTree) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /** A declaration of the generated code of this build, written in Axolotl. */
