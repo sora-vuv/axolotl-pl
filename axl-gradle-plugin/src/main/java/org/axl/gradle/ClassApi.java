@@ -5,10 +5,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -40,7 +42,39 @@ final class ClassApi {
     // Anonymous and local classes: `Outer$1`, `Outer$1Local`; no code names them.
     private static final Pattern UNNAMED = Pattern.compile(".*\\$\\d.*");
 
+    private static final int KEPT = 50_000;
+    private static final Map<String, Seen> SEEN = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Seen> eldest) {
+            return size() > KEPT;
+        }
+    };
+
+    private record Seen(List<Object> file, String digest) {}
+
     private ClassApi() {}
+
+    /** Whether the file is a class that code can name, as opposed to an anonymous or a local one. */
+    static boolean isNamedClass(String fileName) {
+        return fileName.endsWith(".class") && !UNNAMED.matcher(fileName).matches();
+    }
+
+    /** The digest of a class file, which is read again only when its size, time or identity changed. */
+    static String digest(Path classFile, BasicFileAttributes attributes) throws IOException {
+        List<Object> file = List.of(attributes.size(), attributes.lastModifiedTime(), String.valueOf(attributes.fileKey()));
+        String key = classFile.toString();
+        synchronized (SEEN) {
+            Seen seen = SEEN.get(key);
+            if (seen != null && seen.file().equals(file)) {
+                return seen.digest();
+            }
+        }
+        String digest = digest(classFile);
+        synchronized (SEEN) {
+            SEEN.put(key, new Seen(file, digest));
+        }
+        return digest;
+    }
 
     /** The digests of the class files in the directories among these classpath entries, by path. */
     static Map<String, String> of(Iterable<Path> classpath) throws IOException {
@@ -108,10 +142,6 @@ final class ClassApi {
     static void write(Path file, Map<String, String> digests) throws IOException {
         List<String> lines = new TreeMap<>(digests).entrySet().stream().map(e -> e.getKey() + "\t" + e.getValue()).toList();
         Files.write(file, lines, StandardCharsets.UTF_8);
-    }
-
-    private static boolean isNamedClass(String fileName) {
-        return fileName.endsWith(".class") && !UNNAMED.matcher(fileName).matches();
     }
 
     static String digest(Path classFile) throws IOException {
