@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -124,9 +125,26 @@ final class AxlDiagnosticHandler extends Log.DiagnosticHandler {
                 List<Path> entries = new ArrayList<>();
                 classpath.forEach(entries::add);
                 otherFiles.classpath(entries);
+            } else {
+                // javac wraps the file manager Gradle gives it in one that does not name the classpath but lists its classes.
+                otherFiles.classpath(new ClasspathTypes(this::classpathClasses));
             }
         }
         return otherFiles;
+    }
+
+    /** The binary names of the classes on the classpath, as the file manager lists them. */
+    private Iterable<String> classpathClasses() {
+        List<String> names = new ArrayList<>();
+        try {
+            // A set that can change: Gradle's file manager takes kinds out of it.
+            for (JavaFileObject file : fileManager.list(StandardLocation.CLASS_PATH, "", EnumSet.of(JavaFileObject.Kind.CLASS), true)) {
+                names.add(fileManager.inferBinaryName(StandardLocation.CLASS_PATH, file));
+            }
+        } catch (IOException | RuntimeException e) {
+            // A classpath that cannot be listed has no import to suggest.
+        }
+        return names;
     }
 
     /**

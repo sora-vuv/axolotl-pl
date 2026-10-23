@@ -38,6 +38,10 @@ final class OtherFiles {
         classpath = new ClasspathTypes(entries);
     }
 
+    void classpath(ClasspathTypes types) {
+        classpath = types;
+    }
+
     String reword(String message) {
         Matcher noField = NO_FIELD.matcher(message);
         if (noField.find() && hasAccessor(noField.group(1), noField.group(2))) {
@@ -128,17 +132,25 @@ final class OtherFiles {
     }
 
     /**
-     * `grid.Grid` is on the classpath: `import grid.Grid`, or a choice of the first few classes of that name, top-level
-     * classes before nested ones such as Bean Validation's `NotNull.List`.
+     * `grid.Grid` is on the classpath: `import grid.Grid`, or a choice of the first few classes of that name, those
+     * another file of the build imports first, then top-level classes before nested ones such as Bean Validation's
+     * `NotNull.List`.
      */
-    private static String onClasspath(List<String> classes) {
+    private String onClasspath(List<String> classes) {
         if (classes.size() == 1) {
             return "`" + classes.getFirst() + "` is on the classpath: `import " + classes.getFirst() + "`";
         }
-        List<String> shown = classes.stream().sorted(Comparator.comparingLong(OtherFiles::nesting)).limit(3)
+        List<String> shown = classes.stream().sorted(Comparator.comparing((String c) -> !importedElsewhere(c))
+                        .thenComparingLong(OtherFiles::nesting)).limit(3)
                 .map(c -> "`import " + c + "`").toList();
         return "the classpath has " + classes.size() + " classes of that name; import one of them: " + String.join(", ", shown)
                 + (classes.size() > shown.size() ? ", ..." : "");
+    }
+
+    /** Whether a file of the build imports the class, as `io.grpc.Status` among the classes named `Status`. */
+    private boolean importedElsewhere(String qualifiedName) {
+        String line = "import " + qualifiedName + ";";
+        return sources.stream().anyMatch(s -> s.unit().javaSource().lines().anyMatch(l -> l.equals(line)));
     }
 
     /** How many classes a class is nested in, by the names that start with a capital: 0 for `grid.Grid`. */

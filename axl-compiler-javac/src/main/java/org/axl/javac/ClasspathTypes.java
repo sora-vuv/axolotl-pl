@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
@@ -24,10 +25,19 @@ final class ClasspathTypes {
     private static final Pattern ANONYMOUS = Pattern.compile("\\.\\d|\\.\\.|\\.$");
 
     private final List<Path> classpath;
+    // The binary names of the classes, `grid.Grid$Pos`, where the entries of the classpath are not known.
+    private final Supplier<Iterable<String>> binaryNames;
     private Map<String, Set<String>> bySimpleName;
 
     ClasspathTypes(List<Path> classpath) {
         this.classpath = List.copyOf(classpath);
+        this.binaryNames = List::of;
+    }
+
+    /** The classes a file manager lists, as one of a build tool lists the classpath it does not name in javac's options. */
+    ClasspathTypes(Supplier<Iterable<String>> binaryNames) {
+        this.classpath = List.of();
+        this.binaryNames = binaryNames;
     }
 
     /** The qualified names of the classes with this simple name, such as `grid.Grid.Pos` for `Pos`, sorted. */
@@ -55,6 +65,9 @@ final class ClasspathTypes {
             } catch (IOException | UncheckedIOException e) {
                 // An entry that cannot be read has no import to suggest.
             }
+        }
+        for (String name : binaryNames.get()) {
+            add(names, name.replace('.', '/') + ".class");
         }
         return names;
     }

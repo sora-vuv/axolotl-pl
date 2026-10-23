@@ -355,6 +355,15 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void namesTheClassOfTheClasspathThatAnUnknownNameMayMean() throws IOException {
+        Path main = project.resolve("app/src/main/axl/app/Main.axl");
+        Files.writeString(main, Files.readString(main).replace("println(title(\" Hello Axolotl \"))", "println(Slugs.slug(\"A b\"))"));
+        BuildResult result = gradle(":app:compileJava").buildAndFail();
+        assertTrue(result.getOutput().contains(main.toAbsolutePath() + ":7:13: error: unknown name `Slugs`; `core.Slugs` is on the "
+                + "classpath: `import core.Slugs` [AXL100]"), result.getOutput());
+    }
+
+    @Test
     void reportsTranslationErrorsWithAxlPath() throws IOException {
         Path main = project.resolve("app/src/main/axl/app/Main.axl");
         Files.writeString(main, Files.readString(main).replace("fn main() {", "fn main() {\n    return try title(\"x\")"));
