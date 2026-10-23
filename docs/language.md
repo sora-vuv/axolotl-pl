@@ -126,9 +126,8 @@ Common errors:
   overload or `constructor` to write.
 - An argument may carry the name of its parameter, `Order(id = "1", customer = c)`. Labels keep the order of the
   parameters, with no reordering, skipping or defaults, and may be left out on any argument. They are checked
-  against Axolotl declarations and against Java methods whose parameter names are known (Java sources, the JDK,
-  classes compiled with `-parameters`); a label is an error where the call's target or its names are not known.
-  Enum constants, `this(...)`, superclass arguments and pipe stages take none.
+  against the functions, constructors, withers and methods declared in `.axl` files of the build; a label on a call
+  of a Java method or constructor is an error. Enum constants, `this(...)`, superclass arguments and pipe stages take none.
 - Calls have no type arguments: `x.m<T>(args)` is an error; give the type to the value instead.
 - `main` starts the program and cannot be called.
 
@@ -205,7 +204,8 @@ Edge cases:
   has braces, like an `if` statement.
 - `for (x in xs) { ... }` goes over a `List`, a `Set`, any `Iterable` or an array. `x` is a `val`.
 - `for (i in 0 until n) { ... }` counts from 0 to n - 1, `for (i in 1..n)` from 1 to n and `for (i in n downTo 0)`
-  down to 0, each with an optional `step k`, such as `for (k in -d..d step 2)`.
+  down to 0, each with an optional `step k`, such as `for (k in -d..d step 2)`. `downTo` and `step` are deprecated:
+  they give a warning that shows the `while` loop that replaces them, and will be removed in a later version.
 - `break` leaves the loop around it and `continue` goes on with its next round, also from inside a `when` in the
   loop; they have no labels.
 - Statements end at the end of a line or at `;`. Two statements on one line need a `;` between them.
@@ -719,10 +719,8 @@ Edge cases:
   versions the build compiles against: a subtype or an enum constant that a library adds later reaches the `when` only
   at run time, where Java throws `MatchException`.
 
-Without a subject, `when { cond -> ...; else -> ... }` tests each condition in turn, as `if`/`else if` does, and
-narrows the same way: `when { shape is Circle && shape.radius > 0 -> ...; n in range -> ...; else -> ... }`. As a value
-it needs `else`, each branch holds its value alone, and it becomes a conditional expression. Several conditions in one
-branch are joined with `||`.
+A `when` compares its subject with constants or tests its type; other conditions are an `if` and `else if` chain,
+which gives a value too: `if (n < 10) "small" else if (n < 100) "medium" else "large"`.
 
 ## `if` as a value and `throw`
 

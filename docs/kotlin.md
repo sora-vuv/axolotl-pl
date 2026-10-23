@@ -10,11 +10,11 @@ Axolotl form; this page lists them in one place.
 | `fun f(x: Int): Int` | `fn f(x: Int) -> Int` |
 | `"Hello, $name"`, `"${a + b}"` | `"Hello, " + name`, `"" + (a + b)` (a template is an error or a warning) |
 | `p.copy(turns = p.turns + 1)` | `p.withTurns(p.turns + 1)`: every data class field has a wither |
-| `Order(id = "1", total = 5L)` | the same: labels are checked, in the order of the parameters |
+| `Order(id = "1", total = 5L)` | the same for Axolotl declarations, checked in the order of the parameters; on a Java call a label is an error |
 | `fun f(x: Int = 0)` | an overload, or a `constructor` that passes the default with `this(...)` (also in a data class) |
 | `a == b`, `a === b` | `a == b` compares values, as in Kotlin; there is no `===` |
-| `when { a > b -> ... }` | the same |
-| `when (x) { in 1..5 -> ... }` | `when { x >= 1 && x <= 5 -> ... }` |
+| `when { a > b -> ... }` | `if (a > b) ... else ...`: a `when` needs a subject |
+| `when (x) { in 1..5 -> ... }` | `if (x >= 1 && x <= 5) ... else ...` |
 | `object Config` | top-level `val` and `fn` in the file `Config.axl` |
 | `data object Look : Command` | `data class Look() : Command`, or an `enum` |
 | `companion object` | top-level functions and values of the file |
@@ -49,11 +49,7 @@ fn next(s: State, room: String) -> State = when (s) {
     is Won -> s
 }
 
-fn size(n: Int) -> String = when {
-    n < 10 -> "small"
-    n < 100 -> "medium"
-    else -> "large"
-}
+fn size(n: Int) -> String = if (n < 10) "small" else if (n < 100) "medium" else "large"
 
 fn main() {
     val m = Money(cents = 1250L, currency = "EUR")

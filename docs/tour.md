@@ -68,8 +68,8 @@ fn moved(p: Point) -> Point = p.withX(p.x + 1)
 ```
 
 A `data class` is a Java record: immutable, with `equals`, `hashCode` and `toString`. `Point(1, 2)` creates one,
-`p.x` reads a field, and a wither per field returns a changed copy. Arguments may carry labels, `Point(x = 1, y = 2)`,
-checked against the parameters in their order. See [Data classes](language.md#data-classes).
+`p.x` reads a field, and a wither per field returns a changed copy. Arguments of an Axolotl declaration may carry labels,
+`Point(x = 1, y = 2)`, checked against the parameters in their order. See [Data classes](language.md#data-classes).
 
 ## Sealed interfaces and `when`
 
@@ -86,8 +86,8 @@ fn area(shape: Shape) -> Double = when (shape) {
 ```
 
 `sealed` lists every implementation, so a `when` over them needs no `else`, and each branch reads the value as its
-own type. `when` also chooses by constant, `when { a > b -> ...; else -> ... }` without a subject is an `if` chain,
-and `if (c) a else b` gives a value too. See
+own type. `when` also chooses by constant, and `if (c) a else if (d) b else c`
+gives a value too. See
 [Sealed interfaces and `when`](language.md#type-tests-and-when).
 
 ## Classes and interfaces
