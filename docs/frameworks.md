@@ -94,6 +94,12 @@ through this constructor, so `["a", null]` for a `List<String>` and a missing `S
 `parameter tags[1] of the Request constructor must not be null`; Spring answers 400. Java would build the record with
 a null list without a word.
 
+The frameworks answer such a failure with a generic 400 that does not name the field (Quarkus REST with an empty body),
+and Bean Validation never runs, so `@NotNull` on a field without `?` can never report. For request bodies whose errors
+the client should see by field, declare the required fields with `?` and a constraint, `@NotNull val title: String?`,
+or `@NotBlank val title: String?`: Bean Validation then names each missing field, in Spring and in Quarkus, and the
+code reads the field after the validation with `!!` or a check.
+
 - A missing `Int`, `Long`, `Boolean` or `Double` field is not null but 0 or false, which Jackson decides:
   `spring.jackson.deserialization.fail-on-null-for-primitives=true` rejects both `null` and a missing value.
 - Micronaut Serialization leaves empty collections out of the JSON it writes (its default inclusion is `NON_EMPTY`),
