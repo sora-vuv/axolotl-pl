@@ -8,6 +8,9 @@ import org.jspecify.annotations.*;
         public Token {
             Nulls.param(ch, "ch");
         }
+        public Token withCh(Character ch) {
+            return new Token(ch);
+        }
     }
     public static boolean same(Character a, Character b) {
         Nulls.param(a, "a");

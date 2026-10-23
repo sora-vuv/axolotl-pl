@@ -40,6 +40,12 @@ import org.jspecify.annotations.*;
         }
     }
     public record Point(int x, int y) {
+        public Point withX(int x) {
+            return new Point(x, y);
+        }
+        public Point withY(int y) {
+            return new Point(x, y);
+        }
         @Override public String toString() {
             return "(" + x + ", " + y + ")";
         }

@@ -8,5 +8,8 @@ import org.jspecify.annotations.*;
         public Point {
             Nulls.param(name, "name");
         }
+        public Point withName(String name) {
+            return new Point(name);
+        }
     }
 }

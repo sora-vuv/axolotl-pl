@@ -304,6 +304,59 @@ class FormatterTest {
     }
 
     @Test
+    void spacesTheLabelsOfArguments() {
+        formats("""
+                package app
+
+                fn f() = Order(id="1",total =5L)
+                """, """
+                package app
+
+                fn f() = Order(id = "1", total = 5L)
+                """);
+    }
+
+    @Test
+    void indentsTheInitBlockOfADataClass() {
+        formats("""
+                package app
+
+                data class Money(val units: Long) {
+                init {
+                if (units<0L) { throw IllegalArgumentException("negative") }
+                }
+                }
+                """, """
+                package app
+
+                data class Money(val units: Long) {
+                    init {
+                        if (units < 0L) { throw IllegalArgumentException("negative") }
+                    }
+                }
+                """);
+    }
+
+    @Test
+    void formatsWhenWithoutSubject() {
+        formats("""
+                package app
+
+                fn f(n: Int)->String = when{
+                  n<0->"negative"
+                      else->{ "other" }
+                }
+                """, """
+                package app
+
+                fn f(n: Int) -> String = when {
+                    n < 0 -> "negative"
+                    else -> { "other" }
+                }
+                """);
+    }
+
+    @Test
     void writesConstructorsAsFunctions() {
         formats("""
                 package app

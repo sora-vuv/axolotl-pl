@@ -1,0 +1,63 @@
+package app
+
+import java.util.List
+
+sealed interface Shape
+
+data class Circle(val r: Int) : Shape
+
+data class Square(val side: Int) : Shape
+
+fn health(hp: Int) -> String = when {
+    hp <= 0 -> "dead"
+    hp < 30 -> "hurt"
+    else -> "fine"
+}
+
+fn describe(x: Shape) -> String {
+    return when {
+        x is Circle && x.r > 10 -> "big circle " + x.r
+        x is Circle -> "circle " + x.r
+        else -> "something else"
+    }
+}
+
+fn discount(total: Long, member: Boolean) -> Long {
+    val rate = when {
+        member && total > 1000L -> 15L
+        member -> { 5L }
+        total < 0L -> throw IllegalArgumentException("negative total")
+        else -> 0L
+    }
+    return total * rate / 100L
+}
+
+fn report(xs: List<Int>) {
+    var small = 0
+    for (x in xs) {
+        when {
+            x < 0 -> continue
+            x > 100 -> {
+                println("large " + x)
+                break
+            }
+            x < 10 -> small += 1
+            else -> println("plain " + x)
+        }
+    }
+    println("small " + small)
+}
+
+fn main() {
+    println(health(0) + " " + health(10) + " " + health(90))
+    println(describe(Circle(20)) + ", " + describe(Circle(2)) + ", " + describe(Square(1)))
+    println(discount(2000L, true))
+    println(discount(200L, true))
+    println(discount(200L, false))
+    report(List.of(1, -5, 50, 3, 500, 7))
+    val labels = List.of(1, 15, 30) |> map { n -> when { n < 10 -> "low"; n < 20 -> "mid"; else -> "high" } }
+    println(labels)
+    when {
+        labels.isEmpty() -> println("none")
+    }
+}

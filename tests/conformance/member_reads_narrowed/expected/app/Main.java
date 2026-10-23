@@ -6,16 +6,39 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Shape {}
-    public record Point(double x, double y) {}
+    public record Point(double x, double y) {
+        public Point withX(double x) {
+            return new Point(x, y);
+        }
+        public Point withY(double y) {
+            return new Point(x, y);
+        }
+    }
     public record Circle(double radius, Point center) implements Shape {
         public Circle {
             Nulls.param(center, "center");
         }
+        public Circle withRadius(double radius) {
+            return new Circle(radius, center);
+        }
+        public Circle withCenter(Point center) {
+            return new Circle(radius, center);
+        }
     }
-    public record Square(double side) implements Shape {}
+    public record Square(double side) implements Shape {
+        public Square withSide(double side) {
+            return new Square(side);
+        }
+    }
     public record Box<T extends @Nullable Object>(T item, String label) {
         public Box {
             Nulls.param(label, "label");
+        }
+        public Box<T> withItem(T item) {
+            return new Box<>(item, label);
+        }
+        public Box<T> withLabel(String label) {
+            return new Box<>(item, label);
         }
     }
     public static double area(Shape shape) {

@@ -11,6 +11,12 @@ import java.util.List;
             Nulls.elements(lines, "lines");
             Nulls.elements(replaced, "replaced");
         }
+        public ChangeDelta withLines(List<String> lines) {
+            return new ChangeDelta(lines, replaced);
+        }
+        public ChangeDelta withReplaced(List<String> replaced) {
+            return new ChangeDelta(lines, replaced);
+        }
     }
     public static int size(Delta d) {
         Nulls.param(d, "d");

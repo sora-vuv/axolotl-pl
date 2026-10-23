@@ -5,10 +5,18 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Option<T extends @Nullable Object> {}
-    public record Some<T extends @Nullable Object>(T value) implements Option<T> {}
+    public record Some<T extends @Nullable Object>(T value) implements Option<T> {
+        public Some<T> withValue(T value) {
+            return new Some<>(value);
+        }
+    }
     public record None<T extends @Nullable Object>() implements Option<T> {}
     public sealed interface Shape {}
-    public record Circle(double radius) implements Shape {}
+    public record Circle(double radius) implements Shape {
+        public Circle withRadius(double radius) {
+            return new Circle(radius);
+        }
+    }
     public record Dot() implements Shape {}
     public static String describe(Option<Integer> o) {
         Nulls.param(o, "o");

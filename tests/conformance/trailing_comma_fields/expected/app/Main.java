@@ -10,6 +10,12 @@ import org.jspecify.annotations.*;
         public Order {
             Nulls.param(id, "id");
         }
+        public Order withId(String id) {
+            return new Order(id, total);
+        }
+        public Order withTotal(int total) {
+            return new Order(id, total);
+        }
     }
     public static final class Counter {
         public final String name;

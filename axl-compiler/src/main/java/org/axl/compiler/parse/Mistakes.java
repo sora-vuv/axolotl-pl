@@ -107,6 +107,13 @@ final class Mistakes {
         if (placed != null) {
             return placed;
         }
+        // `else e -> continue` of an `attempt` value: the parser may stop at the `->`, which a condition of a `when` takes.
+        Token afterArrow = at.getType() == AxolotlLexer.ARROW ? SourceParser.nextToken(tokens, at) : null;
+        String exit = afterArrow != null && Set.of(AxolotlLexer.BREAK, AxolotlLexer.CONTINUE, AxolotlLexer.RETURN).contains(afterArrow.getType())
+                ? attemptExit(tokens, afterArrow, at) : null;
+        if (exit != null) {
+            return new Placed(afterArrow, exit);
+        }
         String message = switch (at.getType()) {
             case AxolotlLexer.LT -> typeParameters(tokens, previous);
             case AxolotlLexer.AT -> previous.getType() == AxolotlLexer.RETURN
@@ -665,7 +672,7 @@ final class Mistakes {
         // A `(` after a name or `>` opens a call, whose arguments may be named; any other `(` groups a value.
         boolean call = beforeName == AxolotlLexer.COMMA || type(beforeParen) == AxolotlLexer.IDENTIFIER
                 || type(beforeParen) == AxolotlLexer.GT;
-        return call ? "Axolotl has no named arguments; pass the values in the order of the parameters"
+        return call ? "a label names the parameter of the value after it, in the order of the parameters: `f(name = value)`"
                 : assignedValue(tokens, previous, paren);
     }
 

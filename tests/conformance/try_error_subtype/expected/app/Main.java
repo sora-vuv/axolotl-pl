@@ -13,10 +13,16 @@ import java.util.List;
         public BadDate {
             Nulls.param(text, "text");
         }
+        public BadDate withText(String text) {
+            return new BadDate(text);
+        }
     }
     public record TooEarly(LocalDate date) implements Problem {
         public TooEarly {
             Nulls.param(date, "date");
+        }
+        public TooEarly withDate(LocalDate date) {
+            return new TooEarly(date);
         }
     }
     public static Result<LocalDate, BadDate> parseDate(String text) {

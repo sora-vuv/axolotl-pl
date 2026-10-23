@@ -8,10 +8,17 @@ import java.util.Optional;
 @NullMarked public final class Main {
     private Main() {}
     public sealed interface Problem {}
-    public record NotFound(long id) implements Problem {}
+    public record NotFound(long id) implements Problem {
+        public NotFound withId(long id) {
+            return new NotFound(id);
+        }
+    }
     public record TooLong(String name) implements Problem {
         public TooLong {
             Nulls.param(name, "name");
+        }
+        public TooLong withName(String name) {
+            return new TooLong(name);
         }
     }
     public static final Map<Long, String> names = Map.of(1L, "ann", 2L, "bartholomew");

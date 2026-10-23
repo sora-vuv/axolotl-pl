@@ -10,7 +10,11 @@ import java.util.function.Supplier;
         String describe(String prefix);
     }
     public sealed interface Shape {}
-    public record Circle(double radius) implements Shape {}
+    public record Circle(double radius) implements Shape {
+        public Circle withRadius(double radius) {
+            return new Circle(radius);
+        }
+    }
     public enum Level implements Named, Shape {
         LOW("low", 1), HIGH("high", 10);
         public final String label;

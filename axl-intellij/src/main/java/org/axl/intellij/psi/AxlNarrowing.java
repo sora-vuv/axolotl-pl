@@ -39,6 +39,9 @@ final class AxlNarrowing {
         if (type == AxlElementTypes.WHEN_ARM) {
             return armType(parent, variable);
         }
+        if (type == AxlElementTypes.CONDITION_ARM) {
+            return conditionType(parent, child, variable);
+        }
         if (type == AxlElementTypes.IF || type == AxlElementTypes.CONDITIONAL) {
             List<AxlPsiElement> parts = PsiTreeUtil.getChildrenOfTypeAsList(parent, AxlPsiElement.class);
             int branch = parts.indexOf(child);
@@ -63,6 +66,26 @@ final class AxlNarrowing {
         }
         List<AxlType> types = PsiTreeUtil.getChildrenOfTypeAsList(arm, AxlType.class);
         return types.size() == 1 ? types.getFirst() : null;
+    }
+
+    /**
+     * In a branch of a `when` without a subject, as in the `if` and `else if` chain it reads as: where its condition holds
+     * and those of the branches before it do not.
+     */
+    private static @Nullable AxlType conditionType(PsiElement arm, PsiElement child, AxlVariable variable) {
+        AxlPsiElement condition = arm.getFirstChild().getNode().getElementType() == AxlTokenTypes.of(AxolotlLexer.ELSE)
+                ? null : PsiTreeUtil.getChildOfType(arm, AxlPsiElement.class);
+        if (child == condition) {
+            return null;
+        }
+        AxlType found = condition == null ? null : tested(condition, variable, true);
+        for (PsiElement before = arm.getPrevSibling(); found == null && before != null; before = before.getPrevSibling()) {
+            if (before.getNode().getElementType() == AxlElementTypes.CONDITION_ARM
+                    && before.getFirstChild().getNode().getElementType() != AxlTokenTypes.of(AxolotlLexer.ELSE)) {
+                found = tested(PsiTreeUtil.getChildOfType(before, AxlPsiElement.class), variable, false);
+            }
+        }
+        return found;
     }
 
     /** The type a condition tests the variable for, when the condition has the given outcome. */

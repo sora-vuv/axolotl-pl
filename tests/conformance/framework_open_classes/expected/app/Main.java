@@ -64,7 +64,14 @@ import org.springframework.transaction.annotation.Transactional;
         }
     }
     @Service public record Point(
-            int x, int y) {}
+            int x, int y) {
+        public Point withX(int x) {
+            return new Point(x, y);
+        }
+        public Point withY(int y) {
+            return new Point(x, y);
+        }
+    }
     public static void main(String[] args) {
         final var accounts = Proxies.around(new Accounts("ann"));
         System.out.println(accounts.describe() + ", " + accounts.count("a", "b"));

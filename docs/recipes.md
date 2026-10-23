@@ -65,11 +65,11 @@ val counts = HashMap<String, Int>()
 for (s in sales) {
     counts.merge(s.product, 1, Integer::sum)
 }
-val byProduct = sales.stream().collect(Collectors.groupingBy(Sale::product, Collectors.counting()))
-val sum = sales.stream().mapToLong({ it.amount }).sum()
+val byProduct = sales |> groupBy { it.product }
+val sum = sales |> map { it.amount } |> sum
 ```
 
-A lambda argument goes inside the parentheses, `mapToLong({ ... })`; only pipe stages take it bare
+A lambda argument of a method goes inside the parentheses, `xs.removeIf({ ... })`; only pipe stages take it bare
 (`sales |> filter { it.amount > 0 }`).
 
 ## Put an `Int` into a `Long` map
@@ -90,7 +90,7 @@ for (s in sales) {
 for (entry in totals.entrySet()) {
     println(entry.getKey() + ": " + entry.getValue())
 }
-println(String.join(", ", counts.keySet()))
+println(counts.keySet() |> join(", "))
 ```
 
 ## Read JSON with Jackson

@@ -60,6 +60,8 @@ public final class AxlElementTypes {
     public static final IElementType IS_CHECK = type("IS_CHECK");
     public static final IElementType WHEN = type("WHEN");
     public static final IElementType WHEN_ARM = type("WHEN_ARM");
+    /** A branch of a `when` without a subject: a condition or `else`, then the branch. */
+    public static final IElementType CONDITION_ARM = type("CONDITION_ARM");
     public static final IElementType ANNOTATION = type("ANNOTATION");
     public static final IElementType ANNOTATION_ARRAY = type("ANNOTATION_ARRAY");
     public static final IElementType CLASS_LITERAL = type("CLASS_LITERAL");

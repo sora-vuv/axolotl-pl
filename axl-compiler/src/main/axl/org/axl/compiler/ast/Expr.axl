@@ -49,15 +49,33 @@ fn integerValue(e: Expr) -> BigInteger? {
 
 /**
  * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is
- * `*xs`, whose elements are the values of a `vararg` parameter.
+ * `*xs`, whose elements are the values of a `vararg` parameter. labels: for each argument, the `name =` before it, or null.
  */
-data class Call(val pos: Pos, val target: Expr?, val name: String, val args: List<Expr>, val safe: Boolean, val spread: Boolean) : Expr
+data class Call(
+    val pos: Pos,
+    val target: Expr?,
+    val name: String,
+    val args: List<Expr>,
+    val safe: Boolean,
+    val spread: Boolean,
+    val labels: List<Label?>
+) : Expr
+
+/** `customer =` before an argument: the name of the parameter its value goes to, which the checker compares. */
+data class Label(val pos: Pos, val name: String)
 
 /**
  * `Name<T>(args)` or `Name<>(args)`. anonymous: `TypeReference<List<Book>>() {}`, an anonymous subclass without members,
  * which keeps its type arguments at run time for Jackson's `TypeReference` and Spring's `ParameterizedTypeReference`.
  */
-data class GenericNew(val pos: Pos, val type: String, val typeArgs: List<TypeRef>, val args: List<Expr>, val anonymous: Boolean) : Expr
+data class GenericNew(
+    val pos: Pos,
+    val type: String,
+    val typeArgs: List<TypeRef>,
+    val args: List<Expr>,
+    val anonymous: Boolean,
+    val labels: List<Label?>
+) : Expr
 
 data class MethodRef(val pos: Pos, val target: Expr, val name: String) : Expr
 

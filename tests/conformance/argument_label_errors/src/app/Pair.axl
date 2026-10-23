@@ -1,0 +1,5 @@
+package app
+
+class Pair(val left: Int, val right: Int) {
+    constructor(both: Int) = this(left = both, right = both)
+}

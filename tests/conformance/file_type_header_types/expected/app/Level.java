@@ -11,5 +11,8 @@ import java.util.function.Supplier;
         public Note {
             Nulls.param(text, "text");
         }
+        public Note withText(String text) {
+            return new Note(text);
+        }
     }
 }

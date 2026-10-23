@@ -1,0 +1,34 @@
+package app
+
+import java.util.List
+import java.util.Map
+import java.util.Set
+
+data class Line(val sku: String, val qty: Int, val cents: Long)
+
+data class Order(val id: String, val customer: String, val lines: List<Line>)
+
+fn main() {
+    val orders = List.of(
+        Order("1", "ann", List.of(Line("pen", 2, 150L), Line("ink", 1, 900L))),
+        Order("2", "bob", List.of(Line("pen", 5, 150L))),
+        Order("3", "ann", List.of()))
+    val lines = orders |> flatMap { it.lines() }
+    println(lines |> map { it.sku() } |> distinct)
+    val skus: Set<String> = lines |> map { it.sku() } |> toSet
+    println(skus)
+    println(orders |> map { it.id() } |> join(", "))
+    println(orders |> map { it.id() } |> join)
+    val byCustomer: Map<String, List<Order>> = orders |> groupBy { it.customer() }
+    for (entry in byCustomer.entrySet()) {
+        println(entry.getKey() + ": " + (entry.getValue() |> map { o -> o.id() } |> join("+")))
+    }
+    val pieces = lines |> map { it.qty() } |> sum
+    val cents = lines |> map { it.qty() * it.cents() } |> sum
+    val ratio = List.of(0.5, 0.25) |> sum
+    println("pieces " + pieces + ", cents " + cents + ", ratio " + ratio)
+    val none: List<Int> = List.of()
+    println(none |> sum)
+    println(none |> filter { it > 0 } |> toSet)
+    println(List.of(1, 2, 3) |> join(" < "))
+}

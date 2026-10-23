@@ -4,10 +4,13 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -275,6 +278,24 @@ import org.jspecify.annotations.Nullable;
     public static <T extends @Nullable Object> @Nullable T first(Iterator<T> items) {
         return items.hasNext() ? items.next() : null;
     }
+    // A pipe's `flatMap`: the lambda gives each element's collection, whose elements take its place.
+    public static <T extends @Nullable Object, R extends @Nullable Object> Function<T, Stream<? extends R>> flat(
+            Function<? super T, ? extends Collection<? extends R>> f) {
+        return value -> f.apply(value).stream();
+    }
+    // A pipe's `groupBy`: the elements by the key the lambda gives, in the order of the elements.
+    public static <T extends @Nullable Object, K> Map<K, List<T>> groupBy(Stream<T> items, Function<? super T, ? extends K> key) {
+        return items.collect(Collectors.groupingBy(key, LinkedHashMap::new, Collectors.toList()));
+    }
+    // A pipe's `sum` is `Nulls.sum(stream.reduce(Nulls::plus), 0)`: the reduction gives an Optional of the elements'
+    // own type, Integer, Long or Double, as its receiver is not an argument whose type Java infers from the method
+    // around it, and that type picks the overload of `plus` and of `sum`, which gives 0 for no elements.
+    public static int plus(int a, int b) { return a + b; }
+    public static long plus(long a, long b) { return a + b; }
+    public static double plus(double a, double b) { return a + b; }
+    public static int sum(Optional<Integer> total, int none) { return total.orElse(none); }
+    public static long sum(Optional<Long> total, long none) { return total.orElse(none); }
+    public static double sum(Optional<Double> total, double none) { return total.orElse(none); }
     // Wraps the stream of `|> filter { it != null }`: NullAway keeps the `?` of the elements through
     // Stream.filter, so the result could not be stored as a List<String>.
     public static <T> Stream<T> nonNulls(Stream<? extends @Nullable T> items) {

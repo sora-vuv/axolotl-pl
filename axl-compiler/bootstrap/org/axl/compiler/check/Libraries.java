@@ -16,6 +16,12 @@ import org.axl.compiler.ast.SourceFile;
             Nulls.param(name, "name");
             Nulls.param(shape, "shape");
         }
+        public Library withName(String name) {
+            return new Library(name, shape);
+        }
+        public Library withShape(ClassShape shape) {
+            return new Library(name, shape);
+        }
     }
     /** The class a name written in a file stands for, or null when no class of that name can be read. */
     public static @Nullable Library classNamed(SourceFile file, JavaClasses classes, String name) {

@@ -1,0 +1,15 @@
+package app
+
+data class Name(val text: String, val upper: Boolean) {
+    init {
+        text = text.trim()
+        if (text.isEmpty()) {
+            return
+        }
+        println(this)
+        println(shout())
+        println(withUpper(true))
+    }
+
+    fn shout() -> String = text.toUpperCase()
+}

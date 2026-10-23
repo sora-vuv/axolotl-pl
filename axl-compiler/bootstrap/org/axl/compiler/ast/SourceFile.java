@@ -23,4 +23,25 @@ import java.util.Map;
         Nulls.elements(decls, "decls");
         Nulls.entries(docs, "docs", true, true);
     }
+    public SourceFile withPath(String path) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
+    public SourceFile withClassName(String className) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
+    public SourceFile withPackagePos(@Nullable Pos packagePos) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
+    public SourceFile withPackageName(@Nullable String packageName) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
+    public SourceFile withImports(List<Import> imports) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
+    public SourceFile withDecls(List<Decl> decls) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
+    public SourceFile withDocs(Map<Pos, String> docs) {
+        return new SourceFile(path, className, packagePos, packageName, imports, decls, docs);
+    }
 }

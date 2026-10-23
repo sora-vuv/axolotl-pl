@@ -8,12 +8,30 @@ import java.util.Map;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Pair<A extends @Nullable Object, B extends @Nullable Object>(A first, B second) {}
+    public record Pair<A extends @Nullable Object, B extends @Nullable Object>(A first, B second) {
+        public Pair<A, B> withFirst(A first) {
+            return new Pair<>(first, second);
+        }
+        public Pair<A, B> withSecond(B second) {
+            return new Pair<>(first, second);
+        }
+    }
     public sealed interface Option<T extends @Nullable Object> {
         boolean present();
     }
-    public record Some<T extends @Nullable Object>(boolean present, T value) implements Option<T> {}
-    public record None<T extends @Nullable Object>(boolean present) implements Option<T> {}
+    public record Some<T extends @Nullable Object>(boolean present, T value) implements Option<T> {
+        public Some<T> withPresent(boolean present) {
+            return new Some<>(present, value);
+        }
+        public Some<T> withValue(T value) {
+            return new Some<>(present, value);
+        }
+    }
+    public record None<T extends @Nullable Object>(boolean present) implements Option<T> {
+        public None<T> withPresent(boolean present) {
+            return new None<>(present);
+        }
+    }
     public interface Repository<K extends @Nullable Object, V extends @Nullable Object> {
         String name();
         @Nullable V find(K key);

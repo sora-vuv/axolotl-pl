@@ -41,7 +41,8 @@ final class AxlExpressionTypes {
     /** Pipe stages after which the elements have the same type as before. */
     private static final Set<String> KEEPING = Set.of("filter", "peek", "sorted", "distinct", "limit", "skip");
     /** Stages that end a pipe. */
-    private static final Set<String> ENDING = Set.of("forEach", "anyMatch", "allMatch", "noneMatch", "count", "first");
+    private static final Set<String> ENDING = Set.of("forEach", "anyMatch", "allMatch", "noneMatch", "count", "first", "toSet",
+            "join", "groupBy", "sum");
 
     private AxlExpressionTypes() {}
 
@@ -306,8 +307,11 @@ final class AxlExpressionTypes {
         }
         PsiElementFactory factory = factory(pipe);
         return switch (ending) {
-            case "first" -> element;
+            case "first", "sum" -> element;
             case "count" -> factory.createTypeByFQClassName("java.lang.Long", pipe.getResolveScope());
+            case "join" -> factory.createTypeByFQClassName("java.lang.String", pipe.getResolveScope());
+            case "toSet" -> collectionOf(pipe, "java.util.Set", element);
+            case "groupBy" -> null;
             case "anyMatch", "allMatch", "noneMatch" -> factory.createTypeByFQClassName("java.lang.Boolean", pipe.getResolveScope());
             case "forEach" -> null;
             default -> listOf(pipe, element);
@@ -315,8 +319,12 @@ final class AxlExpressionTypes {
     }
 
     private static @Nullable PsiType listOf(PsiElement place, @Nullable PsiType element) {
-        PsiClass list = AxlResolver.findClass(place, "java.util.List");
-        return list == null || element == null ? null : factory(place).createType(list, element);
+        return collectionOf(place, "java.util.List", element);
+    }
+
+    private static @Nullable PsiType collectionOf(PsiElement place, String collection, @Nullable PsiType element) {
+        PsiClass found = AxlResolver.findClass(place, collection);
+        return found == null || element == null ? null : factory(place).createType(found, element);
     }
 
     /** The element type after a stage: the same after a filter, the result of the lambda after `map`. */

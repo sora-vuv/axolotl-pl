@@ -1,0 +1,5 @@
+package app
+
+import java.util.List
+
+fn first(xs: List<String>) -> List<String> = xs |> limit(n = 1)

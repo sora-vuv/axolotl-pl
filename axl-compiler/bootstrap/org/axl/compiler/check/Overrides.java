@@ -27,6 +27,15 @@ import org.axl.compiler.check.Implementations.Overridable;
             Nulls.param(method, "method");
             Nulls.param(through, "through");
         }
+        public JavaMethod withMethod(OverridableMethod method) {
+            return new JavaMethod(method, through, boxes);
+        }
+        public JavaMethod withThrough(TypeRef through) {
+            return new JavaMethod(method, through, boxes);
+        }
+        public JavaMethod withBoxes(boolean boxes) {
+            return new JavaMethod(method, through, boxes);
+        }
     }
     /** The methods a class can override of the Java classes and interfaces among its supertypes; not those of the build's types. */
     public static List<JavaMethod> javaMethods(SourceFile file, List<SourceFile> siblings, JavaClasses classes, List<TypeRef> supertypes) {

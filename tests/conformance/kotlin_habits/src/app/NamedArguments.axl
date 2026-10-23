@@ -3,5 +3,5 @@ package app
 fn greet(name: String, greeting: String) -> String = greeting + name
 
 fn main() {
-    println(greet(name = "a", greeting = "b"))
+    println(greet(greeting = "b", name = "a"))
 }

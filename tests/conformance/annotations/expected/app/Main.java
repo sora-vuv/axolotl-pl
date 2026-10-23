@@ -6,7 +6,14 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     @Marker("record") public record Point(
-            @Marker("x") int x, int y) {}
+            @Marker("x") int x, int y) {
+        public Point withX(int x) {
+            return new Point(x, y);
+        }
+        public Point withY(int y) {
+            return new Point(x, y);
+        }
+    }
     @Marker(value = "class", weight = 2, type = Integer.class, tags = {"a", "b"}) public static final class Counter {
         public final int start;
         @Marker("prop") public int count;

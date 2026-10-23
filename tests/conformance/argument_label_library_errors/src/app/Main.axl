@@ -1,0 +1,5 @@
+package app
+
+fn main() {
+    println(Lib.greet(name = "Bob", times = 2))
+}

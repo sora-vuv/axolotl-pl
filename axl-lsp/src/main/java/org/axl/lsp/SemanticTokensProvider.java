@@ -188,6 +188,11 @@ final class SemanticTokensProvider {
         if (names.parameters().contains(index)) {
             return "parameter";
         }
+        // `customer = c` in the parentheses of a call: a label, which names a parameter.
+        if (next != null && next.getType() == AxolotlLexer.ASSIGN && previous != null
+                && (previous.getType() == AxolotlLexer.LPAREN || previous.getType() == AxolotlLexer.COMMA)) {
+            return "parameter";
+        }
         String text = tokens.get(index).getText();
         boolean upperCase = Character.isUpperCase(text.charAt(0));
         // A name in capitals, such as `MAX_SIZE`, is a constant and not a type.
@@ -270,9 +275,10 @@ final class SemanticTokensProvider {
     }
 
     /**
-     * `data` before `class`, `in` in `for (x in xs)`, `use` before `(val` or parentheses a block follows, `vararg` before
-     * the name of a parameter, `late` before the `var` of a property, and `constructor(` starting a member of a
-     * class or after the annotations or `private` of a class's own constructor; all are ordinary names elsewhere.
+     * `data` before `class`, `init` before the block of a data class, `in` in `for (x in xs)`, `use` before `(val` or
+     * parentheses a block follows, `vararg` before the name of a parameter, `late` before the `var` of a property, and
+     * `constructor(` starting a member of a class or after the annotations or `private` of a class's own constructor; all
+     * are ordinary names elsewhere.
      */
     private static boolean isContextualKeyword(List<? extends Token> tokens, int index, Token next, Token previous) {
         String text = tokens.get(index).getText();
@@ -296,6 +302,9 @@ final class SemanticTokensProvider {
             return next != null && next.getLine() == tokens.get(index).getLine()
                     && (next.getType() == AxolotlLexer.VAR || next.getType() == AxolotlLexer.VAL);
         }
+        if (text.equals("init")) {
+            return next != null && next.getType() == AxolotlLexer.LBRACE && inDataClassBody(tokens, index);
+        }
         if (text.equals("vararg")) {
             int name = nextIndex(tokens, index);
             return type(tokens, name) == AxolotlLexer.IDENTIFIER && type(tokens, nextIndex(tokens, name)) == AxolotlLexer.COLON;
@@ -307,6 +316,29 @@ final class SemanticTokensProvider {
     }
 
     private static final Set<String> COUNT_WORDS = Set.of("until", "downTo", "step");
+
+    /** Whether the token at an index stands in the braces of a data class, not in a block inside them. */
+    private static boolean inDataClassBody(List<? extends Token> tokens, int index) {
+        int depth = 0;
+        for (int i = index - 1; i >= 0; i--) {
+            int type = tokens.get(i).getType();
+            if (type == AxolotlLexer.RBRACE) {
+                depth++;
+            } else if (type == AxolotlLexer.LBRACE && depth-- == 0) {
+                for (int j = i - 1; j > 0; j--) {
+                    int before = previousIndex(tokens, j);
+                    if (tokens.get(j).getType() == AxolotlLexer.CLASS && before >= 0 && tokens.get(before).getType() != AxolotlLexer.DOT) {
+                        return tokens.get(before).getText().equals("data");
+                    }
+                    if (tokens.get(j).getType() == AxolotlLexer.LBRACE || tokens.get(j).getType() == AxolotlLexer.RBRACE) {
+                        return false;
+                    }
+                }
+                return false;
+            }
+        }
+        return false;
+    }
 
     /** The index of the `)` that closes the `(` at open, or of the last token when none does. */
     private static int closingParen(List<? extends Token> tokens, int open) {

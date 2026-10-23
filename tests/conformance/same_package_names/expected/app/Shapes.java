@@ -5,8 +5,16 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Shapes {
     private Shapes() {}
     public sealed interface Shape {}
-    public record Circle(double r) implements Shape {}
-    public record Square(double side) implements Shape {}
+    public record Circle(double r) implements Shape {
+        public Circle withR(double r) {
+            return new Circle(r);
+        }
+    }
+    public record Square(double side) implements Shape {
+        public Square withSide(double side) {
+            return new Square(side);
+        }
+    }
     public enum Level { LOW, HIGH }
     public static final double unit = 1.0;
     public static double area(Shape s) {

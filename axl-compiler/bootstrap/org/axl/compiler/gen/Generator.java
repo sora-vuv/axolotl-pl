@@ -883,7 +883,8 @@ import org.axl.compiler.check.Whens;
                 ")" +
                 typeList(" implements ", dataClass.supertypes());
         emitDoc(dataClass.pos(), dataClass.fields());
-        if (dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
+        if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
+                dataClass.init() == null) {
             em.line(line, head + " {}");
             return;
         }
@@ -938,10 +939,14 @@ import org.axl.compiler.check.Whens;
     private Set<String> boxedFieldsOf(Decl.DataClass dataClass) {
         return Implementations.boxedFields(file, options.siblings(), options.classes(), dataClass);
     }
-    /** The checks of the fields in a compact constructor, then the methods, which read the fields by name as a class's do. */
+    /**
+     * The checks of the fields and the `init` block in a compact constructor, then the methods, which read the fields by name
+     * as a class's do.
+     */
     private void emitDataClassMethods(Decl.DataClass dataClass) {
         final var checked = checkedFields(dataClass);
-        if (!checked.isEmpty()) {
+        final var init = dataClass.init();
+        if (!checked.isEmpty() || init != null) {
             final var line = dataClass.pos().line();
             final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
             em.line(line, "public " + dataClass.name() + " {");
@@ -960,11 +965,60 @@ import org.axl.compiler.check.Whens;
                     }
                 }
             }
+            if (init != null) {
+                emitInit(dataClass, init);
+            }
+            em.dedent();
+            em.line((init == null ? line : init.end().line()), "}");
+        }
+        emitWithers(dataClass);
+        emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
+                boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()));
+    }
+    /** The statements of `init`, after the checks, where the fields are the parameters of the compact constructor. */
+    private void emitInit(Decl.DataClass dataClass, Stmt.Block init) {
+        resetCounters();
+        returnType = null;
+        resultTypeRef = null;
+        localTypes.clear();
+        elementTypes.clear();
+        boxedLocals.clear();
+        boxedLocals.addAll(boxedFieldsOf(dataClass));
+        collectionLocals.clear();
+        for (final var f : dataClass.fields()) {
+            localTypes.put(f.name(), f.type());
+        }
+        functionVariables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+        emitStatements(init.statements());
+        functionVariables = Set.of();
+    }
+    /**
+     * `withRoom(room)` for each field: a copy of the record with that field changed, `state.withRoom(next).withTurns(n)`,
+     * which Java code calls as well. The constructor checks the new value as it checks the others. Only its file sees a
+     * private data class, which gets the ones the file uses.
+     */
+    private void emitWithers(Decl.DataClass dataClass) {
+        final var boxed = boxedFieldsOf(dataClass);
+        final var typeArgs = Nulls.stream(dataClass.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+        final var self = dataClass.name() + ((typeArgs.isEmpty() ? "" : "<" + String.join(", ", typeArgs) + ">"));
+        final var created = dataClass.name() + ((typeArgs.isEmpty() ? "" : "<>"));
+        final var names = Nulls.stream(dataClass.fields()).map(Nulls.asGiven(f -> f.name())).toList();
+        for (final var f : witherFields(dataClass)) {
+            final var line = f.pos().line();
+            final var type = (boxed.contains(f.name()) ? boxedType(memberType(f)) : javaType(memberType(f)));
+            em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {");
+            em.indent();
+            em.line(line, "return new " + created + "(" + String.join(", ", names) + ");");
             em.dedent();
             em.line(line, "}");
         }
-        emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
-                boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()));
+    }
+    private List<Expr.Param> witherFields(Decl.DataClass dataClass) {
+        if (!dataClass.isPrivate()) {
+            return dataClass.fields();
+        }
+        final var used = References.usedNames(file, options.classes());
+        return Nulls.stream(dataClass.fields()).filter(f -> used.contains(Decl.witherName(f.name()))).toList();
     }
     /** The methods of a data class or an enum, which read the fields by name. */
     private void emitBodyMethods(List<TypeRef> supertypes, List<Decl.Function> methods, boolean isPrivate,
@@ -2574,7 +2628,9 @@ import org.axl.compiler.check.Whens;
             return (target == null ? null : new TypeRef(target.pos(), target.name(), target.args(), false, target.annotations()));
         }
         if (inner instanceof Expr.Conditional inner$4) {
-            return commonBranchType(typeOf(inner$4.then()), typeOf(inner$4.otherwise()), inner$4);
+            final var thrown = Lifts.thrownBranch(inner$4);
+            return (thrown == null ? commonBranchType(typeOf(inner$4.then()), typeOf(inner$4.otherwise()), inner$4) :
+                    typeOf((withoutParens(inner$4.then()) instanceof Expr.Throw ? inner$4.otherwise() : inner$4.then())));
         }
         final var fromMap = mapGet(inner);
         if (fromMap != null) {
@@ -3062,7 +3118,7 @@ import org.axl.compiler.check.Whens;
             return COLLECTION_NAMES.contains(e$1.type().substring(e$1.type().lastIndexOf('.') + 1));
         }
         if (e instanceof Expr.Pipe e$2) {
-            return !(Nulls.stream(e$2.stages()).anyMatch(s -> Checker.TERMINAL_STAGES.contains(s.name())));
+            return !(Nulls.stream(e$2.stages()).anyMatch(s -> Checker.TERMINAL_STAGES.contains(s.name()) && !s.name().equals("toSet")));
         }
         return isCollectionFactory(e);
     }
@@ -3274,7 +3330,7 @@ import org.axl.compiler.check.Whens;
         }
     }
     private String conditionalCode(Expr.Conditional c, boolean inLambda) {
-        return conditional(exprIn(c.condition(), inLambda), c, inLambda);
+        return (Lifts.throwsInChain(c) ? throwingChain(c, inLambda) : conditional(exprIn(c.condition(), inLambda), c, inLambda));
     }
     /** The branches are evaluated only when chosen, so they stay expressions; the checker keeps `try` out. */
     private String conditional(String condition, Expr.Conditional c, boolean inLambda) {
@@ -3288,6 +3344,46 @@ import org.axl.compiler.check.Whens;
         final var thenLine = startLine(c.then());
         final var head = joined("(" + condition, " ? ", boxedBranch(thenCode, c.then(), branches), c.pos().line(), thenLine);
         return joined(head, " : ", boxedBranch(otherwise, c.otherwise(), branches), thenLine, startLine(c.otherwise())) + ")";
+    }
+    /**
+     * An `if` value with a branch that throws where it cannot go before the statement: inside an expression that is not
+     * split into statements, such as a lambda of one expression, or after a test that must come first, as in the
+     * `if (a) 1 else if (b) throw Bad() else 2` a `when` without a subject gives. A switch expression whose block is the
+     * `if` statement, whose branches yield the values or throw.
+     */
+    private String throwingChain(Expr.Conditional c, boolean inLambda) {
+        final var line = c.pos().line();
+        final var chain = ifOf(c);
+        for (final var tail : java.util.Objects.requireNonNull(Whens.ifValues(chain))) {
+            ifTails.put(tail, WhenForm.VALUE);
+        }
+        final var outer = em;
+        final var outerCopied = readsCopies;
+        em = new Emitter();
+        readsCopies = readsCopies || inLambda;
+        em.line(line, "switch (0) {");
+        em.indent();
+        em.line(line, "default -> {");
+        em.indent();
+        statement(chain);
+        em.dedent();
+        em.line(blockEnd(chain), "}");
+        em.dedent();
+        em.line(blockEnd(chain), "}");
+        final var code = em.inlined();
+        em = outer;
+        readsCopies = outerCopied;
+        return code;
+    }
+    /** The `if` statement an `if` value reads as, with each value alone in its branch. */
+    private Stmt.If ifOf(Expr.Conditional c) {
+        final var otherwise = withoutParens(c.otherwise());
+        return new If(c.pos(), c.condition(), branchBlock(c.then()), (otherwise instanceof Expr.Conditional otherwise$1 ? ifOf(otherwise$1) : branchBlock(otherwise)));
+    }
+    private Stmt.Block branchBlock(Expr value) {
+        final var inner = withoutParens(value);
+        final Stmt stmt = (inner instanceof Expr.Conditional inner$1 ? ifOf(inner$1) : new ExprStmt(value.pos(), value));
+        return new Block(value.pos(), List.of(stmt), value.pos());
     }
     /** The code of a branch, whose type is noted while the names it uses are narrowed; boxedBranch reads it later. */
     private String remembered(Expr branch, boolean inLambda) {
@@ -4478,7 +4574,10 @@ import org.axl.compiler.check.Whens;
                 return pipeLifted(line, e$13);
             }
             case Expr.Conditional e$14 -> {
-                return new Lifted(conditional(withNullTests(lifted(line, e$14.condition()).code(), e$14.condition()), e$14, false), false);
+                final var thrown = Lifts.thrownBranch(e$14);
+                return (thrown != null ? liftedThrowing(line, e$14, thrown) :
+                        (Lifts.throwsInChain(e$14) ? new Lifted(throwingChain(e$14, false), false) :
+                        new Lifted(conditional(withNullTests(lifted(line, e$14.condition()).code(), e$14.condition()), e$14, false), false)));
             }
             case Expr.Is e$15 -> {
                 return new Lifted(liftedTypeCheck(line, e$15), false);
@@ -4487,6 +4586,31 @@ import org.axl.compiler.check.Whens;
                 throw new IllegalStateException("nothing to lift in " + e);
             }
         }
+    }
+    /**
+     * `val n = if (s.isEmpty()) throw Bad() else s.length()`: the test and its `throw` come first as an `if` statement, as
+     * Java writes them, and the other branch is the value, where the names stay narrowed as after the test.
+     */
+    private Lifted liftedThrowing(int line, Expr.Conditional c, Expr.Throw thrown) {
+        final var thenThrows = withoutParens(c.then()) instanceof Expr.Throw;
+        final var condition = lifted(line, c.condition()).code();
+        em.line(line, "if (" + ((thenThrows ? condition : negated(condition))) + ") {");
+        emitThrown(thrown, (thenThrows ? whenTrue(c.condition()) : otherwiseOf(c.condition())));
+        em.line(line, "}");
+        final var value = (thenThrows ? c.otherwise() : c.then());
+        final var narrowing = (thenThrows ? otherwiseOf(c.condition()) : whenTrue(c.condition()));
+        return new Lifted(narrowedValue(narrowing, () -> lifted(Math.max(line, startLine(value)), value).code()), false);
+    }
+    private void emitThrown(Expr.Throw thrown, Map<String, String> narrowing) {
+        final var at = thrown.pos().line();
+        em.indent();
+        narrowed(narrowing, () -> em.line(at, "throw " + lifted(at, thrown.value()).code() + ";"));
+        em.dedent();
+    }
+    /** The names a condition narrows where it is false, as in the `else` of an `if`. */
+    private Map<String, String> otherwiseOf(Expr condition) {
+        final var negated = whenFalse(condition);
+        return (negated.isEmpty() ? otherCase(condition) : negated);
     }
     private Lifted liftedWhen(int line, Expr.When w) {
         final var temp = newTemp();
@@ -4967,6 +5091,22 @@ import org.axl.compiler.check.Whens;
             case "first" -> {
                 sb.insert(0, "Nulls.first(").append(".iterator())");
             }
+            case "flatMap" -> {
+                sb.append(".flatMap(Nulls.flat(").append(lambdaText).append("))");
+            }
+            case "toSet" -> {
+                sb.insert(0, "new java.util.LinkedHashSet<>(").append(".toList())");
+            }
+            case "groupBy" -> {
+                sb.insert(0, "Nulls.groupBy(").append(", ").append(lambdaText).append(")");
+            }
+            case "join" -> {
+                sb.append(".map(Object::toString).collect(java.util.stream.Collectors.joining(")
+                        .append((stage.args().isEmpty() ? "" : arg.apply(stage.args().getFirst()))).append("))");
+            }
+            case "sum" -> {
+                sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)");
+            }
             case "map" -> {
                 final var given = analysis.mapResultTypes().get(stage);
                 final var written = (targetElement == null || targetElement.nullable() || targetElement.name().equals(TypeRef.ANY) ? null :
@@ -5152,6 +5292,12 @@ import org.axl.compiler.check.Whens;
     public record Lifted(String code, boolean pure) {
         public Lifted {
             Nulls.param(code, "code");
+        }
+        public Lifted withCode(String code) {
+            return new Lifted(code, pure);
+        }
+        public Lifted withPure(boolean pure) {
+            return new Lifted(code, pure);
         }
     }
     public static GeneratedUnit generate(String sourcePath, SourceFile file, Analysis analysis, Options options,
@@ -5901,6 +6047,12 @@ import org.axl.compiler.check.Whens;
         public Pattern {
             Nulls.param(label, "label");
             Nulls.param(marker, "marker");
+        }
+        public Pattern withLabel(String label) {
+            return new Pattern(label, marker);
+        }
+        public Pattern withMarker(String marker) {
+            return new Pattern(label, marker);
         }
     }
 }

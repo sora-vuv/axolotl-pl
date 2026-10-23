@@ -563,6 +563,21 @@ final class Messages {
         return similar == null ? "" : "; did you mean `" + similar + "`?";
     }
 
+    /** Kotlin's `p.copy(...)`: a data class has a method for each field that returns a copy with that field changed. */
+    private static String copyHint(String location, String type, String[] javaLines) {
+        Pattern wither = Pattern.compile("^\\s+public " + Pattern.quote(type) + "(?:<[^(]*>)? (with\\w+)\\(");
+        List<String> withers = Arrays.stream(javaLines).map(wither::matcher).filter(Matcher::find).map(m -> m.group(1)).limit(2).toList();
+        if (withers.isEmpty()) {
+            return ": a data class has no `copy`, but each field `name` has a method `withName(value)` that returns a copy with that "
+                    + "field changed";
+        }
+        int ofType = location.indexOf(" of type ");
+        String receiver = location.startsWith("variable ") && ofType > 0 ? location.substring("variable ".length(), ofType) : "p";
+        String example = withers.stream().map(w -> "." + w + "(...)").collect(Collectors.joining("", "`" + receiver, "`"));
+        return ": a data class has no `copy`, but each of its fields has a method that returns a copy with that field changed, as in "
+                + example;
+    }
+
     /** `Pointt` for `Point`: a type of the file, then a type Axolotl or the JDK has. */
     private static String unknownType(String symbol, String text, String[] javaLines) {
         if (symbol.equals("Array") && text.contains("static void main(")) {
@@ -613,6 +628,15 @@ final class Messages {
      * warnings that follow from another one about the .axl file axlSource.
      */
     static boolean ignored(String message, String javaText, String axlSource) {
+        // `when { x < 0 -> continue ... }` at the end of a loop becomes an `if` chain whose `continue` Java finds redundant.
+        if (message.startsWith("[RedundantControlFlow]") && axlSource.contains("->")) {
+            return true;
+        }
+        // The error about the overloads of `Nulls.sum` says it for a pipe's `sum`.
+        if (message.startsWith("incompatible types: invalid method reference") && message.contains("found for plus(")
+                && javaText.contains(".reduce(Nulls::plus), 0)")) {
+            return true;
+        }
         Matcher unused = UNUSED_LOCAL.matcher(message);
         if (!unused.find()) {
             return ignored(message);
@@ -1481,6 +1505,14 @@ final class Messages {
         if (noSuitable.find() && noSuitable.group(1).matches("println|print") && splitTopLevel(noSuitable.group(2)).size() > 1) {
             return "`" + noSuitable.group(1) + "` takes one value; join them with `+`, as in `println(a + \" \" + b)`";
         }
+        // `|> sum` is `Nulls.sum(stream.reduce(Nulls::plus), 0)`, whose overloads take Integer, Long and Double elements.
+        if (noSuitable.find(0) && noSuitable.group(1).equals("sum") && text.contains(".reduce(Nulls::plus), 0)")
+                && noSuitable.group(2).contains("Optional<")) {
+            String total = noSuitable.group(2);
+            String elements = simpleNames(axlType(total.substring(total.indexOf("Optional<") + "Optional<".length(), total.lastIndexOf('>'))));
+            return "`sum` adds `Int`, `Long` or `Double` elements, and these are `" + elements + "`; for others, reduce the "
+                    + "stream, as in `xs.stream().reduce(BigDecimal.ZERO, { a, b -> a.add(b) })`";
+        }
         // The source of a pipe whose type the translator does not know is passed to Nulls.stream.
         if (noSuitable.find(0) && noSuitable.group(1).equals("stream") && message.contains("axl.lang.Nulls.")
                 && splitTopLevel(noSuitable.group(2)).size() == 1) {
@@ -1576,6 +1608,10 @@ final class Messages {
                     ? propertyType(javaLines, simpleNames(axlType(owner)).replaceAll("<.*", ""), name) : null;
             if (property != null) {
                 return memberOwner(location) + " has no method `" + symbol + "`" + propertyHint(location, name, simpleNames(axlType(owner)));
+            }
+            if (unknown.group(1).equals("method") && name.equals("copy") && !inThisFile) {
+                return memberOwner(location) + " has no method `" + withoutLambdas(symbol) + "`"
+                        + copyHint(location, simpleNames(axlType(owner)).replaceAll("<.*", ""), javaLines);
             }
             String parameterHint = unknown.group(1).equals("method") && !inThisFile
                     ? untypedParameterHint(location, text, name, symbol.equals(name + "()"), javaLines) : null;

@@ -1,4 +1,4 @@
-AXL017 app/Main.axl:8:6: error: `Names` does not give `val code: Int`, which the interface `Coded` requires; add it to its fields
+AXL017 app/Main.axl:8:6: error: `Names` does not give `val code: Int`, which the interface `Coded` requires; add it to its fields, or compute it in a method `fn code() -> Int`
 AXL017 app/Main.axl:8:6: error: `Names` does not give `fn describe() -> String`, which the interface `Coded` requires; add the method
 AXL010 app/Main.axl:11:8: error: `name` is a method every Java enum has, which cannot be replaced; give the method another name
 AXL010 app/Main.axl:12:8: error: `ordinal` is a method every Java enum has, which cannot be replaced; give the method another name

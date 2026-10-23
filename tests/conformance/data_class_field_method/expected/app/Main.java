@@ -13,10 +13,22 @@ import java.util.List;
         public Insert {
             Nulls.elements(lines, "lines");
         }
+        public Insert withPosition(int position) {
+            return new Insert(position, lines);
+        }
+        public Insert withLines(List<String> lines) {
+            return new Insert(position, lines);
+        }
     }
     public record Delete(int position, List<String> lines) implements Delta {
         public Delete {
             Nulls.elements(lines, "lines");
+        }
+        public Delete withPosition(int position) {
+            return new Delete(position, lines);
+        }
+        public Delete withLines(List<String> lines) {
+            return new Delete(position, lines);
         }
     }
     public interface Keyed<K extends @Nullable Object> {
@@ -27,6 +39,12 @@ import java.util.List;
         public Entry {
             Nulls.param(key, "key");
             Nulls.param(label, "label");
+        }
+        public Entry withKey(String key) {
+            return new Entry(key, label);
+        }
+        public Entry withLabel(String label) {
+            return new Entry(key, label);
         }
     }
     public static int size(Delta d) {

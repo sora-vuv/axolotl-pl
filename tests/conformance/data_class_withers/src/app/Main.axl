@@ -1,0 +1,30 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+
+data class Player(val room: String, val items: List<String>, val hp: Int, val note: String?)
+
+data class Box<T>(val value: T, val label: String)
+
+// Only its file sees a private data class, which gets the withers the file calls.
+private data class Pair(val left: Int, val right: Int)
+
+fn take(p: Player, item: String) -> Player {
+    val items = ArrayList<String>(p.items)
+    items.add(item)
+    return p.withItems(items)
+}
+
+fn main() {
+    val start = Player("hall", List.of(), 10, null)
+    val next = take(start.withRoom("cellar").withHp(start.hp - 3), "lamp")
+    println(start)
+    println(next)
+    println(next.withNote("tired").withNote(null))
+    val box = Box<String>("x", "first")
+    val relabelled: Box<String> = box.withLabel("second")
+    println(relabelled.withValue("y"))
+    println(JavaCaller.hurt(next))
+    println(Pair(1, 2).withRight(3))
+}

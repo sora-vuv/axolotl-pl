@@ -34,6 +34,12 @@ import java.util.List;
             Nulls.param(name, "name");
             Nulls.elements(tags, "tags");
         }
+        public Person withName(String name) {
+            return new Person(name, tags);
+        }
+        public Person withTags(List<String> tags) {
+            return new Person(name, tags);
+        }
     }
     public static final class Robot implements Named {
         public final String name;
@@ -73,11 +79,17 @@ import java.util.List;
         }
     }
     public record Square(double side) implements Shape {
+        public Square withSide(double side) {
+            return new Square(side);
+        }
         @Override public double area() {
             return side * side;
         }
     }
     public record Dot(int x) implements Shape {
+        public Dot withX(int x) {
+            return new Dot(x);
+        }
         @Override public double area() {
             return 0.0;
         }

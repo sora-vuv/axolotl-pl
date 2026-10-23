@@ -12,6 +12,9 @@ import app.Model.Some;
         public Tag {
             Nulls.param(label, "label");
         }
+        public Tag withLabel(String label) {
+            return new Tag(label);
+        }
     }
     public static List<String> all() {
         return List.of("ada", "bob");

@@ -4,7 +4,11 @@ import org.jspecify.annotations.*;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Box<T extends @Nullable Object>(T value) {}
+    public record Box<T extends @Nullable Object>(T value) {
+        public Box<T> withValue(T value) {
+            return new Box<>(value);
+        }
+    }
     public static String greet(@Nullable String name) {
         return "Hello, " + Nulls.<String>or(name, () -> "stranger");
     }

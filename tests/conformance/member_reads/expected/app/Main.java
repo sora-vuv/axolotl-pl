@@ -16,6 +16,15 @@ import java.util.Map;
         public Person {
             Nulls.param(name, "name");
         }
+        public Person withName(String name) {
+            return new Person(name, nick, boss);
+        }
+        public Person withNick(@Nullable String nick) {
+            return new Person(name, nick, boss);
+        }
+        public Person withBoss(@Nullable Person boss) {
+            return new Person(name, nick, boss);
+        }
     }
     public static final class Robot implements Named {
         public final String name;
@@ -36,6 +45,12 @@ import java.util.Map;
         public Team {
             Nulls.param(lead, "lead");
             Nulls.elements(members, "members");
+        }
+        public Team withLead(Person lead) {
+            return new Team(lead, members);
+        }
+        public Team withMembers(List<Person> members) {
+            return new Team(lead, members);
         }
     }
     public static String byParam(Person p) {

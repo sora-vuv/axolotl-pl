@@ -12,7 +12,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Ping(int n) {}
+    public record Ping(int n) {
+        public Ping withN(int n) {
+            return new Ping(n);
+        }
+    }
     public static final class Beans {
         private final AtomicInteger seen = new AtomicInteger();
         @Produces private Clock clock() {

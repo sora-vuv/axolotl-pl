@@ -6,7 +6,11 @@ import java.util.function.Function;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Box<T extends @Nullable Object>(T item) {}
+    public record Box<T extends @Nullable Object>(T item) {
+        public Box<T> withItem(T item) {
+            return new Box<>(item);
+        }
+    }
     public static @Nullable Class<?> asClass(Object o) {
         Nulls.param(o, "o");
         if (o instanceof Class<?> o$1) {

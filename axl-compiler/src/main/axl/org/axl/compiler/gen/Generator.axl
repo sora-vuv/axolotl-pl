@@ -937,7 +937,8 @@ class Generator(
             typeParamList(dataClass.typeParams()) + "(" + parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) + ")" +
             typeList(" implements ", dataClass.supertypes())
         emitDoc(dataClass.pos(), dataClass.fields())
-        if (dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty()) {
+        if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
+                dataClass.init() == null) {
             em.line(line, head + " {}")
             return
         }
@@ -996,10 +997,14 @@ class Generator(
     private fn boxedFieldsOf(dataClass: Decl.DataClass) -> Set<String> =
         Implementations.boxedFields(file, options.siblings(), options.classes(), dataClass)
 
-    /** The checks of the fields in a compact constructor, then the methods, which read the fields by name as a class's do. */
+    /**
+     * The checks of the fields and the `init` block in a compact constructor, then the methods, which read the fields by name
+     * as a class's do.
+     */
     private fn emitDataClassMethods(dataClass: Decl.DataClass) {
         val checked = checkedFields(dataClass)
-        if (!checked.isEmpty()) {
+        val init = dataClass.init()
+        if (!checked.isEmpty() || init != null) {
             val line = dataClass.pos().line()
             val variables = nullableVariablesOf(dataClass.typeParams(), Set.of())
             em.line(line, "public " + dataClass.name() + " {")
@@ -1018,11 +1023,63 @@ class Generator(
                     }
                 }
             }
+            if (init != null) {
+                emitInit(dataClass, init)
+            }
+            em.dedent()
+            em.line(if (init == null) line else init.end().line(), "}")
+        }
+        emitWithers(dataClass)
+        emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
+            boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()))
+    }
+
+    /** The statements of `init`, after the checks, where the fields are the parameters of the compact constructor. */
+    private fn emitInit(dataClass: Decl.DataClass, init: Stmt.Block) {
+        resetCounters()
+        returnType = null
+        resultTypeRef = null
+        localTypes.clear()
+        elementTypes.clear()
+        boxedLocals.clear()
+        boxedLocals.addAll(boxedFieldsOf(dataClass))
+        collectionLocals.clear()
+        for (f in dataClass.fields()) {
+            localTypes.put(f.name(), f.type())
+        }
+        functionVariables = nullableVariablesOf(dataClass.typeParams(), Set.of())
+        emitStatements(init.statements())
+        functionVariables = Set.of()
+    }
+
+    /**
+     * `withRoom(room)` for each field: a copy of the record with that field changed, `state.withRoom(next).withTurns(n)`,
+     * which Java code calls as well. The constructor checks the new value as it checks the others. Only its file sees a
+     * private data class, which gets the ones the file uses.
+     */
+    private fn emitWithers(dataClass: Decl.DataClass) {
+        val boxed = boxedFieldsOf(dataClass)
+        val typeArgs = dataClass.typeParams() |> map { p -> p.name() }
+        val self = dataClass.name() + (if (typeArgs.isEmpty()) "" else "<" + String.join(", ", typeArgs) + ">")
+        val created = dataClass.name() + (if (typeArgs.isEmpty()) "" else "<>")
+        val names = dataClass.fields() |> map { f -> f.name() }
+        for (f in witherFields(dataClass)) {
+            val line = f.pos().line()
+            val type = if (boxed.contains(f.name())) boxedType(memberType(f)) else javaType(memberType(f))
+            em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {")
+            em.indent()
+            em.line(line, "return new " + created + "(" + String.join(", ", names) + ");")
             em.dedent()
             em.line(line, "}")
         }
-        emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
-            boxedFieldsOf(dataClass), withThis(fieldTypes(dataClass.fields()), dataClass.name(), dataClass.typeParams()))
+    }
+
+    private fn witherFields(dataClass: Decl.DataClass) -> List<Expr.Param> {
+        if (!dataClass.isPrivate()) {
+            return dataClass.fields()
+        }
+        val used = References.usedNames(file, options.classes())
+        return dataClass.fields() |> filter { f -> used.contains(Decl.witherName(f.name())) }
     }
 
     /** The methods of a data class or an enum, which read the fields by name. */
@@ -2693,7 +2750,9 @@ class Generator(
         // Nested `if` values over locals: without a type each level is boxed by a generic call, which
         // javac infers again at every level.
         if (inner is Expr.Conditional) {
-            return commonBranchType(typeOf(inner.then()), typeOf(inner.otherwise()), inner)
+            val thrown = Lifts.thrownBranch(inner)
+            return if (thrown == null) commonBranchType(typeOf(inner.then()), typeOf(inner.otherwise()), inner)
+                else typeOf(if (withoutParens(inner.then()) is Expr.Throw) inner.otherwise() else inner.then())
         }
         val fromMap = mapGet(inner)
         if (fromMap != null) {
@@ -3181,7 +3240,7 @@ class Generator(
             return COLLECTION_NAMES.contains(e.type().substring(e.type().lastIndexOf('.') + 1))
         }
         if (e is Expr.Pipe) {
-            return !(e.stages() |> anyMatch { s -> Checker.TERMINAL_STAGES.contains(s.name()) })
+            return !(e.stages() |> anyMatch { s -> Checker.TERMINAL_STAGES.contains(s.name()) && !s.name().equals("toSet") })
         }
         return isCollectionFactory(e)
     }
@@ -3410,7 +3469,7 @@ class Generator(
     }
 
     private fn conditionalCode(c: Expr.Conditional, inLambda: Boolean) -> String =
-        conditional(exprIn(c.condition(), inLambda), c, inLambda)
+        if (Lifts.throwsInChain(c)) throwingChain(c, inLambda) else conditional(exprIn(c.condition(), inLambda), c, inLambda)
 
     /** The branches are evaluated only when chosen, so they stay expressions; the checker keeps `try` out. */
     private fn conditional(condition: String, c: Expr.Conditional, inLambda: Boolean) -> String {
@@ -3424,6 +3483,49 @@ class Generator(
         val thenLine = startLine(c.then())
         val head = joined("(" + condition, " ? ", boxedBranch(thenCode, c.then(), branches), c.pos().line(), thenLine)
         return joined(head, " : ", boxedBranch(otherwise, c.otherwise(), branches), thenLine, startLine(c.otherwise())) + ")"
+    }
+
+    /**
+     * An `if` value with a branch that throws where it cannot go before the statement: inside an expression that is not
+     * split into statements, such as a lambda of one expression, or after a test that must come first, as in the
+     * `if (a) 1 else if (b) throw Bad() else 2` a `when` without a subject gives. A switch expression whose block is the
+     * `if` statement, whose branches yield the values or throw.
+     */
+    private fn throwingChain(c: Expr.Conditional, inLambda: Boolean) -> String {
+        val line = c.pos().line()
+        val chain = ifOf(c)
+        for (tail in Whens.ifValues(chain)!!) {
+            ifTails.put(tail, WhenForm.VALUE)
+        }
+        val outer = em
+        val outerCopied = readsCopies
+        em = Emitter()
+        readsCopies = readsCopies || inLambda
+        em.line(line, "switch (0) {")
+        em.indent()
+        em.line(line, "default -> {")
+        em.indent()
+        statement(chain)
+        em.dedent()
+        em.line(blockEnd(chain), "}")
+        em.dedent()
+        em.line(blockEnd(chain), "}")
+        val code = em.inlined()
+        em = outer
+        readsCopies = outerCopied
+        return code
+    }
+
+    /** The `if` statement an `if` value reads as, with each value alone in its branch. */
+    private fn ifOf(c: Expr.Conditional) -> Stmt.If {
+        val otherwise = withoutParens(c.otherwise())
+        return If(c.pos(), c.condition(), branchBlock(c.then()), if (otherwise is Expr.Conditional) ifOf(otherwise) else branchBlock(otherwise))
+    }
+
+    private fn branchBlock(value: Expr) -> Stmt.Block {
+        val inner = withoutParens(value)
+        val stmt: Stmt = if (inner is Expr.Conditional) ifOf(inner) else ExprStmt(value.pos(), value)
+        return Block(value.pos(), List.of(stmt), value.pos())
     }
 
     /** The code of a branch, whose type is noted while the names it uses are narrowed; boxedBranch reads it later. */
@@ -4684,10 +4786,43 @@ class Generator(
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
             is Expr.NotNull -> Lifted("java.util.Objects.requireNonNull(" + lifted(line, e.target()).code() + ")", false)
             is Expr.Pipe -> pipeLifted(line, e)
-            is Expr.Conditional -> Lifted(conditional(withNullTests(lifted(line, e.condition()).code(), e.condition()), e, false), false)
+            is Expr.Conditional -> {
+                val thrown = Lifts.thrownBranch(e)
+                if (thrown != null) liftedThrowing(line, e, thrown)
+                else if (Lifts.throwsInChain(e)) Lifted(throwingChain(e, false), false)
+                else Lifted(conditional(withNullTests(lifted(line, e.condition()).code(), e.condition()), e, false), false)
+            }
             is Expr.Is -> Lifted(liftedTypeCheck(line, e), false)
             else -> throw IllegalStateException("nothing to lift in " + e)
         }
+    }
+
+    /**
+     * `val n = if (s.isEmpty()) throw Bad() else s.length()`: the test and its `throw` come first as an `if` statement, as
+     * Java writes them, and the other branch is the value, where the names stay narrowed as after the test.
+     */
+    private fn liftedThrowing(line: Int, c: Expr.Conditional, thrown: Expr.Throw) -> Lifted {
+        val thenThrows = withoutParens(c.then()) is Expr.Throw
+        val condition = lifted(line, c.condition()).code()
+        em.line(line, "if (" + (if (thenThrows) condition else negated(condition)) + ") {")
+        emitThrown(thrown, if (thenThrows) whenTrue(c.condition()) else otherwiseOf(c.condition()))
+        em.line(line, "}")
+        val value = if (thenThrows) c.otherwise() else c.then()
+        val narrowing = if (thenThrows) otherwiseOf(c.condition()) else whenTrue(c.condition())
+        return Lifted(narrowedValue(narrowing, { -> lifted(Math.max(line, startLine(value)), value).code() }), false)
+    }
+
+    private fn emitThrown(thrown: Expr.Throw, narrowing: Map<String, String>) {
+        val at = thrown.pos().line()
+        em.indent()
+        narrowed(narrowing, { -> em.line(at, "throw " + lifted(at, thrown.value()).code() + ";") })
+        em.dedent()
+    }
+
+    /** The names a condition narrows where it is false, as in the `else` of an `if`. */
+    private fn otherwiseOf(condition: Expr) -> Map<String, String> {
+        val negated = whenFalse(condition)
+        return if (negated.isEmpty()) otherCase(condition) else negated
     }
 
     private fn liftedWhen(line: Int, w: Expr.When) -> Lifted {
@@ -5174,6 +5309,17 @@ class Generator(
             "distinct" -> sb.append(".distinct()")
             "count" -> sb.append(".count()")
             "first" -> sb.insert(0, "Nulls.first(").append(".iterator())")
+            // Each element's list, set or other collection in its place.
+            "flatMap" -> sb.append(".flatMap(Nulls.flat(").append(lambdaText).append("))")
+            // A set and a map keep the order of the elements, as a list does. Their types are known before Java picks an
+            // overload of a call around them, which a collector's would not be.
+            "toSet" -> sb.insert(0, "new java.util.LinkedHashSet<>(").append(".toList())")
+            "groupBy" -> sb.insert(0, "Nulls.groupBy(").append(", ").append(lambdaText).append(")")
+            // An element that is null fails, as `+` does not write a null value as the text `null` either.
+            "join" -> sb.append(".map(Object::toString).collect(java.util.stream.Collectors.joining(")
+                .append(if (stage.args().isEmpty()) "" else arg.apply(stage.args().getFirst())).append("))")
+            // Java picks the `plus` of the elements' type, Int, Long or Double, and the `sum` that gives it, or 0 for none.
+            "sum" -> sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)")
             "map" -> {
                 // `val shapes: List<Shape> = xs |> map { Dot(it) }`: Java lists are invariant, so the stream maps to `Shape`s.
                 val given = analysis.mapResultTypes().get(stage)

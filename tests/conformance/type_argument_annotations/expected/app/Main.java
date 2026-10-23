@@ -15,12 +15,24 @@ import java.util.Map;
         public Item {
             Nulls.param(name, "name");
         }
+        public Item withName(String name) {
+            return new Item(name);
+        }
     }
     public record Order(List<@NotBlank String> tags, Map<String, @Positive Integer> counts, java.util.List<@Valid Item> items) {
         public Order {
             Nulls.elements(tags, "tags");
             Nulls.entries(counts, "counts", true, true);
             Nulls.elements(items, "items");
+        }
+        public Order withTags(List<@NotBlank String> tags) {
+            return new Order(tags, counts, items);
+        }
+        public Order withCounts(Map<String, @Positive Integer> counts) {
+            return new Order(tags, counts, items);
+        }
+        public Order withItems(java.util.List<@Valid Item> items) {
+            return new Order(tags, counts, items);
         }
     }
     public static int accept(List<@Valid Item> items, List<List<@NotBlank String>> nested) {

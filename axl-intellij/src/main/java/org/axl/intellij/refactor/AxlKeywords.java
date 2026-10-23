@@ -19,7 +19,7 @@ final class AxlKeywords {
     private static final List<String> TOP_LEVEL = List.of("package", "import", "fn", "val", "private", "data", "class",
             "enum", "interface", "sealed");
     private static final List<String> IN_CLASS = List.of("val", "var", "fn", "private", "constructor", "late");
-    private static final List<String> IN_DATA_CLASS = List.of("fn", "private");
+    private static final List<String> IN_DATA_CLASS = List.of("fn", "private", "init");
     private static final List<String> IN_INTERFACE = List.of("val", "fn", "private");
     private static final List<String> STATEMENT = List.of("val", "var", "return", "if", "while", "for", "use", "break",
             "continue", "when", "throw", "try", "attempt", "true", "false", "null");
@@ -50,6 +50,9 @@ final class AxlKeywords {
         }
         for (PsiElement parent = position.getParent(); parent != null && !(parent instanceof AxlFile); parent = parent.getParent()) {
             IElementType type = parent.getNode().getElementType();
+            if (type == AxlElementTypes.CONDITION_ARM) {
+                return EXPRESSION;
+            }
             if (type == AxlElementTypes.WHEN_ARM || type == AxlElementTypes.WHEN) {
                 return ARM;
             }

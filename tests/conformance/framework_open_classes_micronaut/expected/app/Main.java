@@ -48,6 +48,9 @@ import jakarta.validation.constraints.NotBlank;
         public Request {
             Nulls.param(name, "name");
         }
+        public Request withName(String name) {
+            return new Request(name);
+        }
     }
     public static final class Names {
         public String check(@NotBlank String name) {

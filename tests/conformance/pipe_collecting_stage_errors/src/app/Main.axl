@@ -1,0 +1,11 @@
+package app
+
+import java.util.List
+
+fn f(xs: List<String>) {
+    println(xs |> join { it })
+    println(xs |> join(",", ";"))
+    println(xs |> toSet(1))
+    println(xs |> groupBy)
+    println(xs |> sum |> count)
+}

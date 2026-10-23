@@ -85,11 +85,17 @@ import java.util.function.Supplier;
         public Label {
             Nulls.param(text, "text");
         }
+        public Label withText(String text) {
+            return new Label(text);
+        }
         @Override public String get() {
             return text;
         }
     }
     public record Offset(int by) implements Function<Integer, Integer> {
+        public Offset withBy(int by) {
+            return new Offset(by);
+        }
         @Override public Integer apply(Integer x) {
             Nulls.param(x, "x");
             return x + by;

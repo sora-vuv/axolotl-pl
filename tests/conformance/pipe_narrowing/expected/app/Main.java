@@ -12,15 +12,33 @@ import java.util.List;
         public Circle {
             Nulls.param(name, "name");
         }
+        public Circle withName(String name) {
+            return new Circle(name, radius);
+        }
+        public Circle withRadius(double radius) {
+            return new Circle(name, radius);
+        }
     }
     public record Square(String name, double side) implements Shape {
         public Square {
             Nulls.param(name, "name");
         }
+        public Square withName(String name) {
+            return new Square(name, side);
+        }
+        public Square withSide(double side) {
+            return new Square(name, side);
+        }
     }
     public record Member(String name, @Nullable String email) {
         public Member {
             Nulls.param(name, "name");
+        }
+        public Member withName(String name) {
+            return new Member(name, email);
+        }
+        public Member withEmail(@Nullable String email) {
+            return new Member(name, email);
         }
     }
     public static List<Circle> circles(List<Shape> shapes) {

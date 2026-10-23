@@ -1,0 +1,3 @@
+package app
+
+class Worker(val label: String) : Thread(name = label)

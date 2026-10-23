@@ -5,6 +5,7 @@ import java.util.HashMap
 import java.util.HashSet
 import java.util.List
 import java.util.Map
+import java.util.Set
 import org.axl.compiler.JavaClasses
 import org.axl.compiler.ast.Decl
 import org.axl.compiler.ast.Expr
@@ -26,6 +27,8 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
     // The names called anywhere in the file, and the names referred to where the interface is not known.
     val called: HashSet<String> = HashSet<String>()
     val unknown: HashSet<String> = HashSet<String>()
+    // The names referred to with `::`.
+    val referred: HashSet<String> = HashSet<String>()
     // The exceptions that every reference so far allows, by the name referred to.
     val allowed: HashMap<String, List<String>> = HashMap<String, List<String>>()
     // The written types of the names in scope, which tell the class whose method a reference is passed to.
@@ -179,6 +182,7 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
             }
             is Expr.MethodRef -> {
                 visit(e.target(), null)
+                referred.add(e.name())
                 refer(e.name(), slot)
             }
             is Expr.ClassLiteral -> { }
@@ -418,6 +422,15 @@ private fn privateFunctions(file: SourceFile) -> List<Decl.Function> {
         result.addAll(methods |> filter { m -> m.isPrivate() })
     }
     return result
+}
+
+/** The names the file calls or refers to with `::`, which tell the methods of a private type that it uses. */
+fn usedNames(file: SourceFile, classes: JavaClasses) -> Set<String> {
+    val references = References(file, classes, List.of())
+    references.visitFile()
+    val names = HashSet<String>(references.called)
+    names.addAll(references.referred)
+    return names
 }
 
 /** The checked exceptions each private function or method that the file only refers to declares, by name; none for the others. */

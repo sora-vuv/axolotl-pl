@@ -1,0 +1,22 @@
+package app
+
+sealed interface Room {
+    val title: String
+}
+
+data class Hall(val lit: Boolean) : Room {
+    fn title() -> String = if (lit) "Bright hall" else "Dark hall"
+}
+
+data class Cellar(val depth: Int) : Room {
+    fn title() -> String = "Cellar at " + depth
+}
+
+fn describe(r: Room) -> String = r.title + " / " + r.title()
+
+fn main() {
+    println(describe(Hall(true)))
+    println(describe(Cellar(3)))
+    val h = Hall(false)
+    println(h.title())
+}

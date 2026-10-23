@@ -36,7 +36,8 @@ fn needed(expr: Expr) -> Boolean = when (expr) {
     is Expr.Binary -> needed(expr.left()) || needed(expr.right())
     is Expr.Elvis -> needed(expr.left()) || needed(expr.right()) || numberAfterSafeCall(expr)
     is Expr.Is -> needed(expr.target())
-    is Expr.Conditional -> needed(expr.condition()) || needed(expr.then()) || needed(expr.otherwise())
+    // A branch that throws goes before the statement, as Java has no `throw` inside an expression.
+    is Expr.Conditional -> needed(expr.condition()) || needed(expr.then()) || needed(expr.otherwise()) || thrownBranch(expr) != null
     is Expr.Throw -> needed(expr.value())
     // A switch with statements in its arms cannot be written inside an expression.
     is Expr.When -> true
@@ -46,6 +47,26 @@ fn needed(expr: Expr) -> Boolean = when (expr) {
     is Expr.Attempt -> false
     is Expr.Lambda -> false
 }
+
+/** The branch of an `if` value that throws, `throw x` of `if (c) throw x else v`, or null. */
+fn thrownBranch(c: Expr.Conditional) -> Expr.Throw? {
+    val then = bare(c.then())
+    if (then is Expr.Throw) {
+        return then
+    }
+    val otherwise = bare(c.otherwise())
+    return if (otherwise is Expr.Throw) otherwise else null
+}
+
+/** Whether a branch of an `if` value, or of one in its branches, throws. */
+fn throwsInChain(c: Expr.Conditional) -> Boolean {
+    val then = bare(c.then())
+    val otherwise = bare(c.otherwise())
+    return thrownBranch(c) != null || (then is Expr.Conditional && throwsInChain(then)) ||
+        (otherwise is Expr.Conditional && throwsInChain(otherwise))
+}
+
+private fn bare(e: Expr) -> Expr = if (e is Expr.Paren) bare(e.inner()) else e
 
 private fn neededInCall(call: Expr.Call) -> Boolean {
     val target = call.target()

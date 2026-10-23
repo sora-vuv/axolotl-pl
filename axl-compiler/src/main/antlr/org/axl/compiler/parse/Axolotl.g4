@@ -151,11 +151,16 @@ annotationValue
     ;
 
 // `data class Point(val x: Int, val y: Int) : Shape`; `data` is a word only here.
-// A body holds methods only, for the interfaces the data class implements, such as `Comparable`.
+// A body holds methods, for the interfaces the data class implements, such as `Comparable`, and an `init` block.
 // The fields of a data class, an enum or a class may end with a comma, as a list written one per line does in Kotlin.
 dataClassDecl
     : annotation* PRIVATE? {_input.LT(1).getText().equals("data")}? IDENTIFIER CLASS identifier typeParams?
-      LPAREN (field (COMMA field)* COMMA?)? RPAREN (COLON type (COMMA type)*)? (LBRACE functionDecl* RBRACE)?
+      LPAREN (field (COMMA field)* COMMA?)? RPAREN (COLON type (COMMA type)*)? (LBRACE (functionDecl | initBlock)* RBRACE)?
+    ;
+// `init { if (units < 0) { throw ... } }`: Java's compact canonical constructor, which checks the values before the fields
+// are set; `init` is a word only here.
+initBlock
+    : {_input.LT(1).getText().equals("init")}? IDENTIFIER block
     ;
 // `<T>` or `<K, V : Comparable<V>>`: the type parameters of a type or a function.
 typeParams
@@ -364,8 +369,12 @@ postfixSuffix
     | BANGBANG                                              # notNullSuffix
     ;
 
+// `Order(id = "1", customer = c)`: a label names the parameter its value goes to, in the order of the parameters.
 arguments
-    : expression (COMMA expression)*
+    : argumentLabel? expression (COMMA argumentLabel? expression)*
+    ;
+argumentLabel
+    : identifier ASSIGN
     ;
 
 // `f(a, *rest)`: the elements of a list as the values of a `vararg` parameter.
@@ -390,15 +399,24 @@ ifBranch
     | expression
     ;
 
-// `when (x) { is Circle -> x.radius(); 1, 2 -> "few"; else -> { ... } }`
+// `when (x) { is Circle -> x.radius(); 1, 2 -> "few"; else -> { ... } }`, or without a subject, `when { a > b -> a; else -> b }`,
+// which tests each condition in turn as an `if` and `else if` chain.
 whenExpression
     : WHEN LPAREN (VAL identifier ASSIGN)? expression RPAREN LBRACE whenArm* RBRACE
+    | WHEN LBRACE conditionArm* RBRACE
     ;
 
 // After `->` a block or a value; a jump, a `return` or an assignment, statements elsewhere, also stand in a `when` statement.
 // An `if` with braces is a statement, whose branches may end with the values of a `when` that gives one.
 whenArm
     : (whenCondition (COMMA whenCondition)* | ELSE) ARROW
+      (block | ifStatement | BREAK | CONTINUE | RETURN ({sameLine()}? expression)? | postfixExpression assignOp expression
+      | {!ifStatementAhead()}? expression) SEMI?
+    ;
+
+// A branch of a `when` without a subject: a condition, or `else`, and what a branch of a `when` with one may hold.
+conditionArm
+    : (expression | ELSE) ARROW
       (block | ifStatement | BREAK | CONTINUE | RETURN ({sameLine()}? expression)? | postfixExpression assignOp expression
       | {!ifStatementAhead()}? expression) SEMI?
     ;

@@ -57,6 +57,7 @@ import org.axl.compiler.ast.Stmt.Return;
 import org.axl.compiler.ast.Stmt.While;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.parse.AxolotlParser.AdditiveContext;
+import org.axl.compiler.parse.AxolotlParser.ArgumentLabelContext;
 import org.axl.compiler.parse.AxolotlParser.ArgumentsContext;
 import org.axl.compiler.parse.AxolotlParser.AssignOpContext;
 import org.axl.compiler.parse.AxolotlParser.AssignStatementContext;
@@ -74,6 +75,7 @@ import org.axl.compiler.parse.AxolotlParser.ClassMemberContext;
 import org.axl.compiler.parse.AxolotlParser.ClassParamContext;
 import org.axl.compiler.parse.AxolotlParser.ComparisonContext;
 import org.axl.compiler.parse.AxolotlParser.CompilationUnitContext;
+import org.axl.compiler.parse.AxolotlParser.ConditionArmContext;
 import org.axl.compiler.parse.AxolotlParser.ConjunctionContext;
 import org.axl.compiler.parse.AxolotlParser.ConstructorMemberContext;
 import org.axl.compiler.parse.AxolotlParser.ContinueStatementContext;
@@ -189,7 +191,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (data != null) {
             return new DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
                     nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
-                    buildTypeParams(data.typeParams()), Nulls.stream(data.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList());
+                    buildTypeParams(data.typeParams()), Nulls.stream(data.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(), buildInit(data));
         }
         final var enumeration = top.enumDecl();
         if (enumeration != null) {
@@ -213,9 +215,18 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         }
         return null;
     }
+    /** The one `init` block of a data class, which becomes its one compact constructor. */
+    private static Stmt.@Nullable Block buildInit(DataClassDeclContext data) {
+        final var blocks = data.initBlock();
+        if (blocks.size() > 1) {
+            throw new Rejected(pos(blocks.get(1).start), "a data class has one `init` block, which runs before its fields are set; " +
+                    "put the checks together in the first");
+        }
+        return (blocks.isEmpty() ? null : buildBlock(blocks.getFirst().block()));
+    }
     private static Decl.EnumDecl buildEnum(EnumDeclContext enumeration) {
         final var constants = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> nameOf(c.identifier()))).toList();
-        final var arguments = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> buildArguments(c.arguments()))).toList();
+        final var arguments = Nulls.stream(enumeration.enumConstant()).map(Nulls.asGiven(c -> unlabeled(c.arguments(), "the values of an enum constant"))).toList();
         return new EnumDecl(pos(enumeration.start), pos(enumeration.identifier().start), enumeration.PRIVATE() != null,
                 nameOf(enumeration.identifier()), constants, buildAnnotations(enumeration.annotation()), buildFields(enumeration.field()),
                 arguments, buildTypes(enumeration.type()), Nulls.stream(enumeration.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(),
@@ -245,7 +256,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 throw new IllegalStateException("unknown member " + member.getClass());
             }
         }
-        final @Nullable List<Expr> superArgs = (hasSuperArgs(ctx) ? buildArguments(ctx.arguments()) : null);
+        final @Nullable List<Expr> superArgs = (hasSuperArgs(ctx) ? unlabeled(ctx.arguments(), "the arguments of the class a class extends") : null);
         final var primary = ctx.primaryConstructor();
         return new ClassDecl(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
                 parameters, properties, methods, buildTypes(ctx.type()), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
@@ -314,6 +325,13 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (call$1.spread()) {
             throw new Rejected(call$1.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
                     "itself, not its elements with `*`");
+        }
+        final var label = Nulls.first(Nulls.nonNulls(Nulls.stream(call$1.labels()).filter(l -> l != null)).iterator());
+        if (label != null) {
+            throw new Rejected(label.pos(), "`this(...)` passes its values to the class's parameters in their order and takes no " +
+                    "labels; leave out `" +
+                    label.name() +
+                    " =`");
         }
         return new Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
                 call$1.args(), call$1.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()));
@@ -449,7 +467,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 return buildAssign(ctx$12);
             }
             case ExpressionStatementContext ctx$13 -> {
-                return new ExprStmt(pos(ctx$13.start), buildExpr(ctx$13.expression()));
+                return expressionStatement(ctx$13.expression());
             }
             case EmptyStatementContext ctx$14 -> {
                 return null;
@@ -458,6 +476,19 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 throw new IllegalStateException("unknown statement " + ctx.getClass());
             }
         }
+    }
+    /** An expression on its own, or the `if` chain that a `when` without a subject stands for there. */
+    private static Stmt expressionStatement(ExpressionContext ctx) {
+        final var conditions = bareWhen(ctx);
+        return (conditions == null ? new ExprStmt(pos(ctx.start), buildExpr(ctx)) : conditionsStatement(conditions));
+    }
+    /** The `when` without a subject that an expression consists of, or null. */
+    private static @Nullable WhenExpressionContext bareWhen(ParserRuleContext ctx) {
+        if (ctx instanceof WhenExpressionContext ctx$1) {
+            return (ctx$1.LPAREN() == null ? ctx$1 : null);
+        }
+        final var only = (ctx.getChildCount() == 1 ? ctx.getChild(0) : null);
+        return (only instanceof ParserRuleContext only$2 ? bareWhen(only$2) : null);
     }
     private static Stmt.Count buildCount(CountStatementContext ctx) {
         final var kind = ctx.countKind();
@@ -554,7 +585,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr.Stage buildStage(PipeStageContext stage) {
         final var lambdaCtx = stage.lambda();
         final Expr.@Nullable Lambda lambda = (lambdaCtx == null ? null : buildLambda(lambdaCtx));
-        return new Stage(pos(stage.start), nameOf(stage.identifier()), buildArguments(stage.arguments()), lambda);
+        return new Stage(pos(stage.start), nameOf(stage.identifier()), unlabeled(stage.arguments(), "the arguments of a pipe stage"), lambda);
     }
     private static Expr buildDisjunction(DisjunctionContext ctx) {
         final var operands = Nulls.stream(ctx.conjunction()).map(Nulls.asGiven(c -> buildConjunction(c))).toList();
@@ -673,7 +704,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 final var memberPos = pos(suffix$1.identifier().start);
                 final var safe = suffix$1.SAFE_DOT() != null;
                 if (call != null) {
-                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null);
+                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call));
                     i += 1;
                 } else {
                     current = new Member(memberPos, current, member, safe);
@@ -707,7 +738,44 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (!(target instanceof Expr.Name target$1)) {
             throw new Rejected(pos(call.start), "only a named function can be called");
         }
-        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null);
+        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null, callLabels(call));
+    }
+    /** The label of each argument of a call, null for one without; the list after `*` has none. */
+    private static List<Expr.@Nullable Label> callLabels(CallSuffixContext call) {
+        final var labels = new ArrayList<Expr.@Nullable Label>(buildLabels(call.arguments()));
+        if (call.spread() != null) {
+            labels.add(null);
+        }
+        return labels;
+    }
+    private static List<Expr.@Nullable Label> buildLabels(@Nullable ArgumentsContext ctx) {
+        final var labels = new ArrayList<Expr.@Nullable Label>();
+        if (ctx == null) {
+            return labels;
+        }
+        Expr.@Nullable Label pending = null;
+        for (final var child : java.util.Objects.requireNonNull(ctx.children)) {
+            if (child instanceof ArgumentLabelContext child$1) {
+                pending = new Expr.Label(pos(child$1.start), nameOf(child$1.identifier()));
+            } else if (child instanceof ExpressionContext child$2) {
+                labels.add(pending);
+                pending = null;
+            }
+        }
+        return labels;
+    }
+    /** The arguments of what is not a call, which take no labels: the values of an enum constant or a superclass. */
+    private static List<Expr> unlabeled(@Nullable ArgumentsContext ctx, String what) {
+        final var label = (ctx == null ? null : Nulls.first(Nulls.stream(ctx.argumentLabel()).iterator()));
+        if (label != null) {
+            throw new Rejected(pos(label.start), "labels name the parameters of a function or a constructor that a call passes values " +
+                    "to; " +
+                    what +
+                    " take none, so leave out `" +
+                    nameOf(label.identifier()) +
+                    " =`");
+        }
+        return buildArguments(ctx);
     }
     /** The arguments of a call, with the list of `*xs` last. */
     private static List<Expr> callArguments(CallSuffixContext call) {
@@ -791,9 +859,13 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr buildGenericNew(GenericConstructorContext ctx) {
         final var typeArgs = Nulls.stream(ctx.typeArgs().type()).map(Nulls.asGiven(t -> buildType(t))).toList();
         final var path = Nulls.stream(ctx.qualifiedName().identifier()).map(Nulls.asGiven(i -> nameOf(i))).toList();
-        return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null);
+        return new GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null,
+                buildLabels(ctx.arguments()));
     }
     private static Expr buildWhen(WhenExpressionContext ctx) {
+        if (ctx.LPAREN() == null) {
+            return conditionsValue(ctx);
+        }
         final var arms = new ArrayList<Expr.Arm>();
         for (final var arm : ctx.whenArm()) {
             arms.add(buildArm(arm));
@@ -835,7 +907,109 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (ifCtx != null) {
             return buildIf(ifCtx);
         }
-        return new ExprStmt(pos(arm.expression().start), buildExpr(arm.expression()));
+        return expressionStatement(arm.expression());
+    }
+    /**
+     * `when { a > b -> ...; else -> ... }` where a statement stands: the `if` and `else if` chain it reads as, whose branches
+     * narrow as an `if`'s do. As the last statement of a lambda or of a branch of a `when` that gives a value, its branches
+     * end with the values, as those of such an `if` may.
+     */
+    private static Stmt conditionsStatement(WhenExpressionContext ctx) {
+        return conditionsChain(conditionArms(ctx), 0);
+    }
+    private static Stmt conditionsChain(List<ConditionArmContext> arms, int index) {
+        final var arm = arms.get(index);
+        if (arm.ELSE() != null) {
+            return conditionBlock(arm);
+        }
+        final @Nullable Stmt rest = (index + 1 < arms.size() ? conditionsChain(arms, index + 1) : null);
+        return new If(pos(arm.start), buildExpr(arm.expression(0)), conditionBlock(arm), rest);
+    }
+    private static List<ConditionArmContext> conditionArms(WhenExpressionContext ctx) {
+        final var arms = ctx.conditionArm();
+        if (arms.isEmpty()) {
+            throw new Rejected(pos(ctx.start), "this `when` has no branches; add one for each condition, or an `else ->` branch");
+        }
+        var i = 0;
+        while (i < arms.size() - 1) {
+            if (arms.get(i).ELSE() != null) {
+                throw new Rejected(pos(arms.get(i).start), "`else` must be the last branch of a `when`");
+            }
+            i += 1;
+        }
+        return arms;
+    }
+    /** The statements of a branch, in braces or not. */
+    private static Stmt.Block conditionBlock(ConditionArmContext arm) {
+        final var block = arm.block();
+        if (block != null) {
+            return buildBlock(block);
+        }
+        final var stmt = conditionStatement(arm);
+        return new Block(stmt.pos(), List.of(stmt), pos(Nulls.sure(arm.stop)));
+    }
+    /** The one statement of a branch without braces, as armStatement reads those of a `when` with a subject. */
+    private static Stmt conditionStatement(ConditionArmContext arm) {
+        final var body = (arm.ELSE() == null ? 1 : 0);
+        final var value = (arm.expression().size() > body ? arm.expression(body) : null);
+        final var returnWord = arm.RETURN();
+        if (returnWord != null) {
+            return new Return(pos(returnWord.getSymbol()), (value == null ? null : buildExpr(value)));
+        }
+        final var breakWord = arm.BREAK();
+        if (breakWord != null) {
+            return new Stmt.Jump(pos(breakWord.getSymbol()), true);
+        }
+        final var continueWord = arm.CONTINUE();
+        if (continueWord != null) {
+            return new Stmt.Jump(pos(continueWord.getSymbol()), false);
+        }
+        final var op = arm.assignOp();
+        if (op != null) {
+            return assignment(pos(arm.postfixExpression().start), arm.postfixExpression(), op, java.util.Objects.requireNonNull(value));
+        }
+        final var ifCtx = arm.ifStatement();
+        if (ifCtx != null) {
+            return buildIf(ifCtx);
+        }
+        return expressionStatement(java.util.Objects.requireNonNull(value));
+    }
+    /**
+     * `when { a > b -> a; else -> b }` that gives a value: the `if` value it reads as, `if (a > b) a else b`, which needs the
+     * `else` an `if` value needs, and whose branches each hold the value alone, as those of an `if` value do.
+     */
+    private static Expr conditionsValue(WhenExpressionContext ctx) {
+        final var arms = conditionArms(ctx);
+        if (arms.getLast().ELSE() == null) {
+            throw new Rejected(pos(ctx.start), "a `when` without a subject that gives a value needs an `else` branch, as an `if` " +
+                    "does: `else -> ...`");
+        }
+        var result = conditionValue(arms.getLast());
+        var i = arms.size() - 2;
+        while (i >= 0) {
+            final var arm = arms.get(i);
+            result = new Conditional((i == 0 ? pos(ctx.start) : pos(arm.start)), buildExpr(arm.expression(0)), conditionValue(arm), result);
+            i -= 1;
+        }
+        return result;
+    }
+    private static Expr conditionValue(ConditionArmContext arm) {
+        final var block = arm.block();
+        final var ifCtx = arm.ifStatement();
+        final var value = (block != null ? blockValue(block) : Nulls.box((ifCtx != null ? ifValue(ifCtx) : null)));
+        if (block != null || ifCtx != null) {
+            if (value == null) {
+                throw new Rejected(pos(arm.ARROW().getSymbol()), "a branch of a `when` without a subject that gives a value holds the " +
+                        "value alone, in braces or not, as a branch of an `if` value does; do the rest before the `when`");
+            }
+            return value;
+        }
+        final var jump = Nulls.or(arm.RETURN(), () -> Nulls.or(arm.BREAK(), () -> arm.CONTINUE()));
+        if (jump != null || arm.assignOp() != null) {
+            throw new Rejected(pos(arm.ARROW().getSymbol()), "each branch of a `when` without a subject that gives a value is a value, " +
+                    "as a branch of an `if` value is; a `when` statement may jump or assign instead");
+        }
+        return buildExpr(arm.expression((arm.ELSE() == null ? 1 : 0)));
     }
     private static Expr.Cond buildCondition(WhenConditionContext condition) {
         if (condition.IS() != null) {

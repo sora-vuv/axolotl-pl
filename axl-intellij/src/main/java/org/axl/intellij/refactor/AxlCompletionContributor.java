@@ -20,8 +20,8 @@ import org.jetbrains.annotations.NotNull;
 public final class AxlCompletionContributor extends CompletionContributor {
 
     private static final List<String> PRELUDE = List.of("println", "print", "readLine", "Ok", "Err");
-    private static final List<String> PIPE_STAGES = List.of("filter", "map", "mapResult", "peek", "sorted", "distinct",
-            "limit", "skip", "forEach", "anyMatch", "allMatch", "noneMatch", "count", "first");
+    private static final List<String> PIPE_STAGES = List.of("filter", "map", "flatMap", "mapResult", "peek", "sorted", "distinct",
+            "limit", "skip", "forEach", "anyMatch", "allMatch", "noneMatch", "count", "first", "toSet", "join", "groupBy", "sum");
 
     public AxlCompletionContributor() {
         extend(CompletionType.BASIC, PlatformPatterns.psiElement().withLanguage(AxlLanguage.INSTANCE), new CompletionProvider<>() {

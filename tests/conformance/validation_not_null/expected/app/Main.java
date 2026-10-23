@@ -5,7 +5,14 @@ import jakarta.validation.constraints.NotNull;
 
 @NullMarked public final class Main {
     private Main() {}
-    public record Request(@NotNull @Nullable Integer year, @javax.validation.constraints.NotNull(message = "a title") @Nullable String title) {}
+    public record Request(@NotNull @Nullable Integer year, @javax.validation.constraints.NotNull(message = "a title") @Nullable String title) {
+        public Request withYear(@Nullable Integer year) {
+            return new Request(year, title);
+        }
+        public Request withTitle(@Nullable String title) {
+            return new Request(year, title);
+        }
+    }
     public static void main(String[] args) {
         final var year = Result.orThrow(() -> Request.class.getDeclaredField("year"), e -> new IllegalStateException(e));
         final var title = Result.orThrow(() -> Request.class.getDeclaredField("title"), e -> new IllegalStateException(e));

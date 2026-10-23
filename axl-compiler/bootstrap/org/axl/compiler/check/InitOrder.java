@@ -655,6 +655,12 @@ import static org.axl.compiler.check.Libraries.classNamed;
             Nulls.param(value, "value");
             Nulls.param(later, "later");
         }
+        public Problem withValue(Decl.Value value) {
+            return new Problem(value, later);
+        }
+        public Problem withLater(String later) {
+            return new Problem(value, later);
+        }
     }
     /** A property of a class and a later property it reads while it is initialized. */
     public record PropertyProblem(Decl.Property property, String later, @Nullable Kept kept) {
@@ -662,12 +668,27 @@ import static org.axl.compiler.check.Libraries.classNamed;
             Nulls.param(property, "property");
             Nulls.param(later, "later");
         }
+        public PropertyProblem withProperty(Decl.Property property) {
+            return new PropertyProblem(property, later, kept);
+        }
+        public PropertyProblem withLater(String later) {
+            return new PropertyProblem(property, later, kept);
+        }
+        public PropertyProblem withKept(@Nullable Kept kept) {
+            return new PropertyProblem(property, later, kept);
+        }
     }
     /** A method reference, `this::count`, passed to a constructor, `Rule`, which may or may not run it. */
     public record Kept(String ref, String callee) {
         public Kept {
             Nulls.param(ref, "ref");
             Nulls.param(callee, "callee");
+        }
+        public Kept withRef(String ref) {
+            return new Kept(ref, callee);
+        }
+        public Kept withCallee(String callee) {
+            return new Kept(ref, callee);
         }
     }
     public static List<Problem> check(SourceFile file) {

@@ -16,11 +16,29 @@ import org.axl.compiler.ast.Expr;
                 Nulls.elements(args, "args");
             }
         }
+        public Step withName(String name) {
+            return new Step(name, args, safe, line);
+        }
+        public Step withArgs(@Nullable List<Expr> args) {
+            return new Step(name, args, safe, line);
+        }
+        public Step withSafe(boolean safe) {
+            return new Step(name, args, safe, line);
+        }
+        public Step withLine(int line) {
+            return new Step(name, args, safe, line);
+        }
     }
     public record Chain(Expr base, List<Step> steps) {
         public Chain {
             Nulls.param(base, "base");
             Nulls.elements(steps, "steps");
+        }
+        public Chain withBase(Expr base) {
+            return new Chain(base, steps);
+        }
+        public Chain withSteps(List<Step> steps) {
+            return new Chain(base, steps);
         }
     }
     public static Chain flatten(Expr expr) {

@@ -56,6 +56,7 @@ import org.axl.compiler.ast.Stmt.Return
 import org.axl.compiler.ast.Stmt.While
 import org.axl.compiler.ast.TypeRef
 import org.axl.compiler.parse.AxolotlParser.AdditiveContext
+import org.axl.compiler.parse.AxolotlParser.ArgumentLabelContext
 import org.axl.compiler.parse.AxolotlParser.ArgumentsContext
 import org.axl.compiler.parse.AxolotlParser.AssignOpContext
 import org.axl.compiler.parse.AxolotlParser.AssignStatementContext
@@ -73,6 +74,7 @@ import org.axl.compiler.parse.AxolotlParser.ClassMemberContext
 import org.axl.compiler.parse.AxolotlParser.ClassParamContext
 import org.axl.compiler.parse.AxolotlParser.ComparisonContext
 import org.axl.compiler.parse.AxolotlParser.CompilationUnitContext
+import org.axl.compiler.parse.AxolotlParser.ConditionArmContext
 import org.axl.compiler.parse.AxolotlParser.ConjunctionContext
 import org.axl.compiler.parse.AxolotlParser.ConstructorMemberContext
 import org.axl.compiler.parse.AxolotlParser.ContinueStatementContext
@@ -184,7 +186,7 @@ private fn buildTopLevel(top: TopLevelContext) -> Decl? {
     if (data != null) {
         return DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
             nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
-            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) })
+            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) }, buildInit(data))
     }
     val enumeration = top.enumDecl()
     if (enumeration != null) {
@@ -209,9 +211,19 @@ private fn buildTopLevel(top: TopLevelContext) -> Decl? {
     return null
 }
 
+/** The one `init` block of a data class, which becomes its one compact constructor. */
+private fn buildInit(data: DataClassDeclContext) -> Stmt.Block? {
+    val blocks = data.initBlock()
+    if (blocks.size() > 1) {
+        throw Rejected(pos(blocks.get(1).start), "a data class has one `init` block, which runs before its fields are set; " +
+            "put the checks together in the first")
+    }
+    return if (blocks.isEmpty()) null else buildBlock(blocks.getFirst().block())
+}
+
 private fn buildEnum(enumeration: EnumDeclContext) -> Decl.EnumDecl {
     val constants = enumeration.enumConstant() |> map { c -> nameOf(c.identifier()) }
-    val arguments = enumeration.enumConstant() |> map { c -> buildArguments(c.arguments()) }
+    val arguments = enumeration.enumConstant() |> map { c -> unlabeled(c.arguments(), "the values of an enum constant") }
     return EnumDecl(pos(enumeration.start), pos(enumeration.identifier().start), enumeration.PRIVATE() != null,
         nameOf(enumeration.identifier()), constants, buildAnnotations(enumeration.annotation()), buildFields(enumeration.field()),
         arguments, buildTypes(enumeration.type()), enumeration.functionDecl() |> map { f -> buildFunction(f) },
@@ -242,7 +254,7 @@ private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {
             throw IllegalStateException("unknown member " + member.getClass())
         }
     }
-    val superArgs: List<Expr>? = if (hasSuperArgs(ctx)) buildArguments(ctx.arguments()) else null
+    val superArgs: List<Expr>? = if (hasSuperArgs(ctx)) unlabeled(ctx.arguments(), "the arguments of the class a class extends") else null
     val primary = ctx.primaryConstructor()
     return ClassDecl(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
         parameters, properties, methods, buildTypes(ctx.type()), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
@@ -301,6 +313,11 @@ private fn buildConstructor(ctx: ConstructorMemberContext) -> Decl.Constructor {
     if (call.spread()) {
         throw Rejected(call.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
             "itself, not its elements with `*`")
+    }
+    val label = call.labels() |> filter { l -> l != null } |> first
+    if (label != null) {
+        throw Rejected(label.pos(), "`this(...)` passes its values to the class's parameters in their order and takes no " +
+            "labels; leave out `" + label.name() + " =`")
     }
     return Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
         call.args(), call.pos(), buildAnnotations(ctx.annotation()), hasVararg(ctx.param()))
@@ -420,9 +437,24 @@ private fn buildStatement(ctx: StatementContext) -> Stmt? = when (ctx) {
     is CountStatementContext -> buildCount(ctx)
     is AttemptExitStatementContext -> buildAttemptExit(ctx)
     is AssignStatementContext -> buildAssign(ctx)
-    is ExpressionStatementContext -> ExprStmt(pos(ctx.start), buildExpr(ctx.expression()))
+    is ExpressionStatementContext -> expressionStatement(ctx.expression())
     is EmptyStatementContext -> null
     else -> throw IllegalStateException("unknown statement " + ctx.getClass())
+}
+
+/** An expression on its own, or the `if` chain that a `when` without a subject stands for there. */
+private fn expressionStatement(ctx: ExpressionContext) -> Stmt {
+    val conditions = bareWhen(ctx)
+    return if (conditions == null) ExprStmt(pos(ctx.start), buildExpr(ctx)) else conditionsStatement(conditions)
+}
+
+/** The `when` without a subject that an expression consists of, or null. */
+private fn bareWhen(ctx: ParserRuleContext) -> WhenExpressionContext? {
+    if (ctx is WhenExpressionContext) {
+        return if (ctx.LPAREN() == null) ctx else null
+    }
+    val only = if (ctx.getChildCount() == 1) ctx.getChild(0) else null
+    return if (only is ParserRuleContext) bareWhen(only) else null
 }
 
 private fn buildCount(ctx: CountStatementContext) -> Stmt.Count {
@@ -526,7 +558,7 @@ private fn buildExpr(ctx: ExpressionContext) -> Expr {
 private fn buildStage(stage: PipeStageContext) -> Expr.Stage {
     val lambdaCtx = stage.lambda()
     val lambda: Expr.Lambda? = if (lambdaCtx == null) null else buildLambda(lambdaCtx)
-    return Stage(pos(stage.start), nameOf(stage.identifier()), buildArguments(stage.arguments()), lambda)
+    return Stage(pos(stage.start), nameOf(stage.identifier()), unlabeled(stage.arguments(), "the arguments of a pipe stage"), lambda)
 }
 
 private fn buildDisjunction(ctx: DisjunctionContext) -> Expr {
@@ -640,7 +672,7 @@ private fn buildPostfix(ctx: PostfixExpressionContext) -> Expr {
             val memberPos = pos(suffix.identifier().start)
             val safe = suffix.SAFE_DOT() != null
             if (call != null) {
-                current = Call(memberPos, current, member, callArguments(call), safe, call.spread() != null)
+                current = Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call))
                 i += 1
             } else {
                 current = Member(memberPos, current, member, safe)
@@ -676,7 +708,43 @@ private fn namedCall(target: Expr, call: CallSuffixContext) -> Expr {
     if (target !is Expr.Name) {
         throw Rejected(pos(call.start), "only a named function can be called")
     }
-    return Call(target.pos(), null, target.name(), callArguments(call), false, call.spread() != null)
+    return Call(target.pos(), null, target.name(), callArguments(call), false, call.spread() != null, callLabels(call))
+}
+
+/** The label of each argument of a call, null for one without; the list after `*` has none. */
+private fn callLabels(call: CallSuffixContext) -> List<Expr.Label?> {
+    val labels = ArrayList<Expr.Label?>(buildLabels(call.arguments()))
+    if (call.spread() != null) {
+        labels.add(null)
+    }
+    return labels
+}
+
+private fn buildLabels(ctx: ArgumentsContext?) -> List<Expr.Label?> {
+    val labels = ArrayList<Expr.Label?>()
+    if (ctx == null) {
+        return labels
+    }
+    var pending: Expr.Label? = null
+    for (child in ctx.children!!) {
+        if (child is ArgumentLabelContext) {
+            pending = Expr.Label(pos(child.start), nameOf(child.identifier()))
+        } else if (child is ExpressionContext) {
+            labels.add(pending)
+            pending = null
+        }
+    }
+    return labels
+}
+
+/** The arguments of what is not a call, which take no labels: the values of an enum constant or a superclass. */
+private fn unlabeled(ctx: ArgumentsContext?, what: String) -> List<Expr> {
+    val label = if (ctx == null) null else ctx.argumentLabel() |> first
+    if (label != null) {
+        throw Rejected(pos(label.start), "labels name the parameters of a function or a constructor that a call passes values " +
+            "to; " + what + " take none, so leave out `" + nameOf(label.identifier()) + " =`")
+    }
+    return buildArguments(ctx)
 }
 
 /** The arguments of a call, with the list of `*xs` last. */
@@ -749,10 +817,14 @@ private fn ifValue(ctx: IfStatementContext) -> Expr? {
 private fn buildGenericNew(ctx: GenericConstructorContext) -> Expr {
     val typeArgs = ctx.typeArgs().type() |> map { t -> buildType(t) }
     val path = ctx.qualifiedName().identifier() |> map { i -> nameOf(i) }
-    return GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null)
+    return GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null,
+        buildLabels(ctx.arguments()))
 }
 
 private fn buildWhen(ctx: WhenExpressionContext) -> Expr {
+    if (ctx.LPAREN() == null) {
+        return conditionsValue(ctx)
+    }
     val arms = ArrayList<Expr.Arm>()
     for (arm in ctx.whenArm()) {
         arms.add(buildArm(arm))
@@ -796,7 +868,114 @@ private fn armStatement(arm: WhenArmContext) -> Stmt {
     if (ifCtx != null) {
         return buildIf(ifCtx)
     }
-    return ExprStmt(pos(arm.expression().start), buildExpr(arm.expression()))
+    return expressionStatement(arm.expression())
+}
+
+/**
+ * `when { a > b -> ...; else -> ... }` where a statement stands: the `if` and `else if` chain it reads as, whose branches
+ * narrow as an `if`'s do. As the last statement of a lambda or of a branch of a `when` that gives a value, its branches
+ * end with the values, as those of such an `if` may.
+ */
+private fn conditionsStatement(ctx: WhenExpressionContext) -> Stmt = conditionsChain(conditionArms(ctx), 0)
+
+private fn conditionsChain(arms: List<ConditionArmContext>, index: Int) -> Stmt {
+    val arm = arms.get(index)
+    if (arm.ELSE() != null) {
+        return conditionBlock(arm)
+    }
+    val rest: Stmt? = if (index + 1 < arms.size()) conditionsChain(arms, index + 1) else null
+    return If(pos(arm.start), buildExpr(arm.expression(0)), conditionBlock(arm), rest)
+}
+
+private fn conditionArms(ctx: WhenExpressionContext) -> List<ConditionArmContext> {
+    val arms = ctx.conditionArm()
+    if (arms.isEmpty()) {
+        throw Rejected(pos(ctx.start), "this `when` has no branches; add one for each condition, or an `else ->` branch")
+    }
+    var i = 0
+    while (i < arms.size() - 1) {
+        if (arms.get(i).ELSE() != null) {
+            throw Rejected(pos(arms.get(i).start), "`else` must be the last branch of a `when`")
+        }
+        i += 1
+    }
+    return arms
+}
+
+/** The statements of a branch, in braces or not. */
+private fn conditionBlock(arm: ConditionArmContext) -> Stmt.Block {
+    val block = arm.block()
+    if (block != null) {
+        return buildBlock(block)
+    }
+    val stmt = conditionStatement(arm)
+    return Block(stmt.pos(), List.of(stmt), pos(arm.stop!!))
+}
+
+/** The one statement of a branch without braces, as armStatement reads those of a `when` with a subject. */
+private fn conditionStatement(arm: ConditionArmContext) -> Stmt {
+    val body = if (arm.ELSE() == null) 1 else 0
+    val value = if (arm.expression().size() > body) arm.expression(body) else null
+    val returnWord = arm.RETURN()
+    if (returnWord != null) {
+        return Return(pos(returnWord.getSymbol()), if (value == null) null else buildExpr(value))
+    }
+    val breakWord = arm.BREAK()
+    if (breakWord != null) {
+        return Stmt.Jump(pos(breakWord.getSymbol()), true)
+    }
+    val continueWord = arm.CONTINUE()
+    if (continueWord != null) {
+        return Stmt.Jump(pos(continueWord.getSymbol()), false)
+    }
+    val op = arm.assignOp()
+    if (op != null) {
+        return assignment(pos(arm.postfixExpression().start), arm.postfixExpression(), op, value!!)
+    }
+    val ifCtx = arm.ifStatement()
+    if (ifCtx != null) {
+        return buildIf(ifCtx)
+    }
+    return expressionStatement(value!!)
+}
+
+/**
+ * `when { a > b -> a; else -> b }` that gives a value: the `if` value it reads as, `if (a > b) a else b`, which needs the
+ * `else` an `if` value needs, and whose branches each hold the value alone, as those of an `if` value do.
+ */
+private fn conditionsValue(ctx: WhenExpressionContext) -> Expr {
+    val arms = conditionArms(ctx)
+    if (arms.getLast().ELSE() == null) {
+        throw Rejected(pos(ctx.start), "a `when` without a subject that gives a value needs an `else` branch, as an `if` " +
+            "does: `else -> ...`")
+    }
+    var result = conditionValue(arms.getLast())
+    var i = arms.size() - 2
+    while (i >= 0) {
+        val arm = arms.get(i)
+        result = Conditional(if (i == 0) pos(ctx.start) else pos(arm.start), buildExpr(arm.expression(0)), conditionValue(arm), result)
+        i -= 1
+    }
+    return result
+}
+
+private fn conditionValue(arm: ConditionArmContext) -> Expr {
+    val block = arm.block()
+    val ifCtx = arm.ifStatement()
+    val value = if (block != null) blockValue(block) else if (ifCtx != null) ifValue(ifCtx) else null
+    if (block != null || ifCtx != null) {
+        if (value == null) {
+            throw Rejected(pos(arm.ARROW().getSymbol()), "a branch of a `when` without a subject that gives a value holds the " +
+                "value alone, in braces or not, as a branch of an `if` value does; do the rest before the `when`")
+        }
+        return value
+    }
+    val jump = arm.RETURN() ?: arm.BREAK() ?: arm.CONTINUE()
+    if (jump != null || arm.assignOp() != null) {
+        throw Rejected(pos(arm.ARROW().getSymbol()), "each branch of a `when` without a subject that gives a value is a value, " +
+            "as a branch of an `if` value is; a `when` statement may jump or assign instead")
+    }
+    return buildExpr(arm.expression(if (arm.ELSE() == null) 1 else 0))
 }
 
 private fn buildCondition(condition: WhenConditionContext) -> Expr.Cond {

@@ -62,8 +62,10 @@ data class DataClass(
     val supertypes: List<TypeRef>,
     val annotations: List<Annotation>,
     val typeParams: List<TypeParam>,
-    /** The methods of its body, for the interfaces it implements; a data class has no other members. */
-    val methods: List<Function>
+    /** The methods of its body, for the interfaces it implements. */
+    val methods: List<Function>,
+    /** `init { ... }`: Java's compact canonical constructor, which checks the fields' values before they are set; null without one. */
+    val init: Stmt.Block?
 ) : Decl
 
 /** members are the values it requires, such as `val pos: Pos`. */
@@ -157,6 +159,9 @@ data class Property(
 
 /** Whether a function takes that many arguments: as many as its parameters, or with a `vararg` any number for the last. */
 fn takes(f: Function, arity: Int) -> Boolean = f.params().size() == arity || (f.vararg() && arity >= f.params().size() - 1)
+
+/** `withRoom` for the field `room`: the method of every data class that returns a copy with that field changed. */
+fn witherName(field: String) -> String = "with" + Character.toUpperCase(field.charAt(0)) + field.substring(1)
 
 /** The type of the values a `vararg` parameter takes: `String` of the `List<String>` it is in the body. */
 fn elementType(vararg: Expr.Param) -> TypeRef = vararg.type()!!.args().getFirst()

@@ -19,14 +19,31 @@ import java.util.List;
         public Shelf {
             Nulls.elements(titles, "titles");
         }
+        public Shelf withPageSize(int pageSize) {
+            return new Shelf(pageSize, titles);
+        }
+        public Shelf withTitles(List<String> titles) {
+            return new Shelf(pageSize, titles);
+        }
     }
     /**
      * Only its fields are documented.
      * @param y The height.
      */
-    public record Point(int x, int y) {}
+    public record Point(int x, int y) {
+        public Point withX(int x) {
+            return new Point(x, y);
+        }
+        public Point withY(int y) {
+            return new Point(x, y);
+        }
+    }
     /** @param value The one field. */
-    public record Bare(int value) {}
+    public record Bare(int value) {
+        public Bare withValue(int value) {
+            return new Bare(value);
+        }
+    }
     /** A color. */
     public enum Color { /** Red, the first. */ RED, /** Green, the second. */ GREEN, BLUE }
     /** Something with a name. */

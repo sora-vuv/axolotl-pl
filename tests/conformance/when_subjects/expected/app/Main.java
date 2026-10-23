@@ -6,8 +6,16 @@ import org.jspecify.annotations.*;
     private Main() {}
     public enum Color { RED, GREEN, BLUE }
     public sealed interface Shape {}
-    public record Circle(double radius) implements Shape {}
-    public record Square(double side) implements Shape {}
+    public record Circle(double radius) implements Shape {
+        public Circle withRadius(double radius) {
+            return new Circle(radius);
+        }
+    }
+    public record Square(double side) implements Shape {
+        public Square withSide(double side) {
+            return new Square(side);
+        }
+    }
     public static String big(long n) {
         final var $e1 = n;
         switch ($e1 == 1L || $e1 == 2L ? 0 : $e1 == 1000000000000L ? 1 : -1) {

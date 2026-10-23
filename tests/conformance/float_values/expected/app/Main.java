@@ -22,7 +22,14 @@ import java.util.function.Function;
     public static @Nullable Float pick(boolean first, @Nullable Float value) {
         return (first ? value : Float.valueOf(1));
     }
-    public record Point(float x, float y) {}
+    public record Point(float x, float y) {
+        public Point withX(float x) {
+            return new Point(x, y);
+        }
+        public Point withY(float y) {
+            return new Point(x, y);
+        }
+    }
     public static final class Decimal extends Number {
         public final String text;
         public Decimal(String text) {

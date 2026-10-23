@@ -10,5 +10,11 @@ import java.util.List;
             Nulls.elements(lines, "lines");
             Nulls.param(reason, "reason");
         }
+        public Clash withLines(List<String> lines) {
+            return new Clash(lines, reason);
+        }
+        public Clash withReason(String reason) {
+            return new Clash(lines, reason);
+        }
     }
 }

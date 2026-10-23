@@ -7,10 +7,19 @@ import java.util.function.Supplier;
     public Pair {
         Nulls.param(part, "part");
     }
+    public Pair<T> withPart(Part part) {
+        return new Pair<>(part, other);
+    }
+    public Pair<T> withOther(@Nullable T other) {
+        return new Pair<>(part, other);
+    }
     @Override public Part get() {
         return part;
     }
     public record Part(int n) implements Comparable<Part> {
+        public Part withN(int n) {
+            return new Part(n);
+        }
         @Override public int compareTo(Part other) {
             Nulls.param(other, "other");
             return Integer.compare(n, other.n());

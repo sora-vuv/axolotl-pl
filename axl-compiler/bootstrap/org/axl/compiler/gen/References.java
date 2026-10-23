@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.axl.compiler.JavaClasses;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
@@ -28,6 +29,7 @@ import org.axl.compiler.check.Libraries;
     public final List<Decl.Function> targets;
     public final HashSet<String> called;
     public final HashSet<String> unknown;
+    public final HashSet<String> referred;
     public final HashMap<String, List<String>> allowed;
     public HashMap<String, TypeRef> types;
     public @Nullable TypeRef result;
@@ -40,6 +42,7 @@ import org.axl.compiler.check.Libraries;
         this.targets = targets;
         this.called = new HashSet<String>();
         this.unknown = new HashSet<String>();
+        this.referred = new HashSet<String>();
         this.allowed = new HashMap<String, List<String>>();
         this.types = new HashMap<String, TypeRef>();
         this.result = null;
@@ -194,6 +197,7 @@ import org.axl.compiler.check.Libraries;
             }
             case Expr.MethodRef e$6 -> {
                 visit(e$6.target(), null);
+                referred.add(e$6.name());
                 refer(e$6.name(), slot);
             }
             case Expr.ClassLiteral e$7 -> {
@@ -439,6 +443,16 @@ import org.axl.compiler.check.Libraries;
             result.addAll(methods.stream().filter(m -> m.isPrivate()).toList());
         }
         return result;
+    }
+    /** The names the file calls or refers to with `::`, which tell the methods of a private type that it uses. */
+    public static Set<String> usedNames(SourceFile file, JavaClasses classes) {
+        Nulls.param(file, "file");
+        Nulls.param(classes, "classes");
+        final var references = new References(file, classes, List.of());
+        references.visitFile();
+        final var names = new HashSet<String>(references.called);
+        names.addAll(references.referred);
+        return names;
     }
     /** The checked exceptions each private function or method that the file only refers to declares, by name; none for the others. */
     public static Map<String, List<String>> referenceThrows(SourceFile file, JavaClasses classes) {

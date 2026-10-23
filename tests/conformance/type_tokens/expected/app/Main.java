@@ -10,6 +10,9 @@ import java.util.Map;
         public Book {
             Nulls.param(title, "title");
         }
+        public Book withTitle(String title) {
+            return new Book(title);
+        }
     }
     public static String typeOf(TypeToken<?> token) {
         Nulls.param(token, "token");
