@@ -274,6 +274,116 @@ class AxlPluginFunctionalTest {
         assertTrue(Files.readString(generated).contains("import static core.Areas.area;"));
     }
 
+    private static final String SLUGS_NAMED = """
+            package core;
+
+            public final class Slugs {
+                private Slugs() {}
+
+                public static String slug(String %s) {
+                    return %s.strip().replace(' ', '-');
+                }
+
+                public static String firstWord(String slug) {
+                    int dash = slug.indexOf('-');
+                    return dash < 0 ? slug : slug.substring(0, dash);
+                }
+            }
+            """;
+
+    @Test
+    void changesOfTheCodeOfClassesOnTheClasspathLeaveTheTranslationAlone() throws IOException {
+        Path slugs = project.resolve("core/src/main/java/core/Slugs.java");
+        Files.writeString(project.resolve("core/src/test/axl/core/Slugged.axl"), "package core\n\nfn slugged() -> String = Slugs.slug(\"A B\")\n");
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        Path main = project.resolve("app/build/generated/axl/main/app/Main.java");
+        Path test = project.resolve("core/build/generated/axl/test/core/Slugged.java");
+        long mainModified = Files.getLastModifiedTime(main).toMillis();
+        long testModified = Files.getLastModifiedTime(test).toMillis();
+
+        // The code of a class in a class directory is no input of the translation: the files stay as they are.
+        Files.writeString(slugs, Files.readString(slugs).replace("replace(' ', '-')", "replace(' ', '_')"));
+        BuildResult result = gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        assertEquals(TaskOutcome.SUCCESS, result.task(":app:generateAxl").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":core:generateTestAxl").getOutcome());
+        assertEquals(mainModified, Files.getLastModifiedTime(main).toMillis());
+        assertEquals(testModified, Files.getLastModifiedTime(test).toMillis());
+
+        // A new method is read by the files translated against the class.
+        Files.writeString(slugs, Files.readString(slugs).replace("private Slugs() {}", "private Slugs() {}\n\n    public static int extra() { return 1; }"));
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        assertTrue(Files.getLastModifiedTime(main).toMillis() > mainModified);
+        assertTrue(Files.getLastModifiedTime(test).toMillis() > testModified);
+
+        // So are a class that goes away and one that comes.
+        testModified = Files.getLastModifiedTime(test).toMillis();
+        Path extra = Files.writeString(project.resolve("core/src/main/java/core/Extra.java"), "package core;\n\npublic final class Extra {}\n");
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        assertTrue(Files.getLastModifiedTime(test).toMillis() > testModified);
+        testModified = Files.getLastModifiedTime(test).toMillis();
+        Files.delete(extra);
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        assertTrue(Files.getLastModifiedTime(test).toMillis() > testModified);
+    }
+
+    @Test
+    void renamingAParameterOfAClassOnTheClasspathTranslatesAgain() throws IOException {
+        Path slugs = project.resolve("core/src/main/java/core/Slugs.java");
+        Files.writeString(slugs, SLUGS_NAMED.formatted("text", "text"));
+        Files.writeString(project.resolve("core/src/test/axl/core/Slugged.axl"), "package core\n\nfn slugged() -> String = Slugs.slug(text = \"A B\")\n");
+        gradle(":core:generateTestAxl").build();
+
+        // The call names a parameter that the class no longer has.
+        Files.writeString(slugs, SLUGS_NAMED.formatted("value", "value"));
+        BuildResult failed = gradle(":core:generateTestAxl").buildAndFail();
+        assertTrue(failed.getOutput().contains("Slugged.axl:3:"), failed.getOutput());
+    }
+
+    @Test
+    void incrementalTranslationGivesWhatTranslatingEverythingGives(@TempDir Path other) throws IOException {
+        Path slugs = project.resolve("core/src/main/java/core/Slugs.java");
+        Path titles = project.resolve("core/src/main/axl/core/Titles.axl");
+        Path fixtures = project.resolve("core/src/test/axl/core/Fixtures.axl");
+        Files.writeString(project.resolve("core/src/test/axl/core/Slugged.axl"), "package core\n\nfn slugged() -> String = Slugs.slug(\"A B\")\n");
+        Files.writeString(project.resolve("core/src/main/axl/core/Option.axl"), OPTIONS);
+        Files.writeString(project.resolve("core/src/test/axl/core/Checks.axl"), CHECKS);
+        Files.writeString(project.resolve("core/src/test/axl/core/Taker.axl"), "package core\n\nfn take(s: String) -> Int = Slugs.firstWord(s).length()\n");
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+
+        // A change of the code of the main classes, of main code and of a test file.
+        Files.writeString(slugs, Files.readString(slugs).replace("replace(' ', '-')", "replace(' ', '_')"));
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        Files.writeString(titles, Files.readString(titles).replace("blank title", "empty title"));
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+        Files.writeString(fixtures, Files.readString(fixtures).replace("Hello Axolotl World", "Hello Axolotl"));
+        gradle(":app:generateAxl", ":core:generateTestAxl").build();
+
+        other = other.toRealPath();
+        try (Stream<Path> files = Files.walk(project)) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                String relative = project.relativize(file).toString().replace('\\', '/');
+                if (!relative.contains("/build/") && !relative.startsWith(".gradle/") && !relative.startsWith("build/")) {
+                    Files.createDirectories(other.resolve(relative).getParent());
+                    Files.copy(file, other.resolve(relative));
+                }
+            }
+        }
+        GradleRunner.create().withProjectDir(other.toFile())
+                .withArguments("--init-script", "init.gradle", "--stacktrace", ":app:generateAxl", ":core:generateTestAxl")
+                .forwardOutput().build();
+
+        for (String module : List.of("app/build/generated/axl/main", "core/build/generated/axl/main", "core/build/generated/axl/test")) {
+            try (Stream<Path> files = Files.walk(project.resolve(module))) {
+                List<Path> generated = files.filter(f -> Files.isRegularFile(f) && !f.getFileName().toString().equals(".axl-classpath-api")).toList();
+                assertFalse(generated.isEmpty(), module);
+                for (Path file : generated) {
+                    Path counterpart = other.resolve(project.relativize(file));
+                    assertEquals(Files.readString(counterpart), Files.readString(file), file.toString());
+                }
+            }
+        }
+    }
+
     private static final String OPTIONS = """
             package core
 

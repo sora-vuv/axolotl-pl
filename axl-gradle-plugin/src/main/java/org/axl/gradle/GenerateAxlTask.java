@@ -97,7 +97,11 @@ public abstract class GenerateAxlTask extends DefaultTask {
     @Input
     public abstract ListProperty<String> getTrustedPackages();
 
-    /** Classpath and Java sources, for the types of top-level values that depend on them. */
+    /**
+     * Classpath and Java sources, for the types of top-level values that depend on them. A class of a class directory
+     * that changes only in its code leaves the files as they are (see {@link ClassApi}).
+     */
+    @Incremental
     @Classpath
     public abstract ConfigurableFileCollection getClasspath();
 
@@ -115,9 +119,12 @@ public abstract class GenerateAxlTask extends DefaultTask {
     @TaskAction
     public void generate(InputChanges changes) throws IOException {
         Path out = getOutputDir().get().getAsFile().toPath();
-        if (!changes.isIncremental()) {
+        Map<String, String> classes = changes.isIncremental() ? ClassApi.read(out.resolve(ClassApi.STATE)) : null;
+        boolean incremental = classes != null && ClassApi.apply(changes.getFileChanges(getClasspath()), classes);
+        if (!incremental) {
             getFileSystem().delete(spec -> spec.delete(out.toFile()));
             Files.createDirectories(out);
+            classes = ClassApi.of(getClasspath().getFiles().stream().map(File::toPath).toList());
         }
         Map<String, List<Path>> outputsBySource = outputsBySource(out);
         Set<String> changed = new HashSet<>();
@@ -172,6 +179,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
             }
         }
         translate(inputs, context, out, diagnostics);
+        ClassApi.write(out.resolve(ClassApi.STATE), classes);
     }
 
     /**
