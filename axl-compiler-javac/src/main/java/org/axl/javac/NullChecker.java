@@ -1486,7 +1486,9 @@ final class NullChecker implements TaskListener {
                 boolean fromJava = strict && passedToJava(getCurrentPath(), i);
                 Shape fromCall = i < passed.size() ? passed.get(i) : Shape.NONE;
                 Shape fromType = i < written.size() ? written.get(i) : Shape.NONE;
-                origins.add(fromCall.nullable() ? Origin.HIDDEN : fromType.nullable() ? Origin.DECLARED
+                // An IntBinaryOperator or a ToIntFunction gets numbers: null cannot arrive.
+                origins.add(parameterTypes.get(i).getKind().isPrimitive() ? Origin.NONE
+                        : fromCall.nullable() ? Origin.HIDDEN : fromType.nullable() ? Origin.DECLARED
                         : openTypeVariable(parameterTypes.get(i)) && !afterSafeCall(getCurrentPath()) ? Origin.OPEN
                         : fromJava || fromCall.fromJava() ? Origin.PLATFORM : Origin.NONE);
             }
