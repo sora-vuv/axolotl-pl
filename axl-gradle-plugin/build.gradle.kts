@@ -51,11 +51,14 @@ val functionalTestTask = tasks.register<Test>("functionalTest") {
         ":axl-compiler:publishAllPublicationsToTestRepoRepository",
         ":axl-compiler-javac:publishAllPublicationsToTestRepoRepository",
         ":axl-smap:publishAllPublicationsToTestRepoRepository",
+        ":axl-quarkus:publishAllPublicationsToTestRepoRepository",
+        ":axl-quarkus-deployment:publishAllPublicationsToTestRepoRepository",
         "publishAllPublicationsToTestRepoRepository",
     )
     val samples = rootProject.layout.projectDirectory.dir("samples")
     inputs.dir(samples).withPropertyName("samples").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("axl.samples", samples.asFile.absolutePath)
+    systemProperty("axl.version", project.version.toString())
     systemProperty("axl.testRepo", rootProject.layout.buildDirectory.dir("test-repo").get().asFile.absolutePath)
     providers.systemProperty("org.gradle.testkit.dir").orNull?.let { systemProperty("org.gradle.testkit.dir", it) }
 }

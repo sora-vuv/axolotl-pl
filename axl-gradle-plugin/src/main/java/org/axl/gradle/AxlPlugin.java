@@ -69,6 +69,10 @@ public class AxlPlugin implements Plugin<Project> {
         SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
         sourceSets.all(sourceSet -> configure(project, axl, sourceSet));
 
+        project.getPluginManager().withPlugin("io.quarkus", plugin -> project.getTasks().named("quarkusDev").configure(task ->
+                task.doFirst(new QuarkusDevOptions(project.getTasks().named(
+                        generateTaskName(sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME)), GenerateAxlTask.class).get()))));
+
         project.getTasks().register("axlLspConfig", LspConfigTask.class, task -> {
             task.setDescription("Writes build/axl/axl.json, the modules of the Axolotl language server.");
             for (SourceSet sourceSet : sourceSets) {
