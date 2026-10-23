@@ -1,0 +1,19 @@
+package app
+
+import lib.Response
+import fn lib.Matchers.equalTo
+import fn lib.Matchers.hasItem
+import fn lib.Matchers.hasSize
+import fn lib.Matchers.names
+import fn lib.Matchers.rows
+
+// Any matcher fits a parameter `Matcher<?>` of Java code without nullness annotations.
+fn check(r: Response) {
+    r.body("name", equalTo("x")).body("items", hasItem("x")).body("items", hasSize(3))
+}
+
+// A type argument written without `?` still takes no type argument from Java; a matcher has no nulls to filter.
+fn exact(r: Response) {
+    r.exact(names()!!)
+    r.rows(rows()!!)
+}

@@ -106,6 +106,9 @@ final class NullChecker implements TaskListener {
     private static final String FROM_JAVA = "a type argument of the value comes from Java code without nullness "
             + "annotations and may hold null, but ";
     private static final String DROP_NULLS = "drop the nulls first: `|> filter { it != null }`";
+    // For a value that holds no elements to filter, such as a Hamcrest matcher.
+    private static final String TRUST_INSIDE = "`!!` does not reach inside a type argument, so if the Java code never puts "
+            + "null there, name it in `trustedPackages` or `--trust`";
     private static final String CHANGING_FIX = "a null check does not narrow a `var` property, a value of an interface or "
             + "the result of a call, which may change in between; copy it to a local `val` first, or use `?.`, `?:` or `!!`";
     private static final String REASSIGNED_FIX = "a null check does not narrow a property of a local that is assigned "
@@ -1859,10 +1862,14 @@ final class NullChecker implements TaskListener {
             checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds");
         }
 
-        /** A value that goes where the type, or one of its type arguments, is a type argument written without `?`. */
+        /**
+         * A value that goes where the type, or one of its type arguments, is a type argument written without `?`. The
+         * declaring Java code has no nullness annotations, so its `?`, as in RestAssured's `body(path, Matcher<?>)`,
+         * takes anything.
+         */
         private void checkTypeArgumentValue(ExpressionTree value, TypeMirror type, Map<Element, Shape> written,
                                             TypeElement declaring, DeclaredType owner, String takes) {
-            Shape wanted = shapeOf(type, written);
+            Shape wanted = openWildcards(type, shapeOf(type, written));
             if (type instanceof TypeVariable variable && !nullableAnnotated(variable) && !wanted.nullable()) {
                 report(value, origin(value), false, describe(value) + ", but " + takes
                         + " a type argument written without `?` here; add `?` to the type argument or " + FIX);
@@ -1877,8 +1884,18 @@ final class NullChecker implements TaskListener {
                     && declared.asElement() instanceof TypeElement element
                     && shapeAs(shape(value), typeOf(value), element).losesJavaArgument(wanted)) {
                 report(value, Origin.PLATFORM, false, FROM_JAVA + takes + " a type argument written without `?` there; "
-                        + DROP_NULLS);
+                        + (holdsElements(typeOf(value)) ? DROP_NULLS : TRUST_INSIDE));
             }
+        }
+
+        /** A collection, map, stream, iterator or array, whose nulls `filter` can drop. */
+        private boolean holdsElements(TypeMirror type) {
+            if (type == null || type.getKind() == TypeKind.ARRAY) {
+                return type != null;
+            }
+            return Stream.of("java.lang.Iterable", "java.util.Map", "java.util.Iterator", "java.util.stream.BaseStream")
+                    .map(elements::getTypeElement)
+                    .anyMatch(t -> t != null && types.isSubtype(types.erasure(type), types.erasure(t.asType())));
         }
 
         /** The type variables of the owner that a type argument written without `?` gives; the others take anything. */
@@ -2042,7 +2059,7 @@ final class NullChecker implements TaskListener {
             if (declared instanceof DeclaredType type && type.asElement() instanceof TypeElement element
                     && shapeAs(shape(value), typeOf(value), element).losesJavaArgument(shapeOf(declared, bindings))) {
                 report(value, Origin.PLATFORM, false, FROM_JAVA + target + " has no `?` there; add `?` to the type argument of "
-                        + target + " or " + DROP_NULLS);
+                        + target + " or " + (holdsElements(typeOf(value)) ? DROP_NULLS : TRUST_INSIDE));
             }
         }
 
@@ -3255,6 +3272,21 @@ final class NullChecker implements TaskListener {
             args.add(shapeOf(array.getComponentType(), bindings));
         }
         return new Shape(nullableAnnotated(type), args);
+    }
+
+    /** The shape with `?` for the type arguments of the type that are a wildcard without a bound, as `Matcher<?>` has. */
+    private static Shape openWildcards(TypeMirror type, Shape shape) {
+        if (!(type instanceof DeclaredType declared)) {
+            return shape;
+        }
+        Shape open = shape;
+        List<? extends TypeMirror> arguments = declared.getTypeArguments();
+        for (int i = 0; i < arguments.size(); i++) {
+            TypeMirror argument = arguments.get(i);
+            open = argument instanceof WildcardType wildcard && wildcard.getExtendsBound() == null && wildcard.getSuperBound() == null
+                    ? open.withArg(i, Shape.ANY) : open.withArg(i, openWildcards(argument, open.arg(i)));
+        }
+        return open;
     }
 
     /**
