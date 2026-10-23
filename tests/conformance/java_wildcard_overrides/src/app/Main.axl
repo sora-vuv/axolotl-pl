@@ -1,0 +1,31 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collection
+import java.util.List
+import javax.lang.model.element.AnnotationValue
+import javax.lang.model.util.SimpleAnnotationValueVisitor8
+
+// A Java method with a `List<? extends X>` parameter is overridden with `List<X>` or `List<*>`; the Java code has the wildcard.
+class Sizes : SimpleAnnotationValueVisitor8<String, String>() {
+    fn visitArray(values: List<AnnotationValue>, name: String) -> String = name + values.size()
+}
+
+class Anything : SimpleAnnotationValueVisitor8<String, String>() {
+    fn visitArray(values: List<*>, name: String) -> String = name + "/" + values.size()
+}
+
+class Names : ArrayList<String>() {
+    fn addAll(items: Collection<String>) -> Boolean {
+        println("adding " + items.size())
+        return super.addAll(items)
+    }
+}
+
+fn main() {
+    println(Sizes().visitArray(List.of(), "sizes:"))
+    println(Anything().visitArray(List.of(), "any"))
+    val names = Names()
+    names.addAll(List.of("a", "b"))
+    println(names)
+}

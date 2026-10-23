@@ -1362,11 +1362,17 @@ class Generator(
         val required = if (isStatic) null else requiredMethods |> filter { r -> Implementations.isRequired(r, f) } |> first
         val boxed = boxedParameters(f, required)
         val rest = if (f.vararg) f.params.getLast() else null
-        // Java's `char` has no type in Axolotl: the method that overrides one takes and gives a `Character`.
         val inherited = if (isStatic || inInterface) null else Overrides.overriddenJava(f, javaOverridable, currentMethods, currentTypeParams)
-        val chars: Set<String> = if (inherited == null) Set.of() else Overrides.charParameters(f, inherited)
+        val javaTypes: Map<String, String> = if (inherited == null) Map.of() else overriddenTypes(f, inherited)
+        // Java's `char` has no type in Axolotl: the method that overrides one takes and gives a `Character`.
+        val chars = HashSet<String>()
+        for (name in javaTypes.keySet()) {
+            if ("char".equals(javaTypes.get(name))) {
+                chars.add(name)
+            }
+        }
         val params = if (isStatic && isMain(f)) "String[] args"
-            else parameters(f.params, f.pos.line, boxed, if (rest == null) null else rest.name, chars)
+            else parameters(f.params, f.pos.line, boxed, if (rest == null) null else rest.name, javaTypes)
         val declaredReturn = f.returnType
         val resultType = if (declaredReturn == null) "void"
             else if (required != null && required.boxedResult) boxedType(declaredReturn)
@@ -5863,10 +5869,14 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
 
 /** boxed: the parameters whose type Java boxes, see boxedParameters; varargName: the Java name of a last `vararg` parameter. */
 private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?) -> String =
-    parameters(params, declarationLine, boxed, varargName, Set.of())
+    parameters(params, declarationLine, boxed, varargName, Map.of())
 
-/** chars: the parameters that are Java's `char`, which the body reads as `Character`: `char c$` and the body's `Character c = c$;`. */
-private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?, chars: Set<String>) -> String {
+/**
+ * javaTypes: the Java types of parameters of a method that overrides one of a Java class, which are not the types written;
+ * the body reads a `char` as `Character`: `char c$` and the body's `Character c = c$;`.
+ */
+private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?,
+                      javaTypes: Map<String, String>) -> String {
     val sb = StringBuilder()
     var previous = declarationLine
     var i = 0
@@ -5874,9 +5884,11 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
         val p = params.get(i)
         val values = varargName != null && i == params.size() - 1
         val written = if (values) Decl.elementType(p) else memberType(p)
-        val type = (if (chars.contains(p.name)) "char" else if (boxed.contains(p.name)) boxedType(written) else javaType(written)) +
+        val forced = javaTypes.get(p.name)
+        val type = (if (forced != null) forced else if (boxed.contains(p.name)) boxedType(written) else javaType(written)) +
             (if (values) "..." else "")
-        val code = annotations(p.annotations) + type + " " + (if (varargName != null && values) varargName else if (chars.contains(p.name)) p.name + "$" else p.name)
+        val named = if (varargName != null && values) varargName else if ("char".equals(forced)) p.name + "$" else p.name
+        val code = annotations(p.annotations) + type + " " + named
         if (p.pos.line > previous) {
             sb.append(if (i > 0) "," else "").append(Emitter.continued(p.pos.line, code))
             previous = p.pos.line
@@ -5886,6 +5898,60 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
         i += 1
     }
     return sb.toString()
+}
+
+/**
+ * The types Java writes for the parameters of a method that overrides one of a Java class, where they differ from the
+ * ones Axolotl writes: `char` for a `Character`, and `List<? extends X>` for a `List<X>` or `List<*>`, with which
+ * Java's method has the wildcard.
+ */
+private fn overriddenTypes(f: Decl.Function, inherited: JavaMethod) -> Map<String, String> {
+    val result = HashMap<String, String>()
+    for (name in Overrides.charParameters(f, inherited)) {
+        result.put(name, "char")
+    }
+    val wildcards = inherited.method.wildcards()
+    var i = 0
+    while (i < f.params.size() && i < wildcards.size()) {
+        val p = f.params.get(i)
+        val type = p.type
+        val bounds = wildcards.get(i)
+        if (type != null && !bounds.isEmpty() && bounds.size() == type.args.size() && !(f.vararg && i == f.params.size() - 1)) {
+            val written = wildcardArgs(type.args, bounds)
+            if (written != null) {
+                result.put(p.name, javaType(TypeRef(type.pos, type.name, written, type.nullable, type.annotations)))
+            }
+        }
+        i += 1
+    }
+    return result
+}
+
+/** The type arguments written for a Java parameter's wildcards, see OverridableMethod; null when one cannot be written. */
+private fn wildcardArgs(args: List<TypeRef>, bounds: List<String>) -> List<TypeRef>? {
+    val result = ArrayList<TypeRef>()
+    var i = 0
+    while (i < args.size()) {
+        val arg = args.get(i)
+        val bound = bounds.get(i)
+        val any = arg.name.equals(TypeRef.ANY)
+        if (bound.isEmpty()) {
+            result.add(arg)
+        } else if (bound == "?") {
+            result.add(TypeRef(arg.pos, "?", List.of(), false, List.of()))
+        } else {
+            val keyword = if (bound.startsWith("super")) "super" else "extends"
+            val text = bound.substring(keyword.length()).strip()
+            // The bound is Java's when the class writes `*`, and the one it writes otherwise.
+            val written = if (!any) boxedType(arg) else text
+            if (written.isEmpty()) {
+                return null
+            }
+            result.add(TypeRef(arg.pos, "? " + keyword + " " + written, List.of(), false, List.of()))
+        }
+        i += 1
+    }
+    return result
 }
 
 /** `<T extends @Nullable Object, K extends Comparable<K>>` before a result type, or nothing. */

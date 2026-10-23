@@ -10,6 +10,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -264,7 +265,8 @@ public final class ReflectedClasses implements JavaClasses {
                 List<String> parameters = Arrays.stream(types).map(ReflectedClasses::erasedParameter).toList();
                 List<Boolean> variables = Arrays.stream(types).map(t -> t instanceof TypeVariable<?>).toList();
                 String returned = method.getReturnType().getCanonicalName();
-                var found = new OverridableMethod(method.getName(), parameters, variables, returned == null ? "" : returned);
+                List<List<String>> wildcards = Arrays.stream(types).map(ReflectedClasses::wildcards).toList();
+                var found = new OverridableMethod(method.getName(), parameters, variables, returned == null ? "" : returned, wildcards);
                 // An override in a subclass and the method it overrides are one method here, also with a narrower result.
                 if (result.stream().noneMatch(m -> m.name().equals(found.name()) && m.parameters().equals(found.parameters()))) {
                     result.add(found);
@@ -274,6 +276,52 @@ public final class ReflectedClasses implements JavaClasses {
         } catch (LinkageError | TypeNotPresentException e) {
             return List.of();
         }
+    }
+
+    /** The type arguments of a parameter as OverridableMethod gives its wildcards; empty when none is one. */
+    private static List<String> wildcards(Type type) {
+        if (!(type instanceof ParameterizedType parameterized)
+                || Arrays.stream(parameterized.getActualTypeArguments()).noneMatch(a -> a instanceof WildcardType)) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (Type argument : parameterized.getActualTypeArguments()) {
+            if (!(argument instanceof WildcardType wildcard)) {
+                result.add("");
+            } else if (wildcard.getLowerBounds().length > 0) {
+                result.add(("super " + canonical(wildcard.getLowerBounds()[0])).strip());
+            } else if (wildcard.getUpperBounds()[0] == Object.class) {
+                result.add("?");
+            } else {
+                result.add(("extends " + canonical(wildcard.getUpperBounds()[0])).strip());
+            }
+        }
+        return result;
+    }
+
+    /** The type as Java source names it, `java.util.List<java.lang.String>`; empty when it has a type variable. */
+    private static String canonical(Type type) {
+        if (type instanceof Class<?> c) {
+            return c.getCanonicalName() == null ? "" : c.getCanonicalName();
+        }
+        if (type instanceof GenericArrayType array) {
+            String component = canonical(array.getGenericComponentType());
+            return component.isEmpty() ? "" : component + "[]";
+        }
+        if (type instanceof ParameterizedType parameterized) {
+            String raw = canonical(parameterized.getRawType());
+            List<String> arguments = Arrays.stream(parameterized.getActualTypeArguments()).map(ReflectedClasses::canonical).toList();
+            return raw.isEmpty() || arguments.contains("") ? "" : raw + "<" + String.join(", ", arguments) + ">";
+        }
+        if (type instanceof WildcardType wildcard) {
+            if (wildcard.getLowerBounds().length > 0) {
+                String bound = canonical(wildcard.getLowerBounds()[0]);
+                return bound.isEmpty() ? "" : "? super " + bound;
+            }
+            String bound = canonical(wildcard.getUpperBounds()[0]);
+            return bound.isEmpty() ? "" : wildcard.getUpperBounds()[0] == Object.class ? "?" : "? extends " + bound;
+        }
+        return "";
     }
 
     /** As javac erases a parameter, `java.lang.String[]`, but with the name of a type variable, `T[]`. */

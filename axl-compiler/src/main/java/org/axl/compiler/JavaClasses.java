@@ -61,8 +61,17 @@ public interface JavaClasses {
      * @param typeVariables for each parameter, whether its type is a type variable, of the class or of the method
      * @param result        the erased result type, as javac erases it, `void`, `int` or `java.lang.String[]`; empty when
      *                      unknown
+     * @param wildcards     for each parameter, its type arguments when one of them is a wildcard: `extends` or `super`
+     *                      and the canonical bound, `?` for an unbounded one, and an empty string for any other
+     *                      argument; empty for a parameter without a wildcard, and for all of them when unknown. A bound
+     *                      that is or has a type variable is written as `extends` or `super` alone.
      */
-    record OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables, String result) {
+    record OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables, String result,
+                             List<List<String>> wildcards) {
+        public OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables, String result) {
+            this(name, parameters, typeVariables, result, parameters.stream().map(p -> List.<String>of()).toList());
+        }
+
         public OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables) {
             this(name, parameters, typeVariables, "");
         }

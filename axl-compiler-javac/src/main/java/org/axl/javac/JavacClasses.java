@@ -29,6 +29,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.JavaCompiler;
@@ -438,8 +439,9 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
                         && !owner.getQualifiedName().contentEquals("java.lang.Object")) {
                     List<String> parameters = method.getParameters().stream().map(p -> erased(p.asType())).toList();
                     List<Boolean> variables = method.getParameters().stream().map(p -> p.asType() instanceof TypeVariable).toList();
+                    List<List<String>> wildcards = method.getParameters().stream().map(p -> wildcards(p.asType())).toList();
                     result.add(new OverridableMethod(method.getSimpleName().toString(), parameters, variables,
-                            erased(types.erasure(method.getReturnType()))));
+                            erased(types.erasure(method.getReturnType())), wildcards));
                 }
             }
             return result;
@@ -517,6 +519,48 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             arguments.add(argument instanceof TypeVariable variable ? variable.asElement().getSimpleName().toString() : "");
         }
         return new Supertype(((TypeElement) declared.asElement()).getQualifiedName().toString(), arguments);
+    }
+
+    /** The type arguments of a parameter as OverridableMethod gives its wildcards; empty when none is one. */
+    private static List<String> wildcards(TypeMirror type) {
+        if (!(type instanceof DeclaredType declared) || declared.getTypeArguments().stream().noneMatch(a -> a instanceof WildcardType)) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (TypeMirror argument : declared.getTypeArguments()) {
+            if (!(argument instanceof WildcardType wildcard)) {
+                result.add("");
+            } else if (wildcard.getSuperBound() != null) {
+                result.add(("super " + canonical(wildcard.getSuperBound())).strip());
+            } else if (wildcard.getExtendsBound() == null) {
+                result.add("?");
+            } else {
+                result.add(("extends " + canonical(wildcard.getExtendsBound())).strip());
+            }
+        }
+        return result;
+    }
+
+    /** The type as Java source names it, `java.util.List<java.lang.String>`; empty when it has a type variable. */
+    private static String canonical(TypeMirror type) {
+        if (type instanceof ArrayType array) {
+            String component = canonical(array.getComponentType());
+            return component.isEmpty() ? "" : component + "[]";
+        }
+        if (type instanceof DeclaredType declared) {
+            String raw = ((TypeElement) declared.asElement()).getQualifiedName().toString();
+            List<String> arguments = declared.getTypeArguments().stream().map(JavacClasses::canonical).toList();
+            return arguments.contains("") ? "" : arguments.isEmpty() ? raw : raw + "<" + String.join(", ", arguments) + ">";
+        }
+        if (type instanceof WildcardType wildcard) {
+            if (wildcard.getSuperBound() != null) {
+                String bound = canonical(wildcard.getSuperBound());
+                return bound.isEmpty() ? "" : "? super " + bound;
+            }
+            String bound = wildcard.getExtendsBound() == null ? "?" : canonical(wildcard.getExtendsBound());
+            return bound.equals("?") ? bound : bound.isEmpty() ? "" : "? extends " + bound;
+        }
+        return type.getKind().isPrimitive() ? type.toString() : "";
     }
 
     private static String erased(TypeMirror type) {

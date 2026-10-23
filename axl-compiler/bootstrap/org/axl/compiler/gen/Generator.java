@@ -1292,9 +1292,15 @@ import org.axl.compiler.check.Whens;
         final var boxed = boxedParameters(f, required);
         final var rest = (f.vararg() ? f.params().getLast() : null);
         final var inherited = (isStatic || inInterface ? null : Overrides.overriddenJava(f, javaOverridable, currentMethods, currentTypeParams));
-        final Set<String> chars = (inherited == null ? Set.of() : Overrides.charParameters(f, inherited));
+        final Map<String, String> javaTypes = (inherited == null ? Map.of() : overriddenTypes(f, inherited));
+        final var chars = new HashSet<String>();
+        for (final var name : javaTypes.keySet()) {
+            if ("char".equals(javaTypes.get(name))) {
+                chars.add(name);
+            }
+        }
         final var params = (isStatic && isMain(f) ? "String[] args" :
-                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name()), chars));
+                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name()), javaTypes));
         final var declaredReturn = f.returnType();
         final var resultType = (declaredReturn == null ? "void" :
                 (required != null && required.boxedResult() ? boxedType(declaredReturn) :
@@ -5720,10 +5726,14 @@ import org.axl.compiler.check.Whens;
     }
     /** boxed: the parameters whose type Java boxes, see boxedParameters; varargName: the Java name of a last `vararg` parameter. */
     private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName) {
-        return parameters(params, declarationLine, boxed, varargName, Set.of());
+        return parameters(params, declarationLine, boxed, varargName, Map.of());
     }
-    /** chars: the parameters that are Java's `char`, which the body reads as `Character`: `char c$` and the body's `Character c = c$;`. */
-    private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName, Set<String> chars) {
+    /**
+     * javaTypes: the Java types of parameters of a method that overrides one of a Java class, which are not the types written;
+     * the body reads a `char` as `Character`: `char c$` and the body's `Character c = c$;`.
+     */
+    private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName,
+            Map<String, String> javaTypes) {
         final var sb = new StringBuilder();
         var previous = declarationLine;
         var i = 0;
@@ -5731,9 +5741,11 @@ import org.axl.compiler.check.Whens;
             final var p = params.get(i);
             final var values = varargName != null && i == params.size() - 1;
             final var written = (values ? Decl.elementType(p) : memberType(p));
-            final var type = ((chars.contains(p.name()) ? "char" : (boxed.contains(p.name()) ? boxedType(written) : javaType(written)))) +
+            final var forced = javaTypes.get(p.name());
+            final var type = ((forced != null ? forced : (boxed.contains(p.name()) ? boxedType(written) : javaType(written)))) +
                     ((values ? "..." : ""));
-            final var code = annotations(p.annotations()) + type + " " + ((varargName != null && values ? varargName : Nulls.box((chars.contains(p.name()) ? p.name() + "$" : p.name()))));
+            final var named = (varargName != null && values ? varargName : Nulls.box(("char".equals(forced) ? p.name() + "$" : p.name())));
+            final var code = annotations(p.annotations()) + type + " " + named;
             if (p.pos().line() > previous) {
                 sb.append((i > 0 ? "," : "")).append(Emitter.continued(p.pos().line(), code));
                 previous = p.pos().line();
@@ -5743,6 +5755,57 @@ import org.axl.compiler.check.Whens;
             i += 1;
         }
         return sb.toString();
+    }
+    /**
+     * The types Java writes for the parameters of a method that overrides one of a Java class, where they differ from the
+     * ones Axolotl writes: `char` for a `Character`, and `List<? extends X>` for a `List<X>` or `List<*>`, with which
+     * Java's method has the wildcard.
+     */
+    private static Map<String, String> overriddenTypes(Decl.Function f, JavaMethod inherited) {
+        final var result = new HashMap<String, String>();
+        for (final var name : Overrides.charParameters(f, inherited)) {
+            result.put(name, "char");
+        }
+        final var wildcards = inherited.method().wildcards();
+        var i = 0;
+        while (i < f.params().size() && i < wildcards.size()) {
+            final var p = f.params().get(i);
+            final var type = p.type();
+            final var bounds = wildcards.get(i);
+            if (type != null && !bounds.isEmpty() && bounds.size() == type.args().size() && !(f.vararg() && i == f.params().size() - 1)) {
+                final var written = wildcardArgs(type.args(), bounds);
+                if (written != null) {
+                    result.put(p.name(), javaType(new TypeRef(type.pos(), type.name(), written, type.nullable(), type.annotations())));
+                }
+            }
+            i += 1;
+        }
+        return result;
+    }
+    /** The type arguments written for a Java parameter's wildcards, see OverridableMethod; null when one cannot be written. */
+    private static @Nullable List<TypeRef> wildcardArgs(List<TypeRef> args, List<String> bounds) {
+        final var result = new ArrayList<TypeRef>();
+        var i = 0;
+        while (i < args.size()) {
+            final var arg = args.get(i);
+            final var bound = bounds.get(i);
+            final var any = arg.name().equals(TypeRef.ANY);
+            if (bound.isEmpty()) {
+                result.add(arg);
+            } else if (bound.equals("?")) {
+                result.add(new TypeRef(arg.pos(), "?", List.of(), false, List.of()));
+            } else {
+                final var keyword = (bound.startsWith("super") ? "super" : "extends");
+                final var text = bound.substring(keyword.length()).strip();
+                final var written = (!any ? boxedType(arg) : text);
+                if (written.isEmpty()) {
+                    return null;
+                }
+                result.add(new TypeRef(arg.pos(), "? " + keyword + " " + written, List.of(), false, List.of()));
+            }
+            i += 1;
+        }
+        return result;
     }
     /** `<T extends @Nullable Object, K extends Comparable<K>>` before a result type, or nothing. */
     private static String typeParams(List<Decl.TypeParam> params) {

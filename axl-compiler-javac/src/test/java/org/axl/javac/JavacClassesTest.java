@@ -50,6 +50,23 @@ class JavacClassesTest {
     }
 
     @Test
+    void readsTheWildcardsAndCharsOfTheMethodsASubclassOverrides() throws Exception {
+        try (var classes = new JavacClasses(List.of(), List.of())) {
+            var visitor = classes.overridable("javax.lang.model.util.SimpleAnnotationValueVisitor8").stream()
+                    .filter(m -> m.name().equals("visitArray")).findFirst().orElseThrow();
+            assertEquals(List.of("java.util.List", "P"), visitor.parameters());
+            assertEquals(List.of(List.of("extends javax.lang.model.element.AnnotationValue"), List.of()), visitor.wildcards());
+            var addAll = classes.overridable("java.util.ArrayList").stream()
+                    .filter(m -> m.name().equals("addAll") && m.parameters().size() == 1).findFirst().orElseThrow();
+            assertEquals(List.of(List.of("extends")), addAll.wildcards());
+            var append = classes.overridable("java.lang.Appendable").stream()
+                    .filter(m -> m.name().equals("append") && m.parameters().equals(List.of("char"))).findFirst().orElseThrow();
+            assertEquals(List.of(List.of()), append.wildcards());
+            assertEquals("java.lang.Appendable", append.result());
+        }
+    }
+
+    @Test
     void answersTheQuestionsOfARunWithOneCompiler() throws Exception {
         JavacClasses classes = JavacClasses.perQuestion(List.of(), List.of());
         List<String> typeParameters = classes.keptOpenFor(() -> classes.shape("java.util.ArrayList").typeParameters());
