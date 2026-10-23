@@ -417,6 +417,31 @@ class FormatterTest {
     }
 
     @Test
+    void writesTheConstructorsOfADataClass() {
+        formats("""
+                package app
+
+                data class Policy(val attempts:Int,val timeoutMillis:Long){
+                    constructor (attempts:Int)=this(attempts,0L)
+
+                    @Deprecated
+                    private   constructor ( ) = this ( 1 , 0L )
+                    fn twice() -> Int = attempts * 2
+                }
+                """, """
+                package app
+
+                data class Policy(val attempts: Int, val timeoutMillis: Long) {
+                    constructor(attempts: Int) = this(attempts, 0L)
+
+                    @Deprecated
+                    private constructor() = this(1, 0L)
+                    fn twice() -> Int = attempts * 2
+                }
+                """);
+    }
+
+    @Test
     void writesEnumMethodsAfterTheConstants() {
         formats("""
                 package app

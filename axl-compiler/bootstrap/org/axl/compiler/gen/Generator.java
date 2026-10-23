@@ -726,13 +726,23 @@ import org.axl.compiler.check.Whens;
         }
         em.dedent();
         em.line(line, "}");
-        for (final var k : classDecl.constructors()) {
+        emitDelegatingConstructors(classDecl.name(), classDecl.constructors(), classDecl.typeParams());
+        if (needsEmptyConstructor(classDecl)) {
+            emitEmptyConstructor(classDecl);
+        }
+    }
+    /**
+     * `constructor(a: String) = this(a, 0)`: the constructors of a class or a data class that pass their values on, which
+     * the type's own checks and fields come after.
+     */
+    private void emitDelegatingConstructors(String name, List<Decl.Constructor> constructors, List<Decl.TypeParam> typeParams) {
+        for (final var k : constructors) {
             final var start = k.pos().line();
             final var visibility = (k.isPrivate() ? "private " : "public ");
             final var rest = (k.vararg() ? k.params().getLast() : null);
-            final var safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams());
+            final var safe = rest != null && !reifiable(Decl.elementType(rest), typeParams);
             emitDoc(k.pos(), List.of());
-            em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + classDecl.name() + "(" +
+            em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + name + "(" +
                     parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name() + "$")) +
                     ") {");
             em.indent();
@@ -756,9 +766,6 @@ import org.axl.compiler.check.Whens;
             emitParamChecks(start, new ArrayList<String>(pending));
             em.dedent();
             em.line(start, "}");
-        }
-        if (needsEmptyConstructor(classDecl)) {
-            emitEmptyConstructor(classDecl);
         }
     }
     /**
@@ -884,7 +891,8 @@ import org.axl.compiler.check.Whens;
                 typeList(" implements ", dataClass.supertypes());
         emitDoc(dataClass.pos(), dataClass.fields());
         if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
-                dataClass.init() == null) {
+                dataClass.init() == null &&
+                dataClass.constructors().isEmpty()) {
             em.line(line, head + " {}");
             return;
         }
@@ -970,6 +978,15 @@ import org.axl.compiler.check.Whens;
             }
             em.dedent();
             em.line((init == null ? line : init.end().line()), "}");
+        }
+        if (!dataClass.constructors().isEmpty()) {
+            final var outerPrivate = inPrivateType;
+            final var outerVariables = nullableVariables;
+            inPrivateType = dataClass.isPrivate();
+            nullableVariables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+            emitDelegatingConstructors(dataClass.name(), dataClass.constructors(), dataClass.typeParams());
+            inPrivateType = outerPrivate;
+            nullableVariables = outerVariables;
         }
         emitWithers(dataClass);
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),

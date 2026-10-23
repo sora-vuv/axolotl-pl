@@ -1,0 +1,7 @@
+package app
+
+data class Box<T : Object>(val value: T, val count: Int) {
+    constructor(value: T) = this(value, 1)
+
+    constructor(vararg values: T) = this(values.get(0), values.size())
+}

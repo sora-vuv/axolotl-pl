@@ -1,0 +1,4 @@
+AXL100 app/Main.axl:4:53: error: `this(...)` runs before the object has its fields, so it cannot use `low`; pass the constructor's parameters or other values
+AXL100 app/Main.axl:17:13: error: this constructor is private to `Range`; only the code of `Range` can use it
+AXL100 app/Main.axl:18:13: error: wrong arguments for `Range`: got (Int, Int, Int); it takes (String), (Boolean), (Long), (Double, Double) and 1 more
+AXL100 app/Other.axl:5:21: error: `Range(Long)` is private to `Range`; outside the class it takes (String), (Boolean)

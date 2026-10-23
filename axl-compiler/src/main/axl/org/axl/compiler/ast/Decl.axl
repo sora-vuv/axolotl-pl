@@ -65,7 +65,9 @@ data class DataClass(
     /** The methods of its body, for the interfaces it implements. */
     val methods: List<Function>,
     /** `init { ... }`: Java's compact canonical constructor, which checks the fields' values before they are set; null without one. */
-    val init: Stmt.Block?
+    val init: Stmt.Block?,
+    /** `constructor(a: Int) = this(a, 0)`: the record constructors that pass their values to the canonical one. */
+    val constructors: List<Constructor>
 ) : Decl
 
 /** members are the values it requires, such as `val pos: Pos`. */
@@ -110,8 +112,8 @@ data class ClassDecl(
 ) : Decl
 
 /**
- * `constructor(opt: String?) = this(opt, null)` in a class: another Java constructor, which passes its arguments to
- * the class's parameters. namePos is where `constructor` is, thisPos where the call of `this` is; vararg as for a function.
+ * `constructor(opt: String?) = this(opt, null)` in a class or data class: another Java constructor, which passes its
+ * arguments to the class's parameters or the data class's fields. namePos is where `constructor` is, thisPos where the call of `this` is; vararg as for a function.
  */
 data class Constructor(
     val pos: Pos,

@@ -152,6 +152,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     checkJavaOverrides(decl$5.methods(), decl$5.supertypes(), decl$5.typeParams());
                     dataClassMethods(decl$5);
                     dataClassInit(decl$5);
+                    dataClassConstructors(decl$5);
                 }
                 case Decl.Interface decl$6 -> {
                     members(decl$6.members(), "member");
@@ -525,14 +526,27 @@ import static org.axl.compiler.check.Implementations.erasedName;
      * before the fields are set. Java tells constructors apart by the erased types of their parameters.
      */
     private void constructors(Decl.ClassDecl c) {
-        final var taken = new HashMap<String, Integer>();
         final var primary = new ArrayList<@Nullable TypeRef>();
         for (final var p : c.parameters()) {
             primary.add(p.type());
         }
-        taken.put(erasure(primary, c), 0);
-        annotations(c.constructorAnnotations());
-        for (final var k : c.constructors()) {
+        constructors(c.name(), Nulls.stream(c.parameters()).map(Nulls.nonNull(p -> p.name())).toList(), primary, c.typeParams(), c.constructorAnnotations(),
+                c.constructors(), false);
+    }
+    /** The constructors of a data class pass their values to the canonical one, which takes all the fields. */
+    private void constructors(Decl.DataClass data) {
+        final var primary = new ArrayList<@Nullable TypeRef>();
+        for (final var f : data.fields()) {
+            primary.add(f.type());
+        }
+        constructors(data.name(), Nulls.stream(data.fields()).map(Nulls.nonNull(f -> f.name())).toList(), primary, data.typeParams(), List.of(), data.constructors(), true);
+    }
+    private void constructors(String name, List<String> fieldNames, List<@Nullable TypeRef> primary, List<Decl.TypeParam> typeParams,
+            List<Decl.Annotation> primaryAnnotations, List<Decl.Constructor> constructors, boolean data) {
+        final var taken = new HashMap<String, Integer>();
+        taken.put(erasure(primary, typeParams), 0);
+        annotations(primaryAnnotations);
+        for (final var k : constructors) {
             annotations(k.annotations());
             scope = new Scope(scope, false);
             for (final var p : k.params()) {
@@ -540,21 +554,23 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 annotations(p.annotations());
             }
             final var arity = k.args().size();
-            final var others = Nulls.stream(c.constructors()).filter(o -> !o.pos().equals(k.pos())).map(Nulls.asGiven(o -> o.params().size())).toList();
-            final var varargs = Nulls.stream(c.constructors()).anyMatch(o -> o.vararg() && arity >= o.params().size() - 1);
-            if (arity != c.parameters().size() && !others.contains(arity) && k.params().size() != arity && !varargs) {
-                final var names = Nulls.stream(c.parameters()).map(Nulls.asGiven(p -> "`" + p.name() + "`")).toList();
+            final var others = constructors.stream().filter(o -> !o.pos().equals(k.pos())).map(Nulls.asGiven(o -> o.params().size())).toList();
+            final var varargs = constructors.stream().anyMatch(o -> o.vararg() && arity >= o.params().size() - 1);
+            if (arity != primary.size() && !others.contains(arity) && k.params().size() != arity && !varargs) {
+                final var names = fieldNames.stream().map(Nulls.asGiven(n -> "`" + n + "`")).toList();
                 final var listed = (names.isEmpty() ? "none" : String.join(", ", names));
                 error(k.thisPos(), ErrorCode.SYNTAX, (others.isEmpty() ?
-                        "`this(...)` passes a value to each parameter of `" + c.name() + "` (" + listed + "): " +
-                        c.parameters().size() +
+                        "`this(...)` passes a value to each " + ((data ? "field" : "parameter")) + " of `" + name + "` (" + listed + "): " +
+                        primary.size() +
                         " values, not " +
                         arity :
-                        "`this(...)` passes " + arity + " values, but no constructor of `" + c.name() + "` takes " + arity +
-                        ": the class's parameters (" +
+                        "`this(...)` passes " + arity + " values, but no constructor of `" + name + "` takes " + arity +
+                        ": " +
+                        ((data ? "the fields" : "the class's parameters")) +
+                        " (" +
                         listed +
                         ") take " +
-                        c.parameters().size() +
+                        primary.size() +
                         ", the other constructors " +
                         arities(others)));
             }
@@ -564,22 +580,23 @@ import static org.axl.compiler.check.Implementations.erasedName;
             for (final var p : k.params()) {
                 types.add((k.vararg() && p.equals(k.params().getLast()) ? Decl.elementType(p) : p.type()));
             }
-            final var earlier = taken.putIfAbsent(erasure(types, c) + ((k.vararg() ? "[]" : "")), k.namePos().line());
-            if (earlier != null && earlier == 0 && types.isEmpty()) {
-                error(k.namePos(), ErrorCode.DUPLICATE_NAME, "`" + c.name() + "` already has a constructor without " +
+            final var earlier = taken.putIfAbsent(erasure(types, typeParams) + ((k.vararg() ? "[]" : "")), k.namePos().line());
+            if (earlier != null && earlier == 0 && types.isEmpty() && !data) {
+                error(k.namePos(), ErrorCode.DUPLICATE_NAME, "`" + name + "` already has a constructor without " +
                         "parameters; to make it private or annotate it, write it after the class name: `class " +
-                        c.name() +
+                        name +
                         " " +
                         headerText(k) +
                         "constructor()`");
             } else if (earlier != null) {
-                final var other = (earlier == 0 ? "the one the class's parameters make" : "the one at line " + earlier);
+                final var other = (earlier != 0 ? "the one at line " + earlier :
+                        (data ? "the canonical one, which takes all the fields" : "the one the class's parameters make"));
                 error(k.namePos(), ErrorCode.DUPLICATE_NAME, "Java cannot tell this constructor from " + other + ": the " +
                         "parameter types are the same once `?` and type arguments are left out; give it other parameters, or " +
                         "create the object in a function of the file");
             }
         }
-        constructorCycles(c);
+        constructorCycles(primary.size(), constructors, data);
     }
     /** `1`, `1 or 2`, `1, 2 or 3`: the parameter counts, each once, in order. */
     private String arities(List<Integer> counts) {
@@ -591,16 +608,18 @@ import static org.axl.compiler.check.Implementations.erasedName;
      * Constructors whose `this(...)` leads back to themselves never set the class's parameters. Where several constructors
      * take as many values, Java picks one by the types, and javac reports a cycle through it.
      */
-    private void constructorCycles(Decl.ClassDecl c) {
+    private void constructorCycles(int primarySize, List<Decl.Constructor> constructors, boolean data) {
         final var targets = new HashMap<Pos, Decl.Constructor>();
-        for (final var k : c.constructors()) {
+        final var unset = (data ? "the fields are" : "the class's parameters are");
+        final var values = (data ? "the canonical constructor" : "the class's parameters");
+        for (final var k : constructors) {
             final var arity = k.args().size();
-            final var candidates = Nulls.stream(c.constructors()).filter(o -> o.params().size() == arity).toList();
-            if (arity != c.parameters().size() && candidates.size() == 1) {
+            final var candidates = constructors.stream().filter(o -> o.params().size() == arity).toList();
+            if (arity != primarySize && candidates.size() == 1) {
                 targets.put(k.pos(), candidates.getFirst());
             }
         }
-        for (final var k : c.constructors()) {
+        for (final var k : constructors) {
             final var through = new ArrayList<Integer>();
             var next = targets.get(k.pos());
             while (next != null && !next.pos().equals(k.pos()) && through.size() < targets.size()) {
@@ -608,13 +627,16 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 next = targets.get(next.pos());
             }
             if (next != null && next.pos().equals(k.pos()) && through.isEmpty()) {
-                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` calls this same constructor, so the class's parameters are " +
-                        "never set; pass the values to the class's parameters or to another constructor");
+                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` calls this same constructor, so " + unset + " " +
+                        "never set; pass the values to " +
+                        values +
+                        " or to another constructor");
             } else if (next != null && next.pos().equals(k.pos())) {
                 final var lines = through.stream().map(Nulls.asGiven(line -> "" + line)).toList();
                 final var path = " through the " + ((lines.size() == 1 ? "one" : "ones")) + " at line " + String.join(", ", lines);
-                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` leads back to this constructor" + path + ", so the class's " +
-                        "parameters are never set; let one of these constructors pass its values to the class's parameters");
+                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` leads back to this constructor" + path + ", so " + unset +
+                        " never set; let one of these constructors pass its values to " +
+                        values);
             }
         }
     }
@@ -627,18 +649,18 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return sb.toString() + ((k.isPrivate() ? "private " : ""));
     }
     /** The parameter types as Java tells methods apart: `Int` is `int` and `Int?` `Integer`, a type parameter its bound. */
-    private String erasure(List<@Nullable TypeRef> types, Decl.ClassDecl c) {
+    private String erasure(List<@Nullable TypeRef> types, List<Decl.TypeParam> typeParams) {
         final var erased = new ArrayList<String>();
         for (final var type : types) {
-            erased.add((type == null ? "?" : erasedName(type, c)));
+            erased.add((type == null ? "?" : erasedName(type, typeParams)));
         }
         return String.join(",", erased);
     }
-    private String erasedName(TypeRef type, Decl.ClassDecl c) {
-        for (final var p : c.typeParams()) {
+    private String erasedName(TypeRef type, List<Decl.TypeParam> typeParams) {
+        for (final var p : typeParams) {
             final var bound = p.bound();
             if (p.name().equals(type.name())) {
-                return (bound == null ? "Object" : erasedName(bound, c));
+                return (bound == null ? "Object" : erasedName(bound, typeParams));
             }
         }
         final var simple = type.name().substring(type.name().lastIndexOf(".") + 1);
@@ -688,6 +710,18 @@ import static org.axl.compiler.check.Implementations.erasedName;
         initOf = data;
         function(new Decl.Function(init.pos(), init.pos(), false, "init", data.fields(), null, null, init, List.of(), List.of(), false));
         initOf = null;
+        enclosingTypeParams = List.of();
+        openTypeParams = outerOpen;
+    }
+    /** `constructor(a: Int) = this(a, 0)` of a data class: Java's record constructors that call the canonical one. */
+    private void dataClassConstructors(Decl.DataClass data) {
+        if (data.constructors().isEmpty()) {
+            return;
+        }
+        final var outerOpen = openTypeParams;
+        openTypeParams = openTypeParams(data.typeParams());
+        enclosingTypeParams = Nulls.stream(data.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+        constructors(data);
         enclosingTypeParams = List.of();
         openTypeParams = outerOpen;
     }
@@ -1954,8 +1988,17 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var found = Implementations.typeNamed(file, siblings, c.name());
             final var type = Nulls.map(found, $n1 -> $n1.decl());
             if (found != null && type instanceof Decl.DataClass type$1) {
-                return (type$1.fields().size() != arity ? List.of() :
-                        List.of(new Callee(type$1.fields(), false, Nulls.stream(type$1.typeParams()).map(Nulls.nonNull(p -> p.name())).toList(), found.file())));
+                final var names = Nulls.stream(type$1.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+                final var result = new ArrayList<Callee>();
+                if (type$1.fields().size() == arity) {
+                    result.add(new Callee(type$1.fields(), false, names, found.file()));
+                }
+                for (final var k : type$1.constructors()) {
+                    if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
+                        result.add(new Callee(k.params(), k.vararg(), names, found.file()));
+                    }
+                }
+                return result;
             }
             if (found == null || !(type instanceof Decl.ClassDecl type$2)) {
                 return List.of();

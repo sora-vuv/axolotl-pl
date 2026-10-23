@@ -770,13 +770,24 @@ class Generator(
         }
         em.dedent()
         em.line(line, "}")
-        for (k in classDecl.constructors()) {
+        emitDelegatingConstructors(classDecl.name(), classDecl.constructors(), classDecl.typeParams())
+        if (needsEmptyConstructor(classDecl)) {
+            emitEmptyConstructor(classDecl)
+        }
+    }
+
+    /**
+     * `constructor(a: String) = this(a, 0)`: the constructors of a class or a data class that pass their values on, which
+     * the type's own checks and fields come after.
+     */
+    private fn emitDelegatingConstructors(name: String, constructors: List<Decl.Constructor>, typeParams: List<Decl.TypeParam>) {
+        for (k in constructors) {
             val start = k.pos().line()
             val visibility = if (k.isPrivate()) "private " else "public "
             val rest = if (k.vararg()) k.params().getLast() else null
-            val safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams())
+            val safe = rest != null && !reifiable(Decl.elementType(rest), typeParams)
             emitDoc(k.pos(), List.of())
-            em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + classDecl.name() + "(" +
+            em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + name + "(" +
                 parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name() + "$") + ") {")
             em.indent()
             resetCounters()
@@ -800,9 +811,6 @@ class Generator(
             emitParamChecks(start, ArrayList<String>(pending))
             em.dedent()
             em.line(start, "}")
-        }
-        if (needsEmptyConstructor(classDecl)) {
-            emitEmptyConstructor(classDecl)
         }
     }
 
@@ -938,7 +946,7 @@ class Generator(
             typeList(" implements ", dataClass.supertypes())
         emitDoc(dataClass.pos(), dataClass.fields())
         if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
-                dataClass.init() == null) {
+                dataClass.init() == null && dataClass.constructors().isEmpty()) {
             em.line(line, head + " {}")
             return
         }
@@ -1028,6 +1036,15 @@ class Generator(
             }
             em.dedent()
             em.line(if (init == null) line else init.end().line(), "}")
+        }
+        if (!dataClass.constructors().isEmpty()) {
+            val outerPrivate = inPrivateType
+            val outerVariables = nullableVariables
+            inPrivateType = dataClass.isPrivate()
+            nullableVariables = nullableVariablesOf(dataClass.typeParams(), Set.of())
+            emitDelegatingConstructors(dataClass.name(), dataClass.constructors(), dataClass.typeParams())
+            inPrivateType = outerPrivate
+            nullableVariables = outerVariables
         }
         emitWithers(dataClass)
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),

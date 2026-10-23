@@ -1,0 +1,16 @@
+package app
+
+fn main() {
+    println(Policy(1, "a").describe())
+    println(Policy(2).describe())
+    println(Policy("c").describe())
+    println(Policy(3, "d", 40L).describe())
+    println(Policy(attempts = 4, label = null).describe())
+    println(Policy(5).seconds().describe())
+    println(Policy(6).withTimeoutMillis(7L).describe())
+    println(Box<String>("a").count)
+    println(Box<String>("a", 4).count)
+    println(Box<String>("a", "b", "c").count)
+    println(JavaCaller.describeAll())
+    println(JavaCaller.nulls())
+}

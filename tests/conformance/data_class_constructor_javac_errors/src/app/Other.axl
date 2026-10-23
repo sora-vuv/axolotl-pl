@@ -1,0 +1,5 @@
+package app
+
+fn count() -> Int = 4
+
+fn use() -> Range = Range(7L)

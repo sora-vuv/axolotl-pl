@@ -157,6 +157,7 @@ import java.util.List;
      * An immutable class: a Java record. supertypes are interfaces of the same file.
      * @param methods The methods of its body, for the interfaces it implements.
      * @param init `init { ... }`: Java's compact canonical constructor, which checks the fields' values before they are set; null without one.
+     * @param constructors `constructor(a: Int) = this(a, 0)`: the record constructors that pass their values to the canonical one.
      */
     public record DataClass(
             Pos pos,
@@ -168,7 +169,8 @@ import java.util.List;
             List<Annotation> annotations,
             List<TypeParam> typeParams,
             List<Function> methods,
-            Stmt.@Nullable Block init) implements Decl {
+            Stmt.@Nullable Block init,
+            List<Constructor> constructors) implements Decl {
         public DataClass {
             Nulls.param(pos, "pos");
             Nulls.param(namePos, "namePos");
@@ -178,36 +180,40 @@ import java.util.List;
             Nulls.elements(annotations, "annotations");
             Nulls.elements(typeParams, "typeParams");
             Nulls.elements(methods, "methods");
+            Nulls.elements(constructors, "constructors");
         }
         public DataClass withPos(Pos pos) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withNamePos(Pos namePos) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withIsPrivate(boolean isPrivate) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withName(String name) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withFields(List<Expr.Param> fields) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withSupertypes(List<TypeRef> supertypes) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withAnnotations(List<Annotation> annotations) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withTypeParams(List<TypeParam> typeParams) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withMethods(List<Function> methods) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
         public DataClass withInit(Stmt.@Nullable Block init) {
-            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init);
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
+        }
+        public DataClass withConstructors(List<Constructor> constructors) {
+            return new DataClass(pos, namePos, isPrivate, name, fields, supertypes, annotations, typeParams, methods, init, constructors);
         }
     }
     /**
@@ -353,8 +359,8 @@ import java.util.List;
         }
     }
     /**
-     * `constructor(opt: String?) = this(opt, null)` in a class: another Java constructor, which passes its arguments to
-     * the class's parameters. namePos is where `constructor` is, thisPos where the call of `this` is; vararg as for a function.
+     * `constructor(opt: String?) = this(opt, null)` in a class or data class: another Java constructor, which passes its
+     * arguments to the class's parameters or the data class's fields. namePos is where `constructor` is, thisPos where the call of `this` is; vararg as for a function.
      */
     public record Constructor(
             Pos pos,
