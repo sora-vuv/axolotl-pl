@@ -142,11 +142,14 @@ public final class JavaNullness {
             "java.lang.annotation.Annotation.annotationType/0", "java.util.concurrent.ThreadLocalRandom.current/0",
             "java.net.URI.toURL/0", "java.net.URL.openStream/0");
     // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
-    // is not null, `getProperty("k", null)` may be. Found through the supertypes.
+    // is not null, `getProperty("k", null)` may be. Jackson's `asText("?")` and `asString("?")` give the default for a
+    // missing node or a JSON null. Found through the supertypes.
     private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
             "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2",
             "java.util.Objects.toString/2", "java.nio.charset.Charset.forName/2",
-            "io.javalin.validation.Validator.getOrDefault/1");
+            "io.javalin.validation.Validator.getOrDefault/1", "com.fasterxml.jackson.databind.JsonNode.asText/1",
+            "com.fasterxml.jackson.databind.JsonNode.asString/1", "tools.jackson.databind.JsonNode.asText/1",
+            "tools.jackson.databind.JsonNode.asString/1");
     // A method declared to return an Optional gives an empty one for nothing: "a variable whose type is Optional should
     // never itself be null", says the documentation of Optional.
     private static final Set<String> OPTIONAL_TYPES = Set.of("java.util.Optional", "java.util.OptionalInt",
