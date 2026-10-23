@@ -93,7 +93,9 @@ function is called through its file, `Parse.number("42")`. A file whose name is 
 `Counter.axl` declaring `class Counter`, is that type, and its other declarations are its static members:
 `Counter.start("c")`. Every other type is nested in the class of its file (`Shapes.axl` makes `Shapes.Circle`).
 
-A `private` declaration stays in its file. The type of a top-level `val` may be left out. Literals, constructor
+A `private` declaration stays in its file and is not part of the Java API: the private types of a class's or
+record's file are `private` nested classes, and those of an interface's file, whose members Java makes public, are in
+a package-private class `File$Private` beside the interface, with the file's private functions. The type of a top-level `val` may be left out. Literals, constructor
 calls and functions of the same file are typed directly; anything else (a Java method, a function of another `.axl`
 file) is typed by javac from a draft translation of the module. When no type can be found, AXL009 asks for one.
 
@@ -461,7 +463,7 @@ data class Point(val x: Int, val y: Int) {
 }
 ```
 
-The body holds methods only. Functions over a record may also be plain functions that take it,
+The body holds methods, constructors (see [Constructors](#constructors)) and an `init` block. Functions over a record may also be plain functions that take it,
 `fn area(c: Circle) -> Double = ...`, and behavior that differs between the implementations of a sealed interface
 stays in a function with `when` over it.
 
@@ -470,7 +472,6 @@ Common errors:
 - The fields of a data class are public and cannot change: they cannot be `private`, `var` or `late` (make it a
   `class` for that). They have no default values; a function that passes the default on stands in for one:
   `fn point(x: Int) -> Point = Point(x, 0)`.
-- Data classes have only their own constructor, the record's.
 
 Edge cases:
 
@@ -589,7 +590,19 @@ values to the class's parameters, or to another constructor of the class; as in 
 pick the constructor. It sees only the constructor's own parameters, since it runs before the object has fields, and
 constructors that lead back to themselves are an error. It may carry annotations and `private`. Java tells
 constructors apart by their parameter types without `?` and type arguments, so two constructors that differ only there
-are an error. Data classes, enums and interfaces have only their own constructor.
+are an error.
+
+A data class may have such constructors too, in the body after its fields; they pass values to the canonical
+constructor, the one the fields make:
+
+```axl
+data class Policy(val attempts: Int, val delayMillis: Long, val timeoutMillis: Long) {
+    constructor(attempts: Int, delayMillis: Long) = this(attempts, delayMillis, 0L)
+}
+```
+
+A library that adds a field in a new version keeps the old constructor this way, so code compiled against the old
+version still runs (see [Publishing a library](library.md)). Enums and interfaces have only their own constructor.
 
 The constructor the class's parameters make may itself be private or carry annotations, written between the class name
 and the parameters: `class Parser private constructor(val partial: Boolean, private val quotes: Boolean?) { constructor() =
@@ -970,21 +983,24 @@ A Java method or field whose name is an Axolotl keyword is written in backticks:
 .thenReturn("x")``, ``Matchers.`is`("x")``, `` import fn org.mockito.Mockito.`when` ``. Backticks work wherever a name
 stands, so a class can also implement a Java method named `when` with `` fn `when`() ``. They quote only `fn`, `val`,
 `var`, `is`, `when`, `sealed` and `attempt`; any other name is written as it is, and a word that Java reserves too,
-such as `if`, cannot be a name.
+such as `if`, cannot be a name. The same backticks name a parameter, `val`, `var` or `fn` of your own:
+``fn delay(`attempt`: Int)``, which Java and Kotlin callers see as `attempt`.
 
 ### Doc comments
 
 A doc comment, `/** ... */`, before a declaration becomes the Javadoc of its Java, which Java callers, IDE hovers and
 tools such as Spring's configuration metadata processor read. A data class documents its fields with `@param` in the
 record's Javadoc, so a comment before a field is enough. Text is carried as written; Javadoc tags such as `@param` and
-`{@link}` keep their meaning.
+`{@link}` keep their meaning. The compiler documents what it adds: each wither, each compact constructor and, in a
+generic data class with a doc comment, each type parameter the comment leaves out, so `javadoc -Xdoclint:all` finds
+nothing missing in the generated members.
 
 ### Varargs and spread
 
 The last parameter of a function, method or constructor may take any number of values: `fn join(separator: String,
 vararg parts: String) -> String = String.join(separator, parts)`. Callers write `join("-", "a", "b")` or `join("-")`,
-and Java callers write the same or pass a `String[]`. In the body `parts` is a `List<String>`, a copy that cannot be
-changed. To pass the elements of a list, write `join("-", *parts)`. The same `*` passes a list to the varargs of a
+and Java callers write the same or pass a `String[]`. Java sees the parameter under its own name, `String... parts`,
+so `@param parts` documents it. In the body `parts` is a `List<String>`, a copy that cannot be changed. To pass the elements of a list, write `join("-", *parts)`. The same `*` passes a list to the varargs of a
 Java method: `String.format("%s-%s", *values)`.
 
 Common errors:
@@ -1036,7 +1052,8 @@ Jackson's `TypeReference` and Spring's `ParameterizedTypeReference` read the typ
 ### What Java callers see
 
 A library written in Axolotl gives Java the shape of Axolotl: final classes, lists instead of arrays, `Result`
-instead of checked exceptions, `Character` for a character, and public or private members only. Where Java
+instead of checked exceptions, `Character` for a character, and public or private members only. [Publishing a library](library.md) shows
+the shapes and lists which changes of a later version keep compiled callers working. Where Java
 callers need more, such as `String[]` results or a `throws` clause, add a Java interface to the module
 whose default methods adapt the Axolotl class, and let the class implement it:
 

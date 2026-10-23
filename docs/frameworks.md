@@ -98,7 +98,10 @@ The frameworks answer such a failure with a generic 400 that does not name the f
 and Bean Validation never runs, so `@NotNull` on a field without `?` can never report. For request bodies whose errors
 the client should see by field, declare the required fields with `?` and a constraint, `@NotNull val title: String?`,
 or `@NotBlank val title: String?`: Bean Validation then names each missing field, in Spring and in Quarkus, and the
-code reads the field after the validation with `!!` or a check.
+code reads the field after the validation with `!!` or a check. The compiler warns (AXL018) about `@NotNull`, from
+`jakarta.validation` or `javax.validation`, on a field of a public data class or a parameter of a public class's
+constructor whose type has no `?`. Parameters of methods are not warned about, since a validating proxy checks them
+before the body runs.
 
 - A missing `Int`, `Long`, `Boolean` or `Double` field is not null but 0 or false, which Jackson decides:
   `spring.jackson.deserialization.fail-on-null-for-primitives=true` rejects both `null` and a missing value.

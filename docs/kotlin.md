@@ -11,7 +11,7 @@ Axolotl form; this page lists them in one place.
 | `"Hello, $name"`, `"${a + b}"` | `"Hello, " + name`, `"" + (a + b)` (a template is an error or a warning) |
 | `p.copy(turns = p.turns + 1)` | `p.withTurns(p.turns + 1)`: every data class field has a wither |
 | `Order(id = "1", total = 5L)` | the same: labels are checked, in the order of the parameters |
-| `fun f(x: Int = 0)` | an overload, or a `constructor` that passes the default with `this(...)` |
+| `fun f(x: Int = 0)` | an overload, or a `constructor` that passes the default with `this(...)` (also in a data class) |
 | `when { a > b -> ... }` | the same |
 | `when (x) { in 1..5 -> ... }` | `when { x >= 1 && x <= 5 -> ... }` |
 | `object Config` | top-level `val` and `fn` in the file `Config.axl` |
