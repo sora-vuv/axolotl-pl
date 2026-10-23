@@ -15,3 +15,6 @@ val checked: Rows = Rows.current()!!
 fn main() {
     println(rows.getString(1))
 }
+
+val columns = Rows.COLUMNS
+

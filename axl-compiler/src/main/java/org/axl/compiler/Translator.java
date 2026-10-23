@@ -215,10 +215,14 @@ public final class Translator {
                     valueTypes.put(name, javaType(parts[2], file));
                 }
                 unknown.remove(name);
+                // An array of objects has no type Axolotl can write, but `!!` keeps the one it has.
+                String fix = parts[1].contains("[]")
+                        ? "add `!!`: `" + value.keyword() + value.name() + " = ...!!`, as an array type cannot be written"
+                        : "write its type: `" + value.keyword() + value.name() + ": " + parts[1] + " = ...!!`, or `" + parts[1]
+                                + "?` if it may be null";
                 diagnostics.add(AxlDiagnostic.error(displayPath, value.namePos().line(), value.namePos().column(), ErrorCode.STRICT_NULL,
                         "`" + value.name() + "` would be nullable because `" + parts[0] + "` comes from Java code without nullness "
-                                + "annotations; write its type: `" + value.keyword() + value.name() + ": " + parts[1]
-                                + " = ...!!`, or `" + parts[1] + "?` if it may be null, or trust the package"));
+                                + "annotations; " + fix + ", or trust the package"));
             } else if (type != null && property) {
                 TypeRef typed = typeRef(type, value.pos());
                 if (typed != null) {

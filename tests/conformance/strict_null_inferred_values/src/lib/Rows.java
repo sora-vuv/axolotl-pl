@@ -14,6 +14,8 @@ public class Rows {
         return "";
     }
 
+    public static final String[] COLUMNS = {"id"};
+
     public static java.util.List<String> names() {
         return java.util.List.of();
     }
