@@ -54,8 +54,8 @@ where the syntax above uses them, and names elsewhere.
 | A Java getter | as Java names it | `file.getName()` |
 
 A data class field and an interface `val` are methods in Java (`circle.radius()`), which Axolotl code may call
-too. `p.name` reads a data class field wherever the compiler knows the type of `p`, also when only Java tells it, as
-for a lambda parameter of a Java method; a record of a library that the file does not import, read through such a
+too. `p.name` reads a data class field or an interface `val` wherever the compiler knows the type of `p`, also when only
+Java tells it, as for a lambda parameter of a Java method, and through a sub-interface that inherits the `val`; a record of a library that the file does not import, read through such a
 value, needs `p.name()` or an import of the record. A class property is a field and has no method. Two properties
 are read through a method instead: the [late property](#late-properties) of another object outside its class, and the property of an object that a framework may proxy (see
 [Frameworks](frameworks.md#proxied-fields)).
@@ -188,7 +188,8 @@ bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of
 - `for (x in xs) { ... }` goes over a `List`, a `Set`, any `Iterable` or an array. `x` is a `val`.
 - `for (i in 0 until n) { ... }` counts from 0 to n - 1, `for (i in 1..n)` from 1 to n and `for (i in n downTo 0)`
   down to 0, each with an optional `step k`, such as `for (k in -d..d step 2)`. `downTo` and `step` are deprecated:
-  they give a warning that shows the `while` loop that replaces them, and will be removed in a later version.
+  they give a warning that shows the counting loop that replaces them, such as `for (j in 0..(n - 1)) { val i = n - j;
+  ... }`, and will be removed in a later version.
 - `break` leaves the loop around it and `continue` goes on with its next round, also from inside a `when` in the
   loop; they have no labels.
 - Statements end at the end of a line or at `;`. Two statements on one line need a `;` between them.
@@ -399,7 +400,8 @@ A `data class` is an immutable Java record: its fields are read like any propert
 the accessor `circle.radius()`, which Axolotl code may call too), and it has `equals`, `hashCode` and `toString`.
 `Circle("c", 2.0)` creates one. Type names start with a capital letter.
 
-The fields may end with a comma. Each field `x` has a wither, `withX(value)`, which returns a copy with that field changed:
+A list in parentheses written over several lines, such as the fields, parameters or arguments, may end with a comma;
+on one line a comma before `)` is an error. Each field `x` has a wither, `withX(value)`, which returns a copy with that field changed:
 `p.withRoom(next).withHp(p.hp - 1)`. It is a Java method of the record, so Java code calls it too. A body method named
 like a wither that takes one value is an error. An `init { ... }` block in the body checks the values before the fields
 are set: it is Java's compact constructor and may throw or call functions, but not assign fields, `return`, use `this`
@@ -651,8 +653,8 @@ fn doubled(s: String) -> Result<Int, String> {
 - `try r` unwraps an `Ok`, or returns the `Err` from the enclosing function, which must return
   `Result` with the same error type or a subtype of it, such as a class that implements the sealed interface the
   function returns; convert any other error first with `mapErr`: `try parse(s).mapErr({ code -> "error " + code })`.
-- After `if (r is Err) { ...; return }` the `r` is an `Ok` and `r.value()` reads its value; after
-  `if (r is Ok) { return }` it is an `Err` and `r.error()` reads the error, as in the `else` branch of such an `if`.
+- After `if (r is Err) { ...; return }` the `r` is an `Ok` and `r.value` (or `r.value()`) reads its value; after
+  `if (r is Ok) { return }` it is an `Err` and `r.error` reads the error, as in the `else` branch of such an `if`.
   (`r` must be a `val` or a parameter.)
 - A `Result` also has `isOk()`, `isErr()`, `map({ v -> ... })`, which changes the value of an `Ok`,
   `mapErr({ e -> ... })`, which changes the error, and `getOrElse(fallback)`:
