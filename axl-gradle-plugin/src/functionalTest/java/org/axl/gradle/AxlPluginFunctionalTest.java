@@ -274,23 +274,6 @@ class AxlPluginFunctionalTest {
         assertTrue(Files.readString(generated).contains("import static core.Areas.area;"));
     }
 
-    private static final String SLUGS_NAMED = """
-            package core;
-
-            public final class Slugs {
-                private Slugs() {}
-
-                public static String slug(String %s) {
-                    return %s.strip().replace(' ', '-');
-                }
-
-                public static String firstWord(String slug) {
-                    int dash = slug.indexOf('-');
-                    return dash < 0 ? slug : slug.substring(0, dash);
-                }
-            }
-            """;
-
     @Test
     void changesOfTheCodeOfClassesOnTheClasspathLeaveTheTranslationAlone() throws IOException {
         Path slugs = project.resolve("core/src/main/java/core/Slugs.java");
@@ -327,16 +310,17 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
-    void renamingAParameterOfAClassOnTheClasspathTranslatesAgain() throws IOException {
-        Path slugs = project.resolve("core/src/main/java/core/Slugs.java");
-        Files.writeString(slugs, SLUGS_NAMED.formatted("text", "text"));
-        Files.writeString(project.resolve("core/src/test/axl/core/Slugged.axl"), "package core\n\nfn slugged() -> String = Slugs.slug(text = \"A B\")\n");
+    void aNewConstantOfAnEnumOnTheClasspathTranslatesAgain() throws IOException {
+        Path color = project.resolve("core/src/main/java/core/Color.java");
+        Files.writeString(color, "package core;\n\npublic enum Color { RED, GREEN }\n");
+        Files.writeString(project.resolve("core/src/test/axl/core/Named.axl"),
+                "package core\n\nfn named(c: Color) -> String = when (c) {\n    Color.RED -> \"red\"\n    Color.GREEN -> \"green\"\n}\n");
         gradle(":core:generateTestAxl").build();
 
-        // The call names a parameter that the class no longer has.
-        Files.writeString(slugs, SLUGS_NAMED.formatted("value", "value"));
+        // The `when` no longer covers every constant.
+        Files.writeString(color, "package core;\n\npublic enum Color { RED, GREEN, BLUE }\n");
         BuildResult failed = gradle(":core:generateTestAxl").buildAndFail();
-        assertTrue(failed.getOutput().contains("Slugged.axl:3:"), failed.getOutput());
+        assertTrue(failed.getOutput().contains("Named.axl:3:"), failed.getOutput());
     }
 
     @Test
