@@ -33,8 +33,6 @@ fn main() {
     println(counter.next(times = 3) + Counter(name = "d").next(times = 1))
     println(joinAll(separator = "-", parts = "a", "b", "c"))
     println(joinAll(separator = "+"))
-    println(Greeter.greet(name = "Bob", times = 2))
-    println(Greeter(greeting = "Hi").to(name = "Cy"))
     val names: List<String> = List.of("x")
     println(names)
 }

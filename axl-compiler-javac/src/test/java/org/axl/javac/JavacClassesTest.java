@@ -29,12 +29,11 @@ class JavacClassesTest {
             assertTrue(classes.methods("java.util.function.Function")
                     .contains(new JavaClasses.MethodShape("apply", List.of(true), true)));
             assertEquals(List.of(), classes.methods("java.util.ArrayList"));
-            // The JDK keeps the names of the parameters, which labels name.
-            assertEquals(List.of(new JavaClasses.Signature(List.of("java.util.concurrent.CompletableFuture[]"), true, false,
-                    List.of("cfs"))), classes.signatures("java.util.concurrent.CompletableFuture", "allOf"));
-            assertTrue(withoutNames(classes.signatures("java.util.Arrays", "asList"))
+            assertEquals(List.of(new JavaClasses.Signature(List.of("java.util.concurrent.CompletableFuture[]"), true)),
+                    classes.signatures("java.util.concurrent.CompletableFuture", "allOf"));
+            assertTrue(classes.signatures("java.util.Arrays", "asList")
                     .contains(new JavaClasses.Signature(List.of("T[]"), true)));
-            List<JavaClasses.Signature> builders = withoutNames(classes.signatures("java.lang.ProcessBuilder", "<init>"));
+            List<JavaClasses.Signature> builders = classes.signatures("java.lang.ProcessBuilder", "<init>");
             assertTrue(builders.contains(new JavaClasses.Signature(List.of("java.util.List"), false)));
             assertTrue(builders.contains(new JavaClasses.Signature(List.of("java.lang.String[]"), true)));
             assertEquals("", classes.validated("java.util.Objects", "requireNonNull", 2));
@@ -100,9 +99,5 @@ class JavacClassesTest {
             assertTrue(square.supertypes().contains(new JavaClasses.Supertype("lib.Shapes", List.of("T"))));
             assertEquals(List.of("lib.Shapes.Circle", "lib.Shapes.Square"), classes.shape("lib.Shapes").permitted());
         }
-    }
-
-    private static List<JavaClasses.Signature> withoutNames(List<JavaClasses.Signature> signatures) {
-        return signatures.stream().map(s -> new JavaClasses.Signature(s.parameters(), s.varargs(), s.returnsVoid())).toList();
     }
 }

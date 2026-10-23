@@ -47,16 +47,10 @@ public interface JavaClasses {
      *
      * @param varargs     whether the last parameter takes any number of arguments
      * @param returnsVoid whether it is a method without a result
-     * @param names       the names of the parameters, which the labels of a call's arguments must match; empty when they are
-     *                    not known, as for a class compiled without `-parameters`
      */
-    record Signature(List<String> parameters, boolean varargs, boolean returnsVoid, List<String> names) {
+    record Signature(List<String> parameters, boolean varargs, boolean returnsVoid) {
         public Signature(List<String> parameters, boolean varargs) {
             this(parameters, varargs, false);
-        }
-
-        public Signature(List<String> parameters, boolean varargs, boolean returnsVoid) {
-            this(parameters, varargs, returnsVoid, List.of());
         }
     }
 

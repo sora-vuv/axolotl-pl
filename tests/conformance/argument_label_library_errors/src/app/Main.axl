@@ -1,5 +1,13 @@
 package app
 
+import java.util.ArrayList
+
 fn main() {
     println(Lib.greet(name = "Bob", times = 2))
+    println(Lib.greet("Bob", times = 2))
+    println(Lib(greeting = "Hi").to("Cy"))
+    println(Lib("Hi").to(name = "Cy"))
+    println(Math.max(a = 1, b = 2))
+    println(ArrayList<String>(initialCapacity = 4))
+    println(String.valueOf(value = 3))
 }

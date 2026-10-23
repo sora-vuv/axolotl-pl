@@ -150,8 +150,6 @@ import java.util.List;
         System.out.println(counter.next(3) + new Counter("d").next(1));
         System.out.println(joinAll("-", "a", "b", "c"));
         System.out.println(joinAll("+"));
-        System.out.println(Greeter.greet("Bob", 2));
-        System.out.println(new Greeter("Hi").to("Cy"));
         final List<String> names = List.of("x");
         System.out.println(names);
     }

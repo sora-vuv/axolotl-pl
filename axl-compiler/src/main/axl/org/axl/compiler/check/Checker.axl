@@ -1749,8 +1749,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     /**
      * `Order(id = "1", customer = c)`: each label names the parameter its value goes to, in the order of the parameters.
-     * What the call runs must be known here: a function, constructor or method of the build, or a Java method or
-     * constructor whose class keeps the names of its parameters, as one compiled with `-parameters` or a Java source does.
+     * What the call runs must be known here: a function, constructor or method declared in an `.axl` file of the build;
+     * the parameters of a Java method or constructor are no names that Axolotl code relies on.
      */
     private fn checkLabels(c: Expr.Call) {
         val labels = c.labels()
@@ -1771,19 +1771,13 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             // A function or type of the build that takes another number of values: the error about the arguments says so.
             return
         }
-        val library = javaCallables(c)
-        if (library == null) {
-            error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
-                "cannot be checked; give the value it is called on a type, or leave out the labels")
+        if (callsJava(c)) {
+            error(first.pos(), ErrorCode.SYNTAX, "labels are for Axolotl declarations only, and `" + c.name().substring(c.name().lastIndexOf('.') + 1) +
+                "` is a Java " + (if (isConstructorCall(c)) "constructor" else "method") + "; leave out `" + first.name() + " =`")
             return
         }
-        val named = library |> filter { s -> !s.names().isEmpty() }
-        if (named.isEmpty() && !library.isEmpty()) {
-            error(first.pos(), ErrorCode.SYNTAX, "the parameters of `" + c.name() + "` have no names that the build can read, as its " +
-                "class was compiled without `-parameters`; leave out the labels")
-        } else if (!named.isEmpty()) {
-            compareLabels(c.name(), labels, named |> map { s -> LabelTarget(s.names(), s.varargs()) })
-        }
+        error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
+            "cannot be checked; give the value it is called on a type, or leave out the labels")
     }
 
     /** The labels of `Box<String>(value = x)`, as those of the call of a constructor. */
@@ -1848,23 +1842,15 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return target is Expr.Name && valueTypeOfBuild(target) != null
     }
 
-    /**
-     * The Java methods or constructors that take as many values as a call passes, of the class the code tells: the class
-     * created, or the class or written type of the receiver; null when no class is known.
-     */
-    private fn javaCallables(c: Expr.Call) -> List<JavaClasses.Signature>? {
+    /** Whether the class the code tells a call runs a method or constructor of, the class created or the class or written type of the receiver, is Java. */
+    private fn callsJava(c: Expr.Call) -> Boolean {
         val target = c.target()
-        val simple = c.name().substring(c.name().lastIndexOf('.') + 1)
-        val constructor = target == null && Character.isUpperCase(simple.charAt(0))
-        val typeName = if (constructor) c.name() else if (target == null) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
-        val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
-        if (library == null) {
-            return null
-        }
-        val arity = c.args().size()
-        return classes.signatures(library.name(), if (constructor) "<init>" else c.name()) |>
-            filter { s -> s.parameters().size() == arity || (s.varargs() && arity >= s.parameters().size() - 1) }
+        val typeName = if (isConstructorCall(c)) c.name() else if (target == null) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
+        return typeName != null && Libraries.classNamed(file, classes, typeName) != null
     }
+
+    private fn isConstructorCall(c: Expr.Call) -> Boolean =
+        c.target() == null && Character.isUpperCase(c.name().substring(c.name().lastIndexOf('.') + 1).charAt(0))
 
     /** The constructor without parameters that an entity gets is JPA's, which sets the fields after it; Axolotl code passes them. */
     private fn entityConstructor(c: Expr.Call) {

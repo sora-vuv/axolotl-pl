@@ -1703,8 +1703,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /**
      * `Order(id = "1", customer = c)`: each label names the parameter its value goes to, in the order of the parameters.
-     * What the call runs must be known here: a function, constructor or method of the build, or a Java method or
-     * constructor whose class keeps the names of its parameters, as one compiled with `-parameters` or a Java source does.
+     * What the call runs must be known here: a function, constructor or method declared in an `.axl` file of the build;
+     * the parameters of a Java method or constructor are no names that Axolotl code relies on.
      */
     private void checkLabels(Expr.Call c) {
         final var labels = c.labels();
@@ -1724,19 +1724,17 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (knownToBuild(c)) {
             return;
         }
-        final var library = javaCallables(c);
-        if (library == null) {
-            error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
-                    "cannot be checked; give the value it is called on a type, or leave out the labels");
+        if (callsJava(c)) {
+            error(first.pos(), ErrorCode.SYNTAX, "labels are for Axolotl declarations only, and `" + c.name().substring(c.name().lastIndexOf('.') + 1) +
+                    "` is a Java " +
+                    ((isConstructorCall(c) ? "constructor" : "method")) +
+                    "; leave out `" +
+                    first.name() +
+                    " =`");
             return;
         }
-        final var named = library.stream().filter(s -> !s.names().isEmpty()).toList();
-        if (named.isEmpty() && !library.isEmpty()) {
-            error(first.pos(), ErrorCode.SYNTAX, "the parameters of `" + c.name() + "` have no names that the build can read, as its " +
-                    "class was compiled without `-parameters`; leave out the labels");
-        } else if (!named.isEmpty()) {
-            compareLabels(c.name(), labels, Nulls.stream(named).map(Nulls.nonNull(s -> new LabelTarget(s.names(), s.varargs()))).toList());
-        }
+        error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
+                "cannot be checked; give the value it is called on a type, or leave out the labels");
     }
     /** The labels of `Box<String>(value = x)`, as those of the call of a constructor. */
     private void newLabels(Expr.GenericNew e) {
@@ -1806,22 +1804,14 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         return target instanceof Expr.Name target$1 && valueTypeOfBuild(target$1) != null;
     }
-    /**
-     * The Java methods or constructors that take as many values as a call passes, of the class the code tells: the class
-     * created, or the class or written type of the receiver; null when no class is known.
-     */
-    private @Nullable List<JavaClasses.Signature> javaCallables(Expr.Call c) {
+    /** Whether the class the code tells a call runs a method or constructor of, the class created or the class or written type of the receiver, is Java. */
+    private boolean callsJava(Expr.Call c) {
         final var target = c.target();
-        final var simple = c.name().substring(c.name().lastIndexOf('.') + 1);
-        final var constructor = target == null && Character.isUpperCase(simple.charAt(0));
-        final var typeName = (constructor ? Nulls.box(c.name()) : Nulls.box((target == null ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)))));
-        final var library = (typeName == null ? null : Libraries.classNamed(file, classes, typeName));
-        if (library == null) {
-            return null;
-        }
-        final var arity = c.args().size();
-        return Nulls.stream(classes.signatures(library.name(), (constructor ? "<init>" : c.name())))
-                .filter(s -> s.parameters().size() == arity || (s.varargs() && arity >= s.parameters().size() - 1)).toList();
+        final var typeName = (isConstructorCall(c) ? Nulls.box(c.name()) : Nulls.box((target == null ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)))));
+        return typeName != null && Libraries.classNamed(file, classes, typeName) != null;
+    }
+    private boolean isConstructorCall(Expr.Call c) {
+        return c.target() == null && Character.isUpperCase(c.name().substring(c.name().lastIndexOf('.') + 1).charAt(0));
     }
     /** The constructor without parameters that an entity gets is JPA's, which sets the fields after it; Axolotl code passes them. */
     private void entityConstructor(Expr.Call c) {

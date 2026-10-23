@@ -1,1 +1,7 @@
-AXL001 app/Main.axl:4:23: error: the parameters of `greet` have no names that the build can read, as its class was compiled without `-parameters`; leave out the labels
+AXL001 app/Main.axl:6:23: error: labels are for Axolotl declarations only, and `greet` is a Java method; leave out `name =`
+AXL001 app/Main.axl:7:30: error: labels are for Axolotl declarations only, and `greet` is a Java method; leave out `times =`
+AXL001 app/Main.axl:8:17: error: labels are for Axolotl declarations only, and `Lib` is a Java constructor; leave out `greeting =`
+AXL001 app/Main.axl:9:26: error: labels are for Axolotl declarations only, and `to` is a Java method; leave out `name =`
+AXL001 app/Main.axl:10:22: error: labels are for Axolotl declarations only, and `max` is a Java method; leave out `a =`
+AXL001 app/Main.axl:11:31: error: labels are for Axolotl declarations only, and `ArrayList` is a Java constructor; leave out `initialCapacity =`
+AXL001 app/Main.axl:12:28: error: labels are for Axolotl declarations only, and `valueOf` is a Java method; leave out `value =`

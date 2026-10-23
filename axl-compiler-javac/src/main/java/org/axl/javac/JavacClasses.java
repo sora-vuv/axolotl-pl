@@ -13,7 +13,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
@@ -44,9 +43,6 @@ import org.axl.compiler.JavaClasses;
  * The answers stay after {@link #close}; a new question starts the compiler again.
  */
 public final class JavacClasses implements JavaClasses, AutoCloseable {
-
-    // javac names the parameters of a class file compiled without `-parameters` arg0, arg1, ...
-    private static final Pattern UNKNOWN_NAME = Pattern.compile("arg\\d+");
 
     private final List<Path> classpath;
     private final List<Path> sourcepath;
@@ -264,10 +260,8 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
                         && (constructors ? member.getKind() == ElementKind.CONSTRUCTOR
                                 : member.getKind() == ElementKind.METHOD && member.getSimpleName().contentEquals(name))) {
                     List<String> parameters = executable.getParameters().stream().map(p -> erased(p.asType())).toList();
-                    List<String> names = executable.getParameters().stream().map(p -> p.getSimpleName().toString()).toList();
                     found.add(new Signature(parameters, executable.isVarArgs(),
-                            !constructors && executable.getReturnType().getKind() == TypeKind.VOID,
-                            names.stream().anyMatch(n -> UNKNOWN_NAME.matcher(n).matches()) ? List.of() : names));
+                            !constructors && executable.getReturnType().getKind() == TypeKind.VOID));
                 }
             }
             return found;
@@ -505,9 +499,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private void open() {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         files = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
-        // With `-parameters` javac reads the names of the parameters that classes compiled with it keep, which labels name.
-        List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none", "-Xlint:none", "-parameters", "-classpath",
-                join(classpath)));
+        List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none", "-Xlint:none", "-classpath", join(classpath)));
         if (!sourcepath.isEmpty()) {
             options.addAll(List.of("-sourcepath", join(sourcepath)));
         }

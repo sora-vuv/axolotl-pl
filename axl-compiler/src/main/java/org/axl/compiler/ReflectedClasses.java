@@ -122,11 +122,8 @@ public final class ReflectedClasses implements JavaClasses {
                 for (Type parameter : executable.getGenericParameterTypes()) {
                     parameters.add(erased(parameter));
                 }
-                // A class compiled without `-parameters` keeps no names, which reflection makes up as arg0, arg1, ...
-                List<String> names = Arrays.stream(executable.getParameters()).allMatch(java.lang.reflect.Parameter::isNamePresent)
-                        ? Arrays.stream(executable.getParameters()).map(java.lang.reflect.Parameter::getName).toList() : List.of();
                 signatures.add(new Signature(parameters, executable.isVarArgs(),
-                        executable instanceof Method method && method.getReturnType() == void.class, names));
+                        executable instanceof Method method && method.getReturnType() == void.class));
             }
         } catch (LinkageError | TypeNotPresentException | java.lang.reflect.MalformedParameterizedTypeException e) {
             return new ArrayList<>();

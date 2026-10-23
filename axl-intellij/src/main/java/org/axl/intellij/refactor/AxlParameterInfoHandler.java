@@ -51,8 +51,12 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiElement, AxlParameterInfoHandler.Signature> {
 
-    /** A signature: what comes before the parentheses, the parameters, and what comes after. */
-    public record Signature(String before, List<String> parameters, String after, boolean vararg) {
+    /** A signature: what comes before the parentheses, the parameters, and what comes after; java: of a Java method or constructor. */
+    public record Signature(String before, List<String> parameters, String after, boolean vararg, boolean java) {
+        Signature(String before, List<String> parameters, String after, boolean vararg) {
+            this(before, parameters, after, vararg, false);
+        }
+
         /** Whether the signature takes an argument at an index. */
         boolean takes(int index) {
             return index < parameters.size() || vararg && !parameters.isEmpty();
@@ -62,8 +66,11 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
             return before + "(" + String.join(", ", parameters) + ")" + after;
         }
 
-        /** The name of the parameter at an index, which a label of its argument writes; null when it is not known. */
+        /** The name of the parameter at an index, which a label of its argument writes; null for a Java method, which takes none. */
         @Nullable String name(int index) {
+            if (java) {
+                return null;
+            }
             String parameter = parameters.get(index).replaceFirst("^vararg ", "");
             int colon = parameter.indexOf(": ");
             return colon < 0 ? null : parameter.substring(0, colon);
@@ -274,7 +281,7 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
         }
         PsiType result = method.getReturnType();
         boolean nothing = method.isConstructor() || result == null || PsiTypes.voidType().equals(result);
-        return new Signature(name, parameters, nothing ? "" : " -> " + display(result), method.isVarArgs());
+        return new Signature(name, parameters, nothing ? "" : " -> " + display(result), method.isVarArgs(), true);
     }
 
     /** A Java type as Axolotl writes it: `Int` for `int` and `Integer`, classes by their simple name, `?` after a nullable type. */

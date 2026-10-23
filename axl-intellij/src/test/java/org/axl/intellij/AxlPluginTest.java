@@ -162,6 +162,17 @@ public class AxlPluginTest extends LightJavaCodeInsightFixtureTestCase {
                 && labels.indexOf("size = ") < labels.indexOf("label = "));
     }
 
+    public void testOffersNoLabelsForCallsOfJavaMethods() {
+        myFixture.configureByText("Tools.java", "package app;\n\npublic final class Tools {\n    public static int scale(int value, int factor) { return value * factor; }\n}\n");
+        String text = "package app\n\nfn f() = Tools.scale(<caret>)\n";
+        myFixture.configureByText("Main.axl", text);
+        myFixture.completeBasic();
+        List<String> items = myFixture.getLookupElementStrings();
+        assertTrue(String.valueOf(items), items == null || items.stream().noneMatch(i -> i.endsWith(" = ")));
+        PsiFile file = myFixture.configureByText("Main.axl", "package app\n\nfn f() = Tools.scale(value = 1, 2)\n");
+        assertNull(file.findReferenceAt(file.getText().indexOf("value = ")).resolve());
+    }
+
     public void testResolvesTheLabelsOfArgumentsAndWithersToTheirDeclarations() {
         myFixture.configureByText("Main.axl", """
                 package app

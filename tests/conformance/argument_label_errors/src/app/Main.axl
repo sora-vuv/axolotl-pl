@@ -12,7 +12,6 @@ fn main() {
     val a = Order(id = "1", sub = "10", discount = "1", total = 9L)
     val b = Order(id = "1", discount = "1", subtotal = "10", total = 9L)
     println(joinAll(separator = "-", parts = "a", parts = "b"))
-    println(Math.max(x = 1, y = 2))
     println(List.of("a") |> map { s -> s.repeat(count = 2) })
     val p = Player("hall", 3)
     println(p.copy(room = "cellar", hp = 2))

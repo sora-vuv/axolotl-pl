@@ -4,7 +4,6 @@ import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiMethod;
-import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiReferenceBase;
 import com.intellij.util.IncorrectOperationException;
 import java.util.ArrayList;
@@ -16,8 +15,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The parameter a label names: of the Axolotl function, method or constructor a call is of, the field of a data class or,
- * for a wither, the field it changes, or the parameter of a Java method. Of several signatures, the one whose parameter
- * at the label's argument has the name.
+ * for a wither, the field it changes. Of several signatures, the one whose parameter at the label's argument has the
+ * name. A call of a Java method takes no labels.
  */
 public final class AxlLabelReference extends PsiReferenceBase<AxlArgumentLabel> {
 
@@ -65,13 +64,7 @@ public final class AxlLabelReference extends PsiReferenceBase<AxlArgumentLabel> 
             case AxlTypeDeclaration declaration -> addConstructors(declaration, result);
             case AxlVariable field -> result.add(List.of(field));
             case PsiMethod method when method.getNavigationElement() instanceof AxlFunction function -> result.add(function.parameters());
-            case PsiMethod method -> result.add(javaParameters(method));
             case PsiClass cls when cls.getNavigationElement() instanceof AxlTypeDeclaration declaration -> addConstructors(declaration, result);
-            case PsiClass cls -> {
-                for (PsiMethod constructor : cls.getConstructors()) {
-                    result.add(javaParameters(constructor));
-                }
-            }
             default -> { }
         }
         return result;
@@ -86,15 +79,8 @@ public final class AxlLabelReference extends PsiReferenceBase<AxlArgumentLabel> 
         }
     }
 
-    /** The parameters of a Java method as its source names them. */
-    private static List<PsiParameter> javaParameters(PsiMethod method) {
-        PsiMethod source = method.getNavigationElement() instanceof PsiMethod navigation
-                && navigation.getParameterList().getParametersCount() == method.getParameterList().getParametersCount() ? navigation : method;
-        return List.of(source.getParameterList().getParameters());
-    }
-
     private static @Nullable String nameOf(PsiElement parameter) {
-        return parameter instanceof AxlNamedElement named ? named.getName() : parameter instanceof PsiParameter java ? java.getName() : null;
+        return parameter instanceof AxlNamedElement named ? named.getName() : null;
     }
 
     @Override

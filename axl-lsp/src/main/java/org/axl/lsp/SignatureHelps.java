@@ -27,15 +27,22 @@ import org.eclipse.lsp4j.jsonrpc.messages.Tuple;
  */
 final class SignatureHelps {
 
-    /** A signature: what comes before the parentheses, the parameters, and what comes after. */
-    record Signature(String before, List<String> parameters, String after, boolean vararg) {
+    /** A signature: what comes before the parentheses, the parameters, and what comes after; java: of a Java method or constructor. */
+    record Signature(String before, List<String> parameters, String after, boolean vararg, boolean java) {
+        Signature(String before, List<String> parameters, String after, boolean vararg) {
+            this(before, parameters, after, vararg, false);
+        }
+
         /** Whether the signature takes an argument at an index. */
         boolean takes(int index) {
             return index < parameters.size() || vararg && !parameters.isEmpty();
         }
 
-        /** The name of the parameter at an index, which a label of its argument writes; null when it is not known. */
+        /** The name of the parameter at an index, which a label of its argument writes; null for a Java method, which takes none. */
         String name(int index) {
+            if (java) {
+                return null;
+            }
             String parameter = parameters.get(index).replaceFirst("^vararg ", "");
             int colon = parameter.indexOf(": ");
             return colon < 0 ? null : parameter.substring(0, colon);
@@ -303,7 +310,7 @@ final class SignatureHelps {
             parameters.add(vararg ? "vararg " + text : text);
         }
         boolean nothing = method.getKind() == ElementKind.CONSTRUCTOR || method.getReturnType().getKind() == TypeKind.VOID;
-        return new Signature(name, parameters, nothing ? "" : " -> " + JavaModel.display(method.getReturnType()), method.isVarArgs());
+        return new Signature(name, parameters, nothing ? "" : " -> " + JavaModel.display(method.getReturnType()), method.isVarArgs(), true);
     }
 
     private static SignatureInformation information(Signature signature) {

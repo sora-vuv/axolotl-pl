@@ -96,6 +96,21 @@ class SignatureHelpTest {
     }
 
     @Test
+    void offersNoLabelsForJavaCalls() throws Exception {
+        String line = MAIN.lines().toList().get(12);
+        List<String> axolotl = new Completions(workspace).complete(uri, 14, MAIN.lines().toList().get(14).indexOf("moved(") + 6)
+                .stream().map(item -> item.getLabel()).toList();
+        assertEquals(List.of("dx =", "dy ="), axolotl.stream().filter(label -> label.endsWith(" =")).toList());
+        List<String> java = new Completions(workspace).complete(uri, 12, line.indexOf("scale(") + 6).stream()
+                .map(item -> item.getLabel()).toList();
+        assertEquals(List.of(), java.stream().filter(label -> label.endsWith(" =")).toList());
+        String labeled = MAIN.replace("Tools.scale(p.moved(1, 2).x(), 3)", "Tools.scale(value = 1, 3)");
+        workspace.update(uri, labeled);
+        int at = line.indexOf("scale(value") + 7;
+        assertNull(new Hovers(workspace).hover(uri, 12, at));
+    }
+
+    @Test
     void showsJavaMethodsWithTheParameterNamesJavacKnows() throws Exception {
         assertEquals(List.of("[scale(value: Int, factor: Int) -> Int]", "scale(value: Int, factor: Int) -> Int", "factor: Int"),
                 help(12, "x(), "));
