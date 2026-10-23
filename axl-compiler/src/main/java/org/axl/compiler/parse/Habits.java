@@ -578,9 +578,18 @@ final class Habits {
         }
         String key = names.isEmpty() ? "k" : names.getFirst();
         String value = names.size() < 2 ? "v" : names.get(1);
+        String written = source(tokens, collection, operandEnd(tokens, collection));
+        if (written.endsWith(".withIndex()")) {
+            String list = written.substring(0, written.length() - ".withIndex()".length());
+            return "Axolotl has no destructuring; count with the index: `for (" + key + " in 0 until " + list + ".size()) { val "
+                    + value + " = " + list + ".get(" + key + ") ... }`";
+        }
+        // Kotlin loops over a map itself, or its `entries`; Java over its `entrySet()`.
+        String entries = written.endsWith(".entrySet()") ? written
+                : written.endsWith(".entries") ? written.substring(0, written.length() - ".entries".length()) + ".entrySet()"
+                : written + ".entrySet()";
         return "Axolotl has no destructuring; loop over the entries and read each one: `for (entry in "
-                + source(tokens, collection, operandEnd(tokens, collection)) + ") { val " + key + " = entry.getKey(); val "
-                + value + " = entry.getValue() ... }`";
+                + entries + ") { val " + key + " = entry.getKey(); val " + value + " = entry.getValue() ... }`";
     }
 
     /** Kotlin's `x !in xs`. */

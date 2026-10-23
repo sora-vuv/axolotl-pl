@@ -1,0 +1,9 @@
+package app
+
+import java.util.List
+
+fn show(xs: List<String>) {
+    for ((i, x) in xs.withIndex()) {
+        println(x + i)
+    }
+}
