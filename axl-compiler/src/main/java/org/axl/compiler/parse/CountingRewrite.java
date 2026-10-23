@@ -61,6 +61,9 @@ final class CountingRewrite {
                 return new Term(base, number - other.number);
             }
             String subtracted = sum(other.base) ? "(" + other.base + ")" : other.base;
+            if (base == null && number != 0 && other.number == 0) {
+                return new Term(number + " - " + subtracted, 0);
+            }
             return new Term(base == null ? "-" + subtracted : base + " - " + subtracted, number - other.number);
         }
 
