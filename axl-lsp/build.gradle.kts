@@ -14,6 +14,12 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
+// The Java model attributes one class at a time through javac internals, which cannot be exported together with --release.
+tasks.compileJava {
+    options.release = null as Int?
+    options.compilerArgs.add("--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED")
+}
+
 application {
     applicationName = "axl-lsp"
     mainClass = "org.axl.lsp.Main"

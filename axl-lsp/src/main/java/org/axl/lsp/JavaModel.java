@@ -6,11 +6,11 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
-import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import com.sun.tools.javac.api.JavacTaskImpl;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +69,8 @@ import org.eclipse.lsp4j.Range;
 /**
  * javac's view of a module: Java types from the classpath and the Java sources, and the types javac
  * infers for `val`s in the generated code. Errors in the code are ignored; attribution still runs.
+ * The code of a generated class is attributed when a question about its locals first needs it: a
+ * module has many, and each edit builds the model again.
  */
 final class JavaModel {
 
@@ -92,6 +95,7 @@ final class JavaModel {
         }
     }
 
+    private final JavacTaskImpl task;
     private final Elements elements;
     private final Types types;
     private final Trees trees;
@@ -99,10 +103,12 @@ final class JavaModel {
     private final Map<String, GeneratedUnit> translations = new LinkedHashMap<>();
     private final StandardJavaFileManager files;
     private final List<String> sourcePackages = new ArrayList<>();
+    private final Set<String> attributed = new HashSet<>();
     private Set<String> packages;
 
-    private JavaModel(JavacTask task, StandardJavaFileManager files, Iterable<? extends CompilationUnitTree> units,
+    private JavaModel(JavacTaskImpl task, StandardJavaFileManager files, Iterable<? extends CompilationUnitTree> units,
                       List<GeneratedUnit> generatedUnits) {
+        this.task = task;
         this.files = files;
         this.elements = task.getElements();
         this.types = task.getTypes();
@@ -137,14 +143,10 @@ final class JavaModel {
         List<String> options = new ArrayList<>(List.of("-proc:none", "-classpath",
                 classpath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator))));
         options.addAll(module.javaSourcepathOptions());
-        JavacTask task = (JavacTask) compiler.getTask(null, files, ignored, options, null, sources);
-        try {
-            Iterable<? extends CompilationUnitTree> units = task.parse();
-            task.analyze();
-            return new JavaModel(task, files, units, generatedUnits);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        JavacTaskImpl task = (JavacTaskImpl) compiler.getTask(null, files, ignored, options, null, sources);
+        Iterable<? extends CompilationUnitTree> units = task.parse();
+        task.enter();
+        return new JavaModel(task, files, units, generatedUnits);
     }
 
     /** A type named in an .axl file: by import, declared in it, in the same package, in java.lang or axl.lang. */
@@ -256,6 +258,7 @@ final class JavaModel {
         if (unit == null) {
             return null;
         }
+        attribute(qualified, unit);
         GeneratedUnit translation = translations.get(qualified);
         boolean main = "main".equals(function) && paramCount == 0;
         boolean binding = local.origin() == Symbols.Origin.WHEN_BINDING;
@@ -293,6 +296,20 @@ final class JavaModel {
         };
         scanner.scan(unit, null);
         return scanner.onLine.isEmpty() ? scanner.first : scanner.onLine.get(Math.min(earlier, scanner.onLine.size() - 1));
+    }
+
+    private void attribute(String qualified, CompilationUnitTree unit) {
+        if (!attributed.add(qualified)) {
+            return;
+        }
+        List<Element> classes = new ArrayList<>();
+        for (Tree type : unit.getTypeDecls()) {
+            Element element = trees.getElement(new TreePath(new TreePath(unit), type));
+            if (element != null) {
+                classes.add(element);
+            }
+        }
+        task.analyze(classes);
     }
 
     /** The type javac gives a value, parameter or local whose type is not written; null if unknown. */
