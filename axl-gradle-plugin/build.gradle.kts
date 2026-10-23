@@ -20,6 +20,10 @@ gradlePlugin {
     }
 }
 
+tasks.jar {
+    manifest.attributes("Automatic-Module-Name" to "org.axl.gradle")
+}
+
 tasks.processResources {
     val versions = mapOf(
         "axl" to project.version.toString(),

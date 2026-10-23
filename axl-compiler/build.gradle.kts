@@ -37,6 +37,10 @@ tasks.generateGrammarSource {
     packageName = "org.axl.compiler.parse"
 }
 
+tasks.jar {
+    manifest.attributes("Automatic-Module-Name" to "org.axl.compiler")
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {

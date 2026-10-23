@@ -34,6 +34,10 @@ tasks.test {
     systemProperty("axl.updateGolden", providers.gradleProperty("updateGolden").getOrElse("false"))
 }
 
+tasks.jar {
+    manifest.attributes("Automatic-Module-Name" to "org.axl.javac")
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {

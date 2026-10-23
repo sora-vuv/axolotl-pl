@@ -13,6 +13,10 @@ tasks.processResources {
     }
 }
 
+tasks.jar {
+    manifest.attributes("Automatic-Module-Name" to "org.axl.quarkus")
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {

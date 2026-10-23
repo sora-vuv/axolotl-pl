@@ -58,6 +58,26 @@ subprojects {
             doFirst { tmp.get().asFile.mkdirs() }
             systemProperty("java.io.tmpdir", tmp.get().asFile.absolutePath)
         }
+        // A published jar names its module, so that modular callers do not depend on the name of the file.
+        plugins.withId("maven-publish") {
+            val jar = tasks.named<Jar>("jar").flatMap { it.archiveFile }
+            val projectName = name
+            val verify = tasks.register("verifyModuleName") {
+                description = "Checks that the jar declares an Automatic-Module-Name that Java accepts."
+                group = "verification"
+                inputs.file(jar)
+                doLast {
+                    val file = jar.get().asFile
+                    val declared = java.util.jar.JarFile(file).use { it.manifest.mainAttributes.getValue("Automatic-Module-Name") }
+                        ?: throw GradleException("$projectName: the jar has no Automatic-Module-Name")
+                    val found = java.lang.module.ModuleFinder.of(file.toPath()).findAll().single().descriptor()
+                    if (found.name() != declared) {
+                        throw GradleException("$projectName: the module is ${found.name()}, not $declared")
+                    }
+                }
+            }
+            tasks.named("check") { dependsOn(verify) }
+        }
         // Read back by `axl --version` and the language server.
         val implementationVersion = project.version.toString()
         tasks.withType<Jar>().configureEach {

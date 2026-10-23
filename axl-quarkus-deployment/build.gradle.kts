@@ -21,6 +21,10 @@ tasks.test {
     jvmArgs(rootProject.extra["errorProneJvmArgs"] as List<String>)
 }
 
+tasks.jar {
+    manifest.attributes("Automatic-Module-Name" to "org.axl.quarkus.deployment")
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {

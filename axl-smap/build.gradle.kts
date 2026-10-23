@@ -19,6 +19,10 @@ tasks.test {
     jvmArgs(rootProject.extra["errorProneJvmArgs"] as List<String>)
 }
 
+tasks.jar {
+    manifest.attributes("Automatic-Module-Name" to "org.axl.smap")
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {
