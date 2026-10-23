@@ -158,7 +158,9 @@ public final class JavaNullness {
     // documentation says these never return null: the tree accessors that give a missing node instead, the coercions
     // to text, the views and copies of a node, and the mapper's factories and serializers. `JsonNode.get`, `findValue`
     // and `stringValue` give null for a missing field or a JSON null, `readValue`, `treeToValue` and `convertValue` for
-    // the JSON `null`, and `readTree` for empty content; they stay untrusted. Overrides are found through the supertypes.
+    // the JSON `null`, and `readTree` for empty content; they stay untrusted. So do the elements of `readValues` and
+    // `readAll`, which are null for a JSON `null`, but the iterator and the list they give are not, as CSV's schemas and
+    // builder are not. Overrides are found through the supertypes.
     private static final Set<String> NEVER_NULL_IN_JACKSON = Set.of("databind.JsonNode.path/1",
             "databind.JsonNode.at/1", "databind.JsonNode.findPath/1", "databind.JsonNode.required/1",
             "databind.JsonNode.requiredAt/1", "databind.JsonNode.require/0", "databind.JsonNode.requireNonNull/0",
@@ -183,7 +185,11 @@ public final class JavaNullness {
             "databind.ObjectWriter.writeValueAsString/1", "databind.ObjectWriter.writeValueAsBytes/1",
             "databind.json.JsonMapper.builder/0", "databind.json.JsonMapper.builder/1", "databind.json.JsonMapper.shared/0",
             "databind.cfg.MapperBuilder.build/0", "databind.type.TypeFactory.defaultInstance/0",
-            "databind.type.TypeFactory.createDefaultInstance/0");
+            "databind.type.TypeFactory.createDefaultInstance/0", "databind.ObjectReader.readValues/1",
+            "databind.ObjectReader.readValues/3", "databind.MappingIterator.readAll/0", "databind.MappingIterator.readAll/1",
+            "dataformat.csv.CsvMapper.builder/0", "dataformat.csv.CsvMapper.builder/1", "dataformat.csv.CsvMapper.schemaFor/1",
+            "dataformat.csv.CsvMapper.typedSchemaFor/1", "dataformat.csv.CsvMapper.schemaWithHeader/0",
+            "dataformat.csv.CsvMapper.schema/0");
     private static final List<String> JACKSON_ROOTS = List.of("tools.jackson.", "com.fasterxml.jackson.");
     // The Servlet API, whose specification says these never return null. `getHeader`, `getParameter`,
     // `getParameterValues`, `getQueryString`, `getPathInfo`, `getCookies`, `getAttribute`, `getContentType`,
@@ -214,6 +220,26 @@ public final class JavaNullness {
             "jakarta.servlet.http.HttpSession.getId/0", "jakarta.servlet.http.HttpSession.getServletContext/0",
             "jakarta.servlet.http.HttpSession.getAttributeNames/0");
 
+    // Members of libraries that their documentation or their code makes non-null, named with the number of parameters
+    // or, for every overload, without it, and found through the supertypes. A trusted method is also trusted to pass
+    // non-null values to the functions it is given.
+    //   picocli: the writers and the color scheme, which default to System.out, System.err and the default scheme.
+    //     `CommandSpec.commandLine()` is null for a spec that no CommandLine wraps and stays untrusted.
+    //   Micronaut (statics of HttpResponse in `neverNull`): the name of a method, whose `@NonNull` getName gives it; an
+    //     introspection, which throws when there is none; the blocking client and its full responses, which throw
+    //     HttpClientResponseException for an error status, and the response of that exception. `retrieve` gives null
+    //     for an empty body and stays untrusted.
+    //   Spring Boot's TestRestTemplate, whose package has no `@NonNullApi`: the entities of RestTemplate, which it gives
+    //     on. `getForObject` and the like stay untrusted, as in RestTemplate.
+    private static final Set<String> NEVER_NULL_IN_LIBRARIES = Set.of("picocli.CommandLine.getOut/0",
+            "picocli.CommandLine.getErr/0", "picocli.CommandLine.getColorScheme/0",
+            "io.micronaut.inject.MethodReference.getMethodName/0", "io.micronaut.core.beans.BeanIntrospection.getIntrospection/1",
+            "io.micronaut.http.client.HttpClient.toBlocking/0", "io.micronaut.http.client.BlockingHttpClient.exchange",
+            "io.micronaut.http.client.exceptions.HttpClientResponseException.getResponse/0",
+            "org.springframework.boot.test.web.client.TestRestTemplate.getForEntity",
+            "org.springframework.boot.test.web.client.TestRestTemplate.postForEntity",
+            "org.springframework.boot.test.web.client.TestRestTemplate.exchange");
+
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
     // which return null by design), and the JUnit assertions that return the exception or value they checked.
@@ -230,8 +256,9 @@ public final class JavaNullness {
      * `for (e in m.entrySet())` and `pool.submit({ -> ... })`.
      * Methods that return null for a missing value stay untrusted: `Map.get`, `Queue.poll`,
      * `System.getProperty`, `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`...
-     * The same goes for what Jackson and the Servlet API document as never null, such as `JsonNode.path`
-     * and `HttpServletRequest.getRequestURI`, while `JsonNode.get` and `getHeader` stay untrusted.
+     * The same goes for what Jackson, the Servlet API and the libraries of NEVER_NULL_IN_LIBRARIES document or make
+     * non-null, such as `JsonNode.path`, `HttpServletRequest.getRequestURI` and `HttpResponse.ok`, while
+     * `JsonNode.get`, `getHeader` and `BlockingHttpClient.retrieve` stay untrusted.
      *
      * @param hierarchy the class that declares the method, then its supertypes
      * @param pkg       the package of that class
@@ -249,7 +276,8 @@ public final class JavaNullness {
             return !(pkg.startsWith("java.time") && name.equals("query")) && !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
         }
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
-                || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)) {
+                || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)
+                || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)) {
             return true;
         }
         return switch (type) {
@@ -260,6 +288,8 @@ public final class JavaNullness {
             case "java.util.List", "java.util.Set", "java.util.Map", "java.net.URI", "java.net.URL" -> isStatic;
             // `EnumSet.of` and `noneOf` make a set, `Logger.getLogger` finds or makes a logger.
             case "java.util.EnumSet", "java.util.logging.Logger" -> isStatic;
+            // `HttpResponse.ok()`, `created(body)` and `status(code)` make a response.
+            case "io.micronaut.http.HttpResponse" -> isStatic;
             // `wrap` and `allocate`, which reach the elements of a `CharArray` or `ByteArray`.
             case "java.nio.ByteBuffer", "java.nio.CharBuffer", "java.nio.ShortBuffer", "java.nio.IntBuffer", "java.nio.LongBuffer",
                  "java.nio.FloatBuffer", "java.nio.DoubleBuffer" -> isStatic;
