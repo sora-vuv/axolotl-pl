@@ -18,7 +18,7 @@ class InfoController(
     @GetMapping("/api/info")
     fn info() -> Map<String, Object> = Map.of(
         "application", application,
-        "greeting", properties.greeting(),
+        "greeting", properties.greeting,
         "time", Instant.now(clock),
         "zone", clock.getZone().getId()
     )

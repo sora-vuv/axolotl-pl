@@ -50,13 +50,13 @@ data class ReviewPage(val bookId: Long, val count: Long, val average: Double?, v
 
 // A request that passed validation as a draft; `!!` holds because of the annotations.
 fn toDraft(request: BookRequest) -> BookDraft =
-    BookDraft(request.title()!!, request.isbn()!!, request.year()!!, request.authorId()!!, request.tags())
+    BookDraft(request.title!!, request.isbn!!, request.year!!, request.authorId!!, request.tags)
 
-fn toResponse(author: Author) -> AuthorResponse = AuthorResponse(author.id(), author.name(), author.born())
+fn toResponse(author: Author) -> AuthorResponse = AuthorResponse(author.id, author.name, author.born)
 
 fn toResponse(book: Book) -> BookResponse =
-    BookResponse(book.id(), book.title(), book.isbn(), book.year(), toResponse(book.author()), book.tags())
+    BookResponse(book.id, book.title, book.isbn, book.year, toResponse(book.author), book.tags)
 
 // A saved review has an id.
 fn toResponse(review: Review) -> ReviewResponse =
-    ReviewResponse(review.id()!!, review.stars(), review.text(), review.reviewer(), review.createdAt())
+    ReviewResponse(review.id!!, review.stars, review.text, review.reviewer, review.createdAt)

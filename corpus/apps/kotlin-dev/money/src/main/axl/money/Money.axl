@@ -25,7 +25,7 @@ data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
     fn isNegative() -> Boolean = minor < 0L
 
     fn plus(other: Money) -> Result<Money, MoneyError> {
-        if (!currency.equals(other.currency)) {
+        if (currency != other.currency) {
             return Err(CurrencyMismatch(code(), other.code()))
         }
         val sum = try (attempt Math.addExact(minor, other.minor) else Overflow())
@@ -71,7 +71,7 @@ data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
     }
 
     fn compareTo(other: Money) -> Int {
-        if (!currency.equals(other.currency)) {
+        if (currency != other.currency) {
             throw IllegalArgumentException("cannot compare " + code() + " with " + other.code())
         }
         return Long.compare(minor, other.minor)

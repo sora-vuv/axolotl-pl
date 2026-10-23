@@ -10,7 +10,7 @@ import picocli.CommandLine.TypeConversionException
 // The days from `first` to `last`, both included.
 data class Period(val first: LocalDate, val last: LocalDate)
 
-fn contains(period: Period, date: LocalDate) -> Boolean = !date.isBefore(period.first()) && !date.isAfter(period.last())
+fn contains(period: Period, date: LocalDate) -> Boolean = !date.isBefore(period.first) && !date.isAfter(period.last)
 
 // Reads `2026`, `2026-Q2`, `2026-05` or `2026-05-01..2026-05-14` for --period.
 class PeriodConverter : ITypeConverter<Period> {

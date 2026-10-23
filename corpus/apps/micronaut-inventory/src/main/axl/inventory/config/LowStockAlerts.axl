@@ -17,7 +17,7 @@ class LowStockAlerts : ApplicationEventListener<LowStock> {
     private val received: CopyOnWriteArrayList<LowStock> = CopyOnWriteArrayList<LowStock>()
 
     fn onApplicationEvent(event: LowStock) {
-        log.warn("low stock: {} has {}", event.sku(), event.quantity())
+        log.warn("low stock: {} has {}", event.sku, event.quantity)
         received.add(event)
     }
 

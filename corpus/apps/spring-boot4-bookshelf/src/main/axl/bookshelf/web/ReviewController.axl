@@ -28,15 +28,15 @@ class ReviewController(private val reviews: ReviewService) {
     @GetMapping("/books/{id}/reviews")
     fn list(@PathVariable id: Long) -> ResponseEntity<ReviewPage> {
         val summary = orThrow(reviews.forBook(id))
-        val page = ReviewPage(summary.bookId(), summary.count(), summary.average(), summary.reviews() |> map { toResponse(it) })
+        val page = ReviewPage(summary.bookId, summary.count, summary.average, summary.reviews |> map { toResponse(it) })
         return ResponseEntity.ok().headers({ h -> h.setCacheControl(CacheControl.noStore()) }).body(page)
     }
 
     @PostMapping("/books/{id}/reviews")
     fn add(@PathVariable id: Long, @Valid @RequestBody request: ReviewRequest, uris: UriComponentsBuilder) -> ResponseEntity<ReviewResponse> {
-        val review = orThrow(reviews.add(id, ReviewDraft(request.stars()!!, request.text()!!, request.reviewer())))
+        val review = orThrow(reviews.add(id, ReviewDraft(request.stars!!, request.text!!, request.reviewer)))
         val response = toResponse(review)
-        val location = uris.path("/api/reviews/{id}").buildAndExpand(response.id()).toUri()
+        val location = uris.path("/api/reviews/{id}").buildAndExpand(response.id).toUri()
         return ResponseEntity.created(location).body(response)
     }
 

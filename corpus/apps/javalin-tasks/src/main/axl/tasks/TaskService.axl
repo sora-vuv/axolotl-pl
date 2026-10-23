@@ -22,7 +22,7 @@ class TaskService(private val store: TaskStore, private val events: Events, priv
 
     /** Creates all tasks or none of them are checked; the inserts run on virtual threads. */
     fn createAll(inputs: List<NewTask>) -> Result<List<Task>, Problem> {
-        val drafts: List<Draft> = inputs |> mapResult { n -> draft(n.title(), n.priority(), n.tags()) }
+        val drafts: List<Draft> = inputs |> mapResult { n -> draft(n.title, n.priority, n.tags) }
         val jobs = drafts |> map { insertJob(it) }
         use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
             val futures = attempt executor.invokeAll(jobs) else e -> throw IllegalStateException("interrupted", e)

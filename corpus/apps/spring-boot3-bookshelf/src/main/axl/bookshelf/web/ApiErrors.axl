@@ -35,7 +35,7 @@ class ApiErrors : ResponseEntityExceptionHandler() {
         log.info("{}: {}", status, describe(problem))
         val detail = ProblemDetail.forStatusAndDetail(status, describe(problem))
         if (problem is InvalidField) {
-            detail.setProperty("errors", java.util.List.of(FieldError(problem.field(), problem.reason())))
+            detail.setProperty("errors", java.util.List.of(FieldError(problem.field, problem.reason)))
         }
         return detail
     }

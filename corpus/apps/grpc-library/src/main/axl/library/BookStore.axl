@@ -19,7 +19,7 @@ class BookStore {
 
     fn find(id: String) -> Book? = books.get(id)
 
-    fn findByIsbn(isbn: String) -> Book? = books.values() |> filter { it.getIsbn().equals(isbn) } |> first
+    fn findByIsbn(isbn: String) -> Book? = books.values() |> filter { it.getIsbn() == isbn } |> first
 
     fn list(genre: Genre) -> List<Book> =
         books.values()

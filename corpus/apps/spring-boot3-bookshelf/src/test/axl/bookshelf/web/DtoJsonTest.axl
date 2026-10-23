@@ -22,10 +22,10 @@ class DtoJsonTest @Autowired constructor(private val mapper: ObjectMapper) {
     @Test
     fn readsARequestWithMissingAndNullValues() {
         val request = read("{'title': 'T', 'isbn': null}", BookRequest.class)
-        assertEquals("T", request.title())
-        assertNull(request.isbn())
-        assertNull(request.year())
-        assertEquals(List.of(), request.tags())
+        assertEquals("T", request.title)
+        assertNull(request.isbn)
+        assertNull(request.year)
+        assertEquals(List.of(), request.tags)
     }
 
     @Test
@@ -53,7 +53,7 @@ class DtoJsonTest @Autowired constructor(private val mapper: ObjectMapper) {
         val text = json("{'items': [{'id': 1, 'name': 'A', 'born': 1900}], 'page': 0, 'size': 10, 'total': 1}")
         val page: PageResponse<AuthorResponse> = attempt mapper.readValue(text, type) else e -> throw IllegalStateException(e)
         assertEquals(PageResponse<AuthorResponse>(List.of(AuthorResponse(1L, "A", 1900)), 0, 10, 1L), page)
-        assertEquals("A", page.items().get(0).name())
+        assertEquals("A", page.items.get(0).name)
     }
 
     private fn read<T>(text: String, type: Class<T>) -> T =

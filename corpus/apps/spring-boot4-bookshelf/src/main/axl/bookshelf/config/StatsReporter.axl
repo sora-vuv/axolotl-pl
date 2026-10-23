@@ -16,7 +16,7 @@ class StatsReporter(private val books: BookService, @Qualifier("utcClock") priva
 
     @Scheduled(fixedDelayString = "${bookshelf.seed.report-every}", initialDelayString = "${bookshelf.seed.report-every}")
     fn report() {
-        log.info("the shelf holds {} books at {}", books.list(null, null, 0, 1).total(), Instant.now(clock))
+        log.info("the shelf holds {} books at {}", books.list(null, null, 0, 1).total, Instant.now(clock))
     }
 
     fn zone() -> ZoneId = clock.getZone()

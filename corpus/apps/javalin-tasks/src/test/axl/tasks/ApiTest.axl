@@ -28,7 +28,7 @@ class ApiTest {
     fn reportsInvalidInput() = JavalinTest.test(app, { server, client ->
         val blank = client.post("/tasks", newTask(" ", 1))
         assertThat(blank.code()).isEqualTo(400)
-        assertThat(error(blank).details()).containsExactly("title must not be blank")
+        assertThat(error(blank).details).containsExactly("title must not be blank")
 
         val nullTag = client.post("/tasks", "{\"title\":\"a\",\"tags\":[\"x\",null]}")
         assertThat(nullTag.code()).isEqualTo(400)
@@ -50,19 +50,19 @@ class ApiTest {
 
     @Test
     fn movesATaskThroughItsStates() = JavalinTest.test(app, { server, client ->
-        val id = task(client.post("/tasks", newTask("t", null))).id()
+        val id = task(client.post("/tasks", newTask("t", null))).id
         val started = client.post("/tasks/" + id + "/start", Start("ann"))
-        assertThat(task(started).assignee()).isEqualTo("ann")
-        assertThat(task(client.post("/tasks/" + id + "/done")).state()).isEqualTo("done")
+        assertThat(task(started).assignee).isEqualTo("ann")
+        assertThat(task(client.post("/tasks/" + id + "/done")).state).isEqualTo("done")
         val again = client.post("/tasks/" + id + "/start", Start("bo"))
         assertThat(again.code()).isEqualTo(409)
-        assertThat(error(again).details()).containsExactly("task " + id + " cannot go from done to in_progress")
-        assertThat(tasks(client.get("/tasks?state=done")) |> map { it.id() }).containsExactly(id)
+        assertThat(error(again).details).containsExactly("task " + id + " cannot go from done to in_progress")
+        assertThat(tasks(client.get("/tasks?state=done")) |> map { it.id }).containsExactly(id)
     })
 
     @Test
     fn deletesOnce() = JavalinTest.test(app, { server, client ->
-        val id = task(client.post("/tasks", newTask("t", null))).id()
+        val id = task(client.post("/tasks", newTask("t", null))).id
         assertThat(client.delete("/tasks/" + id).code()).isEqualTo(204)
         assertThat(client.delete("/tasks/" + id).code()).isEqualTo(404)
         assertThat(client.get("/tasks/" + id).code()).isEqualTo(404)
@@ -75,7 +75,7 @@ class ApiTest {
         assertThat(tasks(client.get("/tasks"))).isEmpty()
         val good = client.post("/tasks/bulk", List.of(newTask("a", 1, "x"), newTask("b", 2), newTask("c", 3)))
         assertThat(good.code()).isEqualTo(201)
-        assertThat(tasks(good) |> map { it.title() }).containsExactlyInAnyOrder("a", "b", "c")
+        assertThat(tasks(good) |> map { it.title }).containsExactlyInAnyOrder("a", "b", "c")
     })
 
     @Test
@@ -90,7 +90,7 @@ class ApiTest {
     @Test
     fn adminRoutesFromTheApiBuilder() = JavalinTest.test(app, { server, client ->
         client.post("/tasks", newTask("low", 1))
-        val id = task(client.post("/tasks", newTask("done", 2))).id()
+        val id = task(client.post("/tasks", newTask("done", 2))).id
         client.post("/tasks/" + id + "/done")
         assertThat(text(client.post("/admin/raise?min=3"))).isEqualTo("{\"raised\":2}")
         assertThat(text(client.post("/admin/purge"))).isEqualTo("{\"removed\":1}")

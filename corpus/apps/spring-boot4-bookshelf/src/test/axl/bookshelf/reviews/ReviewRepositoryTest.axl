@@ -27,7 +27,7 @@ class ReviewRepositoryTest @Autowired constructor(private val reviews: ReviewRep
     @Test
     fn savesAReviewAndGivesItAnId() {
         val saved = reviews.save(Review(null, bookId, 4, "good", null, Instant.parse("2026-01-01T00:00:00Z")))
-        val id = saved.id()
+        val id = saved.id
         assertTrue(id != null)
         assertEquals(saved, reviews.findById(id!!).orElseThrow())
     }
@@ -36,7 +36,7 @@ class ReviewRepositoryTest @Autowired constructor(private val reviews: ReviewRep
     fn derivesQueriesFromMethodNames() {
         reviews.save(Review(null, bookId, 2, "older", "x", Instant.parse("2026-01-01T00:00:00Z")))
         reviews.save(Review(null, bookId, 5, "newer", null, Instant.parse("2026-02-01T00:00:00Z")))
-        assertEquals(List.of("newer", "older"), reviews.findByBookIdOrderByCreatedAtDescIdDesc(bookId) |> map { it.text() })
+        assertEquals(List.of("newer", "older"), reviews.findByBookIdOrderByCreatedAtDescIdDesc(bookId) |> map { it.text })
         assertEquals(2L, reviews.countByBookId(bookId))
         assertEquals(3.5, reviews.averageStars(bookId))
     }

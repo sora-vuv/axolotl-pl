@@ -40,9 +40,9 @@ data class FieldError(val field: String, val message: String)
 
 // A request that passed validation as a draft; `!!` holds because of the annotations.
 fn toDraft(request: BookRequest) -> BookDraft =
-    BookDraft(request.title()!!, request.isbn()!!, request.year()!!, request.authorId()!!, request.tags())
+    BookDraft(request.title!!, request.isbn!!, request.year!!, request.authorId!!, request.tags)
 
-fn toResponse(author: Author) -> AuthorResponse = AuthorResponse(author.id(), author.name(), author.born())
+fn toResponse(author: Author) -> AuthorResponse = AuthorResponse(author.id, author.name, author.born)
 
 fn toResponse(book: Book) -> BookResponse =
-    BookResponse(book.id(), book.title(), book.isbn(), book.year(), toResponse(book.author()), book.tags())
+    BookResponse(book.id, book.title, book.isbn, book.year, toResponse(book.author), book.tags)

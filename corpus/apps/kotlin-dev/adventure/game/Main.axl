@@ -91,8 +91,8 @@ fn move(p: Player, to: String) -> State {
             "north" -> if (room.lit) Vault(true) else null
             else -> null
         }
-        is Vault -> if (to.equals("south")) Cellar(true) else null
-        is Garden -> if (to.equals("in")) Hall() else null
+        is Vault -> if (to == "south") Cellar(true) else null
+        is Garden -> if (to == "in") Hall() else null
     }
     if (target == null) {
         if (room is Cellar && !room.lit) {
@@ -109,7 +109,7 @@ fn move(p: Player, to: String) -> State {
 
 fn take(p: Player, item: String) -> State {
     val here = itemsIn.get(key(p.room))
-    if (here == null || !here.equals(item) || p.items.contains(item)) {
+    if (here == null || here != item || p.items.contains(item)) {
         return Playing(p, "There is no " + item + " here.")
     }
     return Playing(withItem(p, item), "Taken: " + item + ".")
@@ -121,7 +121,7 @@ fn useItem(p: Player, item: String) -> State {
         return Playing(p, "You have no " + item + ".")
     }
     return when (room) {
-        is Vault -> if (room.locked && item.equals("key")) Won(p.moves + 1) else Playing(p, "Nothing happens.")
+        is Vault -> if (room.locked && item == "key") Won(p.moves + 1) else Playing(p, "Nothing happens.")
         else -> Playing(p, "Nothing happens.")
     }
 }

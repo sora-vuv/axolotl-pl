@@ -35,7 +35,7 @@ class Reporter(private val store: TaskStore, private val dao: TaskDao, private v
             .exceptionally({ e -> "unreachable: " + (e.getMessage() ?: e.toString()) })
         return counts
             .thenCombine(tags, { c, t -> Report(c, total(c), t, 0, "", 0L) })
-            .thenCombine(summaries, { r, n -> Report(r.counts(), r.total(), r.topTags(), n, "", 0L) })
+            .thenCombine(summaries, { r, n -> Report(r.counts, r.total, r.topTags, n, "", 0L) })
             .thenCombine(health, { r, h -> Report(r.counts(), r.total(), r.topTags(), r.summaries(), h, (System.nanoTime() - started) / 1000000L) })
             .orTimeout(5L, TimeUnit.SECONDS)
     }

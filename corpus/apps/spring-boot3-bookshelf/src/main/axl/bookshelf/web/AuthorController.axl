@@ -25,5 +25,5 @@ class AuthorController(private val books: BookService) {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fn create(@Valid @RequestBody request: AuthorRequest) -> AuthorResponse =
-        toResponse(orThrow(books.addAuthor(request.name()!!, request.born())))
+        toResponse(orThrow(books.addAuthor(request.name!!, request.born)))
 }

@@ -24,12 +24,12 @@ class ReviewService(private val reviews: ReviewRepository, private val books: Bo
         if (books.findBook(bookId) == null) {
             return Err(BookNotFound(bookId))
         }
-        if (draft.stars() < 1 || draft.stars() > 5) {
+        if (draft.stars < 1 || draft.stars > 5) {
             return Err(InvalidField("stars", "must be between 1 and 5"))
         }
-        val reviewer = draft.reviewer()?.trim()
+        val reviewer = draft.reviewer?.trim()
         val name = if (reviewer == null || reviewer.isEmpty()) null else reviewer
-        return Ok(reviews.save(Review(null, bookId, draft.stars(), draft.text().trim(), name, Instant.now(clock))))
+        return Ok(reviews.save(Review(null, bookId, draft.stars, draft.text.trim(), name, Instant.now(clock))))
     }
 
     @Transactional(readOnly = true)

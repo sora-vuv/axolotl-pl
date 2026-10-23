@@ -27,12 +27,12 @@ class JdbcBookStore(private val jdbc: JdbcClient) : BookStore {
     fn findBooks(query: BookQuery) -> Slice<Book> {
         val where = StringBuilder(" where 1 = 1")
         val params = HashMap<String, Object>()
-        val tag = query.tag()
+        val tag = query.tag
         if (tag != null) {
             where.append(" and exists (select 1 from book_tag t where t.book_id = b.id and t.tag = :tag)")
             params.put("tag", tag.toLowerCase())
         }
-        val text = query.text()
+        val text = query.text
         if (text != null) {
             where.append(" and lower(b.title) like :text")
             params.put("text", "%" + text.toLowerCase() + "%")
@@ -40,11 +40,11 @@ class JdbcBookStore(private val jdbc: JdbcClient) : BookStore {
         val total = jdbc.sql("select count(*) from book b" + where).params(params).query(Long.class).single()!!
         val rows = jdbc.sql(SELECT_BOOKS + where + " order by b.id limit :size offset :offset")
             .params(params)
-            .param("size", query.size())
-            .param("offset", query.page() * query.size())
+            .param("size", query.size)
+            .param("offset", query.page * query.size)
             .query(bookRow)
             .list()
-        return Slice<Book>(withTags(rows), query.page(), query.size(), total)
+        return Slice<Book>(withTags(rows), query.page, query.size, total)
     }
 
     fn isbnTaken(isbn: String, exceptId: Long?) -> Boolean {
@@ -62,26 +62,26 @@ class JdbcBookStore(private val jdbc: JdbcClient) : BookStore {
     fn insertBook(draft: BookDraft) -> Long {
         val keys = GeneratedKeyHolder()
         jdbc.sql("insert into book (title, isbn, published, author_id) values (:title, :isbn, :year, :author)")
-            .param("title", draft.title())
-            .param("isbn", draft.isbn())
-            .param("year", draft.year())
-            .param("author", draft.authorId())
+            .param("title", draft.title)
+            .param("isbn", draft.isbn)
+            .param("year", draft.year)
+            .param("author", draft.authorId)
             .update(keys, "id")
         val id = keys.getKey()!!.longValue()
-        insertTags(id, draft.tags())
+        insertTags(id, draft.tags)
         return id
     }
 
     fn updateBook(id: Long, draft: BookDraft) -> Boolean {
         val count = jdbc.sql("update book set title = :title, isbn = :isbn, published = :year, author_id = :author where id = :id")
-            .param("title", draft.title())
-            .param("isbn", draft.isbn())
-            .param("year", draft.year())
-            .param("author", draft.authorId())
+            .param("title", draft.title)
+            .param("isbn", draft.isbn)
+            .param("year", draft.year)
+            .param("author", draft.authorId)
             .param("id", id)
             .update()
         jdbc.sql("delete from book_tag where book_id = :id").param("id", id).update()
-        insertTags(id, draft.tags())
+        insertTags(id, draft.tags)
         return count > 0
     }
 
@@ -109,16 +109,16 @@ class JdbcBookStore(private val jdbc: JdbcClient) : BookStore {
         if (rows.isEmpty()) {
             return List.of()
         }
-        val ids = rows |> map { it.id() }
+        val ids = rows |> map { it.id }
         val tagRows = jdbc.sql("select book_id, tag from book_tag where book_id in (:ids) order by tag")
             .param("ids", ids)
             .query({ rs, n -> TagRow(rs.getLong("book_id"), rs.getString("tag")!!) })
             .list()
         val byBook = HashMap<Long, List<String>>()
         for (row in tagRows) {
-            byBook.computeIfAbsent(row.bookId(), { k -> ArrayList<String>() }).add(row.tag())
+            byBook.computeIfAbsent(row.bookId, { k -> ArrayList<String>() }).add(row.tag)
         }
-        return rows |> map { Book(it.id(), it.title(), it.isbn(), it.year(), it.author(), byBook.getOrDefault(it.id(), List.of())) }
+        return rows |> map { Book(it.id, it.title, it.isbn, it.year, it.author, byBook.getOrDefault(it.id, List.of())) }
     }
 }
 

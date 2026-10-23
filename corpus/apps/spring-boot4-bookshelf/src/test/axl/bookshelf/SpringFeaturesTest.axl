@@ -50,7 +50,7 @@ class SpringFeaturesTest @Autowired constructor(
             throw AssertionError(author.error())
         }
         willThrow(IllegalStateException("disk full")).given(store).findBook(anyLong())
-        val draft = BookDraft("T", "9780306406157", 2000, author.value().id(), List.of("x"))
+        val draft = BookDraft("T", "9780306406157", 2000, author.value().id, List.of("x"))
         assertThrows(IllegalStateException.class, { -> service.create(draft) })
         assertEquals(0L, jdbc.sql("select count(*) from book").query(Long.class).single())
         assertEquals(0L, jdbc.sql("select count(*) from book_tag").query(Long.class).single())

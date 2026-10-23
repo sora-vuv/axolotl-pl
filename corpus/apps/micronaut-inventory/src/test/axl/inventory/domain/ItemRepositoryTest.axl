@@ -29,13 +29,13 @@ class ItemRepositoryTest {
     @Test
     fn savingGivesTheRecordAnId() {
         val saved = items.save(item("D-4", "Dowel", 3))
-        assertNotNull(saved.id())
-        assertEquals(saved, items.findById(saved.id()!!).orElseThrow())
+        assertNotNull(saved.id)
+        assertEquals(saved, items.findById(saved.id!!).orElseThrow())
     }
 
     @Test
     fn findsBySkuOrNull() {
-        assertEquals("Cap", items.findBySku("C-3")?.name())
+        assertEquals("Cap", items.findBySku("C-3")?.name)
         assertNull(items.findBySku("nope"))
         assertTrue(items.existsBySku("A-1"))
         assertFalse(items.existsBySku("a-1"))
@@ -43,17 +43,17 @@ class ItemRepositoryTest {
 
     @Test
     fn derivedQueries() {
-        assertEquals(List.of("A-1", "B-2"), items.findByNameContainsIgnoreCaseOrderBySku("BOLT") |> map { it.sku() })
-        assertEquals(List.of("C-3", "B-2"), items.findByQuantityLessThanOrderByQuantity(2) |> map { it.sku() })
+        assertEquals(List.of("A-1", "B-2"), items.findByNameContainsIgnoreCaseOrderBySku("BOLT") |> map { it.sku })
+        assertEquals(List.of("C-3", "B-2"), items.findByQuantityLessThanOrderByQuantity(2) |> map { it.sku })
         assertEquals(2L, items.countByQuantityLessThan(2))
     }
 
     @Test
     fn adjustsOnlyWhenEnoughIsLeft() {
-        val id = items.findBySku("B-2")!!.id()!!
+        val id = items.findBySku("B-2")!!.id!!
         assertEquals(0, items.adjustQuantity(id, -2, Instant.EPOCH))
         assertEquals(1, items.adjustQuantity(id, 4, Instant.EPOCH))
-        assertEquals(5, items.findById(id).orElseThrow().quantity())
+        assertEquals(5, items.findById(id).orElseThrow().quantity)
     }
 }
 

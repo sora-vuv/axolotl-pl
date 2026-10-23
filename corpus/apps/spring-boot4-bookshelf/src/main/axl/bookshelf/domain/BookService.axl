@@ -25,8 +25,8 @@ class BookService(private val store: BookStore, private val clock: Clock, privat
 
     @Transactional(readOnly = true)
     fn list(tag: String?, text: String?, page: Int?, size: Int?) -> Slice<Book> {
-        val wanted = size ?: properties.defaultPageSize()
-        val limited = Math.min(Math.max(wanted, 1), properties.maxPageSize())
+        val wanted = size ?: properties.defaultPageSize
+        val limited = Math.min(Math.max(wanted, 1), properties.maxPageSize)
         return store.findBooks(BookQuery(blankToNull(tag), blankToNull(text), Math.max(page ?: 0, 0), limited))
     }
 
@@ -61,26 +61,26 @@ class BookService(private val store: BookStore, private val clock: Clock, privat
 
     // Checks what the annotations of the request cannot: the ISBN check digit, the year, the author and duplicates.
     private fn check(draft: BookDraft, id: Long?) -> Result<BookDraft, BookProblem> {
-        val isbnProblem = Isbns.problem(draft.isbn())
+        val isbnProblem = Isbns.problem(draft.isbn)
         if (isbnProblem != null) {
             return Err(InvalidField("isbn", isbnProblem))
         }
         val thisYear = Year.now(clock).getValue()
-        if (draft.year() > thisYear) {
+        if (draft.year > thisYear) {
             return Err(InvalidField("year", "must not be after " + thisYear))
         }
-        if (store.findAuthor(draft.authorId()) == null) {
-            return Err(AuthorNotFound(draft.authorId()))
+        if (store.findAuthor(draft.authorId) == null) {
+            return Err(AuthorNotFound(draft.authorId))
         }
-        val isbn = Isbns.normalize(draft.isbn())
+        val isbn = Isbns.normalize(draft.isbn)
         if (store.isbnTaken(isbn, id)) {
             return Err(DuplicateIsbn(isbn))
         }
-        val tags = draft.tags() |> map { it.trim().toLowerCase() } |> filter { !it.isEmpty() } |> distinct |> sorted
+        val tags = draft.tags |> map { it.trim().toLowerCase() } |> filter { !it.isEmpty() } |> distinct |> sorted
         if (tags |> anyMatch { it.length() > 40 }) {
             return Err(InvalidField("tags", "a tag has at most 40 characters"))
         }
-        return Ok(BookDraft(draft.title().trim(), isbn, draft.year(), draft.authorId(), tags))
+        return Ok(BookDraft(draft.title.trim(), isbn, draft.year, draft.authorId, tags))
     }
 }
 

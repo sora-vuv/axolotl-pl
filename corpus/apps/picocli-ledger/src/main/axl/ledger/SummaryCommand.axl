@@ -42,7 +42,7 @@ class SummaryCommand : Callable<Integer> {
     fn call() -> Int {
         val entries = EntryFiles(files).call()
         val within = period
-        val selected = if (within == null) entries else entries |> filter { contains(within, it.date()) }
+        val selected = if (within == null) entries else entries |> filter { contains(within, it.date) }
         val summary = summarize(selected, by)
         output.write(if (output.format == ReportFormat.JSON) json.writeValueAsString(summary) + "\n" else render(summary))
         return 0
@@ -54,9 +54,9 @@ fn summarize(entries: List<Entry>, by: Grouping) -> Summary {
     val counts = TreeMap<String, Int>()
     var balance = BigDecimal.ZERO
     for (entry in entries) {
-        balance = balance.add(entry.amount())
+        balance = balance.add(entry.amount)
         val key = keyOf(entry, by)
-        amounts.merge(key, entry.amount(), BigDecimal::add)
+        amounts.merge(key, entry.amount, BigDecimal::add)
         counts.merge(key, 1, Integer::sum)
     }
     val totals = amounts.entrySet() |> map { Total(it.getKey(), it.getValue(), counts.getOrDefault(it.getKey(), 0)) }
@@ -64,22 +64,22 @@ fn summarize(entries: List<Entry>, by: Grouping) -> Summary {
 }
 
 private fn keyOf(entry: Entry, by: Grouping) -> String = when (by) {
-    Grouping.CATEGORY -> entry.category()
-    Grouping.ACCOUNT -> entry.account()
-    Grouping.MONTH -> entry.date().format(MONTH)
+    Grouping.CATEGORY -> entry.category
+    Grouping.ACCOUNT -> entry.account
+    Grouping.MONTH -> entry.date.format(MONTH)
 }
 
 private val MONTH = DateTimeFormatter.ofPattern("yyyy-MM")
 
 fn render(summary: Summary) -> String {
     var width = "balance".length()
-    for (total in summary.totals()) {
-        width = Math.max(width, total.key().length())
+    for (total in summary.totals) {
+        width = Math.max(width, total.key.length())
     }
     val text = StringBuilder()
-    for (total in summary.totals()) {
-        text.append(String.format("%-" + width + "s %12s %5d%n", total.key(), total.amount().toPlainString(), total.bookings()))
+    for (total in summary.totals) {
+        text.append(String.format("%-" + width + "s %12s %5d%n", total.key, total.amount.toPlainString(), total.bookings))
     }
-    text.append(String.format("%-" + width + "s %12s%n", "balance", summary.balance().toPlainString()))
+    text.append(String.format("%-" + width + "s %12s%n", "balance", summary.balance.toPlainString()))
     return text.toString()
 }

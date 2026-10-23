@@ -53,22 +53,22 @@ class ItemController(private val service: InventoryService, private val rates: R
         if (rate is Err) {
             return HttpResponse.badRequest(ProblemView(400, rate.error()))
         }
-        val amount = item.priceCents() * rate.value() / 100.0
-        return HttpResponse.ok(Map.of("sku", item.sku(), "currency", code, "price", String.format("%.2f", amount)))
+        val amount = item.priceCents * rate.value() / 100.0
+        return HttpResponse.ok(Map.of("sku", item.sku, "currency", code, "price", String.format("%.2f", amount)))
     }
 
     @Post
     fn create(@Valid @Body request: ItemRequest) -> HttpResponse<Object> {
         val created = service.create(draftOf(request))
         if (created is Ok) {
-            return HttpResponse.created(viewOf(created.value()), URI.create("/items/" + (created.value().id() ?: "")))
+            return HttpResponse.created(viewOf(created.value()), URI.create("/items/" + (created.value().id ?: "")))
         }
         return respond(created, HttpStatus.CREATED)
     }
 
     @Post("/batch")
     fn importAll(@Valid @Body request: BatchRequest) -> HttpResponse<Object> {
-        val imported = service.importAll(request.items() |> map { draftOf(it) })
+        val imported = service.importAll(request.items |> map { draftOf(it) })
         if (imported is Err) {
             return problem(imported.error())
         }
@@ -77,7 +77,7 @@ class ItemController(private val service: InventoryService, private val rates: R
 
     @Post("/{id}/adjust")
     fn adjust(@PathVariable id: Long, @Valid @Body request: AdjustRequest) -> HttpResponse<Object> =
-        respond(service.adjust(id, request.delta()!!), HttpStatus.OK)
+        respond(service.adjust(id, request.delta!!), HttpStatus.OK)
 
     @Delete("/{id}")
     fn delete(@PathVariable id: Long) -> HttpResponse<Object> {
@@ -94,6 +94,6 @@ class ItemController(private val service: InventoryService, private val rates: R
             is DuplicateSku -> HttpStatus.CONFLICT
             is NotEnoughStock -> HttpStatus.UNPROCESSABLE_ENTITY
         }
-        return HttpResponse.status(status).body(ProblemView(status.getCode(), failure.message()))
+        return HttpResponse.status(status).body(ProblemView(status.getCode(), failure.message))
     }
 }

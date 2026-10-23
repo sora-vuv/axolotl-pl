@@ -40,9 +40,9 @@ class ConfigTest {
 
     @Test
     fn bindsPropertiesAndDefaults() {
-        assertEquals(5, config.lowStockThreshold())
-        assertEquals(100, config.maxPageSize())
-        assertEquals(Duration.ofMillis(50L), config.reportInterval())
+        assertEquals(5, config.lowStockThreshold)
+        assertEquals(100, config.maxPageSize)
+        assertEquals(Duration.ofMillis(50L), config.reportInterval)
         assertEquals("== inventory ==", banner)
     }
 
@@ -68,10 +68,10 @@ class ConfigTest {
     fn interceptorTimesServiceCallsAlsoFromInside() {
         val created = service.create(Draft("TIMED-1", "Timed", 10, 1L))
         if (created is Err) {
-            throw AssertionError(created.error().message())
+            throw AssertionError(created.error().message)
         }
         val before = timings.callsOf("InventoryService.find")
-        service.adjust(created.value().id()!!, 1)
+        service.adjust(created.value().id!!, 1)
         assertEquals(before + 2, timings.callsOf("InventoryService.find"))
     }
 

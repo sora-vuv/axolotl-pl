@@ -29,7 +29,7 @@ class BookServiceTest {
         assertEquals("Tehanu", book.title())
         assertEquals("9780689315954", book.isbn())
         assertEquals(List.of("earthsea", "fantasy"), book.tags())
-        assertEquals("Ursula K. Le Guin", book.author().name())
+        assertEquals("Ursula K. Le Guin", book.author().name)
         assertEquals(Ok(book), service.get(book.id()))
     }
 
@@ -83,21 +83,21 @@ class BookServiceTest {
             okValue(service.create(BookDraft("Book " + i, isbn13("978030640615", i), 2000, leGuin, List.of(if (i == 1) "odd" else "even"))))
         }
         val all = service.list(null, null, -1, 1000)
-        assertEquals(0, all.page())
-        assertEquals(50, all.size())
-        assertEquals(3L, all.total())
-        assertEquals(10, service.list(null, null, null, null).size())
+        assertEquals(0, all.page)
+        assertEquals(50, all.size)
+        assertEquals(3L, all.total)
+        assertEquals(10, service.list(null, null, null, null).size)
         val second = service.list(null, null, 1, 2)
-        assertEquals(List.of("Book 2"), second.items() |> map { it.title() })
-        assertEquals(List.of("Book 1"), service.list(" odd ", null, 0, 10).items() |> map { it.title() })
-        assertEquals(1L, service.list(null, "BOOK 0", 0, 10).total())
+        assertEquals(List.of("Book 2"), second.items |> map { it.title })
+        assertEquals(List.of("Book 1"), service.list(" odd ", null, 0, 10).items |> map { it.title })
+        assertEquals(1L, service.list(null, "BOOK 0", 0, 10).total)
     }
 
     @Test
     fn rejectsAnAuthorBornInTheFuture() {
         assertEquals(Err(InvalidField("born", "must not be in the future")), service.addAuthor("Nobody", 2030))
         assertTrue(service.addAuthor("  Somebody ", null).isOk())
-        assertEquals(List.of("Somebody", "Ursula K. Le Guin"), service.authors() |> map { it.name() })
+        assertEquals(List.of("Somebody", "Ursula K. Le Guin"), service.authors() |> map { it.name })
     }
 
     private fn draft(isbn: String) -> BookDraft = BookDraft("A book", isbn, 2000, leGuin, List.of())

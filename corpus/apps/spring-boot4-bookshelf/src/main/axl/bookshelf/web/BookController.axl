@@ -37,8 +37,8 @@ class BookController(private val books: BookService) {
         @RequestParam(required = false) size: Int?
     ) -> PageResponse<BookResponse> {
         val slice = books.list(tag, q, page, size)
-        val items = slice.items() |> map { toResponse(it) }
-        return PageResponse<BookResponse>(items, slice.page(), slice.size(), slice.total())
+        val items = slice.items |> map { toResponse(it) }
+        return PageResponse<BookResponse>(items, slice.page, slice.size, slice.total)
     }
 
     @GetMapping("/{id}")
@@ -47,7 +47,7 @@ class BookController(private val books: BookService) {
     @PostMapping
     fn create(@Valid @RequestBody request: BookRequest, uris: UriComponentsBuilder) -> ResponseEntity<BookResponse> {
         val book = orThrow(books.create(toDraft(request)))
-        val location = uris.path("/api/books/{id}").buildAndExpand(book.id()).toUri()
+        val location = uris.path("/api/books/{id}").buildAndExpand(book.id).toUri()
         return ResponseEntity.created(location).body(toResponse(book))
     }
 
@@ -59,10 +59,10 @@ class BookController(private val books: BookService) {
     @PatchMapping("/{id}")
     fn patch(@PathVariable id: Long, @RequestBody patch: JsonNode) -> BookResponse {
         val book = orThrow(books.get(id))
-        val title = if (patch.has("title")) patch.get("title").asString() else book.title()
-        val year = if (patch.has("year")) patch.get("year").asInt() else book.year()
-        val tags = if (patch.has("tags")) patch.get("tags").values() |> map { it.asString() } else book.tags()
-        return toResponse(orThrow(books.update(id, BookDraft(title, book.isbn(), year, book.author().id(), tags))))
+        val title = if (patch.has("title")) patch.get("title").asString() else book.title
+        val year = if (patch.has("year")) patch.get("year").asInt() else book.year
+        val tags = if (patch.has("tags")) patch.get("tags").values() |> map { it.asString() } else book.tags
+        return toResponse(orThrow(books.update(id, BookDraft(title, book.isbn, year, book.author.id, tags))))
     }
 
     @DeleteMapping("/{id}")

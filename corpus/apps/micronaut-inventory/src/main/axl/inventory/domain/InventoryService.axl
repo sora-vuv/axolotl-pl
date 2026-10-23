@@ -33,18 +33,18 @@ class InventoryService(
 
     @Timed
     fn search(text: String?, max: Int?) -> List<Item> {
-        val limit = Math.min(Math.max(max ?: config.pageSize(), 1), config.maxPageSize())
+        val limit = Math.min(Math.max(max ?: config.pageSize, 1), config.maxPageSize)
         val found = if (text == null || text.isBlank()) items.findAll() else items.findByNameContainsIgnoreCaseOrderBySku(text.trim())
-        return found |> sorted { a, b -> a.sku().compareTo(b.sku()) } |> limit(limit)
+        return found |> sorted { a, b -> a.sku.compareTo(b.sku) } |> limit(limit)
     }
 
     @Timed
     fn create(draft: Draft) -> Result<Item, Problem> {
-        val sku = draft.sku().trim().toUpperCase()
+        val sku = draft.sku.trim().toUpperCase()
         if (items.existsBySku(sku)) {
             return Err(DuplicateSku(sku, "sku " + sku + " exists"))
         }
-        val saved = items.save(Item(null, sku, draft.name().trim(), draft.quantity(), draft.priceCents(), now()))
+        val saved = items.save(Item(null, sku, draft.name.trim(), draft.quantity, draft.priceCents, now()))
         notifyIfLow(saved)
         return Ok(saved)
     }
@@ -53,7 +53,7 @@ class InventoryService(
     fn adjust(id: Long, delta: Int) -> Result<Item, Problem> {
         val before = try find(id)
         if (items.adjustQuantity(id, delta, now()) == 0) {
-            return Err(NotEnoughStock(id, "item " + id + " has " + before.quantity() + ", cannot take " + (-delta)))
+            return Err(NotEnoughStock(id, "item " + id + " has " + before.quantity + ", cannot take " + (-delta)))
         }
         val after = try find(id)
         notifyIfLow(after)
@@ -81,11 +81,11 @@ class InventoryService(
         return Ok(id)
     }
 
-    fn lowStock() -> List<Item> = items.findByQuantityLessThanOrderByQuantity(config.lowStockThreshold() + 1)
+    fn lowStock() -> List<Item> = items.findByQuantityLessThanOrderByQuantity(config.lowStockThreshold + 1)
 
     private fn notifyIfLow(item: Item) {
-        if (item.quantity() <= config.lowStockThreshold()) {
-            events.publishEvent(LowStock(item.id()!!, item.sku(), item.quantity()))
+        if (item.quantity <= config.lowStockThreshold) {
+            events.publishEvent(LowStock(item.id!!, item.sku, item.quantity))
         }
     }
 

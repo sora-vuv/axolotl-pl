@@ -34,8 +34,8 @@ class BookController(private val books: BookService) {
         @RequestParam(required = false) size: Int?
     ) -> PageResponse<BookResponse> {
         val slice = books.list(tag, q, page, size)
-        val items = slice.items() |> map { toResponse(it) }
-        return PageResponse<BookResponse>(items, slice.page(), slice.size(), slice.total())
+        val items = slice.items |> map { toResponse(it) }
+        return PageResponse<BookResponse>(items, slice.page, slice.size, slice.total)
     }
 
     @GetMapping("/{id}")
@@ -44,7 +44,7 @@ class BookController(private val books: BookService) {
     @PostMapping
     fn create(@Valid @RequestBody request: BookRequest, uris: UriComponentsBuilder) -> ResponseEntity<BookResponse> {
         val book = orThrow(books.create(toDraft(request)))
-        val location = uris.path("/api/books/{id}").buildAndExpand(book.id()).toUri()
+        val location = uris.path("/api/books/{id}").buildAndExpand(book.id).toUri()
         return ResponseEntity.created(location).body(toResponse(book))
     }
 

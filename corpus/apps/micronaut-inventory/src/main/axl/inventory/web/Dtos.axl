@@ -50,7 +50,7 @@ data class Settings(val pageSize: Int, val maxPageSize: Int, val lowStockThresho
 @Serdeable
 data class InfoView(val name: String, val banner: String, val settings: Map<String, Object?>, val timings: Map<String, Long>, val alerts: Int)
 
-fn draftOf(request: ItemRequest) -> Draft = Draft(request.sku()!!, request.name()!!, request.quantity()!!, request.priceCents()!!)
+fn draftOf(request: ItemRequest) -> Draft = Draft(request.sku!!, request.name!!, request.quantity!!, request.priceCents!!)
 
 fn viewOf(item: Item) -> ItemView =
-    ItemView(item.id()!!, item.sku(), item.name(), item.quantity(), String.format("%d.%02d", item.priceCents() / 100, item.priceCents() % 100), item.updatedAt())
+    ItemView(item.id!!, item.sku, item.name, item.quantity, String.format("%d.%02d", item.priceCents / 100, item.priceCents % 100), item.updatedAt)

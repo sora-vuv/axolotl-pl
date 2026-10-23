@@ -44,10 +44,10 @@ fn problemsOf(entries: List<Entry>, today: LocalDate) -> List<String> {
     val problems = ArrayList<String>()
     val seen = HashSet<Entry>()
     for (entry in entries) {
-        if (entry.amount().signum() == 0) {
+        if (entry.amount.signum() == 0) {
             problems.add("zero amount: " + describe(entry))
         }
-        if (entry.date().isAfter(today)) {
+        if (entry.date.isAfter(today)) {
             problems.add("after today: " + describe(entry))
         }
         if (!seen.add(entry)) {
@@ -58,4 +58,4 @@ fn problemsOf(entries: List<Entry>, today: LocalDate) -> List<String> {
 }
 
 private fn describe(entry: Entry) -> String =
-    entry.date() + " " + entry.account() + " " + entry.category() + " " + entry.amount().toPlainString()
+    entry.date + " " + entry.account + " " + entry.category + " " + entry.amount.toPlainString()

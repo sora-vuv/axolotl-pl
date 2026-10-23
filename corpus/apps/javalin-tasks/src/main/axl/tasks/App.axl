@@ -52,7 +52,7 @@ fn status(problem: Problem) -> HttpStatus = when (problem) {
 fn respond(ctx: Context, result: Result<Task, Problem>, ok: HttpStatus) {
     when (result) {
         is Ok -> ctx.status(ok).json(view(result.value()))
-        is Err -> throw ProblemException(result.error())
+        is Err -> throw ProblemException(result.error)
     }
 }
 
@@ -114,13 +114,13 @@ fn create(services: Services) -> Javalin {
         val result = services.tasks.createAll(inputs)
         when (result) {
             is Ok -> ctx.status(HttpStatus.CREATED).json(result.value() |> map { view(it) })
-            is Err -> throw ProblemException(result.error())
+            is Err -> throw ProblemException(result.error)
         }
     })
 
     app.post("/tasks/{id}/start", { ctx ->
-        val body = ctx.bodyValidator(Start.class).check({ s -> !s.assignee().isBlank() }, "assignee must not be blank").get()
-        respond(ctx, services.tasks.start(idOf(ctx), body.assignee()), HttpStatus.OK)
+        val body = ctx.bodyValidator(Start.class).check({ s -> !s.assignee.isBlank() }, "assignee must not be blank").get()
+        respond(ctx, services.tasks.start(idOf(ctx), body.assignee), HttpStatus.OK)
     })
     app.post("/tasks/{id}/done", { ctx -> respond(ctx, services.tasks.finish(idOf(ctx)), HttpStatus.OK) })
     app.post("/tasks/{id}/reopen", { ctx -> respond(ctx, services.tasks.reopen(idOf(ctx)), HttpStatus.OK) })
@@ -128,7 +128,7 @@ fn create(services: Services) -> Javalin {
     app.delete("/tasks/{id}", { ctx ->
         val result = services.tasks.delete(idOf(ctx))
         if (result is Err) {
-            throw ProblemException(result.error())
+            throw ProblemException(result.error)
         }
         ctx.status(HttpStatus.NO_CONTENT)
     })

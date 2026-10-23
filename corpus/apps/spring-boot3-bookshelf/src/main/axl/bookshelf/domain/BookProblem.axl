@@ -9,8 +9,8 @@ data class DuplicateIsbn(val isbn: String) : BookProblem
 data class InvalidField(val field: String, val reason: String) : BookProblem
 
 fn describe(problem: BookProblem) -> String = when (problem) {
-    is BookNotFound -> "no book with id " + problem.id()
-    is AuthorNotFound -> "no author with id " + problem.id()
-    is DuplicateIsbn -> "a book with ISBN " + problem.isbn() + " exists already"
-    is InvalidField -> problem.field() + ": " + problem.reason()
+    is BookNotFound -> "no book with id " + problem.id
+    is AuthorNotFound -> "no author with id " + problem.id
+    is DuplicateIsbn -> "a book with ISBN " + problem.isbn + " exists already"
+    is InvalidField -> problem.field + ": " + problem.reason
 }

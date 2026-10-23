@@ -14,17 +14,17 @@ class InMemoryBookStore : BookStore {
     fn findBook(id: Long) -> Book? = books.get(id)
 
     fn findBooks(query: BookQuery) -> Slice<Book> {
-        val tag = query.tag()
-        val text = query.text()
+        val tag = query.tag
+        val text = query.text
         val matching = books.values()
-            |> filter { tag == null || it.tags().contains(tag) }
-            |> filter { text == null || it.title().toLowerCase().contains(text.toLowerCase()) }
-        val items = matching |> skip(query.page() * query.size()) |> limit(query.size())
-        return Slice<Book>(items, query.page(), query.size(), matching.size())
+            |> filter { tag == null || it.tags.contains(tag) }
+            |> filter { text == null || it.title.toLowerCase().contains(text.toLowerCase()) }
+        val items = matching |> skip(query.page * query.size) |> limit(query.size)
+        return Slice<Book>(items, query.page, query.size, matching.size())
     }
 
     fn isbnTaken(isbn: String, exceptId: Long?) -> Boolean =
-        books.values() |> anyMatch { it.isbn().equals(isbn) && !Objects.equals(it.id(), exceptId) }
+        books.values() |> anyMatch { it.isbn == isbn && it.id != exceptId }
 
     fn insertBook(draft: BookDraft) -> Long {
         val id = newId()
@@ -59,5 +59,5 @@ class InMemoryBookStore : BookStore {
     }
 
     private fn toBook(id: Long, draft: BookDraft) -> Book =
-        Book(id, draft.title(), draft.isbn(), draft.year(), authorsById.get(draft.authorId())!!, draft.tags())
+        Book(id, draft.title, draft.isbn, draft.year, authorsById.get(draft.authorId)!!, draft.tags)
 }

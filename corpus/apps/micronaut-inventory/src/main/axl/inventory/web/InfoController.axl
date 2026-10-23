@@ -23,7 +23,7 @@ class InfoController(
 ) {
     @Get
     fn info() -> InfoView {
-        val settings = Settings(config.pageSize(), config.maxPageSize(), config.lowStockThreshold(), config.zone())
+        val settings = Settings(config.pageSize, config.maxPageSize, config.lowStockThreshold, config.zone)
         val introspection = BeanIntrospection.getIntrospection(Settings.class)
         val values = LinkedHashMap<String, Object?>()
         for (property in introspection.getBeanProperties()) {

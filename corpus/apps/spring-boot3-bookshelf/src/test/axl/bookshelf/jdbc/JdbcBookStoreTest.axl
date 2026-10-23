@@ -25,18 +25,18 @@ class JdbcBookStoreTest @Autowired constructor(private val store: JdbcBookStore,
         val id = store.insertBook(BookDraft("Tehanu", "9780689315954", 1990, author, List.of("earthsea", "fantasy")))
         val book = store.findBook(id)
         assertNotNull(book)
-        assertEquals("Tehanu", book!!.title())
-        assertEquals(1990, book.year())
-        assertEquals(1929, book.author().born())
-        assertEquals(List.of("earthsea", "fantasy"), book.tags())
+        assertEquals("Tehanu", book!!.title)
+        assertEquals(1990, book.year)
+        assertEquals(1929, book.author.born)
+        assertEquals(List.of("earthsea", "fantasy"), book.tags)
         assertNull(store.findBook(id + 1L))
     }
 
     @Test
     fn keepsAMissingBirthYearAsNull() {
         val id = store.insertAuthor("Anonymous", null)
-        assertNull(store.findAuthor(id)!!.born())
-        assertEquals(List.of("Anonymous"), store.authors() |> map { it.name() })
+        assertNull(store.findAuthor(id)!!.born)
+        assertEquals(List.of("Anonymous"), store.authors() |> map { it.name })
     }
 
     @Test
@@ -46,11 +46,11 @@ class JdbcBookStoreTest @Autowired constructor(private val store: JdbcBookStore,
         store.insertBook(BookDraft("Blue book", "9780689315954", 2001, author, List.of("blue", "red")))
         store.insertBook(BookDraft("Green", "9780261102217", 2002, author, List.of()))
         val firstPage = store.findBooks(BookQuery(null, null, 0, 2))
-        assertEquals(3L, firstPage.total())
-        assertEquals(List.of("Red book", "Blue book"), firstPage.items() |> map { it.title() })
-        assertEquals(List.of("Green"), store.findBooks(BookQuery(null, null, 1, 2)).items() |> map { it.title() })
-        assertEquals(2L, store.findBooks(BookQuery("red", null, 0, 10)).total())
-        assertEquals(List.of("Blue book"), store.findBooks(BookQuery("red", "BLUE", 0, 10)).items() |> map { it.title() })
+        assertEquals(3L, firstPage.total)
+        assertEquals(List.of("Red book", "Blue book"), firstPage.items |> map { it.title })
+        assertEquals(List.of("Green"), store.findBooks(BookQuery(null, null, 1, 2)).items |> map { it.title })
+        assertEquals(2L, store.findBooks(BookQuery("red", null, 0, 10)).total)
+        assertEquals(List.of("Blue book"), store.findBooks(BookQuery("red", "BLUE", 0, 10)).items |> map { it.title })
     }
 
     @Test
@@ -58,7 +58,7 @@ class JdbcBookStoreTest @Autowired constructor(private val store: JdbcBookStore,
         val author = store.insertAuthor("A", null)
         val id = store.insertBook(BookDraft("Old", "9780306406157", 2000, author, List.of("a", "b")))
         assertTrue(store.updateBook(id, BookDraft("New", "9780306406157", 2001, author, List.of("c"))))
-        assertEquals(List.of("c"), store.findBook(id)!!.tags())
+        assertEquals(List.of("c"), store.findBook(id)!!.tags)
         assertTrue(store.deleteBook(id))
         assertFalse(store.deleteBook(id))
         val tags = jdbc.sql("select count(*) from book_tag").query(Long.class).single()
