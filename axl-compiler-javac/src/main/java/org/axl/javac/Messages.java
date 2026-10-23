@@ -204,6 +204,7 @@ final class Messages {
             + "|`[\\w.]+\\.(\\w+)` is not a type: |`(?:\\w+\\.)*(\\w+)` is the type of the file )");
     private static final Pattern UNKNOWN_USE = Pattern.compile("^unknown (?:function|name|type) `(\\w+)");
     private static final String UNKNOWN_TYPE = "unknown type `";
+    private static final Pattern OBJECT_MISMATCH = Pattern.compile("^type mismatch: expected `[^`]+`, found `Object`");
     private static final Pattern OBJECT_MEMBER = Pattern.compile("^`\\w+` of type `Object` has no (?:method|field) ");
     private static final String UNKNOWN_NAME = "unknown name `";
     private static final String ADD_IMPORT = "`; add `import ";
@@ -427,6 +428,10 @@ final class Messages {
         }
         // Java takes a value of an unknown type, and a lambda parameter that comes from one, for an `Object`.
         if (cause.message().startsWith(UNKNOWN_TYPE) && OBJECT_MEMBER.matcher(effect.message()).find()) {
+            return true;
+        }
+        // The result of a call on a value of an unknown type is an `Object` to Java, which then fits no other type.
+        if (cause.message().startsWith(UNKNOWN_TYPE) && cause.line() <= effect.line() && OBJECT_MISMATCH.matcher(effect.message()).find()) {
             return true;
         }
         // A pipe stage whose lambda gives no value leaves Java without the type of its parameter.
