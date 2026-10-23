@@ -122,7 +122,11 @@ Common errors:
 
 - Axolotl has no default values of parameters: a parameter with a default value gets a message that shows the
   overload or `constructor` to write.
-- Axolotl has no named arguments: arguments are passed in the order of the parameters.
+- An argument may carry the name of its parameter, `Order(id = "1", customer = c)`. Labels keep the order of the
+  parameters, with no reordering, skipping or defaults, and may be left out on any argument. They are checked
+  against Axolotl declarations and against Java methods whose parameter names are known (Java sources, the JDK,
+  classes compiled with `-parameters`); a label is an error where the call's target or its names are not known.
+  Enum constants, `this(...)`, superclass arguments and pipe stages take none.
 - Calls have no type arguments: `x.m<T>(args)` is an error; give the type to the value instead.
 - `main` starts the program and cannot be called.
 
@@ -436,6 +440,12 @@ A `data class` is an immutable Java record: its fields are read like any propert
 the accessor `circle.radius()`, which Axolotl code may call too), and it has `equals`, `hashCode` and `toString`.
 `Circle("c", 2.0)` creates one. Type names start with a capital letter.
 
+Each field `x` has a wither, `withX(value)`, which returns a copy with that field changed:
+`p.withRoom(next).withHp(p.hp - 1)`. It is a Java method of the record, so Java code calls it too. A body method named
+like a wither that takes one value is an error. An `init { ... }` block in the body checks the values before the fields
+are set: it is Java's compact constructor and may throw or call functions, but not assign fields, `return`, use `this`
+or call the data class's methods. A data class has at most one.
+
 A data class may have methods in a body after its fields, the ones its interfaces require and others of its own;
 they read the fields by name, and a `private fn` is a helper:
 
@@ -678,6 +688,11 @@ Edge cases:
   versions the build compiles against: a subtype or an enum constant that a library adds later reaches the `when` only
   at run time, where Java throws `MatchException`.
 
+Without a subject, `when { cond -> ...; else -> ... }` tests each condition in turn, as `if`/`else if` does, and
+narrows the same way: `when { shape is Circle && shape.radius > 0 -> ...; n in range -> ...; else -> ... }`. As a value
+it needs `else`, each branch holds its value alone, and it becomes a conditional expression. Several conditions in one
+branch are joined with `||`.
+
 ## `if` as a value and `throw`
 
 `if (c) a else b` gives `a` or `b`; a branch may also hold the value alone in braces, `if (c) { a } else { b }`.
@@ -687,8 +702,8 @@ After `if`, a value whose type was tested is narrowed as in a statement.
 fn sign(n: Int) -> String = if (n < 0) "negative" else if (n == 0) "zero" else "positive"
 ```
 
-`throw e` stands as a statement, as the value of a branch of a `when`: `else -> throw IllegalStateException("x")`,
-or as the fallback of `?:`: `val user = users.get(id) ?: throw NotFound(id)` gives a `User` that is not null.
+`throw e` stands as a statement, as a branch of an `if` value (`if (n < 0) throw IllegalArgumentException() else n`)
+or of a `when` value (`else -> throw IllegalStateException("x")`), or as the fallback of `?:`: `val user = users.get(id) ?: throw NotFound(id)` gives a `User` that is not null.
 
 Common errors: statements before the value go before the `if`, or in a branch of a `when`. `try` cannot be in the
 branches; a `when` that gives a value can. An `if` with `Ok(...)` and `Err(...)` branches needs a written type (see
@@ -856,10 +871,15 @@ numbers |> forEach { println(it) }
 | `distinct`, `limit(n)`, `skip(n)` | As in `Stream`. |
 | `forEach { }`, `anyMatch { }`, `allMatch { }`, `noneMatch { }`, `count`, `first` | End the pipe; `first` is the first element or `null`, so `xs \|> first ?: fallback` gives the fallback for an empty pipe. |
 | `mapResult { }` | Maps every element to a `Result`; the first `Err` is returned from the function. |
+| `flatMap { }` | Puts each element's collection in its place. |
+| `toSet` | Ends the pipe with a `Set` in element order (a `LinkedHashSet`). |
+| `join`, `join(", ")` | Ends the pipe with the `toString` of each element, joined with the separator (none without one); a null element fails. |
+| `groupBy { }` | Ends the pipe with a `Map<K, List<T>>` in element order. |
+| `sum` | Ends the pipe with the sum of `Int`, `Long` or `Double` elements, 0 for none: `orders \|> map { it.total } \|> sum`. |
 
 Without an ending stage the result is a `List` that cannot be changed, Java's `Stream.toList()`: `add` on it throws
 `UnsupportedOperationException`. Copy it to change it: `val xs: ArrayList<Int> = ArrayList<>(numbers |> map { it * 2 })`.
-Other stream operations, such as `collect`, `flatMap` or `sum`, are called on `xs.stream()` as in Java.
+Other stream operations, such as `max` or `reduce`, are called on `xs.stream()` as in Java.
 
 `filter { it is Circle }` keeps the circles and the elements after it are `Circle`s: `shapes |> filter { it is
 Circle } |> map { it.radius }` is a `List<Double>`, and `filter { it is Circle }` alone is a `List<Circle>`.
