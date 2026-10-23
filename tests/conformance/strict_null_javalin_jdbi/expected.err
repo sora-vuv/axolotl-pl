@@ -1,0 +1,4 @@
+AXL104 app/Main.axl:56:102: error: `it` may be null: it holds a value from Java code without nullness annotations, but is used as a number or boolean here; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:58:91: error: the result of `getOrDefault()` may be null: it gives its default, the last argument, which may be null, but is used as a number or boolean here; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:58:104: error: `given` may be null, but `getOrDefault` takes a type argument written without `?` here; add `?` to the type argument or use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:60:132: error: the result of `one()` comes from Java code without nullness annotations and may be null, but the lambda must not return null: `HandleCallback.withHandle` returns `Long` here; use `?.`, `?:`, a null check or `!!`

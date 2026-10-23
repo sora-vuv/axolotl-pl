@@ -133,7 +133,8 @@ public final class JavaNullness {
     // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
     // is not null, `getProperty("k", null)` may be. Found through the supertypes.
     private static final Set<String> DEFAULT_LAST = Set.of("java.lang.System.getProperty/2",
-            "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2");
+            "java.util.Properties.getProperty/2", "java.lang.Integer.getInteger/2", "java.lang.Long.getLong/2",
+            "io.javalin.validation.Validator.getOrDefault/1");
     // A method declared to return an Optional gives an empty one for nothing: "a variable whose type is Optional should
     // never itself be null", says the documentation of Optional.
     private static final Set<String> OPTIONAL_TYPES = Set.of("java.util.Optional", "java.util.OptionalInt",
@@ -231,6 +232,13 @@ public final class JavaNullness {
     //     for an empty body and stays untrusted.
     //   Spring Boot's TestRestTemplate, whose package has no `@NonNullApi`: the entities of RestTemplate, which it gives
     //     on. `getForObject` and the like stay untrusted, as in RestTemplate.
+    //   Javalin: the application and what it passes to its configuration, its SSE and WebSocket handlers and its
+    //     listeners; a body read with the JSON mapper, whose Kotlin type is not null; the value a Validator checks, which
+    //     it checks only when present; the server and client of javalin-testtools. Kotlin's `@NotNull` already covers
+    //     the rest; a function type's parameters and a result of a type variable say nothing in bytecode.
+    //   JDBI: the Jdbi, its handles, statements and extensions, what it passes to callbacks and row mappers, and the
+    //     results of a query as a list, set or stream; a callback's result is what the callback returns. `one()` and
+    //     `mapTo` stay untrusted: a SQL NULL gives a null row.
     private static final Set<String> NEVER_NULL_IN_LIBRARIES = Set.of("picocli.CommandLine.getOut/0",
             "picocli.CommandLine.getErr/0", "picocli.CommandLine.getColorScheme/0",
             "io.micronaut.inject.MethodReference.getMethodName/0", "io.micronaut.core.beans.BeanIntrospection.getIntrospection/1",
@@ -238,7 +246,22 @@ public final class JavaNullness {
             "io.micronaut.http.client.exceptions.HttpClientResponseException.getResponse/0",
             "org.springframework.boot.test.web.client.TestRestTemplate.getForEntity",
             "org.springframework.boot.test.web.client.TestRestTemplate.postForEntity",
-            "org.springframework.boot.test.web.client.TestRestTemplate.exchange");
+            "org.springframework.boot.test.web.client.TestRestTemplate.exchange",
+            "io.javalin.Javalin.create", "io.javalin.Javalin.createAndStart/1", "io.javalin.Javalin.events/1",
+            "io.javalin.router.JavalinDefaultRoutingApi.sse", "io.javalin.router.JavalinDefaultRoutingApi.ws",
+            "io.javalin.http.Context.bodyAsClass/1", "io.javalin.http.Context.bodyStreamAsClass/1",
+            "io.javalin.validation.Validator.check/2", "io.javalin.validation.BodyValidator.check",
+            "io.javalin.testtools.JavalinTest.test", "io.javalin.testtools.TestTool.test",
+            "org.jdbi.v3.core.Jdbi.create", "org.jdbi.v3.core.Jdbi.onDemand/1", "org.jdbi.v3.core.Jdbi.withHandle/1",
+            "org.jdbi.v3.core.Jdbi.useHandle/1", "org.jdbi.v3.core.Jdbi.inTransaction", "org.jdbi.v3.core.Jdbi.useTransaction",
+            "org.jdbi.v3.core.Jdbi.withExtension/2", "org.jdbi.v3.core.Jdbi.useExtension/2",
+            "org.jdbi.v3.core.Handle.inTransaction", "org.jdbi.v3.core.Handle.useTransaction",
+            "org.jdbi.v3.core.Handle.createQuery/1", "org.jdbi.v3.core.Handle.createUpdate/1",
+            "org.jdbi.v3.core.Handle.createBatch/0", "org.jdbi.v3.core.Handle.prepareBatch/1",
+            "org.jdbi.v3.core.Handle.createCall/1", "org.jdbi.v3.core.Handle.select/2",
+            "org.jdbi.v3.core.result.ResultBearing.map/1", "org.jdbi.v3.core.statement.Update.executeAndReturnGeneratedKeys/1",
+            "org.jdbi.v3.core.result.ResultIterable.list/0", "org.jdbi.v3.core.result.ResultIterable.set/0",
+            "org.jdbi.v3.core.result.ResultIterable.stream/0");
 
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
