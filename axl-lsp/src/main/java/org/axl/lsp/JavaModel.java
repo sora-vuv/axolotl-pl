@@ -464,6 +464,23 @@ final class JavaModel {
         return best;
     }
 
+    /** The methods of a name that a type declares or inherits, other than private ones, each signature once. */
+    List<ExecutableElement> methods(TypeElement type, String name) {
+        Map<String, ExecutableElement> result = new LinkedHashMap<>();
+        for (ExecutableElement method : ElementFilter.methodsIn(elements.getAllMembers(type))) {
+            if (method.getSimpleName().contentEquals(name) && !method.getModifiers().contains(Modifier.PRIVATE)) {
+                result.putIfAbsent(signature(method), method);
+            }
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    /** The constructors of a class other than private ones. */
+    List<ExecutableElement> constructors(TypeElement type) {
+        return ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
+                .filter(c -> !c.getModifiers().contains(Modifier.PRIVATE)).toList();
+    }
+
     /** The type that declares a field or method of a name that a type has and its subclasses see; null if none. */
     TypeElement declaring(TypeElement type, String name) {
         return elements.getAllMembers(type).stream().filter(m -> m.getSimpleName().contentEquals(name)

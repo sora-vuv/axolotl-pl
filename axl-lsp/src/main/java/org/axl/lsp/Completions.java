@@ -130,7 +130,7 @@ final class Completions {
      * start of the edit on its earlier version sees the names declared before it on that line, as
      * the parameters of a one-line lambda. A new line sees what the end of the line above sees.
      */
-    private static Pos positionIn(Document current, Document parsed, int line, int character) {
+    static Pos positionIn(Document current, Document parsed, int line, int character) {
         int[] same = current.linesIn(parsed);
         if (same[line] >= 0) {
             return parsed.pos(same[line], character);

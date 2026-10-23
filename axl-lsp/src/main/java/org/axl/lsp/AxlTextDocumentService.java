@@ -31,6 +31,8 @@ import org.eclipse.lsp4j.RenameParams;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.SemanticTokens;
 import org.eclipse.lsp4j.SemanticTokensParams;
+import org.eclipse.lsp4j.SignatureHelp;
+import org.eclipse.lsp4j.SignatureHelpParams;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -47,6 +49,7 @@ final class AxlTextDocumentService implements TextDocumentService {
     private final References references;
     private final Renames renames;
     private final QuickFixes quickFixes;
+    private final SignatureHelps signatureHelps;
 
     AxlTextDocumentService(Workspace workspace) {
         this.workspace = workspace;
@@ -57,6 +60,7 @@ final class AxlTextDocumentService implements TextDocumentService {
         this.references = new References(workspace);
         this.renames = new Renames(workspace);
         this.quickFixes = new QuickFixes(workspace);
+        this.signatureHelps = new SignatureHelps(workspace);
     }
 
     @Override
@@ -106,6 +110,12 @@ final class AxlTextDocumentService implements TextDocumentService {
     public CompletableFuture<List<? extends Location>> references(ReferenceParams params) {
         return workspace.submit(() -> references.references(params.getTextDocument().getUri(), params.getPosition().getLine(),
                 params.getPosition().getCharacter(), params.getContext() == null || params.getContext().isIncludeDeclaration()));
+    }
+
+    @Override
+    public CompletableFuture<SignatureHelp> signatureHelp(SignatureHelpParams params) {
+        return workspace.submit(() -> signatureHelps.help(params.getTextDocument().getUri(), params.getPosition().getLine(),
+                params.getPosition().getCharacter()));
     }
 
     @Override
