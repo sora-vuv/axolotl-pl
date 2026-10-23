@@ -1,0 +1,41 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+import java.util.function.Consumer
+
+// An interface `val` reads as a field wherever the compiler knows the type of the value, also when only Java tells it.
+sealed interface Check {
+    val url: String
+    val millis: Long
+}
+
+sealed interface Failure : Check {
+    val reason: String
+}
+
+data class Good(val url: String, val millis: Long) : Check
+data class Bad(val url: String, val millis: Long, val reason: String) : Failure
+
+fn sortedByMillis(checks: List<Check>) -> List<Check> = checks |> sorted { a, b -> Long.compare(b.millis, a.millis) }
+
+fn printer(lines: List<String>) -> Consumer<Check> = { c -> lines.add(c.url) }
+
+fn inherited(f: Failure) -> String = f.url + " " + f.reason
+
+fn reasons(checks: List<Check>) -> Map<String, List<Failure>> {
+    val failing = checks |> filter { it is Failure }
+    return failing |> groupBy { it.reason }
+}
+
+fn main() {
+    val checks: List<Check> = List.of(Good("a", 5L), Bad("b", 9L, "timeout"), Good("c", 7L), Bad("d", 1L, "timeout"))
+    println(sortedByMillis(checks) |> map { it.url } |> join(","))
+    val lines = ArrayList<String>()
+    checks.forEach(printer(lines))
+    println(lines)
+    println(inherited(Bad("e", 2L, "refused")))
+    val byReason = reasons(checks)
+    println(byReason.get("timeout")!! |> map { it.url })
+}

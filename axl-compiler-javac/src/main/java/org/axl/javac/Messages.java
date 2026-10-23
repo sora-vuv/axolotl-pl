@@ -465,8 +465,10 @@ final class Messages {
         String type = (ofType > 0 ? location.substring(ofType + " of type ".length()) : location.substring(location.indexOf(' ') + 1))
                 .replaceAll("@\\S+ ", "").replaceAll("<.*", "");
         if (type.equals("axl.lang.Result")) {
-            return "; a `Result` holds a value only when it is `Ok`: check it with `is Ok` and read it with parentheses, `"
-                    + name + "()`, or use `try`";
+            String variant = name.equals("error") ? "Err" : "Ok";
+            return "; a `Result` holds " + (name.equals("error") ? "an error" : "a value") + " only when it is `" + variant
+                    + "`: read `" + name + "` where an `is " + variant + "` test of a `val` or parameter holds (a `var` is not narrowed),"
+                    + " or use `try`";
         }
         try {
             boolean method = Arrays.stream(Class.forName(type, false, Messages.class.getClassLoader()).getMethods())

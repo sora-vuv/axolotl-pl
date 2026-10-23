@@ -32,10 +32,14 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -50,9 +54,10 @@ import org.axl.compiler.Translator;
 /**
  * What the translator leaves to javac in the Java it writes, javac being the one that knows the types:
  * <ul>
- * <li>`p.name` reads a data class field, which Java reads through the accessor `p.name()`. Where the translator does not
- * know the type of `p`, such as a lambda parameter or a local set from a generic Java method, it writes `p.name`, and the
- * parentheses are added where javac finds a record with a component of that name.</li>
+ * <li>`p.name` reads a data class field or an interface `val`, which Java reads through the accessor `p.name()`. Where the
+ * translator does not know the type of `p`, such as a lambda parameter or a local set from a generic Java method, it writes
+ * `p.name`, and the parentheses are added where javac finds a record with a component of that name, or an interface of the
+ * build with such a method.</li>
  * <li>A function or method that the code of its package only refers to, as `app.get("/x", controller::show)` does where
  * Javalin's `Handler` is expected, declares the checked exceptions that its body throws and every interface it is referred
  * to as allows, as the Java method would. javac then checks each reference, and a call from another package handles them.</li>
@@ -112,7 +117,7 @@ final class Completions {
                 GeneratedUnit unit = result.unit();
                 // What to insert, by position.
                 TreeMap<Long, String> inserts = new TreeMap<>();
-                accessorEnds(trees, tree, unit.accessorReads()).forEach(end -> inserts.put(end, "()"));
+                accessorEnds(trees, task.getElements(), tree, unit.accessorReads()).forEach(end -> inserts.put(end, "()"));
                 inserts.putAll(throwsClauses(task, trees, tree, unit.referred(), unreported(errors, tree.getSourceFile().toUri())));
                 if (inserts.isEmpty()) {
                     continue;
@@ -129,7 +134,7 @@ final class Completions {
     }
 
     /** Where the reads of record components end in the file: `x.name` of a record with a component `name`. */
-    private static Set<Long> accessorEnds(Trees trees, CompilationUnitTree unit, Set<String> names) {
+    private static Set<Long> accessorEnds(Trees trees, Elements elements, CompilationUnitTree unit, Set<String> names) {
         Set<Long> ends = new LinkedHashSet<>();
         if (names.isEmpty()) {
             return ends;
@@ -141,7 +146,7 @@ final class Completions {
                 if (names.contains(name) && !called(select) && !assigned(select)) {
                     TypeMirror type = trees.getTypeMirror(new TreePath(getCurrentPath(), select.getExpression()));
                     long end = trees.getSourcePositions().getEndPosition(unit, select);
-                    if (isComponent(type, name) && end >= 0) {
+                    if (isAccessor(type, name, elements) && end >= 0) {
                         ends.add(end);
                     }
                 }
@@ -162,10 +167,25 @@ final class Completions {
         return ends;
     }
 
-    private static boolean isComponent(TypeMirror type, String name) {
-        return type instanceof DeclaredType declared && declared.asElement().getKind() == ElementKind.RECORD
-                && ((TypeElement) declared.asElement()).getRecordComponents().stream()
-                        .anyMatch(c -> c.getSimpleName().contentEquals(name));
+    /**
+     * Whether `name` of a value of that type is read through an accessor: a component of a record, or a value that an
+     * interface of the build requires. An interface of the JDK or of a module has methods, which are called.
+     */
+    private static boolean isAccessor(TypeMirror type, String name, Elements elements) {
+        if (type instanceof TypeVariable variable) {
+            type = variable.getUpperBound();
+        }
+        if (!(type instanceof DeclaredType declared)) {
+            return false;
+        }
+        Element owner = declared.asElement();
+        if (owner.getKind() == ElementKind.RECORD) {
+            return ((TypeElement) owner).getRecordComponents().stream().anyMatch(c -> c.getSimpleName().contentEquals(name));
+        }
+        return owner.getKind() == ElementKind.INTERFACE && elements.getModuleOf(owner).isUnnamed()
+                && elements.getAllMembers((TypeElement) owner).stream().anyMatch(m -> m instanceof ExecutableElement method
+                        && method.getSimpleName().contentEquals(name) && method.getParameters().isEmpty()
+                        && method.getModifiers().contains(Modifier.ABSTRACT));
     }
 
     /** The checked exceptions javac finds the code of the file throws without handling them, by position. */

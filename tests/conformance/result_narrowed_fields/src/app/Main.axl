@@ -1,0 +1,36 @@
+package app
+
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
+
+// After `is Ok` or `is Err` the value or the error reads as a field, as the fields of a data class do after `is`.
+fn describe(e: Exception) -> String = "failed: " + e.toString()
+
+fn fetched(one: Future<Int>) {
+    val answer = attempt one.get() else e -> describe(e)
+    when (answer) {
+        is Ok -> println("when " + answer.value)
+        is Err -> println("when " + answer.error)
+    }
+    if (answer is Ok) {
+        println("if " + answer.value)
+    }
+}
+
+fn shown(r: Result<Int, String>) -> String = if (r is Ok) "ok " + (r.value + 1) else "err"
+
+fn leaves(r: Result<Int, String>) {
+    if (r is Err) {
+        println("error " + r.error.length())
+        return
+    }
+    println("value " + r.value)
+}
+
+fn main() {
+    fetched(CompletableFuture.completedFuture(1))
+    println(shown(Ok(2)))
+    println(shown(Err("no")))
+    leaves(Ok(3))
+    leaves(Err("bad"))
+}

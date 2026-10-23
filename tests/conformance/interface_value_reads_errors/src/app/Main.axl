@@ -1,0 +1,16 @@
+package app
+
+import java.util.List
+
+// A value required by an interface of the build is read as a field; the methods of a Java interface are called.
+interface Sized {
+    val size: Int
+}
+
+fn show(lists: List<List<String>>) {
+    lists.forEach({ l -> println(l.size) })
+}
+
+fn main() {
+    show(List.of(List.of("a")))
+}

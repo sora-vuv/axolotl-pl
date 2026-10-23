@@ -4210,6 +4210,9 @@ class Generator(
         if (m.equals(assignedMember)) {
             return false
         }
+        if (takenApart(m)) {
+            return true
+        }
         val receiver = receiverType(m.target())
         if (receiver == null) {
             if (componentNames().contains(m.name())) {
@@ -4222,7 +4225,7 @@ class Generator(
             return decl.fields() |> anyMatch { f -> f.name().equals(m.name()) }
         }
         if (decl is Decl.Interface) {
-            return decl.members() |> anyMatch { v -> v.name().equals(m.name()) }
+            return hasValue(decl, m.name(), HashSet<String>())
         }
         if (decl != null) {
             return false
@@ -4231,7 +4234,37 @@ class Generator(
         return library != null && library.shape().components().contains(m.name())
     }
 
-    /** The names of the fields of the data classes of the build and of the records the file imports. */
+    /** `r.value` of a `Result` that an `is Ok` or `is Err` test narrowed: the call `r.value()` reads the pattern variable. */
+    private fn takenApart(m: Expr.Member) -> Boolean {
+        val target = withoutParens(m.target())
+        val known = if (target is Expr.Name) smart.get(target.name()) else null
+        if (known == null || m.safe()) {
+            return false
+        }
+        if (known.startsWith("!")) {
+            return known.substring(1, known.indexOf(":")).equals(m.name())
+        }
+        return known.startsWith("@") && (m.name().equals("value") || m.name().equals("error")) && patternVariableOf(known, m.name()) != null
+    }
+
+    /** Whether the interface requires a `val` of that name itself or through the interfaces it extends. */
+    private fn hasValue(iface: Decl.Interface, name: String, seen: Set<String>) -> Boolean {
+        if (iface.members() |> anyMatch { v -> v.name().equals(name) }) {
+            return true
+        }
+        if (!seen.add(iface.name())) {
+            return false
+        }
+        for (parent in iface.supertypes()) {
+            val decl = buildType(parent.name())
+            if (decl is Decl.Interface && hasValue(decl, name, seen)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The names of the fields of the data classes and the values of the interfaces of the build and of the records the file imports. */
     private fn componentNames() -> Set<String> {
         val known = components
         if (known != null) {
@@ -4244,6 +4277,9 @@ class Generator(
             for (decl in source.decls()) {
                 if (decl is Decl.DataClass) {
                     decl.fields().forEach({ f -> names.add(f.name()) })
+                }
+                if (decl is Decl.Interface) {
+                    decl.members().forEach({ v -> names.add(v.name()) })
                 }
             }
         }
