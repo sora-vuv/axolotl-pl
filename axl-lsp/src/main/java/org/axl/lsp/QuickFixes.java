@@ -3,9 +3,8 @@ package org.axl.lsp;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.antlr.v4.runtime.Token;
+import org.axl.compiler.MessageFix;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.Import;
@@ -24,20 +23,10 @@ import org.eclipse.lsp4j.WorkspaceEdit;
 /**
  * Quick fixes for the diagnostics whose message shows the rewrite: the import to add, the Axolotl word or call for a
  * Java or Kotlin habit, the `!!` or `?` a value that may be null needs, and the `val` a lambda reads instead of a `var`.
- * The messages are read, so that a fix is offered for exactly what the message says.
+ * The messages are read with the compiler's {@link MessageFix}, which the IntelliJ plugin reads them with too, so that a
+ * fix is offered for exactly what the message says.
  */
 final class QuickFixes {
-
-    private static final Pattern ADD_IMPORT = Pattern.compile("add `import ([\\w.]+)`");
-    private static final Pattern DID_YOU_MEAN = Pattern.compile("^unknown (?:word|type|function|name|value)? ?`(\\w+)[^`]*`.*?; did you mean `(\\w+)`\\?");
-    private static final Pattern WRITE_CALL = Pattern.compile("^unknown function `(\\w+)\\([^`]*\\)`; write `([\\w.]+)\\((?:\\.\\.\\.)?\\)`$");
-    private static final Pattern NEW = Pattern.compile("^Axolotl creates objects without `new`");
-    private static final Pattern METHOD = Pattern.compile("`(\\w+)` is a method: `\\1\\(\\)`");
-    private static final Pattern LAMBDA_ARGUMENT = Pattern.compile("^a lambda argument goes inside the parentheses");
-    private static final Pattern MAY_BE_NULL = Pattern.compile("^`(\\w+)` may be null\\b.*`!!`");
-    private static final Pattern RESULT_MAY_BE_NULL = Pattern.compile("^the result of `(\\w+)\\(.*`!!`");
-    private static final Pattern RESULT_TYPE = Pattern.compile("may be null, but the result type has no `\\?`; add `\\?` to the result type");
-    private static final Pattern CHANGING_VAR = Pattern.compile("^a lambda uses a `var` that changes; copy it to a `val` first");
 
     private final Workspace workspace;
     private final References references;
@@ -67,53 +56,46 @@ final class QuickFixes {
     }
 
     private CodeAction fix(Document document, Diagnostic diagnostic) {
-        String message = diagnostic.getMessage();
-        int line = diagnostic.getRange().getStart().getLine();
-        Token token = line < document.lines.size() ? document.tokenAt(line, diagnostic.getRange().getStart().getCharacter()) : null;
-        Matcher m;
-        if ((m = ADD_IMPORT.matcher(message)).find()) {
-            return addImport(document, m.group(1));
+        MessageFix shown = MessageFix.of(diagnostic.getMessage());
+        if (shown == null) {
+            return null;
         }
+        int line = diagnostic.getRange().getStart().getLine();
+        if (shown.kind() == MessageFix.Kind.ADD_IMPORT) {
+            return addImport(document, shown.replacement());
+        }
+        Token token = line < document.lines.size() ? document.tokenAt(line, diagnostic.getRange().getStart().getCharacter()) : null;
         if (token == null) {
             return null;
         }
         String text = token.getText();
-        if ((m = DID_YOU_MEAN.matcher(message)).find() && m.group(1).equals(text) && token.getType() == AxolotlLexer.IDENTIFIER) {
-            return action("Change to `" + m.group(2) + "`", document, replace(document, token, m.group(2)));
-        }
-        if ((m = WRITE_CALL.matcher(message)).find() && m.group(1).equals(text)) {
-            return action("Change to `" + m.group(2) + "`", document, replace(document, token, m.group(2)));
-        }
-        if (NEW.matcher(message).find() && text.equals("new")) {
-            Token next = document.next(token);
-            return next == null ? null : action("Remove `new`", document,
-                    new TextEdit(new Range(start(document, token), start(document, next)), ""));
-        }
-        if ((m = METHOD.matcher(message)).find() && m.group(1).equals(text)) {
-            Position end = end(document, token);
-            return action("Call `" + text + "()`", document, new TextEdit(new Range(end, end), "()"));
-        }
-        if (LAMBDA_ARGUMENT.matcher(message).find() && token.getType() == AxolotlLexer.LBRACE) {
-            return lambdaInParentheses(document, token);
-        }
-        if ((m = MAY_BE_NULL.matcher(message)).find()) {
-            return notNull(document, token, m.group(1));
-        }
-        if ((m = RESULT_MAY_BE_NULL.matcher(message)).find() && m.group(1).equals(text)) {
-            Token close = closing(document, document.next(token));
-            if (close == null) {
-                return null;
+        boolean named = text.equals(shown.name());
+        return switch (shown.kind()) {
+            case REPLACE_NAME -> named && token.getType() == AxolotlLexer.IDENTIFIER
+                    ? action("Change to `" + shown.replacement() + "`", document, replace(document, token, shown.replacement())) : null;
+            case REMOVE_NEW -> {
+                Token next = named ? document.next(token) : null;
+                yield next == null ? null : action("Remove `new`", document,
+                        new TextEdit(new Range(start(document, token), start(document, next)), ""));
             }
-            Position end = end(document, close);
-            return action("Add `!!` after the call of `" + text + "`", document, new TextEdit(new Range(end, end), "!!"));
-        }
-        if (RESULT_TYPE.matcher(message).find()) {
-            return nullableResult(document, line);
-        }
-        if (CHANGING_VAR.matcher(message).find() && token.getType() == AxolotlLexer.IDENTIFIER) {
-            return copyToVal(document, token);
-        }
-        return null;
+            case CALL_METHOD -> {
+                Position end = end(document, token);
+                yield named ? action("Call `" + text + "()`", document, new TextEdit(new Range(end, end), "()")) : null;
+            }
+            case LAMBDA_IN_PARENTHESES -> token.getType() == AxolotlLexer.LBRACE ? lambdaInParentheses(document, token) : null;
+            case NOT_NULL_VALUE -> notNull(document, token, shown.name());
+            case NOT_NULL_RESULT -> {
+                Token close = named ? closing(document, document.next(token)) : null;
+                if (close == null) {
+                    yield null;
+                }
+                Position end = end(document, close);
+                yield action("Add `!!` after the call of `" + text + "`", document, new TextEdit(new Range(end, end), "!!"));
+            }
+            case NULLABLE_RESULT -> nullableResult(document, line);
+            case COPY_VAR -> token.getType() == AxolotlLexer.IDENTIFIER ? copyToVal(document, token) : null;
+            case ADD_IMPORT -> null;
+        };
     }
 
     /** After the last import, or after the `package` line with an empty line around it. */
