@@ -561,9 +561,10 @@ public final class AxlParser implements PsiParser {
         m.done(AxlElementTypes.TYPE);
     }
 
-    /** A type, or `*` for a type argument that is not known, Java's `?`. */
+    /** A type, maybe after annotations, as in `List<@NotBlank String>`, or `*` for a type argument that is not known, Java's `?`. */
     private void typeArgument() {
         if (!consume(STAR)) {
+            annotations();
             type();
         }
     }

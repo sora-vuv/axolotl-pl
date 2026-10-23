@@ -1000,7 +1000,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var fix = (stmt.kind().equals("downTo") ? ", also with `downTo`: " : "; to count down, write `downTo`: ");
             error(step.pos(), ErrorCode.SYNTAX, "the step of a counting `for` is a positive number" + fix + "`for (i in 10 downTo 0 step 2)`");
         }
-        final var loopType = (type != null && (allKnown || type.equals("Long")) ? new TypeRef(stmt.namePos(), type, List.of(), false) : null);
+        final var loopType = (type != null && (allKnown || type.equals("Long")) ? new TypeRef(stmt.namePos(), type, List.of(), false, List.of()) : null);
         scope = new Scope(scope, false);
         if (!stmt.name().equals("_")) {
             declare(stmt.namePos(), stmt.name(), Kind.LOOP_VARIABLE, loopType);
@@ -2349,6 +2349,13 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
         }
     }
+    /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */
+    private void typeArgAnnotations(TypeRef type) {
+        for (final var arg : type.args()) {
+            annotations(arg.annotations());
+            typeArgAnnotations(arg);
+        }
+    }
     /**
      * An annotation of a nullness package by its import or qualified name. One without an import is JSpecify's, which
      * the generated Java imports, or unknown.
@@ -2407,6 +2414,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (type == null) {
             return;
         }
+        typeArgAnnotations(type);
         final var name = type.name();
         final var own = JAVA_PRIMITIVES.get(name);
         if (own != null) {

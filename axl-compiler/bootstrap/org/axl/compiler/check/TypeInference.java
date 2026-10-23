@@ -88,7 +88,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return field(expr$9);
             }
             case Expr.GenericNew expr$10 -> {
-                return (expr$10.typeArgs().isEmpty() ? null : new TypeRef(expr$10.pos(), expr$10.type(), expr$10.typeArgs(), false));
+                return (expr$10.typeArgs().isEmpty() ? null : new TypeRef(expr$10.pos(), expr$10.type(), expr$10.typeArgs(), false, List.of()));
             }
             case Expr.NotNull expr$11 -> {
                 return nonNull(of(expr$11.target()));
@@ -133,7 +133,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     }
     private @Nullable TypeRef classOf(Expr.ClassLiteral e) {
         final var name = Expr.pathName(e.target());
-        return (name == null ? null : new TypeRef(e.pos(), "Class", List.of(simple(name, e.pos())), false));
+        return (name == null ? null : new TypeRef(e.pos(), "Class", List.of(simple(name, e.pos())), false, List.of()));
     }
     /** The value type of a `Result<T, E>`. */
     private @Nullable TypeRef okType(@Nullable TypeRef result) {
@@ -147,7 +147,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (a == null || b == null || !a.name().equals(b.name()) || !a.args().isEmpty() || !b.args().isEmpty()) {
             return null;
         }
-        return new TypeRef(a.pos(), a.name(), a.args(), a.nullable() || b.nullable());
+        return new TypeRef(a.pos(), a.name(), a.args(), a.nullable() || b.nullable(), a.annotations());
     }
     private @Nullable TypeRef literal(Expr.Literal l) {
         final var text = l.text();
@@ -188,7 +188,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private @Nullable TypeRef elvis(Expr.Elvis e) {
         final var left = of(e.left());
         if (isThrow(e.right())) {
-            return (left == null ? null : new TypeRef(left.pos(), left.name(), left.args(), false));
+            return (left == null ? null : new TypeRef(left.pos(), left.name(), left.args(), false, left.annotations()));
         }
         final var right = of(e.right());
         return (right != null && left != null && sameType(left, right) ? right : null);
@@ -280,7 +280,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         final var qualified = (name.contains(".") ? null : qualifiedIn(name, owner));
         final var imported = qualified != null && (Nulls.stream(file.imports()).anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(qualified)));
         final var written = (qualified == null || imported ? name : qualified);
-        return new TypeRef(type.pos(), written, Nulls.stream(type.args()).map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable());
+        return new TypeRef(type.pos(), written, Nulls.stream(type.args()).map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable(), type.annotations());
     }
     /**
      * The qualified name of a type that a file names by its simple name: one it imports, declares inside its own class or
@@ -344,13 +344,13 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         final var own = (c.args().isEmpty() ? fieldOf(receiver, c.name()) : null);
         final var type = Nulls.or(own, () -> Nulls.or(methodOf(receiver, c), () -> Nulls.or(jdkMethod(receiver, c), () -> classpathMethod(receiver.name(), c))));
-        return (type == null || !c.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true));
+        return (type == null || !c.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()));
     }
     /** `options.columnWidth`: the written type of that field of a data class or class of the build. */
     private @Nullable TypeRef field(Expr.Member m) {
         final var receiver = of(m.target());
         final var type = (receiver == null ? null : fieldOf(receiver, m.name()));
-        return (type == null || !m.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true));
+        return (type == null || !m.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()));
     }
     /** The written result of the one method of that name and arity of a type of the build, with the receiver's type arguments. */
     private @Nullable TypeRef methodOf(TypeRef receiver, Expr.Call c) {
@@ -438,13 +438,13 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return simple("Boolean", pos);
             }
             if (name.equals("lines") && arity == 0) {
-                return new TypeRef(pos, STREAM, List.of(simple("String", pos)), false);
+                return new TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of());
             }
             return (name.equals("charAt") ? simple("Character", pos) : null);
         }
         if (COLLECTIONS.contains(owner)) {
             if (name.equals("stream") && arity == 0) {
-                return (receiver.args().size() == 1 ? new TypeRef(pos, STREAM, receiver.args(), false) : null);
+                return (receiver.args().size() == 1 ? new TypeRef(pos, STREAM, receiver.args(), false, List.of()) : null);
             }
             if (name.equals("size") || name.equals("indexOf")) {
                 return simple("Int", pos);
@@ -470,12 +470,12 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             }
             final var value = receiver.args().get(1);
             if (name.equals("keySet")) {
-                return new TypeRef(pos, "Set", List.of(receiver.args().get(0)), false);
+                return new TypeRef(pos, "Set", List.of(receiver.args().get(0)), false, List.of());
             }
             if (name.equals("values")) {
-                return new TypeRef(pos, "Collection", List.of(value), false);
+                return new TypeRef(pos, "Collection", List.of(value), false, List.of());
             }
-            return (name.equals("get") && arity == 1 ? new TypeRef(pos, value.name(), value.args(), true) : null);
+            return (name.equals("get") && arity == 1 ? new TypeRef(pos, value.name(), value.args(), true, List.of()) : null);
         }
         return null;
     }
@@ -491,7 +491,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             if (name.equals("lineSeparator")) {
                 return simple("String", pos);
             }
-            return ((name.equals("getProperty") || name.equals("getenv")) && arity == 1 ? new TypeRef(pos, "String", new ArrayList<TypeRef>(), true) : null);
+            return ((name.equals("getProperty") || name.equals("getenv")) && arity == 1 ? new TypeRef(pos, "String", new ArrayList<TypeRef>(), true, List.of()) : null);
         }
         if (owner.equals("Math")) {
             if (MATH_DOUBLES.contains(name)) {
@@ -553,10 +553,10 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         if (owner.equals("Files")) {
             if (name.equals("lines")) {
-                return new TypeRef(pos, STREAM, List.of(simple("String", pos)), false);
+                return new TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of());
             }
             final var paths = name.equals("list") || name.equals("walk") || name.equals("find");
-            return (paths ? new TypeRef(pos, STREAM, List.of(simple("java.nio.file.Path", pos)), false) : null);
+            return (paths ? new TypeRef(pos, STREAM, List.of(simple("java.nio.file.Path", pos)), false, List.of()) : null);
         }
         if (VALUE_TYPES.contains(owner)) {
             return simple((owner.equals("Paths") ? "Path" : owner), pos);
@@ -587,7 +587,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             }
             element = type;
         }
-        return (element == null ? null : new TypeRef(pos, owner, List.of(element), false));
+        return (element == null ? null : new TypeRef(pos, owner, List.of(element), false, List.of()));
     }
     private List<Decl.TypeParam> typeParamsOf(Decl decl) {
         switch (decl) {
@@ -730,17 +730,17 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         return type != null && (type.name().equals("String") || type.name().equals("java.lang.String"));
     }
     private static @Nullable TypeRef nonNull(@Nullable TypeRef type) {
-        return (type == null ? null : new TypeRef(type.pos(), type.name(), type.args(), false));
+        return (type == null ? null : new TypeRef(type.pos(), type.name(), type.args(), false, type.annotations()));
     }
     private static TypeRef simple(String name, Pos pos) {
-        return new TypeRef(pos, name, new ArrayList<TypeRef>(), false);
+        return new TypeRef(pos, name, new ArrayList<TypeRef>(), false, List.of());
     }
     /** `attempt X else Y` is a `Result<T, E>` when the types of `X` and `Y` are known. */
     private static @Nullable TypeRef resultOf(@Nullable TypeRef value, @Nullable TypeRef error, Pos pos) {
         if (value == null || error == null) {
             return null;
         }
-        return new TypeRef(pos, "Result", List.of(value, error), false);
+        return new TypeRef(pos, "Result", List.of(value, error), false, List.of());
     }
     /** `attempt X else e -> throw Y` has the type of `X`. */
     private static boolean throwsInstead(Expr.Attempt a) {

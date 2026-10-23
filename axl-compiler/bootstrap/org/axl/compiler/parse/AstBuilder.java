@@ -364,7 +364,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var params = new ArrayList<Expr.Param>();
         for (final var p : contexts) {
             final var written = buildType(p.type());
-            final var type = (p.IDENTIFIER() == null ? written : new TypeRef(written.pos(), "java.util.List", List.of(written), false));
+            final var type = (p.IDENTIFIER() == null ? written : new TypeRef(written.pos(), "java.util.List", List.of(written), false, List.of()));
             params.add(new Param(pos(p.start), nameOf(p.identifier()), type, buildAnnotations(p.annotation())));
         }
         return params;
@@ -578,7 +578,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
             return target;
         }
         final var type = ctx.qualifiedName();
-        return new Is(target.pos(), target, new TypeRef(pos(type.start), type.getText(), List.of(), false), ctx.BANG() != null);
+        return new Is(target.pos(), target, new TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), ctx.BANG() != null);
     }
     private static Expr buildElvis(ElvisContext ctx) {
         final var operands = Nulls.stream(ctx.additive()).map(Nulls.asGiven(a -> buildAdditive(a))).toList();
@@ -840,7 +840,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr.Cond buildCondition(WhenConditionContext condition) {
         if (condition.IS() != null) {
             final var type = condition.qualifiedName();
-            return new Cond(pos(condition.start), new TypeRef(pos(type.start), type.getText(), List.of(), false), null);
+            return new Cond(pos(condition.start), new TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), null);
         }
         return new Cond(pos(condition.start), null, new Literal(pos(condition.start), condition.getText()));
     }
@@ -859,11 +859,15 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     }
     private static TypeRef buildType(TypeContext ctx) {
         final var args = Nulls.stream(ctx.typeArg()).map(Nulls.asGiven(t -> buildTypeArg(t))).toList();
-        return new TypeRef(pos(ctx.start), ctx.qualifiedName().getText(), args, ctx.QUESTION() != null);
+        return new TypeRef(pos(ctx.start), ctx.qualifiedName().getText(), args, ctx.QUESTION() != null, List.of());
     }
     private static TypeRef buildTypeArg(TypeArgContext ctx) {
         final var type = ctx.type();
-        return (type != null ? buildType(type) : new TypeRef(pos(ctx.start), TypeRef.ANY, List.of(), false));
+        if (type == null) {
+            return new TypeRef(pos(ctx.start), TypeRef.ANY, List.of(), false, List.of());
+        }
+        final var built = buildType(type);
+        return new TypeRef(built.pos(), built.name(), built.args(), built.nullable(), buildAnnotations(ctx.annotation()));
     }
     private static String nameOf(IdentifierContext ctx) {
         return ctx.getText();

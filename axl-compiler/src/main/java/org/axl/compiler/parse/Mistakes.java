@@ -112,7 +112,8 @@ final class Mistakes {
             case AxolotlLexer.AT -> previous.getType() == AxolotlLexer.RETURN
                     ? "Axolotl has no labels; a `return` in a lambda ends only the lambda, so remove `@"
                     + text(SourceParser.nextToken(tokens, at)) + "`"
-                    : "an annotation goes before a declaration, as in `@Override fn toString()`";
+                    : "an annotation goes before a declaration, as in `@Override fn toString()`, or before a type argument, "
+                    + "as in `List<@NotBlank String>`";
             case AxolotlLexer.LPAREN -> afterName(tokens, at, previous);
             case AxolotlLexer.DOT -> previous.getType() == AxolotlLexer.IDENTIFIER && type(before(tokens, previous)) == AxolotlLexer.FN
                     ? "Axolotl has no extension functions; take the value as the first parameter: `fn "

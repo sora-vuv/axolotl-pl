@@ -139,9 +139,17 @@ public final class AxlReference extends PsiPolyVariantReferenceBase<AxlReference
         }
     }
 
-    /** In a written type, such as after `:` or `->` in a declaration, or after `is`. */
+    /** In a written type, such as after `:` or `->` in a declaration, or after `is`; not in an annotation of a type argument. */
     public static boolean isInType(PsiElement element) {
-        return PsiTreeUtil.getParentOfType(element, AxlType.class) != null;
+        for (PsiElement e = element.getParent(); e != null; e = e.getParent()) {
+            if (e.getNode() != null && e.getNode().getElementType() == AxlElementTypes.ANNOTATION) {
+                return false;
+            }
+            if (e instanceof AxlType) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** In the name right after `@`, not in the arguments of the annotation. */

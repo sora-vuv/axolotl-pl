@@ -1058,7 +1058,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val fix = if (stmt.kind().equals("downTo")) ", also with `downTo`: " else "; to count down, write `downTo`: "
             error(step.pos(), ErrorCode.SYNTAX, "the step of a counting `for` is a positive number" + fix + "`for (i in 10 downTo 0 step 2)`")
         }
-        val loopType = if (type != null && (allKnown || type.equals("Long"))) TypeRef(stmt.namePos(), type, List.of(), false) else null
+        val loopType = if (type != null && (allKnown || type.equals("Long"))) TypeRef(stmt.namePos(), type, List.of(), false, List.of()) else null
         scope = Scope(scope, false)
         if (!stmt.name().equals("_")) {
             declare(stmt.namePos(), stmt.name(), Kind.LOOP_VARIABLE, loopType)
@@ -2420,6 +2420,14 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
+    /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */
+    private fn typeArgAnnotations(type: TypeRef) {
+        for (arg in type.args()) {
+            annotations(arg.annotations())
+            typeArgAnnotations(arg)
+        }
+    }
+
     /**
      * An annotation of a nullness package by its import or qualified name. One without an import is JSpecify's, which
      * the generated Java imports, or unknown.
@@ -2483,6 +2491,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (type == null) {
             return
         }
+        typeArgAnnotations(type)
         val name = type.name()
         val own = JAVA_PRIMITIVES.get(name)
         if (own != null) {

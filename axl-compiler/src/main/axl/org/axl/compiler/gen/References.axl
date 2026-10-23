@@ -109,14 +109,14 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
         }
         val target = init.target()
         if (target == null && Character.isUpperCase(init.name().charAt(0))) {
-            return TypeRef(init.pos(), init.name(), List.of(), false)
+            return TypeRef(init.pos(), init.name(), List.of(), false, List.of())
         }
         if (target !is Expr.Name || !Character.isUpperCase(target.name().charAt(0)) || types.containsKey(target.name())) {
             return null
         }
         val library = Libraries.classNamed(file, classes, target.name())
         val result = if (library == null) null else classes.result(library.name(), init.name(), init.args().size())
-        return if (result == null || !result.contains(".")) null else TypeRef(init.pos(), result, List.of(), false)
+        return if (result == null || !result.contains(".")) null else TypeRef(init.pos(), result, List.of(), false, List.of())
     }
 
     private fn params(params: List<Expr.Param>) {

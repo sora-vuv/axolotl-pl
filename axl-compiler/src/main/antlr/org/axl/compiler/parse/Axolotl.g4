@@ -434,9 +434,10 @@ type
     : qualifiedName (LT typeArg (COMMA typeArg)* GT)? QUESTION?
     ;
 
-// `Class<*>` is Java's `Class<?>`: a type argument that is not known.
+// `Class<*>` is Java's `Class<?>`: a type argument that is not known. `List<@NotBlank String>` annotates a type
+// argument, as Bean Validation's constraints on the elements of a container do.
 typeArg
-    : type
+    : annotation* type
     | STAR
     ;
 

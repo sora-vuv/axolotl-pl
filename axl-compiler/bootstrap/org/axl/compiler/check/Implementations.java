@@ -333,12 +333,12 @@ import org.axl.compiler.ast.TypeRef;
         while (i < params.size()) {
             if (params.get(i).name().equals(type.name()) && type.args().isEmpty()) {
                 final var arg = args.get(i);
-                return new TypeRef(type.pos(), arg.name(), arg.args(), arg.nullable() || type.nullable());
+                return new TypeRef(type.pos(), arg.name(), arg.args(), arg.nullable() || type.nullable(), type.annotations());
             }
             i += 1;
         }
         final var substituted = Nulls.stream(type.args()).map(Nulls.asGiven(a -> substitute(a, params, args))).toList();
-        return new TypeRef(type.pos(), type.name(), substituted, type.nullable());
+        return new TypeRef(type.pos(), type.name(), substituted, type.nullable(), type.annotations());
     }
     /**
      * A method an interface requires, with where it has a type variable, which Java boxes an `Int` for; method is null for

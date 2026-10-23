@@ -439,7 +439,7 @@ import org.axl.compiler.check.Whens;
         final var nested = !type.name().equals(file.className()) &&
                 (Nulls.stream(file.decls()).anyMatch(d -> isTypeDecl(d) && !isHeld(d) && d.name().equals(type.name())));
         return new TypeRef(type.pos(), (nested ? file.className() + "." + type.name() : type.name()),
-                Nulls.stream(type.args()).map(Nulls.nonNull(t -> headerType(t))).toList(), type.nullable());
+                Nulls.stream(type.args()).map(Nulls.nonNull(t -> headerType(t))).toList(), type.nullable(), type.annotations());
     }
     /**
      * An annotation of the type the file is named after, whose arguments name the other types of the file as Java names them
@@ -455,7 +455,7 @@ import org.axl.compiler.check.Whens;
     private Expr headerValue(Expr e) {
         switch (e) {
             case Expr.Name e$1 -> {
-                return (headerType(new TypeRef(e$1.pos(), e$1.name(), List.of(), false)).name().equals(e$1.name()) ? e$1 :
+                return (headerType(new TypeRef(e$1.pos(), e$1.name(), List.of(), false, List.of())).name().equals(e$1.name()) ? e$1 :
                         new Name(e$1.pos(), file.className() + "." + e$1.name()));
             }
             case Expr.Member e$2 -> {
@@ -624,7 +624,7 @@ import org.axl.compiler.check.Whens;
     private Map<String, TypeRef> withThis(Map<String, TypeRef> members, String name, List<Decl.TypeParam> typeParams) {
         final var result = new HashMap<String, TypeRef>(members);
         final var pos = new Pos(1, 1);
-        result.put("this", new TypeRef(pos, name, typeParams.stream().map(Nulls.nonNull(p -> new TypeRef(pos, p.name(), List.of(), false))).toList(), false));
+        result.put("this", new TypeRef(pos, name, typeParams.stream().map(Nulls.nonNull(p -> new TypeRef(pos, p.name(), List.of(), false, List.of()))).toList(), false, List.of()));
         return result;
     }
     /** The types of a class's members, with those the compiler gave its properties. */
@@ -667,7 +667,7 @@ import org.axl.compiler.check.Whens;
         final var init = p.init();
         final @Nullable TypeRef inferred = (init == null ? null : TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name()));
         final var key = Nulls.or(Nulls.map(currentClass, $n1 -> $n1.name()), () -> "") + "." + p.name();
-        final var probedType = (probed.contains(key) ? new TypeRef(p.pos(), "Object", List.of(), true) : null);
+        final var probedType = (probed.contains(key) ? new TypeRef(p.pos(), "Object", List.of(), true, List.of()) : null);
         final var found = Nulls.or(Nulls.<@Nullable TypeRef>or(inferred, () -> propertyTypes.get(key)), () -> probedType);
         if (found == null) {
             throw new IllegalStateException("property " + p.name() + " has no type");
@@ -1314,7 +1314,7 @@ import org.axl.compiler.check.Whens;
     private String listType(Expr.Param p) {
         final var type = memberType(p);
         final var imported = Nulls.stream(file.imports()).anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(type.name()));
-        return javaType((imported ? new TypeRef(type.pos(), "List", type.args(), false) : type));
+        return javaType((imported ? new TypeRef(type.pos(), "List", type.args(), false, List.of()) : type));
     }
     /**
      * Whether Java keeps the class of the values of `T...` at run time: not for a type variable or a type with arguments, for
@@ -1520,7 +1520,7 @@ import org.axl.compiler.check.Whens;
         final var taken = (f.params().isEmpty() ? null : f.params().getFirst().type());
         final var given = f.returnType();
         if (taken == null || given == null || !taken.nullable() || given.nullable() ||
-                !javaType(new TypeRef(taken.pos(), taken.name(), taken.args(), false)).equals(javaType(given))) {
+                !javaType(new TypeRef(taken.pos(), taken.name(), taken.args(), false, taken.annotations())).equals(javaType(given))) {
             return false;
         }
         return (Nulls.stream(f.typeParams()).anyMatch(p -> p.name().equals(given.name()))) || given.name().equals(type.name());
@@ -1901,7 +1901,7 @@ import org.axl.compiler.check.Whens;
             return null;
         }
         final var otherName = (implementations.get(0).equals(testedName) ? implementations.get(1) : implementations.get(0));
-        final var other = new TypeRef(tested.pos(), otherName, List.of(), false);
+        final var other = new TypeRef(tested.pos(), otherName, List.of(), false, List.of());
         final var otherDecl = declaredType(otherName);
         if (otherDecl != null && !typeParamsOf(otherDecl).isEmpty() && argumentsOf(other, subject) == null) {
             return null;
@@ -1920,7 +1920,7 @@ import org.axl.compiler.check.Whens;
             return null;
         }
         final var otherName = (permitted.get(0).equals(test.name()) ? permitted.get(1) : permitted.get(0));
-        final var other = new TypeRef(tested.pos(), otherName, List.of(), false);
+        final var other = new TypeRef(tested.pos(), otherName, List.of(), false, List.of());
         final var otherClass = Libraries.classNamed(file, options.classes(), otherName);
         if (otherClass == null || (!otherClass.shape().typeParameters().isEmpty() && argumentsOf(other, subject) == null)) {
             return null;
@@ -2318,7 +2318,7 @@ import org.axl.compiler.check.Whens;
                         ") {");
             }
         });
-        localTypes.put(loop.name(), (type == null ? null : new TypeRef(loop.namePos(), (type.equals("long") ? "Long" : "Int"), List.of(), false)));
+        localTypes.put(loop.name(), (type == null ? null : new TypeRef(loop.namePos(), (type.equals("long") ? "Long" : "Int"), List.of(), false, List.of())));
         inLoop(label, () -> {
             if (!counter.equals(name)) {
                 em.indent();
@@ -2543,11 +2543,11 @@ import org.axl.compiler.check.Whens;
             final var left = typeOf(inner$2.left());
             final var right = typeOf(inner$2.right());
             return (left == null || right == null || !left.name().equals(right.name()) ? null :
-                    new TypeRef(left.pos(), left.name(), left.args(), right.nullable()));
+                    new TypeRef(left.pos(), left.name(), left.args(), right.nullable(), left.annotations()));
         }
         if (inner instanceof Expr.NotNull inner$3) {
             final var target = typeOf(inner$3.target());
-            return (target == null ? null : new TypeRef(target.pos(), target.name(), target.args(), false));
+            return (target == null ? null : new TypeRef(target.pos(), target.name(), target.args(), false, target.annotations()));
         }
         if (inner instanceof Expr.Conditional inner$4) {
             return commonBranchType(typeOf(inner$4.then()), typeOf(inner$4.otherwise()), inner$4);
@@ -2576,10 +2576,10 @@ import org.axl.compiler.check.Whens;
             }
             final var kept = element;
             if (kept != null && dropsNulls(stage)) {
-                element = new TypeRef(kept.pos(), kept.name(), kept.args(), false);
+                element = new TypeRef(kept.pos(), kept.name(), kept.args(), false, kept.annotations());
             }
         }
-        return (element == null ? null : new TypeRef(pipe.pos(), "java.util.List", List.of(element), false));
+        return (element == null ? null : new TypeRef(pipe.pos(), "java.util.List", List.of(element), false, List.of()));
     }
     /** The file-wide inference, told the types of the locals and the ones the `is` tests around the expression gave. */
     private @Nullable TypeRef infer(Expr e) {
@@ -2620,11 +2620,11 @@ import org.axl.compiler.check.Whens;
             return null;
         }
         final var value = type.args().get(1);
-        return new TypeRef(value.pos(), value.name(), value.args(), true);
+        return new TypeRef(value.pos(), value.name(), value.args(), true, value.annotations());
     }
     private @Nullable TypeRef commonBranchType(@Nullable TypeRef a, @Nullable TypeRef b, Expr.Conditional c) {
         final var same = a != null && b != null && a.name().equals(b.name()) && a.args().isEmpty() && b.args().isEmpty();
-        return (a != null && same ? new TypeRef(a.pos(), a.name(), a.args(), a.nullable() || java.util.Objects.requireNonNull(b).nullable()) :
+        return (a != null && same ? new TypeRef(a.pos(), a.name(), a.args(), a.nullable() || java.util.Objects.requireNonNull(b).nullable(), a.annotations()) :
                 infer(c));
     }
     /**
@@ -2693,7 +2693,7 @@ import org.axl.compiler.check.Whens;
     private String elvisWitness(@Nullable TypeRef leftType, Expr right) {
         final var rightType = typeOf(right);
         if (rightType == null && leftType != null && !leftType.args().isEmpty() && !leftType.name().equals("*")) {
-            return "<" + boxedType(new TypeRef(leftType.pos(), leftType.name(), leftType.args(), false)) + ">";
+            return "<" + boxedType(new TypeRef(leftType.pos(), leftType.name(), leftType.args(), false, leftType.annotations())) + ">";
         }
         if (rightType == null || !rightType.args().isEmpty() || leftType == null || !rightType.name().equals(leftType.name())) {
             return "";
@@ -2708,7 +2708,7 @@ import org.axl.compiler.check.Whens;
         if (type == null || !type.nullable() || !type.args().isEmpty() || type.name().contains(".")) {
             return "";
         }
-        return "<@Nullable " + boxedType(new TypeRef(type.pos(), type.name(), type.args(), false)) + ">";
+        return "<@Nullable " + boxedType(new TypeRef(type.pos(), type.name(), type.args(), false, type.annotations())) + ">";
     }
     private String lambdaFallback(Expr right, @Nullable String narrow) {
         if (narrow != null) {
@@ -4627,7 +4627,7 @@ import org.axl.compiler.check.Whens;
     /** `Int.class` is `Integer.class`: the primitive classes are never what a Java API wants. */
     private String classLiteral(Expr.ClassLiteral e) {
         final var name = Nulls.or(Expr.pathName(e.target()), () -> "Object");
-        return boxedType(new TypeRef(e.pos(), name, List.of(), false)) + ".class";
+        return boxedType(new TypeRef(e.pos(), name, List.of(), false, List.of())) + ".class";
     }
     /** Values that no call can change: literals, lambdas and the file's own names. */
     private boolean isPure(Expr e) {
@@ -4949,7 +4949,7 @@ import org.axl.compiler.check.Whens;
                         Nulls.box((given != null || declaredType(targetElement.name()) instanceof Decl.Interface ? targetElement : null)));
                 final var mapped = Nulls.or(written, () -> given);
                 final var nullable = targetElement != null && targetElement.nullable();
-                final var result = (mapped == null ? null : new TypeRef(mapped.pos(), mapped.name(), mapped.args(), mapped.nullable() || nullable));
+                final var result = (mapped == null ? null : new TypeRef(mapped.pos(), mapped.name(), mapped.args(), mapped.nullable() || nullable, mapped.annotations()));
                 final var witness = (result == null ? "" : "<" + boxedType(result) + ">");
                 sb.append(".").append(witness).append("map(").append(wrap).append(lambdaText).append("))");
             }
@@ -5190,15 +5190,16 @@ import org.axl.compiler.check.Whens;
             final var args = Nulls.stream(type.args()).map(Nulls.asGiven(t -> typeText(t, true))).toList();
             name += "<" + String.join(", ", args) + ">";
         }
-        if (!type.nullable()) {
+        final var prefix = annotations(type.annotations()) + ((type.nullable() ? "@Nullable " : ""));
+        if (prefix.isEmpty()) {
             return name;
         }
         final var dot = type.name().lastIndexOf(".");
-        return (dot < 0 ? "@Nullable " + name : name.substring(0, dot + 1) + "@Nullable " + name.substring(dot + 1));
+        return (dot < 0 ? prefix + name : name.substring(0, dot + 1) + prefix + name.substring(dot + 1));
     }
     /** The type as a temporary that may hold null before it gets its value. */
     private static String nullableType(TypeRef type) {
-        return boxedType(new TypeRef(type.pos(), type.name(), type.args(), true));
+        return boxedType(new TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()));
     }
     private static @Nullable String primitive(TypeRef type) {
         final var name = PRIMITIVE_NAMES.get(type.name());
@@ -5309,7 +5310,7 @@ import org.axl.compiler.check.Whens;
                 return annotationValue(e$3.target()) + "." + e$3.name();
             }
             case Expr.ClassLiteral e$4 -> {
-                return boxedType(new TypeRef(e$4.pos(), Nulls.or(Expr.pathName(e$4.target()), () -> "Object"), List.of(), false)) + ".class";
+                return boxedType(new TypeRef(e$4.pos(), Nulls.or(Expr.pathName(e$4.target()), () -> "Object"), List.of(), false, List.of())) + ".class";
             }
             case Expr.Unary e$5 -> {
                 return e$5.op() + annotationValue(e$5.operand());

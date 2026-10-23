@@ -1,0 +1,5 @@
+tags: java.util.List<@NotBlank String>
+counts: java.util.Map<String, @Positive Integer>
+items: java.util.List<@Valid Main$Item>
+parameter: java.util.List<@Valid Main$Item>
+parameter: java.util.List<java.util.List<@NotBlank String>>

@@ -117,7 +117,7 @@ public final class Translator {
         }
         for (String name : unknown) {
             if (name.contains(".")) {
-                propertyTypes.put(name, new TypeRef(untyped(file, name).pos(), "Object", List.of(), false));
+                propertyTypes.put(name, new TypeRef(untyped(file, name).pos(), "Object", List.of(), false, List.of()));
             } else {
                 valueTypes.put(name, "Object");
             }
@@ -275,7 +275,7 @@ public final class Translator {
                 args.add(parsed);
             }
         }
-        return new TypeRef(pos, PRIMITIVES.getOrDefault(name, name), args, nullable);
+        return new TypeRef(pos, PRIMITIVES.getOrDefault(name, name), args, nullable, List.of());
     }
 
     private static List<String> splitArguments(String text) {

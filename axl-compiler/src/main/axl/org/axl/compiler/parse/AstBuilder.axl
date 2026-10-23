@@ -355,7 +355,7 @@ private fn buildParams(contexts: List<ParamContext>) -> List<Expr.Param> {
     val params = ArrayList<Expr.Param>()
     for (p in contexts) {
         val written = buildType(p.type())
-        val type = if (p.IDENTIFIER() == null) written else TypeRef(written.pos(), "java.util.List", List.of(written), false)
+        val type = if (p.IDENTIFIER() == null) written else TypeRef(written.pos(), "java.util.List", List.of(written), false, List.of())
         params.add(Param(pos(p.start), nameOf(p.identifier()), type, buildAnnotations(p.annotation())))
     }
     return params
@@ -555,7 +555,7 @@ private fn buildIsCheck(ctx: IsCheckContext) -> Expr {
         return target
     }
     val type = ctx.qualifiedName()
-    return Is(target.pos(), target, TypeRef(pos(type.start), type.getText(), List.of(), false), ctx.BANG() != null)
+    return Is(target.pos(), target, TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), ctx.BANG() != null)
 }
 
 private fn buildElvis(ctx: ElvisContext) -> Expr {
@@ -802,7 +802,7 @@ private fn armStatement(arm: WhenArmContext) -> Stmt {
 private fn buildCondition(condition: WhenConditionContext) -> Expr.Cond {
     if (condition.IS() != null) {
         val type = condition.qualifiedName()
-        return Cond(pos(condition.start), TypeRef(pos(type.start), type.getText(), List.of(), false), null)
+        return Cond(pos(condition.start), TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), null)
     }
     // A literal, a negative number or the name of a constant such as `Color.RED`, as Java writes them too.
     return Cond(pos(condition.start), null, Literal(pos(condition.start), condition.getText()))
@@ -825,12 +825,16 @@ private fn typeOrNull(ctx: TypeContext?) -> TypeRef? {
 
 private fn buildType(ctx: TypeContext) -> TypeRef {
     val args = ctx.typeArg() |> map { t -> buildTypeArg(t) }
-    return TypeRef(pos(ctx.start), ctx.qualifiedName().getText(), args, ctx.QUESTION() != null)
+    return TypeRef(pos(ctx.start), ctx.qualifiedName().getText(), args, ctx.QUESTION() != null, List.of())
 }
 
 private fn buildTypeArg(ctx: TypeArgContext) -> TypeRef {
     val type = ctx.type()
-    return if (type != null) buildType(type) else TypeRef(pos(ctx.start), TypeRef.ANY, List.of(), false)
+    if (type == null) {
+        return TypeRef(pos(ctx.start), TypeRef.ANY, List.of(), false, List.of())
+    }
+    val built = buildType(type)
+    return TypeRef(built.pos(), built.name(), built.args(), built.nullable(), buildAnnotations(ctx.annotation()))
 }
 
 private fn nameOf(ctx: IdentifierContext) -> String = ctx.getText()

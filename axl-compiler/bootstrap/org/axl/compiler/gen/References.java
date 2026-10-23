@@ -122,14 +122,14 @@ import org.axl.compiler.check.Libraries;
         }
         final var target = init$1.target();
         if (target == null && Character.isUpperCase(init$1.name().charAt(0))) {
-            return new TypeRef(init$1.pos(), init$1.name(), List.of(), false);
+            return new TypeRef(init$1.pos(), init$1.name(), List.of(), false, List.of());
         }
         if (!(target instanceof Expr.Name target$2) || !Character.isUpperCase(target$2.name().charAt(0)) || types.containsKey(target$2.name())) {
             return null;
         }
         final var library = Libraries.classNamed(file, classes, target$2.name());
         final var result = (library == null ? null : classes.result(library.name(), init$1.name(), init$1.args().size()));
-        return (result == null || !result.contains(".") ? null : new TypeRef(init$1.pos(), result, List.of(), false));
+        return (result == null || !result.contains(".") ? null : new TypeRef(init$1.pos(), result, List.of(), false, List.of()));
     }
     private void params(List<Expr.Param> params) {
         for (final var p : params) {

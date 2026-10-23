@@ -265,12 +265,12 @@ fn substitute(type: TypeRef, params: List<Decl.TypeParam>, args: List<TypeRef>) 
     while (i < params.size()) {
         if (params.get(i).name().equals(type.name()) && type.args().isEmpty()) {
             val arg = args.get(i)
-            return TypeRef(type.pos(), arg.name(), arg.args(), arg.nullable() || type.nullable())
+            return TypeRef(type.pos(), arg.name(), arg.args(), arg.nullable() || type.nullable(), type.annotations())
         }
         i += 1
     }
     val substituted = type.args() |> map { a -> substitute(a, params, args) }
-    return TypeRef(type.pos(), type.name(), substituted, type.nullable())
+    return TypeRef(type.pos(), type.name(), substituted, type.nullable(), type.annotations())
 }
 
 /**

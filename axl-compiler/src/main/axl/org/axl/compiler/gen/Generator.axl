@@ -484,7 +484,7 @@ class Generator(
         val nested = !type.name().equals(file.className()) &&
             (file.decls() |> anyMatch { d -> isTypeDecl(d) && !isHeld(d) && d.name().equals(type.name()) })
         return TypeRef(type.pos(), if (nested) file.className() + "." + type.name() else type.name(),
-            type.args() |> map { t -> headerType(t) }, type.nullable())
+            type.args() |> map { t -> headerType(t) }, type.nullable(), type.annotations())
     }
 
     /**
@@ -500,7 +500,7 @@ class Generator(
     }
 
     private fn headerValue(e: Expr) -> Expr = when (e) {
-        is Expr.Name -> if (headerType(TypeRef(e.pos(), e.name(), List.of(), false)).name().equals(e.name())) e
+        is Expr.Name -> if (headerType(TypeRef(e.pos(), e.name(), List.of(), false, List.of())).name().equals(e.name())) e
             else Name(e.pos(), file.className() + "." + e.name())
         is Expr.Member -> Expr.Member(e.pos(), headerValue(e.target()), e.name(), e.safe())
         is Expr.ClassLiteral -> Expr.ClassLiteral(e.pos(), headerValue(e.target()))
@@ -663,7 +663,7 @@ class Generator(
     private fn withThis(members: Map<String, TypeRef>, name: String, typeParams: List<Decl.TypeParam>) -> Map<String, TypeRef> {
         val result = HashMap<String, TypeRef>(members)
         val pos = Pos(1, 1)
-        result.put("this", TypeRef(pos, name, typeParams |> map { p -> TypeRef(pos, p.name(), List.of(), false) }, false))
+        result.put("this", TypeRef(pos, name, typeParams |> map { p -> TypeRef(pos, p.name(), List.of(), false, List.of()) }, false, List.of()))
         return result
     }
 
@@ -711,7 +711,7 @@ class Generator(
         val init = p.init()
         val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name())
         val key = (currentClass?.name() ?: "") + "." + p.name()
-        val probedType = if (probed.contains(key)) TypeRef(p.pos(), "Object", List.of(), true) else null
+        val probedType = if (probed.contains(key)) TypeRef(p.pos(), "Object", List.of(), true, List.of()) else null
         val found = inferred ?: (propertyTypes.get(key) ?: probedType)
         if (found == null) {
             throw IllegalStateException("property " + p.name() + " has no type")
@@ -1385,7 +1385,7 @@ class Generator(
     private fn listType(p: Expr.Param) -> String {
         val type = memberType(p)
         val imported = file.imports() |> anyMatch { i -> i.kind() == Import.Kind.TYPE && i.name().equals(type.name()) }
-        return javaType(if (imported) TypeRef(type.pos(), "List", type.args(), false) else type)
+        return javaType(if (imported) TypeRef(type.pos(), "List", type.args(), false, List.of()) else type)
     }
 
     /**
@@ -1606,7 +1606,7 @@ class Generator(
         val taken = if (f.params().isEmpty()) null else f.params().getFirst().type()
         val given = f.returnType()
         if (taken == null || given == null || !taken.nullable() || given.nullable() ||
-            !javaType(TypeRef(taken.pos(), taken.name(), taken.args(), false)).equals(javaType(given))) {
+            !javaType(TypeRef(taken.pos(), taken.name(), taken.args(), false, taken.annotations())).equals(javaType(given))) {
             return false
         }
         return (f.typeParams() |> anyMatch { p -> p.name().equals(given.name()) }) || given.name().equals(type.name())
@@ -1987,7 +1987,7 @@ class Generator(
             return null
         }
         val otherName = if (implementations.get(0).equals(testedName)) implementations.get(1) else implementations.get(0)
-        val other = TypeRef(tested.pos(), otherName, List.of(), false)
+        val other = TypeRef(tested.pos(), otherName, List.of(), false, List.of())
         val otherDecl = declaredType(otherName)
         if (otherDecl != null && !typeParamsOf(otherDecl).isEmpty() && argumentsOf(other, subject) == null) {
             return null
@@ -2007,7 +2007,7 @@ class Generator(
             return null
         }
         val otherName = if (permitted.get(0).equals(test.name())) permitted.get(1) else permitted.get(0)
-        val other = TypeRef(tested.pos(), otherName, List.of(), false)
+        val other = TypeRef(tested.pos(), otherName, List.of(), false, List.of())
         val otherClass = Libraries.classNamed(file, options.classes(), otherName)
         if (otherClass == null || (!otherClass.shape().typeParameters().isEmpty() && argumentsOf(other, subject) == null)) {
             return null
@@ -2422,7 +2422,7 @@ class Generator(
                     counter + " != " + last + ", " + stepCode + ") {")
             }
         })
-        localTypes.put(loop.name(), if (type == null) null else TypeRef(loop.namePos(), if (type.equals("long")) "Long" else "Int", List.of(), false))
+        localTypes.put(loop.name(), if (type == null) null else TypeRef(loop.namePos(), if (type.equals("long")) "Long" else "Int", List.of(), false, List.of()))
         inLoop(label, { ->
             if (!counter.equals(name)) {
                 em.indent()
@@ -2662,11 +2662,11 @@ class Generator(
             val left = typeOf(inner.left())
             val right = typeOf(inner.right())
             return if (left == null || right == null || !left.name().equals(right.name())) null
-                else TypeRef(left.pos(), left.name(), left.args(), right.nullable())
+                else TypeRef(left.pos(), left.name(), left.args(), right.nullable(), left.annotations())
         }
         if (inner is Expr.NotNull) {
             val target = typeOf(inner.target())
-            return if (target == null) null else TypeRef(target.pos(), target.name(), target.args(), false)
+            return if (target == null) null else TypeRef(target.pos(), target.name(), target.args(), false, target.annotations())
         }
         // Nested `if` values over locals: without a type each level is boxed by a generic call, which
         // javac infers again at every level.
@@ -2698,10 +2698,10 @@ class Generator(
             }
             val kept = element
             if (kept != null && dropsNulls(stage)) {
-                element = TypeRef(kept.pos(), kept.name(), kept.args(), false)
+                element = TypeRef(kept.pos(), kept.name(), kept.args(), false, kept.annotations())
             }
         }
-        return if (element == null) null else TypeRef(pipe.pos(), "java.util.List", List.of(element), false)
+        return if (element == null) null else TypeRef(pipe.pos(), "java.util.List", List.of(element), false, List.of())
     }
 
     /** The file-wide inference, told the types of the locals and the ones the `is` tests around the expression gave. */
@@ -2746,12 +2746,12 @@ class Generator(
             return null
         }
         val value = type.args().get(1)
-        return TypeRef(value.pos(), value.name(), value.args(), true)
+        return TypeRef(value.pos(), value.name(), value.args(), true, value.annotations())
     }
 
     private fn commonBranchType(a: TypeRef?, b: TypeRef?, c: Expr.Conditional) -> TypeRef? {
         val same = a != null && b != null && a.name().equals(b.name()) && a.args().isEmpty() && b.args().isEmpty()
-        return if (a != null && same) TypeRef(a.pos(), a.name(), a.args(), a.nullable() || b!!.nullable())
+        return if (a != null && same) TypeRef(a.pos(), a.name(), a.args(), a.nullable() || b!!.nullable(), a.annotations())
             else infer(c)
     }
 
@@ -2826,7 +2826,7 @@ class Generator(
         val rightType = typeOf(right)
         // `m.get(k) ?: List.of()`: the fallback's type arguments come from the left side, which javac would not see.
         if (rightType == null && leftType != null && !leftType.args().isEmpty() && !leftType.name().equals("*")) {
-            return "<" + boxedType(TypeRef(leftType.pos(), leftType.name(), leftType.args(), false)) + ">"
+            return "<" + boxedType(TypeRef(leftType.pos(), leftType.name(), leftType.args(), false, leftType.annotations())) + ">"
         }
         if (rightType == null || !rightType.args().isEmpty() || leftType == null || !rightType.name().equals(leftType.name())) {
             return ""
@@ -2843,7 +2843,7 @@ class Generator(
         if (type == null || !type.nullable() || !type.args().isEmpty() || type.name().contains(".")) {
             return ""
         }
-        return "<@Nullable " + boxedType(TypeRef(type.pos(), type.name(), type.args(), false)) + ">"
+        return "<@Nullable " + boxedType(TypeRef(type.pos(), type.name(), type.args(), false, type.annotations())) + ">"
     }
 
     private fn lambdaFallback(right: Expr, narrow: String?) -> String {
@@ -4844,7 +4844,7 @@ class Generator(
     /** `Int.class` is `Integer.class`: the primitive classes are never what a Java API wants. */
     private fn classLiteral(e: Expr.ClassLiteral) -> String {
         val name = Expr.pathName(e.target()) ?: "Object"
-        return boxedType(TypeRef(e.pos(), name, List.of(), false)) + ".class"
+        return boxedType(TypeRef(e.pos(), name, List.of(), false, List.of())) + ".class"
     }
 
     /** Values that no call can change: literals, lambdas and the file's own names. */
@@ -5160,7 +5160,7 @@ class Generator(
                 val mapped = written ?: given
                 // `val xs: List<String?> = rows |> map { it.get("a") }`: the written type lets `map` give null.
                 val nullable = targetElement != null && targetElement.nullable()
-                val result = if (mapped == null) null else TypeRef(mapped.pos(), mapped.name(), mapped.args(), mapped.nullable() || nullable)
+                val result = if (mapped == null) null else TypeRef(mapped.pos(), mapped.name(), mapped.args(), mapped.nullable() || nullable, mapped.annotations())
                 val witness = if (result == null) "" else "<" + boxedType(result) + ">"
                 sb.append(".").append(witness).append("map(").append(wrap).append(lambdaText).append("))")
             }
@@ -5344,16 +5344,17 @@ private fn typeText(type: TypeRef, generic: Boolean) -> String {
         val args = type.args() |> map { t -> typeText(t, true) }
         name += "<" + String.join(", ", args) + ">"
     }
-    if (!type.nullable()) {
+    val prefix = annotations(type.annotations()) + (if (type.nullable()) "@Nullable " else "")
+    if (prefix.isEmpty()) {
         return name
     }
     // A type-use annotation on a qualified name goes before the simple name: java.util.@Nullable List.
     val dot = type.name().lastIndexOf(".")
-    return if (dot < 0) "@Nullable " + name else name.substring(0, dot + 1) + "@Nullable " + name.substring(dot + 1)
+    return if (dot < 0) prefix + name else name.substring(0, dot + 1) + prefix + name.substring(dot + 1)
 }
 
 /** The type as a temporary that may hold null before it gets its value. */
-private fn nullableType(type: TypeRef) -> String = boxedType(TypeRef(type.pos(), type.name(), type.args(), true))
+private fn nullableType(type: TypeRef) -> String = boxedType(TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()))
 
 private fn primitive(type: TypeRef) -> String? {
     val name = PRIMITIVE_NAMES.get(type.name())
@@ -5468,7 +5469,7 @@ private fn annotationValue(e: Expr) -> String = when (e) {
     is Expr.Literal -> literal(e.text())
     is Expr.Name -> e.name()
     is Expr.Member -> annotationValue(e.target()) + "." + e.name()
-    is Expr.ClassLiteral -> boxedType(TypeRef(e.pos(), Expr.pathName(e.target()) ?: "Object", List.of(), false)) + ".class"
+    is Expr.ClassLiteral -> boxedType(TypeRef(e.pos(), Expr.pathName(e.target()) ?: "Object", List.of(), false, List.of())) + ".class"
     is Expr.Unary -> e.op() + annotationValue(e.operand())
     is Expr.Binary -> annotationValue(e.left()) + " " + e.op() + " " + annotationValue(e.right())
     is Expr.Paren -> "(" + annotationValue(e.inner()) + ")"
