@@ -14,7 +14,7 @@ import java.util.concurrent.locks.ReentrantLock;
             Nulls.param(lock, "lock");
             this.lock = lock;
         }
-        public void close() {
+        @Override public void close() {
             try {
                 lock.unlock();
                 System.out.println("unlocked");

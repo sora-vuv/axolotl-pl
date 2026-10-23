@@ -373,6 +373,55 @@ class AxlBuildTest {
     }
 
     @Test
+    void warnsAboutAMethodThatMissesOneOfAJavaSupertype(@TempDir Path tmp) throws Exception {
+        Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(tmp.resolve("src/app/Base.java"), """
+                package app;
+
+                public abstract class Base {
+                    public String check(String request, java.util.List<String> seen) { return "unimplemented"; }
+                    public void watch(String request) {}
+                    public void print(int n) {}
+                    public void print(String s) {}
+                    protected int count(int n) { return n; }
+                }
+                """);
+        List<String> warnings = warnings(tmp, """
+                package app
+
+                import java.util.List
+
+                class Service : Base() {
+                    fn Check(request: String, seen: List<String>) -> String = request
+
+                    fn watch(request: Int) {}
+
+                    fn count(n: Int) -> Int = n + 1
+
+                    fn print(n: Long) {}
+
+                    fn helper(request: String, seen: List<String>) -> String = request
+                }
+
+                class Overloads : Base() {
+                    fn watch(request: Int) {}
+
+                    fn watch(request: Long) {}
+
+                    @Deprecated
+                    fn chek(request: String, seen: List<String>) -> String = request
+                }
+
+                class Task : Thread() {
+                    fn rnu() {}
+                }
+                """);
+        assertEquals(List.of("6:8 `Check` overrides nothing, and `Base` has `check` with the same parameters; did you mean `check`?",
+                "8:8 `watch` overrides nothing: `Base` has `watch(String)`, with other parameter types; declare the same types to override it",
+                "27:8 `rnu` overrides nothing, and `Thread` has `run` with the same parameters; did you mean `run`?"), warnings);
+    }
+
+    @Test
     void dropsAWarningAtTheSamePlaceAsAnError(@TempDir Path tmp) throws Exception {
         List<String> warnings = warnings(tmp, """
                 package app

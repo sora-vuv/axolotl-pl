@@ -29,16 +29,16 @@ import java.util.function.Function;
             Nulls.param(text, "text");
             this.text = text;
         }
-        public int intValue() {
+        @Override public int intValue() {
             return Integer.parseInt(text);
         }
-        public long longValue() {
+        @Override public long longValue() {
             return Long.parseLong(text);
         }
-        public float floatValue() {
+        @Override public float floatValue() {
             return Float.parseFloat(text);
         }
-        public double doubleValue() {
+        @Override public double doubleValue() {
             return Double.parseDouble(text);
         }
     }
@@ -48,7 +48,7 @@ import java.util.function.Function;
             Nulls.param(text, "text");
             this.text = text;
         }
-        public float asFloat() {
+        @Override public float asFloat() {
             return Float.parseFloat(text);
         }
     }

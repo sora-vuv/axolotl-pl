@@ -155,6 +155,8 @@ final class Messages {
     private static final Pattern IMPLEMENTS = Pattern.compile("\\bimplements (.+?) \\{$");
     private static final Pattern BOXED_NUMBER = Pattern.compile("(?:^|,)\\s*java\\.lang\\.(Long|Float|Double|Boolean)\\s*(?=,|$)");
     private static final String GENERIC_INTERFACE = "a Java generic interface takes and gives `Integer`, the class behind `Int`";
+    static final String OVERRIDES_NOTHING = "this method overrides no method of a supertype: methods override by name and "
+            + "parameter types, so check both against the method it should replace";
     private static final Pattern METHOD_DECLARATION = Pattern.compile(
             "^\\s*(?:public |private )?(?:static )?(?!new )[\\w<>?,. @\\[\\]]+ (\\w+)\\([^()]*\\) \\{$");
     private static final Pattern VOID_METHOD = Pattern.compile("\\bstatic void (\\w+)\\(|^\\s*public void (\\w+)\\(");
@@ -396,6 +398,10 @@ final class Messages {
     }
 
     private static boolean causes(AxlDiagnostic cause, AxlDiagnostic effect) {
+        // A method that cannot override, as with another result type, is not taken as overriding either.
+        if (effect.message().equals(OVERRIDES_NOTHING)) {
+            return cause.line() == effect.line();
+        }
         boolean sameLine = cause.line() == effect.line() && cause.column() <= effect.column();
         if (sameLine && (cause.message().startsWith(PIPE_SUBJECT) || cause.message().equals(SORTED_ARITY))) {
             return true;
@@ -1617,6 +1623,9 @@ final class Messages {
         }
         if (message.equals("static methods cannot be annotated with @Override")) {
             return "`@Override` goes on a method of a class that overrides one, such as `toString`; a function of a file overrides nothing";
+        }
+        if (message.equals("method does not override or implement a method from a supertype")) {
+            return OVERRIDES_NOTHING;
         }
         if (message.equals("unreachable statement")) {
             return "this statement is never run: the code before it always returns, throws or loops forever; remove it";

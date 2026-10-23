@@ -54,6 +54,14 @@ public interface JavaClasses {
         }
     }
 
+    /**
+     * An instance method that a subclass can override, public or protected and neither final nor static.
+     *
+     * @param parameters    the parameter types, erased and canonical as in {@link Signature}, a type variable by its name
+     * @param typeVariables for each parameter, whether its type is a type variable, of the class or of the method
+     */
+    record OverridableMethod(String name, List<String> parameters, List<Boolean> typeVariables) {}
+
     /** The class, or null when it cannot be read. */
     ClassShape shape(String qualifiedName);
 
@@ -119,5 +127,14 @@ public interface JavaClasses {
      */
     default List<String> thrown(String qualifiedName, String name, int arity) {
         return null;
+    }
+
+    /**
+     * The methods of the class and of its supertypes that a subclass can override, without those of `Object`; empty when
+     * the class cannot be read. The translator writes `@Override` on the methods of a class that override one, and warns
+     * about a method that overrides none although one of these has its name or one close to it.
+     */
+    default List<OverridableMethod> overridable(String qualifiedName) {
+        return List.of();
     }
 }

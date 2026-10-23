@@ -1,0 +1,58 @@
+package app
+
+import java.util.ArrayList
+import java.util.Comparator
+import java.util.List
+
+// A method that overrides a method of a Java class or interface gets `@Override`, so that javac checks its name and
+// parameters; one that overrides nothing, an overload, gets none.
+class Service : Base<String>() {
+    fn check(request: String, seen: List<String>) -> String {
+        seen.add(request)
+        return "checked " + request
+    }
+
+    fn count(n: Int) -> Int = n + 1
+
+    fn accept(value: String) {
+        println("accepted " + value)
+    }
+
+    @Override
+    fn describe() -> String = "service"
+
+    fn check(request: String) -> String = check(request, ArrayList<String>())
+}
+
+// Two methods of the name of `accept(T)`: only the type argument tells which one overrides, so neither gets `@Override`.
+class Both : Base<String>() {
+    fn accept(value: String) {
+        println("string " + value)
+    }
+
+    fn accept(value: Int) {
+        println("int " + value)
+    }
+}
+
+class ByLength : Comparator<String> {
+    fn compare(a: String, b: String) -> Int = Integer.compare(a.length(), b.length())
+}
+
+class Job(val name: String) : Runnable {
+    fn run() {
+        println("ran " + name)
+    }
+}
+
+fn main() {
+    val service = Service()
+    println(service.check("a") + ", " + service.count(1) + ", " + service.describe())
+    service.accept("b")
+    Both().accept("c")
+    Both().accept(2)
+    val words = ArrayList<String>(List.of("ccc", "a", "bb"))
+    words.sort(ByLength())
+    println(words)
+    Job("job").run()
+}

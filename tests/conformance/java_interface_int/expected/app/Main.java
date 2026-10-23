@@ -20,7 +20,7 @@ import java.util.function.Supplier;
         }
     }
     public static final class Always implements Supplier<Integer> {
-        public Integer get() {
+        @Override public Integer get() {
             return 42;
         }
     }
@@ -45,7 +45,7 @@ import java.util.function.Supplier;
         }
     }
     public static final class Times implements IntBinaryOperator {
-        public int applyAsInt(int a, int b) {
+        @Override public int applyAsInt(int a, int b) {
             return a * b;
         }
     }
@@ -56,7 +56,7 @@ import java.util.function.Supplier;
             this.from = from;
             this.to = to;
         }
-        public Iterator<Integer> iterator() {
+        @Override public Iterator<Integer> iterator() {
             return new RangeIterator(from, to);
         }
     }
@@ -69,10 +69,10 @@ import java.util.function.Supplier;
             this.end = end;
             this.current = start;
         }
-        public boolean hasNext() {
+        @Override public boolean hasNext() {
             return current < end;
         }
-        public Integer next() {
+        @Override public Integer next() {
             if (current >= end) {
                 throw new NoSuchElementException();
             }
@@ -85,7 +85,7 @@ import java.util.function.Supplier;
         public Label {
             Nulls.param(text, "text");
         }
-        public String get() {
+        @Override public String get() {
             return text;
         }
     }

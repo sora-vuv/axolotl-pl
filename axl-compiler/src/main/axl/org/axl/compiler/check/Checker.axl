@@ -217,16 +217,19 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 }
                 is Decl.ClassDecl -> {
                     checkObjectMethodNames(decl.methods())
+                    checkJavaOverrides(decl.methods(), decl.supertypes(), decl.typeParams())
                     classDecl(decl)
                 }
                 is Decl.EnumDecl -> {
                     enumConstants(decl)
                     checkObjectMethodNames(decl.methods())
+                    checkJavaOverrides(decl.methods(), decl.supertypes(), List.of())
                     enumMethods(decl)
                 }
                 is Decl.DataClass -> {
                     members(decl.fields(), "field")
                     checkObjectMethodNames(decl.methods())
+                    checkJavaOverrides(decl.methods(), decl.supertypes(), decl.typeParams())
                     dataClassMethods(decl)
                 }
                 is Decl.Interface -> {
@@ -285,6 +288,24 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 diagnostics.add(AxlDiagnostic.warning(file.path(), m.namePos().line(), m.namePos().column(), ErrorCode.SYNTAX,
                     "`" + m.name() + "` takes the parameters of `" + meant + "` of `Object` but overrides nothing; did you mean `" +
                         meant + "`?"))
+            }
+        }
+    }
+
+    /** Methods override by name, so a misspelled one of a Java base class compiles, and the base class keeps its own. */
+    private fn checkJavaOverrides(methods: List<Decl.Function>, supertypes: List<TypeRef>, typeParams: List<Decl.TypeParam>) {
+        if (supertypes.isEmpty()) {
+            return
+        }
+        val inherited = Overrides.javaMethods(file, siblings, classes, supertypes)
+        if (inherited.isEmpty()) {
+            return
+        }
+        val fromBuild = Implementations.overridable(file, siblings, supertypes)
+        for (m in methods) {
+            val warning = Overrides.nearMiss(m, inherited, methods, typeParams, fromBuild)
+            if (warning != null) {
+                diagnostics.add(AxlDiagnostic.warning(file.path(), m.namePos().line(), m.namePos().column(), ErrorCode.SYNTAX, warning))
             }
         }
     }

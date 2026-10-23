@@ -10,7 +10,7 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public static final class Broken extends Reader {
-        public int read(char[] buffer, int offset, int length) {
+        @Override public int read(char[] buffer, int offset, int length) {
             Nulls.param(buffer, "buffer");
             try {
                 Result.mayThrow(java.io.IOException.class);
@@ -19,7 +19,7 @@ import java.util.List;
                 throw Result.passOn($ex1);
             }
         }
-        public void close() {
+        @Override public void close() {
         }
     }
     public static Result<String, String> firstLine(Reader reader) {

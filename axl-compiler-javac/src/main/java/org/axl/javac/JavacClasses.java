@@ -54,6 +54,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, List<String>> annotations = new HashMap<>();
     private final Map<String, List<String>> targets = new HashMap<>();
     private final Map<String, List<String>> thrown = new HashMap<>();
+    private final Map<String, List<OverridableMethod>> overridable = new HashMap<>();
     private final boolean keepOpen;
     // The number of runs of keptOpenFor under way, during which a compiler made per question stays open.
     private int keptOpen;
@@ -135,6 +136,14 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             targets.put(qualifiedName, readTargets(qualifiedName));
         }
         return targets.get(qualifiedName);
+    }
+
+    @Override
+    public synchronized List<OverridableMethod> overridable(String qualifiedName) {
+        if (!overridable.containsKey(qualifiedName)) {
+            overridable.put(qualifiedName, readOverridable(qualifiedName));
+        }
+        return overridable.get(qualifiedName);
     }
 
     @Override
@@ -408,6 +417,33 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             return result;
         } catch (RuntimeException e) {
             return null;
+        } finally {
+            release();
+        }
+    }
+
+    private List<OverridableMethod> readOverridable(String qualifiedName) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) {
+                return List.of();
+            }
+            List<OverridableMethod> result = new ArrayList<>();
+            for (Element member : elements.getAllMembers(type)) {
+                Set<Modifier> modifiers = member.getModifiers();
+                if (member instanceof ExecutableElement method && member.getKind() == ElementKind.METHOD
+                        && (modifiers.contains(Modifier.PUBLIC) || modifiers.contains(Modifier.PROTECTED))
+                        && !modifiers.contains(Modifier.STATIC) && !modifiers.contains(Modifier.FINAL)
+                        && member.getEnclosingElement() instanceof TypeElement owner
+                        && !owner.getQualifiedName().contentEquals("java.lang.Object")) {
+                    List<String> parameters = method.getParameters().stream().map(p -> erased(p.asType())).toList();
+                    List<Boolean> variables = method.getParameters().stream().map(p -> p.asType() instanceof TypeVariable).toList();
+                    result.add(new OverridableMethod(method.getSimpleName().toString(), parameters, variables));
+                }
+            }
+            return result;
+        } catch (RuntimeException e) {
+            return List.of();
         } finally {
             release();
         }

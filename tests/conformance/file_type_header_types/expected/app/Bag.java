@@ -10,7 +10,7 @@ import java.util.List;
         Nulls.param(names, "names");
         this.names = names;
     }
-    public Iterator<Member> iterator() {
+    @Override public Iterator<Member> iterator() {
         return (names.stream().map(Nulls.nonNull(it -> new Member(it))).toList()).iterator();
     }
     public static final class Member {

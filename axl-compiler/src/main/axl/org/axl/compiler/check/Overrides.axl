@@ -1,0 +1,200 @@
+package org.axl.compiler.check
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+import org.axl.compiler.JavaClasses
+import org.axl.compiler.JavaClasses.OverridableMethod
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.ast.TypeRef
+import org.axl.compiler.check.Implementations.Overridable
+
+/*
+ * A method overrides a method of a Java class or interface by its name and parameters, as a Java method without
+ * `@Override` does. One that does gets `@Override` in the Java, so that javac checks it. One that overrides nothing
+ * although a Java supertype has a method of its name with other parameter types, or one of a name close to it with
+ * the same parameters, gets a warning: a base class whose methods all have bodies, as a generated gRPC service has,
+ * would keep its own method, and the misspelled one would never be called.
+ */
+
+private val PRIMITIVES: Map<String, String> = Map.of("Int", "int", "Long", "long", "Boolean", "boolean", "Double", "double",
+    "Float", "float")
+private val BOXES: Map<String, String> = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean", "Double", "Double",
+    "Float", "Float")
+private val ARRAYS: Map<String, String> = Map.of("ByteArray", "byte[]", "CharArray", "char[]")
+
+/** A method of a Java class or interface, with the supertype written in the class that it comes through. */
+data class JavaMethod(val method: OverridableMethod, val through: TypeRef)
+
+/** The methods a class can override of the Java classes and interfaces among its supertypes; not those of the build's types. */
+fn javaMethods(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, supertypes: List<TypeRef>) -> List<JavaMethod> {
+    val result = ArrayList<JavaMethod>()
+    for (type in supertypes) {
+        if (Implementations.typeNamed(file, siblings, type.name()) == null) {
+            val library = Libraries.classNamed(file, classes, type.name())
+            if (library != null) {
+                for (m in classes.overridable(library.name())) {
+                    result.add(JavaMethod(m, type))
+                }
+            }
+        }
+    }
+    return result
+}
+
+/**
+ * Whether the method overrides one of the Java methods: the name and the parameter types, where a type variable of the
+ * Java method takes any class unless the class declares another method of that name and as many parameters, which the
+ * type arguments would tell apart.
+ */
+fn overridesJava(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Function>, typeParams: List<Decl.TypeParam>) -> Boolean {
+    if (f.isPrivate()) {
+        return false
+    }
+    val loose = (own |> filter { o -> o.name().equals(f.name()) && o.params().size() == f.params().size() } |> skip(1) |> first) == null
+    return methods |> anyMatch { m -> m.method().name().equals(f.name()) && sameParameters(f, m.method(), typeParams, loose) }
+}
+
+/**
+ * The warning for a public method of a class that overrides nothing although a Java supertype has a method of the same
+ * name and as many parameters of other types, or a method with the same parameters whose name is the case or one or two
+ * letters away; null when there is none. Methods with annotations, which frameworks call, those the build's
+ * interfaces ask for, and overloads the class declares get none.
+ */
+fn nearMiss(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Function>, typeParams: List<Decl.TypeParam>,
+            fromBuild: Overridable) -> String? {
+    if (f.isPrivate() || !f.annotations().isEmpty() || fromBuild.values().contains(f.name()) ||
+        (fromBuild.methods() |> anyMatch { m -> m.method().name().equals(f.name()) }) || overridesJava(f, methods, own, typeParams)) {
+        return null
+    }
+    val arity = f.params().size()
+    val sameName = methods |> filter { m -> m.method().name().equals(f.name()) && m.method().parameters().size() == arity }
+    if (!sameName.isEmpty()) {
+        val single = sameName.size() == 1 && (own |> filter { o -> o.name().equals(f.name()) } |> skip(1) |> first) == null
+        if (!single || (methods |> anyMatch { m -> m.method().name().equals(f.name()) && m.method().parameters().size() != arity })) {
+            return null
+        }
+        val meant = sameName.getFirst()
+        return "`" + f.name() + "` overrides nothing: `" + simpleName(meant.through().name()) + "` has `" + shown(meant.method()) +
+            "`, with other parameter types; declare the same types to override it"
+    }
+    if (methods |> anyMatch { m -> m.method().name().equals(f.name()) }) {
+        return null
+    }
+    val close = methods |> filter { m -> m.method().parameters().size() == arity && closeNames(m.method().name(), f.name()) &&
+        (own |> noneMatch { o -> o.name().equals(m.method().name()) }) && sameParameters(f, m.method(), typeParams, true) } |> first
+    return if (close == null) null else "`" + f.name() + "` overrides nothing, and `" + simpleName(close.through().name()) +
+        "` has `" + close.method().name() + "` with the same parameters; did you mean `" + close.method().name() + "`?"
+}
+
+private fn sameParameters(f: Decl.Function, m: OverridableMethod, typeParams: List<Decl.TypeParam>, loose: Boolean) -> Boolean {
+    if (m.parameters().size() != f.params().size()) {
+        return false
+    }
+    var i = 0
+    while (i < f.params().size()) {
+        val written = parameterName(f, i, typeParams)
+        if (written == null) {
+            return false
+        }
+        if (m.typeVariables().get(i)) {
+            // A type argument is a class: `Int` there is a box, which a class gets for a parameter only where Java boxes.
+            if (!loose || PRIMITIVES.containsValue(written)) {
+                return false
+            }
+        } else if (!written.equals(simpleName(m.parameters().get(i)))) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+/** The simple name of the erased Java type of a parameter, `String[]` for a `vararg` of strings; null when unknown. */
+private fn parameterName(f: Decl.Function, index: Int, typeParams: List<Decl.TypeParam>) -> String? {
+    val param = f.params().get(index)
+    val type = param.type()
+    if (type == null) {
+        return null
+    }
+    if (f.vararg() && index == f.params().size() - 1) {
+        val element = if (type.args().isEmpty()) null else type.args().getFirst()
+        val name = if (element == null) null else erasedName(element, f.typeParams(), typeParams)
+        return if (name == null) null else name + "[]"
+    }
+    return erasedName(type, f.typeParams(), typeParams)
+}
+
+private fn erasedName(type: TypeRef, own: List<Decl.TypeParam>, outer: List<Decl.TypeParam>) -> String? {
+    for (p in own) {
+        if (p.name().equals(type.name())) {
+            val bound = p.bound()
+            return if (bound == null) "Object" else erasedName(bound, List.of(), outer)
+        }
+    }
+    for (p in outer) {
+        if (p.name().equals(type.name())) {
+            val bound = p.bound()
+            return if (bound == null) "Object" else erasedName(bound, List.of(), List.of())
+        }
+    }
+    if (type.name().equals(TypeRef.ANY)) {
+        return null
+    }
+    val array = ARRAYS.get(type.name())
+    if (array != null) {
+        return array
+    }
+    val primitive = PRIMITIVES.get(type.name())
+    if (primitive != null) {
+        return if (type.nullable()) BOXES.get(type.name()) else primitive
+    }
+    return simpleName(type.name())
+}
+
+/** `java.util.Map.Entry[]` as `Entry[]`. */
+private fn simpleName(name: String) -> String {
+    val brackets = name.indexOf("[")
+    val base = if (brackets < 0) name else name.substring(0, brackets)
+    val suffix = if (brackets < 0) "" else name.substring(brackets)
+    return base.substring(base.lastIndexOf(".") + 1) + suffix
+}
+
+private fn shown(m: OverridableMethod) -> String = m.name() + "(" + String.join(", ", m.parameters() |> map { p -> simpleName(p) }) + ")"
+
+/** The case apart, or one edit apart, or two for names longer than four letters; a swap of neighbours is one edit. */
+private fn closeNames(a: String, b: String) -> Boolean {
+    val x = a.toLowerCase()
+    val y = b.toLowerCase()
+    return distance(x, y) <= (if (Math.min(x.length(), y.length()) > 4) 2 else 1)
+}
+
+private fn distance(a: String, b: String) -> Int {
+    var before = ArrayList<Int>()
+    var row = ArrayList<Int>()
+    var j = 0
+    while (j <= b.length()) {
+        row.add(j)
+        j += 1
+    }
+    var i = 1
+    while (i <= a.length()) {
+        val next = ArrayList<Int>()
+        next.add(i)
+        j = 1
+        while (j <= b.length()) {
+            val cost = if (a.charAt(i - 1) == b.charAt(j - 1)) 0 else 1
+            var d = Math.min(Math.min(row.get(j) + 1, next.get(j - 1) + 1), row.get(j - 1) + cost)
+            if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1)) {
+                d = Math.min(d, before.get(j - 2) + 1)
+            }
+            next.add(d)
+            j += 1
+        }
+        before = row
+        row = next
+        i += 1
+    }
+    return row.get(b.length())
+}

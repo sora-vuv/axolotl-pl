@@ -34,7 +34,7 @@ import java.util.function.Supplier;
     }
     public enum Toggle implements Runnable {
         ON, OFF;
-        public void run() {
+        @Override public void run() {
             System.out.println("toggle " + name().toLowerCase());
         }
     }

@@ -134,16 +134,19 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 }
                 case Decl.ClassDecl decl$3 -> {
                     checkObjectMethodNames(decl$3.methods());
+                    checkJavaOverrides(decl$3.methods(), decl$3.supertypes(), decl$3.typeParams());
                     classDecl(decl$3);
                 }
                 case Decl.EnumDecl decl$4 -> {
                     enumConstants(decl$4);
                     checkObjectMethodNames(decl$4.methods());
+                    checkJavaOverrides(decl$4.methods(), decl$4.supertypes(), List.of());
                     enumMethods(decl$4);
                 }
                 case Decl.DataClass decl$5 -> {
                     members(decl$5.fields(), "field");
                     checkObjectMethodNames(decl$5.methods());
+                    checkJavaOverrides(decl$5.methods(), decl$5.supertypes(), decl$5.typeParams());
                     dataClassMethods(decl$5);
                 }
                 case Decl.Interface decl$6 -> {
@@ -200,6 +203,23 @@ import static org.axl.compiler.check.Implementations.erasedName;
                         "`" + m.name() + "` takes the parameters of `" + meant + "` of `Object` but overrides nothing; did you mean `" +
                         meant +
                         "`?"));
+            }
+        }
+    }
+    /** Methods override by name, so a misspelled one of a Java base class compiles, and the base class keeps its own. */
+    private void checkJavaOverrides(List<Decl.Function> methods, List<TypeRef> supertypes, List<Decl.TypeParam> typeParams) {
+        if (supertypes.isEmpty()) {
+            return;
+        }
+        final var inherited = Overrides.javaMethods(file, siblings, classes, supertypes);
+        if (inherited.isEmpty()) {
+            return;
+        }
+        final var fromBuild = Implementations.overridable(file, siblings, supertypes);
+        for (final var m : methods) {
+            final var warning = Overrides.nearMiss(m, inherited, methods, typeParams, fromBuild);
+            if (warning != null) {
+                diagnostics.add(AxlDiagnostic.warning(file.path(), m.namePos().line(), m.namePos().column(), ErrorCode.SYNTAX, warning));
             }
         }
     }

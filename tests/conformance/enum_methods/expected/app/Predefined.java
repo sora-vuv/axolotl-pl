@@ -8,7 +8,7 @@ import java.util.function.Supplier;
     Predefined(String format) {
         this.format = format;
     }
-    public String get() {
+    @Override public String get() {
         return format;
     }
     public String getFormat() {

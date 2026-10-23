@@ -22,7 +22,7 @@ import java.util.Map;
             this.times = times;
             this.shouted = 0;
         }
-        public void run() {
+        @Override public void run() {
             var i = 0;
             while (i < times) {
                 shouted += 1;
@@ -35,7 +35,7 @@ import java.util.Map;
         public Recent(int limit) {
             this.limit = limit;
         }
-        public boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
+        @Override public boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
             Nulls.param(eldest, "eldest");
             return size() > limit;
         }

@@ -18,7 +18,7 @@ import java.util.Scanner;
             this.name = name;
             this.closed = false;
         }
-        public void close() {
+        @Override public void close() {
             try {
                 closed = true;
                 System.out.println("closed " + name);

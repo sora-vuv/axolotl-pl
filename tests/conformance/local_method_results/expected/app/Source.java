@@ -11,7 +11,7 @@ import java.io.Reader;
         this.text = text;
         this.pos = 0;
     }
-    public int read() {
+    @Override public int read() {
         try {
             Result.mayThrow(java.io.IOException.class);
             if (pos >= text.length()) {
@@ -24,7 +24,7 @@ import java.io.Reader;
             throw Result.passOn($ex1);
         }
     }
-    public int read(char[] buf, int off, int len) {
+    @Override public int read(char[] buf, int off, int len) {
         Nulls.param(buf, "buf");
         try {
             Result.mayThrow(java.io.IOException.class);
@@ -33,6 +33,6 @@ import java.io.Reader;
             throw Result.passOn($ex1);
         }
     }
-    public void close() {
+    @Override public void close() {
     }
 }

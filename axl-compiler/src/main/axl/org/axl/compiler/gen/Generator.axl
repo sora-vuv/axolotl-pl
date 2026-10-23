@@ -45,6 +45,8 @@ import org.axl.compiler.check.Exhaustiveness
 import org.axl.compiler.check.Frameworks
 import org.axl.compiler.check.Implementations
 import org.axl.compiler.check.Libraries
+import org.axl.compiler.check.Overrides
+import org.axl.compiler.check.Overrides.JavaMethod
 import org.axl.compiler.check.TypeInference
 import org.axl.compiler.check.Whens
 
@@ -155,6 +157,10 @@ class Generator(
     var requiredMethods: List<RequiredMethod> = List.of()
     /** The supertypes of the class, data class or enum whose methods are being emitted, which may override Java's. */
     var currentSupertypes: List<TypeRef> = List.of()
+    /** The methods of the Java supertypes of that class, data class or enum, which its methods may override. */
+    var javaOverridable: List<JavaMethod> = List.of()
+    /** The type parameters of that class or data class. */
+    var currentTypeParams: List<Decl.TypeParam> = List.of()
 
     // The type of the subject of the `when` being emitted, if the code says.
     var subjectTypeOf: TypeRef? = null
@@ -628,9 +634,13 @@ class Generator(
         val outerOverridden = overridden
         val outerRequired = requiredMethods
         val outerSupertypes = currentSupertypes
+        val outerJava = javaOverridable
+        val outerTypeParams = currentTypeParams
         overridden = Implementations.overridable(file, options.siblings(), classDecl.supertypes())
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), classDecl.supertypes())
         currentSupertypes = classDecl.supertypes()
+        javaOverridable = Overrides.javaMethods(file, options.siblings(), options.classes(), classDecl.supertypes())
+        currentTypeParams = classDecl.typeParams()
         for (method in classDecl.methods()) {
             resetCounters()
             emitFunction(method, false)
@@ -640,6 +650,8 @@ class Generator(
         overridden = outerOverridden
         requiredMethods = outerRequired
         currentSupertypes = outerSupertypes
+        javaOverridable = outerJava
+        currentTypeParams = outerTypeParams
         constructorOnly = outerConstructorOnly
         currentClass = outerClass
         currentMethods = outerMethods
@@ -1026,9 +1038,13 @@ class Generator(
         val outerOpen = inOpenClass
         inOpenClass = false
         val outerSupertypes = currentSupertypes
+        val outerJava = javaOverridable
+        val outerTypeParams = currentTypeParams
         overridden = Implementations.overridable(file, options.siblings(), supertypes)
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), supertypes)
         currentSupertypes = supertypes
+        javaOverridable = Overrides.javaMethods(file, options.siblings(), options.classes(), supertypes)
+        currentTypeParams = typeParams
         boxedFields = boxed
         currentMethods = methods
         memberTypes = members
@@ -1043,6 +1059,8 @@ class Generator(
         overridden = outerOverridden
         requiredMethods = outerRequired
         currentSupertypes = outerSupertypes
+        javaOverridable = outerJava
+        currentTypeParams = outerTypeParams
         boxedFields = outerBoxed
         inPrivateType = outerPrivate
         nullableVariables = outerVariables
@@ -1218,7 +1236,8 @@ class Generator(
         val modifier = if (isStatic) visibility(f) + " static " else if (inInterface && !f.isPrivate()) "default " else visibility(f) + " "
         val written = f.annotations() |> anyMatch { a -> a.name().equals("Override") }
         val overrides = Implementations.overrides(f, overridden) || overridesObject(f)
-        val override = if (!isStatic && !written && overrides) "@Override " else ""
+        val overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams)
+        val override = if (!isStatic && !written && (overrides || overridesJava)) "@Override " else ""
         // Java callers get no unchecked warning for a `vararg` of a type variable; it allows the annotation on a method no
         // class can override, which a default method is not, nor a method of a class that a framework's proxy overrides.
         val overridable = (inInterface || inOpenClass) && !isStatic && !f.isPrivate()

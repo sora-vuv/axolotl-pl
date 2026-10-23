@@ -16,7 +16,7 @@ import java.util.Map;
             super(Nulls.param(input, "input"));
             this.lines = 0L;
         }
-        public int read() {
+        @Override public int read() {
             try {
                 Result.mayThrow(java.io.IOException.class);
                 final int c;
@@ -34,7 +34,7 @@ import java.util.Map;
                 throw Result.passOn($ex1);
             }
         }
-        public boolean markSupported() {
+        @Override public boolean markSupported() {
             return super.markSupported();
         }
         public long lineCount() {
@@ -46,7 +46,7 @@ import java.util.Map;
         public Recent(int limit) {
             this.limit = limit;
         }
-        public boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
+        @Override public boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
             Nulls.param(eldest, "eldest");
             return size() > limit || super.removeEldestEntry(eldest);
         }

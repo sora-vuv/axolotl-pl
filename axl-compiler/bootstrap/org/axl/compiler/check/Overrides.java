@@ -1,0 +1,211 @@
+package org.axl.compiler.check;
+import axl.lang.*;
+import org.jspecify.annotations.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.axl.compiler.JavaClasses;
+import org.axl.compiler.JavaClasses.OverridableMethod;
+import org.axl.compiler.ast.Decl;
+import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.ast.TypeRef;
+import org.axl.compiler.check.Implementations.Overridable;
+
+@NullMarked public final class Overrides {
+    private Overrides() {}
+    private static final Map<String, String> PRIMITIVES = Map.of("Int", "int", "Long", "long", "Boolean", "boolean", "Double", "double",
+            "Float", "float");
+    private static final Map<String, String> BOXES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean", "Double", "Double",
+            "Float", "Float");
+    private static final Map<String, String> ARRAYS = Map.of("ByteArray", "byte[]", "CharArray", "char[]");
+    /** A method of a Java class or interface, with the supertype written in the class that it comes through. */
+    public record JavaMethod(OverridableMethod method, TypeRef through) {
+        public JavaMethod {
+            Nulls.param(method, "method");
+            Nulls.param(through, "through");
+        }
+    }
+    /** The methods a class can override of the Java classes and interfaces among its supertypes; not those of the build's types. */
+    public static List<JavaMethod> javaMethods(SourceFile file, List<SourceFile> siblings, JavaClasses classes, List<TypeRef> supertypes) {
+        Nulls.param(file, "file");
+        Nulls.param(siblings, "siblings");
+        Nulls.param(classes, "classes");
+        Nulls.param(supertypes, "supertypes");
+        final var result = new ArrayList<JavaMethod>();
+        for (final var type : supertypes) {
+            if (Implementations.typeNamed(file, siblings, type.name()) == null) {
+                final var library = Libraries.classNamed(file, classes, type.name());
+                if (library != null) {
+                    for (final var m : classes.overridable(library.name())) {
+                        result.add(new JavaMethod(m, type));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+    /**
+     * Whether the method overrides one of the Java methods: the name and the parameter types, where a type variable of the
+     * Java method takes any class unless the class declares another method of that name and as many parameters, which the
+     * type arguments would tell apart.
+     */
+    public static boolean overridesJava(Decl.Function f, List<JavaMethod> methods, List<Decl.Function> own, List<Decl.TypeParam> typeParams) {
+        Nulls.param(f, "f");
+        Nulls.param(methods, "methods");
+        Nulls.param(own, "own");
+        Nulls.param(typeParams, "typeParams");
+        if (f.isPrivate()) {
+            return false;
+        }
+        final var loose = (Nulls.first(own.stream().filter(o -> o.name().equals(f.name()) && o.params().size() == f.params().size()).skip(1).iterator())) == null;
+        return methods.stream().anyMatch(m -> m.method().name().equals(f.name()) && sameParameters(f, m.method(), typeParams, loose));
+    }
+    /**
+     * The warning for a public method of a class that overrides nothing although a Java supertype has a method of the same
+     * name and as many parameters of other types, or a method with the same parameters whose name is the case or one or two
+     * letters away; null when there is none. Methods with annotations, which frameworks call, those the build's
+     * interfaces ask for, and overloads the class declares get none.
+     */
+    public static @Nullable String nearMiss(Decl.Function f, List<JavaMethod> methods, List<Decl.Function> own, List<Decl.TypeParam> typeParams,
+            Overridable fromBuild) {
+        Nulls.param(f, "f");
+        Nulls.param(methods, "methods");
+        Nulls.param(own, "own");
+        Nulls.param(typeParams, "typeParams");
+        Nulls.param(fromBuild, "fromBuild");
+        if (f.isPrivate() || !f.annotations().isEmpty() || fromBuild.values().contains(f.name()) ||
+                (fromBuild.methods().stream().anyMatch(m -> m.method().name().equals(f.name()))) ||
+                overridesJava(f, methods, own, typeParams)) {
+            return null;
+        }
+        final var arity = f.params().size();
+        final var sameName = methods.stream().filter(m -> m.method().name().equals(f.name()) && m.method().parameters().size() == arity).toList();
+        if (!sameName.isEmpty()) {
+            final var single = sameName.size() == 1 && (Nulls.first(own.stream().filter(o -> o.name().equals(f.name())).skip(1).iterator())) == null;
+            if (!single || (methods.stream().anyMatch(m -> m.method().name().equals(f.name()) && m.method().parameters().size() != arity))) {
+                return null;
+            }
+            final var meant = sameName.getFirst();
+            return "`" + f.name() + "` overrides nothing: `" + simpleName(meant.through().name()) + "` has `" + shown(meant.method()) +
+                    "`, with other parameter types; declare the same types to override it";
+        }
+        if (methods.stream().anyMatch(m -> m.method().name().equals(f.name()))) {
+            return null;
+        }
+        final var close = Nulls.first(methods.stream().filter(m -> m.method().parameters().size() == arity && closeNames(m.method().name(), f.name()) &&
+                (own.stream().noneMatch(o -> o.name().equals(m.method().name()))) &&
+                sameParameters(f, m.method(), typeParams, true))
+                .iterator());
+        return (close == null ? null : "`" + f.name() + "` overrides nothing, and `" + simpleName(close.through().name()) +
+                "` has `" +
+                close.method().name() +
+                "` with the same parameters; did you mean `" +
+                close.method().name() +
+                "`?");
+    }
+    private static boolean sameParameters(Decl.Function f, OverridableMethod m, List<Decl.TypeParam> typeParams, boolean loose) {
+        if (m.parameters().size() != f.params().size()) {
+            return false;
+        }
+        var i = 0;
+        while (i < f.params().size()) {
+            final var written = parameterName(f, i, typeParams);
+            if (written == null) {
+                return false;
+            }
+            if (m.typeVariables().get(i)) {
+                if (!loose || PRIMITIVES.containsValue(written)) {
+                    return false;
+                }
+            } else if (!written.equals(simpleName(m.parameters().get(i)))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+    /** The simple name of the erased Java type of a parameter, `String[]` for a `vararg` of strings; null when unknown. */
+    private static @Nullable String parameterName(Decl.Function f, int index, List<Decl.TypeParam> typeParams) {
+        final var param = f.params().get(index);
+        final var type = param.type();
+        if (type == null) {
+            return null;
+        }
+        if (f.vararg() && index == f.params().size() - 1) {
+            final var element = (type.args().isEmpty() ? null : type.args().getFirst());
+            final var name = (element == null ? null : erasedName(element, f.typeParams(), typeParams));
+            return (name == null ? null : name + "[]");
+        }
+        return erasedName(type, f.typeParams(), typeParams);
+    }
+    private static @Nullable String erasedName(TypeRef type, List<Decl.TypeParam> own, List<Decl.TypeParam> outer) {
+        for (final var p : own) {
+            if (p.name().equals(type.name())) {
+                final var bound = p.bound();
+                return (bound == null ? "Object" : erasedName(bound, List.of(), outer));
+            }
+        }
+        for (final var p : outer) {
+            if (p.name().equals(type.name())) {
+                final var bound = p.bound();
+                return (bound == null ? "Object" : erasedName(bound, List.of(), List.of()));
+            }
+        }
+        if (type.name().equals(TypeRef.ANY)) {
+            return null;
+        }
+        final var array = ARRAYS.get(type.name());
+        if (array != null) {
+            return array;
+        }
+        final var primitive = PRIMITIVES.get(type.name());
+        if (primitive != null) {
+            return (type.nullable() ? BOXES.get(type.name()) : primitive);
+        }
+        return simpleName(type.name());
+    }
+    /** `java.util.Map.Entry[]` as `Entry[]`. */
+    private static String simpleName(String name) {
+        final var brackets = name.indexOf("[");
+        final var base = (brackets < 0 ? name : name.substring(0, brackets));
+        final var suffix = (brackets < 0 ? "" : name.substring(brackets));
+        return base.substring(base.lastIndexOf(".") + 1) + suffix;
+    }
+    private static String shown(OverridableMethod m) {
+        return m.name() + "(" + String.join(", ", Nulls.stream(m.parameters()).map(Nulls.nonNull(p -> simpleName(p))).toList()) + ")";
+    }
+    /** The case apart, or one edit apart, or two for names longer than four letters; a swap of neighbours is one edit. */
+    private static boolean closeNames(String a, String b) {
+        final var x = a.toLowerCase();
+        final var y = b.toLowerCase();
+        return distance(x, y) <= ((Math.min(x.length(), y.length()) > 4 ? 2 : 1));
+    }
+    private static int distance(String a, String b) {
+        var before = new ArrayList<Integer>();
+        var row = new ArrayList<Integer>();
+        var j = 0;
+        while (j <= b.length()) {
+            row.add(j);
+            j += 1;
+        }
+        var i = 1;
+        while (i <= a.length()) {
+            final var next = new ArrayList<Integer>();
+            next.add(i);
+            j = 1;
+            while (j <= b.length()) {
+                final var cost = (Nulls.same(a.charAt(i - 1), b.charAt(j - 1)) ? 0 : 1);
+                var d = Math.min(Math.min(row.get(j) + 1, next.get(j - 1) + 1), row.get(j - 1) + cost);
+                if (i > 1 && j > 1 && Nulls.same(a.charAt(i - 1), b.charAt(j - 2)) && Nulls.same(a.charAt(i - 2), b.charAt(j - 1))) {
+                    d = Math.min(d, before.get(j - 2) + 1);
+                }
+                next.add(d);
+                j += 1;
+            }
+            before = row;
+            row = next;
+            i += 1;
+        }
+        return row.get(b.length());
+    }
+}

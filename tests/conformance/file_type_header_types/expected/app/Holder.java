@@ -9,7 +9,7 @@ import java.util.function.Supplier;
     public Holder(@Nullable T first) {
         this.first = first;
     }
-    public @Nullable Item get() {
+    @Override public @Nullable Item get() {
         return (isEmpty() ? null : get(0));
     }
     public static final class Item implements Comparable<Item> {
@@ -17,7 +17,7 @@ import java.util.function.Supplier;
         public Item(int n) {
             this.n = n;
         }
-        public int compareTo(Item other) {
+        @Override public int compareTo(Item other) {
             Nulls.param(other, "other");
             return Integer.compare(n, other.n);
         }

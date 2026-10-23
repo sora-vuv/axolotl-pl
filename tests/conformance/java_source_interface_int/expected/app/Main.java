@@ -6,7 +6,7 @@ import org.jspecify.annotations.*;
     private Main() {}
     public static final class Counter implements Feed<Integer> {
         public int last = 0;
-        public Integer next() {
+        @Override public Integer next() {
             return last;
         }
         public void push(Integer item) {

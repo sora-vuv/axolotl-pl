@@ -10,7 +10,7 @@ import lib.Rows;
 @NullMarked public final class Main {
     private Main() {}
     public static final class RequestIdFilter extends Filter {
-        public void doFilterInternal(String request, Chain chain) {
+        @Override public void doFilterInternal(String request, Chain chain) {
             Nulls.param(request, "request");
             Nulls.param(chain, "chain");
             try {
@@ -24,7 +24,7 @@ import lib.Rows;
         }
     }
     public static final class IdMapper implements RowMapper<Long> {
-        public Long mapRow(Rows rs, int rowNum) {
+        @Override public Long mapRow(Rows rs, int rowNum) {
             Nulls.param(rs, "rs");
             try {
                 Result.mayThrow(java.sql.SQLException.class);
@@ -35,7 +35,7 @@ import lib.Rows;
         }
     }
     public record Job(long millis) implements Callable<Integer> {
-        public Integer call() {
+        @Override public Integer call() {
             try {
                 Thread.sleep(millis);
                 return 42;
@@ -45,7 +45,7 @@ import lib.Rows;
         }
     }
     public static final class Tracker implements AutoCloseable {
-        public void close() {
+        @Override public void close() {
             try {
                 System.out.println("closed");
             } catch (Exception $ex1) {

@@ -12,7 +12,7 @@ import java.util.List;
         String label(String prefix);
     }
     public record Money(long cents) implements Comparable<Money> {
-        public int compareTo(Money other) {
+        @Override public int compareTo(Money other) {
             Nulls.param(other, "other");
             return Long.compare(cents, other.cents());
         }

@@ -9,7 +9,7 @@ import lib.Options.Some;
 @NullMarked public final class Main {
     private Main() {}
     public static final class Length implements Mapper<String, Integer> {
-        public Integer map(String x) {
+        @Override public Integer map(String x) {
             Nulls.param(x, "x");
             return x.length();
         }

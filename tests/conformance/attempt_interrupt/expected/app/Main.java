@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit;
 @NullMarked public final class Main {
     private Main() {}
     public static final class Worker implements Runnable {
-        public void run() {
+        @Override public void run() {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(20L);

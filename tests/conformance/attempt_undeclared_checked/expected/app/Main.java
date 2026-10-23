@@ -28,7 +28,7 @@ import java.util.List;
                 throw Sneaky.sneaky(e);
             }
         }
-        public void close() {
+        @Override public void close() {
             try {
                 System.out.println("closed");
             } catch (Exception $ex1) {

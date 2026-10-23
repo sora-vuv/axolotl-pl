@@ -6,7 +6,7 @@ import static app.Stubs.when;
 @NullMarked public final class Main {
     private Main() {}
     public static final class Always implements Rule {
-        public String when() {
+        @Override public String when() {
             return "always";
         }
     }

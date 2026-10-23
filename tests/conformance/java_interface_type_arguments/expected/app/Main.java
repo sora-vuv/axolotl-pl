@@ -9,7 +9,7 @@ import lib.Selector;
     private Main() {}
     public static final class Group implements Selector {
         private @Nullable String selected = null;
-        public Result<@Nullable Void, String> select(String name) {
+        @Override public Result<@Nullable Void, String> select(String name) {
             Nulls.param(name, "name");
             if (selected != null) {
                 return new Err<>("already selected");
@@ -17,7 +17,7 @@ import lib.Selector;
             selected = name;
             return new Ok<>(null);
         }
-        public int count(List<@Nullable String> names) {
+        @Override public int count(List<@Nullable String> names) {
             Nulls.param(names, "names");
             return names.size() + names.indexOf(null);
         }

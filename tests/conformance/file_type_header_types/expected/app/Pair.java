@@ -7,11 +7,11 @@ import java.util.function.Supplier;
     public Pair {
         Nulls.param(part, "part");
     }
-    public Part get() {
+    @Override public Part get() {
         return part;
     }
     public record Part(int n) implements Comparable<Part> {
-        public int compareTo(Part other) {
+        @Override public int compareTo(Part other) {
             Nulls.param(other, "other");
             return Integer.compare(n, other.n());
         }
