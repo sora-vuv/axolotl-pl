@@ -1,5 +1,7 @@
 package org.axl.intellij.annotate;
 
+import com.intellij.openapi.application.WriteAction;
+import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
@@ -36,13 +38,14 @@ public class AxlExternalAnnotatorTest extends LightJavaCodeInsightFixtureTestCas
         }
     }
 
-    public void testChecksWithTheOptionsOfTheBuild() {
+    public void testChecksWithTheOptionsOfTheBuild() throws IOException {
         VirtualFile main = myFixture.addFileToProject("app/Main.axl", "package app\n").getVirtualFile();
         assertEquals(List.of(), AxlExternalAnnotator.optionsOf(main));
-        myFixture.addFileToProject("target/axl/axl.json", "{\"sourceRoots\": [\"app\"], \"strictNull\": true, "
-                + "\"trustedPackages\": [\"picocli\", \"lib.Legacy\"], \"allOpen\": [\"app.Proxied\"]}");
-        assertEquals(List.of("--strict-null", "--trust", "picocli,lib.Legacy", "--all-open", "app.Proxied"),
-                AxlExternalAnnotator.optionsOf(main));
+        VirtualFile description = myFixture.addFileToProject("target/axl/axl.json", "{\"sourceRoots\": [\"app\"], "
+                + "\"trustedPackages\": [\"picocli\", \"lib.Legacy\"], \"allOpen\": [\"app.Proxied\"]}").getVirtualFile();
+        assertEquals(List.of("--trust", "picocli,lib.Legacy", "--all-open", "app.Proxied"), AxlExternalAnnotator.optionsOf(main));
+        WriteAction.run(() -> VfsUtil.saveText(description, "{\"sourceRoots\": [\"app\"], \"strictNull\": false}"));
+        assertEquals(List.of("--no-strict-null"), AxlExternalAnnotator.optionsOf(main));
     }
 
     public void testChecksATestWithTheTestAndProductionRoots() throws IOException {

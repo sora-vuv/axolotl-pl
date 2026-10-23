@@ -22,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public record BuildOptions(boolean strictNull, List<String> trustedPackages, List<String> allOpen) {
 
-    public static final BuildOptions DEFAULT = new BuildOptions(false, List.of(), List.of());
+    public static final BuildOptions DEFAULT = new BuildOptions(true, List.of(), List.of());
 
     private static final List<String> DESCRIPTIONS = List.of("build/axl/axl.json", "target/axl/axl.json");
 
@@ -36,7 +36,7 @@ public record BuildOptions(boolean strictNull, List<String> trustedPackages, Lis
     /** The shape of an entry of `axl.json`, of which only these fields matter here. */
     private static final class Config {
         List<String> sourceRoots;
-        boolean strictNull;
+        boolean strictNull = true;
         List<String> trustedPackages;
         List<String> allOpen;
         List<Config> modules;

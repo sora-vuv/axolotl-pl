@@ -80,8 +80,8 @@ public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnn
     static List<String> optionsOf(VirtualFile file) {
         BuildOptions options = BuildOptions.of(file);
         List<String> result = new ArrayList<>();
-        if (options.strictNull()) {
-            result.add("--strict-null");
+        if (!options.strictNull()) {
+            result.add("--no-strict-null");
         }
         if (!options.trustedPackages().isEmpty()) {
             result.addAll(List.of("--trust", String.join(",", options.trustedPackages())));

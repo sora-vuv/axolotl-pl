@@ -37,7 +37,8 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(BuildOptions.DEFAULT, BuildOptions.of(other));
         assertNull(BuildOptions.find(other));
 
-        WriteAction.run(() -> VfsUtil.saveText(description, "{\"sourceRoots\": [\"main\"], \"strictNull\": true}"));
+        // Strict null mode is on unless the build turns it off.
+        WriteAction.run(() -> VfsUtil.saveText(description, "{\"sourceRoots\": [\"main\"]}"));
         assertEquals(new BuildOptions(true, List.of(), List.of()), BuildOptions.of(main));
         WriteAction.run(() -> VfsUtil.saveText(description, "not json"));
         assertEquals(BuildOptions.DEFAULT, BuildOptions.of(main));
@@ -68,17 +69,18 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
                     fn run() -> String = name
                 }
                 """);
-        Translator.Result plain = translation(file);
-        assertTrue(plain.unit().javaSource(), plain.unit().javaSource().contains("@Proxied public static final class Service"));
-
-        VirtualFile description = myFixture.addFileToProject("build/axl/axl.json",
-                "{\"sourceRoots\": [\"app\"], \"strictNull\": true, \"allOpen\": [\"app.Proxied\"]}").getVirtualFile();
+        // Without a description of the build, in strict null mode, where a JDK entry gives the key its type argument says.
         List<String> errors = translation(file).diagnostics().stream().filter(AxlDiagnostic::isError).map(AxlDiagnostic::message).toList();
         assertEquals(List.of("`name` would be nullable because `join` comes from Java code without nullness annotations; write "
                 + "its type: `val name: String = ...!!`, or `String?` if it may be null, or trust the package"), errors);
 
+        VirtualFile description = myFixture.addFileToProject("build/axl/axl.json",
+                "{\"sourceRoots\": [\"app\"], \"strictNull\": false}").getVirtualFile();
+        Translator.Result lenient = translation(file);
+        assertTrue(lenient.unit().javaSource(), lenient.unit().javaSource().contains("@Proxied public static final class Service"));
+
         WriteAction.run(() -> VfsUtil.saveText(description,
-                "{\"sourceRoots\": [\"app\"], \"strictNull\": true, \"trustedPackages\": [\"lib\"], \"allOpen\": [\"app.Proxied\"]}"));
+                "{\"sourceRoots\": [\"app\"], \"trustedPackages\": [\"lib\"], \"allOpen\": [\"app.Proxied\"]}"));
         Translator.Result trusted = translation(file);
         assertNotNull(trusted.diagnostics().toString(), trusted.unit());
         assertTrue(trusted.unit().javaSource(), trusted.unit().javaSource().contains("@Proxied public static class Service"));
