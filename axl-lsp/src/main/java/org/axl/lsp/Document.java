@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.WritableToken;
@@ -76,7 +77,7 @@ final class Document {
         this.options = options(module, drafts.apply(module)).withSiblings(siblings.of(module, path));
         // The declarations of the other files of the package that the file names are its imports too.
         this.ast = parsed == null ? null : SamePackage.withImports(parsed, options.siblings(), text).file();
-        this.translation = Translator.translate(sourcePath, uri, text, syntax, options);
+        this.translation = keptOpen(options, () -> Translator.translate(sourcePath, uri, text, syntax, options));
     }
 
     /** The parse the translation of a document starts with. */
@@ -149,13 +150,19 @@ final class Document {
                     lines.set(d.line() - 1, "");
                 }
             }
-            Translator.Result result = Translator.translate(sourcePath, displayPath, String.join("\n", lines), options.asDraft());
+            String draft = String.join("\n", lines);
+            Translator.Result result = keptOpen(options, () -> Translator.translate(sourcePath, displayPath, draft, options.asDraft()));
             if (result.unit() != null) {
                 return result.unit();
             }
             diagnostics = result.diagnostics();
         }
         return null;
+    }
+
+    /** A translation asks the classpath many questions, which one compiler answers. */
+    private static <T> T keptOpen(Options options, Supplier<T> work) {
+        return options.classes() instanceof JavacClasses classes ? classes.keptOpenFor(work) : work.get();
     }
 
     /** Lines as the lexer counts them, including the empty line after a final newline. */

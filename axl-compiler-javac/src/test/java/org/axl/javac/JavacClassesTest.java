@@ -50,6 +50,15 @@ class JavacClassesTest {
     }
 
     @Test
+    void answersTheQuestionsOfARunWithOneCompiler() throws Exception {
+        JavacClasses classes = JavacClasses.perQuestion(List.of(), List.of());
+        List<String> typeParameters = classes.keptOpenFor(() -> classes.shape("java.util.ArrayList").typeParameters());
+        assertEquals(List.of("E"), typeParameters);
+        assertEquals(List.of("java.io.IOException"), classes.keptOpenFor(() -> classes.thrown("java.io.Reader", "read", 0)));
+        assertTrue(classes.shape("java.util.Map.Entry").isInterface());
+    }
+
+    @Test
     void readsJavaSourcesAndCompiledClassesOfTheClasspath(@TempDir Path tmp) throws Exception {
         Path sources = Files.createDirectories(tmp.resolve("src/lib"));
         Files.writeString(sources.resolve("Feed.java"), """
