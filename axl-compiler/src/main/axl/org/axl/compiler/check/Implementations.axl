@@ -35,7 +35,7 @@ fn check(file: SourceFile, siblings: List<SourceFile>) -> List<Mismatch> {
     val problems = ArrayList<Mismatch>()
     for (decl in file.decls()) {
         if (decl is Decl.DataClass) {
-            implementer(file, siblings, decl, fieldsOf(decl.fields()), decl.supertypes(), problems)
+            implementer(file, siblings, decl, withMethods(fieldsOf(decl.fields()), decl.methods()), decl.supertypes(), problems)
         } else if (decl is Decl.ClassDecl) {
             implementer(file, siblings, decl, propertiesOf(decl), decl.supertypes(), problems)
         } else if (decl is Decl.EnumDecl) {
@@ -68,7 +68,8 @@ private fn implementer(file: SourceFile, siblings: List<SourceFile>, decl: Decl,
             } else if (field == null) {
                 problems.add(Mismatch(decl.namePos(), "`" + decl.name() + "` does not give `val " + member.name() + ": " +
                     text(required) + "`, which the interface `" + iface.name() + "` requires; add it to its " +
-                    (if (decl is Decl.EnumDecl) "fields" else "parameters")))
+                    (if (decl is Decl.EnumDecl) "fields" else "parameters") + ", or compute it in a method `fn " + member.name() +
+                    "() -> " + text(required) + "`"))
             } else {
                 compare(member.name(), field, required, iface, problems)
             }

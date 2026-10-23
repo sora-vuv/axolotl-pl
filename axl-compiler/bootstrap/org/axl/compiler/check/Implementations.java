@@ -48,7 +48,7 @@ import org.axl.compiler.ast.TypeRef;
         final var problems = new ArrayList<Mismatch>();
         for (final var decl : file.decls()) {
             if (decl instanceof Decl.DataClass decl$1) {
-                implementer(file, siblings, decl$1, fieldsOf(decl$1.fields()), decl$1.supertypes(), problems);
+                implementer(file, siblings, decl$1, withMethods(fieldsOf(decl$1.fields()), decl$1.methods()), decl$1.supertypes(), problems);
             } else if (decl instanceof Decl.ClassDecl decl$2) {
                 implementer(file, siblings, decl$2, propertiesOf(decl$2), decl$2.supertypes(), problems);
             } else if (decl instanceof Decl.EnumDecl decl$3) {
@@ -81,7 +81,12 @@ import org.axl.compiler.ast.TypeRef;
                             "`, which the interface `" +
                             iface.name() +
                             "` requires; add it to its " +
-                            ((decl instanceof Decl.EnumDecl decl$1 ? "fields" : "parameters"))));
+                            ((decl instanceof Decl.EnumDecl decl$1 ? "fields" : "parameters")) +
+                            ", or compute it in a method `fn " +
+                            member.name() +
+                            "() -> " +
+                            text(required) +
+                            "`"));
                 } else {
                     compare(member.name(), field, required, iface, problems);
                 }
