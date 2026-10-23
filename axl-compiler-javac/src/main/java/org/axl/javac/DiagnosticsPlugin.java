@@ -83,11 +83,12 @@ public final class DiagnosticsPlugin implements Plugin {
                 roots.add(Root.parse(arg));
             }
         }
-        if (!roots.isEmpty()) {
-            new AxlDiagnosticHandler(((BasicJavacTask) task).getContext(), roots, context);
-        }
+        // Before the handler, which sets the format that javac makes again when its options change.
         if (internals() && task instanceof BasicJavacTask basic) {
             showAllErrors(basic);
+        }
+        if (!roots.isEmpty()) {
+            new AxlDiagnosticHandler(((BasicJavacTask) task).getContext(), roots, context);
         }
         NullAwayReports nullAwayReports = nullAwayReports(task);
         if (nullAwayReports != null) {
