@@ -85,7 +85,7 @@ annotations as `T?`, except what it trusts:
   register a matcher for the call the mock records), and JUnit's `assertThrows`, `assertThrowsExactly` and
   `assertInstanceOf`;
 - Jackson 3 (`tools.jackson`) and 2 (`com.fasterxml.jackson`): `JsonNode.path`, `at`, `findPath`, `required`,
-  `asString` and `asText`, `values`, `properties`, `deepCopy` and the other views and copies of a node,
+  `asString()` and `asText()`, `values`, `properties`, `deepCopy` and the other views and copies of a node,
   `ObjectMapper.getTypeFactory`, `constructType`, `createObjectNode`, `valueToTree`, `writeValueAsString`, `reader`
   and `writer`, `JsonMapper.builder().build()` and the `construct` methods of `TypeFactory`; `JsonNode.get`,
   `findValue`, `stringValue`, `readValue` and `convertValue` (null for the JSON `null`) and `readTree` (null for empty
@@ -97,7 +97,13 @@ annotations as `T?`, except what it trusts:
   `getSession(false)` stay untrusted;
 - a method declared to return `Optional`, `OptionalInt`, `OptionalLong` or `OptionalDouble`, unless it is `@Nullable`;
 - the two-argument `System.getProperty`, `Properties.getProperty`, `Integer.getInteger`, `Long.getLong`,
-  `Objects.toString` and `Charset.forName`, and Javalin's `Validator.getOrDefault`, when the default is not null;
+  `Objects.toString` and `Charset.forName`, Javalin's `Validator.getOrDefault`, and Jackson's `JsonNode.asText(default)`
+  and `asString(default)`, when the default is not null;
+- the JDK's HTTP server: `HttpServer.create` and `createContext`, `HttpExchange.getRequestHeaders`,
+  `getResponseHeaders`, `getRequestURI`, `getRequestMethod`, `getHttpContext`, `getRequestBody`, `getResponseBody`,
+  `getRemoteAddress`, `getLocalAddress` and `getProtocol`, and `HttpContext.getPath`, `getServer`, `getAttributes` and
+  `getFilters`; `Headers.getFirst`, `getAttribute`, `getPrincipal`, `getExecutor`, `getHandler` and
+  `HttpServer.getAddress` (null before the server is bound) stay untrusted;
 - picocli's `CommandLine.getOut`, `getErr` and `getColorScheme` (not `CommandSpec.commandLine()`, which is null for a
   spec that no `CommandLine` wraps, or the option getters);
 - Jackson's `ObjectReader.readValues`, `MappingIterator.readAll`, `CsvMapper.builder` and `schemaFor` (the elements
@@ -151,6 +157,10 @@ The lambdas given to `forEach`, `removeIf`, `replaceAll`, `sort`, `computeIfAbse
 collection or map get the receiver's type arguments as their parameter types, and the functions given to `Optional`'s
 `ifPresent`, `ifPresentOrElse`, `map`, `flatMap`, `filter` and `or` get its value, which is never null.
 
+The value of `attempt` is checked as `X` itself: `attempt mapper.readValue(json, Post.class) else e -> throw ...` may be
+null, and in the `Result` form `!!` turns a null into an `Err`. When values of one untrusted package give three or more
+errors in a file, the first error says how to trust the package.
+
 Everything else from Java code without annotations may be null in strict mode, in particular the methods that give
 null for a missing value: `Map.get`, `Map.put`, `Queue.poll` and `peek`, `System.getProperty` and `getenv`,
 `Class.getAnnotation`, `BufferedReader.readLine`, `Matcher.group(1)`, `Path.getParent`. Jackson is trusted only for
@@ -162,7 +172,8 @@ so or is in a `@NullMarked` scope. Otherwise they follow the type arguments when
 function is trusted: a `@NullMarked` signature such as Spring's `headers(Consumer<HttpHeaders>)`, `trustedPackages`,
 or the JDK methods above (`CompletableFuture.thenApply`, `Comparator.comparing`), or the functional interface is one
 of JDBI's mappers and callbacks (`RowMapper`, `ColumnMapper`, `RowViewMapper`, `HandleCallback`, `HandleConsumer`,
-`ExtensionCallback`, `ExtensionConsumer`), which JDBI calls only with values. `CompletableFuture`'s `handle` and
+`ExtensionCallback`, `ExtensionConsumer`) or the JDK HTTP server's `HttpHandler`, which their libraries call only with
+values. `CompletableFuture`'s `handle` and
 `whenComplete`, which give null for the result or the exception, and `Map.compute`, which gives null for a missing
 value, keep nullable parameters. A type written in Axolotl states its nullness: a lambda or method reference whose
 type is a `val`, `var` or property type, a function's result type, or a parameter of an Axolotl function or
