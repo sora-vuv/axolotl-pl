@@ -18,8 +18,11 @@ import org.axl.compiler.check.Implementations.Overridable;
     private static final Map<String, String> BOXES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean", "Double", "Double",
             "Float", "Float");
     private static final Map<String, String> ARRAYS = Map.of("ByteArray", "byte[]", "CharArray", "char[]");
-    /** A method of a Java class or interface, with the supertype written in the class that it comes through. */
-    public record JavaMethod(OverridableMethod method, TypeRef through) {
+    /**
+     * A method of a Java class or interface, with the supertype written in the class that it comes through; boxes: that is a
+     * generic interface, whose type variables the class's methods take as boxes, `Integer` where `Int` is written.
+     */
+    public record JavaMethod(OverridableMethod method, TypeRef through, boolean boxes) {
         public JavaMethod {
             Nulls.param(method, "method");
             Nulls.param(through, "through");
@@ -36,8 +39,9 @@ import org.axl.compiler.check.Implementations.Overridable;
             if (Implementations.typeNamed(file, siblings, type.name()) == null) {
                 final var library = Libraries.classNamed(file, classes, type.name());
                 if (library != null) {
+                    final var boxes = !type.args().isEmpty() && library.shape().isInterface();
                     for (final var m : classes.overridable(library.name())) {
-                        result.add(new JavaMethod(m, type));
+                        result.add(new JavaMethod(m, type, boxes));
                     }
                 }
             }
@@ -58,7 +62,7 @@ import org.axl.compiler.check.Implementations.Overridable;
             return false;
         }
         final var loose = (Nulls.first(own.stream().filter(o -> o.name().equals(f.name()) && o.params().size() == f.params().size()).skip(1).iterator())) == null;
-        return methods.stream().anyMatch(m -> m.method().name().equals(f.name()) && sameParameters(f, m.method(), typeParams, loose));
+        return methods.stream().anyMatch(m -> m.method().name().equals(f.name()) && sameParameters(f, m, typeParams, loose));
     }
     /**
      * The warning for a public method of a class that overrides nothing although a Java supertype has a method of the same
@@ -94,7 +98,7 @@ import org.axl.compiler.check.Implementations.Overridable;
         }
         final var close = Nulls.first(methods.stream().filter(m -> m.method().parameters().size() == arity && closeNames(m.method().name(), f.name()) &&
                 (own.stream().noneMatch(o -> o.name().equals(m.method().name()))) &&
-                sameParameters(f, m.method(), typeParams, true))
+                sameParameters(f, m, typeParams, true))
                 .iterator());
         return (close == null ? null : "`" + f.name() + "` overrides nothing, and `" + simpleName(close.through().name()) +
                 "` has `" +
@@ -103,7 +107,8 @@ import org.axl.compiler.check.Implementations.Overridable;
                 close.method().name() +
                 "`?");
     }
-    private static boolean sameParameters(Decl.Function f, OverridableMethod m, List<Decl.TypeParam> typeParams, boolean loose) {
+    private static boolean sameParameters(Decl.Function f, JavaMethod inherited, List<Decl.TypeParam> typeParams, boolean loose) {
+        final var m = inherited.method();
         if (m.parameters().size() != f.params().size()) {
             return false;
         }
@@ -114,7 +119,7 @@ import org.axl.compiler.check.Implementations.Overridable;
                 return false;
             }
             if (m.typeVariables().get(i)) {
-                if (!loose || PRIMITIVES.containsValue(written)) {
+                if (!loose || (PRIMITIVES.containsValue(written) && !inherited.boxes())) {
                     return false;
                 }
             } else if (!written.equals(simpleName(m.parameters().get(i)))) {

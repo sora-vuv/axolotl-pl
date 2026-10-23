@@ -53,7 +53,7 @@ import java.util.function.Function;
         }
     }
     public static final class Halver implements Function<Float, Float> {
-        public Float apply(Float x) {
+        @Override public Float apply(Float x) {
             Nulls.param(x, "x");
             return x / 2;
         }

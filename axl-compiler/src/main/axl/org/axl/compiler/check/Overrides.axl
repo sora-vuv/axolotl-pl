@@ -24,8 +24,11 @@ private val BOXES: Map<String, String> = Map.of("Int", "Integer", "Long", "Long"
     "Float", "Float")
 private val ARRAYS: Map<String, String> = Map.of("ByteArray", "byte[]", "CharArray", "char[]")
 
-/** A method of a Java class or interface, with the supertype written in the class that it comes through. */
-data class JavaMethod(val method: OverridableMethod, val through: TypeRef)
+/**
+ * A method of a Java class or interface, with the supertype written in the class that it comes through; boxes: that is a
+ * generic interface, whose type variables the class's methods take as boxes, `Integer` where `Int` is written.
+ */
+data class JavaMethod(val method: OverridableMethod, val through: TypeRef, val boxes: Boolean)
 
 /** The methods a class can override of the Java classes and interfaces among its supertypes; not those of the build's types. */
 fn javaMethods(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, supertypes: List<TypeRef>) -> List<JavaMethod> {
@@ -34,8 +37,9 @@ fn javaMethods(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasse
         if (Implementations.typeNamed(file, siblings, type.name()) == null) {
             val library = Libraries.classNamed(file, classes, type.name())
             if (library != null) {
+                val boxes = !type.args().isEmpty() && library.shape().isInterface()
                 for (m in classes.overridable(library.name())) {
-                    result.add(JavaMethod(m, type))
+                    result.add(JavaMethod(m, type, boxes))
                 }
             }
         }
@@ -53,7 +57,7 @@ fn overridesJava(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Fun
         return false
     }
     val loose = (own |> filter { o -> o.name().equals(f.name()) && o.params().size() == f.params().size() } |> skip(1) |> first) == null
-    return methods |> anyMatch { m -> m.method().name().equals(f.name()) && sameParameters(f, m.method(), typeParams, loose) }
+    return methods |> anyMatch { m -> m.method().name().equals(f.name()) && sameParameters(f, m, typeParams, loose) }
 }
 
 /**
@@ -83,12 +87,13 @@ fn nearMiss(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Function
         return null
     }
     val close = methods |> filter { m -> m.method().parameters().size() == arity && closeNames(m.method().name(), f.name()) &&
-        (own |> noneMatch { o -> o.name().equals(m.method().name()) }) && sameParameters(f, m.method(), typeParams, true) } |> first
+        (own |> noneMatch { o -> o.name().equals(m.method().name()) }) && sameParameters(f, m, typeParams, true) } |> first
     return if (close == null) null else "`" + f.name() + "` overrides nothing, and `" + simpleName(close.through().name()) +
         "` has `" + close.method().name() + "` with the same parameters; did you mean `" + close.method().name() + "`?"
 }
 
-private fn sameParameters(f: Decl.Function, m: OverridableMethod, typeParams: List<Decl.TypeParam>, loose: Boolean) -> Boolean {
+private fn sameParameters(f: Decl.Function, inherited: JavaMethod, typeParams: List<Decl.TypeParam>, loose: Boolean) -> Boolean {
+    val m = inherited.method()
     if (m.parameters().size() != f.params().size()) {
         return false
     }
@@ -99,8 +104,8 @@ private fn sameParameters(f: Decl.Function, m: OverridableMethod, typeParams: Li
             return false
         }
         if (m.typeVariables().get(i)) {
-            // A type argument is a class: `Int` there is a box, which a class gets for a parameter only where Java boxes.
-            if (!loose || PRIMITIVES.containsValue(written)) {
+            // A type argument is a class: `Int` there is a box, which the method gets only where the translator boxes it.
+            if (!loose || (PRIMITIVES.containsValue(written) && !inherited.boxes())) {
                 return false
             }
         } else if (!written.equals(simpleName(m.parameters().get(i)))) {

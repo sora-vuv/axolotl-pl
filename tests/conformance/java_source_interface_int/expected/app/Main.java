@@ -9,7 +9,7 @@ import org.jspecify.annotations.*;
         @Override public Integer next() {
             return last;
         }
-        public void push(Integer item) {
+        @Override public void push(Integer item) {
             Nulls.param(item, "item");
             last = item;
         }

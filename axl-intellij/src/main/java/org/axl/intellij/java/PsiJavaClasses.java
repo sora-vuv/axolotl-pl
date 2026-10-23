@@ -79,6 +79,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private final Map<String, Optional<List<String>>> annotations = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<String>>> targets = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<String>>> thrown = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<OverridableMethod>>> overridable = new ConcurrentHashMap<>();
 
     private PsiJavaClasses(Module module, boolean tests) {
         this.project = module.getProject();
@@ -141,6 +142,11 @@ public final class PsiJavaClasses implements JavaClasses {
     public @Nullable List<String> thrown(String qualifiedName, String name, int arity) {
         return answer(thrown, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> thrownOf(cls, name, arity),
                 jdk -> jdk.thrown(qualifiedName, name, arity));
+    }
+
+    @Override
+    public List<OverridableMethod> overridable(String qualifiedName) {
+        return answer(overridable, qualifiedName, qualifiedName, PsiJavaClasses::overridableOf, jdk -> jdk.overridable(qualifiedName));
     }
 
     /**
@@ -387,6 +393,30 @@ public final class PsiJavaClasses implements JavaClasses {
                     && exception.isInheritor(o, true));
             if (!covered && !result.contains(exception.getQualifiedName())) {
                 result.add(exception.getQualifiedName());
+            }
+        }
+        return result;
+    }
+
+    /** The public and protected instance methods a subclass can override, without those of `Object` and those overridden. */
+    private static List<OverridableMethod> overridableOf(PsiClass cls) {
+        List<PsiMethod> all = Arrays.stream(cls.getAllMethods())
+                .filter(m -> !m.isConstructor() && !m.hasModifierProperty(PsiModifier.STATIC) && !m.hasModifierProperty(PsiModifier.FINAL)
+                        && (m.hasModifierProperty(PsiModifier.PUBLIC) || m.hasModifierProperty(PsiModifier.PROTECTED))
+                        && m.getContainingClass() != null
+                        && !CommonClassNames.JAVA_LANG_OBJECT.equals(m.getContainingClass().getQualifiedName()))
+                .toList();
+        List<OverridableMethod> result = new ArrayList<>();
+        for (PsiMethod method : all) {
+            if (all.stream().anyMatch(o -> o != method && overrides(o, method))) {
+                continue;
+            }
+            PsiParameter[] parameters = method.getParameterList().getParameters();
+            var found = new OverridableMethod(method.getName(),
+                    Arrays.stream(parameters).map(p -> erased(p.getType(), method)).toList(),
+                    Arrays.stream(parameters).map(p -> !(p.getType() instanceof PsiArrayType) && isTypeVariable(p.getType(), method)).toList());
+            if (!result.contains(found)) {
+                result.add(found);
             }
         }
         return result;

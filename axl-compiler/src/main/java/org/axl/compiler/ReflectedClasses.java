@@ -247,6 +247,48 @@ public final class ReflectedClasses implements JavaClasses {
         }
     }
 
+    @Override
+    public List<OverridableMethod> overridable(String qualifiedName) {
+        Class<?> type = load(qualifiedName);
+        if (type == null) {
+            return List.of();
+        }
+        try {
+            List<OverridableMethod> result = new ArrayList<>();
+            for (Method method : overridable(type)) {
+                if (method.isBridge() || method.isSynthetic() || method.getDeclaringClass() == Object.class
+                        || !Modifier.isPublic(method.getModifiers()) && !Modifier.isProtected(method.getModifiers())) {
+                    continue;
+                }
+                Type[] types = method.getGenericParameterTypes();
+                List<String> parameters = Arrays.stream(types).map(ReflectedClasses::erasedParameter).toList();
+                List<Boolean> variables = Arrays.stream(types).map(t -> t instanceof TypeVariable<?>).toList();
+                var found = new OverridableMethod(method.getName(), parameters, variables);
+                // An override in a subclass and the method it overrides are one method here.
+                if (!result.contains(found)) {
+                    result.add(found);
+                }
+            }
+            return result;
+        } catch (LinkageError | TypeNotPresentException e) {
+            return List.of();
+        }
+    }
+
+    /** As javac erases a parameter, `java.lang.String[]`, but with the name of a type variable, `T[]`. */
+    private static String erasedParameter(Type type) {
+        if (type instanceof TypeVariable<?> variable) {
+            return variable.getName();
+        }
+        if (type instanceof GenericArrayType array) {
+            return erasedParameter(array.getGenericComponentType()) + "[]";
+        }
+        if (type instanceof ParameterizedType parameterized) {
+            return erasedParameter(parameterized.getRawType());
+        }
+        return type instanceof Class<?> c ? c.getCanonicalName() : type.getTypeName();
+    }
+
     /** The instance methods of a class and its supertypes that a subclass can override. */
     private static List<Method> overridable(Class<?> type) {
         List<Method> methods = new ArrayList<>(List.of(type.getMethods()));

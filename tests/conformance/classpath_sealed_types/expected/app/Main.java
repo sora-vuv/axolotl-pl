@@ -10,7 +10,7 @@ import lib.Options.Some;
 @NullMarked public final class Main {
     private Main() {}
     public static final class Doubler implements Mapper<Integer, Integer> {
-        public Integer map(Integer x) {
+        @Override public Integer map(Integer x) {
             Nulls.param(x, "x");
             return x * 2;
         }
