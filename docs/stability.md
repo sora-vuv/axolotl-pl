@@ -18,7 +18,8 @@ libraries, and they will not change in a way that breaks code that compiles toda
 - Errors as values: `Result`, `Ok`, `Err`, `try`, `attempt` (with and without a typed handler) and `use`.
 - Pipes and their stages.
 - The Java a declaration becomes as seen from Java code: class, record, interface and enum names, method and
-  constructor signatures, and the `axl.lang` runtime classes they use (`Result`, `Ok`, `Err`, `Nulls`).
+  constructor signatures, and the `axl.lang` runtime classes they use (`Result`, `Ok`, `Err`, `ErrException`, and `Nulls` and `Attempts`, which
+  are not for direct use).
 - Error codes (`AXL001` ... `AXL104`) and what each one is about.
 - The options of `axl`, the Gradle plugin and the Maven plugin.
 
@@ -28,7 +29,7 @@ libraries, and they will not change in a way that breaks code that compiles toda
   meaning of code that compiles today.
 - The wording of messages and hints changes often; tools should read the error code, not the text.
 - Code that compiles today with a warning may become an error when the warning marks a real bug.
-- The Java the compiler writes inside a method body, the helper methods of `Nulls` that it calls and the names of
+- The Java the compiler writes inside a method body, the helper methods of `Nulls` and `Attempts` that it calls and the names of
   its temporaries (`$t1`, `loop$1`) are not an interface.
 - The formatter's layout may change in small ways; `axl fmt --check` in CI may then ask for one more run.
 

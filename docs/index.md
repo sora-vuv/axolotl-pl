@@ -25,7 +25,7 @@ fn main() {
 
 Every `.axl` file becomes one Java class that you can read, debug and call from Java. There is no
 runtime magic: the translation of every construct is listed in [the expansion table](expansion.md),
-and the only library is `axl-runtime`, five small classes.
+and the only library is `axl-runtime`, a few small classes with no dependencies besides JSpecify.
 
 ## What you get
 

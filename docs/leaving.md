@@ -11,8 +11,8 @@ tested and shipped.
 2. Copy the generated `.java` files into `src/main/java` (and `src/test/java` for test sources),
    keeping their package directories. Delete the `.axlmap` files.
 3. Delete `src/main/axl` and `src/test/axl` and remove the Axolotl plugin from the build.
-4. Keep the dependency on `org.axl:axl-runtime`, or copy its five classes (`Result`, `Ok`, `Err`,
-   `ThrowingSupplier`, `Nulls` in `axl.lang`) into your project under the same or another package.
+4. Keep the dependency on `org.axl:axl-runtime`, or copy its classes (`Result`, `Ok`, `Err`,
+   `ErrException`, `Attempts`, `ThrowingSupplier`, `ThrowingCall`, `Contract`, `Console`, `Nulls` in `axl.lang`) into your project under the same or another package.
 5. Keep Error Prone and NullAway if you want the null checks to continue; the generated classes are
    already `@NullMarked` and annotated with JSpecify.
 
@@ -25,7 +25,7 @@ reader:
   variables, `$p1` for `mapResult`. Rename them as you like.
 - `a ?: b` is `Nulls.or(a, () -> b)` and `a?.m()` is `Nulls.map(a, x -> x.m())`; both can be
   rewritten as plain conditionals.
-- `try r` is three statements: a temporary, an `if` that returns the error, and `Result.unwrap`.
+- `try r` is three statements: a temporary, an `if` that returns the error, and `Attempts.unwrap`.
 
 The output is deterministic, so a diff of the generated sources between two commits shows exactly
 what changed.

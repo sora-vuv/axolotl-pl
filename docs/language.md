@@ -745,7 +745,11 @@ fn doubled(s: String) -> Result<Int, String> {
   `mapErr({ e -> ... })`, which changes the error, and `getOrElse(fallback)`:
   `(attempt X else e -> e).getOrElse(fallback)` gives the value of `X` or `fallback` when it fails.
   `flatMap({ v -> next(v) })` chains a step that returns a `Result`, and `opt.map({ Ok(it) }).orElse(Err(e))` turns
-  an `Optional` into a `Result` where the value goes to a written `Result` type.
+  an `Optional` into a `Result` where the value goes to a written `Result` type. For a plain value, `getOrNull()`
+  gives null for an `Err`, `orElseThrow()` gives the value or throws the error (an unchecked exception as it is,
+  anything else inside an `ErrException`), and `fold({ v -> ... }, { e -> ... })` turns either case into one value.
+  Java and Kotlin callers of an Axolotl library use the same methods. Put a `fold` result in a `val` with its type
+  before passing it to an overloaded method such as `println`.
 - `attempt X else e -> throw Y` gives the value of `X` itself, not a `Result`: a failure of `X` is
   a bug here, so `Y`, a `RuntimeException`, is thrown instead. This is how a Java method that
   declares a checked exception is called where no `Result` is wanted, such as in a test:
