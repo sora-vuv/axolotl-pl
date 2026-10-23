@@ -1536,8 +1536,10 @@ final class NullChecker implements TaskListener {
                 return;
             }
             int before = reports.size();
-            reportValue(result, result, isNullMarked(iface), ", but the lambda must not return null: " + name
-                    + " returns `" + typeName(returned) + "` here");
+            // `Nulls.nonNull` wraps the lambda of a pipe's `map` whose elements go where null is not allowed.
+            String wanted = iface.getQualifiedName().contentEquals("axl.lang.Nulls.NonNullFunction")
+                    ? "the elements of `map` are `" + typeName(returned) + "` here" : name + " returns `" + typeName(returned) + "` here";
+            reportValue(result, result, isNullMarked(iface), ", but the lambda must not return null: " + wanted);
             if (parent.getLeaf() instanceof MethodInvocationTree call
                     && trees.getElement(parent) instanceof ExecutableElement callee) {
                 int index = call.getArguments().indexOf(lambda.getLeaf());
