@@ -39,6 +39,7 @@ public final class SourceParser {
     private static final int MAX_CONSTANT_BYTES = 65535;
 
     private static final Pattern TEMPLATE = Pattern.compile("(?<!\\\\)\\$(\\{|[A-Za-z_]\\w*)");
+    private static final Pattern BRACED_TEMPLATE = Pattern.compile("(?<!\\\\)\\$\\{");
 
     // The words the lexer takes as keywords, read from its vocabulary.
     private static final Set<String> LEXER_KEYWORDS = IntStream.rangeClosed(1, AxolotlLexer.VOCABULARY.getMaxTokenType())
@@ -749,7 +750,6 @@ public final class SourceParser {
         return "unexpected `" + token + "`";
     }
 
-    /** Kotlin's `"${a + b}"` and `"Hello, $name"`; a string that is only `"$t"` is more likely meant as it is. */
     /**
      * The annotations of a file, whose strings are read by frameworks: `${...}` there is a placeholder, as in Spring's
      * `@Value("${app.zone:UTC}")`, not a template.
@@ -769,6 +769,7 @@ public final class SourceParser {
                 && token.getTokenIndex() <= n.getStop().getTokenIndex());
     }
 
+    /** Kotlin's `"Hello, $name"`; a string that is only `"$t"` is more likely meant as it is. */
     private static boolean looksLikeTemplate(String literal) {
         String inner = literal.substring(1, literal.length() - 1);
         Matcher template = TEMPLATE.matcher(inner);
@@ -1072,8 +1073,15 @@ public final class SourceParser {
                 diagnostics.add(AxlDiagnostic.error(path, token.getLine(), token.getCharPositionInLine() + 1,
                         ErrorCode.DOLLAR_IN_NAME, "`$` is not allowed in names: `" + token.getText() + "`"));
             }
-            if (token.getType() == AxolotlLexer.STRING_LITERAL && looksLikeTemplate(token.getText())
-                    && !within(annotations, token)) {
+            if (token.getType() != AxolotlLexer.STRING_LITERAL || within(annotations, token)) {
+                continue;
+            }
+            // `${...}` is never meant as text, while `$` before a word may be a price or shell text.
+            if (BRACED_TEMPLATE.matcher(token.getText()).find()) {
+                diagnostics.add(AxlDiagnostic.error(path, token.getLine(), token.getCharPositionInLine() + 1,
+                        ErrorCode.SYNTAX, "Axolotl has no string templates, so `${...}` would stay in the text; "
+                                + "join the parts with `+`: `\"value is \" + x`; to keep `${` as text, write `\\u0024{`"));
+            } else if (looksLikeTemplate(token.getText())) {
                 diagnostics.add(AxlDiagnostic.warning(path, token.getLine(), token.getCharPositionInLine() + 1,
                         ErrorCode.SYNTAX, "Axolotl has no string templates, so `$` stays in the text; "
                                 + "join the parts with `+`: `\"value is \" + x`"));

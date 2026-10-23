@@ -1,0 +1,10 @@
+package app
+
+// `${...}` is a Kotlin string template, which would print as it is written; `$` before a name only gets a warning,
+// since prices and shell text have it, and `\u0024{` keeps `${` as text.
+fn main() {
+    val moves = 3
+    println("moves: ${moves}")
+    println("cost: $5, user: $USER")
+    println("\u0024{HOME}")
+}

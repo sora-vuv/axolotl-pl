@@ -11,7 +11,7 @@ import org.jspecify.annotations.*;
             this.zone = zone;
         }
         @Setting(value = "${jobs.delay:PT1M}") public String report() {
-            return "${zone}";
+            return "at $zone";
         }
     }
     public static void main(String[] args) {

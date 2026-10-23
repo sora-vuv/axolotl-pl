@@ -602,14 +602,14 @@ class AxlBuildTest {
                 fn main() {
                     val name = "a"
                     println("Hello, $name" + name)
-                    println("${name.length()}")
+                    println("$name.length()")
                     println("$t")
                     println("costs $5")
                 }
 
                 fn greet(a: Int, b: Int) {
                     val unread = 1
-                    println("$a + ${a + b}")
+                    println("$a + $b")
                 }
                 """);
         String template = "Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: "
