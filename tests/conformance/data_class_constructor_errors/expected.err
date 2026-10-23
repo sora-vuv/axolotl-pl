@@ -1,0 +1,10 @@
+AXL001 app/Body.axl:4:28: error: a constructor has no body: it passes its values on to the class's parameters, as in `constructor(name: String) = this(name, 0)`
+AXL001 app/Main.axl:4:29: error: `this(...)` passes 2 values, but no constructor of `Range` takes 2: the fields (`low`, `high`, `label`) take 3, the other constructors 1 or 3
+AXL010 app/Main.axl:7:5: error: Java cannot tell this constructor from the canonical one, which takes all the fields: the parameter types are the same once `?` and type arguments are left out; give it other parameters, or create the object in a function of the file
+AXL001 app/Main.axl:7:46: error: `this(...)` passes 4 values, but no constructor of `Range` takes 4: the fields (`low`, `high`, `label`) take 3, the other constructors 1 or 3
+AXL010 app/Main.axl:9:5: error: Java cannot tell this constructor from the canonical one, which takes all the fields: the parameter types are the same once `?` and type arguments are left out; give it other parameters, or create the object in a function of the file
+AXL001 app/Main.axl:19:30: error: `this(...)` leads back to this constructor through the one at line 21, so the fields are never set; let one of these constructors pass its values to the canonical constructor
+AXL001 app/Main.axl:21:49: error: `this(...)` leads back to this constructor through the one at line 19, so the fields are never set; let one of these constructors pass its values to the canonical constructor
+AXL001 app/Main.axl:25:28: error: `this(...)` calls this same constructor, so the fields are never set; pass the values to the canonical constructor or to another constructor
+AXL010 app/Main.axl:29:5: error: Java cannot tell this constructor from the canonical one, which takes all the fields: the parameter types are the same once `?` and type arguments are left out; give it other parameters, or create the object in a function of the file
+AXL001 app/Skipped.axl:4:30: error: a constructor passes its values on to the class's parameters with `this(...)`, as in `constructor(name: String) = this(name, 0)`

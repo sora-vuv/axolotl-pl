@@ -10,17 +10,31 @@ import java.util.List;
     private Main() {}
     public sealed interface Problem {}
     public record BadDate(String text) implements Problem {
+        /** Creates the record, checking the values of its fields. */
         public BadDate {
             Nulls.param(text, "text");
         }
+        /**
+         * Returns a copy with {@code text} set to the given value.
+         *
+         * @param text the new value
+         * @return the copy
+         */
         public BadDate withText(String text) {
             return new BadDate(text);
         }
     }
     public record TooEarly(LocalDate date) implements Problem {
+        /** Creates the record, checking the values of its fields. */
         public TooEarly {
             Nulls.param(date, "date");
         }
+        /**
+         * Returns a copy with {@code date} set to the given value.
+         *
+         * @param date the new value
+         * @return the copy
+         */
         public TooEarly withDate(LocalDate date) {
             return new TooEarly(date);
         }

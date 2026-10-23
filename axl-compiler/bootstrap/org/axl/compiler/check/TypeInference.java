@@ -262,7 +262,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                         candidates.add(decl$2);
                     }
                 }
-                final var type = (candidates.size() == 1 ? candidates.getFirst().returnType() : null);
+                final var type = (candidates.size() == 1 && candidates.getFirst().typeParams().isEmpty() ? candidates.getFirst().returnType() : null);
                 return (type == null ? null : asWrittenHere(type, sibling));
             }
         }

@@ -30,13 +30,26 @@ import java.util.List;
         }
     }
     public record Person(String name, List<String> tags) implements Named {
+        /** Creates the record, checking the values of its fields. */
         public Person {
             Nulls.param(name, "name");
             Nulls.elements(tags, "tags");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Person withName(String name) {
             return new Person(name, tags);
         }
+        /**
+         * Returns a copy with {@code tags} set to the given value.
+         *
+         * @param tags the new value
+         * @return the copy
+         */
         public Person withTags(List<String> tags) {
             return new Person(name, tags);
         }
@@ -79,6 +92,12 @@ import java.util.List;
         }
     }
     public record Square(double side) implements Shape {
+        /**
+         * Returns a copy with {@code side} set to the given value.
+         *
+         * @param side the new value
+         * @return the copy
+         */
         public Square withSide(double side) {
             return new Square(side);
         }
@@ -87,6 +106,12 @@ import java.util.List;
         }
     }
     public record Dot(int x) implements Shape {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Dot withX(int x) {
             return new Dot(x);
         }

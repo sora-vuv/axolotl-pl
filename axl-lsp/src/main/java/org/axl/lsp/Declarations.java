@@ -96,9 +96,9 @@ final class Declarations {
         }
         int dot = qualifiedName.lastIndexOf('.');
         String outerName = dot < 0 ? "" : qualifiedName.substring(0, dot);
-        String holder = "." + Generator.PRIVATE_TYPES;
+        String holder = Generator.PRIVATE_TYPES;
         if (outerName.endsWith(holder)) {
-            // The private types of an interface's file are nested in a class nested in the interface.
+            // The private types of an interface's file are nested in a class beside the interface.
             outerName = outerName.substring(0, outerName.length() - holder.length());
         }
         Document outer = dot < 0 ? null : axlFile(module, outerName);
@@ -219,7 +219,8 @@ final class Declarations {
             if (decl instanceof Decl.ClassDecl classDecl && pos.equals(classDecl.constructorPos())) {
                 return new Found(document, pos, Hovers.primaryConstructor(classDecl));
             }
-            List<Decl.Constructor> constructors = decl instanceof Decl.ClassDecl classDecl ? classDecl.constructors() : List.of();
+            List<Decl.Constructor> constructors = decl instanceof Decl.ClassDecl classDecl ? classDecl.constructors()
+                    : decl instanceof Decl.DataClass data ? data.constructors() : List.of();
             for (Decl.Constructor constructor : constructors) {
                 if (constructor.namePos().equals(pos)) {
                     return new Found(document, pos, Hovers.constructor(constructor));

@@ -10,23 +10,49 @@ import java.util.List;
         int position();
     }
     public record Insert(int position, List<String> lines) implements Delta {
+        /** Creates the record, checking the values of its fields. */
         public Insert {
             Nulls.elements(lines, "lines");
         }
+        /**
+         * Returns a copy with {@code position} set to the given value.
+         *
+         * @param position the new value
+         * @return the copy
+         */
         public Insert withPosition(int position) {
             return new Insert(position, lines);
         }
+        /**
+         * Returns a copy with {@code lines} set to the given value.
+         *
+         * @param lines the new value
+         * @return the copy
+         */
         public Insert withLines(List<String> lines) {
             return new Insert(position, lines);
         }
     }
     public record Delete(int position, List<String> lines) implements Delta {
+        /** Creates the record, checking the values of its fields. */
         public Delete {
             Nulls.elements(lines, "lines");
         }
+        /**
+         * Returns a copy with {@code position} set to the given value.
+         *
+         * @param position the new value
+         * @return the copy
+         */
         public Delete withPosition(int position) {
             return new Delete(position, lines);
         }
+        /**
+         * Returns a copy with {@code lines} set to the given value.
+         *
+         * @param lines the new value
+         * @return the copy
+         */
         public Delete withLines(List<String> lines) {
             return new Delete(position, lines);
         }
@@ -36,13 +62,26 @@ import java.util.List;
         @Nullable String label();
     }
     public record Entry(String key, String label) implements Keyed<String> {
+        /** Creates the record, checking the values of its fields. */
         public Entry {
             Nulls.param(key, "key");
             Nulls.param(label, "label");
         }
+        /**
+         * Returns a copy with {@code key} set to the given value.
+         *
+         * @param key the new value
+         * @return the copy
+         */
         public Entry withKey(String key) {
             return new Entry(key, label);
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Entry withLabel(String label) {
             return new Entry(key, label);
         }

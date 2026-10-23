@@ -1,0 +1,13 @@
+package app
+
+import java.util.List
+
+sealed interface Outcome<T : Object> {
+    val history: List<String>
+
+    fn attempts() -> Int = history.size()
+}
+
+data class Success<T : Object>(val value: T, val history: List<String>) : Outcome<T>
+
+data class GaveUp<T : Object>(val message: String, val history: List<String>) : Outcome<T>

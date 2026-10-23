@@ -1,0 +1,15 @@
+package app
+
+// A word of Axolotl is a name between backticks, wherever a name stands; Java and Kotlin callers see `attempt`.
+class Doubling : Backoff {
+    fn delayMillis(`attempt`: Int) -> Long = 100L * `attempt`
+}
+
+fn pick(`when`: Int, `val`: Int) -> Int = `when` + `val`
+
+fn main() {
+    val backoff: Backoff = Doubling()
+    println(backoff.delayMillis(3))
+    println(pick(1, 2))
+    println(Names.of())
+}

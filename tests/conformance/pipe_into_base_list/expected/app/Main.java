@@ -7,14 +7,27 @@ import java.util.List;
     private Main() {}
     public sealed interface Token {}
     public record Num(int n) implements Token {
+        /**
+         * Returns a copy with {@code n} set to the given value.
+         *
+         * @param n the new value
+         * @return the copy
+         */
         public Num withN(int n) {
             return new Num(n);
         }
     }
     public record Word(String w) implements Token {
+        /** Creates the record, checking the values of its fields. */
         public Word {
             Nulls.param(w, "w");
         }
+        /**
+         * Returns a copy with {@code w} set to the given value.
+         *
+         * @param w the new value
+         * @return the copy
+         */
         public Word withW(String w) {
             return new Word(w);
         }

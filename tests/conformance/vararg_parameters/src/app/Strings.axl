@@ -76,3 +76,10 @@ enum Level : Shout {
 
 // The elements of a List<String> are the values of `Object...`, not one array of strings.
 fn objects(vararg values: Object) -> Int = values.size()
+
+/**
+ * The lengths of the words, each with the number of words added.
+ *
+ * @param words the words, as many as there are
+ */
+fn lengths(vararg words: String) -> List<Int> = words |> map { w -> w.length() + words.size() }

@@ -7,12 +7,25 @@ import org.jspecify.annotations.*;
     public record Order(
             String id,
             int total) {
+        /** Creates the record, checking the values of its fields. */
         public Order {
             Nulls.param(id, "id");
         }
+        /**
+         * Returns a copy with {@code id} set to the given value.
+         *
+         * @param id the new value
+         * @return the copy
+         */
         public Order withId(String id) {
             return new Order(id, total);
         }
+        /**
+         * Returns a copy with {@code total} set to the given value.
+         *
+         * @param total the new value
+         * @return the copy
+         */
         public Order withTotal(int total) {
             return new Order(id, total);
         }

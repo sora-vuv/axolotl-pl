@@ -1,0 +1,19 @@
+package app
+
+data class Range(val low: Int, val high: Int) {
+    constructor(text: String) = this(text.length(), low)
+
+    constructor(flag: Boolean) = this(if (flag) 1 else 2, Other.count())
+
+    private constructor(n: Long) = this(1, 2)
+
+    constructor(a: Double, b: Double) = this("x")
+
+    fn stretch() -> Range = Range(5L)
+}
+
+fn main() {
+    println(Range("ab"))
+    println(Range(3L))
+    println(Range(1, 2, 3))
+}

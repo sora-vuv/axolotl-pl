@@ -151,11 +151,12 @@ annotationValue
     ;
 
 // `data class Point(val x: Int, val y: Int) : Shape`; `data` is a word only here.
-// A body holds methods, for the interfaces the data class implements, such as `Comparable`, and an `init` block.
+// A body holds methods, for the interfaces the data class implements, such as `Comparable`, an `init` block and
+// constructors that pass their values on to the fields.
 // The fields of a data class, an enum or a class may end with a comma, as a list written one per line does in Kotlin.
 dataClassDecl
     : annotation* PRIVATE? {_input.LT(1).getText().equals("data")}? IDENTIFIER CLASS identifier typeParams?
-      LPAREN (field (COMMA field)* COMMA?)? RPAREN (COLON type (COMMA type)*)? (LBRACE (functionDecl | initBlock)* RBRACE)?
+      LPAREN (field (COMMA field)* COMMA?)? RPAREN (COLON type (COMMA type)*)? (LBRACE (functionDecl | initBlock | constructorDecl)* RBRACE)?
     ;
 // `init { if (units < 0) { throw ... } }`: Java's compact canonical constructor, which checks the values before the fields
 // are set; `init` is a word only here.
@@ -204,14 +205,19 @@ classParam
     ;
 
 // `constructor(opt: String?) = this(opt, null)`: another constructor, which passes its values on to the parameters;
-// `constructor` is a word only here. `late var spec: CommandSpec` is a property a framework sets after the object is
+// `constructor` is a word only here.
+constructorDecl
+    : annotation* PRIVATE? {_input.LT(1).getText().equals("constructor")}? IDENTIFIER
+      LPAREN (param (COMMA param)*)? RPAREN functionBody
+    ;
+
+// `late var spec: CommandSpec` is a property a framework sets after the object is
 // made; `late` is a word only here, and the parser takes `val`, a missing type or a value to say what is wrong.
 classMember
     : annotation* PRIVATE? (VAL | VAR) identifier (COLON type)? ASSIGN expression SEMI?   # propertyMember
     | annotation* PRIVATE? {_input.LT(1).getText().equals("late") && (_input.LT(2).getType() == VAR || _input.LT(2).getType() == VAL)}?
       IDENTIFIER (VAL | VAR) identifier (COLON type)? (ASSIGN expression)? SEMI?        # lateMember
-    | annotation* PRIVATE? {_input.LT(1).getText().equals("constructor")}? IDENTIFIER
-      LPAREN (param (COMMA param)*)? RPAREN functionBody                      # constructorMember
+    | constructorDecl                                                         # constructorMember
     | functionDecl                                                            # methodMember
     ;
 

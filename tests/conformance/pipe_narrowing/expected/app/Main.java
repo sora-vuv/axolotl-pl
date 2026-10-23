@@ -9,34 +9,73 @@ import java.util.List;
         String name();
     }
     public record Circle(String name, double radius) implements Shape {
+        /** Creates the record, checking the values of its fields. */
         public Circle {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Circle withName(String name) {
             return new Circle(name, radius);
         }
+        /**
+         * Returns a copy with {@code radius} set to the given value.
+         *
+         * @param radius the new value
+         * @return the copy
+         */
         public Circle withRadius(double radius) {
             return new Circle(name, radius);
         }
     }
     public record Square(String name, double side) implements Shape {
+        /** Creates the record, checking the values of its fields. */
         public Square {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Square withName(String name) {
             return new Square(name, side);
         }
+        /**
+         * Returns a copy with {@code side} set to the given value.
+         *
+         * @param side the new value
+         * @return the copy
+         */
         public Square withSide(double side) {
             return new Square(name, side);
         }
     }
     public record Member(String name, @Nullable String email) {
+        /** Creates the record, checking the values of its fields. */
         public Member {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Member withName(String name) {
             return new Member(name, email);
         }
+        /**
+         * Returns a copy with {@code email} set to the given value.
+         *
+         * @param email the new value
+         * @return the copy
+         */
         public Member withEmail(@Nullable String email) {
             return new Member(name, email);
         }

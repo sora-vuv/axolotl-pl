@@ -1,0 +1,6 @@
+package app
+
+fn count() -> Int {
+    val attempt = 1
+    return 1
+}

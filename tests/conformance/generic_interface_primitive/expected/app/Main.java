@@ -39,6 +39,12 @@ import java.util.HashMap;
         }
     }
     public record Vec(double x) implements Scalable<Double> {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Vec withX(double x) {
             return new Vec(x);
         }

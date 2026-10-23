@@ -15,11 +15,21 @@ public final class JavaMain {
         System.out.println(Strings.count("a", null));
         Strings.Shout java = words -> String.join("/", words);
         System.out.println(java.twice("j", "k"));
+        System.out.println(Strings.lengths("ab", "c") + " " + parameterName());
         expectNull(() -> Strings.join("-", "a", null));
         expectNull(() -> Strings.join("-", (String[]) null));
         expectNull(() -> Strings.sum((int[]) null));
         expectNull(() -> new Strings.Tags("a", null));
         expectNull(() -> Strings.count((String[]) null));
+    }
+
+    /** A vararg parameter keeps the name it has in Axolotl, which Javadoc and Kotlin callers see. */
+    private static String parameterName() {
+        try {
+            return Strings.class.getMethod("lengths", String[].class).getParameters()[0].getName();
+        } catch (NoSuchMethodException e) {
+            return e.toString();
+        }
     }
 
     private static void expectNull(Runnable call) {

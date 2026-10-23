@@ -9,14 +9,27 @@ import java.util.Optional;
     private Main() {}
     public sealed interface Problem {}
     public record NotFound(long id) implements Problem {
+        /**
+         * Returns a copy with {@code id} set to the given value.
+         *
+         * @param id the new value
+         * @return the copy
+         */
         public NotFound withId(long id) {
             return new NotFound(id);
         }
     }
     public record TooLong(String name) implements Problem {
+        /** Creates the record, checking the values of its fields. */
         public TooLong {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public TooLong withName(String name) {
             return new TooLong(name);
         }

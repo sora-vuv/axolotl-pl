@@ -57,8 +57,8 @@ private val LATE_INIT: String = "NullAway.Init"
 private val BOXED_NAMES: Map<String, String> = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
     "Double", "Double", "Float", "Float")
 // The buffers that Java's input and output read into and write from.
-/** The class nested in an interface that holds the private types of its file. */
-val PRIVATE_TYPES: String = "Private$"
+/** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
+val PRIVATE_TYPES: String = "$Private"
 
 private val ARRAY_NAMES: Map<String, String> = Map.of("ByteArray", "byte", "CharArray", "char")
 
@@ -146,7 +146,7 @@ class Generator(
     val arrayArguments: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
     // Those of them whose element class has type parameters, which a raw `new Map.Entry[0]` would lose.
     val genericArrayArguments: Set<Expr> = Collections.newSetFromMap(IdentityHashMap<Expr, Boolean>())
-    // The `vararg` parameters of the constructor being emitted, with the list each read of one stands for.
+    // The `vararg` parameters of the function or constructor being emitted, with the list each read of one stands for.
     val varargReads: HashMap<String, String> = HashMap<String, String>()
     // `attempt f() else e -> continue` at the end of a loop's body, whose `continue` Java would call redundant.
     val lastContinues: Set<Stmt> = Collections.newSetFromMap(IdentityHashMap<Stmt, Boolean>())
@@ -266,8 +266,21 @@ class Generator(
             em.line(imp.pos().line(), keyword + imp.name() + ";")
         }
         val held = file.decls() |> filter { d -> isHeld(d) }
-        for (decl in held) {
-            em.line(0, "import " + packageName + "." + file.className() + "." + PRIVATE_TYPES + "." + decl.name() + ";")
+        if (!held.isEmpty()) {
+            val holder = packageName + "." + holderName()
+            val functions = LinkedHashSet<String>()
+            for (decl in held) {
+                if (decl is Decl.Function) {
+                    functions.add(decl.name())
+                } else {
+                    em.line(0, "import " + holder + "." + decl.name() + ";")
+                }
+            }
+            for (name in functions) {
+                em.line(0, "import static " + holder + "." + name + ";")
+            }
+            // The held types and functions see the rest of the file as they would nested in it.
+            em.line(0, "import static " + packageName + "." + file.className() + ".*;")
         }
         em.blank()
         val fileType = typeOfFile()
@@ -284,27 +297,46 @@ class Generator(
                 emitDecl(decl)
             }
         }
-        if (!held.isEmpty()) {
-            emitHeld(held)
-        }
         if (!probed.isEmpty()) {
             emitProbe()
         }
         em.dedent()
         em.line(0, "}")
+        if (!held.isEmpty()) {
+            emitHeld(held)
+        }
     }
 
     /**
-     * The members of a Java interface are public, so the private types of an interface's file are package-private
-     * types of a class nested in it, which the imports name: they still see the rest of the file, and other
-     * packages cannot see them.
+     * The members of a Java interface are public, so the private types of an interface's file, and the private functions
+     * that they may call, are members of a package-private class beside the interface, which the imports name: they still
+     * see the rest of the file, and other packages cannot see them.
      */
-    private fn isHeld(decl: Decl) -> Boolean = decl.isPrivate() && isTypeDecl(decl) && typeOfFile() is Decl.Interface
+    private fn isHeld(decl: Decl) -> Boolean =
+        decl.isPrivate() && typeOfFile() is Decl.Interface && (isTypeDecl(decl) || (decl is Decl.Function && hasHeldTypes()))
+
+    /**
+     * `Listener::twice` and `Listener.twice(5)` name a private function of an interface's file through the file's
+     * class; it is a member of the class beside the interface.
+     */
+    private fn heldQualifier(base: Expr, name: String, code: String) -> String {
+        val held = base is Expr.Name && base.name().equals(file.className()) &&
+            (file.decls() |> anyMatch { d -> d is Decl.Function && isHeld(d) && d.name().equals(name) })
+        return if (held) holderName() else code
+    }
+
+    private fn firstStep(chain: Chains.Chain) -> String = if (chain.steps().isEmpty()) "" else chain.steps().getFirst().name()
+
+    private fn hasHeldTypes() -> Boolean = typeOfFile() is Decl.Interface && (file.decls() |> anyMatch { d -> d.isPrivate() && isTypeDecl(d) })
+
+    /** `Config$Private`: the name keeps the class files of the file together, which the line maps look for by the name of the file's class. */
+    private fn holderName() -> String = file.className() + PRIVATE_TYPES
 
     private fn emitHeld(held: List<Decl>) {
-        em.line(0, "final class " + PRIVATE_TYPES + " {")
+        em.blank()
+        em.line(0, "@SuppressWarnings(\"MultipleTopLevelClasses\") @NullMarked final class " + holderName() + " {")
         em.indent()
-        em.line(0, "private " + PRIVATE_TYPES + "() {}")
+        em.line(0, "private " + holderName() + "() {}")
         holding = true
         for (decl in held) {
             resetCounters()
@@ -335,18 +367,31 @@ class Generator(
      * A record documents its components with `@param`. The lines map to the line of the declaration, where a warning
      * about the Javadoc belongs.
      */
-    private fn emitDoc(pos: Pos, fields: List<Expr.Param>) {
+    private fn emitDoc(pos: Pos, fields: List<Expr.Param>) = emitDoc(pos, fields, List.of())
+
+    /** typeParams: those of a data class, which get the `@param <T>` that Javadoc asks for where the comment has none. */
+    private fn emitDoc(pos: Pos, fields: List<Expr.Param>, typeParams: List<Decl.TypeParam>) {
         val lines = ArrayList<String>()
         val doc = file.docs().get(pos)
         if (doc != null) {
             lines.addAll(doc.lines().toList())
         }
+        val tags = ArrayList<String>()
         for (f in fields) {
             val field = file.docs().get(f.pos())
             if (field != null) {
-                lines.addAll(("@param " + f.name() + " " + field).lines().toList())
+                tags.addAll(("@param " + f.name() + " " + field).lines().toList())
             }
         }
+        if (doc != null || !tags.isEmpty()) {
+            for (t in typeParams) {
+                val written = "@param <" + t.name() + ">"
+                if (lines |> noneMatch { l -> l.stripLeading().startsWith(written) }) {
+                    lines.add(written + " the type parameter")
+                }
+            }
+        }
+        lines.addAll(tags)
         if (lines.isEmpty()) {
             return
         }
@@ -422,7 +467,8 @@ class Generator(
         val marked = "@NullMarked " + annotations(fileType.annotations() |> map { a -> headerAnnotation(a) })
         val typeParams = headerTypeParams(typeParamsOf(fileType))
         val supertypes = supertypesOf(fileType) |> map { t -> headerType(t) }
-        emitDoc(fileType.pos(), if (fileType is Decl.DataClass) fileType.fields() else List.of())
+        emitDoc(fileType.pos(), if (fileType is Decl.DataClass) fileType.fields() else List.of(),
+            if (fileType is Decl.DataClass) fileType.typeParams() else List.of())
         if (fileType is Decl.DataClass) {
             em.line(line, marked + "public record " + fileType.name() + typeParamList(typeParams) + "(" +
                 parameters(fileType.fields(), line, boxedFieldsOf(fileType)) + ")" +
@@ -770,14 +816,25 @@ class Generator(
         }
         em.dedent()
         em.line(line, "}")
-        for (k in classDecl.constructors()) {
+        emitDelegatingConstructors(classDecl.name(), classDecl.constructors(), classDecl.typeParams())
+        if (needsEmptyConstructor(classDecl)) {
+            emitEmptyConstructor(classDecl)
+        }
+    }
+
+    /**
+     * `constructor(a: String) = this(a, 0)`: the constructors of a class or a data class that pass their values on, which
+     * the type's own checks and fields come after.
+     */
+    private fn emitDelegatingConstructors(name: String, constructors: List<Decl.Constructor>, typeParams: List<Decl.TypeParam>) {
+        for (k in constructors) {
             val start = k.pos().line()
             val visibility = if (k.isPrivate()) "private " else "public "
             val rest = if (k.vararg()) k.params().getLast() else null
-            val safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams())
+            val safe = rest != null && !reifiable(Decl.elementType(rest), typeParams)
             emitDoc(k.pos(), List.of())
-            em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + classDecl.name() + "(" +
-                parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name() + "$") + ") {")
+            em.line(start, annotations(k.annotations()) + (if (safe) "@SafeVarargs " else "") + visibility + name + "(" +
+                parameters(k.params(), start, Set.of(), if (rest == null) null else rest.name()) + ") {")
             em.indent()
             resetCounters()
             localTypes.clear()
@@ -800,9 +857,6 @@ class Generator(
             emitParamChecks(start, ArrayList<String>(pending))
             em.dedent()
             em.line(start, "}")
-        }
-        if (needsEmptyConstructor(classDecl)) {
-            emitEmptyConstructor(classDecl)
         }
     }
 
@@ -936,9 +990,9 @@ class Generator(
         val head = annotations(dataClass.annotations()) + typeModifiers(dataClass, "record") + " " + dataClass.name() +
             typeParamList(dataClass.typeParams()) + "(" + parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) + ")" +
             typeList(" implements ", dataClass.supertypes())
-        emitDoc(dataClass.pos(), dataClass.fields())
+        emitDoc(dataClass.pos(), dataClass.fields(), dataClass.typeParams())
         if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
-                dataClass.init() == null) {
+                dataClass.init() == null && dataClass.constructors().isEmpty()) {
             em.line(line, head + " {}")
             return
         }
@@ -1007,6 +1061,7 @@ class Generator(
         if (!checked.isEmpty() || init != null) {
             val line = dataClass.pos().line()
             val variables = nullableVariablesOf(dataClass.typeParams(), Set.of())
+            em.line(line, "/** Creates the record, checking the values of its fields. */")
             em.line(line, "public " + dataClass.name() + " {")
             em.indent()
             for (f in dataClass.fields()) {
@@ -1028,6 +1083,15 @@ class Generator(
             }
             em.dedent()
             em.line(if (init == null) line else init.end().line(), "}")
+        }
+        if (!dataClass.constructors().isEmpty()) {
+            val outerPrivate = inPrivateType
+            val outerVariables = nullableVariables
+            inPrivateType = dataClass.isPrivate()
+            nullableVariables = nullableVariablesOf(dataClass.typeParams(), Set.of())
+            emitDelegatingConstructors(dataClass.name(), dataClass.constructors(), dataClass.typeParams())
+            inPrivateType = outerPrivate
+            nullableVariables = outerVariables
         }
         emitWithers(dataClass)
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
@@ -1066,6 +1130,12 @@ class Generator(
         for (f in witherFields(dataClass)) {
             val line = f.pos().line()
             val type = if (boxed.contains(f.name())) boxedType(memberType(f)) else javaType(memberType(f))
+            em.line(line, "/**")
+            em.line(line, " * Returns a copy with {@code " + f.name() + "} set to the given value.")
+            em.line(line, " *")
+            em.line(line, " * @param " + f.name() + " the new value")
+            em.line(line, " * @return the copy")
+            em.line(line, " */")
             em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {")
             em.indent()
             em.line(line, "return new " + created + "(" + String.join(", ", names) + ");")
@@ -1284,13 +1354,13 @@ class Generator(
         val boxed = boxedParameters(f, required)
         val rest = if (f.vararg()) f.params().getLast() else null
         val params = if (isStatic && isMain(f)) "String[] args"
-            else parameters(f.params(), f.pos().line(), boxed, if (rest == null) null else rest.name() + "$")
+            else parameters(f.params(), f.pos().line(), boxed, if (rest == null) null else rest.name())
         val declaredReturn = f.returnType()
         val resultType = if (declaredReturn == null) "void"
             else if (required != null && required.boxedResult()) boxedType(declaredReturn)
             else javaType(declaredReturn)
         // The methods of an interface are public in Java; those with a body and not private are default methods.
-        val modifier = if (isStatic) visibility(f) + " static " else if (inInterface && !f.isPrivate()) "default " else visibility(f) + " "
+        val modifier = if (isStatic) (if (holding) "" else visibility(f) + " ") + "static " else if (inInterface && !f.isPrivate()) "default " else visibility(f) + " "
         val written = f.annotations() |> anyMatch { a -> a.name().equals("Override") }
         val overrides = Implementations.overrides(f, overridden) || overridesObject(f)
         val overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams)
@@ -1329,7 +1399,8 @@ class Generator(
         }
         if (rest != null) {
             val list = varargList(rest, checks && !own.contains(rest.name()), boxed.contains(rest.name()), variables)
-            em.line(f.pos().line(), listType(rest) + " " + rest.name() + " = " + list + ";")
+            em.line(f.pos().line(), listType(rest) + " " + rest.name() + "$ = " + list + ";")
+            varargReads.put(rest.name(), rest.name() + "$")
         }
         val exprBody = f.exprBody()
         val body = f.body()
@@ -1352,6 +1423,7 @@ class Generator(
             em.dedent()
             em.line(body.end().line(), "}")
         }
+        varargReads.clear()
         functionVariables = Set.of()
     }
 
@@ -1448,11 +1520,12 @@ class Generator(
     }
 
     /**
-     * The list a `vararg` parameter is in the body, from the array Java passes as `ids$`; checked, a null array or element
-     * from Java fails on entry, where the values may not be null.
+     * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
+     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
+     * where the values may not be null.
      */
     private fn varargList(p: Expr.Param, checked: Boolean, boxed: Boolean, variables: Set<String>) -> String {
-        val array = p.name() + "$"
+        val array = p.name()
         if (!checked || !options.paramChecks()) {
             return "Nulls.varargs(" + array + ")"
         }
@@ -3030,7 +3103,7 @@ class Generator(
         is Expr.Member -> chainCode(deconstructed(flattened(e)), inLambda)
         is Expr.Call -> callExpr(e, inLambda)
         is Expr.GenericNew -> genericNew(e, argsCode(e.args(), inLambda, e.pos().line()))
-        is Expr.MethodRef -> exprIn(e.target(), inLambda) + "::" + e.name()
+        is Expr.MethodRef -> heldQualifier(e.target(), e.name(), exprIn(e.target(), inLambda)) + "::" + e.name()
         is Expr.ClassLiteral -> classLiteral(e)
         is Expr.NotNull -> "java.util.Objects.requireNonNull(" + exprIn(e.target(), inLambda) + ")"
         is Expr.Unary -> unary(e.op(), exprIn(e.operand(), inLambda))
@@ -4496,7 +4569,7 @@ class Generator(
             return chainFrom(start, steps, 1, inLambda, baseLine)
         }
         if (created < 0) {
-            return chainFrom(exprIn(chain.base(), inLambda), steps, 0, inLambda, startLine(chain.base()))
+            return chainFrom(heldQualifier(chain.base(), firstStep(chain), exprIn(chain.base(), inLambda)), steps, 0, inLambda, startLine(chain.base()))
         }
         // The steps before the constructor name its class: `java.sql.Timestamp(1L).getTime()`.
         val path = StringBuilder(exprIn(chain.base(), inLambda))
@@ -4782,7 +4855,7 @@ class Generator(
             is Expr.Call -> liftedCall(line, e)
             is Expr.Member -> chainLifted(line, deconstructed(flattened(e)))
             is Expr.GenericNew -> Lifted(genericNew(e, codes(operands(line, e.args()))), false)
-            is Expr.MethodRef -> Lifted(lifted(line, e.target()).code() + "::" + e.name(), false)
+            is Expr.MethodRef -> Lifted(heldQualifier(e.target(), e.name(), lifted(line, e.target()).code()) + "::" + e.name(), false)
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
             is Expr.NotNull -> Lifted("java.util.Objects.requireNonNull(" + lifted(line, e.target()).code() + ")", false)
             is Expr.Pipe -> pipeLifted(line, e)
@@ -4972,7 +5045,7 @@ class Generator(
         // `make()::run` calls make() where it stands; a type name such as `String::valueOf` evaluates nothing.
         val target = lifted(line, r.target())
         if (target.pure() || isPath(r.target())) {
-            return Lifted(target.code() + "::" + r.name(), true)
+            return Lifted(heldQualifier(r.target(), r.name(), target.code()) + "::" + r.name(), true)
         }
         val temp = newTemp()
         em.line(line, "final var " + temp + " = " + target.code() + ";")
@@ -4985,7 +5058,7 @@ class Generator(
             if (target == null) {
                 return callCode(e, argsText)
             }
-            return expr(target) + "." + e.name() + "(" + argsText + ")"
+            return heldQualifier(target, e.name(), expr(target)) + "." + e.name() + "(" + argsText + ")"
         }
         if (e is Expr.GenericNew) {
             return genericNew(e, argsText)
@@ -5097,7 +5170,7 @@ class Generator(
     private fn liftedPrefix(line: Int, chain: Chains.Chain, firstSafe: Int) -> String {
         val steps = chain.steps()
         val base = lifted(line, chain.base())
-        var current = base.code()
+        var current = heldQualifier(chain.base(), firstStep(chain), base.code())
         // fixed: no evaluation can change what `current` denotes; a type or package name is fixed too.
         var fixed = base.pure()
         var typeOrPackage = isStaticName(chain.base())

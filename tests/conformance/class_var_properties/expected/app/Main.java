@@ -6,21 +6,41 @@ import org.jspecify.annotations.*;
     private Main() {}
     public sealed interface Node {}
     public record Leaf(String text) implements Node {
+        /** Creates the record, checking the values of its fields. */
         public Leaf {
             Nulls.param(text, "text");
         }
+        /**
+         * Returns a copy with {@code text} set to the given value.
+         *
+         * @param text the new value
+         * @return the copy
+         */
         public Leaf withText(String text) {
             return new Leaf(text);
         }
     }
     public record Pair(Node left, Node right) implements Node {
+        /** Creates the record, checking the values of its fields. */
         public Pair {
             Nulls.param(left, "left");
             Nulls.param(right, "right");
         }
+        /**
+         * Returns a copy with {@code left} set to the given value.
+         *
+         * @param left the new value
+         * @return the copy
+         */
         public Pair withLeft(Node left) {
             return new Pair(left, right);
         }
+        /**
+         * Returns a copy with {@code right} set to the given value.
+         *
+         * @param right the new value
+         * @return the copy
+         */
         public Pair withRight(Node right) {
             return new Pair(left, right);
         }

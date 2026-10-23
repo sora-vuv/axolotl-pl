@@ -12,6 +12,12 @@ import java.util.List;
         String label(String prefix);
     }
     public record Money(long cents) implements Comparable<Money> {
+        /**
+         * Returns a copy with {@code cents} set to the given value.
+         *
+         * @param cents the new value
+         * @return the copy
+         */
         public Money withCents(long cents) {
             return new Money(cents);
         }
@@ -28,13 +34,26 @@ import java.util.List;
         }
     }
     public record Item(String name, Money money) implements Priced {
+        /** Creates the record, checking the values of its fields. */
         public Item {
             Nulls.param(name, "name");
             Nulls.param(money, "money");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Item withName(String name) {
             return new Item(name, money);
         }
+        /**
+         * Returns a copy with {@code money} set to the given value.
+         *
+         * @param money the new value
+         * @return the copy
+         */
         public Item withMoney(Money money) {
             return new Item(name, money);
         }

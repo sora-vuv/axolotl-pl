@@ -6,19 +6,43 @@ import org.jspecify.annotations.*;
     private Main() {}
     public sealed interface Shape {}
     public record Circle(double radius) implements Shape {
+        /**
+         * Returns a copy with {@code radius} set to the given value.
+         *
+         * @param radius the new value
+         * @return the copy
+         */
         public Circle withRadius(double radius) {
             return new Circle(radius);
         }
     }
     public record Rect(double width, double height) implements Shape {
+        /**
+         * Returns a copy with {@code width} set to the given value.
+         *
+         * @param width the new value
+         * @return the copy
+         */
         public Rect withWidth(double width) {
             return new Rect(width, height);
         }
+        /**
+         * Returns a copy with {@code height} set to the given value.
+         *
+         * @param height the new value
+         * @return the copy
+         */
         public Rect withHeight(double height) {
             return new Rect(width, height);
         }
     }
     public record Empty(@Nullable String label) implements Shape {
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Empty withLabel(@Nullable String label) {
             return new Empty(label);
         }

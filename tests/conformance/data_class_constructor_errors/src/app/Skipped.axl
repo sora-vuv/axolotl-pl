@@ -1,0 +1,5 @@
+package app
+
+data class Skipped(val a: Int) {
+    constructor(a: String) = Skipped(1)
+}

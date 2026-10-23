@@ -6,6 +6,12 @@ import java.util.List;
 @NullMarked public final class Main {
     private Main() {}
     public record Todo(int id) {
+        /**
+         * Returns a copy with {@code id} set to the given value.
+         *
+         * @param id the new value
+         * @return the copy
+         */
         public Todo withId(int id) {
             return new Todo(id);
         }

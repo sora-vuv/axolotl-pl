@@ -8,14 +8,32 @@ import org.jspecify.annotations.*;
         boolean present();
     }
     public record Some<T extends @Nullable Object>(boolean present, T value) implements Option<T> {
+        /**
+         * Returns a copy with {@code present} set to the given value.
+         *
+         * @param present the new value
+         * @return the copy
+         */
         public Some<T> withPresent(boolean present) {
             return new Some<>(present, value);
         }
+        /**
+         * Returns a copy with {@code value} set to the given value.
+         *
+         * @param value the new value
+         * @return the copy
+         */
         public Some<T> withValue(T value) {
             return new Some<>(present, value);
         }
     }
     public record None<T extends @Nullable Object>(boolean present) implements Option<T> {
+        /**
+         * Returns a copy with {@code present} set to the given value.
+         *
+         * @param present the new value
+         * @return the copy
+         */
         public None<T> withPresent(boolean present) {
             return new None<>(present);
         }

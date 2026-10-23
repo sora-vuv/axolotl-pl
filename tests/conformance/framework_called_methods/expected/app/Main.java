@@ -13,6 +13,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 @NullMarked public final class Main {
     private Main() {}
     public record Ping(int n) {
+        /**
+         * Returns a copy with {@code n} set to the given value.
+         *
+         * @param n the new value
+         * @return the copy
+         */
         public Ping withN(int n) {
             return new Ping(n);
         }

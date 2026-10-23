@@ -227,7 +227,8 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
                         candidates.add(decl)
                     }
                 }
-                val type = if (candidates.size() == 1) candidates.getFirst().returnType() else null
+                // A type parameter of the function is not a type the value can have.
+                val type = if (candidates.size() == 1 && candidates.getFirst().typeParams().isEmpty()) candidates.getFirst().returnType() else null
                 return if (type == null) null else asWrittenHere(type, sibling)
             }
         }

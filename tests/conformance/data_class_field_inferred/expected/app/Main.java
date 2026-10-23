@@ -9,20 +9,45 @@ import static app.Views.view;
 @NullMarked public final class Main {
     private Main() {}
     public record Input(@Nullable String title, int priority) {
+        /**
+         * Returns a copy with {@code title} set to the given value.
+         *
+         * @param title the new value
+         * @return the copy
+         */
         public Input withTitle(@Nullable String title) {
             return new Input(title, priority);
         }
+        /**
+         * Returns a copy with {@code priority} set to the given value.
+         *
+         * @param priority the new value
+         * @return the copy
+         */
         public Input withPriority(int priority) {
             return new Input(title, priority);
         }
     }
     public record Pair(String left, int right) {
+        /** Creates the record, checking the values of its fields. */
         public Pair {
             Nulls.param(left, "left");
         }
+        /**
+         * Returns a copy with {@code left} set to the given value.
+         *
+         * @param left the new value
+         * @return the copy
+         */
         public Pair withLeft(String left) {
             return new Pair(left, right);
         }
+        /**
+         * Returns a copy with {@code right} set to the given value.
+         *
+         * @param right the new value
+         * @return the copy
+         */
         public Pair withRight(int right) {
             return new Pair(left, right);
         }

@@ -459,16 +459,12 @@ final class Mistakes {
                 && tokens.getTokens().stream().anyMatch(t -> t.getLine() == brace.getLine() && t.getText().equals("data"));
     }
 
-    /** `constructor(...)` in the body of a data class, an enum or an interface, whose constructors are their own. */
+    /** `constructor(...)` in the body of an enum or an interface, whose constructors are their own. */
     private static String constructorOutsideClass(CommonTokenStream tokens, Token at) {
         Token brace = enclosingBrace(tokens, at);
         boolean constructor = at.getText().equals("constructor") && type(SourceParser.nextToken(tokens, at)) == AxolotlLexer.LPAREN;
         if (!constructor || brace == null) {
             return null;
-        }
-        if (inDataClass(tokens, at)) {
-            return "a data class has one constructor, which takes all its fields; to create one from other values, "
-                    + "write a function of the file that calls it";
         }
         if (lineHas(tokens, brace.getLine(), AxolotlLexer.ENUM)) {
             return "an enum has one constructor, which takes its fields; each constant gives them all";

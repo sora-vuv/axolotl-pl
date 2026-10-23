@@ -304,6 +304,9 @@ import org.axl.compiler.check.TypeInference;
                 expr(d$2.init());
             }
             case Decl.DataClass d$3 -> {
+                for (final var k : d$3.constructors()) {
+                    exprs(k.args());
+                }
                 for (final var m : d$3.methods()) {
                     function(m);
                 }

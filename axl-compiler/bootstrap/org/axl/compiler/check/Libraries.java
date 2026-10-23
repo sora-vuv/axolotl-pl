@@ -12,13 +12,26 @@ import org.axl.compiler.ast.SourceFile;
     private Libraries() {}
     /** A class the translator can read, with the canonical name it was found by. */
     public record Library(String name, ClassShape shape) {
+        /** Creates the record, checking the values of its fields. */
         public Library {
             Nulls.param(name, "name");
             Nulls.param(shape, "shape");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Library withName(String name) {
             return new Library(name, shape);
         }
+        /**
+         * Returns a copy with {@code shape} set to the given value.
+         *
+         * @param shape the new value
+         * @return the copy
+         */
         public Library withShape(ClassShape shape) {
             return new Library(name, shape);
         }

@@ -8,6 +8,8 @@ import java.io.Writer;
     public static void main(String[] args) {
         System.out.println(Config.MINIMAL.create(Writer.nullWriter()));
         System.out.println(Config.describe(Config.MINIMAL));
+        System.out.println(Config.decorated().toString() + Config.qualified());
+        System.out.println(Probe.describe());
         System.out.println(Shape.name(Shape.unit()) + " " + Shape.unit().area());
     }
 }

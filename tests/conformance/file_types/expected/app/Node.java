@@ -5,21 +5,41 @@ import org.jspecify.annotations.*;
 @NullMarked public sealed interface Node {
     String label();
     public record Leaf(String label) implements Node {
+        /** Creates the record, checking the values of its fields. */
         public Leaf {
             Nulls.param(label, "label");
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Leaf withLabel(String label) {
             return new Leaf(label);
         }
     }
     public record Branch(String label, java.util.List<Node> children) implements Node {
+        /** Creates the record, checking the values of its fields. */
         public Branch {
             Nulls.param(label, "label");
             Nulls.elements(children, "children");
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Branch withLabel(String label) {
             return new Branch(label, children);
         }
+        /**
+         * Returns a copy with {@code children} set to the given value.
+         *
+         * @param children the new value
+         * @return the copy
+         */
         public Branch withChildren(java.util.List<Node> children) {
             return new Branch(label, children);
         }

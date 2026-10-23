@@ -82,6 +82,9 @@ private val JAVA_PRIMITIVES: Map<String, String> = Map.of("int", "Int", "long", 
 private val NULLNESS_ANNOTATIONS: Set<String> = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked")
 
 // Where nullness annotations come from; Bean Validation's `@NotNull` is a check at run time, which `?` does not replace.
+// Bean Validation's `@NotNull`, which a constructor that rejects null first makes useless.
+private val VALIDATION_NOT_NULL: Set<String> = Set.of("jakarta.validation.constraints.NotNull", "javax.validation.constraints.NotNull")
+
 private val NULLNESS_PACKAGES: Set<String> = Set.of("org.jspecify.annotations", "org.jetbrains.annotations", "javax.annotation",
     "jakarta.annotation", "org.checkerframework.checker.nullness.qual", "org.checkerframework.checker.nullness.compatqual",
     "android.annotation", "androidx.annotation", "android.support.annotation", "org.springframework.lang", "lombok",
@@ -234,10 +237,16 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 }
                 is Decl.DataClass -> {
                     members(decl.fields(), "field")
+                    if (!decl.isPrivate()) {
+                        for (f in decl.fields()) {
+                            warnUselessNotNull(f.annotations(), f.name(), f.type(), decl.typeParams(), "val")
+                        }
+                    }
                     checkObjectMethodNames(decl.methods())
                     checkJavaOverrides(decl.methods(), decl.supertypes(), decl.typeParams())
                     dataClassMethods(decl)
                     dataClassInit(decl)
+                    dataClassConstructors(decl)
                 }
                 is Decl.Interface -> {
                     members(decl.members(), "member")
@@ -531,6 +540,9 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (p in c.parameters()) {
             declare(p.namePos(), p.name(), fieldKind(p), p.type())
             annotations(p.annotations())
+            if (!c.isPrivate() && !c.privateConstructor()) {
+                warnUselessNotNull(p.annotations(), p.name(), p.type(), c.typeParams(), if (p.mutable()) "var" else "val")
+            }
         }
         val superArgs = c.superArgs()
         if (superArgs != null) {
@@ -602,15 +614,30 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
      * before the fields are set. Java tells constructors apart by the erased types of their parameters.
      */
     private fn constructors(c: Decl.ClassDecl) {
-        val taken = HashMap<String, Int>()
         val primary = ArrayList<TypeRef?>()
         for (p in c.parameters()) {
             primary.add(p.type())
         }
+        constructors(c.name(), c.parameters() |> map { p -> p.name() }, primary, c.typeParams(), c.constructorAnnotations(),
+            c.constructors(), false)
+    }
+
+    /** The constructors of a data class pass their values to the canonical one, which takes all the fields. */
+    private fn constructors(data: Decl.DataClass) {
+        val primary = ArrayList<TypeRef?>()
+        for (f in data.fields()) {
+            primary.add(f.type())
+        }
+        constructors(data.name(), data.fields() |> map { f -> f.name() }, primary, data.typeParams(), List.of(), data.constructors(), true)
+    }
+
+    private fn constructors(name: String, fieldNames: List<String>, primary: List<TypeRef?>, typeParams: List<Decl.TypeParam>,
+                            primaryAnnotations: List<Decl.Annotation>, constructors: List<Decl.Constructor>, data: Boolean) {
+        val taken = HashMap<String, Int>()
         // 0 stands for the class's own parameters.
-        taken.put(erasure(primary, c), 0)
-        annotations(c.constructorAnnotations())
-        for (k in c.constructors()) {
+        taken.put(erasure(primary, typeParams), 0)
+        annotations(primaryAnnotations)
+        for (k in constructors) {
             annotations(k.annotations())
             scope = Scope(scope, false)
             for (p in k.params()) {
@@ -618,17 +645,17 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 annotations(p.annotations())
             }
             val arity = k.args().size()
-            val others = c.constructors() |> filter { o -> !o.pos().equals(k.pos()) } |> map { o -> o.params().size() }
-            val varargs = c.constructors() |> anyMatch { o -> o.vararg() && arity >= o.params().size() - 1 }
-            if (arity != c.parameters().size() && !others.contains(arity) && k.params().size() != arity && !varargs) {
-                val names = c.parameters() |> map { p -> "`" + p.name() + "`" }
+            val others = constructors |> filter { o -> !o.pos().equals(k.pos()) } |> map { o -> o.params().size() }
+            val varargs = constructors |> anyMatch { o -> o.vararg() && arity >= o.params().size() - 1 }
+            if (arity != primary.size() && !others.contains(arity) && k.params().size() != arity && !varargs) {
+                val names = fieldNames |> map { n -> "`" + n + "`" }
                 val listed = if (names.isEmpty()) "none" else String.join(", ", names)
                 error(k.thisPos(), ErrorCode.SYNTAX, if (others.isEmpty())
-                    "`this(...)` passes a value to each parameter of `" + c.name() + "` (" + listed + "): " +
-                        c.parameters().size() + " values, not " + arity
-                    else "`this(...)` passes " + arity + " values, but no constructor of `" + c.name() + "` takes " + arity +
-                        ": the class's parameters (" + listed + ") take " + c.parameters().size() + ", the other constructors " +
-                        arities(others))
+                    "`this(...)` passes a value to each " + (if (data) "field" else "parameter") + " of `" + name + "` (" + listed + "): " +
+                        primary.size() + " values, not " + arity
+                    else "`this(...)` passes " + arity + " values, but no constructor of `" + name + "` takes " + arity +
+                        ": " + (if (data) "the fields" else "the class's parameters") + " (" + listed + ") take " + primary.size() +
+                        ", the other constructors " + arities(others))
             }
             exprs(k.args())
             pop()
@@ -637,19 +664,20 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 types.add(if (k.vararg() && p.equals(k.params().getLast())) Decl.elementType(p) else p.type())
             }
             // Java's `String...` is a `String[]`, which no list parameter is.
-            val earlier = taken.putIfAbsent(erasure(types, c) + (if (k.vararg()) "[]" else ""), k.namePos().line())
-            if (earlier != null && earlier == 0 && types.isEmpty()) {
-                error(k.namePos(), ErrorCode.DUPLICATE_NAME, "`" + c.name() + "` already has a constructor without " +
-                    "parameters; to make it private or annotate it, write it after the class name: `class " + c.name() +
+            val earlier = taken.putIfAbsent(erasure(types, typeParams) + (if (k.vararg()) "[]" else ""), k.namePos().line())
+            if (earlier != null && earlier == 0 && types.isEmpty() && !data) {
+                error(k.namePos(), ErrorCode.DUPLICATE_NAME, "`" + name + "` already has a constructor without " +
+                    "parameters; to make it private or annotate it, write it after the class name: `class " + name +
                     " " + headerText(k) + "constructor()`")
             } else if (earlier != null) {
-                val other = if (earlier == 0) "the one the class's parameters make" else "the one at line " + earlier
+                val other = if (earlier != 0) "the one at line " + earlier
+                    else if (data) "the canonical one, which takes all the fields" else "the one the class's parameters make"
                 error(k.namePos(), ErrorCode.DUPLICATE_NAME, "Java cannot tell this constructor from " + other + ": the " +
                     "parameter types are the same once `?` and type arguments are left out; give it other parameters, or " +
                     "create the object in a function of the file")
             }
         }
-        constructorCycles(c)
+        constructorCycles(primary.size(), constructors, data)
     }
 
     /** `1`, `1 or 2`, `1, 2 or 3`: the parameter counts, each once, in order. */
@@ -663,16 +691,18 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
      * Constructors whose `this(...)` leads back to themselves never set the class's parameters. Where several constructors
      * take as many values, Java picks one by the types, and javac reports a cycle through it.
      */
-    private fn constructorCycles(c: Decl.ClassDecl) {
+    private fn constructorCycles(primarySize: Int, constructors: List<Decl.Constructor>, data: Boolean) {
         val targets = HashMap<Pos, Decl.Constructor>()
-        for (k in c.constructors()) {
+        val unset = if (data) "the fields are" else "the class's parameters are"
+        val values = if (data) "the canonical constructor" else "the class's parameters"
+        for (k in constructors) {
             val arity = k.args().size()
-            val candidates = c.constructors() |> filter { o -> o.params().size() == arity }
-            if (arity != c.parameters().size() && candidates.size() == 1) {
+            val candidates = constructors |> filter { o -> o.params().size() == arity }
+            if (arity != primarySize && candidates.size() == 1) {
                 targets.put(k.pos(), candidates.getFirst())
             }
         }
-        for (k in c.constructors()) {
+        for (k in constructors) {
             val through = ArrayList<Int>()
             var next = targets.get(k.pos())
             while (next != null && !next.pos().equals(k.pos()) && through.size() < targets.size()) {
@@ -680,13 +710,13 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 next = targets.get(next.pos())
             }
             if (next != null && next.pos().equals(k.pos()) && through.isEmpty()) {
-                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` calls this same constructor, so the class's parameters are " +
-                    "never set; pass the values to the class's parameters or to another constructor")
+                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` calls this same constructor, so " + unset + " " +
+                    "never set; pass the values to " + values + " or to another constructor")
             } else if (next != null && next.pos().equals(k.pos())) {
                 val lines = through |> map { line -> "" + line }
                 val path = " through the " + (if (lines.size() == 1) "one" else "ones") + " at line " + String.join(", ", lines)
-                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` leads back to this constructor" + path + ", so the class's " +
-                    "parameters are never set; let one of these constructors pass its values to the class's parameters")
+                error(k.thisPos(), ErrorCode.SYNTAX, "`this(...)` leads back to this constructor" + path + ", so " + unset +
+                    " never set; let one of these constructors pass its values to " + values)
             }
         }
     }
@@ -701,19 +731,19 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     /** The parameter types as Java tells methods apart: `Int` is `int` and `Int?` `Integer`, a type parameter its bound. */
-    private fn erasure(types: List<TypeRef?>, c: Decl.ClassDecl) -> String {
+    private fn erasure(types: List<TypeRef?>, typeParams: List<Decl.TypeParam>) -> String {
         val erased = ArrayList<String>()
         for (type in types) {
-            erased.add(if (type == null) "?" else erasedName(type, c))
+            erased.add(if (type == null) "?" else erasedName(type, typeParams))
         }
         return String.join(",", erased)
     }
 
-    private fn erasedName(type: TypeRef, c: Decl.ClassDecl) -> String {
-        for (p in c.typeParams()) {
+    private fn erasedName(type: TypeRef, typeParams: List<Decl.TypeParam>) -> String {
+        for (p in typeParams) {
             val bound = p.bound()
             if (p.name().equals(type.name())) {
-                return if (bound == null) "Object" else erasedName(bound, c)
+                return if (bound == null) "Object" else erasedName(bound, typeParams)
             }
         }
         val simple = type.name().substring(type.name().lastIndexOf(".") + 1)
@@ -765,6 +795,19 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         initOf = data
         function(Decl.Function(init.pos(), init.pos(), false, "init", data.fields(), null, null, init, List.of(), List.of(), false))
         initOf = null
+        enclosingTypeParams = List.of()
+        openTypeParams = outerOpen
+    }
+
+    /** `constructor(a: Int) = this(a, 0)` of a data class: Java's record constructors that call the canonical one. */
+    private fn dataClassConstructors(data: Decl.DataClass) {
+        if (data.constructors().isEmpty()) {
+            return
+        }
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(data.typeParams())
+        enclosingTypeParams = data.typeParams() |> map { p -> p.name() }
+        constructors(data)
         enclosingTypeParams = List.of()
         openTypeParams = outerOpen
     }
@@ -1998,8 +2041,17 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val found = Implementations.typeNamed(file, siblings, c.name())
             val type = found?.decl()
             if (found != null && type is Decl.DataClass) {
-                return if (type.fields().size() != arity) List.of()
-                    else List.of(Callee(type.fields(), false, type.typeParams() |> map { p -> p.name() }, found.file()))
+                val names = type.typeParams() |> map { p -> p.name() }
+                val result = ArrayList<Callee>()
+                if (type.fields().size() == arity) {
+                    result.add(Callee(type.fields(), false, names, found.file()))
+                }
+                for (k in type.constructors()) {
+                    if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
+                        result.add(Callee(k.params(), k.vararg(), names, found.file()))
+                    }
+                }
+                return result
             }
             if (found == null || type !is Decl.ClassDecl) {
                 return List.of()
@@ -2643,6 +2695,46 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 annotationArg(arg)
             }
         }
+    }
+
+    /**
+     * Bean Validation's `@NotNull` on a field or parameter of a public constructor whose type has no `?`: the constructor
+     * rejects null first, so the validator never sees one. `@NotBlank` and `@NotEmpty` still report blank and empty values.
+     */
+    private fn warnUselessNotNull(list: List<Decl.Annotation>, name: String, type: TypeRef?, typeParams: List<Decl.TypeParam>, keyword: String) {
+        if (type == null || type.nullable() || (typeParams |> anyMatch { p -> p.name().equals(type.name()) })) {
+            return
+        }
+        for (a in list) {
+            if (isValidationNotNull(a.name())) {
+                val simple = a.name().substring(a.name().lastIndexOf('.') + 1)
+                diagnostics.add(AxlDiagnostic.warning(file.path(), a.pos().line(), a.pos().column(), ErrorCode.UNNEEDED,
+                    "`@" + simple + "` on `" + name + "` can never report: the constructor rejects null first, so Bean Validation " +
+                        "never sees it; to have it name the field, write the type with `?`: `@" + simple + " " + keyword + " " + name +
+                        ": " + typeSource(type) + "?`"))
+            }
+        }
+    }
+
+    private fn isValidationNotNull(name: String) -> Boolean {
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
+        var qualified: String? = if (dot < 0) null else name
+        for (i in file.imports()) {
+            if (i.kind() == Import.Kind.TYPE && i.simpleName().equals(head)) {
+                qualified = i.name() + (if (dot < 0) "" else name.substring(dot))
+            }
+        }
+        val known = qualified
+        return known != null && VALIDATION_NOT_NULL.contains(known)
+    }
+
+    /** A type as written, `Map<String, Int>`, without its `?`. */
+    private fn typeSource(type: TypeRef) -> String {
+        if (type.args().isEmpty()) {
+            return type.name()
+        }
+        return type.name() + "<" + String.join(", ", type.args() |> map { a -> typeSource(a) + (if (a.nullable()) "?" else "") }) + ">"
     }
 
     /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */

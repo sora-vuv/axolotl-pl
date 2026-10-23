@@ -36,7 +36,9 @@ import org.junit.jupiter.api.TestFactory;
  * `allOpen=<annotations>`, the canonical names, separated by commas, of annotations that open a class,
  * `trust=<names>`, the packages, classes and members, separated by commas, that strict null mode trusts,
  * `classpathCase=<case>`: the source tree of that case is compiled first and put on the classpath,
- * as a jar when `classpathJar=true` is set as well, `javaLibrary=true`: the .java files of the case are compiled first and
+ * as a jar when `classpathJar=true` is set as well, `contextCase=<case>`: that case is compiled first and put on the
+ * classpath, and its sources are read for their declarations too, as the main sources are when a test source set is
+ * built, `javaLibrary=true`: the .java files of the case are compiled first and
  * put on the classpath as a jar, as a library's, where strict null mode does not trust them as the build's own Java, and
  * `javacOptions=<options>`, which javac gets. `expected.warn`
  * holds the expected warnings as `expected.err` the errors; an empty one expects none.
@@ -93,7 +95,14 @@ class ConformanceTest {
             src = axl;
         }
         Path sources = src;
+        List<Path> context = new ArrayList<>();
+        if (props.getProperty("contextCase") != null) {
+            Path main = CASES.resolve(props.getProperty("contextCase")).resolve("src");
+            classpath.add(library(main, work.resolve("context-library"), false));
+            context.add(main);
+        }
         AxlBuild.Result result = new AxlBuild(src, generated, classes)
+                .context(context)
                 .display(p -> sources.relativize(p).toString().replace('\\', '/'))
                 .options(new Options(Boolean.parseBoolean(props.getProperty("inlineElvis")),
                         Boolean.parseBoolean(props.getProperty("paramChecks", "true")))

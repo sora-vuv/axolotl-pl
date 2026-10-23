@@ -1,0 +1,4 @@
+AXL018 app/Main.axl:9:5: warning: `@NotNull` on `title` can never report: the constructor rejects null first, so Bean Validation never sees it; to have it name the field, write the type with `?`: `@NotNull val title: String?`
+AXL018 app/Main.axl:12:5: warning: `@NotNull` on `tags` can never report: the constructor rejects null first, so Bean Validation never sees it; to have it name the field, write the type with `?`: `@NotNull val tags: List<String>?`
+AXL018 app/Main.axl:16:12: warning: `@NotNull` on `id` can never report: the constructor rejects null first, so Bean Validation never sees it; to have it name the field, write the type with `?`: `@NotNull val id: String?`
+AXL018 app/Main.axl:16:37: warning: `@NotNull` on `label` can never report: the constructor rejects null first, so Bean Validation never sees it; to have it name the field, write the type with `?`: `@NotNull var label: String?`

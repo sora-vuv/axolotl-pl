@@ -651,42 +651,87 @@ import static org.axl.compiler.check.Libraries.classNamed;
     }
     /** A value and a later value it reads while it is initialized. */
     public record Problem(Decl.Value value, String later) {
+        /** Creates the record, checking the values of its fields. */
         public Problem {
             Nulls.param(value, "value");
             Nulls.param(later, "later");
         }
+        /**
+         * Returns a copy with {@code value} set to the given value.
+         *
+         * @param value the new value
+         * @return the copy
+         */
         public Problem withValue(Decl.Value value) {
             return new Problem(value, later);
         }
+        /**
+         * Returns a copy with {@code later} set to the given value.
+         *
+         * @param later the new value
+         * @return the copy
+         */
         public Problem withLater(String later) {
             return new Problem(value, later);
         }
     }
     /** A property of a class and a later property it reads while it is initialized. */
     public record PropertyProblem(Decl.Property property, String later, @Nullable Kept kept) {
+        /** Creates the record, checking the values of its fields. */
         public PropertyProblem {
             Nulls.param(property, "property");
             Nulls.param(later, "later");
         }
+        /**
+         * Returns a copy with {@code property} set to the given value.
+         *
+         * @param property the new value
+         * @return the copy
+         */
         public PropertyProblem withProperty(Decl.Property property) {
             return new PropertyProblem(property, later, kept);
         }
+        /**
+         * Returns a copy with {@code later} set to the given value.
+         *
+         * @param later the new value
+         * @return the copy
+         */
         public PropertyProblem withLater(String later) {
             return new PropertyProblem(property, later, kept);
         }
+        /**
+         * Returns a copy with {@code kept} set to the given value.
+         *
+         * @param kept the new value
+         * @return the copy
+         */
         public PropertyProblem withKept(@Nullable Kept kept) {
             return new PropertyProblem(property, later, kept);
         }
     }
     /** A method reference, `this::count`, passed to a constructor, `Rule`, which may or may not run it. */
     public record Kept(String ref, String callee) {
+        /** Creates the record, checking the values of its fields. */
         public Kept {
             Nulls.param(ref, "ref");
             Nulls.param(callee, "callee");
         }
+        /**
+         * Returns a copy with {@code ref} set to the given value.
+         *
+         * @param ref the new value
+         * @return the copy
+         */
         public Kept withRef(String ref) {
             return new Kept(ref, callee);
         }
+        /**
+         * Returns a copy with {@code callee} set to the given value.
+         *
+         * @param callee the new value
+         * @return the copy
+         */
         public Kept withCallee(String callee) {
             return new Kept(ref, callee);
         }

@@ -10,33 +10,71 @@ import org.axl.compiler.ast.Expr;
     private Chains() {}
     /** args is null for a field access. */
     public record Step(String name, @Nullable List<Expr> args, boolean safe, int line) {
+        /** Creates the record, checking the values of its fields. */
         public Step {
             Nulls.param(name, "name");
             if (args != null) {
                 Nulls.elements(args, "args");
             }
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Step withName(String name) {
             return new Step(name, args, safe, line);
         }
+        /**
+         * Returns a copy with {@code args} set to the given value.
+         *
+         * @param args the new value
+         * @return the copy
+         */
         public Step withArgs(@Nullable List<Expr> args) {
             return new Step(name, args, safe, line);
         }
+        /**
+         * Returns a copy with {@code safe} set to the given value.
+         *
+         * @param safe the new value
+         * @return the copy
+         */
         public Step withSafe(boolean safe) {
             return new Step(name, args, safe, line);
         }
+        /**
+         * Returns a copy with {@code line} set to the given value.
+         *
+         * @param line the new value
+         * @return the copy
+         */
         public Step withLine(int line) {
             return new Step(name, args, safe, line);
         }
     }
     public record Chain(Expr base, List<Step> steps) {
+        /** Creates the record, checking the values of its fields. */
         public Chain {
             Nulls.param(base, "base");
             Nulls.elements(steps, "steps");
         }
+        /**
+         * Returns a copy with {@code base} set to the given value.
+         *
+         * @param base the new value
+         * @return the copy
+         */
         public Chain withBase(Expr base) {
             return new Chain(base, steps);
         }
+        /**
+         * Returns a copy with {@code steps} set to the given value.
+         *
+         * @param steps the new value
+         * @return the copy
+         */
         public Chain withSteps(List<Step> steps) {
             return new Chain(base, steps);
         }

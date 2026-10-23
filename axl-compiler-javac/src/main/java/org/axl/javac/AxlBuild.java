@@ -28,6 +28,7 @@ public final class AxlBuild {
     private final List<Path> classpath = new ArrayList<>(RuntimeClasspath.entries());
     private final List<Path> processorPath = new ArrayList<>();
     private final List<String> javacOptions = new ArrayList<>();
+    private final List<Path> contextDirs = new ArrayList<>();
     private Function<Path, String> display = Path::toString;
     private Predicate<Path> skipped = file -> false;
     private boolean nullChecks = true;
@@ -48,6 +49,15 @@ public final class AxlBuild {
 
     public AxlBuild classpath(List<Path> entries) {
         classpath.addAll(entries);
+        return this;
+    }
+
+    /**
+     * Source trees whose declarations the build reads but does not compile, such as the main sources of a test build;
+     * their classes belong on the classpath.
+     */
+    public AxlBuild context(List<Path> sourceDirs) {
+        contextDirs.addAll(sourceDirs);
         return this;
     }
 
@@ -116,7 +126,15 @@ public final class AxlBuild {
             String sourcePath = root.relativize(axl).toString().replace('\\', '/');
             inputs.add(new Translation.Input(sourcePath, display.apply(axl), read(axl)));
         }
-        List<Translator.Result> results = Translation.run(inputs, List.of(), options, classpath, sourceDirs, generatedDir, strictNull, trusted);
+        List<Translation.Input> context = new ArrayList<>();
+        for (Path dir : contextDirs) {
+            try (Stream<Path> walk = Files.walk(dir)) {
+                for (Path axl : walk.filter(p -> p.toString().endsWith(".axl") && Files.isRegularFile(p)).sorted().toList()) {
+                    context.add(new Translation.Input(dir.relativize(axl).toString().replace('\\', '/'), display.apply(axl), read(axl)));
+                }
+            }
+        }
+        List<Translator.Result> results = Translation.run(inputs, context, options, classpath, sourceDirs, generatedDir, strictNull, trusted);
         for (int i = 0; i < results.size(); i++) {
             Translator.Result result = results.get(i);
             diagnostics.addAll(result.diagnostics());

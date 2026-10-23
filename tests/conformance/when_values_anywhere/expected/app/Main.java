@@ -10,11 +10,23 @@ import java.util.function.Function;
     public enum Level { LOW, HIGH }
     public sealed interface Shape {}
     public record Circle(double r) implements Shape {
+        /**
+         * Returns a copy with {@code r} set to the given value.
+         *
+         * @param r the new value
+         * @return the copy
+         */
         public Circle withR(double r) {
             return new Circle(r);
         }
     }
     public record Square(double side) implements Shape {
+        /**
+         * Returns a copy with {@code side} set to the given value.
+         *
+         * @param side the new value
+         * @return the copy
+         */
         public Square withSide(double side) {
             return new Square(side);
         }

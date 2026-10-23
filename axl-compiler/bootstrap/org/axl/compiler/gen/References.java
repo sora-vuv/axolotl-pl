@@ -93,7 +93,13 @@ import org.axl.compiler.check.Libraries;
                 }
                 case Decl.DataClass d$5 -> {
                     params(d$5.fields());
-                    methods(d$5.methods(), new HashMap<String, TypeRef>(types));
+                    final var members = new HashMap<String, TypeRef>(types);
+                    for (final var k : d$5.constructors()) {
+                        types = new HashMap<String, TypeRef>(members);
+                        params(k.params());
+                        visitAll(k.args());
+                    }
+                    methods(d$5.methods(), members);
                 }
                 case Decl.EnumDecl d$6 -> {
                     for (final var args : d$6.arguments()) {

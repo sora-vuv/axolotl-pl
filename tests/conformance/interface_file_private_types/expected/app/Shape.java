@@ -1,11 +1,18 @@
 package app;
 import axl.lang.*;
 import org.jspecify.annotations.*;
-import app.Shape.Private$.Square;
+import app.Shape$Private.Square;
+import static app.Shape.*;
 
 @NullMarked public sealed interface Shape {
     double area();
     public record Circle(double r) implements Shape {
+        /**
+         * Returns a copy with {@code r} set to the given value.
+         *
+         * @param r the new value
+         * @return the copy
+         */
         public Circle withR(double r) {
             return new Circle(r);
         }
@@ -27,12 +34,13 @@ import app.Shape.Private$.Square;
             }
         }
     }
-    final class Private$ {
-        private Private$() {}
-        record Square(double side) implements Shape {
-            @Override public double area() {
-                return side * side;
-            }
+}
+
+@SuppressWarnings("MultipleTopLevelClasses") @NullMarked final class Shape$Private {
+    private Shape$Private() {}
+    record Square(double side) implements Shape {
+        @Override public double area() {
+            return side * side;
         }
     }
 }

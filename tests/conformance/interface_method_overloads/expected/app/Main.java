@@ -27,6 +27,12 @@ import java.util.List;
         }
     }
     public record Above(int limit) implements Expr {
+        /**
+         * Returns a copy with {@code limit} set to the given value.
+         *
+         * @param limit the new value
+         * @return the copy
+         */
         public Above withLimit(int limit) {
             return new Above(limit);
         }

@@ -9,9 +9,16 @@ import app.Model.Some;
 @NullMarked public final class Names {
     private Names() {}
     public record Tag(String label) {
+        /** Creates the record, checking the values of its fields. */
         public Tag {
             Nulls.param(label, "label");
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Tag withLabel(String label) {
             return new Tag(label);
         }

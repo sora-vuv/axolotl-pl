@@ -220,8 +220,20 @@ import org.axl.compiler.check.Whens;
             em.line(imp.pos().line(), keyword + imp.name() + ";");
         }
         final var held = Nulls.stream(file.decls()).filter(d -> isHeld(d)).toList();
-        for (final var decl : held) {
-            em.line(0, "import " + packageName + "." + file.className() + "." + PRIVATE_TYPES + "." + decl.name() + ";");
+        if (!held.isEmpty()) {
+            final var holder = packageName + "." + holderName();
+            final var functions = new LinkedHashSet<String>();
+            for (final var decl : held) {
+                if (decl instanceof Decl.Function decl$1) {
+                    functions.add(decl$1.name());
+                } else {
+                    em.line(0, "import " + holder + "." + decl.name() + ";");
+                }
+            }
+            for (final var name : functions) {
+                em.line(0, "import static " + holder + "." + name + ";");
+            }
+            em.line(0, "import static " + packageName + "." + file.className() + ".*;");
         }
         em.blank();
         final var fileType = typeOfFile();
@@ -238,27 +250,47 @@ import org.axl.compiler.check.Whens;
                 emitDecl(decl);
             }
         }
-        if (!held.isEmpty()) {
-            emitHeld(held);
-        }
         if (!probed.isEmpty()) {
             emitProbe();
         }
         em.dedent();
         em.line(0, "}");
+        if (!held.isEmpty()) {
+            emitHeld(held);
+        }
     }
     /**
-     * The members of a Java interface are public, so the private types of an interface's file are package-private
-     * types of a class nested in it, which the imports name: they still see the rest of the file, and other
-     * packages cannot see them.
+     * The members of a Java interface are public, so the private types of an interface's file, and the private functions
+     * that they may call, are members of a package-private class beside the interface, which the imports name: they still
+     * see the rest of the file, and other packages cannot see them.
      */
     private boolean isHeld(Decl decl) {
-        return decl.isPrivate() && isTypeDecl(decl) && typeOfFile() instanceof Decl.Interface;
+        return decl.isPrivate() && typeOfFile() instanceof Decl.Interface && (isTypeDecl(decl) || (decl instanceof Decl.Function decl$1 && hasHeldTypes()));
+    }
+    /**
+     * `Listener::twice` and `Listener.twice(5)` name a private function of an interface's file through the file's
+     * class; it is a member of the class beside the interface.
+     */
+    private String heldQualifier(Expr base, String name, String code) {
+        final var held = base instanceof Expr.Name base$1 && base$1.name().equals(file.className()) &&
+                (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$2 && isHeld(d$2) && d$2.name().equals(name)));
+        return (held ? holderName() : code);
+    }
+    private String firstStep(Chains.Chain chain) {
+        return (chain.steps().isEmpty() ? "" : chain.steps().getFirst().name());
+    }
+    private boolean hasHeldTypes() {
+        return typeOfFile() instanceof Decl.Interface && (Nulls.stream(file.decls()).anyMatch(d -> d.isPrivate() && isTypeDecl(d)));
+    }
+    /** `Config$Private`: the name keeps the class files of the file together, which the line maps look for by the name of the file's class. */
+    private String holderName() {
+        return file.className() + PRIVATE_TYPES;
     }
     private void emitHeld(List<Decl> held) {
-        em.line(0, "final class " + PRIVATE_TYPES + " {");
+        em.blank();
+        em.line(0, "@SuppressWarnings(\"MultipleTopLevelClasses\") @NullMarked final class " + holderName() + " {");
         em.indent();
-        em.line(0, "private " + PRIVATE_TYPES + "() {}");
+        em.line(0, "private " + holderName() + "() {}");
         holding = true;
         for (final var decl : held) {
             resetCounters();
@@ -298,17 +330,31 @@ import org.axl.compiler.check.Whens;
      * about the Javadoc belongs.
      */
     private void emitDoc(Pos pos, List<Expr.Param> fields) {
+        emitDoc(pos, fields, List.of());
+    }
+    /** typeParams: those of a data class, which get the `@param <T>` that Javadoc asks for where the comment has none. */
+    private void emitDoc(Pos pos, List<Expr.Param> fields, List<Decl.TypeParam> typeParams) {
         final var lines = new ArrayList<String>();
         final var doc = file.docs().get(pos);
         if (doc != null) {
             lines.addAll(doc.lines().toList());
         }
+        final var tags = new ArrayList<String>();
         for (final var f : fields) {
             final var field = file.docs().get(f.pos());
             if (field != null) {
-                lines.addAll(("@param " + f.name() + " " + field).lines().toList());
+                tags.addAll(("@param " + f.name() + " " + field).lines().toList());
             }
         }
+        if (doc != null || !tags.isEmpty()) {
+            for (final var t : typeParams) {
+                final var written = "@param <" + t.name() + ">";
+                if (lines.stream().noneMatch(l -> l.stripLeading().startsWith(written))) {
+                    lines.add(written + " the type parameter");
+                }
+            }
+        }
+        lines.addAll(tags);
         if (lines.isEmpty()) {
             return;
         }
@@ -376,34 +422,35 @@ import org.axl.compiler.check.Whens;
         final var marked = "@NullMarked " + annotations(Nulls.stream(fileType.annotations()).map(Nulls.nonNull(a -> headerAnnotation(a))).toList());
         final var typeParams = headerTypeParams(typeParamsOf(fileType));
         final var supertypes = supertypesOf(fileType).stream().map(Nulls.asGiven(t -> headerType(t))).toList();
-        emitDoc(fileType.pos(), (fileType instanceof Decl.DataClass fileType$1 ? fileType$1.fields() : List.of()));
-        if (fileType instanceof Decl.DataClass fileType$2) {
-            em.line(line, marked + "public record " + fileType$2.name() + typeParamList(typeParams) + "(" +
-                    parameters(fileType$2.fields(), line, boxedFieldsOf(fileType$2)) +
+        emitDoc(fileType.pos(), (fileType instanceof Decl.DataClass fileType$1 ? fileType$1.fields() : List.of()),
+                (fileType instanceof Decl.DataClass fileType$2 ? fileType$2.typeParams() : List.of()));
+        if (fileType instanceof Decl.DataClass fileType$3) {
+            em.line(line, marked + "public record " + fileType$3.name() + typeParamList(typeParams) + "(" +
+                    parameters(fileType$3.fields(), line, boxedFieldsOf(fileType$3)) +
                     ")" +
                     typeList(" implements ", supertypes) +
                     " {");
             em.indent();
-            emitDataClassMethods(fileType$2);
+            emitDataClassMethods(fileType$3);
             em.dedent();
-        } else if (fileType instanceof Decl.Interface fileType$3) {
-            em.line(line, marked + "public" + interfaceModifier(fileType$3) + " interface " + fileType$3.name() + typeParamList(typeParams) +
+        } else if (fileType instanceof Decl.Interface fileType$4) {
+            em.line(line, marked + "public" + interfaceModifier(fileType$4) + " interface " + fileType$4.name() + typeParamList(typeParams) +
                     typeList(" extends ", supertypes) +
-                    permits(fileType$3) +
+                    permits(fileType$4) +
                     " {");
-            emitRequiredValues(fileType$3);
-        } else if (fileType instanceof Decl.ClassDecl fileType$4) {
-            em.line(line, marked + "public " + classModifiers(fileType$4) + " " + fileType$4.name() + typeParamList(typeParams) +
-                    supertypeList(fileType$4, supertypes) +
+            emitRequiredValues(fileType$4);
+        } else if (fileType instanceof Decl.ClassDecl fileType$5) {
+            em.line(line, marked + "public " + classModifiers(fileType$5) + " " + fileType$5.name() + typeParamList(typeParams) +
+                    supertypeList(fileType$5, supertypes) +
                     " {");
-            emitClassMembers(fileType$4);
-        } else if (fileType instanceof Decl.EnumDecl fileType$5) {
-            em.line(line, marked + "public enum " + fileType$5.name() + typeList(" implements ", supertypes) + " { " +
-                    constantList(fileType$5) +
+            emitClassMembers(fileType$5);
+        } else if (fileType instanceof Decl.EnumDecl fileType$6) {
+            em.line(line, marked + "public enum " + fileType$6.name() + typeList(" implements ", supertypes) + " { " +
+                    constantList(fileType$6) +
                     ";");
             em.indent();
-            emitEnumFields(fileType$5);
-            emitEnumMethods(fileType$5);
+            emitEnumFields(fileType$6);
+            emitEnumMethods(fileType$6);
             em.dedent();
         } else {
             throw new IllegalStateException();
@@ -726,14 +773,24 @@ import org.axl.compiler.check.Whens;
         }
         em.dedent();
         em.line(line, "}");
-        for (final var k : classDecl.constructors()) {
+        emitDelegatingConstructors(classDecl.name(), classDecl.constructors(), classDecl.typeParams());
+        if (needsEmptyConstructor(classDecl)) {
+            emitEmptyConstructor(classDecl);
+        }
+    }
+    /**
+     * `constructor(a: String) = this(a, 0)`: the constructors of a class or a data class that pass their values on, which
+     * the type's own checks and fields come after.
+     */
+    private void emitDelegatingConstructors(String name, List<Decl.Constructor> constructors, List<Decl.TypeParam> typeParams) {
+        for (final var k : constructors) {
             final var start = k.pos().line();
             final var visibility = (k.isPrivate() ? "private " : "public ");
             final var rest = (k.vararg() ? k.params().getLast() : null);
-            final var safe = rest != null && !reifiable(Decl.elementType(rest), classDecl.typeParams());
+            final var safe = rest != null && !reifiable(Decl.elementType(rest), typeParams);
             emitDoc(k.pos(), List.of());
-            em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + classDecl.name() + "(" +
-                    parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name() + "$")) +
+            em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + name + "(" +
+                    parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name())) +
                     ") {");
             em.indent();
             resetCounters();
@@ -756,9 +813,6 @@ import org.axl.compiler.check.Whens;
             emitParamChecks(start, new ArrayList<String>(pending));
             em.dedent();
             em.line(start, "}");
-        }
-        if (needsEmptyConstructor(classDecl)) {
-            emitEmptyConstructor(classDecl);
         }
     }
     /**
@@ -882,9 +936,10 @@ import org.axl.compiler.check.Whens;
                 parameters(dataClass.fields(), line, boxedFieldsOf(dataClass)) +
                 ")" +
                 typeList(" implements ", dataClass.supertypes());
-        emitDoc(dataClass.pos(), dataClass.fields());
+        emitDoc(dataClass.pos(), dataClass.fields(), dataClass.typeParams());
         if (witherFields(dataClass).isEmpty() && dataClass.methods().isEmpty() && checkedFields(dataClass).isEmpty() &&
-                dataClass.init() == null) {
+                dataClass.init() == null &&
+                dataClass.constructors().isEmpty()) {
             em.line(line, head + " {}");
             return;
         }
@@ -949,6 +1004,7 @@ import org.axl.compiler.check.Whens;
         if (!checked.isEmpty() || init != null) {
             final var line = dataClass.pos().line();
             final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+            em.line(line, "/** Creates the record, checking the values of its fields. */");
             em.line(line, "public " + dataClass.name() + " {");
             em.indent();
             for (final var f : dataClass.fields()) {
@@ -970,6 +1026,15 @@ import org.axl.compiler.check.Whens;
             }
             em.dedent();
             em.line((init == null ? line : init.end().line()), "}");
+        }
+        if (!dataClass.constructors().isEmpty()) {
+            final var outerPrivate = inPrivateType;
+            final var outerVariables = nullableVariables;
+            inPrivateType = dataClass.isPrivate();
+            nullableVariables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+            emitDelegatingConstructors(dataClass.name(), dataClass.constructors(), dataClass.typeParams());
+            inPrivateType = outerPrivate;
+            nullableVariables = outerVariables;
         }
         emitWithers(dataClass);
         emitBodyMethods(dataClass.supertypes(), dataClass.methods(), dataClass.isPrivate(), dataClass.typeParams(),
@@ -1006,6 +1071,12 @@ import org.axl.compiler.check.Whens;
         for (final var f : witherFields(dataClass)) {
             final var line = f.pos().line();
             final var type = (boxed.contains(f.name()) ? boxedType(memberType(f)) : javaType(memberType(f)));
+            em.line(line, "/**");
+            em.line(line, " * Returns a copy with {@code " + f.name() + "} set to the given value.");
+            em.line(line, " *");
+            em.line(line, " * @param " + f.name() + " the new value");
+            em.line(line, " * @return the copy");
+            em.line(line, " */");
             em.line(line, "public " + self + " " + Decl.witherName(f.name()) + "(" + type + " " + f.name() + ") {");
             em.indent();
             em.line(line, "return new " + created + "(" + String.join(", ", names) + ");");
@@ -1218,12 +1289,12 @@ import org.axl.compiler.check.Whens;
         final var boxed = boxedParameters(f, required);
         final var rest = (f.vararg() ? f.params().getLast() : null);
         final var params = (isStatic && isMain(f) ? "String[] args" :
-                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name() + "$")));
+                parameters(f.params(), f.pos().line(), boxed, (rest == null ? null : rest.name())));
         final var declaredReturn = f.returnType();
         final var resultType = (declaredReturn == null ? "void" :
                 (required != null && required.boxedResult() ? boxedType(declaredReturn) :
                 javaType(declaredReturn)));
-        final var modifier = (isStatic ? visibility(f) + " static " : (inInterface && !f.isPrivate() ? "default " : visibility(f) + " "));
+        final var modifier = (isStatic ? ((holding ? "" : visibility(f) + " ")) + "static " : (inInterface && !f.isPrivate() ? "default " : visibility(f) + " "));
         final var written = Nulls.stream(f.annotations()).anyMatch(a -> a.name().equals("Override"));
         final var overrides = Implementations.overrides(f, overridden) || overridesObject(f);
         final var overridesJava = !isStatic && !inInterface && Overrides.overridesJava(f, javaOverridable, currentMethods, currentTypeParams);
@@ -1267,7 +1338,8 @@ import org.axl.compiler.check.Whens;
         }
         if (rest != null) {
             final var list = varargList(rest, checks && !own.contains(rest.name()), boxed.contains(rest.name()), variables);
-            em.line(f.pos().line(), listType(rest) + " " + rest.name() + " = " + list + ";");
+            em.line(f.pos().line(), listType(rest) + " " + rest.name() + "$ = " + list + ";");
+            varargReads.put(rest.name(), rest.name() + "$");
         }
         final var exprBody = f.exprBody();
         final var body = f.body();
@@ -1289,6 +1361,7 @@ import org.axl.compiler.check.Whens;
             em.dedent();
             em.line(body.end().line(), "}");
         }
+        varargReads.clear();
         functionVariables = Set.of();
     }
     /**
@@ -1377,11 +1450,12 @@ import org.axl.compiler.check.Whens;
         return !type.args().isEmpty() || !variables.contains(type.name());
     }
     /**
-     * The list a `vararg` parameter is in the body, from the array Java passes as `ids$`; checked, a null array or element
-     * from Java fails on entry, where the values may not be null.
+     * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
+     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
+     * where the values may not be null.
      */
     private String varargList(Expr.Param p, boolean checked, boolean boxed, Set<String> variables) {
-        final var array = p.name() + "$";
+        final var array = p.name();
         if (!checked || !options.paramChecks()) {
             return "Nulls.varargs(" + array + ")";
         }
@@ -2896,7 +2970,7 @@ import org.axl.compiler.check.Whens;
                 return genericNew(e$5, argsCode(e$5.args(), inLambda, e$5.pos().line()));
             }
             case Expr.MethodRef e$6 -> {
-                return exprIn(e$6.target(), inLambda) + "::" + e$6.name();
+                return heldQualifier(e$6.target(), e$6.name(), exprIn(e$6.target(), inLambda)) + "::" + e$6.name();
             }
             case Expr.ClassLiteral e$7 -> {
                 return classLiteral(e$7);
@@ -4285,7 +4359,7 @@ import org.axl.compiler.check.Whens;
             return chainFrom(start, steps, 1, inLambda, baseLine);
         }
         if (created < 0) {
-            return chainFrom(exprIn(chain.base(), inLambda), steps, 0, inLambda, startLine(chain.base()));
+            return chainFrom(heldQualifier(chain.base(), firstStep(chain), exprIn(chain.base(), inLambda)), steps, 0, inLambda, startLine(chain.base()));
         }
         final var path = new StringBuilder(exprIn(chain.base(), inLambda));
         var i = 0;
@@ -4562,7 +4636,7 @@ import org.axl.compiler.check.Whens;
                 return new Lifted(genericNew(e$9, codes(operands(line, e$9.args()))), false);
             }
             case Expr.MethodRef e$10 -> {
-                return new Lifted(lifted(line, e$10.target()).code() + "::" + e$10.name(), false);
+                return new Lifted(heldQualifier(e$10.target(), e$10.name(), lifted(line, e$10.target()).code()) + "::" + e$10.name(), false);
             }
             case Expr.ClassLiteral e$11 -> {
                 return new Lifted(classLiteral(e$11), false);
@@ -4749,7 +4823,7 @@ import org.axl.compiler.check.Whens;
     private Lifted methodRefFirst(int line, Expr.MethodRef r) {
         final var target = lifted(line, r.target());
         if (target.pure() || isPath(r.target())) {
-            return new Lifted(target.code() + "::" + r.name(), true);
+            return new Lifted(heldQualifier(r.target(), r.name(), target.code()) + "::" + r.name(), true);
         }
         final var temp = newTemp();
         em.line(line, "final var " + temp + " = " + target.code() + ";");
@@ -4761,7 +4835,7 @@ import org.axl.compiler.check.Whens;
             if (target == null) {
                 return callCode(e$1, argsText);
             }
-            return expr(target) + "." + e$1.name() + "(" + argsText + ")";
+            return heldQualifier(target, e$1.name(), expr(target)) + "." + e$1.name() + "(" + argsText + ")";
         }
         if (e instanceof Expr.GenericNew e$2) {
             return genericNew(e$2, argsText);
@@ -4887,7 +4961,7 @@ import org.axl.compiler.check.Whens;
     private String liftedPrefix(int line, Chains.Chain chain, int firstSafe) {
         final var steps = chain.steps();
         final var base = lifted(line, chain.base());
-        var current = base.code();
+        var current = heldQualifier(chain.base(), firstStep(chain), base.code());
         var fixed = base.pure();
         var typeOrPackage = isStaticName(chain.base());
         var segment = (typeOrPackage ? baseName(chain) : "");
@@ -5263,8 +5337,8 @@ import org.axl.compiler.check.Whens;
     private static final String LATE_INIT = "NullAway.Init";
     private static final Map<String, String> BOXED_NAMES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
             "Double", "Double", "Float", "Float");
-    /** The class nested in an interface that holds the private types of its file. */
-    public static final String PRIVATE_TYPES = "Private$";
+    /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
+    public static final String PRIVATE_TYPES = "$Private";
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");
     private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet");
@@ -5290,12 +5364,25 @@ import org.axl.compiler.check.Whens;
     public enum WhenForm { STATEMENT, RESULT, VALUE, EXPRESSION }
     /** Code of an expression whose `try`s and `mapResult`s were moved into statements before it. */
     public record Lifted(String code, boolean pure) {
+        /** Creates the record, checking the values of its fields. */
         public Lifted {
             Nulls.param(code, "code");
         }
+        /**
+         * Returns a copy with {@code code} set to the given value.
+         *
+         * @param code the new value
+         * @return the copy
+         */
         public Lifted withCode(String code) {
             return new Lifted(code, pure);
         }
+        /**
+         * Returns a copy with {@code pure} set to the given value.
+         *
+         * @param pure the new value
+         * @return the copy
+         */
         public Lifted withPure(boolean pure) {
             return new Lifted(code, pure);
         }
@@ -6044,13 +6131,26 @@ import org.axl.compiler.check.Whens;
             "java.util.SequencedCollection", "java.util.List", "java.io.Serializable", "java.lang.Cloneable");
     /** A record pattern and the marker for the names it binds. */
     public record Pattern(String label, String marker) {
+        /** Creates the record, checking the values of its fields. */
         public Pattern {
             Nulls.param(label, "label");
             Nulls.param(marker, "marker");
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Pattern withLabel(String label) {
             return new Pattern(label, marker);
         }
+        /**
+         * Returns a copy with {@code marker} set to the given value.
+         *
+         * @param marker the new value
+         * @return the copy
+         */
         public Pattern withMarker(String marker) {
             return new Pattern(label, marker);
         }

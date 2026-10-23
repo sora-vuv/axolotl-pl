@@ -7,6 +7,12 @@ import java.util.function.Function;
 @NullMarked public final class Main {
     private Main() {}
     public record Box<T extends @Nullable Object>(T item) {
+        /**
+         * Returns a copy with {@code item} set to the given value.
+         *
+         * @param item the new value
+         * @return the copy
+         */
         public Box<T> withItem(T item) {
             return new Box<>(item);
         }

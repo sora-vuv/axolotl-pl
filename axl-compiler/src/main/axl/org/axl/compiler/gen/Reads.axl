@@ -280,6 +280,9 @@ class Reads {
             is Decl.Function -> function(d)
             is Decl.Value -> expr(d.init())
             is Decl.DataClass -> {
+                for (k in d.constructors()) {
+                    exprs(k.args())
+                }
                 for (m in d.methods()) {
                     function(m)
                 }

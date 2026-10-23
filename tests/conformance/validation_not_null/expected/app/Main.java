@@ -6,9 +6,21 @@ import jakarta.validation.constraints.NotNull;
 @NullMarked public final class Main {
     private Main() {}
     public record Request(@NotNull @Nullable Integer year, @javax.validation.constraints.NotNull(message = "a title") @Nullable String title) {
+        /**
+         * Returns a copy with {@code year} set to the given value.
+         *
+         * @param year the new value
+         * @return the copy
+         */
         public Request withYear(@Nullable Integer year) {
             return new Request(year, title);
         }
+        /**
+         * Returns a copy with {@code title} set to the given value.
+         *
+         * @param title the new value
+         * @return the copy
+         */
         public Request withTitle(@Nullable String title) {
             return new Request(year, title);
         }

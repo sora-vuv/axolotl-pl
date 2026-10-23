@@ -76,6 +76,7 @@ import org.axl.compiler.parse.AxolotlParser.ComparisonContext
 import org.axl.compiler.parse.AxolotlParser.CompilationUnitContext
 import org.axl.compiler.parse.AxolotlParser.ConditionArmContext
 import org.axl.compiler.parse.AxolotlParser.ConjunctionContext
+import org.axl.compiler.parse.AxolotlParser.ConstructorDeclContext
 import org.axl.compiler.parse.AxolotlParser.ConstructorMemberContext
 import org.axl.compiler.parse.AxolotlParser.ContinueStatementContext
 import org.axl.compiler.parse.AxolotlParser.CountStatementContext
@@ -186,7 +187,8 @@ private fn buildTopLevel(top: TopLevelContext) -> Decl? {
     if (data != null) {
         return DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
             nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
-            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) }, buildInit(data))
+            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) }, buildInit(data),
+            data.constructorDecl() |> map { k -> buildConstructor(k) })
     }
     val enumeration = top.enumDecl()
     if (enumeration != null) {
@@ -241,7 +243,7 @@ private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {
     val constructors = ArrayList<Decl.Constructor>()
     for (member in ctx.classMember()) {
         if (member is ConstructorMemberContext) {
-            constructors.add(buildConstructor(member))
+            constructors.add(buildConstructor(member.constructorDecl()))
         } else if (member is PropertyMemberContext) {
             properties.add(Property(pos(member.start), pos(member.identifier().start), member.PRIVATE() != null,
                 nameOf(member.identifier()), typeOrNull(member.type()), buildExpr(member.expression()), member.VAR() != null,
@@ -299,7 +301,7 @@ private fn buildLate(ctx: LateMemberContext) -> Property {
 private val LATE_PRIMITIVES: Set<String> = Set.of("Int", "Long", "Boolean", "Double", "Float")
 
 /** `constructor(a: String) = this(a, 0)`: only a call of `this`, which Java makes the first statement of the constructor. */
-private fn buildConstructor(ctx: ConstructorMemberContext) -> Decl.Constructor {
+private fn buildConstructor(ctx: ConstructorDeclContext) -> Decl.Constructor {
     val value = ctx.functionBody().expression()
     if (value == null) {
         throw Rejected(pos(ctx.functionBody().start), "a constructor has no body: it passes its values on to the class's " +

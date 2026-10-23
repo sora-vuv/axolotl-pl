@@ -12,25 +12,51 @@ import java.util.Map;
 @NullMarked public final class Main {
     private Main() {}
     public record Item(String name) {
+        /** Creates the record, checking the values of its fields. */
         public Item {
             Nulls.param(name, "name");
         }
+        /**
+         * Returns a copy with {@code name} set to the given value.
+         *
+         * @param name the new value
+         * @return the copy
+         */
         public Item withName(String name) {
             return new Item(name);
         }
     }
     public record Order(List<@NotBlank String> tags, Map<String, @Positive Integer> counts, java.util.List<@Valid Item> items) {
+        /** Creates the record, checking the values of its fields. */
         public Order {
             Nulls.elements(tags, "tags");
             Nulls.entries(counts, "counts", true, true);
             Nulls.elements(items, "items");
         }
+        /**
+         * Returns a copy with {@code tags} set to the given value.
+         *
+         * @param tags the new value
+         * @return the copy
+         */
         public Order withTags(List<@NotBlank String> tags) {
             return new Order(tags, counts, items);
         }
+        /**
+         * Returns a copy with {@code counts} set to the given value.
+         *
+         * @param counts the new value
+         * @return the copy
+         */
         public Order withCounts(Map<String, @Positive Integer> counts) {
             return new Order(tags, counts, items);
         }
+        /**
+         * Returns a copy with {@code items} set to the given value.
+         *
+         * @param items the new value
+         * @return the copy
+         */
         public Order withItems(java.util.List<@Valid Item> items) {
             return new Order(tags, counts, items);
         }

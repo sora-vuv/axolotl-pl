@@ -77,6 +77,7 @@ import org.axl.compiler.parse.AxolotlParser.ComparisonContext;
 import org.axl.compiler.parse.AxolotlParser.CompilationUnitContext;
 import org.axl.compiler.parse.AxolotlParser.ConditionArmContext;
 import org.axl.compiler.parse.AxolotlParser.ConjunctionContext;
+import org.axl.compiler.parse.AxolotlParser.ConstructorDeclContext;
 import org.axl.compiler.parse.AxolotlParser.ConstructorMemberContext;
 import org.axl.compiler.parse.AxolotlParser.ContinueStatementContext;
 import org.axl.compiler.parse.AxolotlParser.CountStatementContext;
@@ -191,7 +192,8 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         if (data != null) {
             return new DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
                     nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
-                    buildTypeParams(data.typeParams()), Nulls.stream(data.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(), buildInit(data));
+                    buildTypeParams(data.typeParams()), Nulls.stream(data.functionDecl()).map(Nulls.nonNull(f -> buildFunction(f))).toList(), buildInit(data),
+                    Nulls.stream(data.constructorDecl()).map(Nulls.nonNull(k -> buildConstructor(k))).toList());
         }
         final var enumeration = top.enumDecl();
         if (enumeration != null) {
@@ -243,7 +245,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         final var constructors = new ArrayList<Decl.Constructor>();
         for (final var member : ctx.classMember()) {
             if (member instanceof ConstructorMemberContext member$1) {
-                constructors.add(buildConstructor(member$1));
+                constructors.add(buildConstructor(member$1.constructorDecl()));
             } else if (member instanceof PropertyMemberContext member$2) {
                 properties.add(new Property(pos(member$2.start), pos(member$2.identifier().start), member$2.PRIVATE() != null,
                         nameOf(member$2.identifier()), typeOrNull(member$2.type()), buildExpr(member$2.expression()), member$2.VAR() != null,
@@ -311,7 +313,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     }
     private static final Set<String> LATE_PRIMITIVES = Set.of("Int", "Long", "Boolean", "Double", "Float");
     /** `constructor(a: String) = this(a, 0)`: only a call of `this`, which Java makes the first statement of the constructor. */
-    private static Decl.Constructor buildConstructor(ConstructorMemberContext ctx) {
+    private static Decl.Constructor buildConstructor(ConstructorDeclContext ctx) {
         final var value = ctx.functionBody().expression();
         if (value == null) {
             throw new Rejected(pos(ctx.functionBody().start), "a constructor has no body: it passes its values on to the class's " +

@@ -11,6 +11,12 @@ import java.util.function.Supplier;
     }
     public sealed interface Shape {}
     public record Circle(double radius) implements Shape {
+        /**
+         * Returns a copy with {@code radius} set to the given value.
+         *
+         * @param radius the new value
+         * @return the copy
+         */
         public Circle withRadius(double radius) {
             return new Circle(radius);
         }

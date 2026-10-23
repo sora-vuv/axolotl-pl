@@ -9,11 +9,23 @@ import java.util.Set;
     public sealed interface Shape {}
     public non-sealed interface Named extends Shape {}
     public record Dot(int x) implements Named {
+        /**
+         * Returns a copy with {@code x} set to the given value.
+         *
+         * @param x the new value
+         * @return the copy
+         */
         public Dot withX(int x) {
             return new Dot(x);
         }
     }
     public record Box(int w) implements Shape {
+        /**
+         * Returns a copy with {@code w} set to the given value.
+         *
+         * @param w the new value
+         * @return the copy
+         */
         public Box withW(int w) {
             return new Box(w);
         }

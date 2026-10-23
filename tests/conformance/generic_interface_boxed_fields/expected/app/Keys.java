@@ -17,13 +17,26 @@ import java.util.List;
     }
     public interface IntKeyed extends Keyed<Integer> {}
     public record Entry(Integer key, String label) implements Keyed<Integer> {
+        /** Creates the record, checking the values of its fields. */
         public Entry {
             Nulls.param(key, "key");
             Nulls.param(label, "label");
         }
+        /**
+         * Returns a copy with {@code key} set to the given value.
+         *
+         * @param key the new value
+         * @return the copy
+         */
         public Entry withKey(Integer key) {
             return new Entry(key, label);
         }
+        /**
+         * Returns a copy with {@code label} set to the given value.
+         *
+         * @param label the new value
+         * @return the copy
+         */
         public Entry withLabel(String label) {
             return new Entry(key, label);
         }
@@ -33,45 +46,86 @@ import java.util.List;
         }
     }
     public record Tagged(Long key) implements Named<Long> {
+        /** Creates the record, checking the values of its fields. */
         public Tagged {
             Nulls.param(key, "key");
         }
+        /**
+         * Returns a copy with {@code key} set to the given value.
+         *
+         * @param key the new value
+         * @return the copy
+         */
         public Tagged withKey(Long key) {
             return new Tagged(key);
         }
     }
     public record Flag(Boolean key) implements Named<Boolean> {
+        /** Creates the record, checking the values of its fields. */
         public Flag {
             Nulls.param(key, "key");
         }
+        /**
+         * Returns a copy with {@code key} set to the given value.
+         *
+         * @param key the new value
+         * @return the copy
+         */
         public Flag withKey(Boolean key) {
             return new Flag(key);
         }
     }
     public record Weight(Double key) implements Keyed<Double> {
+        /** Creates the record, checking the values of its fields. */
         public Weight {
             Nulls.param(key, "key");
         }
+        /**
+         * Returns a copy with {@code key} set to the given value.
+         *
+         * @param key the new value
+         * @return the copy
+         */
         public Weight withKey(Double key) {
             return new Weight(key);
         }
     }
     public record Slot(Integer key) implements IntKeyed {
+        /** Creates the record, checking the values of its fields. */
         public Slot {
             Nulls.param(key, "key");
         }
+        /**
+         * Returns a copy with {@code key} set to the given value.
+         *
+         * @param key the new value
+         * @return the copy
+         */
         public Slot withKey(Integer key) {
             return new Slot(key);
         }
     }
     public record Range(Integer low, Integer high) implements Bounds<Integer> {
+        /** Creates the record, checking the values of its fields. */
         public Range {
             Nulls.param(low, "low");
             Nulls.param(high, "high");
         }
+        /**
+         * Returns a copy with {@code low} set to the given value.
+         *
+         * @param low the new value
+         * @return the copy
+         */
         public Range withLow(Integer low) {
             return new Range(low, high);
         }
+        /**
+         * Returns a copy with {@code high} set to the given value.
+         *
+         * @param high the new value
+         * @return the copy
+         */
         public Range withHigh(Integer high) {
             return new Range(low, high);
         }

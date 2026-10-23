@@ -78,7 +78,13 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
                 }
                 is Decl.DataClass -> {
                     params(d.fields())
-                    methods(d.methods(), HashMap<String, TypeRef>(types))
+                    val members = HashMap<String, TypeRef>(types)
+                    for (k in d.constructors()) {
+                        types = HashMap<String, TypeRef>(members)
+                        params(k.params())
+                        visitAll(k.args())
+                    }
+                    methods(d.methods(), members)
                 }
                 is Decl.EnumDecl -> {
                     for (args in d.arguments()) {

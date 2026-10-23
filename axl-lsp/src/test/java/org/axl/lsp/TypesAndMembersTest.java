@@ -564,6 +564,42 @@ class TypesAndMembersTest {
     }
 
     @Test
+    void outlinesHoversColorsAndCompletesTheConstructorsOfADataClass() throws Exception {
+        String text = """
+                package app
+
+                data class Policy(val attempts: Int, val timeoutMillis: Long) {
+                    constructor(attempts: Int) = this(attempts, 0L)
+
+                    @Deprecated
+                    private constructor() = this(1, 0L)
+
+                    fn twice() -> Int = attempts * 2
+                }
+
+                fn main() {
+                    println(Policy(3).twice())
+                }
+                """;
+        String uri = open("Main.axl", text);
+        assertEquals(List.of(), published.get(uri).stream().map(Diagnostic::getMessage).toList());
+        List<DocumentSymbol> members = new Outline(workspace).symbols(uri).getFirst().getChildren();
+        assertEquals(List.of("attempts", "timeoutMillis", "constructor", "constructor", "twice"),
+                members.stream().map(DocumentSymbol::getName).toList());
+        assertEquals(SymbolKind.Constructor, members.get(2).getKind());
+        assertEquals("(attempts: Int)", members.get(2).getDetail());
+        assertContains(hoverAt(uri, text, "    |constructor(attempts"), "constructor(attempts: Int)");
+        assertContains(hoverAt(uri, text, "private |constructor()"), "private constructor()");
+        assertContains(hoverAt(uri, text, "println(|Policy(3)"), "data class Policy(val attempts: Int, val timeoutMillis: Long) {\n"
+                + "    constructor(attempts: Int)\n    private constructor()\n    fn twice() -> Int\n}");
+        assertContains(hoverAt(uri, text, "this(|attempts, 0L)"), "attempts: Int");
+        assertEquals(List.of("Main.axl:3:16"), definitionsAt(uri, text, "this(|attempts, 0L)"));
+        assertTrue(labelsAt(uri, text, "|    fn twice").containsAll(List.of("constructor", "fn")));
+        List<String> tokens = WorkspaceTest.semanticTokens(workspace.document(uri));
+        assertTrue(tokens.containsAll(List.of("3:4:11:keyword", "6:12:11:keyword", "3:16:8:parameter")), tokens.toString());
+    }
+
+    @Test
     void hoversColorsAndCompletesVarargParameters() throws Exception {
         String text = """
                 package app

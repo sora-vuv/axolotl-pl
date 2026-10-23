@@ -40,7 +40,8 @@ final class Symbols {
     static List<Symbol> visibleAt(SourceFile file, Pos pos) {
         List<Symbol> result = topLevelSymbols(file);
         Decl enclosing = enclosingDecl(file, pos);
-        Decl.Constructor constructor = enclosing instanceof Decl.ClassDecl classDecl ? enclosingConstructor(classDecl, pos) : null;
+        Decl.Constructor constructor = enclosing instanceof Decl.ClassDecl classDecl ? enclosingConstructor(classDecl, pos)
+                : enclosing instanceof Decl.DataClass data ? enclosingConstructor(data.constructors(), data.methods(), List.of(), pos) : null;
         if (constructor != null) {
             // `this(...)` runs before the object has fields: the constructor sees its own parameters only.
             for (Expr.Param p : constructor.params()) {
@@ -146,8 +147,13 @@ final class Symbols {
 
     /** The constructor whose text holds a position: the last to start before it, with no other member between. */
     private static Decl.Constructor enclosingConstructor(Decl.ClassDecl classDecl, Pos pos) {
+        return enclosingConstructor(classDecl.constructors(), classDecl.methods(), classDecl.properties(), pos);
+    }
+
+    private static Decl.Constructor enclosingConstructor(List<Decl.Constructor> constructors, List<Decl.Function> methods,
+                                                         List<Decl.Property> properties, Pos pos) {
         Decl.Constructor found = null;
-        for (Decl.Constructor constructor : classDecl.constructors()) {
+        for (Decl.Constructor constructor : constructors) {
             if (before(constructor.pos(), pos) && (found == null || before(found.pos(), constructor.pos()))) {
                 found = constructor;
             }
@@ -156,8 +162,8 @@ final class Symbols {
             return null;
         }
         Pos start = found.pos();
-        boolean later = classDecl.methods().stream().anyMatch(m -> before(start, m.pos()) && before(m.pos(), pos))
-                || classDecl.properties().stream().anyMatch(p -> before(start, p.pos()) && before(p.pos(), pos));
+        boolean later = methods.stream().anyMatch(m -> before(start, m.pos()) && before(m.pos(), pos))
+                || properties.stream().anyMatch(p -> before(start, p.pos()) && before(p.pos(), pos));
         return later ? null : found;
     }
 

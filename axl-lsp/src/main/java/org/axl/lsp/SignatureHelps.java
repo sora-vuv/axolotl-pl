@@ -253,7 +253,12 @@ final class SignatureHelps {
     private static List<Signature> constructors(Decl type) {
         List<Signature> result = new ArrayList<>();
         switch (type) {
-            case Decl.DataClass data -> result.add(new Signature(data.name(), parameters(data.fields(), false), "", false));
+            case Decl.DataClass data -> {
+                result.add(new Signature(data.name(), parameters(data.fields(), false), "", false));
+                for (Decl.Constructor constructor : data.constructors()) {
+                    result.add(new Signature(data.name(), parameters(constructor.params(), constructor.vararg()), "", constructor.vararg()));
+                }
+            }
             case Decl.ClassDecl classDecl -> {
                 result.add(new Signature(classDecl.name(), classDecl.parameters().stream()
                         .map(p -> p.name() + ": " + Hovers.typeText(p.type())).toList(), "", false));

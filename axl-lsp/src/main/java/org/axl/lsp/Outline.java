@@ -160,7 +160,17 @@ final class Outline {
     /** The fields of a data class, then the methods of its body with their text. */
     private static List<DocumentSymbol> dataClassMembers(Document document, Decl.DataClass data) {
         List<DocumentSymbol> result = new ArrayList<>(fields(document, data.fields()));
-        result.addAll(methods(document, data.methods()));
+        List<Pos> starts = new ArrayList<>(data.methods().stream().map(Decl.Function::pos).toList());
+        data.constructors().forEach(k -> starts.add(k.pos()));
+        starts.sort((a, b) -> a.equals(b) ? 0 : Symbols.before(a, b) ? -1 : 1);
+        for (Decl.Constructor k : data.constructors()) {
+            DocumentSymbol symbol = symbol(document, k.namePos(), "constructor", SymbolKind.Constructor, List.of());
+            symbol.setDetail(Hovers.parameters(k.params(), k.vararg()));
+            result.add(withBody(document, symbol, k.pos(), starts));
+        }
+        for (Decl.Function m : data.methods()) {
+            result.add(withBody(document, symbol(document, m.namePos(), m.name(), SymbolKind.Method, List.of()), m.pos(), starts));
+        }
         return result;
     }
 

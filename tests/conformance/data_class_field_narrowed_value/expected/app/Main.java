@@ -5,6 +5,12 @@ import org.jspecify.annotations.*;
 @NullMarked public final class Main {
     private Main() {}
     public record Input(@Nullable String title) {
+        /**
+         * Returns a copy with {@code title} set to the given value.
+         *
+         * @param title the new value
+         * @return the copy
+         */
         public Input withTitle(@Nullable String title) {
             return new Input(title);
         }
