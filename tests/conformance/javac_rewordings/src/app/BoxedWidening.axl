@@ -1,0 +1,23 @@
+package app
+
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+
+data class Sale(val product: String, val amount: Int)
+
+// An `Int` fits a `Long` or a `Double` as it is, but Java does not widen it inside a generic type.
+fn totals(sales: List<Sale>) -> HashMap<String, Long> {
+    val perProduct = HashMap<String, Long>()
+    for (s in sales) {
+        perProduct.merge(s.product, s.amount, Long::sum)
+    }
+    return perProduct
+}
+
+fn prices(n: Int) -> ArrayList<Double> {
+    val xs = ArrayList<Double>()
+    xs.add(n)
+    xs.add(2)
+    return xs
+}

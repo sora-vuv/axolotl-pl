@@ -3,6 +3,9 @@ AXL100 app/BigDecimalOperators.axl:8:15: error: `+` cannot be applied to `BigDec
 AXL100 app/BigDecimalOperators.axl:9:15: error: `/` cannot be applied to `BigDecimal` and `BigDecimal`; `BigDecimal` has methods in place of operators: `a.divide(b, 10, RoundingMode.HALF_UP)`
 AXL100 app/BigDecimalOperators.axl:10:15: error: `>` cannot be applied to `BigDecimal` and `BigDecimal`; compare them with `a.compareTo(b) > 0`
 AXL100 app/BigDecimalOperators.axl:11:17: error: `<` cannot be applied to `String` and `String`; compare them with `a.compareTo(b) < 0`
+AXL100 app/BoxedWidening.axl:13:39: error: type mismatch: expected `Long`, found `Int`; an `Int` fits a `Long` as it is, but not inside a generic type, where the value is boxed and does not widen: write `Long.valueOf(s.amount)`
+AXL100 app/BoxedWidening.axl:20:12: error: type mismatch: expected `Double`, found `Int`; an `Int` fits a `Double` as it is, but not inside a generic type, where the value is boxed and does not widen: write `Double.valueOf(n)`
+AXL100 app/BoxedWidening.axl:21:12: error: type mismatch: expected `Double`, found `Int`; write `2.0` for a `Double`
 AXL100 app/BranchWithoutValue.axl:6:9: error: this gives no value: the call returns nothing, but `String` is expected
 AXL100 app/CharMembers.axl:6:15: error: a `Character` such as `'a'` has no members; its functions belong to the class, as in `Character.isDigit(c)`; for its text, write `String.valueOf(c)`
 AXL100 app/CharMembers.axl:7:15: error: a `Character` such as `'a'` has no members; its functions belong to the class, as in `Character.isDigit(c)`
@@ -28,7 +31,7 @@ AXL100 app/MixedTypes.axl:5:18: error: type mismatch: expected `Int`, found valu
 AXL100 app/NumberCalls.axl:11:35: error: `Int` is a primitive value and has no members; an `Int` fits a `Long` as it is: `val l: Long = rnd.nextInt(10)`
 AXL100 app/NumberCalls.axl:12:29: error: `Long` is a primitive value and has no members; for an `Int`, write `Math.toIntExact(Math.round(2.5))`
 AXL100 app/NumberCalls.axl:14:15: error: type mismatch: expected `Long`, found `Int`; write `5L` for a `Long`
-AXL100 app/NumberCalls.axl:16:15: error: type mismatch: expected `Long`, found `Int`; an `Int` fits a `Long` as it is, so give it a name of that type first: `val l: Long = n`
+AXL100 app/NumberCalls.axl:16:15: error: type mismatch: expected `Long`, found `Int`; an `Int` fits a `Long` as it is, but not inside a generic type, where the value is boxed and does not widen: write `Long.valueOf(n)`
 AXL100 app/NumberCalls.axl:17:13: error: type mismatch: expected `Long`, found `Int`; write the numbers with `L`: `List.of(1L, 2L, 3L)`
 AXL100 app/NumberConversion.axl:5:28: error: `Int` is a primitive value and has no members; for a `Double`, write `1.0 * weight`
 AXL100 app/NumberConversion.axl:7:15: error: `Double` is a primitive value and has no members; for an `Int`, write `Double.valueOf(x).intValue()`, which drops the fraction, or `Math.toIntExact(Math.round(x))`, which rounds

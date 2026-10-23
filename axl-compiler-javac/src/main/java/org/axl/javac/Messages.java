@@ -1278,7 +1278,7 @@ final class Messages {
         if (equalityAndUpper.find(0)) {
             String expected = splitTopLevel(equalityAndUpper.group(2)).stream().filter(t -> !t.equals("java.lang.Object"))
                     .findFirst().orElse(equalityAndUpper.group(2));
-            return mismatch(expected, equalityAndUpper.group(1), text, javaColumn);
+            return mismatch(expected, equalityAndUpper.group(1), text, javaColumn, axlText);
         }
         Matcher bounds = BOUNDS.matcher(message);
         Matcher typedAttempt = TYPED_HANDLER.matcher(axlText);
@@ -1292,7 +1292,7 @@ final class Messages {
             String expected = splitTopLevel(bounds.group(1)).stream().filter(t -> !t.equals("java.lang.Object"))
                     .findFirst().orElse(bounds.group(1));
             String found = splitTopLevel(bounds.group(2)).getFirst();
-            return mismatch(expected, found, text, javaColumn) + listForValues(expected, found, message);
+            return mismatch(expected, found, text, javaColumn, axlText) + listForValues(expected, found, message);
         }
         if (message.startsWith("incompatible types: inferred type does not conform to upper bound(s)")) {
             Matcher inferred = INFERRED.matcher(message);
@@ -1335,14 +1335,14 @@ final class Messages {
                     + expected + " ->`" : "wrap it in `IllegalStateException(" + e + ")`";
             // The statement forms are a `catch` in Java; `} else e ->` closes the block of a `use`.
             String keyword = attempt == null && USE_HANDLER.matcher(axlText).lookingAt() ? "use" : "attempt";
-            return mismatch(incompatible.group(2), incompatible.group(1), text, javaColumn) + "; `" + e
+            return mismatch(incompatible.group(2), incompatible.group(1), text, javaColumn, axlText) + "; `" + e
                     + "` of `" + keyword + "` is any `Exception`; " + fix;
         }
         if (incompatible.find(0) && incompatible.group(2).equals("java.lang.Throwable") && TYPED_HANDLER.matcher(axlText).find()) {
             return notException(incompatible.group(1));
         }
         if (incompatible.find(0)) {
-            return mismatch(incompatible.group(2), incompatible.group(1), text, javaColumn);
+            return mismatch(incompatible.group(2), incompatible.group(1), text, javaColumn, axlText);
         }
         if (message.equals("incompatible types: missing return value")) {
             return "this function returns a value; give `return` one";
@@ -2610,7 +2610,7 @@ final class Messages {
     }
 
     /** The mismatch at the place javac points at in the Java line text, with how to write an `Int` as a `Long`. */
-    private static String mismatch(String expected, String found, String text, long javaColumn) {
+    private static String mismatch(String expected, String found, String text, long javaColumn, String axlText) {
         if (text.contains("Result.attempt(") && axlType(found).contains("Result<") && !axlType(expected).contains("Result")) {
             return mismatch(expected, found) + ": `attempt` gives a `Result`" + ATTEMPT_VALUE;
         }
@@ -2632,21 +2632,52 @@ final class Messages {
                     : "type mismatch: expected `" + axlType(expected) + "`, found `" + star + "`";
         }
         String message = mismatch(expected, found);
-        if (!message.equals("type mismatch: expected `Long`, found `Int`") || rest.isEmpty()) {
+        String wanted = axlType(expected);
+        String given = axlType(found);
+        boolean widens = wanted.equals("Long") && given.equals("Int") || wanted.equals("Double") && (given.equals("Int") || given.equals("Long"));
+        if (!widens || rest.isEmpty()) {
             return message;
         }
         Matcher number = WHOLE_NUMBER.matcher(rest);
         if (number.lookingAt()) {
-            return message + "; write `" + number.group() + "L` for a `Long`";
+            return message + (wanted.equals("Long") ? "; write `" + number.group() + "L` for a `Long`"
+                    : "; write `" + number.group() + ".0` for a `Double`");
         }
         // `List.of(1, 2)` for a `List<Long>`, which javac may report at the call that takes the list.
         Matcher factory = NUMBERS_FACTORY.matcher(rest);
-        if (factory.find()) {
+        if (factory.find() && wanted.equals("Long")) {
             String numbers = Arrays.stream(factory.group(2).split(",")).map(n -> n.strip() + "L").collect(Collectors.joining(", "));
             return message + "; write the numbers with `L`: `" + factory.group(1) + "(" + numbers + ")`";
         }
-        return named ? message + "; an `Int` fits a `Long` as it is, so give it a name of that type first: `val l: Long = "
-                + name.group() + "`" : message;
+        // Java widens an `int` to a `long`, but not an `Integer` to a `Long`: the type argument of `Map<String, Long>.merge`.
+        // javac points at the parenthesis of a call such as `s.amount()`; the value starts before it.
+        String start = rest.startsWith("(") ? expressionBefore(text, (int) javaColumn - 1) + rest : rest;
+        String value = named ? name.group() : writtenValue(start, axlText);
+        return message + "; an `" + given + "` fits a `" + wanted + "` as it is, but not inside a generic type, where the value "
+                + "is boxed and does not widen: write `" + wanted + ".valueOf(" + value + ")`";
+    }
+
+    /**
+     * The value at the start of a Java text, up to the comma or parenthesis that ends it, as the .axl line writes it:
+     * `s.amount` for `s.amount()` of a data class. `x` when the line has neither form.
+     */
+    private static String writtenValue(String rest, String axlText) {
+        int depth = 0;
+        int end = 0;
+        for (; end < rest.length(); end++) {
+            char c = rest.charAt(end);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')' && depth-- == 0 || c == ',' && depth == 0 || c == ';') {
+                break;
+            }
+        }
+        String java = rest.substring(0, end).strip();
+        if (!java.isEmpty() && axlText.contains(java)) {
+            return java;
+        }
+        String withoutCalls = java.replace("()", "");
+        return !withoutCalls.isEmpty() && axlText.contains(withoutCalls) ? withoutCalls : "x";
     }
 
     /**
