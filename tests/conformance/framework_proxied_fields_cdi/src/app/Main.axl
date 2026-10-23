@@ -1,0 +1,47 @@
+package app
+
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.context.Dependent
+import jakarta.inject.Singleton
+import java.util.ArrayList
+
+// A bean of a CDI normal scope stays final in the Java, but other beans hold Quarkus's client proxy, a subclass that
+// ArC makes at build time with fields of its own.
+@ApplicationScoped
+class Counter {
+    var hits: Int = 0
+    val names = ArrayList<String>()
+    late var label: String
+
+    fn hit(name: String) {
+        hits += 1
+        names.add(name)
+    }
+
+    fn hits() -> Int = hits
+
+    fn same(other: Counter) -> Boolean = label.equals(other.label)
+}
+
+// A scope of the build's own that carries `@NormalScope`.
+@Tenant
+class Settings(var region: String)
+
+// `@Singleton` and `@Dependent` beans have no client proxy.
+@Singleton
+class Clock(var ticks: Long)
+
+@Dependent
+class Draft(var text: String)
+
+@ApplicationScoped
+class Reader(private val counter: Counter) {
+    fn viaMethod() -> Int = counter.hits()
+    fn viaField() -> Int = counter.hits
+    fn names() -> Int = counter.names.size()
+    fn reset() {
+        counter.hits = 0
+    }
+}
+
+fn read(settings: Settings, clock: Clock, draft: Draft) -> String = settings.region + clock.ticks + draft.text

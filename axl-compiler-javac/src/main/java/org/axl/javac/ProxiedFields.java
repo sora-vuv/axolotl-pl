@@ -32,7 +32,9 @@ import javax.tools.Diagnostic;
  * call on to the bean: `svc.calls` from outside reads the proxy's field and gives a wrong value without a word, while
  * `svc.count()` is right. The receiver is often a bean from `getBean` or a Java method, whose type only javac knows.
  * Inside the class only `this` is sure to be the object itself: `other.balance` in `equals` or `compareTo` reads the
- * field of what may be a proxy too, as a Hibernate proxy of an entity in `allOpen` is.
+ * field of what may be a proxy too, as a Hibernate proxy of an entity in `allOpen` is. A bean of a CDI normal scope,
+ * such as `@ApplicationScoped`, stays final in the Java, but Quarkus's ArC removes `final` when it builds the client
+ * proxy that other beans hold, so its fields are read through a proxy just the same.
  */
 final class ProxiedFields implements TaskListener {
 
@@ -44,6 +46,13 @@ final class ProxiedFields implements TaskListener {
     // What makes Micronaut validate the arguments of a bean's method.
     private static final Set<String> VALIDATING = Set.of("jakarta.validation.Valid", "jakarta.validation.Constraint",
             "javax.validation.Valid", "javax.validation.Constraint");
+    // CDI's normal scopes, which carry `@NormalScope`, named for a classpath that lacks the CDI API itself.
+    private static final Set<String> NORMAL_SCOPES = Set.of("jakarta.enterprise.context.NormalScope",
+            "jakarta.enterprise.context.ApplicationScoped", "jakarta.enterprise.context.RequestScoped",
+            "jakarta.enterprise.context.SessionScoped", "jakarta.enterprise.context.ConversationScoped",
+            "javax.enterprise.context.NormalScope", "javax.enterprise.context.ApplicationScoped",
+            "javax.enterprise.context.RequestScoped", "javax.enterprise.context.SessionScoped",
+            "javax.enterprise.context.ConversationScoped");
 
     private final Trees trees;
     // The build's own annotations and classes that leave a class open.
@@ -66,6 +75,19 @@ final class ProxiedFields implements TaskListener {
     void report() {
         found.forEach(Runnable::run);
         found.clear();
+    }
+
+    /** The annotation of the class that is a CDI normal scope or carries `@NormalScope`, as Quarkus's own do; or null. */
+    static TypeElement normalScope(Element owner) {
+        for (var mirror : owner.getAnnotationMirrors()) {
+            TypeElement annotation = (TypeElement) mirror.getAnnotationType().asElement();
+            if (NORMAL_SCOPES.contains(annotation.getQualifiedName().toString())
+                    || annotation.getAnnotationMirrors().stream().anyMatch(carried -> NORMAL_SCOPES.contains(
+                            ((TypeElement) carried.getAnnotationType().asElement()).getQualifiedName().toString()))) {
+                return annotation;
+            }
+        }
+        return null;
     }
 
     /**
@@ -107,10 +129,11 @@ final class ProxiedFields implements TaskListener {
             return super.visitMemberSelect(select, unused);
         }
 
-        /** A named class of an .axl file without `final`. */
+        /** A named class of an .axl file without `final`, or with a CDI normal scope. */
         private boolean proxied(Element owner) {
             if (!(owner instanceof TypeElement type) || owner.getKind() != ElementKind.CLASS
-                    || owner.getModifiers().contains(Modifier.FINAL) || type.getNestingKind() == NestingKind.LOCAL
+                    || owner.getModifiers().contains(Modifier.FINAL) && normalScope(owner) == null
+                    || type.getNestingKind() == NestingKind.LOCAL
                     || type.getNestingKind() == NestingKind.ANONYMOUS) {
                 return false;
             }
@@ -147,12 +170,17 @@ final class ProxiedFields implements TaskListener {
         }
 
         /**
-         * Nothing for a class that Spring's annotations open, which say why themselves. Another class is open because of
-         * Micronaut's advice, which an annotation may carry, as `@Timed` carries `@Around`; because the build's `allOpen`
-         * lists one of its annotations, such as `@Entity`, or one they carry, or names the class; or because Micronaut
-         * validates the arguments of its methods.
+         * The scope of a CDI bean, whatever else the class carries. Nothing for a class that Spring's annotations open,
+         * which say why themselves. Another class is open because of Micronaut's advice, which an annotation may carry,
+         * as `@Timed` carries `@Around`; because the build's `allOpen` lists one of its annotations, such as `@Entity`, or
+         * one they carry, or names the class; or because Micronaut validates the arguments of its methods.
          */
         private String why(TypeElement owner) {
+            TypeElement scope = normalScope(owner);
+            if (scope != null) {
+                return " (`" + owner.getSimpleName() + "` has the CDI normal scope `@" + scope.getSimpleName()
+                        + "`, whose beans are reached through a client proxy)";
+            }
             List<TypeElement> annotations = new ArrayList<>();
             owner.getAnnotationMirrors().forEach(a -> annotations.add((TypeElement) a.getAnnotationType().asElement()));
             for (Element e : owner.getEnclosedElements()) {

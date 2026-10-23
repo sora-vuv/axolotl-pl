@@ -113,7 +113,8 @@ final class LateProperties implements TaskListener {
 
         /** A read through another object of a class that frameworks may subclass, which ProxiedFields reports. */
         private boolean leftToProxiedFields(Element field) {
-            return !field.getEnclosingElement().getModifiers().contains(Modifier.FINAL);
+            return !field.getEnclosingElement().getModifiers().contains(Modifier.FINAL)
+                    || ProxiedFields.normalScope(field.getEnclosingElement()) != null;
         }
     }
 }
