@@ -128,7 +128,7 @@ final class PlatformValues {
     }
 
     private static boolean argumentMatcher(Element element) {
-        return element.getEnclosingElement() instanceof TypeElement owner && JavaNullness.argumentMatcher(owner.getQualifiedName().toString());
+        return element.getEnclosingElement() instanceof TypeElement owner && JavaNullness.argumentMatcher(owner.getQualifiedName().toString(), element.getSimpleName().toString());
     }
 
     private static boolean named(Collection<String> names, Element member) {

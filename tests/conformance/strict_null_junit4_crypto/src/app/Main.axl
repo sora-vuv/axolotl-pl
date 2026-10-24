@@ -1,0 +1,93 @@
+package app
+
+import java.nio.ByteBuffer
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.PublicKey
+import java.security.Signature
+import java.security.interfaces.ECKey
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECParameterSpec
+import java.security.spec.X509EncodedKeySpec
+import java.time.Instant
+import java.util.Date
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import fn org.junit.Assert.assertThrows
+import fn org.mockito.Mockito.mock
+import fn org.mockito.Mockito.verify
+import org.junit.Rule
+import org.junit.rules.ExpectedException
+import org.mockito.ArgumentCaptor
+
+// Strict mode trusts what the specification of the Java Cryptography Architecture, ByteBuffer and Date makes non-null:
+// the signature, the MAC, the generated keys and the parameters of an EC key.
+@Throws(Exception.class)
+fn sign(data: ByteArray) -> ByteArray {
+    val pair = KeyPairGenerator.getInstance("EC").generateKeyPair()
+    val signature = Signature.getInstance("SHA256withECDSA")
+    signature.initSign(pair.getPrivate())
+    signature.update(data)
+    return signature.sign()
+}
+
+@Throws(Exception.class)
+fn mac(data: ByteArray) -> ByteArray {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(data, "HmacSHA256"))
+    return mac.doFinal(data)
+}
+
+@Throws(Exception.class)
+fn publicKey(encoded: ByteArray) -> PublicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encoded))
+
+fn curve(key: ECKey) -> ECParameterSpec = key.getParams()
+
+fn buffer() -> ByteArray = ByteBuffer.allocate(4).array()
+
+fn instant(date: Date) -> Instant = date.toInstant()
+
+// The JUnit 4 idioms: the rule that expects an exception, and `assertThrows`, which gives the exception it caught.
+class ErrorsTest {
+    @Rule
+    val exception: ExpectedException = ExpectedException.none()
+
+    fn expectsAnException() {
+        exception.expect(IllegalArgumentException.class)
+    }
+
+    fn assertsTheException() -> String {
+        val failure = assertThrows(IllegalArgumentException.class, { -> throw IllegalArgumentException("negative") })
+        return failure.getMessage() ?: "none"
+    }
+}
+
+interface Sink {
+    fn accept(data: ByteArray) -> Int
+}
+
+// `capture()` returns null by design, as the argument matchers do, and is only passed to the call that is verified.
+fn capturesAnArgument() {
+    val sink = mock(Sink.class)
+    val captor = ArgumentCaptor.forClass(ByteArray.class)
+    verify(sink).accept(captor.capture())
+}
+
+fn main() {
+    val data = "payload".getBytes()
+    val signature = attempt sign(data) else e -> throw IllegalStateException(e)
+    println(signature.length > 0)
+    val digest = attempt mac(data) else e -> throw IllegalStateException(e)
+    println(digest.length)
+    val pair = attempt KeyPairGenerator.getInstance("EC") else e -> throw IllegalStateException(e)
+    val generated = pair.generateKeyPair()
+    val key = attempt publicKey(generated.getPublic()!!.getEncoded()!!) else e -> throw IllegalStateException(e)
+    if (key is ECPublicKey) {
+        println(curve(key).getCofactor())
+    }
+    println(buffer().length)
+    println(instant(Date(0L)))
+    val test = ErrorsTest()
+    test.expectsAnException()
+    println(test.assertsTheException())
+}

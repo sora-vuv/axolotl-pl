@@ -2,6 +2,7 @@ AXL001 app/Apply.axl:4:36: error: Axolotl has no `apply`; keep the object in a `
 AXL001 app/ArgsIndex.axl:4:17: error: Axolotl has no `[]` indexing, and `args` is a Java array; read it as a list: `List.of(args).get(0)`
 AXL001 app/AttemptWithoutElse.axl:4:5: error: `attempt` needs `else`: `attempt f() else e -> ...`
 AXL001 app/CallOpenAcrossLines.axl:5:13: error: missing `)` at the end of the line
+AXL001 app/ClassParameterLaterWithoutVal.axl:5:5: error: a parameter of a class is a property; write `val second: String`, or `var second: String` if it changes
 AXL001 app/ClassParameterWithoutVal.axl:3:11: error: a parameter of a class is a property; write `val v: Int`, or `var v: Int` if it changes
 AXL001 app/CollectionFunction.axl:4:14: error: unknown function `mutableListOf`; write `ArrayList<String>()`
 AXL001 app/ColonBlock.axl:3:20: error: a block goes in braces: `{ ... }`, not after `:`

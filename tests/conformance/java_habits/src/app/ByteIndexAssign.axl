@@ -1,0 +1,7 @@
+package app
+
+fn main() {
+    val bytes = ByteArray(4)
+    bytes[0] = 0x30
+    println(bytes.length)
+}

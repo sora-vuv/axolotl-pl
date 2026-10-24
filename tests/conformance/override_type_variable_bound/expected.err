@@ -1,0 +1,3 @@
+AXL102 app/Main.axl:9:41: error: `items` implements a method whose type variable T does not take null: write `fn items<T : Object>`
+AXL102 app/Main.axl:11:5: error: `pick` implements a method whose type variable K does not take null: write `fn pick<K : Object, V>`
+AXL102 app/Main.axl:11:46: error: `pick` implements a method whose type variable V does not take null: write `fn pick<K, V : Object>`

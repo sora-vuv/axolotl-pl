@@ -170,7 +170,18 @@ public final class JavaNullness {
             "java.lang.annotation.Annotation.annotationType/0", "java.util.concurrent.ThreadLocalRandom.current/0",
             "java.net.URI.toURL/0", "java.net.URL.openStream/0",
             // The thread a builder makes, started or not, and its factory.
-            "java.lang.Thread.Builder.start/1", "java.lang.Thread.Builder.unstarted/1", "java.lang.Thread.Builder.factory/0");
+            "java.lang.Thread.Builder.start/1", "java.lang.Thread.Builder.unstarted/1", "java.lang.Thread.Builder.factory/0",
+            // What the specification of the Java Cryptography Architecture makes non-null, as the result of a signing, a MAC
+            // or a key generation, which throw for a failure. `Cipher.update` is not here: it gives null for input too short
+            // to make a block. A key's `getEncoded` is null for a key that has no encoding and stays untrusted.
+            "java.security.Signature.sign/0", "javax.crypto.Mac.doFinal/0", "javax.crypto.Mac.doFinal/1",
+            "java.security.KeyPairGenerator.generateKeyPair/0", "java.security.KeyPairGenerator.genKeyPair/0",
+            "java.security.KeyFactory.generatePublic/1", "java.security.KeyFactory.generatePrivate/1",
+            "java.security.interfaces.ECKey.getParams/0",
+            // The array that backs a buffer, which `array()` throws for when there is none, and a Date as an Instant.
+            "java.nio.ByteBuffer.array/0", "java.nio.CharBuffer.array/0", "java.nio.ShortBuffer.array/0",
+            "java.nio.IntBuffer.array/0", "java.nio.LongBuffer.array/0", "java.nio.FloatBuffer.array/0",
+            "java.nio.DoubleBuffer.array/0", "java.util.Date.toInstant/0");
     // The factories of the Java Cryptography Architecture, which throw for an algorithm, type or provider they do not have.
     private static final Set<String> NEVER_NULL_FACTORIES = factories("java.security.MessageDigest", "java.security.Signature",
             "java.security.KeyFactory", "java.security.KeyPairGenerator", "java.security.KeyStore", "java.security.SecureRandom",
@@ -433,10 +444,14 @@ public final class JavaNullness {
     // Libraries nearly every JVM project uses, whose documentation says these never return null: SLF4J's
     // loggers, AssertJ's assertions, Mockito's mocks, stubs and verifications (not its argument matchers,
     // which return null by design), and the JUnit assertions that return the exception or value they checked. Also
-    // the first token of an ANTLR context, which the parser sets for every context it builds.
+    // JUnit 4's `ExpectedException.none()` rule, Mockito's `ArgumentCaptor.forClass` (`getValue()` is null when the
+    // mock was called with null and stays untrusted) and the first token of an ANTLR context, which the parser sets
+    // for every context it builds.
     private static final Set<String> TRUSTED_LIBRARIES = Set.of("org.slf4j.LoggerFactory", "org.assertj.core.api",
             "org.mockito.Mockito", "org.mockito.BDDMockito", "org.junit.jupiter.api.Assertions.assertThrows",
             "org.junit.jupiter.api.Assertions.assertThrowsExactly", "org.junit.jupiter.api.Assertions.assertInstanceOf",
+            "org.junit.Assert.assertThrows", "org.junit.rules.ExpectedException.none",
+            "org.mockito.ArgumentCaptor.forClass",
             "org.antlr.v4.runtime.ParserRuleContext.start");
 
     private JavaNullness() {}
@@ -588,14 +603,15 @@ public final class JavaNullness {
     }
 
     /**
-     * Mockito's argument matchers, `any()`, `eq(x)`, `anyString()` or `argThat(m)`, return null by design: they only
-     * register a matcher for the stub or verification they are passed to, whose call the mock records without running
-     * it. `!!` would throw, so strict mode takes their results as not null, as the default mode does. The functions
-     * given to `argThat` still get every argument, null too.
+     * Mockito's argument matchers, `any()`, `eq(x)`, `anyString()` or `argThat(m)`, and `ArgumentCaptor.capture()`
+     * return null by design: they only register a matcher for the stub or verification they are passed to, whose
+     * call the mock records without running it. `!!` would throw, so strict mode takes their results as not null, as
+     * the default mode does. The functions given to `argThat` still get every argument, null too.
      */
-    public static boolean argumentMatcher(String owner) {
+    public static boolean argumentMatcher(String owner, String member) {
         return owner.equals("org.mockito.ArgumentMatchers") || owner.equals("org.mockito.AdditionalMatchers")
-                || owner.equals("org.mockito.hamcrest.MockitoHamcrest");
+                || owner.equals("org.mockito.hamcrest.MockitoHamcrest")
+                || owner.equals("org.mockito.ArgumentCaptor") && member.equals("capture");
     }
 
     /**

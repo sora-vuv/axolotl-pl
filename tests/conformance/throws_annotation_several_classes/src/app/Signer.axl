@@ -1,0 +1,13 @@
+package app
+
+import java.io.IOException
+import java.security.SignatureException
+
+// `@Throws` takes one array: the classes go in braces.
+class Signer {
+    @Throws(IOException.class, SignatureException.class)
+    fn sign() -> String = "x"
+
+    @Throws({ IOException.class, SignatureException.class })
+    fn verify() -> String = "y"
+}

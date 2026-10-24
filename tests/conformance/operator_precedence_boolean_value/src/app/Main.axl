@@ -1,0 +1,18 @@
+package app
+
+// Error Prone's finding about `a || b ? x : y` is no precedence the source has, so only a real mix of `&&` and `||`
+// in one expression is reported.
+fn both(a: Boolean, b: Boolean) -> Boolean = if (a || b) b else true
+
+fn either(a: Int, b: Boolean) -> Boolean = if (a == 1 && !b) false else true
+
+fn grouped(a: Boolean, b: Boolean, c: Boolean) -> Boolean = (a || b) && c
+
+fn mixed(a: Boolean, b: Boolean, c: Boolean) -> Boolean = a || b && c
+
+fn main() {
+    println(both(false, false))
+    println(either(1, false))
+    println(grouped(true, false, true))
+    println(mixed(true, false, false))
+}

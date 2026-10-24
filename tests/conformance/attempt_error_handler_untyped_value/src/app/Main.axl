@@ -1,0 +1,19 @@
+package app
+
+import lib.Reader
+
+// Without a written type, the handler of `attempt` can throw only a RuntimeException.
+fn untyped() -> String? {
+    val value = attempt Reader.read(String.class) else e -> throw AssertionError(e)
+    return value
+}
+
+fn typed() -> String? {
+    val value: String? = attempt Reader.read(String.class) else e -> throw AssertionError(e)
+    return value
+}
+
+fn runtime() -> String? {
+    val value = attempt Reader.read(String.class) else e -> throw IllegalStateException(e)
+    return value
+}

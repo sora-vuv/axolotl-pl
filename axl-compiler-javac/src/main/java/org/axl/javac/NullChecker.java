@@ -143,9 +143,10 @@ final class NullChecker implements TaskListener {
     private static final Set<String> NULL_PASSING = Set.of("java.util.concurrent.CompletableFuture.handle",
             "java.util.concurrent.CompletableFuture.handleAsync", "java.util.concurrent.CompletableFuture.whenComplete",
             "java.util.concurrent.CompletableFuture.whenCompleteAsync", "java.util.Map.compute");
-    // JDK methods that take null for a type argument without `?` and then return what they were given.
+    // JDK methods that take null for a type argument without `?` and then return what they were given; Hamcrest's
+    // `assertThat(actual, matcher)`, whose actual value is the one that `is(nullValue())` tests.
     private static final Set<String> NULL_ARGUMENT_ALLOWED = Set.of("java.util.Optional.orElse",
-            "java.util.Map.getOrDefault");
+            "java.util.Map.getOrDefault", "org.hamcrest.MatcherAssert.assertThat", "org.junit.Assert.assertThat");
     // Factories that throw on null elements.
     private static final Set<String> NULL_REJECTING_FACTORIES = Set.of("java.util.List.of", "java.util.List.copyOf",
             "java.util.Set.of", "java.util.Set.copyOf", "java.util.Map.of", "java.util.Map.copyOf", "java.util.Map.entry");

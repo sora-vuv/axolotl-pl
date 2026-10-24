@@ -8,6 +8,7 @@ AXL001 app/BinaryNumber.axl:4:17: error: Axolotl has no binary numbers such as `
 AXL001 app/BoundedWildcard.axl:6:47: error: Axolotl has no bounded wildcards such as `? extends Number`; for a parameter write `Function<String, Number>`, or a type parameter `<T : Number>` with `Function<String, T>`; `*` stands for any type
 AXL001 app/BufferIndex.axl:4:18: error: Axolotl has no `[]` indexing, and `buffer` is a `ByteArray`; read an element with `ByteBuffer.wrap(buffer).get(0)`, with `import java.nio.ByteBuffer`
 AXL001 app/BufferIndexAssign.axl:5:8: error: Axolotl has no `[]` indexing, and `row` is a `CharArray`; to change an element, write `CharBuffer.wrap(row).put(2, '#')`, with `import java.nio.CharBuffer`, which writes through to the array
+AXL001 app/ByteIndexAssign.axl:5:10: error: Axolotl has no `[]` indexing, and `bytes` is a `ByteArray`; to change an element, write `ByteBuffer.wrap(bytes).put(0, Integer.valueOf(0x30).byteValue())`, with `import java.nio.ByteBuffer`, which writes through to the array
 AXL001 app/Cast.axl:5:15: error: Axolotl has no casts; test the type with `is`: `if (x is String) { ... }`
 AXL001 app/CastInBody.axl:3:32: error: Axolotl has no casts; test the type with `is`: `if (o is String) { ... }`
 AXL001 app/ChainedAssignment.axl:6:11: error: an assignment is a statement, not a value: write `b = 3`, then `a = b`

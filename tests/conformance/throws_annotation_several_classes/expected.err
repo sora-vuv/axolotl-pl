@@ -1,0 +1,1 @@
+AXL100 app/Signer.axl:8:6: error: `@Throws` takes one array of classes: write `@Throws({ IOException.class, SignatureException.class })`

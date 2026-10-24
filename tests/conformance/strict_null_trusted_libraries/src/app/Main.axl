@@ -1,6 +1,7 @@
 package app
 
 import org.assertj.core.api.Assertions
+import org.mockito.ArgumentCaptor
 import org.mockito.Mockito
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
@@ -29,3 +30,6 @@ fn actual() -> String = Assertions.assertThat("a").actual()
 fn result() -> String = assertDoesNotThrow({ -> "a" })
 
 fn context() -> String = MDC.get("user")
+
+// A captured argument is null when the mock was called with null.
+fn captured() -> String = ArgumentCaptor.forClass(String.class).getValue()

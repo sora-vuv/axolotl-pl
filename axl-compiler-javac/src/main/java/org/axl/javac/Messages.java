@@ -4,8 +4,10 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.TypeVariable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,6 +48,13 @@ final class Messages {
     private static final Pattern NULLABLE_SELECTOR = Pattern.compile("^switch selector expression '(.+?)' is @Nullable");
     private static final Pattern NULLABLE_ITERABLE = Pattern.compile("^enhanced-for expression '?(.+?)'? is @Nullable");
     private static final Pattern GENERATED_OR_SUBJECT = Pattern.compile("\\w*\\$e\\d+");
+    private static final Pattern METHOD_TYPE_VARIABLE = Pattern.compile(
+            "^Method type variable (\\w+) has a @Nullable upper bound, but corresponding type variable of overridden method ([\\w.$]+) has a non-null upper bound");
+    private static final Pattern HANDLER_RUNTIME_EXCEPTION = Pattern.compile("^incompatible types: cannot infer type-variable\\(s\\) "
+            + "[\\w, ]+; \\(argument mismatch; bad return type in lambda expression; ([\\w.$]+) cannot be converted to (?:java\\.lang\\.)?RuntimeException\\)");
+    private static final Pattern UNTYPED_ATTEMPT_VALUE = Pattern.compile("(?:final )?var (\\w+) = Attempts\\.orThrow\\(");
+    private static final Pattern THROWS_CLASSES = Pattern.compile("@Throws\\(([^(){}]*)\\)");
+    private static final Pattern THROWS_LIST = Pattern.compile("@Throws\\(\\s*[\\w.$]+\\.class\\s*,");
     private static final Pattern OVERRIDE_TYPE_ARGUMENTS = Pattern.compile("^(?:Method returns (.+), but overridden method returns (.+)"
             + "|Parameter has type (.+), but overridden method has parameter type (.+)), which has mismatched type parameter nullability");
     private static final Pattern NULLABLE_ARGUMENT = Pattern.compile("^\\[NullAway] passing @Nullable parameter '(.+?)' where @NonNull is required");
@@ -656,6 +665,15 @@ final class Messages {
      * warnings that follow from another one about the .axl file axlSource.
      */
     static boolean ignored(String message, String javaText, String axlSource) {
+        // `@Throws(A.class, B.class)` is reported once, for the missing value.
+        if (message.equals("annotation values must be of the form 'name=value'") && THROWS_LIST.matcher(javaText).find()) {
+            return true;
+        }
+        // Error Prone also warns about `a || b ? x : y` with a Boolean value, which the generated code has for an `if`
+        // of Booleans; the source mixes the two operators only where one level of parentheses holds both.
+        if (message.startsWith("[OperatorPrecedence]") && !mixesConditions(javaText)) {
+            return true;
+        }
         // The error about the overloads of `Nulls.sum` says it for a pipe's `sum`.
         if (message.startsWith("incompatible types: invalid method reference") && message.contains("found for plus(")
                 && javaText.contains(".reduce(Nulls::plus), 0)")) {
@@ -672,6 +690,35 @@ final class Messages {
         Pattern template = Pattern.compile("\\$(?:" + name + "\\b|\\{[^}]*\\b" + name + "\\b)");
         boolean inTemplate = STRING_LITERAL.matcher(axlSource).results().anyMatch(m -> template.matcher(m.group()).find());
         return loopVariable || inTemplate || ignored(message);
+    }
+
+    /** Whether a line has `&&` and `||` within one level of parentheses, as in `a || b && c`. */
+    private static boolean mixesConditions(String javaText) {
+        Deque<boolean[]> outer = new ArrayDeque<>();
+        boolean[] level = new boolean[2];
+        for (int i = 0; i < javaText.length(); i++) {
+            char c = javaText.charAt(i);
+            if (c == '"' || c == '\'') {
+                for (i++; i < javaText.length() && javaText.charAt(i) != c; i++) {
+                    i += javaText.charAt(i) == '\\' ? 1 : 0;
+                }
+            } else if (c == '(') {
+                outer.push(level);
+                level = new boolean[2];
+            } else if (c == ')') {
+                level = outer.isEmpty() ? new boolean[2] : outer.pop();
+            } else if (c == ',' || c == '?' || c == ':') {
+                level[0] = false;
+                level[1] = false;
+            } else if ((c == '&' || c == '|') && i + 1 < javaText.length() && javaText.charAt(i + 1) == c) {
+                level[c == '&' ? 0 : 1] = true;
+                i++;
+            }
+            if (level[0] && level[1]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -963,6 +1010,20 @@ final class Messages {
         if (message.startsWith("[NullAway] ")) {
             return nullAway(message, text, javaLines, javaLine, javaColumn, axlText);
         }
+        if (message.startsWith("annotation @axl.lang.Throws is missing a default value")) {
+            Matcher classes = THROWS_CLASSES.matcher(axlText);
+            return new Translated(ErrorCode.JAVAC, "`@Throws` takes one array of classes: write `@Throws({ "
+                    + (classes.find() && !classes.group(1).isBlank() ? classes.group(1).strip() : "IOException.class, SQLException.class")
+                    + " })`");
+        }
+        Matcher handlerThrows = HANDLER_RUNTIME_EXCEPTION.matcher(message);
+        Matcher untypedValue = UNTYPED_ATTEMPT_VALUE.matcher(text);
+        if (handlerThrows.find() && untypedValue.find()) {
+            String name = untypedValue.group(1);
+            return new Translated(ErrorCode.JAVAC, "`attempt` in a `val` without a type can throw only a `RuntimeException`, and `"
+                    + axlType(handlerThrows.group(1)) + "` is not one; write the type of `" + name + "`, as in `val " + name
+                    + ": String = attempt ...`, or throw `IllegalStateException(e)`");
+        }
         if (message.equals("constant string too long")) {
             // Java joins constant strings at compile time, so `+` does not get past the limit.
             return new Translated(ErrorCode.JAVAC, "this string is too long for Java, which allows 65535 bytes of UTF-8 "
@@ -1172,6 +1233,10 @@ final class Messages {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, value + " may be null, but the result type has no `?`; "
                     + "add `?` to the result type or return a value that is not null");
         }
+        Matcher typeVariable = METHOD_TYPE_VARIABLE.matcher(plain);
+        if (typeVariable.find()) {
+            return new Translated(ErrorCode.NULLABLE_DEREFERENCE, methodTypeVariable(typeVariable, axlText));
+        }
         Matcher override = OVERRIDE_TYPE_ARGUMENTS.matcher(plain);
         if (override.find()) {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, overrideTypeArguments(override));
@@ -1188,6 +1253,24 @@ final class Messages {
         }
         return new Translated(plain.startsWith("incompatible types: ") ? ErrorCode.NULLABLE_DEREFERENCE : ErrorCode.JAVAC,
                 javacMessage(plain, text, javaLines, javaColumn));
+    }
+
+    /**
+     * `fn items<T>(...)` implementing a Java `<T> List<T> items(Class<T>)` of a null-marked scope: its `T` does not take
+     * null, and an Axolotl type variable without a bound does.
+     */
+    private static String methodTypeVariable(Matcher bound, String axlText) {
+        String variable = bound.group(1);
+        String overridden = bound.group(2);
+        String method = overridden.substring(overridden.lastIndexOf('.') + 1);
+        String problem = "`" + method + "` implements a method whose type variable " + variable + " does not take null: write ";
+        Matcher header = Pattern.compile("\\bfn\\s+" + Pattern.quote(method) + "\\s*<((?:[^<>]|<[^<>]*>)*)>").matcher(axlText);
+        if (!header.find()) {
+            return problem + "`" + variable + " : Object`";
+        }
+        List<String> parameters = splitTopLevel(header.group(1));
+        parameters.replaceAll(p -> p.equals(variable) ? variable + " : Object" : p);
+        return problem + "`fn " + method + "<" + String.join(", ", parameters) + ">`";
     }
 
     /**
