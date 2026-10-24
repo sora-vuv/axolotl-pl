@@ -197,7 +197,8 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         return (right != null && left != null && sameType(left, right) ? right : null);
     }
     private @Nullable TypeRef call(Expr.Call c) {
-        final var own = methods.stream().filter(m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size())).toList();
+        final var creates = Character.isUpperCase(c.name().charAt(0)) && typeNamed(c.name()) != null;
+        final java.util.List<Decl.Function> own = (creates ? List.of() : methods.stream().filter(m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size())).toList());
         if (!own.isEmpty()) {
             return (own.size() == 1 && own.getFirst().typeParams().isEmpty() ? own.getFirst().returnType() : null);
         }

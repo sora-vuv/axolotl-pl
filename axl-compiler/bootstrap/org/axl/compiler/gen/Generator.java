@@ -1197,8 +1197,10 @@ import org.axl.compiler.check.Whens;
         final var outerPrivate = inPrivateType;
         final var outerVariables = nullableVariables;
         final var outerMembers = memberTypes;
+        final var outerSupertypes = currentSupertypes;
         overridden = Implementations.overridable(file, options.siblings(), iface.supertypes());
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), iface.supertypes());
+        currentSupertypes = iface.supertypes();
         currentMethods = iface.methods();
         final var values = new ArrayList<Expr.Param>(iface.members());
         for (final var inherited : Implementations.requiredValues(file, options.siblings(), iface.supertypes())) {
@@ -1217,6 +1219,7 @@ import org.axl.compiler.check.Whens;
         }
         interfaceValues = List.of();
         inInterface = false;
+        currentSupertypes = outerSupertypes;
         currentMethods = outerMethods;
         memberTypes = outerMembers;
         overridden = outerOverridden;
@@ -3150,7 +3153,8 @@ import org.axl.compiler.check.Whens;
         return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()));
     }
     private void passArraysToConstructor(Expr.Call c) {
-        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && declaredType(c.name()) == null) {
+        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && declaredType(c.name()) == null &&
+                !callsMethod(c.name())) {
             passArrays(c.name(), "<init>", c.args());
         }
     }
@@ -4617,7 +4621,7 @@ import org.axl.compiler.check.Whens;
         if (c.name().equals("Character") && c.args().size() == 1 && !declaredFunctions.contains(c.name())) {
             return "Nulls.toChar(" + args + ")";
         }
-        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name())) {
+        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && !callsMethod(c.name())) {
             return "new " + c.name() + "(" + args + ")";
         }
         if (callsHiddenFunction(c)) {
@@ -4635,6 +4639,17 @@ import org.axl.compiler.check.Whens;
         }
         final var owner = currentClass;
         return owner != null && (owner.supertypes().stream().anyMatch(t -> inheritsMethod(t, name)));
+    }
+    /**
+     * Whether a call of a name that starts with a capital letter, `DERToJOSE(x)`, runs a method of the class, one it inherits
+     * included, and creates no object: no type has that name.
+     */
+    private boolean callsMethod(String name) {
+        if (declaredType(name) != null || Libraries.classNamed(file, options.classes(), name) != null) {
+            return false;
+        }
+        return (currentMethods.stream().anyMatch(m -> m.name().equals(name))) || (overridden.methods().stream().anyMatch(m -> m.method().name().equals(name))) ||
+                (currentSupertypes.stream().anyMatch(t -> inheritsMethod(t, name)));
     }
     private boolean inheritsMethod(TypeRef supertype, String name) {
         final var library = Libraries.classNamed(file, options.classes(), supertype.name());
@@ -5356,7 +5371,7 @@ import org.axl.compiler.check.Whens;
     private boolean isPath(Expr e) {
         switch (e) {
             case Expr.Name e$1 -> {
-                return analysis.staticNames().contains(e$1);
+                return !e$1.name().equals("this") && analysis.staticNames().contains(e$1);
             }
             case Expr.Member e$2 -> {
                 return !e$2.safe() && isPath(e$2.target());
@@ -5461,7 +5476,7 @@ import org.axl.compiler.check.Whens;
         return String.join(", ", texts);
     }
     private boolean isStaticName(Expr e) {
-        return e instanceof Expr.Name e$1 && analysis.staticNames().contains(e$1);
+        return e instanceof Expr.Name e$1 && !e$1.name().equals("this") && analysis.staticNames().contains(e$1);
     }
     /** `xs |> ... |> mapResult { f(it) } |> ...`: a loop that returns the first `Err` from the function. */
     private Lifted pipeLifted(int line, Expr.Pipe pipe) {

@@ -1,0 +1,11 @@
+package app
+
+fn main() {
+    val signer = Signer()
+    println(signer.bare("a"))
+    println(signer.viaThis("b"))
+    println(signer.DERToJOSE("c"))
+    println(signer.inherited("d"))
+    println(signer.created())
+    println(signer.Widget(3))
+}

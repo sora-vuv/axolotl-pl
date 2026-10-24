@@ -1,0 +1,22 @@
+package app
+
+import java.util.List
+
+// `DERToJOSE(x)` and `this.DERToJOSE(x)` call the method, as `signer.DERToJOSE(x)` does; `Widget(n)` creates an object.
+class Signer : Base, Jose {
+    fn DERToJOSE(s: String) -> String = s + "!"
+
+    fn JOSEToDER(s: String) -> String = "<" + s + ">"
+
+    fn Widget(n: Int) -> String = "method " + n
+
+    fn bare(s: String) -> String = DERToJOSE(s)
+
+    fn viaThis(s: String) -> String = this.DERToJOSE(s)
+
+    fn inherited(s: String) -> String = Wrap(s) + this.Wrap(s) + JOSEToDER(s) + this.JOSEToDER(s)
+
+    fn lambda(s: String) -> String = List.of(s) |> map { DERToJOSE(it) } |> first ?: ""
+
+    fn created() -> Int = Widget(2).size
+}
