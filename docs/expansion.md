@@ -25,7 +25,9 @@ always gives byte-for-byte the same output.
 | `val x = e` / `var x = e` | `final var x = e;` / `var x = e;` |
 | `a == b` on numbers, booleans and characters that cannot be null, enum constants, `null` | `a == b` |
 | `a == b` on other values, `a` not null | `a.equals(b)` |
+| `a == b`, `a` an `Int?`, `Long?`, `Boolean?` or `Character?` and `b` of its type | `Nulls.equal(a, b)`, without boxing `b` |
 | `a == b` on other values | `java.util.Objects.equals(a, b)`; `Nulls.same(a, b)` for floating point numbers that may be null |
+| `xs \|> sum` over `Int`, `Long` or `Double` elements | `.mapToInt(Integer::intValue).sum()`, `.mapToLong(Long::longValue).sum()`, `.mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)` (left to right, as before); other elements `Nulls.sum(....reduce(Nulls::plus), 0)` |
 | `a != b` | `!` before any of the above, or `a != b` where it is Java's |
 | `val x: String? = null` | `final @Nullable String x = null;` |
 | `a ?: b` | `Nulls.or(a, () -> b)` |

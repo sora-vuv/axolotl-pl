@@ -24,6 +24,37 @@ OpenJDK 21.0.12, Linux x86_64, 4 cores; 2 forks, 5 warmup and 5 measurement iter
 The differences are below 2% and inside the error margin: once C2 has compiled the call site
 the helper and the lambda are inlined completely.
 
+## CPU-bound programs
+
+Five programs are written twice in `benchmarks/`: idiomatically in Axolotl (`src/jmh/axl`, translated by the task
+`translateBenchmarks`) and as a Java developer writes them by hand (`src/jmh/java/.../handwritten`). Both sides run the
+same algorithm on the same input, and the benchmark checks that their results are equal. Run them with
+`./gradlew :benchmarks:jmh -PjmhInclude=ProgramsBenchmark` (`-PjmhArgs="-f 1 -wi 3 -i 3"` for a short run).
+
+OpenJDK 21, 4 shared cores; 3 forks, 5 warmup and 5 measurement iterations of 1 s; microseconds per operation, error
+about 5 %, up to 10 % on the noisiest rows. "Before" is the compiler before round 58.
+
+| Program | Java | Axolotl before | Axolotl | Gap |
+|---|---|---|---|---|
+| n-body, 20,000 steps | 1778 (`Body[]`), 1900 (`List<Body>`) | 1815 | 1713 | none: the generated Java is the hand-written code |
+| binary-trees, depth 14 | 11554 | 11640 | 11339 | none |
+| fannkuch-redux, n = 9 | 26391 (`int[]`), 32830 (`IntBuffer`) | 33450 | 31409 | 19 to 27 % against `int[]`, none against the same `IntBuffer`: Axolotl has no arrays |
+| word frequency, 100,000 words, `Map<String, Int>` | 10866 (stream), 8865 (loop) | 10485 | 10073 | none against the same stream; a pipe is about 15 % slower than a loop, since it builds a `List` between stages |
+| parser loop, `when` on characters, `Result` | 3265 | 3251 | 3166 | none |
+
+Single constructs (`IdiomsBenchmark`):
+
+| Construct | Java | Axolotl before | Axolotl | Gap |
+|---|---|---|---|---|
+| `xs \|> map { it * 2 } \|> sum`, `Int` | 469 | 973 | 585 | 25 %: `map` boxes each element before the sum |
+| `xs \|> sum`, `Double` | 440 to 482 | 716 | 449 | none |
+| `m.get(k) == 3` | 2158 | 2778 | 2238 | within the error |
+| `xs \|> filter { ... } \|> first`, 1000 lists of six | 48 | 95 | 91 | about 45 ns a call: `first` keeps a null first element, which `findFirst` throws on |
+| `attempt` and `try` in a loop | 11.4 | 12.6 | 11.5 | none |
+
+Loops, `when`, `try`, `use`, `?:` and `?.`, `late`, data classes and counting loops generate the Java a developer
+writes; the parameter checks of data class constructors showed no cost in binary-trees.
+
 ## `--inline-elvis`
 
 The benchmark measures a hot, monomorphic call site. In a large program one `Nulls.or`
