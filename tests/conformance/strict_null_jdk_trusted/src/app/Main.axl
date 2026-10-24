@@ -2,6 +2,13 @@ package app
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.cert.CertificateFactory
 import java.time.LocalDate
 import java.util.ArrayList
 import java.util.List
@@ -11,11 +18,13 @@ import java.util.SortedMap
 import java.util.TreeMap
 import java.util.regex.Pattern
 import java.util.stream.Collectors
+import javax.crypto.Cipher
+import javax.crypto.Mac
 
 enum Level { LOW, HIGH }
 
 // Strict mode trusts the JDK methods that never return null, so ordinary collection, file and time
-// code needs no `!!`.
+// code needs no `!!`. So do the factories of the Java Cryptography Architecture, which throw for what they do not have.
 fn levels(counts: SortedMap<String, Integer>) -> String {
     val names = ArrayList<String>()
     for (entry in counts.entrySet()) {
@@ -60,4 +69,15 @@ fn main() {
     println(words.stream().collect(Collectors.joining("+")).length())
     println(Map.entry("k", 3).getValue() + Map.of("k", 4).entrySet().size())
     println(Thread.currentThread().getName().isEmpty())
+    val digest = attempt MessageDigest.getInstance("SHA-256") else e -> throw IllegalStateException(e)
+    val mac = attempt Mac.getInstance("HmacSHA256") else e -> throw IllegalStateException(e)
+    val cipher = attempt Cipher.getInstance("AES/CBC/PKCS5Padding") else e -> throw IllegalStateException(e)
+    val keys = attempt KeyFactory.getInstance("RSA") else e -> throw IllegalStateException(e)
+    val generator = attempt KeyPairGenerator.getInstance("RSA") else e -> throw IllegalStateException(e)
+    val signature = attempt Signature.getInstance("SHA256withRSA") else e -> throw IllegalStateException(e)
+    val random = attempt SecureRandom.getInstance("SHA1PRNG") else e -> throw IllegalStateException(e)
+    val store = attempt KeyStore.getInstance("PKCS12") else e -> throw IllegalStateException(e)
+    val certificates = attempt CertificateFactory.getInstance("X.509") else e -> throw IllegalStateException(e)
+    println(String.join(" ", digest.getAlgorithm(), mac.getAlgorithm(), cipher.getAlgorithm(), keys.getAlgorithm(),
+        generator.getAlgorithm(), signature.getAlgorithm(), random.getAlgorithm(), store.getType(), certificates.getType()))
 }

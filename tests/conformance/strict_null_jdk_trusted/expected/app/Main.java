@@ -3,6 +3,13 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.cert.CertificateFactory;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +19,8 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
 
 @NullMarked public final class Main {
     private Main() {}
@@ -61,5 +70,16 @@ import java.util.stream.Collectors;
         System.out.println(words.stream().collect(Collectors.joining("+")).length());
         System.out.println(Map.entry("k", 3).getValue() + Map.of("k", 4).entrySet().size());
         System.out.println(Thread.currentThread().getName().isEmpty());
+        final var digest = Attempts.orThrow(() -> MessageDigest.getInstance("SHA-256"), e -> new IllegalStateException(e));
+        final var mac = Attempts.orThrow(() -> Mac.getInstance("HmacSHA256"), e -> new IllegalStateException(e));
+        final var cipher = Attempts.orThrow(() -> Cipher.getInstance("AES/CBC/PKCS5Padding"), e -> new IllegalStateException(e));
+        final var keys = Attempts.orThrow(() -> KeyFactory.getInstance("RSA"), e -> new IllegalStateException(e));
+        final var generator = Attempts.orThrow(() -> KeyPairGenerator.getInstance("RSA"), e -> new IllegalStateException(e));
+        final var signature = Attempts.orThrow(() -> Signature.getInstance("SHA256withRSA"), e -> new IllegalStateException(e));
+        final var random = Attempts.orThrow(() -> SecureRandom.getInstance("SHA1PRNG"), e -> new IllegalStateException(e));
+        final var store = Attempts.orThrow(() -> KeyStore.getInstance("PKCS12"), e -> new IllegalStateException(e));
+        final var certificates = Attempts.orThrow(() -> CertificateFactory.getInstance("X.509"), e -> new IllegalStateException(e));
+        System.out.println(String.join(" ", digest.getAlgorithm(), mac.getAlgorithm(), cipher.getAlgorithm(), keys.getAlgorithm(),
+                generator.getAlgorithm(), signature.getAlgorithm(), random.getAlgorithm(), store.getType(), certificates.getType()));
     }
 }

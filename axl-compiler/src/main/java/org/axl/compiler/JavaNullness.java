@@ -1,6 +1,7 @@
 package org.axl.compiler;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -170,6 +171,11 @@ public final class JavaNullness {
             "java.net.URI.toURL/0", "java.net.URL.openStream/0",
             // The thread a builder makes, started or not, and its factory.
             "java.lang.Thread.Builder.start/1", "java.lang.Thread.Builder.unstarted/1", "java.lang.Thread.Builder.factory/0");
+    // The factories of the Java Cryptography Architecture, which throw for an algorithm, type or provider they do not have.
+    private static final Set<String> NEVER_NULL_FACTORIES = factories("java.security.MessageDigest", "java.security.Signature",
+            "java.security.KeyFactory", "java.security.KeyPairGenerator", "java.security.KeyStore", "java.security.SecureRandom",
+            "java.security.AlgorithmParameters", "java.security.cert.CertificateFactory", "javax.crypto.Cipher", "javax.crypto.Mac",
+            "javax.crypto.KeyGenerator", "javax.crypto.SecretKeyFactory", "javax.crypto.KeyAgreement");
     // Trusted members whose result holds no null although its type says nothing of the elements, as the
     // `Enumeration<?>` of the keys of a Properties, which a Hashtable never has null. Found through the supertypes.
     private static final Set<String> NEVER_NULL_ELEMENTS = Set.of("java.util.Properties.propertyNames/0");
@@ -467,6 +473,7 @@ public final class JavaNullness {
             return !(pkg.startsWith("java.time") && name.equals("query")) && !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
         }
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
+                || listed(NEVER_NULL_FACTORIES, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_IN_SERVLET, hierarchy, name + "/" + arity) || neverNullInJackson(hierarchy, name, arity)
                 || listed(NEVER_NULL_IN_HTTPSERVER, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name + "/" + arity) || listed(NEVER_NULL_IN_LIBRARIES, hierarchy, name)
@@ -616,6 +623,18 @@ public final class JavaNullness {
             }
         }
         return false;
+    }
+
+    /** `getInstance` of those classes, with an algorithm and a provider or parameters, and `SecureRandom.getInstanceStrong`. */
+    private static Set<String> factories(String... classes) {
+        Set<String> names = new HashSet<>();
+        for (String type : classes) {
+            for (int arity = 1; arity <= 3; arity++) {
+                names.add(type + ".getInstance/" + arity);
+            }
+        }
+        names.add("java.security.SecureRandom.getInstanceStrong/0");
+        return Set.copyOf(names);
     }
 
     private static boolean listed(Set<String> methods, List<String> hierarchy, String method) {
