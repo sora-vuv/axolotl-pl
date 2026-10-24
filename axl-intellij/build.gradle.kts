@@ -60,6 +60,8 @@ val testLibraryJar = tasks.register<Jar>("testLibraryJar") {
     from(testLibrary.output)
     archiveFileName = "test-library.jar"
     destinationDirectory = layout.buildDirectory.dir("testLibrary")
+    // The IDE's persistent index of the test sandbox tells a changed jar by the times of its entries.
+    isPreserveFileTimestamps = true
 }
 
 tasks.test {
