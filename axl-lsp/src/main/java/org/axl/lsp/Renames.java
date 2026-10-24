@@ -254,7 +254,7 @@ final class Renames {
         modules.forEach(m -> files.addAll(JavaSources.of(m)));
         for (Path file : files) {
             String source = workspace.text(file);
-            String text = source == null ? null : JavaSources.withoutComments(source);
+            String text = source == null ? null : JavaSources.codeAndLinks(source);
             if (text != null && names.stream().anyMatch(n -> n.matcher(text).find()) && (owners.isEmpty() || owners.stream().anyMatch(o -> word(o).matcher(text).find()))) {
                 throw refused("`" + target.name() + "` may be used by Java code in " + file.getFileName()
                         + ", which rename does not change");

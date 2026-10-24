@@ -36,6 +36,28 @@ class ProjectModelTest {
     }
 
     @Test
+    void readsTheReleaseAndTheElvisOptionOfTheBuild(@TempDir Path root) throws Exception {
+        Files.writeString(root.resolve("axl.json"), """
+                {"modules": [
+                  {"sourceRoots": ["src/main/axl"]},
+                  {"sourceRoots": ["src/test/axl", "src/main/axl"], "javaRelease": 17, "inlineElvis": true}
+                ]}
+                """);
+        ProjectModel model = ProjectModel.discover(List.of(root));
+
+        Module main = model.moduleOf(root.resolve("src/main/axl/app/A.axl"), "app");
+        Module test = model.moduleOf(root.resolve("src/test/axl/app/ATest.axl"), "app");
+
+        assertEquals(21, main.javaRelease());
+        assertFalse(main.inlineElvis());
+        assertEquals(List.of(), main.javacOptions());
+        assertEquals(17, test.javaRelease());
+        assertTrue(test.inlineElvis());
+        assertTrue(test.options().inlineElvis());
+        assertEquals(List.of("--release", "17"), test.javacOptions());
+    }
+
+    @Test
     void readsSeveralModulesFromOneDescription(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("build/axl"));
         Files.writeString(root.resolve("build/axl/axl.json"), """

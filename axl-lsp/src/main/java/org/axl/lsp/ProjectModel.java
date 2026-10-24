@@ -21,7 +21,8 @@ import java.util.Set;
  * `build/axl/axl.json` and `target/axl/axl.json` files the Gradle and Maven plugins write:
  *
  * <pre>{"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["src/main/java"], "classpath": ["lib/a.jar"], "strictNull": true,
- * "trustedPackages": ["picocli"], "allOpen": ["com.example.Proxied"], "nullAway": true, "checkJava": false, "testCode": false}</pre>
+ * "trustedPackages": ["picocli"], "allOpen": ["com.example.Proxied"], "nullAway": true, "checkJava": false, "testCode": false,
+ * "javaRelease": 21, "inlineElvis": false}</pre>
  *
  * Without `"strictNull"`, and without a description, strict null mode is on, and so are Error Prone and NullAway, on the code
  * translated from .axl files only, unless `"nullAway"` is false or `"checkJava"` is true; `"testCode"` is true for the
@@ -46,6 +47,8 @@ final class ProjectModel {
         boolean nullAway = true;
         boolean checkJava;
         boolean testCode;
+        int javaRelease = Module.DEFAULT_RELEASE;
+        boolean inlineElvis;
         List<Config> modules;
     }
 
@@ -199,7 +202,7 @@ final class ProjectModel {
         return new Module(root, resolve(root, config.sourceRoots), resolve(root, config.javaSourceRoots),
                 resolve(root, config.javaSourcepath), resolve(root, config.classpath), config.strictNull,
                 names(config.trustedPackages, "a trusted package"), names(config.allOpen, "an annotation"), config.nullAway,
-                config.checkJava, config.testCode);
+                config.checkJava, config.testCode, config.javaRelease, config.inlineElvis);
     }
 
     private static List<String> names(List<String> names, String what) {

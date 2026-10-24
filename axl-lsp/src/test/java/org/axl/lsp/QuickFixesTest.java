@@ -109,6 +109,23 @@ class QuickFixesTest {
     }
 
     @Test
+    void fixesTheSpellingOfAMethod() throws Exception {
+        assertEquals(List.of("Change to `length`", "Change to `max`"), fix("""
+                package app
+
+                fn size(s: String) -> Int = s.lenght()
+
+                fn biggest(a: Int, b: Int) -> Int = Math.mux(a, b)
+                """, """
+                package app
+
+                fn size(s: String) -> Int = s.length()
+
+                fn biggest(a: Int, b: Int) -> Int = Math.max(a, b)
+                """));
+    }
+
+    @Test
     void fixesSyntaxHabits() throws Exception {
         assertEquals(List.of("Remove `new`"), fix("package app\n\nfn make() {\n    val b = new StringBuilder()\n}\n",
                 "package app\n\nfn make() {\n    val b = StringBuilder()\n}\n"));

@@ -1,6 +1,7 @@
 package org.axl.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -258,6 +259,24 @@ class NavigationTest {
                 refusalAt(reopened, tasks, "fn |report", "show"));
     }
 
+    @Test
+    void takesTheLinksOfJavadocForUses() throws Exception {
+        write("src/main/java/app/Notes.java", "package app;\n\n/**\n * Prints the report: Tasks.report and System.out.print.\n */\nclass Notes {\n}\n");
+        workspace.open(List.of(project));
+        String tasks = "package app\n\nfn report(text: String) {\n    println(text)\n}\n";
+        String uri = open("Tasks.axl", tasks);
+        assertEquals(List.of(placeOf("Tasks.axl", tasks, "fn |report") + "=show"), renamedAt(uri, tasks, "fn |report", "show"));
+
+        for (String link : List.of("{@link Tasks#report(String)}", "{@linkplain Tasks#report}", "@see Tasks#report")) {
+            write("src/main/java/app/Notes.java", "package app;\n\n/**\n * Prints the report: Tasks.report and System.out.print.\n * " + link
+                    + "\n */\nclass Notes {\n}\n");
+            workspace.open(List.of(project));
+            uri = open("Tasks.axl", tasks);
+            String refusal = refusalAt(uri, tasks, "fn |report", "show");
+            assertEquals("Cannot rename: `report` may be used by Java code in Notes.java, which rename does not change", refusal, link);
+        }
+    }
+
     private static final String STORE = """
             package app
 
@@ -506,6 +525,31 @@ class NavigationTest {
         CompletionItem object = items.stream().filter(i -> "getClass".equals(i.getInsertText())).findFirst().orElseThrow();
         assertEquals("0title", title.getSortText());
         assertEquals("2getClass", object.getSortText());
+    }
+
+    @Test
+    void offersMembersAfterAPrefixThatIsAKeyword() throws Exception {
+        String valid = """
+                package app
+
+                data class Draft(val title: String) {
+                    fn isReady() -> Boolean = true
+                    fn asText() -> String = title
+                }
+
+                fn check(d: Draft, s: String) -> Boolean {
+                    return d.isReady()
+                }
+                """;
+        String uri = open("Draft.axl", valid);
+        // The word that is being typed is a keyword, so the text does not parse until it goes on.
+        String typed = valid.replace("    return d.isReady()", "    val a = d.is\n    val b = d.as\n    val c = s.is\n    return true");
+        workspace.update(uri, typed);
+        assertTrue(labelsAt(uri, typed, "d.is|").contains("isReady()"));
+        assertTrue(labelsAt(uri, typed, "d.as|").contains("asText()"));
+        assertTrue(labelsAt(uri, typed, "s.is|").containsAll(List.of("isEmpty()", "isBlank()")));
+        assertFalse(labelsAt(uri, typed, "d.is|").contains("check(...)"));
+        assertTrue(labelsAt(uri, typed, "d.is|").stream().noneMatch(label -> label.startsWith("fn") || label.equals("return")));
     }
 
     @Test

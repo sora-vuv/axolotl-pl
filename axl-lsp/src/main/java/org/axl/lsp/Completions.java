@@ -353,7 +353,7 @@ final class Completions {
                 last = token;
             }
         }
-        if (last != null && last.getType() == AxolotlLexer.IDENTIFIER) {
+        if (last != null && isWord(last)) {
             boolean typed = last.getLine() - 1 == line
                     && last.getCharPositionInLine() + last.getStopIndex() - last.getStartIndex() + 1 >= column;
             last = typed ? document.previous(last) : null;
@@ -361,6 +361,11 @@ final class Completions {
             return null;
         }
         return last != null && DOTS.contains(last.getType()) ? last : null;
+    }
+
+    /** A name, or a keyword typed as far as it goes: `is` of `isEmpty`. */
+    private static boolean isWord(Token token) {
+        return token.getType() == AxolotlLexer.IDENTIFIER || Character.isLetter(token.getText().codePointAt(0));
     }
 
     /** Inside a string, a character or a comment, where nothing is completed. */

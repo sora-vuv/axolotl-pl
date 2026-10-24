@@ -104,6 +104,23 @@ class BuildParityTest {
     }
 
     @Test
+    void compilesForTheReleaseOfTheBuild() throws Exception {
+        Path source = project.resolve("src/main/java/shelf/Legacy.java");
+        Files.writeString(source, "package shelf;\n\npublic class Legacy {\n    public void shout(Object o) {\n"
+                + "        if (o instanceof Record r) {\n            System.out.println(r);\n        }\n"
+                + "        Object x = switch (o) {\n            case String s -> s;\n            default -> o;\n        };\n    }\n}\n");
+        Path description = project.resolve("axl.json");
+        String json = "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], \"javaRelease\": %d}";
+
+        Files.writeString(description, json.formatted(21));
+        assertFalse(saveSeeder().stream().anyMatch(d -> d.startsWith("Legacy.java")));
+
+        Files.writeString(description, json.formatted(17));
+        Set<String> shown = saveSeeder();
+        assertTrue(shown.stream().anyMatch(d -> d.startsWith("Legacy.java") && d.contains("17")), shown.toString());
+    }
+
+    @Test
     void leavesTheMessagesOfTheTranslatorToAClientThatShowsThem() throws Exception {
         Path odd = Files.createDirectories(project.resolve("src/main/axl/other")).resolve("Odd.axl");
         Files.writeString(odd, "package shelf.app\n\nfn odd() -> Int = 1\n");
@@ -118,6 +135,69 @@ class BuildParityTest {
         assertTrue(javacOnly.stream().anyMatch(d -> d.startsWith("Seeder.axl:15:error")), javacOnly.toString());
     }
 
+    @Test
+    void showsTheErrorsOfTheBuildAfterAnEditOfADataClassAnotherFileReads() throws Exception {
+        saveSeeder();
+        Path author = project.resolve("src/main/axl/shelf/domain/Author.axl");
+
+        Files.writeString(author, "package shelf.domain\n\ndata class Author(val key: Long, val name: String)\n");
+        Set<String> shown = saveAgain(author);
+
+        assertEquals(build(false), shown);
+        assertTrue(shown.stream().anyMatch(d -> d.startsWith("Seeder.axl:11:error")), shown.toString());
+
+        Files.writeString(author, "package shelf.domain\n\ndata class Author(val id: Long, val name: String)\n");
+        // The open file that reads it is translated again as the editor shows it after the change.
+        Path seeder = project.resolve("src/main/axl/shelf/app/Seeder.axl");
+        workspace.update(seeder.toUri().toString(), Files.readString(seeder));
+        shown = saveAgain(author);
+
+        assertEquals(build(false), shown);
+        assertFalse(shown.stream().anyMatch(d -> d.startsWith("Seeder.axl:11")), shown.toString());
+    }
+
+    @Test
+    void checksOnlyTheFileThatChangedWhenNothingElseCanSeeTheChange() throws Exception {
+        Set<String> first = saveSeeder();
+        Path shelf = project.resolve("src/main/axl/shelf/domain/Shelf.axl");
+        Path seeder = project.resolve("src/main/axl/shelf/app/Seeder.axl");
+
+        Files.writeString(shelf, Files.readString(shelf).replace("\"blank\"", "\"empty\""));
+        Set<String> shown = saveAgain(shelf);
+
+        assertEquals(Set.of("Shelf.java"), checkedFiles());
+        assertEquals(first, shown);
+        assertEquals(build(false), shown);
+
+        // The findings of a file stay while another one is edited, and go when it is.
+        Files.writeString(seeder, Files.readString(seeder).replace("text.length()", "text?.length() ?: 0"));
+        shown = saveAgain(seeder);
+
+        assertEquals(Set.of("Seeder.java"), checkedFiles());
+        assertEquals(build(false), shown);
+        assertFalse(shown.stream().anyMatch(d -> d.contains("may be null")), shown.toString());
+        assertTrue(shown.stream().anyMatch(d -> d.contains("never used")), shown.toString());
+
+        // Nothing changed: javac is not run again.
+        shown = saveAgain(seeder);
+
+        assertEquals(Set.of(), checkedFiles());
+        assertEquals(build(false), shown);
+    }
+
+    @Test
+    void checksEveryFileWhenWhatAFileShowsToTheOthersChanges() throws Exception {
+        saveSeeder();
+        Path shelf = project.resolve("src/main/axl/shelf/domain/Shelf.axl");
+
+        Files.writeString(shelf, Files.readString(shelf).replace("fn addAuthor(name: String)", "fn addAuthor(name: String?)")
+                .replace("name.isBlank()", "name == null || name.isBlank()").replace("Author(1L, name)", "Author(1L, name ?: \"\")"));
+        Set<String> shown = saveAgain(shelf);
+
+        assertTrue(checkedFiles().size() > 1, checkedFiles().toString());
+        assertEquals(build(false), shown);
+    }
+
     private Set<String> saveSeeder() throws Exception {
         return save(project.resolve("src/main/axl/shelf/app/Seeder.axl"));
     }
@@ -126,6 +206,25 @@ class BuildParityTest {
     private Set<String> save(Path file) throws Exception {
         published.clear();
         workspace.open(List.of(project));
+        String uri = file.toUri().toString();
+        workspace.update(uri, Files.readString(file));
+        workspace.saved(uri);
+        Set<String> result = new TreeSet<>();
+        published.forEach((u, diagnostics) -> diagnostics.forEach(d -> result.add(line(path(u), d.getRange().getStart().getLine() + 1,
+                d.getSeverity() == DiagnosticSeverity.Error, d.getMessage()))));
+        return result;
+    }
+
+    /** The names of the generated and hand-written Java that Error Prone and NullAway checked in the last save. */
+    private Set<String> checkedFiles() {
+        Set<String> result = new TreeSet<>();
+        workspace.compiler().checked().forEach(uri -> result.add(Path.of(URI.create(uri)).getFileName().toString()));
+        return result;
+    }
+
+    /** The same, for another save in the session that is open: the file has the text it has on disk now. */
+    private Set<String> saveAgain(Path file) throws Exception {
+        published.clear();
         String uri = file.toUri().toString();
         workspace.update(uri, Files.readString(file));
         workspace.saved(uri);

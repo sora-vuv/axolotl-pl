@@ -36,8 +36,15 @@ final class JavaSources {
         return result;
     }
 
-    /** A Java source without its comments, which are not uses of a name; strings, text blocks and characters are kept. */
-    static String withoutComments(String source) {
+    // What a Javadoc names for the tool to link: `{@link Type#member}`, `@see Type`, `@throws Type`, `{@value Type#CONSTANT}`.
+    private static final Pattern DOC_REFERENCE = Pattern.compile(
+            "\\{@(?:link|linkplain|value)\\s+([^}]*)\\}|@(?:see|throws|exception)[ \\t]+([^\\n]*)");
+
+    /**
+     * A Java source without its comments, which are not uses of a name, except what a Javadoc comment links to, which a
+     * rename would break; strings, text blocks and characters are kept.
+     */
+    static String codeAndLinks(String source) {
         StringBuilder code = new StringBuilder();
         int i = 0;
         while (i < source.length()) {
@@ -47,8 +54,16 @@ final class JavaSources {
                 i = end < 0 ? source.length() : end;
             } else if (source.startsWith("/*", i)) {
                 int end = source.indexOf("*/", i + 2);
-                i = end < 0 ? source.length() : end + 2;
+                int stop = end < 0 ? source.length() : end + 2;
                 code.append(' ');
+                if (source.startsWith("/**", i)) {
+                    Matcher references = DOC_REFERENCE.matcher(source.substring(i, stop));
+                    while (references.find()) {
+                        code.append(' ').append(references.group(1) != null ? references.group(1) : references.group(2));
+                    }
+                    code.append(' ');
+                }
+                i = stop;
             } else if (source.startsWith("\"\"\"", i)) {
                 int end = source.indexOf("\"\"\"", i + 3);
                 int stop = end < 0 ? source.length() : end + 3;

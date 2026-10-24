@@ -37,6 +37,10 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(BuildOptions.DEFAULT, BuildOptions.of(other));
         assertNull(BuildOptions.find(other));
 
+        WriteAction.run(() -> VfsUtil.saveText(description, "{\"sourceRoots\": [\"main\"], \"nullAway\": false, \"checkJava\": true, "
+                + "\"testCode\": true, \"javaRelease\": 17, \"inlineElvis\": true}"));
+        assertEquals(new BuildOptions(true, List.of(), List.of(), false, true, true, 17, true), BuildOptions.of(main));
+
         // Strict null mode is on unless the build turns it off.
         WriteAction.run(() -> VfsUtil.saveText(description, "{\"sourceRoots\": [\"main\"]}"));
         assertEquals(new BuildOptions(true, List.of(), List.of()), BuildOptions.of(main));
