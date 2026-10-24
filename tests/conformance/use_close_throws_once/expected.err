@@ -1,3 +1,3 @@
 AXL100 app/Main.axl:11:14: error: `close()` of `BufferedReader` can throw `IOException`; add `else e -> ...` to the `use`
 AXL100 app/Main.axl:18:14: error: `close()` of `BufferedReader` can throw `IOException`; add `else e -> ...` to the `use`
-AXL100 app/Main.axl:19:18: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`
+AXL100 app/Main.axl:19:18: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`, or annotate the function with `@Throws(IOException.class)` to declare it

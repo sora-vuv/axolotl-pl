@@ -1,0 +1,16 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+// `List` is not imported; the errors that only follow from it are left out.
+fn main() {
+    val file = List.of(args).get(0)
+    val read = attempt Files.readString(Path.of(file)) else e -> "cannot read " + file
+    if (read is Err) {
+        println(read.error())
+        return
+    }
+    val text = read.value()
+    println(text.toLowerCase().length())
+}

@@ -1,2 +1,2 @@
-AXL100 app/Main.axl:9:14: error: the compiler does not know the types of these characters, so `==` would compare them as objects, not by value; write the type of one, as in `{ c: Character? -> ... }` or `val c: Character? = ...`
-AXL100 app/Main.axl:15:14: error: the compiler does not know the types of these numbers, so `==` would compare them as objects, not by value; write the type of one, as in `{ n: Int? -> ... }` or `val n: Int? = ...`
+AXL100 app/Main.axl:10:14: error: the compiler does not know the types of these characters, so `==` would compare them as objects, not by value; write the type of one, as in `{ c: Character? -> ... }` or `val c: Character? = ...`
+AXL100 app/Main.axl:16:14: error: the compiler does not know the types of these numbers, so `==` would compare them as objects, not by value; write the type of one, as in `{ n: Int? -> ... }` or `val n: Int? = ...`

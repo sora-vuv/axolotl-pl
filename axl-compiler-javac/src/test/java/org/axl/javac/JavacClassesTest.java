@@ -101,6 +101,58 @@ class JavacClassesTest {
     }
 
     @Test
+    void readsTheResultsOfMethodsInTermsOfTheTypeParameters() throws Exception {
+        try (var classes = new JavacClasses(List.of(), List.of())) {
+            var key = new JavaClasses.TypeTerm("", 0, List.of());
+            var value = new JavaClasses.TypeTerm("", 1, List.of());
+            var unknown = JavaClasses.TypeTerm.UNKNOWN;
+            // a type parameter of the interface
+            assertEquals(value, classes.resultTerm("java.util.Map.Entry", "getValue", 0));
+            assertEquals(key, classes.resultTerm("java.util.Optional", "get", 0));
+            // declared by List<E>, seen through ArrayList<E>
+            assertEquals(key, classes.resultTerm("java.util.ArrayList", "get", 1));
+            // a class with the type parameters in its arguments
+            var entry = new JavaClasses.TypeTerm("java.util.Map.Entry", -1, List.of(key, value));
+            assertEquals(new JavaClasses.TypeTerm("java.util.Set", -1, List.of(entry)), classes.resultTerm("java.util.HashMap", "entrySet", 0));
+            // a type parameter of the method is unknown inside the result, an array and a primitive type altogether; methods that
+            // differ, none of that name, no such class
+            assertEquals(new JavaClasses.TypeTerm("java.util.Optional", -1, List.of(unknown)), classes.resultTerm("java.util.Optional", "map", 1));
+            assertEquals(unknown, classes.resultTerm("java.util.ArrayList", "toArray", 0));
+            assertEquals(unknown, classes.resultTerm("java.util.ArrayList", "size", 0));
+            assertEquals(unknown, classes.resultTerm("java.util.List", "remove", 1));
+            assertEquals(unknown, classes.resultTerm("java.util.Map", "nothing", 0));
+            assertEquals(unknown, classes.resultTerm("java.util.NoSuchClass", "get", 0));
+            // static methods are not instance methods
+            assertEquals(unknown, classes.resultTerm("java.util.Optional", "of", 1));
+        }
+    }
+
+    @Test
+    void readsTheResultsOfGenericStaticMethodsInTermsOfTheirTypeParameters() throws Exception {
+        try (var classes = new JavacClasses(List.of(), List.of())) {
+            var t = new JavaClasses.TypeTerm("", 0, List.of());
+            var v = new JavaClasses.TypeTerm("", 1, List.of());
+            var optional = classes.staticResultTerm("java.util.Optional", "of", 1);
+            assertEquals(new JavaClasses.TypeTerm("java.util.Optional", -1, List.of(t)), optional.result());
+            assertEquals(List.of(t), optional.parameters());
+            assertEquals(1, optional.typeParameters());
+            var entry = classes.staticResultTerm("java.util.Map", "entry", 2);
+            assertEquals(new JavaClasses.TypeTerm("java.util.Map.Entry", -1, List.of(t, v)), entry.result());
+            assertEquals(2, entry.typeParameters());
+            // a parameter that is not a type parameter itself
+            var unmodifiable = classes.staticResultTerm("java.util.Collections", "unmodifiableList", 1);
+            assertEquals(List.of(new JavaClasses.TypeTerm("java.util.List", -1, List.of(t))), unmodifiable.parameters());
+            // varargs, a method without type parameters, an instance method, several overloads, no such class
+            assertNull(classes.staticResultTerm("java.util.List", "of", 3));
+            assertNull(classes.staticResultTerm("java.lang.Integer", "valueOf", 1));
+            assertNull(classes.staticResultTerm("java.util.Optional", "get", 0));
+            assertNull(classes.staticResultTerm("java.util.stream.Stream", "of", 1));
+            assertEquals(List.of(), classes.staticResultTerm("java.util.Collections", "emptyList", 0).parameters());
+            assertNull(classes.staticResultTerm("java.util.NoSuchClass", "of", 1));
+        }
+    }
+
+    @Test
     void answersTheQuestionsOfARunWithOneCompiler() throws Exception {
         JavacClasses classes = JavacClasses.perQuestion(List.of(), List.of());
         List<String> typeParameters = classes.keptOpenFor(() -> classes.shape("java.util.ArrayList").typeParameters());

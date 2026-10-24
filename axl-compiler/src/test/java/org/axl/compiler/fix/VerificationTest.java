@@ -60,8 +60,8 @@ class VerificationTest {
     void refusesAComparisonThatStaysJavasForEnumConstants() {
         Verification.Verdict verdict = verdict("fn f(c: Color) -> Boolean = c.equals(Color.RED)\n", Set.of());
         assertEquals(Set.of(0), verdict.blamed().keySet());
-        assertTrue(verdict.blamed().get(0).startsWith("`==` would not compare by value there"), verdict.blamed().get(0));
-        assertTrue(verdict.blamed().get(0).contains("c == Color.RED"), verdict.blamed().get(0));
+        assertTrue(verdict.blamed().get(0).startsWith("`==` would not give the same comparison there"), verdict.blamed().get(0));
+        assertFalse(verdict.blamed().get(0).contains("Color.RED"), "no quoted Java: " + verdict.blamed().get(0));
         assertEquals(List.of(), verdict.ambiguous());
         assertNull(verdict.unexplained());
     }
@@ -129,7 +129,7 @@ class VerificationTest {
         Verification.Verdict verdict = Verification.check(sites, before, after);
         assertTrue(verdict.blamed().isEmpty());
         assertNotNull(verdict.unexplained());
-        assertTrue(verdict.unexplained().startsWith("the Java changes at line 4 where no rewrite is"), verdict.unexplained());
+        assertTrue(verdict.unexplained().startsWith("the compiler translates line 4 differently, where no rewrite is"), verdict.unexplained());
         assertFalse(verdict.passed());
     }
 

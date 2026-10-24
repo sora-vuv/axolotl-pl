@@ -1,9 +1,12 @@
 package app
 
+import java.util.ArrayList
 import java.util.Collections
 import java.util.Map
 
 fn main() {
-    val part: Map<String, Int> = Map.ofEntries(Collections.singletonList(Map.entry("c", 3)))
+    val entries = ArrayList<Map.Entry<String, Int>>()
+    entries.add(Map.entry("c", 3))
+    val part: Map<String, Int> = Map.ofEntries(Collections.unmodifiableList(entries))
     println(part)
 }

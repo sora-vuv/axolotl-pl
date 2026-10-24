@@ -99,7 +99,8 @@ class DiagnosticsPluginTest {
         List<String> errors = outcome.diagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
                 .map(d -> d.getLineNumber() + ":" + d.getColumnNumber() + " " + d.getMessage(Locale.ROOT)).toList();
         assertEquals(List.of("8:15 this call can throw `InterruptedException`, which Axolotl functions cannot pass on; "
-                + "wrap it in `attempt ... else ...` to turn it into a `Result` [AXL100]"), errors);
+                + "wrap it in `attempt ... else ...` to turn it into a `Result`, or annotate the function with "
+                + "`@Throws(InterruptedException.class)` to declare it [AXL100]"), errors);
     }
 
     @Test

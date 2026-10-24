@@ -1,16 +1,17 @@
 package app
 
-import java.util.Optional
+import java.util.Collections
+import java.util.List
 
-// The translator does not know what `get()` of an Optional gives, so Java compares the boxes.
-fn sameCharacters(a: Optional<Character>, b: Optional<Character>) -> Boolean {
-    val x = a.get()
-    val y = b.get()
+// The translator does not know what `Collections.max` gives, as the call does not tell its type argument, so Java compares the boxes.
+fn sameCharacters(a: List<Character>, b: List<Character>) -> Boolean {
+    val x = Collections.max(a)
+    val y = Collections.max(b)
     return x == y
 }
 
-fn sameNumbers(a: Optional<Int>, b: Optional<Int>) -> Boolean {
-    val x = a.get()
-    val y = b.get()
+fn sameNumbers(a: List<Int>, b: List<Int>) -> Boolean {
+    val x = Collections.max(a)
+    val y = Collections.max(b)
     return x == y
 }

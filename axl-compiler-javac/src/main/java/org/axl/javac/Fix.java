@@ -19,6 +19,7 @@ import java.util.TreeSet;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.axl.compiler.AxlDiagnostic;
+import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.Decl;
@@ -188,7 +189,7 @@ public final class Fix {
                         again = true;
                     } else {
                         verified = false;
-                        failures.set(i, "the Java of the rewritten file differs from the Java of the file: "
+                        failures.set(i, "the rewritten file is translated differently from the file: "
                                 + (verdict.unexplained() != null ? verdict.unexplained() : verdict.blamed().values().iterator().next()));
                     }
                     state.accepted.clear();
@@ -285,7 +286,7 @@ public final class Fix {
             State state = states.get(entry.getKey());
             Set<Integer> tested = new TreeSet<>(state.accepted);
             entry.getValue().forEach(tested::addAll);
-            judge(state, entry.getValue(), tested, unit(before.get(entry.getKey())), unit(after.get(entry.getKey())));
+            judge(state, entry.getValue(), tested, unit(before.get(entry.getKey())), after.get(entry.getKey()));
         }
     }
 
@@ -315,11 +316,13 @@ public final class Fix {
     }
 
     private void judge(State state, List<List<Integer>> groups, Set<Integer> tested, Verification.Unit before,
-                       Verification.Unit after) {
+                       Translator.Result afterResult) {
+        Verification.Unit after = unit(afterResult);
         List<Integer> order = tested.stream().sorted().toList();
         Verification.Verdict verdict = Verification.check(state.sitesOf(tested), before, after);
         Map<Integer, String> blamed = new LinkedHashMap<>();
-        verdict.blamed().forEach((position, reason) -> blamed.put(order.get(position), reason));
+        verdict.blamed().forEach((position, reason) -> blamed.put(order.get(position),
+                explained(state, tested, order.get(position), afterResult.unit(), reason)));
         List<List<Integer>> ambiguous = verdict.ambiguous().stream()
                 .map(cluster -> cluster.stream().map(order::get).toList()).toList();
         boolean crossing = ambiguous.stream().anyMatch(cluster -> groups.stream().filter(g -> cluster.stream().anyMatch(g::contains)).count() > 1);
@@ -371,6 +374,62 @@ public final class Fix {
         retry.reversed().forEach(state.pending::addFirst);
     }
 
+    /**
+     * Why a rewrite does not hold, in the terms of the code where the compiler can say: that the comparison stays Java's `==`
+     * because of an enum constant, a `Double`, a `Long` next to an `Int` or a type it does not know, or that it does not know
+     * the type of what a field is read from. Otherwise the reason the check gave.
+     */
+    private static String explained(State state, Set<Integer> tested, int index, GeneratedUnit after, String reason) {
+        Rewrites.Site site = state.sites.get(index);
+        if (site.kind() == Rewrites.Kind.READ) {
+            return readReason(state.text, site, reason);
+        }
+        if (after == null || (site.kind() != Rewrites.Kind.EQUALS && site.kind() != Rewrites.Kind.OBJECTS)) {
+            return reason;
+        }
+        List<Rewrites.Site> applied = state.sitesOf(tested);
+        String text = state.rewritten(tested);
+        int offset = Rewrites.moved(applied, site.start());
+        int line = 1;
+        int lineStart = 0;
+        for (int i = text.indexOf('\n'); i >= 0 && i < offset; i = text.indexOf('\n', i + 1)) {
+            line++;
+            lineStart = i + 1;
+        }
+        int column = text.codePointCount(lineStart, Math.min(offset, text.length())) + 1;
+        GeneratedUnit.Kept nearest = null;
+        for (GeneratedUnit.Kept kept : after.kept()) {
+            if (kept.line() == line && (nearest == null || Math.abs(kept.column() - column) < Math.abs(nearest.column() - column))) {
+                nearest = kept;
+            }
+        }
+        return nearest == null || Math.abs(nearest.column() - column) > MAX_COLUMN_GAP ? reason
+                : "`==` would not call `equals` there: " + nearest.reason();
+    }
+
+    /** How far the left side of a comparison may stand from the start of the call that became it: a `(` or a `!` in between. */
+    private static final int MAX_COLUMN_GAP = 2;
+
+    private static String readReason(String text, Rewrites.Site site, String reason) {
+        String name = site.name();
+        int dot = site.edits().getFirst().start() - name.length() - 1;
+        if (dot <= site.start() || text.charAt(dot) != '.') {
+            return reason;
+        }
+        String receiver = text.substring(site.start(), dot).strip();
+        boolean safe = receiver.endsWith("?");
+        if (safe) {
+            receiver = receiver.substring(0, receiver.length() - 1);
+        }
+        if (receiver.isEmpty() || receiver.contains("\n") || receiver.length() > MAX_SHOWN) {
+            return reason;
+        }
+        return "the compiler does not read `" + receiver + (safe ? "?." : ".") + name + "` as a field there: `" + name
+                + "` is not a field of the type of `" + receiver + "`, or the compiler does not know that type";
+    }
+
+    private static final int MAX_SHOWN = 60;
+
     private static Verification.Unit unit(Translator.Result result) {
         return new Verification.Unit(result.unit() == null ? null : result.unit().javaSource(),
                 result.unit() == null ? null : result.unit().lineMap(), result.diagnostics());
@@ -414,9 +473,12 @@ public final class Fix {
         }
     }
 
-    /** The names of the data class fields and interface vals of the module: the names of `p.x()` that may be a field read. */
+    /**
+     * The names of the data class fields and interface vals of the module, and of the fields of `Ok` and `Err` in every module:
+     * the names of `p.x()` that may be a field read.
+     */
     private static Set<String> readNames(List<Translation.Input> inputs) {
-        Set<String> names = new HashSet<>();
+        Set<String> names = new HashSet<>(Set.of("value", "error"));
         for (Translation.Input input : inputs) {
             SourceFile file = SourceParser.parse(input.displayPath(), Translator.className(input.sourcePath()), input.text()).file();
             if (file == null) {

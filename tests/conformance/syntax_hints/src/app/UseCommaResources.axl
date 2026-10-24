@@ -1,0 +1,10 @@
+package app
+
+import java.io.FileInputStream
+import java.io.FileOutputStream
+
+fn copy(from: String, to: String) {
+    use (val input = FileInputStream(from), val output = FileOutputStream(to)) {
+        input.transferTo(output)
+    } else e -> println("cannot copy: " + e)
+}

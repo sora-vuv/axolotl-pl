@@ -37,6 +37,9 @@ final class Mistakes {
     // `message: String = reason`, as lineText spaces it: the name, then the type and the value when written.
     private static final Pattern PROPERTY = Pattern.compile("^(\\w+)(?:: (.+?))?(?: = (.+))?$");
 
+    private static final String ONE_RESOURCE = "a `use` takes one resource; for a second one, nest another `use` in the "
+            + "block: `use (val a = ...) { use (val b = ...) { ... } }`";
+
     private Mistakes() {}
 
     /** The cause of an error the parser found at the token at, or null. */
@@ -125,11 +128,13 @@ final class Mistakes {
             case AxolotlLexer.ELVIS -> previous.getType() == AxolotlLexer.IDENTIFIER && inParameters(tokens, at)
                     ? "Axolotl has no optional parameters; for a value that may be null, write `" + previous.getText() + ": "
                     + text(SourceParser.nextToken(tokens, at)) + "?`" : null;
-            case AxolotlLexer.COMMA -> Set.of(AxolotlLexer.VAL, AxolotlLexer.VAR).contains(type(SourceParser.nextToken(tokens, at)))
+            case AxolotlLexer.COMMA -> inUse(tokens, at) ? ONE_RESOURCE
+                    : Set.of(AxolotlLexer.VAL, AxolotlLexer.VAR).contains(type(SourceParser.nextToken(tokens, at)))
                     ? "declare each value on a line of its own, or separate them with `;`" : missingComma(tokens, at, previous);
             case AxolotlLexer.RPAREN -> enclosingParen(tokens, at) == null
                     ? "no `(` is open here" + (enclosingBrace(tokens, at) != null ? "; did you mean `}`?" : "") : null;
-            case AxolotlLexer.SEMI -> startsFunction(tokens, at) && !lineHas(tokens, at.getLine(), AxolotlLexer.ASSIGN)
+            case AxolotlLexer.SEMI -> inUse(tokens, at) ? ONE_RESOURCE
+                    : startsFunction(tokens, at) && !lineHas(tokens, at.getLine(), AxolotlLexer.ASSIGN)
                     ? "a function needs a body after its header: `= value` or `{ ... }`" : null;
             case AxolotlLexer.COLON -> previous.getType() == AxolotlLexer.RPAREN && startsFunction(tokens, at)
                     ? "the result type comes after `->`: `fn f(...) -> Int`"
@@ -977,6 +982,12 @@ final class Mistakes {
                  AxolotlLexer.CHAR_LITERAL -> true;
             default -> false;
         };
+    }
+
+    /** Whether the token is directly in the parentheses of a `use`. */
+    private static boolean inUse(CommonTokenStream tokens, Token at) {
+        Token before = before(tokens, enclosingParen(tokens, at));
+        return before != null && before.getType() == AxolotlLexer.IDENTIFIER && before.getText().equals("use");
     }
 
     static Token before(CommonTokenStream tokens, Token t) {

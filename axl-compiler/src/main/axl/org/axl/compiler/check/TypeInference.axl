@@ -7,6 +7,8 @@ import java.util.List
 import java.util.Map
 import java.util.Set
 import org.axl.compiler.JavaClasses
+import org.axl.compiler.JavaClasses.GenericResult
+import org.axl.compiler.JavaClasses.TypeTerm
 import org.axl.compiler.ast.Decl
 import org.axl.compiler.ast.Expr
 import org.axl.compiler.ast.Import
@@ -326,7 +328,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return null
         }
         val own = if (c.args.isEmpty()) fieldOf(receiver, c.name) else null
-        val type = own ?: (methodOf(receiver, c) ?: (jdkMethod(receiver, c) ?: classpathMethod(receiver.name, c)))
+        val type = own ?: (methodOf(receiver, c) ?: (jdkMethod(receiver, c) ?: classpathMethod(receiver.name, receiver, c)))
         return if (type == null || !c.safe) type else TypeRef(type.pos, type.name, type.args, true, type.annotations)
     }
 
@@ -560,22 +562,98 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         if (VALUE_TYPES.contains(owner)) {
             return simple(if (owner == "Paths") "Path" else owner, pos)
         }
-        return classpathMethod(owner, c)
+        return classpathMethod(owner, null, c)
     }
 
     /**
      * `reader.read()`, `Byte.toUnsignedInt(b)`: a method of a class of the classpath whose overloads of that
      * arity agree on a primitive result, which cannot be null. Other results keep the nullness Java gives them.
+     * Where the result is a type of the class's type parameters, the receiver's type arguments give it:
+     * `entry.getValue()` of a `Map.Entry<String, Int>` is an `Int?`, and `Optional.of(1000)` an `Optional<Int>`.
      */
-    private fn classpathMethod(owner: String, c: Expr.Call) -> TypeRef? {
+    private fn classpathMethod(owner: String, receiver: TypeRef?, c: Expr.Call) -> TypeRef? {
         val known = classes
         if (known == null || typeNamed(owner) != null) {
             return null
         }
         val library = Libraries.classNamed(file, known, owner)
-        val result = if (library == null) null else known.result(library.name, c.name, c.args.size())
-        val type = if (result == null) null else PRIMITIVE_RESULTS.get(result)
-        return if (type == null) null else simple(type, c.pos)
+        if (library == null) {
+            return null
+        }
+        val result = known.result(library.name, c.name, c.args.size())
+        val primitive = if (result == null) null else PRIMITIVE_RESULTS.get(result)
+        if (primitive != null) {
+            return simple(primitive, c.pos)
+        }
+        if (receiver == null) {
+            return staticResult(known, library, c)
+        }
+        val arguments = receiver.args
+        if (arguments.isEmpty() || arguments.size() != library.shape.typeParameters.size()) {
+            return null
+        }
+        return told(known.resultTerm(library.name, c.name, c.args.size()), arguments, c.pos)
+    }
+
+    /** `Optional.of(1000)`: the type parameters of the method that its arguments tell, as the parameters that are one of them say. */
+    private fn staticResult(known: JavaClasses, library: Libraries.Library, c: Expr.Call) -> TypeRef? {
+        val generic = known.staticResultTerm(library.name, c.name, c.args.size())
+        if (generic == null) {
+            return null
+        }
+        // A type parameter that no argument tells stays `*`.
+        val bound = ArrayList<TypeRef>()
+        for (n in 0 until generic.typeParameters) {
+            bound.add(TypeRef(c.pos, TypeRef.ANY, List.of(), false, List.of()))
+        }
+        var i = 0
+        while (i < c.args.size()) {
+            val term = generic.parameters.get(i)
+            if (term.parameter >= 0) {
+                val type = nonNull(of(c.args.get(i)))
+                val before = bound.get(term.parameter)
+                if (type == null || (before.name != TypeRef.ANY && !sameType(before, type))) {
+                    return null
+                }
+                bound.set(term.parameter, type)
+            }
+            i += 1
+        }
+        return told(generic.result, bound, c.pos)
+    }
+
+    /**
+     * A result type of a call of Java in terms of type parameters, with the arguments for them; null when one is not known
+     * or the result does not mention a type parameter. A result that is a type parameter may be null, as Java does not say.
+     */
+    private fn told(term: TypeTerm, arguments: List<TypeRef>, pos: Pos) -> TypeRef? {
+        // A result that does not depend on the type arguments keeps the nullness Java gives it.
+        val type = if (mentionsParameter(term)) substituted(term, arguments, pos) else null
+        return if (type == null || term.parameter < 0) type else TypeRef(type.pos, type.name, type.args, true, type.annotations)
+    }
+
+    private fn mentionsParameter(term: TypeTerm) -> Boolean = term.parameter >= 0 || (term.arguments |> anyMatch { a -> mentionsParameter(a) })
+
+    private fn substituted(term: TypeTerm, arguments: List<TypeRef>, pos: Pos) -> TypeRef? {
+        if (term.parameter >= 0) {
+            if (term.parameter >= arguments.size()) {
+                return null
+            }
+            val argument = arguments.get(term.parameter)
+            return if (argument.name == TypeRef.ANY) null else argument
+        }
+        if (term.isUnknown()) {
+            return null
+        }
+        val args = ArrayList<TypeRef>()
+        for (argument in term.arguments) {
+            val type = substituted(argument, arguments, pos)
+            if (type == null) {
+                return null
+            }
+            args.add(type)
+        }
+        return TypeRef(pos, term.name, args, false, List.of())
     }
 
     /** `List.of(1, 2)` is a `List<Int>` when every element has that type. */

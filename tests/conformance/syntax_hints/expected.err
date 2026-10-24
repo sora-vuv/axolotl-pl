@@ -55,6 +55,8 @@ AXL001 app/UnclosedBeforeFunction.axl:6:1: error: the `{` at line 3 is not close
 AXL001 app/UnclosedCall.axl:6:20: error: missing `)` at the end of the line
 AXL001 app/UnclosedInner.axl:10:1: error: unexpected end of file: the `{` at line 5 is not closed
 AXL001 app/UnclosedParameters.axl:3:13: error: missing `)` before `->`
+AXL001 app/UseCommaResources.axl:7:43: error: a `use` takes one resource; for a second one, nest another `use` in the block: `use (val a = ...) { use (val b = ...) { ... } }`
+AXL001 app/UseSemicolonResources.axl:7:43: error: a `use` takes one resource; for a second one, nest another `use` in the block: `use (val a = ...) { use (val b = ...) { ... } }`
 AXL001 app/ValWithoutName.axl:4:5: error: `val` needs a name: `val x = ...`
 AXL001 app/VarWithoutValue.axl:4:9: error: `var s` needs a first value: `var s: String = ...`; to choose it, compute it with `if`: `val s = if (c) a else b`
 AXL001 app/WhenBranchStatements.axl:5:26: error: several statements in a `when` branch go in braces: `1 -> { println("a"); println("b") }`

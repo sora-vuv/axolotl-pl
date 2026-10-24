@@ -125,6 +125,34 @@ public interface JavaClasses {
     }
 
     /**
+     * The result of a static generic method and the types of its parameters, in terms of the type parameters of the method:
+     * the type parameter at that position when {@link TypeTerm#parameter} is not negative.
+     *
+     * @param typeParameters the number of type parameters of the method
+     */
+    record GenericResult(TypeTerm result, List<TypeTerm> parameters, int typeParameters) {}
+
+    /**
+     * The result type of the public instance methods of that name that take that many arguments, in terms of the type
+     * parameters of the class, with the type arguments the class's supertypes give them: `E` for {@code List.get}, and
+     * {@code Set<Map.Entry<K, V>>} for {@code Map.entrySet}. {@link TypeTerm#UNKNOWN} when the class cannot be read, no method
+     * has that name and arity, they differ, one has varargs, or the result is a primitive type, an array or a type variable of
+     * the method; a type variable of the method inside the result is unknown there, as in {@code Optional<*>}. The translator
+     * types a call from the type arguments of its receiver.
+     */
+    default TypeTerm resultTerm(String qualifiedName, String name, int arity) {
+        return TypeTerm.UNKNOWN;
+    }
+
+    /**
+     * The result and parameters of the one public static method of that name that takes that many arguments, when it has type
+     * parameters of its own and no varargs; null otherwise. The translator types {@code Optional.of(1000)} from its argument.
+     */
+    default GenericResult staticResultTerm(String qualifiedName, String name, int arity) {
+        return null;
+    }
+
+    /**
      * The result type of the public methods of that name that take that many arguments, as an erased canonical
      * type such as `int` or `java.lang.String`; null when there is none, when they differ, when one is a type
      * variable, or when a method with varargs might take the arguments. The translator types a local set from

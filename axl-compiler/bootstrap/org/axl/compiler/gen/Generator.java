@@ -128,6 +128,7 @@ import org.axl.compiler.check.Whens;
     public final HashMap<String, TypeRef> elementTypes;
     public Expr.@Nullable Member assignedMember;
     public final Set<String> accessorReads;
+    public final ArrayList<GeneratedUnit.Kept> keptComparisons;
     public final Map<String, List<String>> referred;
     public @Nullable Set<String> components;
     public final HashSet<String> boxedLocals;
@@ -207,6 +208,7 @@ import org.axl.compiler.check.Whens;
         this.elementTypes = new HashMap<String, TypeRef>();
         this.assignedMember = null;
         this.accessorReads = new HashSet<String>();
+        this.keptComparisons = new ArrayList<GeneratedUnit.Kept>();
         this.referred = new HashMap<String, List<String>>();
         this.components = null;
         this.boxedLocals = new HashSet<String>();
@@ -3364,6 +3366,7 @@ import org.axl.compiler.check.Whens;
     private String binaryCode(Expr.Binary b, boolean inLambda) {
         if (comparesValues(b)) {
             final var operands = widenedOperands(b);
+            keepWidened(b, operands);
             return valueEquality(b, exprIn(operands.get(0), inLambda), exprIn(operands.get(1), inLambda));
         }
         final var left = compared(b, b.left(), b.right(), exprIn(b.left(), inLambda));
@@ -3423,6 +3426,7 @@ import org.axl.compiler.check.Whens;
         final var rightLine = startLine(b.right());
         final var negation = (b.op().equals("==") ? "" : "!");
         if (floatingBoth(b, leftType, comparedType(b.right()))) {
+            keep(b, "floating point numbers are compared as numbers: `NaN` is not equal to itself, and `0.0` equals `-0.0`");
             return negation + joined("Nulls.same(" + left, ", ", right, line, rightLine) + ")";
         }
         if (equality().callsEquals(leftType)) {
@@ -3446,7 +3450,107 @@ import org.axl.compiler.check.Whens;
         if (b.op().equals("===") || b.op().equals("!==")) {
             return identity(b, left, right);
         }
+        keep(b, keptReason(b));
         return joined(left, " " + b.op() + " ", right, startLine(b.left()), startLine(b.right()));
+    }
+    /** Notes that the comparison is not made with `equals`, for `axl fix`. */
+    private void keep(Expr.Binary b, String reason) {
+        final var at = leftmost(b);
+        if (!(keptComparisons.stream().anyMatch(k -> k.line() == at.line() && k.column() == at.column()))) {
+            keptComparisons.add(new GeneratedUnit.Kept(at.line(), at.column(), reason));
+        }
+    }
+    /** Where the code of an expression starts: the name a chain of calls and members begins with, not the last member. */
+    private Pos leftmost(Expr e) {
+        switch (e) {
+            case Expr.Call e$1 -> {
+                final var target = e$1.target();
+                return (target == null ? e$1.pos() : leftmost(target));
+            }
+            case Expr.Member e$2 -> {
+                return leftmost(e$2.target());
+            }
+            case Expr.NotNull e$3 -> {
+                return leftmost(e$3.target());
+            }
+            case Expr.Binary e$4 -> {
+                return leftmost(e$4.left());
+            }
+            case Expr.Elvis e$5 -> {
+                return leftmost(e$5.left());
+            }
+            default -> {
+                return e.pos();
+            }
+        }
+    }
+    /** A number written without a type next to a `Long?`, a `Float?` or a `Double?` is written in that type, which `equals` does not do. */
+    private void keepWidened(Expr.Binary b, List<Expr> operands) {
+        final var left = !Nulls.identical(operands.get(0), b.left());
+        if (left || !Nulls.identical(operands.get(1), b.right())) {
+            final var name = nameOf(comparedType((left ? b.right() : b.left())));
+            keep(b, "an `Int` next to a `" + name + "?` is written as a `" + name + "` there, which `equals` does not do");
+        }
+    }
+    /** Why `==` stays Java's here, in terms of the code: an enum constant, `null`, numbers, or a type the compiler does not know. */
+    private String keptReason(Expr.Binary b) {
+        final var equality = equality();
+        final var leftType = comparedType(b.left());
+        final var rightType = comparedType(b.right());
+        final var left = equality.operand(b.left(), leftType);
+        final var right = equality.operand(b.right(), rightType);
+        if (left == Operand.ENUM || right == Operand.ENUM) {
+            return "an enum constant is compared as Java's `==` does";
+        }
+        if (left == Operand.NULL || right == Operand.NULL) {
+            return "`null` is compared as Java's `==` does";
+        }
+        if (left == Operand.UNKNOWN && right == Operand.UNKNOWN) {
+            return "the compiler does not know the types of `" + described(b.left()) + "` and `" + described(b.right()) + "`";
+        }
+        if (left == Operand.UNKNOWN || right == Operand.UNKNOWN) {
+            return "the compiler does not know the type of `" + described((left == Operand.UNKNOWN ? b.left() : b.right())) + "`";
+        }
+        final var l = nameOf(leftType);
+        final var r = nameOf(rightType);
+        if (FLOATING.contains(l) || FLOATING.contains(r)) {
+            return "floating point numbers are compared as numbers: `NaN` is not equal to itself, and `0.0` equals `-0.0`";
+        }
+        if (!l.equals(r)) {
+            return "a `" + l + "` next to " + ((r.equals("Int") ? "an" : "a")) + " `" + r + "` are compared as numbers";
+        }
+        return "numbers that cannot be null are compared as numbers";
+    }
+    /** The code of an operand as the author wrote it, as far as a message needs it. */
+    private String described(Expr e) {
+        switch (e) {
+            case Expr.Name e$1 -> {
+                return e$1.name();
+            }
+            case Expr.Literal e$2 -> {
+                return e$2.text();
+            }
+            case Expr.Paren e$3 -> {
+                return "(" + described(e$3.inner()) + ")";
+            }
+            case Expr.NotNull e$4 -> {
+                return described(e$4.target()) + "!!";
+            }
+            case Expr.Member e$5 -> {
+                return described(e$5.target()) + ((e$5.safe() ? "?." : ".")) + e$5.name();
+            }
+            case Expr.Lambda e$6 -> {
+                return "{ ... }";
+            }
+            case Expr.Call e$7 -> {
+                final var target = e$7.target();
+                final var args = String.join(", ", e$7.args().stream().map(Nulls.nonNull(a -> described(a))).toList());
+                return ((target == null ? "" : described(target) + ((e$7.safe() ? "?." : ".")))) + e$7.name() + "(" + ((args.length() > 30 ? "..." : args)) + ")";
+            }
+            default -> {
+                return "this expression";
+            }
+        }
     }
     /**
      * `a === b` is Java's `==` on references. A call keeps Error Prone's ReferenceEquality, which reports `==` on values that
@@ -4225,9 +4329,19 @@ import org.axl.compiler.check.Whens;
         final var before = (stages.size() == 1 ? typeOf(pipe.source()) : pipeType(new Pipe(pipe.pos(), pipe.source(), stages.subList(0, stages.size() - 1))));
         return elementTypeOf(before);
     }
-    /** The parameter of a stage's lambda that takes the elements: `it` or its only one. */
-    private @Nullable String stageParam(Expr.Lambda l) {
-        return (analysis.implicitIt().contains(l) ? "it" : (l.params().size() == 1 ? l.params().getFirst().name() : null));
+    /** The parameters of a stage's lambda that are an element: its one parameter, or both of the comparator of `sorted`. */
+    private List<String> stageParams(Expr.Stage stage, Expr.Lambda l) {
+        if (analysis.implicitIt().contains(l)) {
+            return List.of("it");
+        }
+        final var comparator = stage.name().equals("sorted") && l.params().size() == 2;
+        return (l.params().size() == 1 || comparator ? l.params().stream().map(Nulls.nonNull(p -> p.name())).toList() : List.of());
+    }
+    private String withElements(List<String> names, @Nullable TypeRef element, Supplier<String> emit) {
+        if (names.isEmpty()) {
+            return emit.get();
+        }
+        return withElement(names.getFirst(), element, () -> withElements(names.subList(1, names.size()), element, emit));
     }
     /** A type of the build by the name a value's type has here: declared in this package or imported. */
     private @Nullable Decl buildType(String name) {
@@ -5026,7 +5140,9 @@ import org.axl.compiler.check.Whens;
             return shortCircuit(line, b);
         }
         if (comparesValues(b)) {
-            final var ops = operands(line, widenedOperands(b));
+            final var widenedBoth = widenedOperands(b);
+            keepWidened(b, widenedBoth);
+            final var ops = operands(line, widenedBoth);
             return new Lifted(valueEquality(b, ops.get(0).code(), ops.get(1).code()), false);
         }
         final var ops = operands(line, List.of(b.left(), b.right()));
@@ -5437,7 +5553,7 @@ import org.axl.compiler.check.Whens;
             final var stageBody = stage.lambda();
             final var outerStage = valueStage;
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek");
-            final var lambdaText = (stageBody == null ? "" : withElement(stageParam(stageBody), read, () -> lambdaCode(stageBody)));
+            final var lambdaText = (stageBody == null ? "" : withElements(stageParams(stage, stageBody), read, () -> lambdaCode(stageBody)));
             final var expressionBody = stageBody != null && javaExpression(stageBody) != null;
             valueStage = outerStage;
             if (stage.pos().line() > previousLine) {
@@ -5736,7 +5852,7 @@ import org.axl.compiler.check.Whens;
         final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
-                lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred);
+                lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred, generator.keptComparisons);
     }
     /**
      * Java source in which the values in `probed` are `var` locals of the method

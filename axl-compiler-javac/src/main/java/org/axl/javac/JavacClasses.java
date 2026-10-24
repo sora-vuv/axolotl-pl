@@ -52,6 +52,8 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, List<MethodShape>> methods = new HashMap<>();
     private final Map<String, List<Signature>> signatures = new HashMap<>();
     private final Map<String, List<List<TypeTerm>>> lambdaParameters = new HashMap<>();
+    private final Map<String, TypeTerm> resultTerms = new HashMap<>();
+    private final Map<String, GenericResult> staticResultTerms = new HashMap<>();
     private final Map<String, String> results = new HashMap<>();
     private final Map<String, String> validated = new HashMap<>();
     private final Map<String, List<String>> annotations = new HashMap<>();
@@ -114,6 +116,24 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             lambdaParameters.put(key, readLambdaParameters(qualifiedName, name, arity, index, count));
         }
         return lambdaParameters.get(key);
+    }
+
+    @Override
+    public synchronized TypeTerm resultTerm(String qualifiedName, String name, int arity) {
+        String key = qualifiedName + "#" + name + "#" + arity;
+        if (!resultTerms.containsKey(key)) {
+            resultTerms.put(key, readResultTerm(qualifiedName, name, arity));
+        }
+        return resultTerms.get(key);
+    }
+
+    @Override
+    public synchronized GenericResult staticResultTerm(String qualifiedName, String name, int arity) {
+        String key = qualifiedName + "#" + name + "#" + arity;
+        if (!staticResultTerms.containsKey(key)) {
+            staticResultTerms.put(key, readStaticResultTerm(qualifiedName, name, arity));
+        }
+        return staticResultTerms.get(key);
     }
 
     @Override
@@ -342,7 +362,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             return null;
         }
         ExecutableType seen = (ExecutableType) types.asMemberOf(plain, function);
-        return seen.getParameterTypes().stream().map(t -> term(t, owner)).toList();
+        return seen.getParameterTypes().stream().map(t -> term(t, owner.getTypeParameters())).toList();
     }
 
     /** `Comparator.equals(Object)` is abstract but not what a lambda implements. */
@@ -360,20 +380,87 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         return false;
     }
 
-    private TypeTerm term(TypeMirror type, TypeElement owner) {
+    private TypeTerm term(TypeMirror type, List<? extends TypeParameterElement> variables) {
         if (type instanceof WildcardType wildcard) {
             TypeMirror bound = wildcard.getSuperBound() != null ? wildcard.getSuperBound() : wildcard.getExtendsBound();
-            return bound == null ? TypeTerm.UNKNOWN : term(bound, owner);
+            return bound == null ? TypeTerm.UNKNOWN : term(bound, variables);
         }
         if (type instanceof TypeVariable variable) {
-            int position = owner.getTypeParameters().indexOf(variable.asElement());
+            int position = variables.indexOf(variable.asElement());
             return position < 0 ? TypeTerm.UNKNOWN : new TypeTerm("", position, List.of());
         }
         if (type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement element) {
             return new TypeTerm(element.getQualifiedName().toString(), -1,
-                    declared.getTypeArguments().stream().map(a -> term(a, owner)).toList());
+                    declared.getTypeArguments().stream().map(a -> term(a, variables)).toList());
         }
         return TypeTerm.UNKNOWN;
+    }
+
+    private TypeTerm readResultTerm(String qualifiedName, String name, int arity) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) {
+                return TypeTerm.UNKNOWN;
+            }
+            TypeTerm found = null;
+            for (Element member : elements.getAllMembers(type)) {
+                if (!(member instanceof ExecutableElement method) || member.getKind() != ElementKind.METHOD
+                        || !member.getModifiers().contains(Modifier.PUBLIC) || member.getModifiers().contains(Modifier.STATIC)
+                        || !member.getSimpleName().contentEquals(name)) {
+                    continue;
+                }
+                int count = method.getParameters().size();
+                if (count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                    continue;
+                }
+                ExecutableType seen = (ExecutableType) types.asMemberOf((DeclaredType) type.asType(), method);
+                TypeTerm term = method.isVarArgs() ? TypeTerm.UNKNOWN : term(seen.getReturnType(), type.getTypeParameters());
+                if (found != null && !found.equals(term)) {
+                    return TypeTerm.UNKNOWN;
+                }
+                found = term;
+            }
+            return found == null ? TypeTerm.UNKNOWN : found;
+        } catch (RuntimeException e) {
+            return TypeTerm.UNKNOWN;
+        } finally {
+            release();
+        }
+    }
+
+    private GenericResult readStaticResultTerm(String qualifiedName, String name, int arity) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) {
+                return null;
+            }
+            ExecutableElement found = null;
+            for (Element member : elements.getAllMembers(type)) {
+                if (!(member instanceof ExecutableElement method) || member.getKind() != ElementKind.METHOD
+                        || !member.getModifiers().containsAll(Set.of(Modifier.PUBLIC, Modifier.STATIC))
+                        || !member.getSimpleName().contentEquals(name)) {
+                    continue;
+                }
+                int count = method.getParameters().size();
+                if (count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                    continue;
+                }
+                if (found != null) {
+                    return null;
+                }
+                found = method;
+            }
+            if (found == null || found.isVarArgs() || found.getTypeParameters().isEmpty()) {
+                return null;
+            }
+            List<? extends TypeParameterElement> variables = found.getTypeParameters();
+            return new GenericResult(term(found.getReturnType(), variables),
+                    found.getParameters().stream().map(p -> term(p.asType(), variables)).toList(), variables.size());
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            release();
+        }
     }
 
     private String readResult(String qualifiedName, String name, int arity) {

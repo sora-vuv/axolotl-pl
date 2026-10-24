@@ -10,4 +10,6 @@ fn main() {
     println(Math.max(a = 1, b = 2))
     println(ArrayList<String>(initialCapacity = 4))
     println(String.valueOf(value = 3))
+    println(Ok(value = 1))
+    println(Err(error = "no"))
 }

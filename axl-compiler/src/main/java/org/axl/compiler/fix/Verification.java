@@ -37,8 +37,6 @@ public final class Verification {
     }
 
     private static final int MAX_EDITS = 1200;
-    private static final int SHOWN = 90;
-    private static final int CONTEXT = 30;
     private static final int CONTEXT_LINES = 3;
 
     private final List<Rewrites.Site> tested;
@@ -72,17 +70,18 @@ public final class Verification {
         String[] now = after.java().split("\n", -1);
         List<int[]> hunks = LineDiff.hunks(old, now, MAX_EDITS);
         if (hunks == null) {
-            unexplain("the Java changes in too many places");
+            unexplain("the compiler translates the file differently in too many places");
             return;
         }
         // Hunks that share a site are judged together.
         List<Set<Integer>> clusterSites = new ArrayList<>();
         List<List<int[]>> clusterHunks = new ArrayList<>();
         for (int[] hunk : hunks) {
-            Set<Integer> sites = sitesAt(originalLines(before, after, hunk));
+            Set<Integer> lines = originalLines(before, after, hunk);
+            Set<Integer> sites = sitesAt(lines);
             if (sites.isEmpty()) {
-                unexplain("the Java changes at line " + (hunk[2] + 1) + " where no rewrite is: "
-                        + excerpt(joined(Arrays.asList(old).subList(hunk[0], hunk[1])), joined(Arrays.asList(now).subList(hunk[2], hunk[3]))));
+                unexplain(lines.isEmpty() ? "the compiler translates the file differently where no rewrite is"
+                        : "the compiler translates line " + lines.iterator().next() + " differently, where no rewrite is");
                 continue;
             }
             List<int[]> joined = new ArrayList<>(List.of(hunk));
@@ -115,7 +114,6 @@ public final class Verification {
      * stayed Java's `==` adds one. A rewrite whose failure cannot be told from others is blamed with them.
      */
     private void blame(Set<Integer> cluster, List<String> was, List<String> is) {
-        String change = excerpt(joined(was), joined(is));
         List<String> before = Canonical.tokens(String.join("\n", was));
         List<String> after = Canonical.tokens(String.join("\n", is));
         Map<String, List<Integer>> reads = new LinkedHashMap<>();
@@ -145,12 +143,12 @@ public final class Verification {
             }
         }
         if (failing.isEmpty()) {
-            cluster.forEach(s -> blamed.putIfAbsent(s, reason(tested.get(s).kind(), change)));
+            cluster.forEach(s -> blamed.putIfAbsent(s, reason(tested.get(s).kind())));
             share(cluster);
             return;
         }
         for (int i = 0; i < failing.size(); i++) {
-            failing.get(i).forEach(s -> blamed.putIfAbsent(s, reason(tested.get(s).kind(), change)));
+            failing.get(i).forEach(s -> blamed.putIfAbsent(s, reason(tested.get(s).kind())));
             if (!all.get(i)) {
                 share(new LinkedHashSet<>(failing.get(i)));
             }
@@ -185,11 +183,13 @@ public final class Verification {
         return false;
     }
 
-    private static String reason(Rewrites.Kind kind, String change) {
+    /** Why a rewrite does not hold, where nothing says more; the code the compiler generates is not quoted. */
+    private static String reason(Rewrites.Kind kind) {
         return switch (kind) {
-            case READ -> "it is not read as a field there: " + change;
-            case COUNT -> "it shares its lines with a rewrite that changes the Java: " + change;
-            default -> "`==` would not compare by value there, or its line has another rewrite that changes the Java: " + change;
+            case READ -> "it is not read as a field there";
+            case COUNT -> "it shares its lines with a rewrite that changes the code the compiler generates";
+            default -> "`==` would not give the same comparison there, or another rewrite on its lines changes the code the "
+                    + "compiler generates";
         };
     }
 
@@ -264,24 +264,5 @@ public final class Verification {
             }
         }
         return lines;
-    }
-
-    /** The Java from the first difference on, on both sides: "the Java would change from `...` to `...`". */
-    private static String excerpt(String was, String is) {
-        int at = 0;
-        while (at < was.length() && at < is.length() && was.charAt(at) == is.charAt(at)) {
-            at++;
-        }
-        int from = Math.max(0, at - CONTEXT);
-        return "the Java would change from `" + clip(was, from) + "` to `" + clip(is, from) + "`";
-    }
-
-    private static String clip(String text, int from) {
-        String shown = text.substring(Math.min(from, text.length()), Math.min(text.length(), from + SHOWN));
-        return (from > 0 ? "..." : "") + shown + (from + SHOWN < text.length() ? "..." : "");
-    }
-
-    private static String joined(List<String> lines) {
-        return String.join(" ", lines.stream().map(String::strip).toList()).strip();
     }
 }
