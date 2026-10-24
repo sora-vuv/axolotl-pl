@@ -1,0 +1,133 @@
+# Upgrading to 0.4
+
+This page is for a project that builds with 0.3.0. It lists what you have to do, not everything that is new (that is in
+the [changelog](https://github.com/succubus-uwu/axolotl/blob/main/CHANGELOG.md)). Most projects need three steps and
+about five minutes of reading:
+
+1. Set the version of the Gradle or Maven plugin (and of `axl`, the IntelliJ plugin and the VS Code extension) to 0.4.0.
+2. Run [`axl fix`](fix.md) on the sources. It makes the mechanical changes of the first table.
+3. Build, and fix what is left with the tables below. Most of it is [strict null mode](#null-safety), the new default.
+
+## What `axl fix` does
+
+    axl fix src/main/axl src/test/axl -cp "$(cat classpath.txt)"
+
+| Before | After | Needed? |
+|---|---|---|
+| `this == other` in `fn equals` | `this === other` | yes, `==` there is an error now |
+| `a.equals(b)`, `!a.equals(b)`, `Objects.equals(a, b)` | `a == b`, `a != b` | no, both still compile |
+| `p.x()` for a data class field or an interface `val` | `p.x` | no, both still compile |
+| `for (i in a downTo b step s)` | the counting loop the warning shows | no, a warning until it is removed |
+
+Everything below is by hand.
+
+## Language
+
+### Null safety
+
+Strict null mode is the default. A value from Java code without nullness annotations is `T?` until it is checked,
+except for what strict mode trusts: the build's own Java, `@NullMarked` code, Spring's `@NonNullApi` packages and the
+JDK and libraries listed in the [null-safety reference](null-safety.md). Expect errors (AXL102, AXL104) where such a
+value is used without a check.
+
+| You see | What to do |
+|---|---|
+| A value from unannotated Java is dereferenced, unboxed, passed, returned or stored where the type has no `?` | `?.`, `?:`, a null check or `!!` where Java may return null; for a library that documents its values as non-null, `--trust <package>` or `trustedPackages` |
+| A top-level `val` or a class property without a written type, whose value comes from such a call | write the type: `val log: Logger = Legacy.logger()!!` or `Logger?` |
+| `System.getenv`, `Throwable.getMessage`, `BufferedReader.readLine` and the other JDK methods documented to return null are nullable in both modes now | `?:` or a null check, below |
+| A lambda passed to untrusted Java gets parameters that may be null; a method reference passed there must accept null | write the parameter type, `{ s: String -> ... }`, which checks it on entry, or use `?.` and `?:` |
+| A nullable value in a string `+` | parentheses, below |
+
+<!-- axl: error AXL102 -->
+```axl
+fn home() -> String = System.getenv("HOME")      // may be null
+```
+
+```axl
+fn homeOrRoot() -> String = System.getenv("HOME") ?: "/"
+fn message(e: Exception) -> String = e.getMessage() ?: e.toString()
+```
+
+`?:` binds looser than `+`, so `"Hello, " + name ?: "stranger"` printed `Hello, null`. It is an error now, and so is `+=`
+with a value that may be null. Put the `?:` in parentheses:
+
+```axl
+fn greet(name: String?) -> String = "Hello, " + (name ?: "stranger")
+```
+
+To keep the old behavior for a project that moves over in steps, turn strict mode off: `axl build --no-strict-null`,
+`axl { strictNull = false }` in Gradle, `-Daxl.strictNull=false` in Maven or `"strictNull": false` in `axl.json`. Generated
+Java does not change either way.
+
+### Equality
+
+`==` and `!=` compare values, as in Kotlin: strings, data classes, lists and `Int?` work, and `a.equals(b)` is not needed.
+Comparisons that can never be true are errors (a `String` with an `Int`, two different data classes, arrays: use
+`java.util.Arrays.equals`). To test for the same object, use `===` and `!==`.
+
+```axl
+class Money(val cents: Long) {
+    fn equals(other: Object?) -> Boolean {
+        if (this === other) {
+            return true
+        }
+        return other is Money && other.cents == cents
+    }
+
+    fn hashCode() -> Int = Long.hashCode(cents)
+}
+```
+
+### Other errors and renames
+
+| You see | What to do |
+|---|---|
+| AXL100 on the read or write of a property of a class a framework proxies, from outside the class or on another object of the class (`other.balance` in `equals`): classes with `@Component` and its kin, `@Transactional`, `@Async`, `@Cacheable`, and beans with a CDI normal scope | read and set the state through methods |
+| AXL010 on a data class method named like the wither of a field, such as `fn withRoom(room: String)` | rename it; every field has a generated `withX` now |
+| `"${x}"` is an error; a list, set or map on the left of a `+` that joins text is an error | join with `"" + x`; write `xs.toString() + "b"` or start with the text |
+| A warning on `downTo` and `step` | `axl fix`, or write the counting loop the warning shows |
+| A new warning (AXL001) on a public method that overrides nothing, though a Java supertype has a method of a close name | fix the name, or `@SuppressWarnings("AXL001")`; it matters in builds with `-Werror` |
+| A type or value that two files of the package declare is ambiguous | import the one you mean |
+
+A data class method is renamed like this:
+
+```axl
+data class Player(val room: String, val hp: Int) {
+    fn moved(newRoom: String) -> Player = Player(newRoom, hp)      // was withRoom
+}
+```
+
+The state of a proxied class is read through a method:
+
+<!-- axl: skip (Spring is not on the test classpath) -->
+```axl
+@Service
+class Visits {
+    var count: Int = 0
+    fn count() -> Int = count        // visits.count(), not visits.count
+}
+```
+
+## Generated Java and runtime
+
+| Change | What to do |
+|---|---|
+| The generated code calls `Attempts` (the helpers that were on `Result`), `Nulls.identical` and `Nulls.param`, which need the `axl-runtime` of the same version | Build every module with 0.4 and put `axl-runtime` 0.4.0 on the classpath. A library built with 0.3.0 still links with the new runtime; its old `Result` helpers are deprecated and may go in 0.5.0 |
+| A class that Spring or Micronaut subclasses is `class`, not `final class` | Nothing. `proxyBeanMethods = false` and `allOpen` entries for these frameworks are no longer needed |
+| A method that overrides a Java method has `@Override`; a method used only as a method reference where Java declares checked exceptions has a `throws` clause | Nothing, unless Java code or a `-Werror` build depends on it |
+| A `vararg` parameter is `tasks` in Java, not `tasks$` | Change `@param tasks$` in its doc comment to `@param tasks` |
+| The private types of an interface's file are in the package-private `File$Private`, not in the public `File.Private$` | Nothing, unless Java code named them |
+| The constructor of a public data class checks the elements of its `List`, `Set` and `Map` fields whose types take no null | Nothing; Jackson now rejects `"tags": ["a", null]` for a `List<String>` while it builds the record. Give the type `?` where nulls are allowed |
+| A class with parameters that carries `@Entity`, `@Embeddable` or `@MappedSuperclass` gets a protected constructor without parameters for JPA | Nothing |
+| Classes built by an earlier version that use a data class with a nullable type argument, such as `data class Box(val items: List<String?>)`, can give a false AXL102 | Compile them again |
+
+## Build and tools
+
+| Change | What to do |
+|---|---|
+| Gradle and Maven compile with `-parameters`, so classes keep their parameter names and JUnit reports show `[1] s=1` | Nothing; set `maven.compiler.parameters` yourself to keep the old setting |
+| An `axl.json` written by 0.3.0 says `"strictNull": false`, so the language server and IntelliJ stay lenient | Run `gradle axlLspConfig` or `mvn axl:lsp-config` again |
+| `axl run` runs the program with the JDK, the Axolotl runtime and `-cp` only; the compiler's own Guava and protobuf no longer stand in | Put the libraries the program needs on `-cp` |
+| javac's errors are no longer cut off at 100 | Nothing |
+
+The [stability page](stability.md) says what else may still change before 1.0.
