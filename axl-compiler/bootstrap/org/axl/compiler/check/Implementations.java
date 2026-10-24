@@ -607,17 +607,26 @@ import org.axl.compiler.ast.TypeRef;
     }
     /** As typeNamed, an enum too when withEnums. */
     private static @Nullable Located located(SourceFile file, List<SourceFile> siblings, String name, boolean withEnums) {
+        final var beside = file.className() + ".";
+        if (name.startsWith(beside)) {
+            for (final var decl : file.decls()) {
+                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$1)) && !java.util.Objects.equals(decl.name(), file.className()) &&
+                        java.util.Objects.equals(decl.name(), name.substring(beside.length()))) {
+                    return new Located(file, decl);
+                }
+            }
+        }
         final var qualified = qualifiedName(file, name);
         if (qualified == null) {
             for (final var decl : file.decls()) {
-                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$1)) && java.util.Objects.equals(decl.name(), name)) {
+                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$2)) && java.util.Objects.equals(decl.name(), name)) {
                     return new Located(file, decl);
                 }
             }
         }
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$2)) && ((qualified == null ? samePackage(file, sibling) && java.util.Objects.equals(decl.name(), name) :
+                if ((isImplementer(decl) || (withEnums && decl instanceof Decl.EnumDecl decl$3)) && ((qualified == null ? samePackage(file, sibling) && java.util.Objects.equals(decl.name(), name) :
                         java.util.Objects.equals(qualified, javaName(sibling, decl))))) {
                     return new Located(sibling, decl);
                 }
@@ -787,30 +796,38 @@ import org.axl.compiler.ast.TypeRef;
         return result;
     }
     private static Decl.@Nullable Interface interfaceNamed(SourceFile file, List<SourceFile> siblings, String name) {
+        final var beside = file.className() + ".";
+        if (name.startsWith(beside)) {
+            for (final var decl : file.decls()) {
+                if (decl instanceof Decl.Interface decl$1 && !decl$1.name().equals(file.className()) && decl$1.name().equals(name.substring(beside.length()))) {
+                    return decl$1;
+                }
+            }
+        }
         final var qualified = (name.contains(".") ? qualifiedName(file, name) : null);
         if (qualified != null) {
             for (final var sibling : siblings) {
                 for (final var decl : sibling.decls()) {
-                    if (decl instanceof Decl.Interface decl$1 && samePackage(file, sibling) && javaName(sibling, decl$1).equals(qualified)) {
-                        return decl$1;
+                    if (decl instanceof Decl.Interface decl$2 && samePackage(file, sibling) && javaName(sibling, decl$2).equals(qualified)) {
+                        return decl$2;
                     }
                 }
             }
             return null;
         }
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Interface decl$2 && decl$2.name().equals(name)) {
-                return decl$2;
+            if (decl instanceof Decl.Interface decl$3 && decl$3.name().equals(name)) {
+                return decl$3;
             }
         }
         Decl.@Nullable Interface found = null;
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if (decl instanceof Decl.Interface decl$3 && decl$3.name().equals(name) && samePackage(file, sibling)) {
+                if (decl instanceof Decl.Interface decl$4 && decl$4.name().equals(name) && samePackage(file, sibling)) {
                     if (found != null) {
                         return null;
                     }
-                    found = decl$3;
+                    found = decl$4;
                 }
             }
         }

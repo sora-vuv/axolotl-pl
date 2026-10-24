@@ -4209,7 +4209,8 @@ import org.axl.compiler.check.Whens;
     }
     /**
      * Whether the name is that of a type the file declares: its simple name, or the qualified one that a type
-     * inferred from another file of the build has where this file does not import it, `app.Model.Option`.
+     * inferred from another file of the build has where this file does not import it, `app.Model.Option`, or `Model.Option`
+     * as written beside the file's class.
      */
     private boolean names(String name, Decl decl, SourceFile owner) {
         if (name.equals(decl.name())) {
@@ -4217,7 +4218,8 @@ import org.axl.compiler.check.Whens;
         }
         final var packageName = owner.packageName();
         final var prefix = (packageName == null ? "" : packageName + ".");
-        return name.equals(prefix + decl.name()) || name.equals(prefix + owner.className() + "." + decl.name());
+        return name.equals(prefix + decl.name()) || name.equals(prefix + owner.className() + "." + decl.name()) ||
+                (!java.util.Objects.equals(decl.name(), owner.className()) && name.equals(owner.className() + "." + decl.name()));
     }
     /** Whether a supertype as written names the type of the subject, which may be written out. */
     private boolean sameType(String written, String subject) {

@@ -4385,7 +4385,8 @@ class Generator(
 
     /**
      * Whether the name is that of a type the file declares: its simple name, or the qualified one that a type
-     * inferred from another file of the build has where this file does not import it, `app.Model.Option`.
+     * inferred from another file of the build has where this file does not import it, `app.Model.Option`, or `Model.Option`
+     * as written beside the file's class.
      */
     private fn names(name: String, decl: Decl, owner: SourceFile) -> Boolean {
         if (name == decl.name) {
@@ -4393,7 +4394,8 @@ class Generator(
         }
         val packageName = owner.packageName
         val prefix = if (packageName == null) "" else packageName + "."
-        return name == prefix + decl.name || name == prefix + owner.className + "." + decl.name
+        return name == prefix + decl.name || name == prefix + owner.className + "." + decl.name ||
+            (decl.name != owner.className && name == owner.className + "." + decl.name)
     }
 
     /** Whether a supertype as written names the type of the subject, which may be written out. */

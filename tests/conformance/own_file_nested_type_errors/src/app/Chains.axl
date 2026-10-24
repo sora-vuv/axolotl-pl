@@ -1,0 +1,21 @@
+package app
+
+data class Chain(val name: String)
+
+sealed interface Node
+data class Leaf(val value: Int) : Node
+data class Branch(val left: Node, val right: Node) : Node
+
+enum Kind { ONE, TWO }
+
+fn sum(n: Chains.Node) -> Int = when (n) {
+    is Chains.Leaf -> 1
+}
+
+fn name(k: Chains.Kind) -> String = when (k) {
+    Chains.Kind.ONE -> "one"
+}
+
+fn same(a: Chains.Chain, b: Chains.Leaf) -> Boolean = a == b
+
+fn make() -> Chain = Chains.Chain(label = "x")

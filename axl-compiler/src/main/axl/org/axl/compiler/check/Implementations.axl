@@ -378,6 +378,16 @@ fn typeOrEnumNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -
 
 /** As typeNamed, an enum too when withEnums. */
 private fn located(file: SourceFile, siblings: List<SourceFile>, name: String, withEnums: Boolean) -> Located? {
+    // `Chains.Chain` in `Chains.axl`: the type beside the class of the file it is written in.
+    val beside = file.className + "."
+    if (name.startsWith(beside)) {
+        for (decl in file.decls) {
+            if ((isImplementer(decl) || (withEnums && decl is Decl.EnumDecl)) && decl.name != file.className &&
+                    decl.name == name.substring(beside.length())) {
+                return Located(file, decl)
+            }
+        }
+    }
     val qualified = qualifiedName(file, name)
     if (qualified == null) {
         for (decl in file.decls) {
@@ -527,6 +537,14 @@ private fn interfaces(file: SourceFile, siblings: List<SourceFile>, supertypes: 
 }
 
 private fn interfaceNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Decl.Interface? {
+    val beside = file.className + "."
+    if (name.startsWith(beside)) {
+        for (decl in file.decls) {
+            if (decl is Decl.Interface && decl.name != file.className && decl.name == name.substring(beside.length())) {
+                return decl
+            }
+        }
+    }
     // `Shapes.Shape` for the interface `Shape` of the file `Shapes.axl`.
     val qualified = if (name.contains(".")) qualifiedName(file, name) else null
     if (qualified != null) {
