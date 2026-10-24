@@ -110,6 +110,14 @@ public final class JavaCompilation {
     public static Outcome compile(List<Path> sources, List<Path> classpath, List<Path> processors, Path classesDir,
                                   List<String> extraOptions, boolean nullChecks, boolean strictNull, List<String> trusted,
                                   List<String> allOpen, List<Path> unchecked) {
+        return compile(sources, classpath, processors, classesDir, extraOptions, nullChecks, strictNull, trusted, allOpen,
+                unchecked, false);
+    }
+
+    /** testCode: the sources are test code, for which Error Prone skips the checks that do not apply to it. */
+    public static Outcome compile(List<Path> sources, List<Path> classpath, List<Path> processors, Path classesDir,
+                                  List<String> extraOptions, boolean nullChecks, boolean strictNull, List<String> trusted,
+                                  List<String> allOpen, List<Path> unchecked, boolean testCode) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("no Java compiler available: run with a JDK, not a JRE");
@@ -129,8 +137,8 @@ public final class JavaCompilation {
                         "-XDcompilePolicy=simple",
                         "-XDaddTypeAnnotationsToSymbol=true",
                         "--should-stop=ifError=FLOW",
-                        unchecked.isEmpty() ? ERROR_PRONE_PLUGIN
-                                : ERROR_PRONE_PLUGIN + " -XepExcludedPaths:" + filesPattern(unchecked)));
+                        ERROR_PRONE_PLUGIN + (testCode ? " -XepCompilingTestOnlyCode" : "")
+                                + (unchecked.isEmpty() ? "" : " -XepExcludedPaths:" + filesPattern(unchecked))));
             }
             List<String> processorPath = new ArrayList<>();
             if (nullChecks || strictNull) {

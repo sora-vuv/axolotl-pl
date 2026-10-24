@@ -1,6 +1,7 @@
 package org.axl.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -56,6 +57,27 @@ class ProjectModelTest {
     }
 
     @Test
+    void readsWhatErrorProneChecksFromTheDescription(@TempDir Path root) throws Exception {
+        Files.writeString(root.resolve("axl.json"), """
+                {"modules": [
+                  {"sourceRoots": ["src/main/axl"]},
+                  {"sourceRoots": ["src/test/axl", "src/main/axl"], "nullAway": false, "checkJava": true, "testCode": true}
+                ]}
+                """);
+        ProjectModel model = ProjectModel.discover(List.of(root));
+
+        Module main = model.moduleOf(root.resolve("src/main/axl/app/A.axl"), "app");
+        Module test = model.moduleOf(root.resolve("src/test/axl/app/ATest.axl"), "app");
+
+        assertTrue(main.nullAway());
+        assertFalse(main.checkJava());
+        assertFalse(main.testCode());
+        assertFalse(test.nullAway());
+        assertTrue(test.checkJava());
+        assertTrue(test.testCode());
+    }
+
+    @Test
     void skipsDescriptionsThatCannotBeRead(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("c"));
         Files.writeString(root.resolve("c/axl.json"), "{\"sourceRoots\": [");
@@ -86,6 +108,8 @@ class ProjectModelTest {
 
         assertEquals(List.of(root.resolve("src/test/axl")), found.axlRoots());
         assertEquals(List.of(root.resolve("src/test/java")), found.javaRoots());
+        assertTrue(found.testCode());
+        assertFalse(ProjectModel.discover(List.of(root)).moduleOf(root.resolve("src/main/axl/app/M.axl"), "app").testCode());
     }
 
     @Test

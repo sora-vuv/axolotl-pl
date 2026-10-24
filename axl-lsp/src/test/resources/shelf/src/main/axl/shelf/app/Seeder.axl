@@ -1,0 +1,21 @@
+package shelf.app
+
+import shelf.domain.Shelf
+
+class Seeder(private val shelf: Shelf) {
+    fn run() -> Long {
+        val author = shelf.addAuthor("Tolkien")
+        if (author is Err) {
+            return 0L
+        }
+        return author.value().id
+    }
+
+    fn lengthOf(text: String?) -> Int {
+        return text.length()
+    }
+
+    private fn forgotten() {
+        println("never called")
+    }
+}

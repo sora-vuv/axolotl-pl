@@ -1,0 +1,4 @@
+{
+  "sourceRoots": ["src/main/axl"],
+  "javaSourceRoots": ["src/main/java"]
+}
