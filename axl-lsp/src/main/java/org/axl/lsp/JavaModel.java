@@ -38,6 +38,7 @@ import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.Parameterizable;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
@@ -58,6 +59,7 @@ import javax.tools.ToolProvider;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Import;
+import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.gen.Generator;
@@ -77,6 +79,9 @@ final class JavaModel {
     private static final Map<String, String> PRIMITIVES = Map.of(
             "Int", "java.lang.Integer", "Long", "java.lang.Long", "Boolean", "java.lang.Boolean", "Float", "java.lang.Float",
             "Double", "java.lang.Double");
+
+    private static final Map<String, TypeKind> AXL_PRIMITIVES = Map.of("Int", TypeKind.INT, "Long", TypeKind.LONG,
+            "Boolean", TypeKind.BOOLEAN, "Float", TypeKind.FLOAT, "Double", TypeKind.DOUBLE);
 
     private static final Map<String, String> AXL_NAMES = Map.of("int", "Int", "Integer", "Int", "long", "Long",
             "boolean", "Boolean", "float", "Float", "double", "Double");
@@ -425,7 +430,7 @@ final class JavaModel {
      */
     TypeMirror memberType(SourceFile file, TypeMirror receiver, String name, List<String> arguments) {
         TypeElement type = elementOf(receiver);
-        Element member = type == null ? null : member(type, name, arguments);
+        Element member = type == null ? null : member(file, type, name, arguments);
         if (member == null) {
             return null;
         }
@@ -441,7 +446,7 @@ final class JavaModel {
     private TypeMirror inferred(SourceFile file, ExecutableElement method, List<String> arguments, TypeMirror result) {
         Map<Element, TypeMirror> found = new HashMap<>();
         for (int i = 0; i < arguments.size(); i++) {
-            TypeMirror parameter = method.getParameters().get(i).asType();
+            TypeMirror parameter = parameterAt(method, i);
             TypeElement argument = arguments.get(i) == null ? null : resolveType(file, PRIMITIVES.getOrDefault(arguments.get(i), arguments.get(i)));
             if (parameter instanceof TypeVariable variable && method.getTypeParameters().contains(variable.asElement()) && argument != null) {
                 found.putIfAbsent(variable.asElement(), argument.asType());
@@ -466,8 +471,13 @@ final class JavaModel {
      * fits the arguments best; null if none. arguments: see {@link Document#argumentTypes}.
      */
     Element member(TypeElement type, String name, List<String> arguments) {
+        return member(null, type, name, arguments);
+    }
+
+    /** Like {@link #member(TypeElement, String, List)}; file: the file whose names the arguments' types are, which lets a type fit a supertype. */
+    Element member(SourceFile file, TypeElement type, String name, List<String> arguments) {
         ExecutableElement best = null;
-        int bestScore = -1;
+        int bestScore = Integer.MIN_VALUE;
         for (Element member : elements.getAllMembers(type)) {
             if (!member.getSimpleName().contentEquals(name)) {
                 continue;
@@ -476,8 +486,8 @@ final class JavaModel {
                 return member;
             }
             if (arguments != null && member instanceof ExecutableElement method && method.getKind() == ElementKind.METHOD
-                    && method.getParameters().size() == arguments.size()) {
-                int score = fit(method, arguments);
+                    && takes(method, arguments.size())) {
+                int score = fit(file, method, arguments);
                 if (score > bestScore) {
                     best = method;
                     bestScore = score;
@@ -485,6 +495,11 @@ final class JavaModel {
             }
         }
         return best;
+    }
+
+    /** Whether a method takes a number of arguments: as many as it has parameters, or for a varargs method all but the last. */
+    static boolean takes(ExecutableElement method, int count) {
+        return method.getParameters().size() == count || method.isVarArgs() && count >= method.getParameters().size() - 1;
     }
 
     /** The methods of a name that a type declares or inherits, other than private ones, each signature once. */
@@ -627,14 +642,56 @@ final class JavaModel {
         return receiver instanceof DeclaredType declared ? types.asMemberOf(declared, member) : member.asType();
     }
 
-    /** Higher for a better fit: arguments of the parameter's type count most, unknown ones next. */
-    private static int fit(ExecutableElement method, List<String> arguments) {
-        int score = 0;
+    /**
+     * Higher for a better fit: arguments of the parameter's type count most, then those that Java passes to it, unknown ones
+     * next, and the ones it does not take least.
+     */
+    private int fit(SourceFile file, ExecutableElement method, List<String> arguments) {
+        int score = method.isVarArgs() && method.getParameters().size() != arguments.size() ? -1 : 0;
         for (int i = 0; i < arguments.size(); i++) {
             String argument = arguments.get(i);
-            score += argument == null ? 1 : argument.equals(axlName(method.getParameters().get(i).asType())) ? 2 : 0;
+            TypeMirror parameter = parameterAt(method, i);
+            if (argument == null) {
+                score += 1;
+            } else if (argument.equals(axlName(parameter))) {
+                score += 2;
+            } else if (file != null) {
+                int fits = fits(file, argument, parameter);
+                score += fits == 0 ? -2 : fits;
+            }
         }
         return score;
+    }
+
+    /** The type of the parameter that the argument at an index goes to; for the arguments of a varargs parameter its element type. */
+    TypeMirror parameterAt(ExecutableElement method, int index) {
+        List<? extends VariableElement> parameters = method.getParameters();
+        int last = parameters.size() - 1;
+        TypeMirror type = parameters.get(Math.min(index, last)).asType();
+        return method.isVarArgs() && index >= last && type instanceof ArrayType array ? array.getComponentType() : type;
+    }
+
+    /** Whether an argument of an Axolotl type name fits a parameter's type, as in a Java call; false when the name is not known. */
+    boolean accepts(SourceFile file, String argument, TypeMirror parameter) {
+        return fits(file, argument, parameter) > 0;
+    }
+
+    /**
+     * How an argument of an Axolotl type name fits a parameter's type: 2 for a type that Java passes as it is, by subtyping or
+     * widening, 1 for one that needs boxing or unboxing, 0 for one that does not fit or whose name is not known.
+     */
+    int fits(SourceFile file, String argument, TypeMirror parameter) {
+        TypeMirror boxed = typeOf(file, new TypeRef(new Pos(0, 0), argument, List.of(), false, List.of()));
+        if (boxed == null) {
+            return 0;
+        }
+        TypeKind primitive = AXL_PRIMITIVES.get(argument);
+        TypeMirror written = primitive == null ? boxed : types.getPrimitiveType(primitive);
+        TypeMirror erased = types.erasure(parameter);
+        if (types.isAssignable(types.erasure(written), erased)) {
+            return written.getKind().isPrimitive() == parameter.getKind().isPrimitive() ? 2 : 1;
+        }
+        return types.isAssignable(types.erasure(boxed), erased) ? 1 : 0;
     }
 
     static String signature(Element member) {

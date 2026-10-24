@@ -25,6 +25,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import javax.lang.model.SourceVersion;
@@ -551,9 +552,35 @@ final class Workspace {
         });
     }
 
-    /** The arguments of a call for choosing an overload, with the types of names that are known. */
+    /** The arguments of a call for choosing an overload, with the types of names and of calls that are known. */
     List<String> argumentTypes(Document document, Token name) {
-        return document.argumentTypes(name, argument -> typeName(document, Document.start(argument), argument.getText()));
+        return argumentTypes(document, name, null);
+    }
+
+    /** pos: where the names of the arguments are looked up; null for where each is written. */
+    List<String> argumentTypes(Document document, Token name, Pos pos) {
+        return argumentTypes(document, document, name, pos);
+    }
+
+    /**
+     * The types of the arguments of a call written in a document, whose names are looked up in the version of it that parsed,
+     * at pos.
+     */
+    List<String> argumentTypes(Document parsed, Document written, Token name, Pos pos) {
+        Function<Token, String> nameType = argument -> typeName(parsed, pos != null ? pos : Document.start(argument), argument.getText());
+        return written.argumentTypes(name, nameType, expression -> expressionType(parsed, written,
+                pos != null ? pos : Document.start(expression.getFirst()), expression, nameType));
+    }
+
+    /** The type of an argument of several tokens written in a document, as Axolotl writes it without type arguments; null if unknown. */
+    private String expressionType(Document parsed, Document written, Pos pos, List<Token> expression, Function<Token, String> nameType) {
+        if (parsed.ast == null) {
+            return null;
+        }
+        List<Receivers.Step> steps = Receivers.chain(written, expression, nameType,
+                tokens -> expressionType(parsed, written, pos, tokens, nameType));
+        JavaModel java = javaModel(parsed.module);
+        return steps == null ? null : JavaModel.axlName(Receivers.typeOf(java, parsed.ast, pos, steps).type());
     }
 
     /** The type of a name visible at a position, as Axolotl writes it without type arguments; null if unknown. */

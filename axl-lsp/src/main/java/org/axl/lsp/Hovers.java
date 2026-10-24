@@ -118,7 +118,7 @@ final class Hovers {
             TypeElement type = steps.stream().allMatch(s -> s.arguments() == null) ? java.type(qualified) : null;
             return type == null ? null : typeText(type);
         }
-        Element member = java.member(owner, name.getText(), argumentTypes.get());
+        Element member = java.member(document.ast, owner, name.getText(), argumentTypes.get());
         if (member == null && receiver.statics()) {
             TypeElement nested = java.nestedType(owner, name.getText());
             return nested == null ? null : typeText(nested);

@@ -83,7 +83,7 @@ class SignatureHelpTest {
         assertEquals(List.of("[fn pad(s: String) -> String, fn pad(s: String, width: Int) -> String]",
                 "fn pad(s: String, width: Int) -> String", "width: Int"), help(12, "pad(\"a\", "));
         assertEquals(List.of("[fn pad(s: String) -> String, fn pad(s: String, width: Int) -> String]",
-                "fn pad(s: String) -> String", "s: String"), help(12, "pad("));
+                "fn pad(s: String, width: Int) -> String", "s: String"), help(12, "pad("));
         assertEquals(List.of("[fn moved(dx: Int, dy: Int) -> Point]", "fn moved(dx: Int, dy: Int) -> Point", "dx: Int"),
                 help(12, "p.moved("));
     }

@@ -16,6 +16,7 @@ import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.Pos;
+import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.eclipse.lsp4j.ParameterInformation;
 import org.eclipse.lsp4j.SignatureHelp;
@@ -29,15 +30,23 @@ import org.eclipse.lsp4j.jsonrpc.messages.Tuple;
  */
 final class SignatureHelps {
 
-    /** A signature: what comes before the parentheses, the parameters, and what comes after; java: of a Java method or constructor. */
-    record Signature(String before, List<String> parameters, String after, boolean vararg, boolean java) {
+    /**
+     * A signature: what comes before the parentheses, the parameters, and what comes after; java: of a Java method or
+     * constructor, whose parameter types are types.
+     */
+    record Signature(String before, List<String> parameters, String after, boolean vararg, boolean java, List<TypeMirror> types) {
         Signature(String before, List<String> parameters, String after, boolean vararg) {
-            this(before, parameters, after, vararg, false);
+            this(before, parameters, after, vararg, false, null);
         }
 
         /** Whether the signature takes an argument at an index. */
         boolean takes(int index) {
             return index < parameters.size() || vararg && !parameters.isEmpty();
+        }
+
+        /** Whether the signature takes a number of arguments, the last of which may be many for a vararg. */
+        boolean takesAll(int count) {
+            return count == parameters.size() || vararg && count >= parameters.size() - 1;
         }
 
         /** The name of the parameter at an index, which a label of its argument writes; null for a Java method, which takes none. */
@@ -82,11 +91,14 @@ final class SignatureHelps {
             return null;
         }
         signatures.sort(Comparator.comparingInt(s -> s.parameters().size()));
-        List<String> arguments = current.argumentTypes(call.name());
+        List<String> arguments = workspace.argumentTypes(parsed, current, call.name(), pos);
+        Document.Arguments written = current.arguments(call.name());
+        JavaModel java = workspace.javaModel(parsed.module);
         int active = 0;
         int best = Integer.MIN_VALUE;
         for (int i = 0; i < signatures.size(); i++) {
-            int score = fit(signatures.get(i), call.argument(), arguments);
+            int score = fit(java, parsed.ast, signatures.get(i), call.argument(), written != null && written.closed() ? written.list().size() : -1,
+                    arguments);
             if (score > best) {
                 active = i;
                 best = score;
@@ -99,19 +111,34 @@ final class SignatureHelps {
     }
 
     /**
-     * Higher for a better fit: a signature that takes the argument at the cursor, then one whose parameters have the
-     * types of the arguments written as literals; of equal ones the one with fewer parameters.
+     * Higher for a better fit: a signature that takes as many arguments as the call has, when it is closed, else one that
+     * takes the argument at the cursor, then one whose parameters the arguments with a known type fit; of equal ones the one
+     * with fewer parameters. count: the number of arguments of a closed call, else -1.
      */
-    private static int fit(Signature signature, int argument, List<String> arguments) {
-        int score = signature.takes(argument) ? 1000 : 0;
-        for (int i = 0; arguments != null && i < arguments.size() && i < signature.parameters().size(); i++) {
-            String parameter = signature.parameters().get(i);
-            String type = parameter.substring(parameter.indexOf(": ") + 1).strip().replace("?", "");
-            if (arguments.get(i) != null) {
+    private static int fit(JavaModel java, SourceFile file, Signature signature, int argument, int count, List<String> arguments) {
+        // The cursor in an argument not written yet, `f(a, |)`, is where one more is wanted.
+        int score = (argument < count ? signature.takesAll(count) : signature.takes(argument)) ? 1000 : 0;
+        for (int i = 0; arguments != null && i < arguments.size() && (i < signature.parameters().size() || signature.vararg()); i++) {
+            if (arguments.get(i) == null) {
+                continue;
+            }
+            int index = Math.min(i, signature.parameters().size() - 1);
+            if (signature.types() != null) {
+                int fits = java.fits(file, arguments.get(i), parameterType(signature, index, i));
+                score += fits == 0 ? -10 : 9 + fits;
+            } else {
+                String parameter = signature.parameters().get(index);
+                String type = parameter.substring(parameter.indexOf(": ") + 1).strip().replace("?", "");
                 score += arguments.get(i).equals(type) ? 10 : -10;
             }
         }
         return score;
+    }
+
+    /** The type the argument number i goes to, which for the arguments of a vararg is the type of its elements. */
+    private static TypeMirror parameterType(Signature signature, int index, int argument) {
+        TypeMirror type = signature.types().get(index);
+        return signature.vararg() && argument >= index && type instanceof ArrayType array ? array.getComponentType() : type;
     }
 
     /**
@@ -319,7 +346,11 @@ final class SignatureHelps {
         }
         TypeMirror result = type == null ? method.getReturnType() : type.getReturnType();
         boolean nothing = method.getKind() == ElementKind.CONSTRUCTOR || result.getKind() == TypeKind.VOID;
-        return new Signature(name, parameters, nothing ? "" : " -> " + JavaModel.display(result), method.isVarArgs(), true);
+        List<TypeMirror> types = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            types.add(type == null ? params.get(i).asType() : type.getParameterTypes().get(i));
+        }
+        return new Signature(name, parameters, nothing ? "" : " -> " + JavaModel.display(result), method.isVarArgs(), true, types);
     }
 
     private static SignatureInformation information(Signature signature) {

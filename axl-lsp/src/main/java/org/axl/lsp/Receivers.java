@@ -66,6 +66,42 @@ final class Receivers {
         return steps;
     }
 
+    /**
+     * The names and calls of an expression written as a receiver is, `book.id()` or `Err(BookNotFound(book.id()))`; null when
+     * it is another expression. nameType and expression: see {@link Document#argumentTypes}.
+     */
+    static List<Step> chain(Document document, List<Token> expression, Function<Token, String> nameType,
+                            Function<List<Token>, String> expressionType) {
+        List<Step> steps = new ArrayList<>();
+        int i = 0;
+        while (i < expression.size()) {
+            Token name = expression.get(i++);
+            if (name.getType() != AxolotlLexer.IDENTIFIER) {
+                return null;
+            }
+            List<String> arguments = null;
+            if (i < expression.size() && expression.get(i).getType() == AxolotlLexer.LPAREN) {
+                arguments = document.argumentTypes(name, nameType, expressionType);
+                int depth = 0;
+                do {
+                    int type = expression.get(i++).getType();
+                    depth += type == AxolotlLexer.LPAREN ? 1 : type == AxolotlLexer.RPAREN ? -1 : 0;
+                } while (depth > 0 && i < expression.size());
+                if (arguments == null || depth > 0) {
+                    return null;
+                }
+            }
+            steps.add(new Step(name.getText(), arguments));
+            if (i < expression.size()) {
+                int dot = expression.get(i++).getType();
+                if (dot != AxolotlLexer.DOT && dot != AxolotlLexer.SAFE_DOT || i == expression.size()) {
+                    return null;
+                }
+            }
+        }
+        return steps.isEmpty() ? null : steps;
+    }
+
     private static Token openingParenthesis(Document document, Token close) {
         int depth = 0;
         for (Token token = close; token != null; token = document.previous(token)) {

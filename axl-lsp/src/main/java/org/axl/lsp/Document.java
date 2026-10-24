@@ -340,12 +340,27 @@ final class Document {
      * others; null when it is not called. nameType: the type of a name argument, or null.
      */
     List<String> argumentTypes(Token name, Function<Token, String> nameType) {
+        return argumentTypes(name, nameType, tokens -> null);
+    }
+
+    /** Like {@link #argumentTypes(Token, Function)}; expression: the type of an argument of several tokens, or null. */
+    List<String> argumentTypes(Token name, Function<Token, String> nameType, Function<List<Token>, String> expression) {
+        Arguments arguments = arguments(name);
+        return arguments == null ? null : arguments.list().stream().map(argument -> argumentType(argument, nameType, expression)).toList();
+    }
+
+    /** The tokens of each argument of a call; closed: the call has its closing parenthesis, so there are no more arguments. */
+    record Arguments(List<List<Token>> list, boolean closed) {}
+
+    /** The arguments of a call of a name, which an empty argument before a comma or the end leaves out; null when it is not called. */
+    Arguments arguments(Token name) {
         Token open = next(name);
         if (open == null || open.getType() != AxolotlLexer.LPAREN || open.getLine() != name.getLine()) {
             return null;
         }
-        List<String> types = new ArrayList<>();
+        List<List<Token>> arguments = new ArrayList<>();
         List<Token> argument = new ArrayList<>();
+        boolean closed = false;
         int depth = 0;
         for (Token token : tokens.subList(open.getTokenIndex() + 1, tokens.size())) {
             if (token.getChannel() != Token.DEFAULT_CHANNEL) {
@@ -354,10 +369,11 @@ final class Document {
             int type = token.getType();
             if (depth == 0 && (type == AxolotlLexer.COMMA || type == AxolotlLexer.RPAREN)) {
                 if (!argument.isEmpty()) {
-                    types.add(argumentType(argument, nameType));
+                    arguments.add(argument);
                 }
-                argument.clear();
+                argument = new ArrayList<>();
                 if (type == AxolotlLexer.RPAREN) {
+                    closed = true;
                     break;
                 }
                 continue;
@@ -369,12 +385,12 @@ final class Document {
             }
             argument.add(token);
         }
-        return types;
+        return new Arguments(arguments, closed);
     }
 
-    private static String argumentType(List<Token> argument, Function<Token, String> nameType) {
+    private static String argumentType(List<Token> argument, Function<Token, String> nameType, Function<List<Token>, String> expression) {
         if (argument.size() != 1) {
-            return null;
+            return expression.apply(argument);
         }
         Token token = argument.getFirst();
         return switch (token.getType()) {

@@ -15,6 +15,7 @@ import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.SignatureHelp;
 import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.junit.jupiter.api.AfterEach;
@@ -316,6 +317,58 @@ class NavigationTest {
         assertContains(hoverAt(uri, JAVA, "text: |String"), "class String\n// java.lang.String");
         assertContains(hoverAt(uri, JAVA, "flag: |Boolean"), "class Boolean\n// java.lang.Boolean");
         assertContains(hoverAt(uri, JAVA, "java.util.Map.|Entry"), "interface Entry<K, V>\n// java.util.Map.Entry");
+    }
+
+    private static final String CALLS = """
+            package app
+
+            data class Point(val x: Int, val y: Int) {
+                fn moved(dx: Int, dy: Int) -> Point = Point(x + dx, y + dy)
+            }
+
+            fn main() {
+                val p = Point(1, 2)
+                Asserts.check(p, p.moved(1, 2))
+                Asserts.check(3, 4)
+                Asserts.check("a", p.x)
+                Asserts.check(p, p, "message")
+                Asserts.join(", ", "a", "b", "c")
+                Asserts.join(", ", 3)
+                Asserts.check(Point(1, 2), Err(p.moved(1, 2)))
+            }
+            """;
+
+    private String activeSignature(String text, String snippet) {
+        String uri = workspace.document(project.resolve("src/main/axl/app/Calls.axl").toUri().toString()) == null ? null
+                : project.resolve("src/main/axl/app/Calls.axl").toUri().toString();
+        int[] position = at(text, snippet);
+        SignatureHelp help = new SignatureHelps(workspace).help(uri, position[0], position[1]);
+        return help.getSignatures().get(help.getActiveSignature()).getLabel();
+    }
+
+    @Test
+    void picksTheOverloadOfASignatureByTheNumberAndTheTypesOfTheArguments() throws Exception {
+        write("src/main/java/app/Asserts.java", """
+                package app;
+
+                public final class Asserts {
+                    public static void check(short a, short b) {}
+                    public static void check(long a, long b) {}
+                    public static void check(Object a, Object b) {}
+                    public static void check(Object a, Object b, String message) {}
+                    public static String join(String separator, String... parts) { return ""; }
+                    public static String join(String separator, int count) { return ""; }
+                }
+                """);
+        workspace.open(List.of(project));
+        open("Calls.axl", CALLS);
+        assertEquals("check(a: Object, b: Object)", activeSignature(CALLS, "Asserts.check(p, |p.moved"));
+        assertEquals("check(a: Object, b: Object)", activeSignature(CALLS, "check(Point(1, 2), |Err"));
+        assertEquals("check(a: Long, b: Long)", activeSignature(CALLS, "check(3, |4)"));
+        assertEquals("check(a: Object, b: Object)", activeSignature(CALLS, "check(\"a\", |p.x)"));
+        assertEquals("check(a: Object, b: Object, message: String)", activeSignature(CALLS, "check(p, p, |\"message\")"));
+        assertEquals("join(separator: String, count: Int) -> String", activeSignature(CALLS, "join(\", \", |3)"));
+        assertEquals("join(separator: String, vararg parts: String) -> String", activeSignature(CALLS, "join(\", \", |\"a\""));
     }
 
     private static final String BOTH = """

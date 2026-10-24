@@ -119,7 +119,7 @@ final class Definitions {
         JavaModel java = workspace.javaModel(document.module);
         Receivers.Receiver receiver = Receivers.typeOf(java, document.ast, Document.start(name), steps);
         TypeElement owner = JavaModel.elementOf(receiver.type());
-        Location found = owner == null ? null : java.declaration(java.member(owner, name.getText(), argumentTypes.get()));
+        Location found = owner == null ? null : java.declaration(java.member(document.ast, owner, name.getText(), argumentTypes.get()));
         if (found == null && owner != null && receiver.statics()) {
             found = java.declaration(java.nestedType(owner, name.getText()));
         }
