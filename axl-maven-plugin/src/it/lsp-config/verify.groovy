@@ -16,3 +16,5 @@ assert main.trustedPackages == ['picocli'] && test.trustedPackages == ['picocli'
 assert main.strictNull && test.strictNull
 assert main.nullAway && test.nullAway
 assert main.checkJava && test.checkJava
+assert main.javaRelease == 17 && test.javaRelease == 17
+assert main.inlineElvis && test.inlineElvis

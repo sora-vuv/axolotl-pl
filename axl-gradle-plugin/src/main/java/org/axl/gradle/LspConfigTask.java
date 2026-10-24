@@ -33,7 +33,8 @@ public abstract class LspConfigTask extends DefaultTask {
     /**
      * A module of the language server: the source roots it sees, its own first, its Java source
      * roots, those it only reads, its classpath, the null mode of its source set, and whether Error Prone and NullAway run,
-     * run on the hand-written Java too, and are told that the code is test code.
+     * run on the hand-written Java too, and are told that the code is test code, and the `--release` of its Java
+     * compilation and its `inlineElvis` option.
      */
     public abstract static class Module {
 
@@ -66,6 +67,12 @@ public abstract class LspConfigTask extends DefaultTask {
 
         @Input
         public abstract Property<Boolean> getTestCode();
+
+        @Input
+        public abstract Property<Integer> getJavaRelease();
+
+        @Input
+        public abstract Property<Boolean> getInlineElvis();
     }
 
     private final List<Module> modules = new ArrayList<>();
@@ -100,7 +107,9 @@ public abstract class LspConfigTask extends DefaultTask {
                 + "      \"allOpen\": " + array(getAllOpen().get()) + ",\n"
                 + "      \"nullAway\": " + module.getNullAway().get() + ",\n"
                 + "      \"checkJava\": " + module.getCheckJava().get() + ",\n"
-                + "      \"testCode\": " + module.getTestCode().get() + "\n"
+                + "      \"testCode\": " + module.getTestCode().get() + ",\n"
+                + "      \"javaRelease\": " + module.getJavaRelease().get() + ",\n"
+                + "      \"inlineElvis\": " + module.getInlineElvis().get() + "\n"
                 + "    }";
     }
 

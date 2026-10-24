@@ -91,6 +91,10 @@ public class AxlPlugin implements Plugin<Project> {
                 module.getTestCode().set(project.getTasks().named(sourceSet.getCompileJavaTaskName(), JavaCompile.class).flatMap(
                         compile -> ((ExtensionAware) compile.getOptions()).getExtensions().getByType(ErrorProneOptions.class)
                                 .getCompilingTestOnlyCode()));
+                // The release of the source set's own compilation, which a task may set apart from the extension.
+                module.getJavaRelease().set(project.getTasks().named(sourceSet.getCompileJavaTaskName(), JavaCompile.class)
+                        .flatMap(compile -> compile.getOptions().getRelease()).orElse(axl.getJavaRelease()));
+                module.getInlineElvis().set(generate.flatMap(GenerateAxlTask::getInlineElvis));
                 task.getModules().add(module);
             }
             task.getAllOpen().set(axl.getAllOpen());

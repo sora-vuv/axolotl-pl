@@ -50,6 +50,13 @@ public class LspConfigMojo extends AbstractMojo {
     @Parameter(property = "axl.checkJava", defaultValue = "false")
     boolean checkJava;
 
+    @Parameter(property = "axl.inlineElvis", defaultValue = "false")
+    boolean inlineElvis;
+
+    /** The release of the compilation: `maven.compiler.release` when the project defines it, as the plugin leaves it. */
+    @Parameter(property = "axl.javaRelease", defaultValue = "21")
+    int javaRelease = 21;
+
     @Parameter(defaultValue = "${project.build.directory}/axl/axl.json")
     File outputFile;
 
@@ -84,7 +91,18 @@ public class LspConfigMojo extends AbstractMojo {
         module.put("allOpen", allOpen);
         module.put("nullAway", nullAway);
         module.put("checkJava", checkJava);
+        module.put("javaRelease", release());
+        module.put("inlineElvis", inlineElvis);
         return module;
+    }
+
+    private int release() {
+        String release = project.getProperties().getProperty("maven.compiler.release");
+        try {
+            return release == null ? javaRelease : Integer.parseInt(release.trim());
+        } catch (NumberFormatException e) {
+            return javaRelease;
+        }
     }
 
     /** Without the roots of generated sources, such as the Java that `axl:generate` writes. */
