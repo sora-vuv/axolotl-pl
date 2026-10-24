@@ -2260,7 +2260,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val index = c.args.size() - 1
         val fitting = callees |> filter { k -> k.vararg && k.params.size() - 1 == index }
         val signatures = if (callees.isEmpty()) librarySignatures(c) else List.of()
-        val javaFitting = signatures |> filter { s -> s.varargs() && s.parameters.size() - 1 == index }
+        val javaFitting = signatures |> filter { s -> s.varargs && s.parameters.size() - 1 == index }
         if (!fitting.isEmpty()) {
             val callee = fitting.getFirst()
             val element = Decl.elementType(callee.params.getLast())
@@ -2277,7 +2277,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 error(list.pos, ErrorCode.SYNTAX, "`" + c.name + "` takes `" + array.replace("[]", "...") + "`, which no list " +
                     "becomes; pass the values one by one")
             }
-        } else if ((callees |> anyMatch { k -> k.vararg }) || (signatures |> anyMatch { s -> s.varargs() })) {
+        } else if ((callees |> anyMatch { k -> k.vararg }) || (signatures |> anyMatch { s -> s.varargs })) {
             error(list.pos, ErrorCode.SYNTAX, "the list after `*` gives all the values of the `vararg` parameter, so it comes " +
                 "right after one value for each parameter before that one")
         } else if (!callees.isEmpty() || !signatures.isEmpty()) {
@@ -2315,7 +2315,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
         val found: List<JavaClasses.Signature> = if (own) inheritedSignatures(currentSupertypes, c.name, HashSet<String>())
             else if (library == null) List.of() else classes.signatures(library.name, c.name)
-        return found |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs() && c.args.size() >= s.parameters.size() - 1) }
+        return found |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs && c.args.size() >= s.parameters.size() - 1) }
     }
 
     /** The methods of that name the Java supertypes give, also those of the supertypes of the types of the build among them. */

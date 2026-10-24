@@ -207,7 +207,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         }
         val available = creations ?: classes
         val library = if (decl != null || available == null) null else Libraries.classNamed(file, available, name)
-        return library != null && !library.shape.typeParameters().isEmpty()
+        return library != null && !library.shape.typeParameters.isEmpty()
     }
 
     /**

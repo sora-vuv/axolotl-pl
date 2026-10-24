@@ -534,7 +534,7 @@ class Generator(
      * interface it is `non-sealed`, which Java requires of a class that is not final there.
      */
     private fn classModifiers(classDecl: Decl.ClassDecl) -> String {
-        if (!Frameworks.isOpen(file, classDecl, options.classes, options.allOpen())) {
+        if (!Frameworks.isOpen(file, classDecl, options.classes, options.allOpen)) {
             return "final class"
         }
         val underSealed = Exhaustiveness.declsOf(file, options.siblings)
@@ -668,7 +668,7 @@ class Generator(
         val outerMembers = memberTypes
         val outerOpen = inOpenClass
         currentClass = classDecl
-        inOpenClass = Frameworks.isOpen(file, classDecl, options.classes, options.allOpen())
+        inOpenClass = Frameworks.isOpen(file, classDecl, options.classes, options.allOpen)
         currentMethods = classDecl.methods
         memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings, classDecl, options.classes), classDecl), classDecl.name,
             classDecl.typeParams)
@@ -1038,7 +1038,7 @@ class Generator(
         val variables = nullableVariablesOf(dataClass.typeParams, Set.of())
         val boxed = boxedFieldsOf(dataClass)
         return dataClass.fields |> filter { f -> isChecked(memberType(f), boxed.contains(f.name), variables) ||
-            (options.paramChecks() && memberType(f).nullable && elementCheck(memberType(f), f.name, variables) != null) } |>
+            (options.paramChecks && memberType(f).nullable && elementCheck(memberType(f), f.name, variables) != null) } |>
             map { f -> f.name }
     }
 
@@ -1494,7 +1494,7 @@ class Generator(
         }
         val declared = declaredThrows(f.annotations)
         if (!f.isPrivate) {
-            val allowed = options.references().get(file.packageName ?: "")?.get(f.name)
+            val allowed = options.references.get(file.packageName ?: "")?.get(f.name)
             if (allowed != null && !overrides && !inInterface && (f.exprBody != null || f.body != null)) {
                 referred.put(f.name, allowed)
             }
@@ -1603,7 +1603,7 @@ class Generator(
      * Axolotl's own calls pass none where the type is not `T?` or a type variable that may stand for one.
      */
     private fn isChecked(type: TypeRef, boxed: Boolean, variables: Set<String>) -> Boolean {
-        if (!options.paramChecks() || type.nullable || (PRIMITIVE_NAMES.containsKey(type.name) && !boxed)) {
+        if (!options.paramChecks || type.nullable || (PRIMITIVE_NAMES.containsKey(type.name) && !boxed)) {
             return false
         }
         return !type.args.isEmpty() || !variables.contains(type.name)
@@ -1616,7 +1616,7 @@ class Generator(
      */
     private fn varargList(p: Expr.Param, checked: Boolean, boxed: Boolean, variables: Set<String>) -> String {
         val array = p.name
-        if (!checked || !options.paramChecks() || !isChecked(Decl.elementType(p), boxed, variables)) {
+        if (!checked || !options.paramChecks || !isChecked(Decl.elementType(p), boxed, variables)) {
             return "Nulls.varargs(" + array + ")"
         }
         return "Nulls.varargs(" + array + ", \"" + p.name + "\")"
@@ -2243,14 +2243,14 @@ class Generator(
         if (parent == null || test == null) {
             return null
         }
-        val permitted = parent.shape.permitted()
+        val permitted = parent.shape.permitted
         if (permitted.size() != 2 || !permitted.contains(test.name)) {
             return null
         }
         val otherName = if (permitted.get(0).equals(test.name)) permitted.get(1) else permitted.get(0)
         val other = TypeRef(tested.pos, otherName, List.of(), false, List.of())
         val otherClass = Libraries.classNamed(file, options.classes, otherName)
-        if (otherClass == null || (!otherClass.shape.typeParameters().isEmpty() && argumentsOf(other, subject) == null)) {
+        if (otherClass == null || (!otherClass.shape.typeParameters.isEmpty() && argumentsOf(other, subject) == null)) {
             return null
         }
         return other
@@ -2868,7 +2868,7 @@ class Generator(
 
     /** Whether `value` emits a root `?:` as a conditional rather than Nulls.or. */
     private fn inlinesElvis(e: Expr) -> Boolean {
-        if (!options.inlineElvis()) {
+        if (!options.inlineElvis) {
             return false
         }
         return e is Expr.Elvis && !Lifts.needed(e.right) && !Lifts.needed(e) && !mayMixNumbers(e)
@@ -3443,7 +3443,7 @@ class Generator(
             val params = signature.parameters
             if (params.size() == arity && params.get(index).endsWith("[]")) {
                 val shape = options.classes.shape(params.get(index).substring(0, params.get(index).length() - 2))
-                return shape != null && !shape.typeParameters().isEmpty()
+                return shape != null && !shape.typeParameters.isEmpty()
             }
         }
         return false
@@ -3503,7 +3503,7 @@ class Generator(
         if (params.size() == arity) {
             return params.get(index)
         }
-        if (!signature.varargs() || arity < params.size() - 1) {
+        if (!signature.varargs || arity < params.size() - 1) {
             return null
         }
         if (index < params.size() - 1) {
@@ -4127,7 +4127,7 @@ class Generator(
             return if (typeParamsOf(decl).isEmpty()) type else null
         }
         val library = Libraries.classNamed(file, options.classes, type.name)
-        return if (library != null && library.shape.typeParameters().isEmpty()) type else null
+        return if (library != null && library.shape.typeParameters.isEmpty()) type else null
     }
 
     /** `use (val r = open()) { ... } else e -> h` is a try with the resource, and a catch of Exception when there is an else. */
@@ -4267,7 +4267,7 @@ class Generator(
         }
         for (supertype in shape.supertypes) {
             val parent = options.classes.shape(supertype.name)
-            if (parent != null && !parent.isInterface()) {
+            if (parent != null && !parent.isInterface) {
                 return isCheckedClass(supertype.name)
             }
         }
@@ -4366,7 +4366,7 @@ class Generator(
             return List.of()
         }
         val library = Libraries.classNamed(file, options.classes, tested.name)
-        return if (library == null || library.shape.typeParameters().isEmpty()) List.of() else library.shape.components()
+        return if (library == null || library.shape.typeParameters.isEmpty()) List.of() else library.shape.components
     }
 
     /**
@@ -4464,7 +4464,7 @@ class Generator(
             return false
         }
         val library = Libraries.classNamed(file, options.classes, receiver.name)
-        return library != null && library.shape.components().contains(m.name)
+        return library != null && library.shape.components.contains(m.name)
     }
 
     /** `r.value` of a `Result` that an `is Ok` or `is Err` test narrowed: the call `r.value()` reads the pattern variable. */
@@ -4520,7 +4520,7 @@ class Generator(
             if (i.kind == Import.Kind.TYPE) {
                 val shape = options.classes.shape(i.name)
                 if (shape != null) {
-                    names.addAll(shape.components())
+                    names.addAll(shape.components)
                 }
             }
         }
@@ -4728,7 +4728,7 @@ class Generator(
             return typeParamsOf(decl).size()
         }
         val library = Libraries.classNamed(file, options.classes, name)
-        return if (library == null) 0 else library.shape.typeParameters().size()
+        return if (library == null) 0 else library.shape.typeParameters.size()
     }
 
     /**
@@ -4748,7 +4748,7 @@ class Generator(
             return null
         }
         val parent = library.shape.supertypes |> filter { t -> t.name.equals(parentLibrary.name) && t.arguments.size() == subject.args.size() } |> first
-        return if (parent == null) null else passedOn(library.shape.typeParameters(), parent.arguments, subject)
+        return if (parent == null) null else passedOn(library.shape.typeParameters, parent.arguments, subject)
     }
 
     /** The type arguments of the subject at the places where the supertype writes each type parameter, or null when one has no place. */
@@ -5371,7 +5371,7 @@ class Generator(
             return false
         }
         val signatures = options.classes.signatures(library.name, call.name) |> filter { s -> s.parameters.size() == arity }
-        return !signatures.isEmpty() && (signatures |> allMatch { s -> s.returnsVoid() })
+        return !signatures.isEmpty() && (signatures |> allMatch { s -> s.returnsVoid })
     }
 
     private fn lambdaParams(l: Expr.Lambda) -> String {
@@ -5394,7 +5394,7 @@ class Generator(
      * booleans, which Java gets without their types and unboxes.
      */
     private fn lambdaChecks(l: Expr.Lambda) -> List<String> {
-        if (!options.paramChecks() || analysis.implicitIt.contains(l) || (l.params |> allMatch { p -> isPlainParam(p) })) {
+        if (!options.paramChecks || analysis.implicitIt.contains(l) || (l.params |> allMatch { p -> isPlainParam(p) })) {
             return List.of()
         }
         val variables = HashSet<String>(nullableVariables)
@@ -6386,7 +6386,7 @@ private fn overriddenTypes(f: Decl.Function, inherited: JavaMethod) -> Map<Strin
     for (name in Overrides.charParameters(f, inherited)) {
         result.put(name, "char")
     }
-    val wildcards = inherited.method.wildcards()
+    val wildcards = inherited.method.wildcards
     var i = 0
     while (i < f.params.size() && i < wildcards.size()) {
         val p = f.params.get(i)

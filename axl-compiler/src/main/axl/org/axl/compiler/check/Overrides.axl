@@ -43,7 +43,7 @@ fn javaMethods(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasse
         if (Implementations.typeNamed(file, siblings, type.name) == null) {
             val library = Libraries.classNamed(file, classes, type.name)
             if (library != null) {
-                val boxes = !type.args.isEmpty() && library.shape.isInterface()
+                val boxes = !type.args.isEmpty() && library.shape.isInterface
                 for (m in classes.overridable(library.name)) {
                     result.add(JavaMethod(m, type, boxes))
                 }
@@ -88,7 +88,7 @@ fn charParameters(f: Decl.Function, inherited: JavaMethod) -> Set<String> {
 }
 
 /** Whether the method gives the `char` of the Java method it overrides, written `Character`. */
-fn givesChar(f: Decl.Function, inherited: JavaMethod) -> Boolean = inherited.method.result() == "char" && isCharacter(f.returnType)
+fn givesChar(f: Decl.Function, inherited: JavaMethod) -> Boolean = inherited.method.result == "char" && isCharacter(f.returnType)
 
 private fn isCharacter(type: TypeRef?) -> Boolean = type != null && type.name == "Character" && !type.nullable
 
@@ -134,7 +134,7 @@ fn nearMiss(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Function
  * subtype of another, so only a primitive is known not to fit a class; an unknown result fits.
  */
 private fn resultFits(f: Decl.Function, inherited: JavaMethod, typeParams: List<Decl.TypeParam>) -> Boolean {
-    val result = inherited.method.result()
+    val result = inherited.method.result
     val type = f.returnType
     if (result.isEmpty()) {
         return true
@@ -178,7 +178,7 @@ private fn sameParameters(f: Decl.Function, inherited: JavaMethod, typeParams: L
         if (written == null) {
             return false
         }
-        if (m.typeVariables().get(i)) {
+        if (m.typeVariables.get(i)) {
             // A type argument is a class: `Int` there is a box, which the method gets only where the translator boxes it.
             if (!loose || (PRIMITIVES.containsValue(written) && !inherited.boxes)) {
                 return false
