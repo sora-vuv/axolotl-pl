@@ -1,0 +1,20 @@
+package app
+
+import java.util.List
+
+fn area(p: Point) -> Int = p.x * p.twice() + p.label.length()
+
+// The accessor call keeps working.
+fn old(p: Point) -> Int = p.x()
+
+fn main() {
+    val ps = List.of(Point(1, "a"), Point(2, "bb"))
+    println(area(ps.get(0)))
+    println(old(ps.get(1)))
+    for (q in ps) {
+        println(q.x)
+    }
+    println(ps |> map { it.x } |> sum)
+    val first = ps.get(0)
+    println(first.label)
+}

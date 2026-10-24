@@ -98,6 +98,30 @@ class FixTest {
     }
 
     @Test
+    void readsComponentsOfJavaRecordsAsFields(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Point.java"), "package app;\npublic record Point(int x, String label) {\n    public int twice() { return 2 * x; }\n}\n");
+        Path library = Files.createDirectories(tmp.resolve("library/lib"));
+        Path libraryJava = library.resolve("Size.java");
+        Files.writeString(libraryJava, "package lib;\npublic record Size(int width) {}\n");
+        Path classes = Files.createDirectories(tmp.resolve("classes"));
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", classes.toString(), libraryJava.toString()));
+        String main = """
+                package app
+
+                import lib.Size
+
+                fn area(p: Point, s: Size) -> Int = p.x() * p.twice() + s.width() + p.label().length()
+                """;
+        Files.writeString(src.resolve("Main.axl"), main);
+        var inputs = List.of(new Translation.Input("app/Main.axl", "app/Main.axl", main));
+        var settings = new Fix.Settings(List.of(classes), List.of(tmp.resolve("src")), Options.DEFAULT, true, List.of());
+        Fix.FileResult result = Fix.run(inputs, Set.of(0), settings, Files.createDirectories(tmp.resolve("work"))).get(0);
+        assertEquals(main.replace("p.x()", "p.x").replace("s.width()", "s.width").replace("p.label()", "p.label"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.READ, 3), result.applied());
+    }
+
+    @Test
     void writesThreeSignsWhereEqualsComparesThis(@TempDir Path tmp) throws Exception {
         String main = """
                 package app
@@ -290,7 +314,7 @@ class FixTest {
     }
 
     @Test
-    void rewritesTheComparisonsAndReadsAroundANarrowedValueOfANestedType(@TempDir Path tmp) throws Exception {
+    void rewritesTheComparisonsAndReadsAroundANarrowedValueOfAnotherFilesType(@TempDir Path tmp) throws Exception {
         List<Fix.FileResult> results = fix(tmp, Set.of(3), "Decl.axl", """
                 package app
 
@@ -315,13 +339,11 @@ class FixTest {
                 }
                 """);
         Fix.FileResult result = results.get(3);
-        // `decl.name` is not read as the field of a value that `is Decl.Impl` narrows, so that read stays.
+        // `Decl.Impl` is a type of another file, known as an imported one is, so `decl.name` is read as its field.
         assertTrue(result.text().contains("for (decl in file.decls) {"), result.text());
-        assertTrue(result.text().contains("if (decl is Decl.Impl && decl.name() == file.className) {"), result.text());
-        assertEquals(Map.of(Rewrites.Kind.EQUALS, 1, Rewrites.Kind.READ, 2), result.applied());
-        assertEquals(1, result.refused().size());
-        assertEquals("the compiler does not read `decl.name` as a field there: `name` is not a field of the type of `decl`, or the compiler "
-                + "does not know that type", result.refused().getFirst().reason());
+        assertTrue(result.text().contains("if (decl is Decl.Impl && decl.name == file.className) {"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.EQUALS, 1, Rewrites.Kind.READ, 3), result.applied());
+        assertTrue(result.refused().isEmpty());
     }
 
     @Test

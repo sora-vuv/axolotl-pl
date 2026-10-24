@@ -23,6 +23,7 @@ import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.Decl;
+import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.fix.Rewrites;
 import org.axl.compiler.fix.Verification;
@@ -149,12 +150,14 @@ public final class Fix {
             refused.add(List.of());
             failures.add(null);
         }
+        Set<String> javaNames = JavaRecords.components(classpath(settings), settings.sourceDirs(), importedTypes(current));
         List<Translator.Result> first = null;
         List<Translator.Result> before = identity(current, targets, applied);
         for (int pass = 1; pass <= MAX_PASSES; pass++) {
             before = before != null ? before : translate(current);
             first = first != null ? first : before;
             Set<String> readNames = readNames(current);
+            readNames.addAll(javaNames);
             List<State> states = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 boolean fixable = targets.contains(i) && before.get(i).unit() != null && failures.get(i) == null;
@@ -473,9 +476,21 @@ public final class Fix {
         }
     }
 
+    /** The canonical names of the classes the files import. */
+    private static Set<String> importedTypes(List<Translation.Input> inputs) {
+        Set<String> names = new HashSet<>();
+        for (Translation.Input input : inputs) {
+            SourceFile file = SourceParser.parse(input.displayPath(), Translator.className(input.sourcePath()), input.text()).file();
+            if (file != null) {
+                file.imports().stream().filter(i -> i.kind() == Import.Kind.TYPE).forEach(i -> names.add(i.name()));
+            }
+        }
+        return names;
+    }
+
     /**
      * The names of the data class fields and interface vals of the module, and of the fields of `Ok` and `Err` in every module:
-     * the names of `p.x()` that may be a field read.
+     * the names of `p.x()` that may be a field read. The components of Java records are added by the caller.
      */
     private static Set<String> readNames(List<Translation.Input> inputs) {
         Set<String> names = new HashSet<>(Set.of("value", "error"));
