@@ -105,10 +105,10 @@ import java.util.Map;
         return java.util.Objects.equals(a, b) && !java.util.Objects.equals(a, c);
     }
     public static boolean boxed(@Nullable Integer n, @Nullable Integer k, int m, @Nullable Long l) {
-        return java.util.Objects.equals(n, k) && java.util.Objects.equals(n, m) && java.util.Objects.equals(m, n) && java.util.Objects.equals(n, 2) && java.util.Objects.equals(l, 3L) && !java.util.Objects.equals(l, 5L) && java.util.Objects.equals(3L, l);
+        return java.util.Objects.equals(n, k) && Nulls.equal(n, m) && Nulls.equal(m, n) && Nulls.equal(n, 2) && Nulls.equal(l, 3L) && !Nulls.equal(l, 5L) && Nulls.equal(3L, l);
     }
     public static boolean boxedKinds(@Nullable Boolean b, @Nullable Character c) {
-        return java.util.Objects.equals(b, true) && java.util.Objects.equals(c, 'x') && java.util.Objects.equals('x', c);
+        return Nulls.equal(b, true) && Nulls.equal(c, 'x') && Nulls.equal('x', c);
     }
     public static boolean anyObject(Object o, Point p, Shape s, Circle c) {
         Nulls.param(o, "o");
@@ -122,7 +122,7 @@ import java.util.Map;
     }
     public static boolean map(Map<String, Integer> m) {
         Nulls.param(m, "m");
-        return java.util.Objects.equals(m.get("a"), 1000) && java.util.Objects.equals(m.get("a"), m.get("b")) && !java.util.Objects.equals(m.get("c"), 1000);
+        return Nulls.equal(m.get("a"), 1000) && java.util.Objects.equals(m.get("a"), m.get("b")) && !Nulls.equal(m.get("c"), 1000);
     }
     public static boolean primitives(int a, int b, long c, double d, boolean e) {
         return a == b && a == c && d == 1 && e == true && a != 4;

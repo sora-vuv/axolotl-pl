@@ -40,10 +40,10 @@ import java.util.TreeMap;
         System.out.println(java.util.Objects.equals(Optional.of(1000).get(), Optional.of(limit + 0).get()));
         System.out.println(java.util.Objects.equals(Optional.of(1000).get(), Optional.of(limit + 1).get()));
         final var list = Collections.singletonList(1000);
-        System.out.println(java.util.Objects.equals(list.iterator().next(), list.get(0)));
+        System.out.println(Nulls.equal(list.iterator().next(), list.get(0)));
         final Map<String, Integer> part = Map.ofEntries(Nulls.arrayOf(Collections.singletonList(Map.entry("c", 3)), java.util.Map.Entry.class));
         System.out.println(part);
         System.out.println(java.util.Objects.equals(defaults.get("a"), defaults.get("b")));
-        System.out.println(defaults.entrySet().stream().filter(it -> java.util.Objects.equals(it.getValue(), 1000)).map(Nulls.asGiven(it -> it.getKey())).sorted(java.util.Comparator.naturalOrder()).map(Object::toString).collect(java.util.stream.Collectors.joining(",")));
+        System.out.println(defaults.entrySet().stream().filter(it -> Nulls.equal(it.getValue(), 1000)).map(Nulls.asGiven(it -> it.getKey())).sorted(java.util.Comparator.naturalOrder()).map(Object::toString).collect(java.util.stream.Collectors.joining(",")));
     }
 }

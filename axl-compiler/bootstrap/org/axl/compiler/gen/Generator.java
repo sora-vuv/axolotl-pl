@@ -3455,7 +3455,8 @@ import org.axl.compiler.check.Whens;
         return List.of(widened(b.left(), comparedType(b.right())), widened(b.right(), comparedType(b.left())));
     }
     /**
-     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`. Two floating point numbers compare as numbers
+     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`; `Nulls.equal(a, b)` for a boxed value against a
+     * number, boolean or character of its type. Two floating point numbers compare as numbers
      * whether or not they may be null, as `<` does: `NaN` is not equal to itself and `0.0` equals `-0.0`.
      */
     private String valueEquality(Expr.Binary b, String left, String right) {
@@ -3466,6 +3467,9 @@ import org.axl.compiler.check.Whens;
         if (floatingBoth(b, leftType, comparedType(b.right()))) {
             keep(b, "floating point numbers are compared as numbers: `NaN` is not equal to itself, and `0.0` equals `-0.0`");
             return negation + joined("Nulls.same(" + left, ", ", right, line, rightLine) + ")";
+        }
+        if (equality().comparesUnboxed(b.left(), leftType, b.right(), comparedType(b.right()))) {
+            return negation + joined("Nulls.equal(" + left, ", ", right, line, rightLine) + ")";
         }
         if (equality().callsEquals(leftType)) {
             final var receiver = (b.left() instanceof Expr.Try || b.left() instanceof Expr.NotNull ? left : parenthesized(left, b.left()));
@@ -5703,13 +5707,15 @@ import org.axl.compiler.check.Whens;
         var previousLine = startLine(sourceExpr);
         var index = 0;
         var element = elementTypeOf(sourceType);
+        @Nullable TypeRef mapped = null;
         var read = element;
         for (final var stage : stages) {
             final var stageBody = stage.lambda();
             final var outerStage = valueStage;
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek");
             final var lambdaText = (stageBody == null ? "" : withElements(stageParams(stage, stageBody), read, () -> lambdaCode(stageBody)));
-            final var expressionBody = stageBody != null && javaExpression(stageBody) != null;
+            final var single = (stageBody == null ? null : javaExpression(stageBody));
+            final var expressionBody = single != null;
             valueStage = outerStage;
             if (stage.pos().line() > previousLine) {
                 sb.append(Emitter.continued(stage.pos().line(), ""));
@@ -5720,13 +5726,17 @@ import org.axl.compiler.check.Whens;
             final var mapsLater = later.stream().anyMatch(s -> MAPPING_STAGES.contains(s.name()));
             final var readLater = later.stream().anyMatch(s -> !ORDER_STAGES.contains(s.name()));
             final var written = (mapsLater || (stage.name().equals("map") && (readLater || !whole)) ? null : elementTypeOf(target));
-            appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), element, written);
+            final var $c1 = mapped;
+            final var shown = (stage.name().equals("sum") ? Nulls.<@Nullable TypeRef>or(element, () -> $c1) : element);
+            appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), shown, written);
             if (MAPPING_STAGES.contains(stage.name())) {
                 element = analysis.mapResultTypes().get(stage);
+                final var $c2 = read;
+                mapped = Nulls.or(element, () -> mappedType(stage, single, $c2));
                 read = element;
             } else {
-                final var $c1 = read;
-                read = Nulls.or(keptElement(stage, element, written), () -> $c1);
+                final var $c3 = read;
+                read = Nulls.or(keptElement(stage, element, written), () -> $c3);
             }
             index += 1;
             if (Checker.TERMINAL_STAGES.contains(stage.name())) {
@@ -5785,7 +5795,12 @@ import org.axl.compiler.check.Whens;
                         .append((stage.args().isEmpty() ? "" : arg.apply(stage.args().getFirst()))).append("))");
             }
             case "sum" -> {
-                sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)");
+                final var primitiveSum = (element == null || element.nullable() ? null : PRIMITIVE_SUMS.get(element.name()));
+                if (primitiveSum != null) {
+                    sb.append(primitiveSum);
+                } else {
+                    sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)");
+                }
             }
             case "map" -> {
                 final var given = analysis.mapResultTypes().get(stage);
@@ -5819,6 +5834,24 @@ import org.axl.compiler.check.Whens;
                 sb.append('.').append(name).append('(').append(lambdaText).append(')');
             }
         }
+    }
+    /** The type that the lambda of a `map` stage gives, when its body is one expression of a type the code tells; `read` is the type of `it`. */
+    private @Nullable TypeRef mappedType(Expr.Stage stage, @Nullable Expr body, @Nullable TypeRef read) {
+        final var lambda = stage.lambda();
+        final List<String> names = (lambda == null ? List.of() : stageParams(stage, lambda));
+        if (!stage.name().equals("map") || body == null || names.size() != 1 || read == null) {
+            return null;
+        }
+        final var name = names.getFirst();
+        final var outer = elementTypes.get(name);
+        elementTypes.put(name, read);
+        final var type = receiverType(body);
+        if (outer == null) {
+            elementTypes.remove(name);
+        } else {
+            elementTypes.put(name, outer);
+        }
+        return type;
     }
     /** `Files.lines(p) |> filter { ... }` goes on with the stream itself. */
     private boolean isStream(@Nullable TypeRef type) {
@@ -5943,6 +5976,9 @@ import org.axl.compiler.check.Whens;
     private static final String LATE_INIT = "NullAway.Init";
     private static final Map<String, String> BOXED_NAMES = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
             "Double", "Double", "Float", "Float");
+    private static final Map<String, String> PRIMITIVE_SUMS = Map.of(
+            "Int", ".mapToInt(Integer::intValue).sum()", "Integer", ".mapToInt(Integer::intValue).sum()",
+            "Long", ".mapToLong(Long::longValue).sum()", "Double", ".mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)");
     /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
     public static final String PRIVATE_TYPES = "$Private";
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");

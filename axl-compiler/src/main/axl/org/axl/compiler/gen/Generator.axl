@@ -60,6 +60,10 @@ private val PRIMITIVE_NAMES: Map<String, String> = Map.of("Int", "int", "Long", 
 private val LATE_INIT: String = "NullAway.Init"
 private val BOXED_NAMES: Map<String, String> = Map.of("Int", "Integer", "Long", "Long", "Boolean", "Boolean",
     "Double", "Double", "Float", "Float")
+// The end of a `sum` pipe over elements of this type, as primitives: no partial sum is boxed.
+private val PRIMITIVE_SUMS: Map<String, String> = Map.of(
+    "Int", ".mapToInt(Integer::intValue).sum()", "Integer", ".mapToInt(Integer::intValue).sum()",
+    "Long", ".mapToLong(Long::longValue).sum()", "Double", ".mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)")
 // The buffers that Java's input and output read into and write from.
 /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
 val PRIVATE_TYPES: String = "$Private"
@@ -3600,7 +3604,8 @@ class Generator(
         List.of(widened(b.left, comparedType(b.right)), widened(b.right, comparedType(b.left)))
 
     /**
-     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`. Two floating point numbers compare as numbers
+     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`; `Nulls.equal(a, b)` for a boxed value against a
+     * number, boolean or character of its type. Two floating point numbers compare as numbers
      * whether or not they may be null, as `<` does: `NaN` is not equal to itself and `0.0` equals `-0.0`.
      */
     private fn valueEquality(b: Expr.Binary, left: String, right: String) -> String {
@@ -3611,6 +3616,9 @@ class Generator(
         if (floatingBoth(b, leftType, comparedType(b.right))) {
             keep(b, "floating point numbers are compared as numbers: `NaN` is not equal to itself, and `0.0` equals `-0.0`")
             return negation + joined("Nulls.same(" + left, ", ", right, line, rightLine) + ")"
+        }
+        if (equality().comparesUnboxed(b.left, leftType, b.right, comparedType(b.right))) {
+            return negation + joined("Nulls.equal(" + left, ", ", right, line, rightLine) + ")"
         }
         if (equality().callsEquals(leftType)) {
             val receiver = if (b.left is Expr.Try || b.left is Expr.NotNull) left else parenthesized(left, b.left)
@@ -5908,6 +5916,8 @@ class Generator(
         var index = 0
         // The type of the elements, as far as the source and the `map` stages tell.
         var element = elementTypeOf(sourceType)
+        // The type the last `map` lambda gives, when its one expression tells it; what a `sum` reads when `element` does not.
+        var mapped: TypeRef? = null
         // The type the lambdas read the elements as, which a `filter { it is Circle }` narrows.
         var read = element
         for (stage in stages) {
@@ -5915,7 +5925,8 @@ class Generator(
             val outerStage = valueStage
             valueStage = stage.name != "forEach" && stage.name != "peek"
             val lambdaText = if (stageBody == null) "" else withElements(stageParams(stage, stageBody), read, { -> lambdaCode(stageBody) })
-            val expressionBody = stageBody != null && javaExpression(stageBody) != null
+            val single = if (stageBody == null) null else javaExpression(stageBody)
+            val expressionBody = single != null
             valueStage = outerStage
             if (stage.pos.line > previousLine) {
                 sb.append(Emitter.continued(stage.pos.line, ""))
@@ -5928,9 +5939,11 @@ class Generator(
             val mapsLater = later |> anyMatch { s -> MAPPING_STAGES.contains(s.name) }
             val readLater = later |> anyMatch { s -> !ORDER_STAGES.contains(s.name) }
             val written = if (mapsLater || (stage.name == "map" && (readLater || !whole))) null else elementTypeOf(target)
-            appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), element, written)
+            val shown = if (stage.name == "sum") element ?: mapped else element
+            appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), shown, written)
             if (MAPPING_STAGES.contains(stage.name)) {
                 element = analysis.mapResultTypes.get(stage)
+                mapped = element ?: mappedType(stage, single, read)
                 read = element
             } else {
                 read = keptElement(stage, element, written) ?: read
@@ -5981,8 +5994,17 @@ class Generator(
             // An element that is null fails, as `+` does not write a null value as the text `null` either.
             "join" -> sb.append(".map(Object::toString).collect(java.util.stream.Collectors.joining(")
                 .append(if (stage.args.isEmpty()) "" else arg.apply(stage.args.getFirst())).append("))")
-            // Java picks the `plus` of the elements' type, Int, Long or Double, and the `sum` that gives it, or 0 for none.
-            "sum" -> sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)")
+            // Elements of a known type are summed as primitives, which boxes no partial sum; for other elements Java picks
+            // the `plus` of the type, Int, Long or Double, and the `sum` that gives it, or 0 for none. Doubles are added one
+            // after the other, which `DoubleStream.sum` would not do.
+            "sum" -> {
+                val primitiveSum = if (element == null || element.nullable) null else PRIMITIVE_SUMS.get(element.name)
+                if (primitiveSum != null) {
+                    sb.append(primitiveSum)
+                } else {
+                    sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)")
+                }
+            }
             "map" -> {
                 // `val shapes: List<Shape> = xs |> map { Dot(it) }`: Java lists are invariant, so the stream maps to `Shape`s.
                 val given = analysis.mapResultTypes.get(stage)
@@ -6017,6 +6039,25 @@ class Generator(
             }
             else -> sb.append('.').append(name).append('(').append(lambdaText).append(')')
         }
+    }
+
+    /** The type that the lambda of a `map` stage gives, when its body is one expression of a type the code tells; `read` is the type of `it`. */
+    private fn mappedType(stage: Expr.Stage, body: Expr?, read: TypeRef?) -> TypeRef? {
+        val lambda = stage.lambda
+        val names = if (lambda == null) List.of() else stageParams(stage, lambda)
+        if (stage.name != "map" || body == null || names.size() != 1 || read == null) {
+            return null
+        }
+        val name = names.getFirst()
+        val outer = elementTypes.get(name)
+        elementTypes.put(name, read)
+        val type = receiverType(body)
+        if (outer == null) {
+            elementTypes.remove(name)
+        } else {
+            elementTypes.put(name, outer)
+        }
+        return type
     }
 
     /** `Files.lines(p) |> filter { ... }` goes on with the stream itself. */

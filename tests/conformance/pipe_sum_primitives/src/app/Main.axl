@@ -1,0 +1,33 @@
+package app
+
+import java.util.Collections
+import java.util.List
+
+data class Line(val qty: Int, val cents: Long, val weight: Double)
+
+// The sum of known elements is made on primitives, so that no partial sum is boxed.
+fn pieces(lines: List<Line>) -> Int = lines |> map { it.qty } |> sum
+
+fn cents(lines: List<Line>) -> Long = lines |> filter { it.qty > 1 } |> map { it.cents } |> sum
+
+fn weight(lines: List<Line>) -> Double = lines |> map { it.weight } |> sum
+
+fn doubled(xs: List<Int>) -> Int = xs |> map { it * 2 } |> sum
+
+fn total(xs: List<Long>) -> Long = xs |> sum
+
+// Doubles are added one after the other, not with the compensation of DoubleStream.sum.
+fn tenths(n: Int) -> Double = Collections.nCopies(n, 0.1) |> sum
+
+fn main() {
+    val lines = List.of(Line(2, 150L, 0.5), Line(1, 900L, 0.25), Line(5, 150L, 1.0))
+    println(pieces(lines))
+    println(cents(lines))
+    println(weight(lines))
+    println(doubled(List.of(1, 2, 3)))
+    println(doubled(List.of()))
+    println(total(List.of(5000000000L, 5000000000L)))
+    println(tenths(10))
+    println(tenths(0))
+    println(weight(List.of()))
+}

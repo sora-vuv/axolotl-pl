@@ -8,12 +8,12 @@ import java.util.Map;
     private Main() {}
     public static boolean nullable(Map<String, Integer> m, @Nullable Integer n, @Nullable Integer k) {
         Nulls.param(m, "m");
-        return java.util.Objects.equals(m.get("a"), 1) || java.util.Objects.equals(n, 2) || java.util.Objects.equals(n, k);
+        return Nulls.equal(m.get("a"), 1) || Nulls.equal(n, 2) || java.util.Objects.equals(n, k);
     }
     public static boolean local(Map<String, Integer> m) {
         Nulls.param(m, "m");
         final var found = m.get("a");
-        return java.util.Objects.equals(found, 1);
+        return Nulls.equal(found, 1);
     }
     public static void main(String[] args) {
         final var m = new HashMap<String, Integer>();

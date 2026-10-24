@@ -13,7 +13,7 @@ import org.jspecify.annotations.*;
     }
     public int sum(int... values) {
         java.util.List<Integer> values$ = Nulls.varargs(values);
-        return Nulls.sum(values$.stream().reduce(Nulls::plus), 0);
+        return values$.stream().mapToInt(Integer::intValue).sum();
     }
     public String join(String... values) {
         java.util.List<String> values$ = Nulls.varargs(values, "values");

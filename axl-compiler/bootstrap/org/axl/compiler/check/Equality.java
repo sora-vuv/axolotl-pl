@@ -45,6 +45,29 @@ import org.axl.compiler.ast.TypeRef;
         }
         return (isEnum(name) ? Operand.ENUM : Operand.OBJECT);
     }
+    /**
+     * Whether one side is a boxed number, boolean or character that may be null and the other the same type that cannot be:
+     * `counts.get(key) == 3` compares like `a != null && a == 3` and boxes nothing, which `equals` would.
+     */
+    public boolean comparesUnboxed(Expr left, @Nullable TypeRef leftWritten, Expr right, @Nullable TypeRef rightWritten) {
+        Nulls.param(left, "left");
+        Nulls.param(right, "right");
+        final var leftType = typed(unparenthesized(left), leftWritten);
+        final var rightType = typed(unparenthesized(right), rightWritten);
+        if (leftType == null || rightType == null) {
+            return false;
+        }
+        final var l = operand(left, leftWritten);
+        final var r = operand(right, rightWritten);
+        final var boxed = (l == Operand.OBJECT && r == Operand.PRIMITIVE ? leftType : Nulls.box((r == Operand.OBJECT && l == Operand.PRIMITIVE ? rightType : null)));
+        if (boxed == null || !UNBOXED_PAIRS.contains(canonical(boxed.name()))) {
+            return false;
+        }
+        final var boxedName = canonical(boxed.name());
+        final var primitive = (Nulls.identical(boxed, leftType) ? right : left);
+        final var primitiveName = canonical(((Nulls.identical(boxed, leftType) ? rightType : leftType)).name());
+        return primitiveName.equals(boxedName) || widensTo(primitive, boxedName);
+    }
     /** Whether the comparison calls `equals`: a value that has one, against anything but `null` and an enum constant. */
     public boolean byValue(Operand left, Operand right) {
         Nulls.param(left, "left");
@@ -159,6 +182,8 @@ import org.axl.compiler.ast.TypeRef;
     }
     /** What one side of `==` or `!=` is, as far as the compiler knows its type. */
     public enum Operand { NULL, PRIMITIVE, ENUM, OBJECT, UNKNOWN }
+    /** The types whose `Nulls.equal` takes the primitive beside the boxed value. */
+    private static final Set<String> UNBOXED_PAIRS = Set.of("Int", "Long", "Boolean", "Character");
     private static final Set<String> NUMBER_TYPES = Set.of("Int", "Long", "Short", "Byte", "Float", "Double");
     /** Numbers, booleans and characters: the types Java compares as primitives when they cannot be null. */
     private static boolean isBasic(String name) {

@@ -237,6 +237,25 @@ import org.jspecify.annotations.Nullable;
         }
         return a instanceof Boolean || a instanceof Character ? a.equals(b) : a == b;
     }
+    // `m.get(k) == 3`: a boxed value that may be null against the same type that cannot be, compared without boxing the
+    // other side and calling `equals`. An element of a `List<Int>` is not null for Axolotl and still an `Integer` for Java,
+    // so every pairing of the primitive and its box has a method.
+    public static boolean equal(@Nullable Integer a, @Nullable Integer b) { return java.util.Objects.equals(a, b); }
+    public static boolean equal(@Nullable Integer a, int b) { return a != null && a == b; }
+    public static boolean equal(int a, @Nullable Integer b) { return b != null && a == b; }
+    public static boolean equal(int a, int b) { return a == b; }
+    public static boolean equal(@Nullable Long a, @Nullable Long b) { return java.util.Objects.equals(a, b); }
+    public static boolean equal(@Nullable Long a, long b) { return a != null && a == b; }
+    public static boolean equal(long a, @Nullable Long b) { return b != null && a == b; }
+    public static boolean equal(long a, long b) { return a == b; }
+    public static boolean equal(@Nullable Boolean a, @Nullable Boolean b) { return java.util.Objects.equals(a, b); }
+    public static boolean equal(@Nullable Boolean a, boolean b) { return a != null && a == b; }
+    public static boolean equal(boolean a, @Nullable Boolean b) { return b != null && a == b; }
+    public static boolean equal(boolean a, boolean b) { return a == b; }
+    public static boolean equal(@Nullable Character a, @Nullable Character b) { return java.util.Objects.equals(a, b); }
+    public static boolean equal(@Nullable Character a, char b) { return a != null && a == b; }
+    public static boolean equal(char a, @Nullable Character b) { return b != null && a == b; }
+    public static boolean equal(char a, char b) { return a == b; }
     // `a === b`: Java's `==` on references, which Error Prone's ReferenceEquality reports in the generated code of the caller.
     public static boolean identical(@Nullable Object a, @Nullable Object b) { return a == b; }
     private static boolean isFloating(Number n) { return n instanceof Double || n instanceof Float; }

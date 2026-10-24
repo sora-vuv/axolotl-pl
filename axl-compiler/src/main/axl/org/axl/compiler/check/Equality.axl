@@ -35,6 +35,28 @@ class Equality(val file: SourceFile, val siblings: List<SourceFile>, val classes
         return if (isEnum(name)) Operand.ENUM else Operand.OBJECT
     }
 
+    /**
+     * Whether one side is a boxed number, boolean or character that may be null and the other the same type that cannot be:
+     * `counts.get(key) == 3` compares like `a != null && a == 3` and boxes nothing, which `equals` would.
+     */
+    fn comparesUnboxed(left: Expr, leftWritten: TypeRef?, right: Expr, rightWritten: TypeRef?) -> Boolean {
+        val leftType = typed(unparenthesized(left), leftWritten)
+        val rightType = typed(unparenthesized(right), rightWritten)
+        if (leftType == null || rightType == null) {
+            return false
+        }
+        val l = operand(left, leftWritten)
+        val r = operand(right, rightWritten)
+        val boxed = if (l == Operand.OBJECT && r == Operand.PRIMITIVE) leftType else if (r == Operand.OBJECT && l == Operand.PRIMITIVE) rightType else null
+        if (boxed == null || !UNBOXED_PAIRS.contains(canonical(boxed.name))) {
+            return false
+        }
+        val boxedName = canonical(boxed.name)
+        val primitive = if (boxed === leftType) right else left
+        val primitiveName = canonical((if (boxed === leftType) rightType else leftType).name)
+        return primitiveName == boxedName || widensTo(primitive, boxedName)
+    }
+
     /** Whether the comparison calls `equals`: a value that has one, against anything but `null` and an enum constant. */
     fn byValue(left: Operand, right: Operand) -> Boolean {
         if (left == Operand.NULL || right == Operand.NULL || left == Operand.ENUM || right == Operand.ENUM) {
@@ -144,6 +166,9 @@ class Equality(val file: SourceFile, val siblings: List<SourceFile>, val classes
 
     private fn shown(type: TypeRef) -> String = canonical(type.name) + (if (type.nullable) "?" else "")
 }
+
+/** The types whose `Nulls.equal` takes the primitive beside the boxed value. */
+private val UNBOXED_PAIRS: Set<String> = Set.of("Int", "Long", "Boolean", "Character")
 
 private val NUMBER_TYPES: Set<String> = Set.of("Int", "Long", "Short", "Byte", "Float", "Double")
 
