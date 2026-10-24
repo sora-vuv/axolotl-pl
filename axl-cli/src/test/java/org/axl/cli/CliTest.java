@@ -150,7 +150,7 @@ class CliTest {
         assertEquals(FIX_MAIN.replace("!a.equals(b)", "a != b").replace("xs.getFirst().size()", "xs.getFirst().size"),
                 Files.readString(main));
         assertEquals(FIX_DATA, Files.readString(data));
-        String refusal = main + ":4:13: not rewritten: `==` would not compare by value there";
+        String refusal = main + ":4:13: not rewritten: `==` would not call `equals` there: an enum constant is compared as Java's `==` does";
         assertTrue(err.toString().replace("\r\n", "\n").contains(refusal), err.toString());
         assertTrue(err.toString().contains("1 calls of the name of a field or val are not reads of it there and stay"), err.toString());
 
@@ -161,7 +161,7 @@ class CliTest {
 
         err.reset();
         assertEquals(0, axl("fix", "--explain", "--check", src.toString()), err.toString());
-        assertTrue(err.toString().replace("\r\n", "\n").contains(main + ":5:16: not rewritten: it is not read as a field there"), err.toString());
+        assertTrue(err.toString().replace("\r\n", "\n").contains(main + ":5:16: not rewritten: the compiler does not read `xs.size` as a field there"), err.toString());
     }
 
     @Test

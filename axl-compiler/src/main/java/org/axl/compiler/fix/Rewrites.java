@@ -130,6 +130,19 @@ public final class Rewrites {
         return result.append(text, at, text.length()).toString();
     }
 
+    /** Where an offset of the text stands in the text with the edits of the sites: the edits that end before it move it. */
+    public static int moved(List<Site> applied, int offset) {
+        int moved = offset;
+        for (Site site : applied) {
+            for (Edit edit : site.edits()) {
+                if (edit.end() <= offset) {
+                    moved += edit.text().length() - (edit.end() - edit.start());
+                }
+            }
+        }
+        return moved;
+    }
+
     /** For a line of the rewritten text, the line of the original it came from; an added line is its predecessor's. */
     public static int original(List<Site> applied, int line) {
         int before = 0;

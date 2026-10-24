@@ -159,8 +159,40 @@ class FixTest {
         assertEquals(main.replace("xs.getFirst().size()", "xs.getFirst().size"), result.text());
         assertEquals(Map.of(Rewrites.Kind.READ, 1), result.applied());
         assertEquals(List.of("EQUALS 4", "EQUALS 5", "READ 6"), result.refused().stream().map(r -> r.kind() + " " + r.line()).toList());
-        assertTrue(result.refused().get(0).reason().startsWith("`==` would not compare by value there"), result.refused().get(0).reason());
-        assertTrue(result.refused().get(2).reason().startsWith("it is not read as a field there"), result.refused().get(2).reason());
+        assertEquals("`==` would not call `equals` there: an enum constant is compared as Java's `==` does", result.refused().get(0).reason());
+        assertEquals("`==` would not call `equals` there: the compiler does not know the types of `k` and `v`", result.refused().get(1).reason());
+        assertEquals("the compiler does not read `xs.size` as a field there: `size` is not a field of the type of `xs`, or the "
+                + "compiler does not know that type", result.refused().get(2).reason());
+    }
+
+    @Test
+    void saysInTheTermsOfTheCodeWhyAComparisonStaysJavas(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn f(c: Color, d: Double, e: Double, ln: Long?, i: Int, s: String, xs: java.util.List<Item>) {
+                    println(c.equals(Color.RED))
+                    println(d.equals(e))
+                    println(java.util.Objects.equals(ln, 3))
+                    println(s.equals(null))
+                    println(i.equals(i))
+                    println(java.util.Collections.emptyList().get(0).equals(java.util.Collections.emptyList().get(1)))
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(List.of(
+                "`==` would not call `equals` there: an enum constant is compared as Java's `==` does",
+                "`==` would not call `equals` there: floating point numbers are compared as numbers: `NaN` is not equal to itself, "
+                        + "and `0.0` equals `-0.0`",
+                "`==` would not call `equals` there: an `Int` next to a `Long?` is written as a `Long` there, which `equals` does not do",
+                "`==` would not call `equals` there: `null` is compared as Java's `==` does",
+                "`==` would not call `equals` there: numbers that cannot be null are compared as numbers",
+                "`==` would not call `equals` there: the compiler does not know the types of `java.util.Collections.emptyList().get(0)` and "
+                        + "`java.util.Collections.emptyList().get(1)`"),
+                result.refused().stream().map(Fix.Refusal::reason).toList());
+        assertTrue(result.refused().stream().noneMatch(r -> r.reason().contains("Java would") || r.reason().contains("Nulls.")),
+                result.refused().toString());
     }
 
     @Test
@@ -288,7 +320,8 @@ class FixTest {
         assertTrue(result.text().contains("if (decl is Decl.Impl && decl.name() == file.className) {"), result.text());
         assertEquals(Map.of(Rewrites.Kind.EQUALS, 1, Rewrites.Kind.READ, 2), result.applied());
         assertEquals(1, result.refused().size());
-        assertTrue(result.refused().getFirst().reason().startsWith("it is not read as a field there"), result.refused().toString());
+        assertEquals("the compiler does not read `decl.name` as a field there: `name` is not a field of the type of `decl`, or the compiler "
+                + "does not know that type", result.refused().getFirst().reason());
     }
 
     @Test
@@ -403,7 +436,7 @@ class FixTest {
         assertEquals(main, result.text());
         assertEquals(Map.of(), result.applied());
         assertEquals(2, result.refused().size());
-        assertTrue(result.refused().getFirst().reason().startsWith("the Java changes at line"), result.refused().getFirst().reason());
+        assertTrue(result.refused().getFirst().reason().startsWith("the compiler translates line"), result.refused().getFirst().reason());
     }
 
     @Test
@@ -415,6 +448,6 @@ class FixTest {
         assertEquals(main, result.text());
         assertEquals(Map.of(), result.applied());
         assertNotNull(result.failure());
-        assertTrue(result.failure().startsWith("the Java of the rewritten file differs from the Java of the file"), result.failure());
+        assertTrue(result.failure().startsWith("the rewritten file is translated differently from the file"), result.failure());
     }
 }

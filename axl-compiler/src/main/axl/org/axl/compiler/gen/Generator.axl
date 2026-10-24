@@ -251,6 +251,8 @@ class Generator(
     var assignedMember: Expr.Member? = null
     // The names read as `x.name` of a value whose type is not known that may be fields of a data class (see readsAccessor).
     val accessorReads: Set<String> = HashSet<String>()
+    // The comparisons with `==` and `!=` that stay Java's, with why, for `axl fix` to explain.
+    val keptComparisons: ArrayList<GeneratedUnit.Kept> = ArrayList<GeneratedUnit.Kept>()
     // The methods that the code of the package only refers to, which may declare what their bodies throw (see References).
     val referred: Map<String, List<String>> = HashMap<String, List<String>>()
     var components: Set<String>? = null
@@ -3502,6 +3504,7 @@ class Generator(
     private fn binaryCode(b: Expr.Binary, inLambda: Boolean) -> String {
         if (comparesValues(b)) {
             val operands = widenedOperands(b)
+            keepWidened(b, operands)
             return valueEquality(b, exprIn(operands.get(0), inLambda), exprIn(operands.get(1), inLambda))
         }
         val left = compared(b, b.left, b.right, exprIn(b.left, inLambda))
@@ -3565,6 +3568,7 @@ class Generator(
         val rightLine = startLine(b.right)
         val negation = if (b.op == "==") "" else "!"
         if (floatingBoth(b, leftType, comparedType(b.right))) {
+            keep(b, "floating point numbers are compared as numbers: `NaN` is not equal to itself, and `0.0` equals `-0.0`")
             return negation + joined("Nulls.same(" + left, ", ", right, line, rightLine) + ")"
         }
         if (equality().callsEquals(leftType)) {
@@ -3590,7 +3594,84 @@ class Generator(
         if (b.op == "===" || b.op == "!==") {
             return identity(b, left, right)
         }
+        keep(b, keptReason(b))
         return joined(left, " " + b.op + " ", right, startLine(b.left), startLine(b.right))
+    }
+
+    /** Notes that the comparison is not made with `equals`, for `axl fix`. */
+    private fn keep(b: Expr.Binary, reason: String) {
+        val at = leftmost(b)
+        if (!(keptComparisons |> anyMatch { k -> k.line() == at.line && k.column() == at.column })) {
+            keptComparisons.add(GeneratedUnit.Kept(at.line, at.column, reason))
+        }
+    }
+
+    /** Where the code of an expression starts: the name a chain of calls and members begins with, not the last member. */
+    private fn leftmost(e: Expr) -> Pos = when (e) {
+        is Expr.Call -> {
+            val target = e.target
+            if (target == null) e.pos else leftmost(target)
+        }
+        is Expr.Member -> leftmost(e.target)
+        is Expr.NotNull -> leftmost(e.target)
+        is Expr.Binary -> leftmost(e.left)
+        is Expr.Elvis -> leftmost(e.left)
+        else -> e.pos
+    }
+
+    /** A number written without a type next to a `Long?`, a `Float?` or a `Double?` is written in that type, which `equals` does not do. */
+    private fn keepWidened(b: Expr.Binary, operands: List<Expr>) {
+        val left = operands.get(0) !== b.left
+        if (left || operands.get(1) !== b.right) {
+            val name = nameOf(comparedType(if (left) b.right else b.left))
+            keep(b, "an `Int` next to a `" + name + "?` is written as a `" + name + "` there, which `equals` does not do")
+        }
+    }
+
+    /** Why `==` stays Java's here, in terms of the code: an enum constant, `null`, numbers, or a type the compiler does not know. */
+    private fn keptReason(b: Expr.Binary) -> String {
+        val equality = equality()
+        val leftType = comparedType(b.left)
+        val rightType = comparedType(b.right)
+        val left = equality.operand(b.left, leftType)
+        val right = equality.operand(b.right, rightType)
+        if (left == Operand.ENUM || right == Operand.ENUM) {
+            return "an enum constant is compared as Java's `==` does"
+        }
+        if (left == Operand.NULL || right == Operand.NULL) {
+            return "`null` is compared as Java's `==` does"
+        }
+        if (left == Operand.UNKNOWN && right == Operand.UNKNOWN) {
+            return "the compiler does not know the types of `" + described(b.left) + "` and `" + described(b.right) + "`"
+        }
+        if (left == Operand.UNKNOWN || right == Operand.UNKNOWN) {
+            return "the compiler does not know the type of `" + described(if (left == Operand.UNKNOWN) b.left else b.right) + "`"
+        }
+        val l = nameOf(leftType)
+        val r = nameOf(rightType)
+        if (FLOATING.contains(l) || FLOATING.contains(r)) {
+            return "floating point numbers are compared as numbers: `NaN` is not equal to itself, and `0.0` equals `-0.0`"
+        }
+        if (l != r) {
+            return "a `" + l + "` next to " + (if (r == "Int") "an" else "a") + " `" + r + "` are compared as numbers"
+        }
+        return "numbers that cannot be null are compared as numbers"
+    }
+
+    /** The code of an operand as the author wrote it, as far as a message needs it. */
+    private fn described(e: Expr) -> String = when (e) {
+        is Expr.Name -> e.name
+        is Expr.Literal -> e.text
+        is Expr.Paren -> "(" + described(e.inner) + ")"
+        is Expr.NotNull -> described(e.target) + "!!"
+        is Expr.Member -> described(e.target) + (if (e.safe) "?." else ".") + e.name
+        is Expr.Lambda -> "{ ... }"
+        is Expr.Call -> {
+            val target = e.target
+            val args = String.join(", ", e.args |> map { a -> described(a) })
+            (if (target == null) "" else described(target) + (if (e.safe) "?." else ".")) + e.name + "(" + (if (args.length() > 30) "..." else args) + ")"
+        }
+        else -> "this expression"
     }
 
     /**
@@ -5277,7 +5358,9 @@ class Generator(
             return shortCircuit(line, b)
         }
         if (comparesValues(b)) {
-            val ops = operands(line, widenedOperands(b))
+            val widenedBoth = widenedOperands(b)
+            keepWidened(b, widenedBoth)
+            val ops = operands(line, widenedBoth)
             return Lifted(valueEquality(b, ops.get(0).code, ops.get(1).code), false)
         }
         val ops = operands(line, List.of(b.left, b.right))
@@ -5915,7 +5998,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
     val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName ?: "", file.className, generator.em.text(),
-        lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred)
+        lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred, generator.keptComparisons)
 }
 
 /**
