@@ -1,0 +1,22 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import lib.Source
+
+// The type variables of null-marked Java do not take null; those of Axolotl do, unless they say `: Object`.
+class Plain : Source {
+    fn items<T>(type: Class<T>) -> List<T> = ArrayList<T>()
+
+    fn pick<K, V>(key: K, type: Class<V>) -> V {
+        throw IllegalStateException("none")
+    }
+}
+
+class Bounded : Source {
+    fn items<T : Object>(type: Class<T>) -> List<T> = ArrayList<T>()
+
+    fn pick<K : Object, V : Object>(key: K, type: Class<V>) -> V {
+        throw IllegalStateException("none")
+    }
+}

@@ -48,6 +48,8 @@ final class Messages {
     private static final Pattern NULLABLE_SELECTOR = Pattern.compile("^switch selector expression '(.+?)' is @Nullable");
     private static final Pattern NULLABLE_ITERABLE = Pattern.compile("^enhanced-for expression '?(.+?)'? is @Nullable");
     private static final Pattern GENERATED_OR_SUBJECT = Pattern.compile("\\w*\\$e\\d+");
+    private static final Pattern METHOD_TYPE_VARIABLE = Pattern.compile(
+            "^Method type variable (\\w+) has a @Nullable upper bound, but corresponding type variable of overridden method ([\\w.$]+) has a non-null upper bound");
     private static final Pattern HANDLER_RUNTIME_EXCEPTION = Pattern.compile("^incompatible types: cannot infer type-variable\\(s\\) "
             + "[\\w, ]+; \\(argument mismatch; bad return type in lambda expression; ([\\w.$]+) cannot be converted to (?:java\\.lang\\.)?RuntimeException\\)");
     private static final Pattern UNTYPED_ATTEMPT_VALUE = Pattern.compile("(?:final )?var (\\w+) = Attempts\\.orThrow\\(");
@@ -1231,6 +1233,10 @@ final class Messages {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, value + " may be null, but the result type has no `?`; "
                     + "add `?` to the result type or return a value that is not null");
         }
+        Matcher typeVariable = METHOD_TYPE_VARIABLE.matcher(plain);
+        if (typeVariable.find()) {
+            return new Translated(ErrorCode.NULLABLE_DEREFERENCE, methodTypeVariable(typeVariable, axlText));
+        }
         Matcher override = OVERRIDE_TYPE_ARGUMENTS.matcher(plain);
         if (override.find()) {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, overrideTypeArguments(override));
@@ -1247,6 +1253,24 @@ final class Messages {
         }
         return new Translated(plain.startsWith("incompatible types: ") ? ErrorCode.NULLABLE_DEREFERENCE : ErrorCode.JAVAC,
                 javacMessage(plain, text, javaLines, javaColumn));
+    }
+
+    /**
+     * `fn items<T>(...)` implementing a Java `<T> List<T> items(Class<T>)` of a null-marked scope: its `T` does not take
+     * null, and an Axolotl type variable without a bound does.
+     */
+    private static String methodTypeVariable(Matcher bound, String axlText) {
+        String variable = bound.group(1);
+        String overridden = bound.group(2);
+        String method = overridden.substring(overridden.lastIndexOf('.') + 1);
+        String problem = "`" + method + "` implements a method whose type variable " + variable + " does not take null: write ";
+        Matcher header = Pattern.compile("\\bfn\\s+" + Pattern.quote(method) + "\\s*<((?:[^<>]|<[^<>]*>)*)>").matcher(axlText);
+        if (!header.find()) {
+            return problem + "`" + variable + " : Object`";
+        }
+        List<String> parameters = splitTopLevel(header.group(1));
+        parameters.replaceAll(p -> p.equals(variable) ? variable + " : Object" : p);
+        return problem + "`fn " + method + "<" + String.join(", ", parameters) + ">`";
     }
 
     /**
