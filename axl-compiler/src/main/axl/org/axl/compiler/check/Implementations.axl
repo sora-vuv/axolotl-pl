@@ -80,7 +80,7 @@ private fn implementer(file: SourceFile, siblings: List<SourceFile>, classes: Ja
                 // Reported where the interface declares it twice; a private method belongs to the interface alone.
             } else {
                 // A default method gives what another interface requires, as in Java.
-                val hasDefault = inherited |> anyMatch { d -> hasBody(d.method) && d.method.name.equals(method.name) &&
+                val hasDefault = inherited |> anyMatch { d -> hasBody(d.method) && d.method.name == method.name &&
                     sameParameters(d, Inherited(method, implemented)) }
                 implementation(Resolver(file, siblings, classes), decl, methodsOf(decl), method, implemented, inherited, hasDefault, problems)
             }
@@ -123,6 +123,12 @@ private fn supertypesOf(decl: Decl) -> List<TypeRef> = when (decl) {
 /** The name with its package, as written or as an import gives it; null for a name of the file's own package. */
 private fn qualifiedName(file: SourceFile, name: String) -> String? {
     if (name.contains(".")) {
+        val head = name.substring(0, name.indexOf("."))
+        for (imp in file.imports) {
+            if (imp.kind == Import.Kind.TYPE && imp.simpleName() == head) {
+                return imp.name + name.substring(head.length())
+            }
+        }
         return name
     }
     for (imp in file.imports) {
@@ -137,7 +143,7 @@ private fn qualifiedName(file: SourceFile, name: String) -> String? {
 fn javaName(file: SourceFile, decl: Decl) -> String {
     val pkg = file.packageName
     val prefix = if (pkg == null) "" else pkg + "."
-    return if (decl.name.equals(file.className)) prefix + decl.name else prefix + file.className + "." + decl.name
+    return if (decl.name == file.className) prefix + decl.name else prefix + file.className + "." + decl.name
 }
 
 private fn methodsOf(decl: Decl) -> List<Decl.Function> = when (decl) {
@@ -157,10 +163,10 @@ private fn methodsOf(decl: Decl) -> List<Decl.Function> = when (decl) {
 private fn implementation(resolver: Resolver, c: Decl, methods: List<Decl.Function>, method: Decl.Function, implemented: Implemented,
                           interfaceMethods: List<Inherited>, hasDefault: Boolean, problems: List<Mismatch>) {
     val iface = implemented.iface
-    val named = methods |> filter { m -> m.name.equals(method.name) && m.params.size() == method.params.size() }
+    val named = methods |> filter { m -> m.name == method.name && m.params.size() == method.params.size() }
     val matching = named |> filter { m -> sameParameters(Inherited(m, null), Inherited(method, implemented)) } |> first
     val own = if (matching != null) matching else named |> filter { m -> interfaceMethods |> noneMatch { i ->
-        i.method.name.equals(m.name) && sameParameters(Inherited(m, null), i) } } |> first
+        i.method.name == m.name && sameParameters(Inherited(m, null), i) } } |> first
     val declaredReturn = method.returnType
     val required: TypeRef? = if (declaredReturn == null) null else substitute(declaredReturn, iface.typeParams, implemented.args)
     val property = if (own == null && method.params.isEmpty()) propertyNamed(c, method.name) else null
@@ -266,7 +272,7 @@ fn substitute(type: TypeRef, params: List<Decl.TypeParam>, args: List<TypeRef>) 
     }
     var i = 0
     while (i < params.size()) {
-        if (params.get(i).name.equals(type.name) && type.args.isEmpty()) {
+        if (params.get(i).name == type.name && type.args.isEmpty()) {
             val arg = args.get(i)
             return TypeRef(type.pos, arg.name, arg.args, arg.nullable || type.nullable, type.annotations)
         }
@@ -433,7 +439,7 @@ fn overridable(file: SourceFile, siblings: List<SourceFile>, supertypes: List<Ty
 /** Whether the method implements or overrides one of the interfaces, so that Java gets `@Override`. */
 fn overrides(f: Decl.Function, overridable: Overridable) -> Boolean =
     (f.params.isEmpty() && overridable.values.contains(f.name)) ||
-        (overridable.methods |> anyMatch { m -> m.method.name.equals(f.name) && sameParameters(Inherited(f, null), m) })
+        (overridable.methods |> anyMatch { m -> m.method.name == f.name && sameParameters(Inherited(f, null), m) })
 
 /**
  * Whether two methods take parameters Java does not tell apart: the same types once `?` and type arguments are left
@@ -489,14 +495,14 @@ private fn erasedParameter(m: Inherited, index: Int, boxed: Boolean) -> String {
 /** `Int` is `int` and `Int?` `Integer`, a type parameter its bound or `Object`, a class its simple name. */
 fn erasedName(type: TypeRef, typeParams: List<Decl.TypeParam>, boxed: Boolean) -> String {
     for (p in typeParams) {
-        if (p.name.equals(type.name) && type.args.isEmpty()) {
+        if (p.name == type.name && type.args.isEmpty()) {
             val bound = p.bound
             return if (bound == null) "Object" else erasedName(bound, List.of(), false)
         }
     }
     val simple = type.name.substring(type.name.lastIndexOf(".") + 1)
     val name = if (simple == "Integer") "Int" else simple
-    return if (PRIMITIVES.contains(name) && (boxed || type.nullable || !simple.equals(name))) "java.lang." + name else name
+    return if (PRIMITIVES.contains(name) && (boxed || type.nullable || simple != name)) "java.lang." + name else name
 }
 
 /**
@@ -540,7 +546,7 @@ private fn interfaceNamed(file: SourceFile, siblings: List<SourceFile>, name: St
 private fn samePackage(file: SourceFile, other: SourceFile) -> Boolean {
     val own = file.packageName
     val theirs = other.packageName
-    return if (own == null) theirs == null else own.equals(theirs)
+    return if (own == null) theirs == null else own == theirs
 }
 
 /** What the subtype of a result is looked up with. */
@@ -555,7 +561,7 @@ private fn resultFits(resolver: Resolver, given: TypeRef, required: TypeRef, ifa
     if (fits(given, required)) {
         return true
     }
-    if ((given.nullable && !required.nullable) || PRIMITIVES.contains(given.name) || given.name.equals(required.name)) {
+    if ((given.nullable && !required.nullable) || PRIMITIVES.contains(given.name) || given.name == required.name) {
         return false
     }
     val file = resolver.file
@@ -578,7 +584,7 @@ private fn reaches(resolver: Resolver, given: TypeRef, givenFile: SourceFile, re
     val wanted = located(requiredFile, siblings, required.name, true)
     val own = located(givenFile, siblings, given.name, true)
     if (own != null) {
-        if (wanted == null && "Object".equals(required.name)) {
+        if (wanted == null && "Object" == required.name) {
             // Every class is an `Object`, also one written in Axolotl.
             return true
         }
@@ -609,7 +615,7 @@ private fn javaSubtype(classes: JavaClasses, name: String, target: String, depth
     if (shape == null || depth > 16) {
         return false
     }
-    return shape.supertypes() |> anyMatch { s -> javaSubtype(classes, s.name(), target, depth + 1) }
+    return shape.supertypes |> anyMatch { s -> javaSubtype(classes, s.name, target, depth + 1) }
 }
 
 private fn typeParamsOf(decl: Decl) -> List<Decl.TypeParam> = when (decl) {
@@ -624,7 +630,7 @@ private fn fits(given: TypeRef, required: TypeRef) -> Boolean {
     if (given.nullable && !required.nullable) {
         return false
     }
-    return given.name.equals(required.name) && sameArgs(given.args, required.args)
+    return given.name == required.name && sameArgs(given.args, required.args)
 }
 
 private fn sameArgs(given: List<TypeRef>, required: List<TypeRef>) -> Boolean {
@@ -635,7 +641,7 @@ private fn sameArgs(given: List<TypeRef>, required: List<TypeRef>) -> Boolean {
     while (i < given.size()) {
         val a = given.get(i)
         val b = required.get(i)
-        if (a.nullable != b.nullable || !a.name.equals(b.name) || !sameArgs(a.args, b.args)) {
+        if (a.nullable != b.nullable || a.name != b.name || !sameArgs(a.args, b.args)) {
             return false
         }
         i += 1

@@ -229,6 +229,12 @@ import org.axl.compiler.ast.TypeRef;
     /** The name with its package, as written or as an import gives it; null for a name of the file's own package. */
     private static @Nullable String qualifiedName(SourceFile file, String name) {
         if (name.contains(".")) {
+            final var head = name.substring(0, name.indexOf("."));
+            for (final var imp : file.imports()) {
+                if (imp.kind() == Import.Kind.TYPE && java.util.Objects.equals(imp.simpleName(), head)) {
+                    return imp.name() + name.substring(head.length());
+                }
+            }
             return name;
         }
         for (final var imp : file.imports()) {
@@ -244,7 +250,7 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.param(decl, "decl");
         final var pkg = file.packageName();
         final var prefix = (pkg == null ? "" : pkg + ".");
-        return (decl.name().equals(file.className()) ? prefix + decl.name() : prefix + file.className() + "." + decl.name());
+        return (java.util.Objects.equals(decl.name(), file.className()) ? prefix + decl.name() : prefix + file.className() + "." + decl.name());
     }
     private static List<Decl.Function> methodsOf(Decl decl) {
         switch (decl) {
@@ -354,15 +360,15 @@ import org.axl.compiler.ast.TypeRef;
     private static Expr.@Nullable Param propertyNamed(Decl c, String name) {
         switch (c) {
             case Decl.DataClass c$1 -> {
-                return Nulls.first(Nulls.stream(c$1.fields()).filter(f -> java.util.Objects.equals(f.name(), name)).iterator());
+                return Nulls.first(c$1.fields().stream().filter(f -> f.name().equals(name)).iterator());
             }
             case Decl.EnumDecl c$2 -> {
-                return Nulls.first(Nulls.stream(c$2.fields()).filter(f -> java.util.Objects.equals(f.name(), name)).iterator());
+                return Nulls.first(c$2.fields().stream().filter(f -> f.name().equals(name)).iterator());
             }
             case Decl.ClassDecl c$3 -> {
                 final var all = new ArrayList<Decl.Property>(c$3.parameters());
                 all.addAll(c$3.properties());
-                final var found = Nulls.first(all.stream().filter(p -> java.util.Objects.equals(p.name(), name)).iterator());
+                final var found = Nulls.first(all.stream().filter(p -> p.name().equals(name)).iterator());
                 return (found == null ? null : new Expr.Param(found.namePos(), found.name(), found.type(), List.of()));
             }
             default -> {
@@ -371,7 +377,7 @@ import org.axl.compiler.ast.TypeRef;
         }
     }
     private static String signature(Decl.Function method) {
-        final var params = new ArrayList<String>(Nulls.stream(method.params()).map(Nulls.nonNull(p -> p.name() + ": " + text(Nulls.sure(p.type())))).toList());
+        final var params = new ArrayList<String>(method.params().stream().map(Nulls.nonNull(p -> p.name() + ": " + text(Nulls.sure(p.type())))).toList());
         if (method.vararg()) {
             final var last = method.params().getLast();
             params.set(params.size() - 1, "vararg " + last.name() + ": " + text(Decl.elementType(last)));
@@ -421,7 +427,7 @@ import org.axl.compiler.ast.TypeRef;
             }
             i += 1;
         }
-        final var substituted = Nulls.stream(type.args()).map(Nulls.asGiven(a -> substitute(a, params, args))).toList();
+        final var substituted = type.args().stream().map(Nulls.asGiven(a -> substitute(a, params, args))).toList();
         return new TypeRef(type.pos(), type.name(), substituted, type.nullable(), type.annotations());
     }
     /**
@@ -731,8 +737,8 @@ import org.axl.compiler.ast.TypeRef;
     /** For each parameter, whether its type is a type variable of the interface. */
     private static List<Boolean> typeVariables(Inherited m) {
         final var from = m.from();
-        final List<String> names = (from == null ? List.of() : Nulls.stream(from.iface().typeParams()).map(Nulls.nonNull(p -> p.name())).toList());
-        return Nulls.stream(m.method().params()).map(Nulls.nonNull(p -> isTypeVariable(names, p.type()))).toList();
+        final List<String> names = (from == null ? List.of() : from.iface().typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList());
+        return m.method().params().stream().map(Nulls.nonNull(p -> isTypeVariable(names, p.type()))).toList();
     }
     private static String erasedParameter(Inherited m, int index, boolean boxed) {
         final var type = m.method().params().get(index).type();
@@ -754,7 +760,7 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
         final var simple = type.name().substring(type.name().lastIndexOf(".") + 1);
-        final var name = (java.util.Objects.equals(simple, "Integer") ? "Int" : simple);
+        final var name = (simple.equals("Integer") ? "Int" : simple);
         return (PRIMITIVES.contains(name) && (boxed || type.nullable() || !simple.equals(name)) ? "java.lang." + name : name);
     }
     /**
@@ -767,7 +773,7 @@ import org.axl.compiler.ast.TypeRef;
             final var decl = interfaceNamed(file, siblings, type.name());
             if (decl != null && seen.add(decl.name())) {
                 result.add(new Implemented(decl, type.args()));
-                final var parents = Nulls.stream(decl.supertypes()).map(Nulls.asGiven(p -> substitute(p, decl.typeParams(), type.args()))).toList();
+                final var parents = decl.supertypes().stream().map(Nulls.asGiven(p -> substitute(p, decl.typeParams(), type.args()))).toList();
                 result.addAll(interfaces(file, siblings, parents, seen));
             }
         }
@@ -775,14 +781,14 @@ import org.axl.compiler.ast.TypeRef;
     }
     private static Decl.@Nullable Interface interfaceNamed(SourceFile file, List<SourceFile> siblings, String name) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Interface decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
+            if (decl instanceof Decl.Interface decl$1 && decl$1.name().equals(name)) {
                 return decl$1;
             }
         }
         Decl.@Nullable Interface found = null;
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if (decl instanceof Decl.Interface decl$2 && java.util.Objects.equals(decl$2.name(), name) && samePackage(file, sibling)) {
+                if (decl instanceof Decl.Interface decl$2 && decl$2.name().equals(name) && samePackage(file, sibling)) {
                     if (found != null) {
                         return null;
                     }
@@ -795,7 +801,7 @@ import org.axl.compiler.ast.TypeRef;
     private static boolean samePackage(SourceFile file, SourceFile other) {
         final var own = file.packageName();
         final var theirs = other.packageName();
-        return (own == null ? Boolean.valueOf(theirs == null) : own.equals(theirs));
+        return (own == null ? theirs == null : java.util.Objects.equals(own, theirs));
     }
     /** What the subtype of a result is looked up with. */
     @SuppressWarnings("EffectivelyPrivate") private record Resolver(SourceFile file, List<SourceFile> siblings, JavaClasses classes) {}
@@ -928,7 +934,7 @@ import org.axl.compiler.ast.TypeRef;
     /** A type as it is written, `Map<String, Int?>`. */
     public static String text(TypeRef type) {
         Nulls.param(type, "type");
-        final var args = Nulls.stream(type.args()).map(Nulls.asGiven(a -> text(a))).toList();
+        final var args = type.args().stream().map(Nulls.asGiven(a -> text(a))).toList();
         final var written = (args.isEmpty() ? type.name() : type.name() + "<" + String.join(", ", args) + ">");
         return (type.nullable() ? written + "?" : written);
     }

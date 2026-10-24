@@ -319,7 +319,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                     "parameters, as in `constructor(name: String) = this(name, 0)`");
         }
         final var call = buildExpr(value);
-        if (!(call instanceof Expr.Call call$1) || call$1.target() != null || !java.util.Objects.equals(call$1.name(), "this")) {
+        if (!(call instanceof Expr.Call call$1) || call$1.target() != null || !call$1.name().equals("this")) {
             throw new Rejected(pos(value.start), "a constructor passes its values on to the class's parameters with `this(...)`, " +
                     "as in `constructor(name: String) = this(name, 0)`");
         }
@@ -327,7 +327,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
             throw new Rejected(call$1.args().getLast().pos(), "`this(...)` passes values to the class's parameters, which take a list " +
                     "itself, not its elements with `*`");
         }
-        final var label = Nulls.first(Nulls.nonNulls(Nulls.stream(call$1.labels()).filter(l -> l != null)).iterator());
+        final var label = Nulls.first(Nulls.nonNulls(call$1.labels().stream().filter(l -> l != null)).iterator());
         if (label != null) {
             throw new Rejected(label.pos(), "`this(...)` passes its values to the class's parameters in their order and takes no " +
                     "labels; leave out `" +
@@ -641,7 +641,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         return op.substring(0, 2);
     }
     private static boolean isNullLiteral(Expr e) {
-        return e instanceof Expr.Literal e$1 && java.util.Objects.equals(e$1.text(), "null");
+        return e instanceof Expr.Literal e$1 && e$1.text().equals("null");
     }
     private static Expr buildPrefix(PrefixExpressionContext ctx) {
         switch (ctx) {

@@ -199,7 +199,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** `fn main() -> Int` compiles, but `axl run` and Java look for a main that gives nothing. */
     private void checkMainSignature(Decl.Function f) {
         final var result = f.returnType();
-        if (java.util.Objects.equals(f.name(), "main") && f.params().isEmpty() && !f.isPrivate() && result != null) {
+        if (f.name().equals("main") && f.params().isEmpty() && !f.isPrivate() && result != null) {
             diagnostics.add(AxlDiagnostic.warning(file.path(), f.namePos().line(), f.namePos().column(), ErrorCode.SYNTAX,
                     "a `main` with a result type does not start the program; remove `-> " + result.name() + "`"));
         }
@@ -211,7 +211,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void checkObjectMethodNames(List<Decl.Function> methods) {
         for (final var m : methods) {
             final var meant = objectMethodLike(m);
-            if (meant != null && (methods.stream().noneMatch(other -> java.util.Objects.equals(other.name(), meant) && other.params().size() == m.params().size()))) {
+            if (meant != null && (methods.stream().noneMatch(other -> other.name().equals(meant) && other.params().size() == m.params().size()))) {
                 diagnostics.add(AxlDiagnostic.warning(file.path(), m.namePos().line(), m.namePos().column(), ErrorCode.SYNTAX,
                         "`" + m.name() + "` takes the parameters of `" + meant + "` of `Object` but overrides nothing; did you mean `" +
                         meant +
@@ -262,7 +262,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         for (final var segment : Pattern.compile("\\.").splitAsStream(packageName).toList()) {
             if (RESERVED.contains(segment)) {
-                error(Nulls.or(file.packagePos(), () -> new Pos(1, 1)), ErrorCode.RESERVED_NAME, "`" + segment +
+                error(Nulls.<Pos>or(file.packagePos(), () -> new Pos(1, 1)), ErrorCode.RESERVED_NAME, "`" + segment +
                         "` is a reserved word in Java and cannot be part of a package name");
             }
         }
@@ -317,13 +317,13 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (value.isPrivate() && fileIsInterface()) {
             error(value.namePos(), ErrorCode.SYNTAX, "a value in the file of an interface cannot be private");
         }
-        if (java.util.Objects.equals(value.name(), "args") && hasMain()) {
+        if (value.name().equals("args") && hasMain()) {
             error(value.namePos(), ErrorCode.RESERVED_NAME, "`args` is the parameter of the generated `main` " +
                     "method, which would read it instead of this value; choose another name");
         }
     }
     private boolean hasMain() {
-        return Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && isMain(d$1));
+        return file.decls().stream().anyMatch(d -> d instanceof Decl.Function d$1 && isMain(d$1));
     }
     /** The type a file is shares its Java class with the values and functions of the file. */
     private void checkFileTypeMembers() {
@@ -341,7 +341,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private void enumFileMembers(Decl.EnumDecl e) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Function decl$1 && (Nulls.stream(e.methods()).anyMatch(m -> m.name().equals(decl$1.name()) && m.params().size() == decl$1.params().size()))) {
+            if (decl instanceof Decl.Function decl$1 && (e.methods().stream().anyMatch(m -> m.name().equals(decl$1.name()) && m.params().size() == decl$1.params().size()))) {
                 error(decl$1.namePos(), ErrorCode.DUPLICATE_NAME, "`" + e.name() + "`, the type of this file, has a method `" +
                         decl$1.name() +
                         "` with as many parameters, so a function of the file cannot have its name; rename one");
@@ -352,7 +352,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void interfaceFileMembers(Decl.Interface iface) {
         for (final var decl : file.decls()) {
             if (decl instanceof Decl.Function decl$1 && hasSignatureLike(iface, decl$1)) {
-                final var given = Nulls.stream(iface.methods()).anyMatch(m -> m.name().equals(decl$1.name()) && m.params().size() == decl$1.params().size() &&
+                final var given = iface.methods().stream().anyMatch(m -> m.name().equals(decl$1.name()) && m.params().size() == decl$1.params().size() &&
                         Implementations.hasBody(m));
                 error(decl$1.namePos(), ErrorCode.DUPLICATE_NAME, "`" + iface.name() + "`, the type of this file, " +
                         ((given ? "has" : "requires")) +
@@ -363,8 +363,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private boolean hasSignatureLike(Decl.Interface iface, Decl.Function f) {
-        return (Nulls.stream(iface.methods()).anyMatch(m -> m.name().equals(f.name()) && m.params().size() == f.params().size())) ||
-                (f.params().isEmpty() && (Nulls.stream(iface.members()).anyMatch(m -> m.name().equals(f.name()))));
+        return (iface.methods().stream().anyMatch(m -> m.name().equals(f.name()) && m.params().size() == f.params().size())) ||
+                (f.params().isEmpty() && (iface.members().stream().anyMatch(m -> m.name().equals(f.name()))));
     }
     private void classFileMembers(Decl.ClassDecl c) {
         final var properties = new HashSet<String>();
@@ -386,7 +386,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private boolean hasMethodLike(Decl.ClassDecl c, Decl.Function f) {
-        return Nulls.stream(c.methods()).anyMatch(m -> m.name().equals(f.name()) && m.params().size() == f.params().size());
+        return c.methods().stream().anyMatch(m -> m.name().equals(f.name()) && m.params().size() == f.params().size());
     }
     private void recordFileMembers(Decl.DataClass data) {
         for (final var decl : file.decls()) {
@@ -396,7 +396,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                         "` of `" +
                         data.name() +
                         "`, the type of this file; give the function another name");
-            } else if (decl instanceof Decl.Function decl$2 && (Nulls.stream(data.methods()).anyMatch(m -> m.name().equals(decl$2.name()) && m.params().size() == decl$2.params().size()))) {
+            } else if (decl instanceof Decl.Function decl$2 && (data.methods().stream().anyMatch(m -> m.name().equals(decl$2.name()) && m.params().size() == decl$2.params().size()))) {
                 error(decl$2.namePos(), ErrorCode.DUPLICATE_NAME, "`" + data.name() + "`, the type of this file, has a method `" +
                         decl$2.name() +
                         "` with as many parameters, so a function of the file cannot have its name; rename one");
@@ -404,10 +404,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private boolean hasField(Decl.DataClass data, String name) {
-        return Nulls.stream(data.fields()).anyMatch(f -> java.util.Objects.equals(f.name(), name));
+        return data.fields().stream().anyMatch(f -> f.name().equals(name));
     }
     private boolean hasTopLevelValue(String name) {
-        return Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Value d$1 && java.util.Objects.equals(d$1.name(), name));
+        return file.decls().stream().anyMatch(d -> d instanceof Decl.Value d$1 && d$1.name().equals(name));
     }
     private void checkInitOrder() {
         for (final var problem : InitOrder.check(file)) {
@@ -476,7 +476,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var superArgs = c.superArgs();
         if (superArgs != null) {
             final var parent = c.supertypes().getFirst();
-            if (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.name().equals(parent.name()))) {
+            if (file.decls().stream().anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.name().equals(parent.name()))) {
                 error(parent.pos(), ErrorCode.SYNTAX, "an interface takes no `()`: `: " + parent.name() + "`");
             }
             final var extended = Implementations.typeNamed(file, siblings, parent.name());
@@ -502,8 +502,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 expr(init);
             }
         }
-        integerAllowed = Nulls.stream(c.supertypes()).anyMatch(t -> !declaresType(t.name()));
-        enclosingTypeParams = Nulls.stream(c.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+        integerAllowed = c.supertypes().stream().anyMatch(t -> !declaresType(t.name()));
+        enclosingTypeParams = c.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
         currentSupertypes = c.supertypes();
         for (final var m : c.methods()) {
             checkReserved(m.namePos(), m.name());
@@ -541,7 +541,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var p : c.parameters()) {
             primary.add(p.type());
         }
-        constructors(c.name(), Nulls.stream(c.parameters()).map(Nulls.nonNull(p -> p.name())).toList(), primary, c.typeParams(), c.constructorAnnotations(),
+        constructors(c.name(), c.parameters().stream().map(Nulls.nonNull(p -> p.name())).toList(), primary, c.typeParams(), c.constructorAnnotations(),
                 c.constructors(), false);
     }
     /** The constructors of a data class pass their values to the canonical one, which takes all the fields. */
@@ -550,7 +550,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var f : data.fields()) {
             primary.add(f.type());
         }
-        constructors(data.name(), Nulls.stream(data.fields()).map(Nulls.nonNull(f -> f.name())).toList(), primary, data.typeParams(), List.of(), data.constructors(), true);
+        constructors(data.name(), data.fields().stream().map(Nulls.nonNull(f -> f.name())).toList(), primary, data.typeParams(), List.of(), data.constructors(), true);
     }
     private void constructors(String name, List<String> fieldNames, List<@Nullable TypeRef> primary, List<Decl.TypeParam> typeParams,
             List<Decl.Annotation> primaryAnnotations, List<Decl.Constructor> constructors, boolean data) {
@@ -589,7 +589,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             pop();
             final var types = new ArrayList<@Nullable TypeRef>();
             for (final var p : k.params()) {
-                types.add((k.vararg() && p.equals(k.params().getLast()) ? Decl.elementType(p) : p.type()));
+                types.add((k.vararg() && java.util.Objects.equals(p, k.params().getLast()) ? Decl.elementType(p) : p.type()));
             }
             final var earlier = taken.putIfAbsent(erasure(types, typeParams) + ((k.vararg() ? "[]" : "")), k.namePos().line());
             if (earlier != null && earlier == 0 && types.isEmpty() && !data) {
@@ -717,7 +717,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var outerOpen = openTypeParams;
         openTypeParams = openTypeParams(data.typeParams());
-        enclosingTypeParams = Nulls.stream(data.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+        enclosingTypeParams = data.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
         initOf = data;
         function(new Decl.Function(init.pos(), init.pos(), false, "init", data.fields(), null, null, init, List.of(), List.of(), false));
         initOf = null;
@@ -731,7 +731,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var outerOpen = openTypeParams;
         openTypeParams = openTypeParams(data.typeParams());
-        enclosingTypeParams = Nulls.stream(data.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+        enclosingTypeParams = data.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
         constructors(data);
         enclosingTypeParams = List.of();
         openTypeParams = outerOpen;
@@ -739,13 +739,13 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** The methods of a data class see its fields by name, like the methods of a class. */
     private void dataClassMethods(Decl.DataClass data) {
         for (final var m : data.methods()) {
-            if (m.params().isEmpty() && (Nulls.stream(data.fields()).anyMatch(f -> f.name().equals(m.name())))) {
+            if (m.params().isEmpty() && (data.fields().stream().anyMatch(f -> f.name().equals(m.name())))) {
                 error(m.namePos(), ErrorCode.DUPLICATE_NAME, "`" + m.name() + "()` already reads the field `" + m.name() +
                         "` of `" +
                         data.name() +
                         "`; give the method another name");
             }
-            final var changed = Nulls.stream(data.fields()).filter(f -> java.util.Objects.equals(Decl.witherName(f.name()), m.name())).toList();
+            final var changed = data.fields().stream().filter(f -> java.util.Objects.equals(Decl.witherName(f.name()), m.name())).toList();
             if (m.params().size() == 1 && !changed.isEmpty()) {
                 final var field = changed.getFirst().name();
                 error(m.namePos(), ErrorCode.DUPLICATE_NAME, "`" + m.name() + "(" + field + ")` is already a method of `" + data.name() +
@@ -799,7 +799,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         pop();
     }
     private boolean declaresType(String name) {
-        return Nulls.stream(file.decls()).anyMatch(d -> isTypeDecl(d) && java.util.Objects.equals(d.name(), name));
+        return file.decls().stream().anyMatch(d -> isTypeDecl(d) && java.util.Objects.equals(d.name(), name));
     }
     /** The written type of a property, or the one its value tells: `val items = ArrayList<String>()`. */
     private @Nullable TypeRef propertyType(Decl.Property p) {
@@ -845,7 +845,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         scope = java.util.Objects.requireNonNull(scope.parent);
     }
     private boolean fileIsInterface() {
-        return Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.name().equals(file.className()));
+        return file.decls().stream().anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.name().equals(file.className()));
     }
     private void checkTypeName(Decl decl) {
         final var name = decl.name();
@@ -854,7 +854,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     Character.toUpperCase(name.charAt(0)) +
                     name.substring(1) +
                     "`: `Name(...)` creates an object");
-        } else if (name.equals(file.className()) && decl.isPrivate()) {
+        } else if (java.util.Objects.equals(name, file.className()) && decl.isPrivate()) {
             error(decl.namePos(), ErrorCode.SYNTAX, "`" + name + "` is the type of this file and cannot be private");
         } else if (SHADOWED_TYPES.contains(name)) {
             error(decl.namePos(), ErrorCode.RESERVED_NAME, "a type named `" + name + "` would hide the `" + name +
@@ -885,9 +885,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
      * methods, which read the values of the interface by name and call its other methods.
      */
     private void interfaceMethods(Decl.Interface iface) {
-        final var values = Nulls.stream(iface.members()).map(Nulls.asGiven(m -> m.name())).toList();
+        final var values = iface.members().stream().map(Nulls.asGiven(m -> m.name())).toList();
         final var seen = new HashSet<String>();
-        enclosingTypeParams = Nulls.stream(iface.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+        enclosingTypeParams = iface.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
         for (final var m : iface.methods()) {
             annotations(m.annotations());
             typeParams(m);
@@ -920,7 +920,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 pop();
             }
         }
-        if (Nulls.stream(iface.methods()).anyMatch(m -> Implementations.hasBody(m))) {
+        if (iface.methods().stream().anyMatch(m -> Implementations.hasBody(m))) {
             final var all = new ArrayList<Expr.Param>(iface.members());
             for (final var inherited : Implementations.requiredValues(file, siblings, iface.supertypes())) {
                 if (all.stream().noneMatch(m -> m.name().equals(inherited.name()))) {
@@ -928,7 +928,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 }
             }
             interfaceValues = all.stream().map(Nulls.nonNull(m -> m.name())).toList();
-            bodyMethods(all, iface.typeParams(), iface.supertypes(), Nulls.stream(iface.methods()).filter(m -> Implementations.hasBody(m)).toList(),
+            bodyMethods(all, iface.typeParams(), iface.supertypes(), iface.methods().stream().filter(m -> Implementations.hasBody(m)).toList(),
                     iface.methods());
             interfaceValues = List.of();
         }
@@ -947,7 +947,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 checkReserved(e.namePos(), constant);
             }
             if (arguments.size() != e.fields().size()) {
-                final var names = Nulls.stream(e.fields()).map(Nulls.asGiven(f -> f.name())).toList();
+                final var names = e.fields().stream().map(Nulls.asGiven(f -> f.name())).toList();
                 error(e.namePos(), ErrorCode.SYNTAX, (e.fields().isEmpty() ?
                         "`" + constant + "` takes no arguments: `" + e.name() + "` declares no fields; declare them after the name: `enum " +
                         e.name() +
@@ -1052,7 +1052,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             case Stmt.For stmt$9 -> {
                 expr(stmt$9.iterable());
                 scope = new Scope(scope, false);
-                if (!java.util.Objects.equals(stmt$9.name(), "_")) {
+                if (!stmt$9.name().equals("_")) {
                     declare(stmt$9.namePos(), stmt$9.name(), Kind.LOOP_VARIABLE, null);
                 }
                 loopDepth = loopDepth + 1;
@@ -1094,12 +1094,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var stepValue = (step == null ? null : Expr.integerValue(step));
         if (step != null && stepValue != null && stepValue.signum() <= 0) {
-            final var fix = (java.util.Objects.equals(stmt.kind(), "downTo") ? ", also with `downTo`: " : "; to count down, write `downTo`: ");
+            final var fix = (stmt.kind().equals("downTo") ? ", also with `downTo`: " : "; to count down, write `downTo`: ");
             error(step.pos(), ErrorCode.SYNTAX, "the step of a counting `for` is a positive number" + fix + "`for (i in 10 downTo 0 step 2)`");
         }
         final var loopType = (type != null && (allKnown || java.util.Objects.equals(type, "Long")) ? new TypeRef(stmt.namePos(), type, List.of(), false, List.of()) : null);
         scope = new Scope(scope, false);
-        if (!java.util.Objects.equals(stmt.name(), "_")) {
+        if (!stmt.name().equals("_")) {
             declare(stmt.namePos(), stmt.name(), Kind.LOOP_VARIABLE, loopType);
         }
         loopDepth = loopDepth + 1;
@@ -1132,12 +1132,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
     private void equality(Expr.Binary e) {
-        final var identity = java.util.Objects.equals(e.op(), "===") || java.util.Objects.equals(e.op(), "!==");
-        if (!java.util.Objects.equals(e.op(), "==") && !java.util.Objects.equals(e.op(), "!=") && !identity) {
+        final var identity = e.op().equals("===") || e.op().equals("!==");
+        if (!e.op().equals("==") && !e.op().equals("!=") && !identity) {
             return;
         }
         if (!identity && comparesThisInEquals(e)) {
-            final var same = (java.util.Objects.equals(e.op(), "==") ? "===" : "!==");
+            final var same = (e.op().equals("==") ? "===" : "!==");
             error(e.pos(), ErrorCode.SYNTAX, "in `fn equals`, `" + e.op() + "` on `this` would call `equals` again; write `" + same +
                     "` to test whether it is the same object");
             return;
@@ -1163,14 +1163,14 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** `this == other` or `other == this` in a function `equals(o)`. */
     private boolean comparesThisInEquals(Expr.Binary e) {
         final var f = current;
-        if (f == null || !java.util.Objects.equals(f.name(), "equals") || f.params().size() != 1) {
+        if (f == null || !f.name().equals("equals") || f.params().size() != 1) {
             return false;
         }
         return isThis(e.left()) || isThis(e.right());
     }
     private boolean isThis(Expr e) {
         final var inner = unparenthesized(e);
-        return inner instanceof Expr.Name inner$1 && java.util.Objects.equals(inner$1.name(), "this");
+        return inner instanceof Expr.Name inner$1 && inner$1.name().equals("this");
     }
     private void local(Stmt.Local stmt) {
         final var init = unparenthesized(stmt.init());
@@ -1373,7 +1373,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
             final var imported = new ArrayList<Decl.Function>();
             for (final var i : file.imports()) {
-                if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+                if (i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), c.name())) {
                     imported.addAll(functionsOfFile(i.name().substring(0, i.name().lastIndexOf('.')), c));
                 }
             }
@@ -1387,7 +1387,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return (Character.isUpperCase(target$1.name().charAt(0)) ? functionsOfFile(target$1.name(), c) : List.of());
         }
         final var written = symbol.type();
-        final var typeName = (written != null && written.args().isEmpty() ? Nulls.box(written.name()) : createdTypes.get(symbol.pos()));
+        final var typeName = (written != null && written.args().isEmpty() ? written.name() : createdTypes.get(symbol.pos()));
         final var decl = (typeName == null ? null : typeOfBuild(typeName));
         switch (decl) {
             case Decl.ClassDecl decl$2 -> {
@@ -1414,8 +1414,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var className = name.substring(dot + 1);
         for (final var sibling : siblings) {
             final var theirs = sibling.packageName();
-            final var same = (packageName == null ? Boolean.valueOf(theirs == null) : packageName.equals(theirs));
-            if (same && java.util.Objects.equals(sibling.className(), className)) {
+            final var same = (packageName == null ? theirs == null : java.util.Objects.equals(packageName, theirs));
+            if (same && sibling.className().equals(className)) {
                 return functionsNamed(functionsIn(sibling.decls()), c).stream().filter(f -> !f.isPrivate()).toList();
             }
         }
@@ -1431,9 +1431,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var sibling : siblings) {
             final var own = file.packageName();
             final var theirs = sibling.packageName();
-            if ((own == null ? Boolean.valueOf(theirs == null) : own.equals(theirs))) {
+            if ((own == null ? theirs == null : java.util.Objects.equals(own, theirs))) {
                 for (final var decl : sibling.decls()) {
-                    if (decl.name().equals(name) && isTypeDecl(decl)) {
+                    if (java.util.Objects.equals(decl.name(), name) && isTypeDecl(decl)) {
                         return decl;
                     }
                 }
@@ -1490,7 +1490,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private String assignmentProblem(String name, Symbol symbol) {
         final var kind = symbol.kind();
         final var init = initOf;
-        if (init != null && kind == Kind.PARAM && (Nulls.stream(init.fields()).anyMatch(f -> java.util.Objects.equals(f.name(), name)))) {
+        if (init != null && kind == Kind.PARAM && (init.fields().stream().anyMatch(f -> f.name().equals(name)))) {
             return "an `init` block checks the values `" + init.name() + "` is made with and cannot change them; give the " +
                     "changed value where it is made, as in a function that returns `" +
                     init.name() +
@@ -1514,7 +1514,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return "cannot assign to `val` `" + name + "`; declare it with `var`";
     }
     private String topLevelProblem(String name) {
-        final var isFunction = Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && java.util.Objects.equals(d$1.name(), name));
+        final var isFunction = file.decls().stream().anyMatch(d -> d instanceof Decl.Function d$1 && d$1.name().equals(name));
         if (isFunction) {
             return "`" + name + "` is a function, not a variable";
         }
@@ -1684,16 +1684,16 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (symbol == null || symbol.kind() == Kind.IMPORTED) {
             return false;
         }
-        return symbol.kind() != Kind.TOP_LEVEL || (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Value d$1 && java.util.Objects.equals(d$1.name(), name)));
+        return symbol.kind() != Kind.TOP_LEVEL || (file.decls().stream().anyMatch(d -> d instanceof Decl.Value d$1 && d$1.name().equals(name)));
     }
     private void name(Expr.Name e) {
-        if (java.util.Objects.equals(e.name(), "super")) {
+        if (e.name().equals("super")) {
             error(e.pos(), ErrorCode.SYNTAX, "`super` stands only before a call of a method of the Java class the class " +
                     "extends or of an interface it implements, as in `super.read()`");
             return;
         }
         final var init = initOf;
-        if (init != null && java.util.Objects.equals(e.name(), "this")) {
+        if (init != null && e.name().equals("this")) {
             error(e.pos(), ErrorCode.SYNTAX, "`init` runs before the fields of `" + init.name() + "` are set, so it has no " +
                     "`this` yet; read the values by their names");
         }
@@ -1715,19 +1715,19 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void call(Expr.Call e) {
         final var target = e.target();
         final var init = initOf;
-        if (init != null && target == null && ((Nulls.stream(init.methods()).anyMatch(m -> m.name().equals(e.name()))) ||
-                (Nulls.stream(init.fields()).anyMatch(f -> java.util.Objects.equals(Decl.witherName(f.name()), e.name()))))) {
+        if (init != null && target == null && ((init.methods().stream().anyMatch(m -> m.name().equals(e.name()))) ||
+                (init.fields().stream().anyMatch(f -> java.util.Objects.equals(Decl.witherName(f.name()), e.name()))))) {
             error(e.pos(), ErrorCode.SYNTAX, "`" + e.name() + "` is a method of `" + init.name() + "`, which reads the fields, " +
                     "and `init` runs before they are set; call a function of the file with the values instead");
         }
         if (target != null && e.safe()) {
             warnNeverNull(target, "write `.` instead of `?.`");
         }
-        if (target instanceof Expr.Name target$1 && java.util.Objects.equals(target$1.name(), "super")) {
+        if (target instanceof Expr.Name target$1 && target$1.name().equals("super")) {
             superCall(target$1, e);
         } else if (target != null) {
             expr(target);
-        } else if (java.util.Objects.equals(e.name(), "super")) {
+        } else if (e.name().equals("super")) {
             error(e.pos(), ErrorCode.SYNTAX, "the Java class a class extends gets its arguments after the colon, as in " +
                     "`class Worker : Thread(\"w\")`; `super(...)` cannot be called");
         } else if (localLookup(e.name()) != null && !functionExists(e.name())) {
@@ -1763,12 +1763,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
      */
     private void checkLabels(Expr.Call c) {
         final var labels = c.labels();
-        final var first = Nulls.first(Nulls.nonNulls(Nulls.stream(labels).filter(l -> l != null)).iterator());
+        final var first = Nulls.first(Nulls.nonNulls(labels.stream().filter(l -> l != null)).iterator());
         if (first == null) {
             return;
         }
         final var target = c.target();
-        if (java.util.Objects.equals(c.name(), "copy") && target instanceof Expr.Name target$1 && labeledCopy(c, target$1)) {
+        if (c.name().equals("copy") && target instanceof Expr.Name target$1 && labeledCopy(c, target$1)) {
             return;
         }
         final var build = callees(c);
@@ -1848,7 +1848,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return null;
         }
         final var written = symbol.type();
-        final var typeName = (written != null ? Nulls.box(written.name()) : createdTypes.get(symbol.pos()));
+        final var typeName = (written != null ? written.name() : createdTypes.get(symbol.pos()));
         return (typeName == null ? null : typeOfBuild(typeName));
     }
     /** Whether a call runs a function, a constructor or a method of a value of the build, whatever the number of its values. */
@@ -1862,7 +1862,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** Whether the class the code tells a call runs a method or constructor of, the class created or the class or written type of the receiver, is Java. */
     private boolean callsJava(Expr.Call c) {
         final var target = c.target();
-        final var typeName = (isConstructorCall(c) ? Nulls.box(c.name()) : Nulls.box((target == null ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)))));
+        final var typeName = (isConstructorCall(c) ? c.name() : Nulls.box((target == null ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)))));
         return typeName != null && Libraries.classNamed(file, classes, typeName) != null;
     }
     private boolean isConstructorCall(Expr.Call c) {
@@ -1877,7 +1877,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var type = Nulls.map(found, $n1 -> $n1.decl());
         if (found != null && type instanceof Decl.ClassDecl type$1 && !type$1.parameters().isEmpty() && callees(c).isEmpty() &&
                 Frameworks.isEntity(found.file(), type$1, classes)) {
-            final var names = Nulls.stream(type$1.parameters()).map(Nulls.asGiven(p -> p.name())).toList();
+            final var names = type$1.parameters().stream().map(Nulls.asGiven(p -> p.name())).toList();
             error(c.pos(), ErrorCode.SYNTAX, "the constructor of `" + c.name() + "` without arguments is for JPA, which sets the " +
                     "fields after it; pass their values: `" +
                     c.name() +
@@ -1957,7 +1957,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var symbol = scope.lookup((path.contains(".") ? path.substring(0, path.indexOf('.')) : path));
         final var written = Nulls.map(symbol, $n1 -> $n1.type());
-        return (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.box(Nulls.map(written, $n2 -> $n2.name())))));
+        return (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.map(written, $n2 -> $n2.name()))));
     }
     /**
      * The class of the value of a call that a chain goes on from, as `joiner()` in `joiner().append(*parts)`: the class a
@@ -1970,7 +1970,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return null;
         }
         if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
-            return (Implementations.typeNamed(file, siblings, c.name()) != null ? Nulls.box(c.name()) : Nulls.map(Libraries.classNamed(file, classes, c.name()), $n1 -> $n1.name()));
+            return (Implementations.typeNamed(file, siblings, c.name()) != null ? c.name() : Nulls.map(Libraries.classNamed(file, classes, c.name()), $n1 -> $n1.name()));
         }
         final var receiver = (target instanceof Expr.Call target$1 ? resultClass(target$1) : null);
         final var found = (receiver == null ? null : Implementations.typeNamed(file, siblings, receiver));
@@ -2000,7 +2000,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** Whether the written result of a function is a value of the class of that name, not of a type parameter of its own. */
     private boolean returnsClass(Decl.Function f, String name) {
         final var result = f.returnType();
-        return result != null && !result.nullable() && java.util.Objects.equals(result.name(), name) && (Nulls.stream(f.typeParams()).noneMatch(p -> java.util.Objects.equals(p.name(), name)));
+        return result != null && !result.nullable() && result.name().equals(name) && (f.typeParams().stream().noneMatch(p -> p.name().equals(name)));
     }
     /**
      * `f(names)` for `fn f(vararg names: String)`: a list is not one of the values there, as Java would say too. A lone
@@ -2053,8 +2053,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return COLLECTION_TYPES.contains(e$2.type().substring(e$2.type().lastIndexOf('.') + 1));
         }
         final var target = (e instanceof Expr.Call e$3 ? e$3.target() : null);
-        return e instanceof Expr.Call e$4 && target instanceof Expr.Name target$5 && (java.util.Objects.equals(target$5.name(), "List") || java.util.Objects.equals(target$5.name(), "Set")) &&
-                (java.util.Objects.equals(e$4.name(), "of") || java.util.Objects.equals(e$4.name(), "copyOf"));
+        return e instanceof Expr.Call e$4 && target instanceof Expr.Name target$5 && (target$5.name().equals("List") || target$5.name().equals("Set")) &&
+                (e$4.name().equals("of") || e$4.name().equals("copyOf"));
     }
     /**
      * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
@@ -2068,7 +2068,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var found = Implementations.typeNamed(file, siblings, c.name());
             final var type = Nulls.map(found, $n1 -> $n1.decl());
             if (found != null && type instanceof Decl.DataClass type$1) {
-                final var names = Nulls.stream(type$1.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+                final var names = type$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
                 final var result = new ArrayList<Callee>();
                 if (type$1.fields().size() == arity) {
                     result.add(new Callee(type$1.fields(), false, names, found.file()));
@@ -2083,10 +2083,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
             if (found == null || !(type instanceof Decl.ClassDecl type$2)) {
                 return List.of();
             }
-            final var names = Nulls.stream(type$2.typeParams()).map(Nulls.asGiven(p -> p.name())).toList();
+            final var names = type$2.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
             final var result = new ArrayList<Callee>();
             if (type$2.parameters().size() == arity) {
-                result.add(new Callee(Nulls.stream(type$2.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
+                result.add(new Callee(type$2.parameters().stream().map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
                         found.file()));
             }
             for (final var k : type$2.constructors()) {
@@ -2125,19 +2125,19 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /** The type parameters a function's parameters may name: its own and its type's. */
     private List<String> typeParamNames(Decl.Function f, List<String> outer) {
         final var names = new ArrayList<String>(outer);
-        names.addAll(Nulls.stream(f.typeParams()).map(Nulls.nonNull(p -> p.name())).toList());
+        names.addAll(f.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList());
         return names;
     }
     private List<String> typeParamsOf(Decl decl) {
         switch (decl) {
             case Decl.ClassDecl decl$1 -> {
-                return Nulls.stream(decl$1.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+                return decl$1.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
             }
             case Decl.DataClass decl$2 -> {
-                return Nulls.stream(decl$2.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+                return decl$2.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
             }
             case Decl.Interface decl$3 -> {
-                return Nulls.stream(decl$3.typeParams()).map(Nulls.nonNull(p -> p.name())).toList();
+                return decl$3.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList();
             }
             default -> {
                 return List.of();
@@ -2154,8 +2154,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return file;
     }
     private boolean declares(SourceFile candidate, Decl.Function f) {
-        return Nulls.stream(candidate.decls()).anyMatch(d ->
-                java.util.Objects.equals(d, f) || (d instanceof Decl.ClassDecl d$1 && d$1.methods().contains(f)) || (d instanceof Decl.DataClass d$2 && d$2.methods().contains(f)) ||
+        return candidate.decls().stream().anyMatch(d ->
+                d.equals(f) || (d instanceof Decl.ClassDecl d$1 && d$1.methods().contains(f)) || (d instanceof Decl.DataClass d$2 && d$2.methods().contains(f)) ||
                 (d instanceof Decl.Interface d$3 && d$3.methods().contains(f)) ||
                 (d instanceof Decl.EnumDecl d$4 && d$4.methods().contains(f)));
     }
@@ -2188,13 +2188,13 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /** A value is never called with `(...)`, so `add(add)` calls the function or method `add` that a local hides. */
     private boolean functionExists(String name) {
-        if ((currentMethods.stream().anyMatch(f -> java.util.Objects.equals(f.name(), name))) ||
-                (functionsIn(file.decls()).stream().anyMatch(f -> java.util.Objects.equals(f.name(), name))) ||
-                (Nulls.stream(file.imports()).anyMatch(i -> i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), name)))) {
+        if ((currentMethods.stream().anyMatch(f -> f.name().equals(name))) ||
+                (functionsIn(file.decls()).stream().anyMatch(f -> f.name().equals(name))) ||
+                (file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), name)))) {
             return true;
         }
         final var c = currentClass;
-        return c != null && (Nulls.stream(c.supertypes()).anyMatch(t -> inheritsMethod(t, name)));
+        return c != null && (c.supertypes().stream().anyMatch(t -> inheritsMethod(t, name)));
     }
     private boolean inheritsMethod(TypeRef supertype, String name) {
         final var library = Libraries.classNamed(file, classes, supertype.name());
@@ -2307,7 +2307,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private void checkArm(Expr.Arm arm, boolean gives, boolean returns) {
         final var ifTail = !arm.body().isEmpty() && Whens.ifValues(arm.body().getLast()) != null;
-        final List<Stmt> body = (returns ? Whens.returning(arm) : arm.body());
+        final var body = (returns ? Whens.returning(arm) : arm.body());
         if (gives && !endsWithValue(arm.body()) && !ifTail && !endsWithJump(arm.body())) {
             error(arm.pos(), ErrorCode.SYNTAX, "each branch of a `when` that gives a value ends with the value");
         }
@@ -2396,7 +2396,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private String elseMessage(Expr.When w) {
-        final var booleans = Nulls.stream(w.arms()).allMatch(a -> Nulls.stream(a.conditions()).allMatch(c -> isBooleanConstant(c)));
+        final var booleans = w.arms().stream().allMatch(a -> Nulls.stream(a.conditions()).allMatch(c -> isBooleanConstant(c)));
         return (booleans ? "a `when` over `true` and `false` that gives a value still needs an `else` branch; use `if (c) a else b`" :
                 "a `when` over constants that gives a value needs an `else` branch");
     }
@@ -2428,7 +2428,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             allowed.add(c);
             allowed.add(e.name() + "." + c);
         }
-        final var covered = Nulls.stream(e.constants()).allMatch(c -> named.contains(e.name() + "." + c) || named.contains(c));
+        final var covered = e.constants().stream().allMatch(c -> named.contains(e.name() + "." + c) || named.contains(c));
         return covered && allowed.containsAll(named);
     }
     private void pipeExpr(Expr.Pipe p) {
@@ -2442,17 +2442,17 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var isLast = i == stages.size() - 1;
             final var lambda = stage.lambda();
             checkStage(stage, isLast);
-            if (java.util.Objects.equals(stage.name(), "mapResult") && lambda != null) {
+            if (stage.name().equals("mapResult") && lambda != null) {
                 mapResult(stage, lambda, (isLast ? declared : null));
             }
-            if (java.util.Objects.equals(stage.name(), "map") && lambda != null) {
+            if (stage.name().equals("map") && lambda != null) {
                 mapToResults(stage, lambda, (isLast ? declared : null));
             }
             exprs(stage.args());
             if (lambda != null) {
                 final var outerStage = valueStage;
-                valueStage = !java.util.Objects.equals(stage.name(), "forEach") && !java.util.Objects.equals(stage.name(), "peek");
-                lambdaExpr(lambda, !java.util.Objects.equals(stage.name(), "sorted"));
+                valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek");
+                lambdaExpr(lambda, !stage.name().equals("sorted"));
                 valueStage = outerStage;
             }
             i += 1;
@@ -2464,19 +2464,19 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var noArguments = STAGES_WITHOUT_ARGUMENTS.contains(name);
         final var known = STAGES_WITH_LAMBDA.contains(name) || STAGES_WITH_ARGUMENT.contains(name) ||
                 noArguments ||
-                java.util.Objects.equals(name, "sorted") ||
-                java.util.Objects.equals(name, "join");
+                name.equals("sorted") ||
+                name.equals("join");
         if (!known) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "unknown pipe stage `" + name + "`; use filter, map, flatMap, mapResult, " +
                     "peek, sorted, distinct, limit, skip, forEach, anyMatch, allMatch, noneMatch, count, first, toSet, join, " +
                     "groupBy or sum; for a maximum or another reduction use the stream: `xs.stream().max(..)`, `.reduce(..)`");
-        } else if (java.util.Objects.equals(name, "join") && (hasLambda || stage.args().size() > 1)) {
+        } else if (name.equals("join") && (hasLambda || stage.args().size() > 1)) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`join` takes the separator, if any: `|> join(\", \")`");
         } else if (STAGES_WITH_LAMBDA.contains(name) && (!hasLambda || !stage.args().isEmpty())) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`" + name + "` takes a lambda: `|> " + name + " { ... }`");
         } else if (STAGES_WITH_ARGUMENT.contains(name) && (hasLambda || stage.args().size() != 1)) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`" + name + "` takes one argument: `|> " + name + "(n)`");
-        } else if (java.util.Objects.equals(name, "sorted") && (stage.args().size() > 1 || (hasLambda && !stage.args().isEmpty()))) {
+        } else if (name.equals("sorted") && (stage.args().size() > 1 || (hasLambda && !stage.args().isEmpty()))) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`sorted` takes a comparator, `sorted(byName)`, or a lambda, `sorted { a, b -> ... }`");
         } else if ((noArguments && !stage.args().isEmpty()) || (noArguments && hasLambda)) {
             error(stage.pos(), ErrorCode.PIPE_STAGE, "`" + name + "` takes no arguments");
@@ -2625,7 +2625,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private void checkFunctionName(Decl.Function f) {
         final var signature = f.name() + "/" + f.params().size();
-        if (java.util.Objects.equals(f.name(), "Ok") || java.util.Objects.equals(f.name(), "Err")) {
+        if (f.name().equals("Ok") || f.name().equals("Err")) {
             error(f.namePos(), ErrorCode.RESERVED_NAME, "`" + f.name() + "(...)` makes a `Result`, so a function of " +
                     "this name would never be called; choose another name");
         } else if (OBJECT_METHODS.contains(signature)) {
@@ -2741,7 +2741,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (type.args().isEmpty()) {
             return type.name();
         }
-        return type.name() + "<" + String.join(", ", Nulls.stream(type.args()).map(Nulls.nonNull(a -> typeSource(a) + ((a.nullable() ? "?" : "")))).toList()) + ">";
+        return type.name() + "<" + String.join(", ", type.args().stream().map(Nulls.nonNull(a -> typeSource(a) + ((a.nullable() ? "?" : "")))).toList()) + ">";
     }
     /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */
     private void typeArgAnnotations(TypeRef type) {
@@ -2793,10 +2793,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /** `s == null` on a name that is never null is always false. */
     private void nullComparison(Expr.Binary e) {
-        if (!java.util.Objects.equals(e.op(), "==") && !java.util.Objects.equals(e.op(), "!=")) {
+        if (!e.op().equals("==") && !e.op().equals("!=")) {
             return;
         }
-        final var always = (java.util.Objects.equals(e.op(), "==") ? "false" : "true");
+        final var always = (e.op().equals("==") ? "false" : "true");
         if (isNull(e.right())) {
             warnNeverNull(e.left(), "this comparison is always " + always);
         } else if (isNull(e.left())) {
@@ -2813,11 +2813,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var own = JAVA_PRIMITIVES.get(name);
         if (own != null) {
             error(type.pos(), ErrorCode.SYNTAX, "`" + name + "` is Java's name for this type; write `" + own + "`");
-        } else if (isResult && java.util.Objects.equals(name, "void")) {
+        } else if (isResult && name.equals("void")) {
             error(type.pos(), ErrorCode.SYNTAX, "a function that returns nothing has no result type; remove `-> " + name + "`");
-        } else if (java.util.Objects.equals(name, "void")) {
+        } else if (name.equals("void")) {
             error(type.pos(), ErrorCode.SYNTAX, "`void` is not the type of a value; only Java functions return it");
-        } else if (java.util.Objects.equals(name, "Integer") && !integerAllowed) {
+        } else if (name.equals("Integer") && !integerAllowed) {
             diagnostics.add(AxlDiagnostic.warning(file.path(), type.pos().line(), type.pos().column(), ErrorCode.SYNTAX,
                     "write `Int` instead of `Integer`; they are the same type, and `Int?` allows null"));
         }
@@ -2831,7 +2831,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var owner = (dot < 0 ? null : Libraries.classNamed(file, classes, e.type().substring(0, dot)));
         final var method = e.type().substring(dot + 1);
         if (owner != null && classes.shape(owner.name() + "." + method) == null && !classes.signatures(owner.name(), method).isEmpty()) {
-            final var arguments = String.join(", ", Nulls.stream(e.typeArgs()).map(Nulls.nonNull(a -> Implementations.text(a))).toList());
+            final var arguments = String.join(", ", e.typeArgs().stream().map(Nulls.nonNull(a -> Implementations.text(a))).toList());
             final var result = classes.result(owner.name(), method, e.args().size());
             final var resultShape = (result == null ? null : classes.shape(result));
             final var simple = (result == null ? "Type" : result.substring(result.lastIndexOf(".") + 1));
@@ -2989,7 +2989,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private static boolean isNullConstant(Expr.Cond c) {
         final var constant = c.constant();
-        return constant != null && java.util.Objects.equals(constant.text(), "null");
+        return constant != null && constant.text().equals("null");
     }
     /**
      * A lone `attempt` whose handler does something, a call or a `throw`, is a statement: `{ -> attempt
@@ -3013,7 +3013,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public static boolean isWhenStatement(Expr e, boolean valueStage) {
         Nulls.param(e, "e");
         final var inner = unparenthesized(e);
-        return !valueStage && inner instanceof Expr.When inner$1 && (Nulls.stream(inner$1.arms()).allMatch(a -> runsStatements(a.body())));
+        return !valueStage && inner instanceof Expr.When inner$1 && (inner$1.arms().stream().allMatch(a -> runsStatements(a.body())));
     }
     /** A lone `if` whose branches end with values, `{ x -> if (x > 0) { "a" } else { "b" } }`, is the value as a lone `when` is. */
     public static boolean isIfValue(List<Stmt> body, boolean valueStage) {
@@ -3038,7 +3038,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     buildsResult(inner$1.otherwise());
         }
         if (inner instanceof Expr.When inner$2) {
-            return Nulls.stream(inner$2.arms()).anyMatch(a -> armBuildsResult(a));
+            return inner$2.arms().stream().anyMatch(a -> armBuildsResult(a));
         }
         return false;
     }
@@ -3048,14 +3048,14 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private static boolean isResultCall(Expr e) {
         final var inner = unparenthesized(e);
-        return inner instanceof Expr.Call inner$1 && inner$1.target() == null && (java.util.Objects.equals(inner$1.name(), "Ok") || java.util.Objects.equals(inner$1.name(), "Err"));
+        return inner instanceof Expr.Call inner$1 && inner$1.target() == null && (inner$1.name().equals("Ok") || inner$1.name().equals("Err"));
     }
     /** The index of the first label that does not name the parameter at its place, or -1 when every label does. */
     private static int labelProblem(List<Expr.@Nullable Label> labels, LabelTarget target) {
         var i = 0;
         while (i < labels.size()) {
             final var label = labels.get(i);
-            if (label != null && (i >= target.names().size() || !java.util.Objects.equals(label.name(), target.names().get(i)))) {
+            if (label != null && (i >= target.names().size() || !label.name().equals(target.names().get(i)))) {
                 return i;
             }
             i += 1;
@@ -3087,7 +3087,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return (from >= s.length() ? "" : s.substring(from));
     }
     private static boolean isMain(Decl.Function f) {
-        return java.util.Objects.equals(f.name(), "main") && f.params().isEmpty() && f.returnType() == null && !f.isPrivate();
+        return f.name().equals("main") && f.params().isEmpty() && f.returnType() == null && !f.isPrivate();
     }
     private static boolean isConstant(Expr e) {
         switch (e) {
@@ -3119,7 +3119,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private static boolean isNull(Expr e) {
         final var inner = unparenthesized(e);
-        return inner instanceof Expr.Literal inner$1 && java.util.Objects.equals(inner$1.text(), "null");
+        return inner instanceof Expr.Literal inner$1 && inner$1.text().equals("null");
     }
     private static String notNullable(String name, TypeRef type) {
         return "`" + name + "` is declared as `" + type.name() + "`, which does not allow null; declare it as `" + type.name() + "?`";
@@ -3141,7 +3141,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 return doesSomething(e$1.inner());
             }
             case Expr.Binary e$2 -> {
-                return (java.util.Objects.equals(e$2.op(), "&&") || java.util.Objects.equals(e$2.op(), "||")) && doesSomething(e$2.right());
+                return (e$2.op().equals("&&") || e$2.op().equals("||")) && doesSomething(e$2.right());
             }
             case Expr.Elvis e$3 -> {
                 return doesSomething(e$3.right());
@@ -3201,7 +3201,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return type != null && !type.nullable() && isResult(type);
     }
     private static boolean isResult(TypeRef type) {
-        return java.util.Objects.equals(type.name(), "Result") || java.util.Objects.equals(type.name(), "axl.lang.Result");
+        return type.name().equals("Result") || type.name().equals("axl.lang.Result");
     }
     private static boolean hasSafeStep(Expr e) {
         switch (e) {

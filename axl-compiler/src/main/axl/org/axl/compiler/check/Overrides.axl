@@ -69,9 +69,9 @@ fn overriddenJava(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Fu
     if (f.isPrivate) {
         return null
     }
-    val loose = (own |> filter { o -> o.name.equals(f.name) && o.params.size() == f.params.size() } |> skip(1) |> first) == null
-    val exact = methods |> filter { m -> m.method.name.equals(f.name) && sameParameters(f, m, typeParams, loose, false) } |> first
-    return exact ?: (methods |> filter { m -> m.method.name.equals(f.name) && sameParameters(f, m, typeParams, loose, true) } |> first)
+    val loose = (own |> filter { o -> o.name == f.name && o.params.size() == f.params.size() } |> skip(1) |> first) == null
+    val exact = methods |> filter { m -> m.method.name == f.name && sameParameters(f, m, typeParams, loose, false) } |> first
+    return exact ?: (methods |> filter { m -> m.method.name == f.name && sameParameters(f, m, typeParams, loose, true) } |> first)
 }
 
 /** The parameters of the method that are the `char` of the Java method it overrides, which are written `Character`. */
@@ -79,7 +79,7 @@ fn charParameters(f: Decl.Function, inherited: JavaMethod) -> Set<String> {
     val result = HashSet<String>()
     var i = 0
     while (i < f.params.size()) {
-        if (inherited.method.parameters.get(i).equals("char") && isCharacter(f.params.get(i).type)) {
+        if (inherited.method.parameters.get(i) == "char" && isCharacter(f.params.get(i).type)) {
             result.add(f.params.get(i).name)
         }
         i += 1
@@ -88,9 +88,9 @@ fn charParameters(f: Decl.Function, inherited: JavaMethod) -> Set<String> {
 }
 
 /** Whether the method gives the `char` of the Java method it overrides, written `Character`. */
-fn givesChar(f: Decl.Function, inherited: JavaMethod) -> Boolean = inherited.method.result().equals("char") && isCharacter(f.returnType)
+fn givesChar(f: Decl.Function, inherited: JavaMethod) -> Boolean = inherited.method.result() == "char" && isCharacter(f.returnType)
 
-private fn isCharacter(type: TypeRef?) -> Boolean = type != null && type.name.equals("Character") && !type.nullable
+private fn isCharacter(type: TypeRef?) -> Boolean = type != null && type.name == "Character" && !type.nullable
 
 /**
  * The warning for a public method of a class that overrides nothing although a Java supertype has a method of the same
@@ -102,14 +102,14 @@ private fn isCharacter(type: TypeRef?) -> Boolean = type != null && type.name.eq
 fn nearMiss(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Function>, typeParams: List<Decl.TypeParam>,
             fromBuild: Overridable) -> String? {
     if (f.isPrivate || !f.annotations.isEmpty() || fromBuild.values.contains(f.name) ||
-        (fromBuild.methods |> anyMatch { m -> m.method.name.equals(f.name) }) || overridesJava(f, methods, own, typeParams)) {
+        (fromBuild.methods |> anyMatch { m -> m.method.name == f.name }) || overridesJava(f, methods, own, typeParams)) {
         return null
     }
     val arity = f.params.size()
-    val sameName = methods |> filter { m -> m.method.name.equals(f.name) && m.method.parameters.size() == arity }
+    val sameName = methods |> filter { m -> m.method.name == f.name && m.method.parameters.size() == arity }
     if (!sameName.isEmpty()) {
-        val single = sameName.size() == 1 && (own |> filter { o -> o.name.equals(f.name) } |> skip(1) |> first) == null
-        if (!single || (methods |> anyMatch { m -> m.method.name.equals(f.name) && m.method.parameters.size() != arity })) {
+        val single = sameName.size() == 1 && (own |> filter { o -> o.name == f.name } |> skip(1) |> first) == null
+        if (!single || (methods |> anyMatch { m -> m.method.name == f.name && m.method.parameters.size() != arity })) {
             return null
         }
         val meant = sameName.getFirst()
@@ -117,11 +117,11 @@ fn nearMiss(f: Decl.Function, methods: List<JavaMethod>, own: List<Decl.Function
             "`, with other parameter types; declare the same types to override it, or write " + SILENCE +
             " on the method when it is not meant to"
     }
-    if (methods |> anyMatch { m -> m.method.name.equals(f.name) }) {
+    if (methods |> anyMatch { m -> m.method.name == f.name }) {
         return null
     }
     val close = methods |> filter { m -> m.method.parameters.size() == arity && closeNames(m.method.name, f.name) &&
-        (own |> noneMatch { o -> o.name.equals(m.method.name) }) && sameParameters(f, m, typeParams, true, true) &&
+        (own |> noneMatch { o -> o.name == m.method.name }) && sameParameters(f, m, typeParams, true, true) &&
         resultFits(f, m, typeParams) && !(givesValue(f) && plural(m.method.name, f.name)) } |> first
     return if (close == null) null else "`" + f.name + "` overrides nothing, and `" + simpleName(close.through.name) +
         "` has `" + close.method.name + "` with the same parameters; did you mean `" + close.method.name + "`? If not, " +
@@ -151,7 +151,7 @@ private fn resultFits(f: Decl.Function, inherited: JavaMethod, typeParams: List<
         return written == simpleName(result)
     }
     if (JAVA_PRIMITIVES.contains(result)) {
-        return written == result || NARROW_PRIMITIVES.contains(written) || (result.equals("char") && written.equals("Character"))
+        return written == result || NARROW_PRIMITIVES.contains(written) || (result == "char" && written == "Character")
     }
     return !PRIMITIVES.containsValue(written) || inherited.boxes
 }
@@ -183,7 +183,7 @@ private fn sameParameters(f: Decl.Function, inherited: JavaMethod, typeParams: L
             if (!loose || (PRIMITIVES.containsValue(written) && !inherited.boxes)) {
                 return false
             }
-        } else if (written != simpleName(m.parameters.get(i)) && !(chars && m.parameters.get(i).equals("char") && isCharacter(f.params.get(i).type))) {
+        } else if (written != simpleName(m.parameters.get(i)) && !(chars && m.parameters.get(i) == "char" && isCharacter(f.params.get(i).type))) {
             return false
         }
         i += 1
@@ -208,18 +208,18 @@ private fn parameterName(f: Decl.Function, index: Int, typeParams: List<Decl.Typ
 
 private fn erasedName(type: TypeRef, own: List<Decl.TypeParam>, outer: List<Decl.TypeParam>) -> String? {
     for (p in own) {
-        if (p.name.equals(type.name)) {
+        if (p.name == type.name) {
             val bound = p.bound
             return if (bound == null) "Object" else erasedName(bound, List.of(), outer)
         }
     }
     for (p in outer) {
-        if (p.name.equals(type.name)) {
+        if (p.name == type.name) {
             val bound = p.bound
             return if (bound == null) "Object" else erasedName(bound, List.of(), List.of())
         }
     }
-    if (type.name.equals(TypeRef.ANY)) {
+    if (type.name == TypeRef.ANY) {
         return null
     }
     val array = ARRAYS.get(type.name)

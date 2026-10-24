@@ -18,6 +18,7 @@ import java.util.function.Supplier
 import org.axl.compiler.GeneratedUnit
 import org.axl.compiler.JavaClasses.ClassShape
 import org.axl.compiler.JavaClasses.Signature
+import org.axl.compiler.JavaClasses.TypeTerm
 import org.axl.compiler.JavaTypes
 import org.axl.compiler.LineMap
 import org.axl.compiler.Options
@@ -133,7 +134,7 @@ class Generator(
 
     val declaredFunctions: Set<String> = declaredFunctionNames(file)
     // The checked exceptions of the private functions that the file only refers to, see References.
-    val referenceThrows: Map<String, List<String>> = References.referenceThrows(file, options.classes())
+    val referenceThrows: Map<String, List<String>> = References.referenceThrows(file, options.classes)
     var em: Emitter = Emitter()
 
     // Names known as another type here, with the pattern variable that holds them: `x is Circle` makes
@@ -155,7 +156,8 @@ class Generator(
     val arrayArguments: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
     // Those of them whose element class has type parameters, which a raw `new Map.Entry[0]` would lose.
     val genericArrayArguments: Set<Expr> = Collections.newSetFromMap(IdentityHashMap<Expr, Boolean>())
-    // The `vararg` parameters of the function or constructor being emitted, with the list each read of one stands for.
+    // The `vararg` parameters of the function or constructor being emitted, with the list each read of one stands for, and
+    // the parameters that are Java's `char`, with the `Character` each read stands for.
     val varargReads: HashMap<String, String> = HashMap<String, String>()
     // `attempt f() else e -> continue` at the end of a loop's body, whose `continue` Java would call redundant.
     val lastContinues: Set<Stmt> = Collections.newSetFromMap(IdentityHashMap<Stmt, Boolean>())
@@ -265,6 +267,9 @@ class Generator(
     var readsCopies: Boolean = false
     // The values of the `if`s that end branches of a `when`, `if (c) { a } else { b }`, with what the `when` does with them.
     val ifTails: IdentityHashMap<Stmt, WhenForm> = IdentityHashMap<Stmt, WhenForm>()
+    // The types that the signatures of Java methods give the parameters of the lambdas passed to them, where the parameter
+    // is not written with a type: for each parameter, null where they do not say (see typeJavaLambdas).
+    val javaLambdaTypes: IdentityHashMap<Expr.Lambda, List<TypeRef?>> = IdentityHashMap<Expr.Lambda, List<TypeRef?>>()
 
     fn emitFile() {
         val packageName = file.packageName ?: ""
@@ -331,7 +336,7 @@ class Generator(
      * class; it is a member of the class beside the interface.
      */
     private fn heldQualifier(base: Expr, name: String, code: String) -> String {
-        val held = base is Expr.Name && base.name.equals(file.className) &&
+        val held = base is Expr.Name && base.name == file.className &&
             (file.decls |> anyMatch { d -> d is Decl.Function && isHeld(d) && d.name == name })
         return if (held) holderName() else code
     }
@@ -466,7 +471,7 @@ class Generator(
     /** A data class or interface named like the file is the class of the file; the rest of the file is in it. */
     private fn typeOfFile() -> Decl? {
         for (d in file.decls) {
-            if (d.name.equals(file.className) && isTypeDecl(d)) {
+            if (d.name == file.className && isTypeDecl(d)) {
                 return d
             }
         }
@@ -522,10 +527,10 @@ class Generator(
      * interface it is `non-sealed`, which Java requires of a class that is not final there.
      */
     private fn classModifiers(classDecl: Decl.ClassDecl) -> String {
-        if (!Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())) {
+        if (!Frameworks.isOpen(file, classDecl, options.classes, options.allOpen())) {
             return "final class"
         }
-        val underSealed = Exhaustiveness.declsOf(file, options.siblings())
+        val underSealed = Exhaustiveness.declsOf(file, options.siblings)
             |> anyMatch { d -> d is Decl.Interface && d.isSealed && extendsInterface(classDecl.supertypes, d.name) }
         return if (underSealed) "non-sealed class" else "class"
     }
@@ -544,8 +549,8 @@ class Generator(
 
     /** The other types of the file are nested in the type of the file, so its header, outside its body, names them through it. */
     private fn headerType(type: TypeRef) -> TypeRef {
-        val nested = !type.name.equals(file.className) &&
-            (file.decls |> anyMatch { d -> isTypeDecl(d) && !isHeld(d) && d.name.equals(type.name) })
+        val nested = type.name != file.className &&
+            (file.decls |> anyMatch { d -> isTypeDecl(d) && !isHeld(d) && d.name == type.name })
         return TypeRef(type.pos, if (nested) file.className + "." + type.name else type.name,
             type.args |> map { t -> headerType(t) }, type.nullable, type.annotations)
     }
@@ -563,7 +568,7 @@ class Generator(
     }
 
     private fn headerValue(e: Expr) -> Expr = when (e) {
-        is Expr.Name -> if (headerType(TypeRef(e.pos, e.name, List.of(), false, List.of())).name.equals(e.name)) e
+        is Expr.Name -> if (headerType(TypeRef(e.pos, e.name, List.of(), false, List.of())).name == e.name) e
             else Name(e.pos, file.className + "." + e.name)
         is Expr.Member -> Expr.Member(e.pos, headerValue(e.target), e.name, e.safe)
         is Expr.ClassLiteral -> Expr.ClassLiteral(e.pos, headerValue(e.target))
@@ -603,9 +608,9 @@ class Generator(
         emitBodyMethods(e.supertypes, e.methods, e.isPrivate, List.of(), Set.of(),
             withThis(fieldTypes(e.fields), e.name, List.of()))
         val written = HashSet<String>()
-        for (member in Implementations.requiredValues(file, options.siblings(), e.supertypes)) {
-            val field = e.fields |> filter { f -> f.name.equals(member.name) } |> first
-            val ownMethod = e.methods |> anyMatch { m -> m.name.equals(member.name) && m.params.isEmpty() }
+        for (member in Implementations.requiredValues(file, options.siblings, e.supertypes)) {
+            val field = e.fields |> filter { f -> f.name == member.name } |> first
+            val ownMethod = e.methods |> anyMatch { m -> m.name == member.name && m.params.isEmpty() }
             if (field != null && !ownMethod && written.add(member.name)) {
                 em.line(field.pos.line, "@Override public " + javaType(memberType(field)) + " " + member.name +
                     "() { return " + member.name + "; }")
@@ -656,9 +661,9 @@ class Generator(
         val outerMembers = memberTypes
         val outerOpen = inOpenClass
         currentClass = classDecl
-        inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen())
+        inOpenClass = Frameworks.isOpen(file, classDecl, options.classes, options.allOpen())
         currentMethods = classDecl.methods
-        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl), classDecl.name,
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings, classDecl), classDecl), classDecl.name,
             classDecl.typeParams)
         inPrivateType = classDecl.isPrivate
         nullableVariables = nullableVariablesOf(classDecl.typeParams, Set.of())
@@ -670,9 +675,9 @@ class Generator(
         val inConstructor = !classDecl.parameters.isEmpty() || lifting || (superArgs != null && !superArgs.isEmpty()) ||
             !classDecl.constructors.isEmpty() || classDecl.constructorPos != null
         val outerConstructorOnly = constructorOnly
-        val required = HashSet<String>(Implementations.requiredValues(file, options.siblings(), classDecl.supertypes) |>
+        val required = HashSet<String>(Implementations.requiredValues(file, options.siblings, classDecl.supertypes) |>
             map { v -> v.name })
-        constructorOnly = Reads.constructorOnly(classDecl, file, options.siblings(), required)
+        constructorOnly = Reads.constructorOnly(classDecl, file, options.siblings, required)
         for (p in classDecl.parameters) {
             if (!constructorOnly.contains(p.name)) {
                 emitDoc(p.pos, List.of())
@@ -693,10 +698,10 @@ class Generator(
         val outerSupertypes = currentSupertypes
         val outerJava = javaOverridable
         val outerTypeParams = currentTypeParams
-        overridden = Implementations.overridable(file, options.siblings(), classDecl.supertypes)
-        requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), classDecl.supertypes)
+        overridden = Implementations.overridable(file, options.siblings, classDecl.supertypes)
+        requiredMethods = Implementations.requiredMethods(file, options.siblings, options.classes, classDecl.supertypes)
         currentSupertypes = classDecl.supertypes
-        javaOverridable = Overrides.javaMethods(file, options.siblings(), options.classes(), classDecl.supertypes)
+        javaOverridable = Overrides.javaMethods(file, options.siblings, options.classes, classDecl.supertypes)
         currentTypeParams = classDecl.typeParams
         for (method in classDecl.methods) {
             resetCounters()
@@ -778,7 +783,7 @@ class Generator(
         // The checker accepted the property, so its value tells the type: `val items = ArrayList<String>()`, or the
         // compiler does: `val pattern = Pattern.compile(regex)`. A probe takes any value until it knows.
         val init = p.init
-        val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name)
+        val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings, currentClass).get(p.name)
         val key = (currentClass?.name ?: "") + "." + p.name
         val probedType = if (probed.contains(key)) TypeRef(p.pos, "Object", List.of(), true, List.of()) else null
         val found = inferred ?: (propertyTypes.get(key) ?: probedType)
@@ -879,7 +884,7 @@ class Generator(
     private fn needsEmptyConstructor(classDecl: Decl.ClassDecl) -> Boolean {
         val superArgs = classDecl.superArgs
         return !classDecl.parameters.isEmpty() && (superArgs == null || superArgs.isEmpty()) &&
-            (classDecl.constructors |> noneMatch { k -> k.params.isEmpty() }) && Frameworks.isEntity(file, classDecl, options.classes())
+            (classDecl.constructors |> noneMatch { k -> k.params.isEmpty() }) && Frameworks.isEntity(file, classDecl, options.classes)
     }
 
     /** Protected, so that only JPA and subclasses reach it; Axolotl code does not see it. The fields JPA sets are null until then. */
@@ -911,12 +916,12 @@ class Generator(
     /** A record has a method for each field; a class gets one for each value its interfaces require. */
     private fn emitAccessors(classDecl: Decl.ClassDecl) {
         val written = HashSet<String>()
-        for (member in Implementations.requiredValues(file, options.siblings(), classDecl.supertypes)) {
+        for (member in Implementations.requiredValues(file, options.siblings, classDecl.supertypes)) {
             val property = propertyNamed(classDecl, member.name)
-            val ownMethod = classDecl.methods |> anyMatch { m -> m.name.equals(member.name) && m.params.isEmpty() }
+            val ownMethod = classDecl.methods |> anyMatch { m -> m.name == member.name && m.params.isEmpty() }
             if (property != null && !ownMethod && written.add(member.name)) {
                 // `val key: K` of `Named<Long>` is a `Long key()` in Java, which a `long` would not implement.
-                val boxed = requiredMethods |> anyMatch { r -> r.name.equals(member.name) && r.boxedParams.isEmpty() && r.boxedResult }
+                val boxed = requiredMethods |> anyMatch { r -> r.name == member.name && r.boxedParams.isEmpty() && r.boxedResult }
                 val type = if (boxed) boxedType(propertyTypeOf(property)) else javaType(propertyTypeOf(property))
                 em.line(property.pos.line, "@Override public " + type + " " + member.name + "() { return " + member.name + "; }")
             }
@@ -984,8 +989,8 @@ class Generator(
      * `@Value` or `@Property`, so these stay on the parameter.
      */
     private fn onField(a: Decl.Annotation) -> Boolean {
-        val library = Libraries.classNamed(file, options.classes(), a.name)
-        val targets = if (library == null) null else options.classes().targets(library.name)
+        val library = Libraries.classNamed(file, options.classes, a.name)
+        val targets = if (library == null) null else options.classes.targets(library.name)
         if (library == null || targets == null || !targets.contains("PARAMETER")) {
             return true
         }
@@ -993,8 +998,8 @@ class Generator(
     }
 
     private fn annotationTargets(a: Decl.Annotation) -> List<String>? {
-        val library = Libraries.classNamed(file, options.classes(), a.name)
-        return if (library == null) null else options.classes().targets(library.name)
+        val library = Libraries.classNamed(file, options.classes, a.name)
+        return if (library == null) null else options.classes.targets(library.name)
     }
 
     private fn emitDataClass(dataClass: Decl.DataClass) {
@@ -1061,7 +1066,7 @@ class Generator(
         !type.nullable && type.name != "*" && (!type.args.isEmpty() || !variables.contains(type.name))
 
     private fn boxedFieldsOf(dataClass: Decl.DataClass) -> Set<String> =
-        Implementations.boxedFields(file, options.siblings(), options.classes(), dataClass)
+        Implementations.boxedFields(file, options.siblings, options.classes, dataClass)
 
     /**
      * The checks of the fields and the `init` block in a compact constructor, then the methods, which read the fields by name
@@ -1160,7 +1165,7 @@ class Generator(
         if (!dataClass.isPrivate) {
             return dataClass.fields
         }
-        val used = References.usedNames(file, options.classes())
+        val used = References.usedNames(file, options.classes)
         return dataClass.fields |> filter { f -> used.contains(Decl.witherName(f.name)) }
     }
 
@@ -1179,10 +1184,10 @@ class Generator(
         val outerSupertypes = currentSupertypes
         val outerJava = javaOverridable
         val outerTypeParams = currentTypeParams
-        overridden = Implementations.overridable(file, options.siblings(), supertypes)
-        requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), supertypes)
+        overridden = Implementations.overridable(file, options.siblings, supertypes)
+        requiredMethods = Implementations.requiredMethods(file, options.siblings, options.classes, supertypes)
         currentSupertypes = supertypes
-        javaOverridable = Overrides.javaMethods(file, options.siblings(), options.classes(), supertypes)
+        javaOverridable = Overrides.javaMethods(file, options.siblings, options.classes, supertypes)
         currentTypeParams = typeParams
         boxedFields = boxed
         currentMethods = methods
@@ -1253,12 +1258,12 @@ class Generator(
         val outerPrivate = inPrivateType
         val outerVariables = nullableVariables
         val outerMembers = memberTypes
-        overridden = Implementations.overridable(file, options.siblings(), iface.supertypes)
-        requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), iface.supertypes)
+        overridden = Implementations.overridable(file, options.siblings, iface.supertypes)
+        requiredMethods = Implementations.requiredMethods(file, options.siblings, options.classes, iface.supertypes)
         currentMethods = iface.methods
         val values = ArrayList<Expr.Param>(iface.members)
-        for (inherited in Implementations.requiredValues(file, options.siblings(), iface.supertypes)) {
-            if (values |> noneMatch { m -> m.name.equals(inherited.name) }) {
+        for (inherited in Implementations.requiredValues(file, options.siblings, iface.supertypes)) {
+            if (values |> noneMatch { m -> m.name == inherited.name }) {
                 values.add(inherited)
             }
         }
@@ -1286,7 +1291,7 @@ class Generator(
         if (iface.isSealed) {
             return " sealed"
         }
-        val underSealed = Exhaustiveness.declsOf(file, options.siblings())
+        val underSealed = Exhaustiveness.declsOf(file, options.siblings)
             |> anyMatch { d -> d is Decl.Interface && d.isSealed && extendsInterface(iface, d.name) }
         return if (underSealed) " non-sealed" else ""
     }
@@ -1300,7 +1305,7 @@ class Generator(
             return ""
         }
         val others = ArrayList<String>()
-        for (sibling in options.siblings()) {
+        for (sibling in options.siblings) {
             if (Objects.equals(sibling.packageName, file.packageName)) {
                 for (d in sibling.decls) {
                     if (isTypeDecl(d) && extendsInterface(supertypesOf(d), iface.name)) {
@@ -1317,7 +1322,7 @@ class Generator(
         for (d in file.decls) {
             if (isTypeDecl(d) && extendsInterface(supertypesOf(d), iface.name)) {
                 // Nested in the interface, a type is named through it there.
-                val nestedInInterface = iface.name.equals(file.className) && !d.name.equals(file.className) && !isHeld(d)
+                val nestedInInterface = iface.name == file.className && d.name != file.className && !isHeld(d)
                 own.add(if (nestedInInterface) iface.name + "." + d.name else d.name)
             }
         }
@@ -1371,7 +1376,7 @@ class Generator(
         // Java's `char` has no type in Axolotl: the method that overrides one takes and gives a `Character`.
         val chars = HashSet<String>()
         for (name in javaTypes.keySet()) {
-            if ("char".equals(javaTypes.get(name))) {
+            if ("char" == javaTypes.get(name)) {
                 chars.add(name)
             }
         }
@@ -1417,7 +1422,8 @@ class Generator(
         val checks = !f.isPrivate && (isStatic || !inPrivateType)
         val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
         for (name in chars) {
-            em.line(f.pos.line, "Character " + name + " = " + name + "$;")
+            em.line(f.pos.line, "Character " + name + "$ = " + name + ";")
+            varargReads.put(name, name + "$")
         }
         if (checks) {
             val checked = f.params |> filter { p -> isChecked(memberType(p), boxed.contains(p.name), variables) && !own.contains(p.name) && !chars.contains(p.name) } |>
@@ -1438,7 +1444,7 @@ class Generator(
             openPassingOn(f.pos.line, passed)
         }
         if (exprBody != null) {
-            val line = exprBody.pos.line()
+            val line = exprBody.pos.line
             val stmt: Stmt = if (declaredReturn == null) ExprStmt(exprBody.pos, exprBody) else Return(exprBody.pos, exprBody)
             statement(stmt)
             closePassingOn(line, passed)
@@ -1462,8 +1468,8 @@ class Generator(
     private fn passedOn(f: Decl.Function) -> List<String> {
         var result: List<String>? = null
         for (type in currentSupertypes) {
-            val library = Libraries.classNamed(file, options.classes(), type.name)
-            val thrown = if (library == null) null else options.classes().thrown(library.name, f.name, f.params.size())
+            val library = Libraries.classNamed(file, options.classes, type.name)
+            val thrown = if (library == null) null else options.classes.thrown(library.name, f.name, f.params.size())
             val common = result
             if (thrown != null) {
                 result = if (common == null) thrown else common |> filter { x -> thrown.contains(x) }
@@ -1610,7 +1616,7 @@ class Generator(
     /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
     private fn listType(p: Expr.Param) -> String {
         val type = memberType(p)
-        val imported = file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name.equals(type.name) }
+        val imported = file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name == type.name }
         return javaType(if (imported) TypeRef(type.pos, "List", type.args, false, List.of()) else type)
     }
 
@@ -1624,7 +1630,7 @@ class Generator(
         if (own != null) {
             variables.addAll(own.args |> map { a -> a.name })
         }
-        return (element.args |> allMatch { a -> a.name.equals(TypeRef.ANY) }) && !variables.contains(element.name)
+        return (element.args |> allMatch { a -> a.name == TypeRef.ANY }) && !variables.contains(element.name)
     }
 
     /** `T` and `U : T?` may be null; `T : Comparable<T>` is not, as Java's null-marked `T extends Comparable<T>`. */
@@ -1759,9 +1765,9 @@ class Generator(
             return !functions.isEmpty() && (functions |> allMatch { f -> isValidator(f, type) })
         }
         val javaOwner = if (owner != null) owner else importedOwner(call.name)
-        val library = if (javaOwner == null) null else Libraries.classNamed(file, options.classes(), javaOwner)
-        val validated = if (library == null) null else options.classes().validated(library.name, call.name, arity)
-        return validated != null && (validated.isEmpty() || validated.equals(type.name) || validated.endsWith("." + type.name))
+        val library = if (javaOwner == null) null else Libraries.classNamed(file, options.classes, javaOwner)
+        val validated = if (library == null) null else options.classes.validated(library.name, call.name, arity)
+        return validated != null && (validated.isEmpty() || validated == type.name || validated.endsWith("." + type.name))
     }
 
     /**
@@ -1781,7 +1787,7 @@ class Generator(
             if (!functions.isEmpty() || owners.isEmpty()) {
                 return functions
             }
-            val siblings = options.siblings() |> filter { s -> owners.contains(qualifiedClassName(s)) }
+            val siblings = options.siblings |> filter { s -> owners.contains(qualifiedClassName(s)) }
             if (siblings.isEmpty()) {
                 return null
             }
@@ -1795,7 +1801,7 @@ class Generator(
             return functionsOf(file, name, arity)
         }
         val importedType = file.imports |> filter { i -> i.kind == Import.Kind.TYPE && i.simpleName() == owner } |> first
-        for (sibling in options.siblings()) {
+        for (sibling in options.siblings) {
             val named = if (importedType != null) importedType.name.equals(qualifiedClassName(sibling))
                 else (sibling.className == owner && samePackage(sibling)) || qualifiedClassName(sibling) == owner
             if (named) {
@@ -1812,10 +1818,10 @@ class Generator(
     }
 
     private fn functionsOf(source: SourceFile, name: String, arity: Int) -> List<Decl.Function> {
-        val own = source.className.equals(file.className) && samePackage(source)
+        val own = source.className == file.className && samePackage(source)
         val result = ArrayList<Decl.Function>()
         for (decl in source.decls) {
-            if (decl is Decl.Function && decl.name.equals(name) && Decl.takes(decl, arity) && (own || !decl.isPrivate)) {
+            if (decl is Decl.Function && decl.name == name && Decl.takes(decl, arity) && (own || !decl.isPrivate)) {
                 result.add(decl)
             }
         }
@@ -1835,7 +1841,7 @@ class Generator(
             javaType(TypeRef(taken.pos, taken.name, taken.args, false, taken.annotations)) != javaType(given)) {
             return false
         }
-        return (f.typeParams |> anyMatch { p -> p.name.equals(given.name) }) || given.name.equals(type.name)
+        return (f.typeParams |> anyMatch { p -> p.name == given.name }) || given.name == type.name
     }
 
     /** One check per parameter at the start of the body, on the line of the declaration. */
@@ -2206,13 +2212,13 @@ class Generator(
             return null
         }
         val testedName = tested.name.substring(tested.name.lastIndexOf('.') + 1)
-        val implementations = Exhaustiveness.declsOf(file, options.siblings())
+        val implementations = Exhaustiveness.declsOf(file, options.siblings)
             |> filter { d -> isTypeDecl(d) && (supertypesOf(d) |> anyMatch { t -> sameType(t.name, subject.name) }) }
             |> map { d -> d.name }
         if (implementations.size() != 2 || !implementations.contains(testedName)) {
             return null
         }
-        val otherName = if (implementations.get(0).equals(testedName)) implementations.get(1) else implementations.get(0)
+        val otherName = if (implementations.get(0) == testedName) implementations.get(1) else implementations.get(0)
         val other = TypeRef(tested.pos, otherName, List.of(), false, List.of())
         val otherDecl = declaredType(otherName)
         if (otherDecl != null && !typeParamsOf(otherDecl).isEmpty() && argumentsOf(other, subject) == null) {
@@ -2223,8 +2229,8 @@ class Generator(
 
     /** The same for a sealed type of the classpath, whose permitted classes the compiled class names. */
     private fn otherLibraryImplementation(tested: TypeRef, subject: TypeRef) -> TypeRef? {
-        val parent = Libraries.classNamed(file, options.classes(), subject.name)
-        val test = Libraries.classNamed(file, options.classes(), tested.name)
+        val parent = Libraries.classNamed(file, options.classes, subject.name)
+        val test = Libraries.classNamed(file, options.classes, tested.name)
         if (parent == null || test == null) {
             return null
         }
@@ -2234,7 +2240,7 @@ class Generator(
         }
         val otherName = if (permitted.get(0).equals(test.name)) permitted.get(1) else permitted.get(0)
         val other = TypeRef(tested.pos, otherName, List.of(), false, List.of())
-        val otherClass = Libraries.classNamed(file, options.classes(), otherName)
+        val otherClass = Libraries.classNamed(file, options.classes, otherName)
         if (otherClass == null || (!otherClass.shape.typeParameters().isEmpty() && argumentsOf(other, subject) == null)) {
             return null
         }
@@ -2535,7 +2541,7 @@ class Generator(
         em.indent()
         narrowed(narrowing, { -> emitArmBody(arm, form) })
         em.dedent()
-        em.line(if (arm.body.isEmpty()) line else arm.body.getLast().pos.line(), "}")
+        em.line(if (arm.body.isEmpty()) line else arm.body.getLast().pos.line, "}")
     }
 
     private fn emitArmBody(arm: Expr.Arm, form: WhenForm) {
@@ -2648,9 +2654,9 @@ class Generator(
                     counter + " != " + last + ", " + stepCode + ") {")
             }
         })
-        localTypes.put(loop.name, if (type == null) null else TypeRef(loop.namePos, if (type.equals("long")) "Long" else "Int", List.of(), false, List.of()))
+        localTypes.put(loop.name, if (type == null) null else TypeRef(loop.namePos, if (type == "long") "Long" else "Int", List.of(), false, List.of()))
         inLoop(label, { ->
-            if (!counter.equals(name)) {
+            if (counter != name) {
                 em.indent()
                 em.line(line, "final " + declared + " " + name + " = " + counter + ";")
                 em.dedent()
@@ -2867,7 +2873,7 @@ class Generator(
     private fn mayMixNumbers(elvis: Expr.Elvis) -> Boolean {
         val left = typeOf(elvis.left)
         val right = typeOf(elvis.right)
-        if (left != null && right != null && left.name.equals(right.name)) {
+        if (left != null && right != null && left.name == right.name) {
             return false
         }
         val leftOther = left != null && !NUMBERS.contains(left.name)
@@ -2887,7 +2893,7 @@ class Generator(
         if (inner is Expr.Elvis) {
             val left = typeOf(inner.left)
             val right = typeOf(inner.right)
-            return if (left == null || right == null || !left.name.equals(right.name)) null
+            return if (left == null || right == null || left.name != right.name) null
                 else TypeRef(left.pos, left.name, left.args, right.nullable, left.annotations)
         }
         if (inner is Expr.NotNull) {
@@ -2934,9 +2940,9 @@ class Generator(
 
     /** The file-wide inference, told the types of the locals and the ones the `is` tests around the expression gave. */
     private fn infer(e: Expr) -> TypeRef? {
-        val inference = TypeInference(file, knownTypes(), options.siblings())
+        val inference = TypeInference(file, knownTypes(), options.siblings)
         inference.methods = currentMethods
-        inference.classes = options.classes()
+        inference.classes = options.classes
         return inference.of(e)
     }
 
@@ -2978,7 +2984,7 @@ class Generator(
     }
 
     private fn commonBranchType(a: TypeRef?, b: TypeRef?, c: Expr.Conditional) -> TypeRef? {
-        val same = a != null && b != null && a.name.equals(b.name) && a.args.isEmpty() && b.args.isEmpty()
+        val same = a != null && b != null && a.name == b.name && a.args.isEmpty() && b.args.isEmpty()
         return if (a != null && same) TypeRef(a.pos, a.name, a.args, a.nullable || b!!.nullable, a.annotations)
             else infer(c)
     }
@@ -3022,7 +3028,7 @@ class Generator(
         var i = 1
         while (i < parts.size() - 1) {
             val type = typeOf(parts.get(i))
-            if (type == null || !type.nullable || !type.name.equals(first.name) || !type.args.isEmpty()) {
+            if (type == null || !type.nullable || type.name != first.name || !type.args.isEmpty()) {
                 return e
             }
             i += 1
@@ -3053,10 +3059,10 @@ class Generator(
     private fn elvisWitness(leftType: TypeRef?, right: Expr) -> String {
         val rightType = typeOf(right)
         // `m.get(k) ?: List.of()`: the fallback's type arguments come from the left side, which javac would not see.
-        if (rightType == null && leftType != null && !leftType.args.isEmpty() && !leftType.name.equals("*")) {
+        if (rightType == null && leftType != null && !leftType.args.isEmpty() && leftType.name != "*") {
             return "<" + boxedType(TypeRef(leftType.pos, leftType.name, leftType.args, false, leftType.annotations)) + ">"
         }
-        if (rightType == null || !rightType.args.isEmpty() || leftType == null || !rightType.name.equals(leftType.name)) {
+        if (rightType == null || !rightType.args.isEmpty() || leftType == null || rightType.name != leftType.name) {
             return ""
         }
         // A nullable fallback: inside an `if` or another `?:` NullAway would infer `T` from the target as not null.
@@ -3176,7 +3182,10 @@ class Generator(
         is Expr.Name -> nameCode(e, inLambda)
         is Expr.Member -> chainCode(deconstructed(flattened(e)), inLambda)
         is Expr.Call -> callExpr(e, inLambda)
-        is Expr.GenericNew -> genericNew(e, argsCode(e.args, inLambda, e.pos.line))
+        is Expr.GenericNew -> {
+            typeConstructorLambdas(e)
+            genericNew(e, argsCode(e.args, inLambda, e.pos.line))
+        }
         is Expr.MethodRef -> heldQualifier(e.target, e.name, exprIn(e.target, inLambda)) + "::" + e.name
         is Expr.ClassLiteral -> classLiteral(e)
         is Expr.NotNull -> "java.util.Objects.requireNonNull(" + exprIn(e.target, inLambda) + ")"
@@ -3250,6 +3259,7 @@ class Generator(
             return "new " + exprIn(target, inLambda) + "." + c.name + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
         }
         if (target != null) {
+            typeJavaLambdas(c)
             val chain = deconstructed(flattened(c))
             val stored = storedType
             if (stored != null && isResultType(stored) && c == storedValue) {
@@ -3354,11 +3364,11 @@ class Generator(
         if (lists.isEmpty()) {
             return
         }
-        val library = Libraries.classNamed(file, options.classes(), owner)
+        val library = Libraries.classNamed(file, options.classes, owner)
         if (library == null) {
             return
         }
-        val signatures = options.classes().signatures(library.name, name)
+        val signatures = options.classes.signatures(library.name, name)
         var i = 0
         while (i < args.size()) {
             val arg = withoutParens(args.get(i))
@@ -3406,7 +3416,7 @@ class Generator(
         for (signature in signatures) {
             val params = signature.parameters
             if (params.size() == arity && params.get(index).endsWith("[]")) {
-                val shape = options.classes().shape(params.get(index).substring(0, params.get(index).length() - 2))
+                val shape = options.classes.shape(params.get(index).substring(0, params.get(index).length() - 2))
                 return shape != null && !shape.typeParameters().isEmpty()
             }
         }
@@ -3473,7 +3483,7 @@ class Generator(
     /** `f(5)` for `fn f(x: Long?)`: Java boxes the 5 as an Integer, which is no Long; so for the values of `vararg x: Long?`. */
     private fn widenedArgs(c: Expr.Call) -> List<Expr> {
         for (decl in file.decls) {
-            if (decl is Decl.Function && decl.name.equals(c.name) && Decl.takes(decl, c.args.size()) && !c.spread) {
+            if (decl is Decl.Function && decl.name == c.name && Decl.takes(decl, c.args.size()) && !c.spread) {
                 val params = decl.params
                 val args = ArrayList<Expr>()
                 var i = 0
@@ -3503,7 +3513,7 @@ class Generator(
         val variables = HashSet<String>(nullableVariables)
         variables.addAll(functionVariables)
         variables.addAll(currentTypeParams |> map { p -> p.name })
-        return Equality(file, options.siblings(), options.classes(), variables)
+        return Equality(file, options.siblings, options.classes, variables)
     }
 
     /**
@@ -3522,8 +3532,8 @@ class Generator(
             return null
         }
         val owner = if (target is Expr.Name && isStaticName(target)) target.name else receiverType(target)?.name
-        val library = if (owner == null) null else Libraries.classNamed(file, options.classes(), owner)
-        val result = if (library == null) null else options.classes().result(library.name, call.name, call.args.size())
+        val library = if (owner == null) null else Libraries.classNamed(file, options.classes, owner)
+        val result = if (library == null) null else options.classes.result(library.name, call.name, call.args.size())
         if (result == null || result == "void") {
             return null
         }
@@ -3635,19 +3645,19 @@ class Generator(
         if (receiver == null) {
             return false
         }
-        if (Implementations.boxedResult(file, options.siblings(), options.classes(), receiver, inner.name, inner.args.size())) {
+        if (Implementations.boxedResult(file, options.siblings, options.classes, receiver, inner.name, inner.args.size())) {
             return true
         }
         if (receiver.args.isEmpty()) {
             return false
         }
-        val library = Libraries.classNamed(file, options.classes(), receiver.name)
+        val library = Libraries.classNamed(file, options.classes, receiver.name)
         return library != null && returnsTypeVariable(library.name, library.shape, inner.name, inner.args.size(), 0)
     }
 
     /** Whether the method of the class or of its supertypes with that many parameters returns a type variable. */
     private fn returnsTypeVariable(name: String, shape: ClassShape, method: String, arity: Int, depth: Int) -> Boolean {
-        val own = options.classes().methods(name) |> filter { m -> m.name == method && m.typeVariables().size() == arity }
+        val own = options.classes.methods(name) |> filter { m -> m.name == method && m.typeVariables().size() == arity }
         if (!own.isEmpty()) {
             return own |> allMatch { m -> m.typeVariable() }
         }
@@ -3655,7 +3665,7 @@ class Generator(
             return false
         }
         for (supertype in shape.supertypes) {
-            val above = options.classes().shape(supertype.name)
+            val above = options.classes.shape(supertype.name)
             if (above != null && returnsTypeVariable(supertype.name, above, method, arity, depth + 1)) {
                 return true
             }
@@ -3974,7 +3984,7 @@ class Generator(
         if (decl != null) {
             return if (typeParamsOf(decl).isEmpty()) type else null
         }
-        val library = Libraries.classNamed(file, options.classes(), type.name)
+        val library = Libraries.classNamed(file, options.classes, type.name)
         return if (library != null && library.shape.typeParameters().isEmpty()) type else null
     }
 
@@ -4094,10 +4104,10 @@ class Generator(
     private fn isCheckedException(exception: TypeRef) -> Boolean {
         val decl = declaredType(exception.name)
         if (decl is Decl.ClassDecl && decl.superArgs != null) {
-            val parent = Libraries.classNamed(file, options.classes(), decl.supertypes.getFirst().name)
+            val parent = Libraries.classNamed(file, options.classes, decl.supertypes.getFirst().name)
             return parent == null || isCheckedClass(parent.name)
         }
-        val library = Libraries.classNamed(file, options.classes(), exception.name)
+        val library = Libraries.classNamed(file, options.classes, exception.name)
         return library == null || (!CATCH_ALL.contains(library.name) && isCheckedClass(library.name))
     }
 
@@ -4109,12 +4119,12 @@ class Generator(
         if (CATCH_ALL.contains(name)) {
             return true
         }
-        val shape = options.classes().shape(name)
+        val shape = options.classes.shape(name)
         if (shape == null) {
             return true
         }
         for (supertype in shape.supertypes) {
-            val parent = options.classes().shape(supertype.name)
+            val parent = options.classes.shape(supertype.name)
             if (parent != null && !parent.isInterface()) {
                 return isCheckedClass(supertype.name)
             }
@@ -4213,7 +4223,7 @@ class Generator(
         if (decl != null) {
             return List.of()
         }
-        val library = Libraries.classNamed(file, options.classes(), tested.name)
+        val library = Libraries.classNamed(file, options.classes, tested.name)
         return if (library == null || library.shape.typeParameters().isEmpty()) List.of() else library.shape.components()
     }
 
@@ -4228,7 +4238,7 @@ class Generator(
             }
         }
         var found: Decl? = null
-        for (sibling in options.siblings()) {
+        for (sibling in options.siblings) {
             for (decl in sibling.decls) {
                 if (names(name, decl, sibling) && isTypeDecl(decl) && samePackage(sibling)) {
                     if (found != null) {
@@ -4244,7 +4254,7 @@ class Generator(
     private fn samePackage(other: SourceFile) -> Boolean {
         val own = file.packageName
         val theirs = other.packageName
-        return if (own == null) theirs == null else own.equals(theirs)
+        return if (own == null) theirs == null else own == theirs
     }
 
     /**
@@ -4301,7 +4311,7 @@ class Generator(
         }
         val decl = buildType(receiver.name)
         if (decl is Decl.DataClass) {
-            return decl.fields |> anyMatch { f -> f.name.equals(m.name) }
+            return decl.fields |> anyMatch { f -> f.name == m.name }
         }
         if (decl is Decl.Interface) {
             return hasValue(decl, m.name, HashSet<String>())
@@ -4309,7 +4319,7 @@ class Generator(
         if (decl != null) {
             return false
         }
-        val library = Libraries.classNamed(file, options.classes(), receiver.name)
+        val library = Libraries.classNamed(file, options.classes, receiver.name)
         return library != null && library.shape.components().contains(m.name)
     }
 
@@ -4321,7 +4331,7 @@ class Generator(
             return false
         }
         if (known.startsWith("!")) {
-            return known.substring(1, known.indexOf(":")).equals(m.name)
+            return known.substring(1, known.indexOf(":")) == m.name
         }
         return known.startsWith("@") && (m.name == "value" || m.name == "error") && patternVariableOf(known, m.name) != null
     }
@@ -4350,7 +4360,7 @@ class Generator(
             return known
         }
         val names = HashSet<String>()
-        val files = ArrayList<SourceFile>(options.siblings())
+        val files = ArrayList<SourceFile>(options.siblings)
         files.add(file)
         for (source in files) {
             for (decl in source.decls) {
@@ -4364,7 +4374,7 @@ class Generator(
         }
         for (i in file.imports) {
             if (i.kind == Import.Kind.TYPE) {
-                val shape = options.classes().shape(i.name)
+                val shape = options.classes.shape(i.name)
                 if (shape != null) {
                     names.addAll(shape.components())
                 }
@@ -4387,9 +4397,9 @@ class Generator(
         }
         val known = HashMap<String, TypeRef>(knownTypes())
         known.putAll(elementTypes)
-        val inference = TypeInference(file, known, options.siblings())
+        val inference = TypeInference(file, known, options.siblings)
         inference.methods = currentMethods
-        inference.classes = options.classes()
+        inference.classes = options.classes
         return inference.of(withoutParens(e))
     }
 
@@ -4430,12 +4440,15 @@ class Generator(
             return own
         }
         var qualified = name
+        // `Decl.ClassDecl` for `import org.axl.compiler.ast.Decl`: the first name is the one imported.
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
         for (i in file.imports) {
-            if (i.kind == Import.Kind.TYPE && i.simpleName() == name) {
-                qualified = i.name
+            if (i.kind == Import.Kind.TYPE && i.simpleName() == head) {
+                qualified = i.name + name.substring(head.length())
             }
         }
-        for (sibling in options.siblings()) {
+        for (sibling in options.siblings) {
             val packageName = sibling.packageName
             val prefix = if (packageName == null) "" else packageName + "."
             for (decl in sibling.decls) {
@@ -4555,7 +4568,7 @@ class Generator(
         if (decl != null) {
             return typeParamsOf(decl).size()
         }
-        val library = Libraries.classNamed(file, options.classes(), name)
+        val library = Libraries.classNamed(file, options.classes, name)
         return if (library == null) 0 else library.shape.typeParameters().size()
     }
 
@@ -4570,8 +4583,8 @@ class Generator(
             val parent = supertypesOf(decl) |> filter { t -> sameType(t.name, subject.name) && t.args.size() == subject.args.size() } |> first
             return if (parent == null) null else passedOn(typeParamsOf(decl) |> map { p -> p.name }, parent.args |> map { a -> a.name }, subject)
         }
-        val library = Libraries.classNamed(file, options.classes(), tested.name)
-        val parentLibrary = Libraries.classNamed(file, options.classes(), subject.name)
+        val library = Libraries.classNamed(file, options.classes, tested.name)
+        val parentLibrary = Libraries.classNamed(file, options.classes, subject.name)
         if (library == null || parentLibrary == null) {
             return null
         }
@@ -4720,8 +4733,8 @@ class Generator(
     }
 
     private fn inheritsMethod(supertype: TypeRef, name: String) -> Boolean {
-        val library = Libraries.classNamed(file, options.classes(), supertype.name)
-        return library != null && !options.classes().signatures(library.name, name).isEmpty()
+        val library = Libraries.classNamed(file, options.classes, supertype.name)
+        return library != null && !options.classes.signatures(library.name, name).isEmpty()
     }
 
     /**
@@ -4730,13 +4743,13 @@ class Generator(
      */
     private fn callsHiddenFunction(c: Expr.Call) -> Boolean {
         val owner = currentClass
-        if (currentMethods.isEmpty() || (owner != null && owner.name.equals(file.className))) {
+        if (currentMethods.isEmpty() || (owner != null && owner.name == file.className)) {
             return false
         }
         val arity = c.args.size()
-        val methods = currentMethods |> filter { m -> m.name.equals(c.name) }
+        val methods = currentMethods |> filter { m -> m.name == c.name }
         val method = methods |> anyMatch { m -> Decl.takes(m, arity) }
-        val function = file.decls |> anyMatch { d -> d is Decl.Function && d.name.equals(c.name) && Decl.takes(d, arity) }
+        val function = file.decls |> anyMatch { d -> d is Decl.Function && d.name == c.name && Decl.takes(d, arity) }
         return !methods.isEmpty() && !method && function
     }
 
@@ -4753,7 +4766,7 @@ class Generator(
         // Another object of the class, as in `equals`; in a class that frameworks may proxy, ProxiedFields rejects the read.
         val baseType = typeOf(base)
         val c = currentClass
-        if (c != null && !inOpenClass && baseType != null && baseType.name.equals(c.name) && !steps.isEmpty()
+        if (c != null && !inOpenClass && baseType != null && baseType.name == c.name && !steps.isEmpty()
                 && steps.getFirst().args == null && !steps.getFirst().safe && isLate(steps.getFirst().name)) {
             val name = steps.getFirst().name
             return chainFrom(lateRead(name, exprIn(base, inLambda) + "." + name), steps, 1, inLambda, startLine(base))
@@ -4894,12 +4907,148 @@ class Generator(
         for (name in hidden) {
             localTypes.put(name, null)
         }
-        val code = withTypedParams(l.params, { -> lambdaCodeIn(l) })
+        val code = withJavaTypes(l, { -> withTypedParams(l.params, { -> lambdaCodeIn(l) }) })
         for (name in hidden) {
             localTypes.remove(name)
         }
         lambdaDepth -= 1
         return code
+    }
+
+    /** Runs emit with the types that a Java method gives the parameters of a lambda known. */
+    private fn withJavaTypes(l: Expr.Lambda, emit: Supplier<String>) -> String {
+        val types = javaLambdaTypes.get(l)
+        if (types == null) {
+            return emit.get()
+        }
+        val names = if (analysis.implicitIt.contains(l)) List.of("it") else l.params |> map { p -> p.name }
+        return withJavaType(names, types, 0, emit)
+    }
+
+    private fn withJavaType(names: List<String>, types: List<TypeRef?>, index: Int, emit: Supplier<String>) -> String {
+        if (index == names.size()) {
+            return emit.get()
+        }
+        return withElement(names.get(index), types.get(index), { -> withJavaType(names, types, index + 1, emit) })
+    }
+
+    /**
+     * The lambdas without written parameter types in the calls of a chain get the types of the parameters of the functional
+     * interface that the Java method expects, with the type arguments of the receiver: `users.stream().anyMatch({ u -> ... })`
+     * takes a `User`. The receiver is a value whose type the code tells, and the methods are those of that name and number
+     * of arguments that take a functional interface of that many parameters there; when they disagree, or the type argument
+     * is not known, the parameter stays untyped. The types are nullable: Java does not say whether a value is null.
+     */
+    private fn typeJavaLambdas(e: Expr) {
+        if (e is Expr.Call) {
+            val target = e.target
+            if (target != null) {
+                typeCallLambdas(e.name, e.args, target)
+                typeJavaLambdas(target)
+            }
+        } else if (e is Expr.Member) {
+            typeJavaLambdas(e.target)
+        }
+    }
+
+    /** `TreeMap<String, Int>({ a, b -> ... })`: the type arguments are written. */
+    private fn typeConstructorLambdas(g: Expr.GenericNew) {
+        if (!g.typeArgs.isEmpty()) {
+            typeLambdasOf("<init>", g.args, TypeRef(g.pos, g.type, g.typeArgs, false, List.of()))
+        }
+    }
+
+    private fn typeCallLambdas(name: String, args: List<Expr>, target: Expr) {
+        if (isStaticName(target) || !(args |> anyMatch { a -> isUntypedLambda(withoutParens(a)) })) {
+            return
+        }
+        val receiver = receiverType(target)
+        if (receiver != null) {
+            typeLambdasOf(name, args, receiver)
+        }
+    }
+
+    private fn isUntypedLambda(a: Expr) -> Boolean = a is Expr.Lambda && !javaLambdaTypes.containsKey(a) &&
+        (analysis.implicitIt.contains(a) || (a.params |> anyMatch { p -> p.type == null }))
+
+    private fn typeLambdasOf(name: String, args: List<Expr>, receiver: TypeRef) {
+        if (receiver.args.isEmpty() || buildType(receiver.name) != null) {
+            return
+        }
+        val library = Libraries.classNamed(file, options.classes, receiver.name)
+        if (library == null) {
+            return
+        }
+        var index = 0
+        while (index < args.size()) {
+            val lambda = withoutParens(args.get(index))
+            if (lambda is Expr.Lambda && isUntypedLambda(lambda)) {
+                val count = if (analysis.implicitIt.contains(lambda)) 1 else lambda.params.size()
+                val functions = options.classes.lambdaParameters(library.name, name, args.size(), index, count)
+                if (!functions.isEmpty()) {
+                    javaLambdaTypes.put(lambda, parameterTypes(lambda, functions, receiver, count))
+                }
+            }
+            index += 1
+        }
+    }
+
+    /** The type of each parameter that every method agrees on, in the receiver's type arguments; null for one that is written. */
+    private fn parameterTypes(lambda: Expr.Lambda, functions: List<List<TypeTerm>>, receiver: TypeRef, count: Int) -> List<TypeRef?> {
+        val result = ArrayList<TypeRef?>()
+        var i = 0
+        while (i < count) {
+            val written = !analysis.implicitIt.contains(lambda) && lambda.params.get(i).type != null
+            var agreed: TypeRef? = null
+            var first = true
+            for (function in functions) {
+                val type = if (written) null else termType(function.get(i), receiver)
+                if (first) {
+                    agreed = type
+                } else if (agreed != null && (type == null || !sameRef(agreed, type))) {
+                    agreed = null
+                }
+                first = false
+            }
+            result.add(agreed)
+            i += 1
+        }
+        return result
+    }
+
+    /** The type that a parameter of the function has, nullable; a type parameter of the class is a type argument of the receiver. */
+    private fn termType(term: TypeTerm, receiver: TypeRef) -> TypeRef? {
+        val type = termArgument(term, receiver)
+        return if (type == null || type.name == TypeRef.ANY) null else TypeRef(type.pos, type.name, type.args, true, type.annotations)
+    }
+
+    private fn termArgument(term: TypeTerm, receiver: TypeRef) -> TypeRef? {
+        if (term.parameter >= 0) {
+            return if (term.parameter < receiver.args.size()) receiver.args.get(term.parameter) else null
+        }
+        val any = TypeRef(receiver.pos, TypeRef.ANY, List.of(), false, List.of())
+        if (term.isUnknown()) {
+            return any
+        }
+        val args = ArrayList<TypeRef>()
+        for (argument in term.arguments) {
+            args.add(termArgument(argument, receiver) ?: any)
+        }
+        return TypeRef(receiver.pos, term.name, args, false, List.of())
+    }
+
+    private fn sameRef(a: TypeRef, b: TypeRef) -> Boolean {
+        if (a.name != b.name || a.nullable != b.nullable || a.args.size() != b.args.size()) {
+            return false
+        }
+        var i = 0
+        while (i < a.args.size()) {
+            if (!sameRef(a.args.get(i), b.args.get(i))) {
+                return false
+            }
+            i += 1
+        }
+        return true
     }
 
     /** Runs emit with the written types of a lambda's parameters known. */
@@ -4987,14 +5136,14 @@ class Generator(
                 is Decl.EnumDecl -> decl.methods
                 else -> List.of()
             }
-            val named = methods |> filter { m -> m.name.equals(call.name) && Decl.takes(m, arity) }
+            val named = methods |> filter { m -> m.name == call.name && Decl.takes(m, arity) }
             return !named.isEmpty() && (named |> allMatch { m -> m.returnType == null })
         }
-        val library = Libraries.classNamed(file, options.classes(), type.name)
+        val library = Libraries.classNamed(file, options.classes, type.name)
         if (library == null) {
             return false
         }
-        val signatures = options.classes().signatures(library.name, call.name) |> filter { s -> s.parameters.size() == arity }
+        val signatures = options.classes.signatures(library.name, call.name) |> filter { s -> s.parameters.size() == arity }
         return !signatures.isEmpty() && (signatures |> allMatch { s -> s.returnsVoid() })
     }
 
@@ -5147,6 +5296,7 @@ class Generator(
             passArraysToConstructor(c)
             return Lifted(callCode(c, codes(operands(line, c.args))), false)
         }
+        typeJavaLambdas(c)
         return chainLifted(line, deconstructed(flattened(c)))
     }
 
@@ -5607,7 +5757,7 @@ class Generator(
             "map" -> {
                 // `val shapes: List<Shape> = xs |> map { Dot(it) }`: Java lists are invariant, so the stream maps to `Shape`s.
                 val given = analysis.mapResultTypes.get(stage)
-                val written = if (targetElement == null || targetElement.nullable || targetElement.name.equals(TypeRef.ANY)) null
+                val written = if (targetElement == null || targetElement.nullable || targetElement.name == TypeRef.ANY) null
                     else if (given != null || declaredType(targetElement.name) is Decl.Interface) targetElement else null
                 val mapped = written ?: given
                 // `val xs: List<String?> = rows |> map { it.get("a") }`: the written type lets `map` give null.
@@ -5780,7 +5930,7 @@ fn javaType(type: TypeRef) -> String = typeText(type, false)
 private fn boxedType(type: TypeRef) -> String = typeText(type, true)
 
 private fn typeText(type: TypeRef, generic: Boolean) -> String {
-    if (type.name.equals(TypeRef.ANY)) {
+    if (type.name == TypeRef.ANY) {
         return "?"
     }
     val array = ARRAY_NAMES.get(type.name)
@@ -5939,7 +6089,7 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
 
 /**
  * javaTypes: the Java types of parameters of a method that overrides one of a Java class, which are not the types written;
- * the body reads a `char` as `Character`: `char c$` and the body's `Character c = c$;`.
+ * the body reads a `char` as `Character`: `char c` and the body's `Character c$ = c;`.
  */
 private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?,
                       javaTypes: Map<String, String>) -> String {
@@ -5953,8 +6103,7 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
         val forced = javaTypes.get(p.name)
         val type = (if (forced != null) forced else if (boxed.contains(p.name)) boxedType(written) else javaType(written)) +
             (if (values) "..." else "")
-        val named = if (varargName != null && values) varargName else if ("char".equals(forced)) p.name + "$" else p.name
-        val code = annotations(p.annotations) + type + " " + named
+        val code = annotations(p.annotations) + type + " " + (if (varargName != null && values) varargName else p.name)
         if (p.pos.line > previous) {
             sb.append(if (i > 0) "," else "").append(Emitter.continued(p.pos.line, code))
             previous = p.pos.line
@@ -6000,7 +6149,7 @@ private fn wildcardArgs(args: List<TypeRef>, bounds: List<String>) -> List<TypeR
     while (i < args.size()) {
         val arg = args.get(i)
         val bound = bounds.get(i)
-        val any = arg.name.equals(TypeRef.ANY)
+        val any = arg.name == TypeRef.ANY
         if (bound.isEmpty()) {
             result.add(arg)
         } else if (bound == "?") {
@@ -6312,7 +6461,7 @@ private fn notSwitchable(text: String) -> Boolean {
 
 private fn testsType(c: Expr.Cond, subjectType: TypeRef) -> Boolean {
     val type = c.type
-    return type != null && type.name.equals(subjectType.name)
+    return type != null && type.name == subjectType.name
 }
 
 /** The value each branch of a `when` gives: its last expression, unless it throws, or those of the `if` that ends it. */

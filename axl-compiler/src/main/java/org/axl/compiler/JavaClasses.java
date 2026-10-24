@@ -77,6 +77,21 @@ public interface JavaClasses {
         }
     }
 
+    /**
+     * A type in terms of the type parameters of a class: the type parameter at that position when {@code parameter} is not
+     * negative, otherwise the class {@code name} with its {@code arguments}. Wildcards are read as their bounds; a type that
+     * is not known or not a class, such as a type variable of a method, a primitive type or an array, has the name `*`.
+     */
+    record TypeTerm(String name, int parameter, List<TypeTerm> arguments) {
+
+        /** A type that is not known. */
+        public static final TypeTerm UNKNOWN = new TypeTerm("*", -1, List.of());
+
+        public boolean isUnknown() {
+            return parameter < 0 && name.equals("*");
+        }
+    }
+
     /** The class, or null when it cannot be read. */
     ClassShape shape(String qualifiedName);
 
@@ -93,6 +108,19 @@ public interface JavaClasses {
      * and writes a lambda whose body is a `?.` call of a method without a result as a statement.
      */
     default List<Signature> signatures(String qualifiedName, String name) {
+        return List.of();
+    }
+
+    /**
+     * The types of the parameters that a lambda with {@code count} parameters gets as argument number {@code index} of the
+     * public instance methods of that name that take {@code arity} arguments (the public constructors for `<init>`), one list
+     * per such method: the parameter types of the functional interface there, in terms of the type parameters of the class,
+     * with the type arguments the class's supertypes give them. Empty when the class cannot be read or no method has a
+     * functional interface with that many parameters there. The translator gives the parameters of a lambda the types that
+     * follow from the receiver's type arguments, as `Predicate<? super T>` makes the parameter of
+     * {@code users.stream().anyMatch({ u -> ... })} a `User`.
+     */
+    default List<List<TypeTerm>> lambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
         return List.of();
     }
 

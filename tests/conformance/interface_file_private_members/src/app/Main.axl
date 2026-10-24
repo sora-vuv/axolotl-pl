@@ -1,0 +1,8 @@
+package app
+
+fn main() {
+    println(Ruler.feet().length())
+    println(Ruler.doubled(Ruler.Metre(3)))
+    println(Ruler.Metre(2).twin(Ruler.Metre(4)))
+    println(Ruler.compare())
+}

@@ -126,7 +126,7 @@ private fn validatedBean(file: SourceFile, c: Decl.ClassDecl, classes: JavaClass
 private fn canonicalName(file: SourceFile, c: Decl.ClassDecl) -> String {
     val pkg = file.packageName
     val prefix = if (pkg == null) "" else pkg + "."
-    return if (c.name.equals(file.className)) prefix + c.name else prefix + file.className + "." + c.name
+    return if (c.name == file.className) prefix + c.name else prefix + file.className + "." + c.name
 }
 
 /** A class JPA creates and fills: an entity, an embeddable or a mapped superclass. */

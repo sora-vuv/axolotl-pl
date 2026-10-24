@@ -32,7 +32,7 @@ import org.axl.compiler.ast.TypeRef;
     public Operand operand(Expr e, @Nullable TypeRef written) {
         Nulls.param(e, "e");
         final var inner = unparenthesized(e);
-        if (inner instanceof Expr.Literal inner$1 && java.util.Objects.equals(inner$1.text(), "null")) {
+        if (inner instanceof Expr.Literal inner$1 && inner$1.text().equals("null")) {
             return Operand.NULL;
         }
         final var type = typed(inner, written);
@@ -106,7 +106,7 @@ import org.axl.compiler.ast.TypeRef;
             return false;
         }
         final var inner = unparenthesized(e);
-        final var digits = (inner instanceof Expr.Unary inner$1 && java.util.Objects.equals(inner$1.op(), "-") ? unparenthesized(inner$1.operand()) : inner);
+        final var digits = (inner instanceof Expr.Unary inner$1 && inner$1.op().equals("-") ? unparenthesized(inner$1.operand()) : inner);
         return digits instanceof Expr.Literal digits$2 && digits$2.text().matches("[0-9][0-9_]*");
     }
     /** A character literal is a `Character`, which the inference of types leaves out. */

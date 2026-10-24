@@ -144,7 +144,7 @@ import org.axl.compiler.check.TypeInference;
             return true;
         }
         final var target = e.target();
-        if (target instanceof Expr.Name target$1 && java.util.Objects.equals(target$1.name(), "this")) {
+        if (target instanceof Expr.Name target$1 && target$1.name().equals("this")) {
             return java.util.Objects.equals(c, owner);
         }
         if (target instanceof Expr.Name target$2 && locals.containsKey(target$2.name()) && locals.get(target$2.name()) == null) {

@@ -420,13 +420,13 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     /** The type a file is shares its Java class with the values and functions of the file. */
     private fn checkFileTypeMembers() {
         for (decl in file.decls) {
-            if (decl is Decl.ClassDecl && decl.name.equals(file.className)) {
+            if (decl is Decl.ClassDecl && decl.name == file.className) {
                 classFileMembers(decl)
-            } else if (decl is Decl.DataClass && decl.name.equals(file.className)) {
+            } else if (decl is Decl.DataClass && decl.name == file.className) {
                 recordFileMembers(decl)
-            } else if (decl is Decl.Interface && decl.name.equals(file.className)) {
+            } else if (decl is Decl.Interface && decl.name == file.className) {
                 interfaceFileMembers(decl)
-            } else if (decl is Decl.EnumDecl && decl.name.equals(file.className)) {
+            } else if (decl is Decl.EnumDecl && decl.name == file.className) {
                 enumFileMembers(decl)
             }
         }
@@ -434,7 +434,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn enumFileMembers(e: Decl.EnumDecl) {
         for (decl in file.decls) {
-            if (decl is Decl.Function && (e.methods |> anyMatch { m -> m.name.equals(decl.name) && m.params.size() == decl.params.size() })) {
+            if (decl is Decl.Function && (e.methods |> anyMatch { m -> m.name == decl.name && m.params.size() == decl.params.size() })) {
                 error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + e.name + "`, the type of this file, has a method `" +
                     decl.name + "` with as many parameters, so a function of the file cannot have its name; rename one")
             }
@@ -445,7 +445,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn interfaceFileMembers(iface: Decl.Interface) {
         for (decl in file.decls) {
             if (decl is Decl.Function && hasSignatureLike(iface, decl)) {
-                val given = iface.methods |> anyMatch { m -> m.name.equals(decl.name) && m.params.size() == decl.params.size() &&
+                val given = iface.methods |> anyMatch { m -> m.name == decl.name && m.params.size() == decl.params.size() &&
                     Implementations.hasBody(m) }
                 error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + iface.name + "`, the type of this file, " +
                     (if (given) "has" else "requires") + " a method `" + decl.name +
@@ -455,8 +455,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn hasSignatureLike(iface: Decl.Interface, f: Decl.Function) -> Boolean =
-        (iface.methods |> anyMatch { m -> m.name.equals(f.name) && m.params.size() == f.params.size() }) ||
-            (f.params.isEmpty() && (iface.members |> anyMatch { m -> m.name.equals(f.name) }))
+        (iface.methods |> anyMatch { m -> m.name == f.name && m.params.size() == f.params.size() }) ||
+            (f.params.isEmpty() && (iface.members |> anyMatch { m -> m.name == f.name }))
 
     private fn classFileMembers(c: Decl.ClassDecl) {
         val properties = HashSet<String>()
@@ -478,7 +478,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn hasMethodLike(c: Decl.ClassDecl, f: Decl.Function) -> Boolean =
-        c.methods |> anyMatch { m -> m.name.equals(f.name) && m.params.size() == f.params.size() }
+        c.methods |> anyMatch { m -> m.name == f.name && m.params.size() == f.params.size() }
 
     private fn recordFileMembers(data: Decl.DataClass) {
         for (decl in file.decls) {
@@ -486,7 +486,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             if (accessor) {
                 error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + decl.name + "()` reads the field `" + decl.name +
                     "` of `" + data.name + "`, the type of this file; give the function another name")
-            } else if (decl is Decl.Function && (data.methods |> anyMatch { m -> m.name.equals(decl.name) && m.params.size() == decl.params.size() })) {
+            } else if (decl is Decl.Function && (data.methods |> anyMatch { m -> m.name == decl.name && m.params.size() == decl.params.size() })) {
                 error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + data.name + "`, the type of this file, has a method `" +
                     decl.name + "` with as many parameters, so a function of the file cannot have its name; rename one")
             }
@@ -550,7 +550,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val superArgs = c.superArgs
         if (superArgs != null) {
             val parent = c.supertypes.getFirst()
-            if (file.decls |> anyMatch { d -> d is Decl.Interface && d.name.equals(parent.name) }) {
+            if (file.decls |> anyMatch { d -> d is Decl.Interface && d.name == parent.name }) {
                 error(parent.pos, ErrorCode.SYNTAX, "an interface takes no `()`: `: " + parent.name + "`")
             }
             // A class that frameworks subclass is not final in Java, so javac would let it be extended.
@@ -648,7 +648,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 annotations(p.annotations)
             }
             val arity = k.args.size()
-            val others = constructors |> filter { o -> !o.pos.equals(k.pos) } |> map { o -> o.params.size() }
+            val others = constructors |> filter { o -> o.pos != k.pos } |> map { o -> o.params.size() }
             val varargs = constructors |> anyMatch { o -> o.vararg && arity >= o.params.size() - 1 }
             if (arity != primary.size() && !others.contains(arity) && k.params.size() != arity && !varargs) {
                 val names = fieldNames |> map { n -> "`" + n + "`" }
@@ -664,7 +664,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             pop()
             val types = ArrayList<TypeRef?>()
             for (p in k.params) {
-                types.add(if (k.vararg && p.equals(k.params.getLast())) Decl.elementType(p) else p.type)
+                types.add(if (k.vararg && p == k.params.getLast()) Decl.elementType(p) else p.type)
             }
             // Java's `String...` is a `String[]`, which no list parameter is.
             val earlier = taken.putIfAbsent(erasure(types, typeParams) + (if (k.vararg) "[]" else ""), k.namePos.line)
@@ -708,14 +708,14 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (k in constructors) {
             val through = ArrayList<Int>()
             var next = targets.get(k.pos)
-            while (next != null && !next.pos.equals(k.pos) && through.size() < targets.size()) {
+            while (next != null && next.pos != k.pos && through.size() < targets.size()) {
                 through.add(next.namePos.line)
                 next = targets.get(next.pos)
             }
-            if (next != null && next.pos.equals(k.pos) && through.isEmpty()) {
+            if (next != null && next.pos == k.pos && through.isEmpty()) {
                 error(k.thisPos, ErrorCode.SYNTAX, "`this(...)` calls this same constructor, so " + unset + " " +
                     "never set; pass the values to " + values + " or to another constructor")
-            } else if (next != null && next.pos.equals(k.pos)) {
+            } else if (next != null && next.pos == k.pos) {
                 val lines = through |> map { line -> "" + line }
                 val path = " through the " + (if (lines.size() == 1) "one" else "ones") + " at line " + String.join(", ", lines)
                 error(k.thisPos, ErrorCode.SYNTAX, "`this(...)` leads back to this constructor" + path + ", so " + unset +
@@ -745,7 +745,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn erasedName(type: TypeRef, typeParams: List<Decl.TypeParam>) -> String {
         for (p in typeParams) {
             val bound = p.bound
-            if (p.name.equals(type.name)) {
+            if (p.name == type.name) {
                 return if (bound == null) "Object" else erasedName(bound, typeParams)
             }
         }
@@ -819,7 +819,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     /** The methods of a data class see its fields by name, like the methods of a class. */
     private fn dataClassMethods(data: Decl.DataClass) {
         for (m in data.methods) {
-            if (m.params.isEmpty() && (data.fields |> anyMatch { f -> f.name.equals(m.name) })) {
+            if (m.params.isEmpty() && (data.fields |> anyMatch { f -> f.name == m.name })) {
                 error(m.namePos, ErrorCode.DUPLICATE_NAME, "`" + m.name + "()` already reads the field `" + m.name +
                     "` of `" + data.name + "`; give the method another name")
             }
@@ -924,14 +924,14 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn fileIsInterface() -> Boolean =
-        file.decls |> anyMatch { d -> d is Decl.Interface && d.name.equals(file.className) }
+        file.decls |> anyMatch { d -> d is Decl.Interface && d.name == file.className }
 
     private fn checkTypeName(decl: Decl) {
         val name = decl.name
         if (!Character.isUpperCase(name.charAt(0))) {
             error(decl.namePos, ErrorCode.SYNTAX, "the name of a type starts with a capital letter, as `" +
                 Character.toUpperCase(name.charAt(0)) + name.substring(1) + "`: `Name(...)` creates an object")
-        } else if (name.equals(file.className) && decl.isPrivate) {
+        } else if (name == file.className && decl.isPrivate) {
             error(decl.namePos, ErrorCode.SYNTAX, "`" + name + "` is the type of this file and cannot be private")
         } else if (SHADOWED_TYPES.contains(name)) {
             error(decl.namePos, ErrorCode.RESERVED_NAME, "a type named `" + name + "` would hide the `" + name +
@@ -997,7 +997,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             // The values of the interfaces it extends are its values too.
             val all = ArrayList<Expr.Param>(iface.members)
             for (inherited in Implementations.requiredValues(file, siblings, iface.supertypes)) {
-                if (all |> noneMatch { m -> m.name.equals(inherited.name) }) {
+                if (all |> noneMatch { m -> m.name == inherited.name }) {
                     all.add(inherited)
                 }
             }
@@ -1410,7 +1410,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val receiver = inner.target
             val shown = (if (receiver is Expr.Name) receiver.name + "." else "") + inner.name + "(...)"
             val at = receiver?.pos ?: e.pos
-            diagnostics.add(AxlDiagnostic.warning(file.path, at.line(), at.column(), ErrorCode.UNNEEDED,
+            diagnostics.add(AxlDiagnostic.warning(file.path, at.line, at.column, ErrorCode.UNNEEDED,
                 "the `Result` of `" + shown + "` is dropped; handle the `Err` (`try`, `if (r is Err)`) or keep it with `val unused = ...`"))
         }
         if (e is Expr.Try) {
@@ -1444,7 +1444,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             // Functions of a name from several files of the package are overloads.
             val imported = ArrayList<Decl.Function>()
             for (i in file.imports) {
-                if (i.kind == Import.Kind.FN && i.simpleName().equals(c.name)) {
+                if (i.kind == Import.Kind.FN && i.simpleName() == c.name) {
                     imported.addAll(functionsOfFile(i.name.substring(0, i.name.lastIndexOf('.')), c))
                 }
             }
@@ -1477,7 +1477,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val className = name.substring(dot + 1)
         for (sibling in siblings) {
             val theirs = sibling.packageName
-            val same = if (packageName == null) theirs == null else packageName.equals(theirs)
+            val same = if (packageName == null) theirs == null else packageName == theirs
             if (same && sibling.className == className) {
                 return functionsNamed(functionsIn(sibling.decls), c) |> filter { f -> !f.isPrivate }
             }
@@ -1495,9 +1495,9 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (sibling in siblings) {
             val own = file.packageName
             val theirs = sibling.packageName
-            if (if (own == null) theirs == null else own.equals(theirs)) {
+            if (if (own == null) theirs == null else own == theirs) {
                 for (decl in sibling.decls) {
-                    if (decl.name.equals(name) && isTypeDecl(decl)) {
+                    if (decl.name == name && isTypeDecl(decl)) {
                         return decl
                     }
                 }
@@ -1766,7 +1766,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn call(e: Expr.Call) {
         val target = e.target
         val init = initOf
-        if (init != null && target == null && ((init.methods |> anyMatch { m -> m.name.equals(e.name) }) ||
+        if (init != null && target == null && ((init.methods |> anyMatch { m -> m.name == e.name }) ||
                 (init.fields |> anyMatch { f -> Decl.witherName(f.name) == e.name }))) {
             error(e.pos, ErrorCode.SYNTAX, "`" + e.name + "` is a method of `" + init.name + "`, which reads the fields, " +
                 "and `init` runs before they are set; call a function of the file with the values instead")
@@ -2353,7 +2353,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn checkArm(arm: Expr.Arm, gives: Boolean, returns: Boolean) {
         // `if (c) { a } else { b }` at the end gives `a` or `b`, as a value of its own would.
         val ifTail = !arm.body.isEmpty() && Whens.ifValues(arm.body.getLast()) != null
-        val body = if (returns) Whens.returning(arm) else arm.body()
+        val body = if (returns) Whens.returning(arm) else arm.body
         if (gives && !endsWithValue(arm.body) && !ifTail && !endsWithJump(arm.body)) {
             error(arm.pos, ErrorCode.SYNTAX, "each branch of a `when` that gives a value ends with the value")
         }
@@ -2751,7 +2751,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             message = "the left side of `?:` is never null; remove `?:` and its fallback"
         }
         if (message != null) {
-            diagnostics.add(AxlDiagnostic.warning(file.path, e.left.pos.line(), e.left.pos.column(), ErrorCode.UNNEEDED, message))
+            diagnostics.add(AxlDiagnostic.warning(file.path, e.left.pos.line, e.left.pos.column, ErrorCode.UNNEEDED, message))
         }
     }
 
@@ -2774,7 +2774,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
      * rejects null first, so the validator never sees one. `@NotBlank` and `@NotEmpty` still report blank and empty values.
      */
     private fn warnUselessNotNull(list: List<Decl.Annotation>, name: String, type: TypeRef?, typeParams: List<Decl.TypeParam>, keyword: String) {
-        if (type == null || type.nullable || (typeParams |> anyMatch { p -> p.name.equals(type.name) })) {
+        if (type == null || type.nullable || (typeParams |> anyMatch { p -> p.name == type.name })) {
             return
         }
         for (a in list) {
@@ -3078,7 +3078,7 @@ private fn doesSomething(e: Expr) -> Boolean = when (e) {
 }
 
 private fn functionsNamed(functions: List<Decl.Function>, c: Expr.Call) -> List<Decl.Function> =
-    functions |> filter { f -> f.name.equals(c.name) && Decl.takes(f, c.args.size()) }
+    functions |> filter { f -> f.name == c.name && Decl.takes(f, c.args.size()) }
 
 private fn functionsIn(decls: List<Decl>) -> List<Decl.Function> {
     val result = ArrayList<Decl.Function>()

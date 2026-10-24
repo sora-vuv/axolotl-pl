@@ -1,0 +1,39 @@
+package app
+
+import java.util.List
+import model.Model
+import model.Model.Level
+import model.Model.Team
+import model.Model.User
+import model.Person
+
+// The types of other packages that the file imports are known: the fields of their data classes tell the type of both sides
+// of `==`, which then compares values.
+fn sameCity(a: User, b: User) -> Boolean = a.city == b.city
+
+fn leads(t: Team, p: Person) -> Boolean = t.lead.name == p.name
+
+fn qualified(t: Model.Team, u: Model.User) -> Boolean = t.lead.city == u.city
+
+fn twins(users: List<User>) -> Boolean =
+    users.stream().anyMatch({ a -> users.stream().anyMatch({ b -> a.name != b.name && a.city == b.city }) })
+
+fn insiders(t: Team) -> Boolean = t.members |> anyMatch { m -> m.name == t.lead.name }
+
+// An enum constant is still compared as Java's `==` does.
+fn high(l: Level, u: User) -> Boolean = l == Level.HIGH && u.city == "OSLO"
+
+fn user(name: String, city: String) -> User = User(name.toUpperCase(), city.toUpperCase())
+
+fn main() {
+    val ann = user("ann", "oslo")
+    val bob = user("bob", "oslo")
+    val team = Team(ann, List.of(bob, user("ann", "rome")))
+    println(sameCity(ann, bob))
+    println(leads(team, Person("ann".toUpperCase())))
+    println(qualified(team, bob))
+    println(twins(List.of(ann, bob)))
+    println(twins(List.of(ann, user("cid", "rome"))))
+    println(insiders(team))
+    println(high(Level.HIGH, ann))
+}

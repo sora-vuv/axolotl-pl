@@ -67,7 +67,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return of(expr$2.inner());
             }
             case Expr.Unary expr$3 -> {
-                return (java.util.Objects.equals(expr$3.op(), "!") ? simple("Boolean", expr$3.pos()) : of(expr$3.operand()));
+                return (expr$3.op().equals("!") ? simple("Boolean", expr$3.pos()) : of(expr$3.operand()));
             }
             case Expr.Binary expr$4 -> {
                 return binary(expr$4);
@@ -138,7 +138,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     }
     /** The value type of a `Result<T, E>`. */
     private @Nullable TypeRef okType(@Nullable TypeRef result) {
-        if (result == null || !(java.util.Objects.equals(result.name(), "Result") || java.util.Objects.equals(result.name(), "axl.lang.Result")) || result.args().size() != 2) {
+        if (result == null || !(result.name().equals("Result") || result.name().equals("axl.lang.Result")) || result.args().size() != 2) {
             return null;
         }
         return result.args().getFirst();
@@ -155,10 +155,10 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (text.startsWith("\"")) {
             return simple("String", l.pos());
         }
-        if (java.util.Objects.equals(text, "true") || java.util.Objects.equals(text, "false")) {
+        if (text.equals("true") || text.equals("false")) {
             return simple("Boolean", l.pos());
         }
-        if (java.util.Objects.equals(text, "null") || text.startsWith("'")) {
+        if (text.equals("null") || text.startsWith("'")) {
             return null;
         }
         final var last = Character.toLowerCase(text.charAt(text.length() - 1));
@@ -177,7 +177,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         final var left = of(b.left());
         final var right = of(b.right());
-        if (java.util.Objects.equals(b.op(), "+") && (isString(left) || isString(right))) {
+        if (b.op().equals("+") && (isString(left) || isString(right))) {
             return simple("String", b.pos());
         }
         if (left == null || right == null || !numbers.contains(left.name()) || !numbers.contains(right.name())) {
@@ -214,7 +214,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (isImportedFunction(c.name())) {
             return importedCall(c);
         }
-        if (Character.isUpperCase(c.name().charAt(0)) && !java.util.Objects.equals(c.name(), "Ok") && !java.util.Objects.equals(c.name(), "Err")) {
+        if (Character.isUpperCase(c.name().charAt(0)) && !c.name().equals("Ok") && !c.name().equals("Err")) {
             return simple(c.name(), c.pos());
         }
         return null;
@@ -227,7 +227,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         @Nullable TypeRef found = null;
         var count = 0;
         for (final var i : file.imports()) {
-            if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+            if (i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), c.name())) {
                 final var owner = i.name().substring(0, i.name().lastIndexOf("."));
                 final var sibling = Nulls.first(siblings.stream().filter(s -> qualifiedClass(s).equals(owner)).iterator());
                 if (sibling == null) {
@@ -278,34 +278,45 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             return type;
         }
         final var name = type.name();
-        final var qualified = (name.contains(".") ? null : qualifiedIn(name, owner));
-        final var imported = qualified != null && (Nulls.stream(file.imports()).anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(qualified)));
+        final var head = (name.contains(".") ? name.substring(0, name.indexOf(".")) : name);
+        final var qualifiedHead = qualifiedIn(head, owner);
+        final var qualified = (qualifiedHead == null ? null : qualifiedHead + name.substring(head.length()));
+        final var imported = qualifiedHead != null && (file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.name(), qualifiedHead)));
         final var written = (qualified == null || imported ? name : qualified);
-        return new TypeRef(type.pos(), written, Nulls.stream(type.args()).map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable(), type.annotations());
+        return new TypeRef(type.pos(), written, type.args().stream().map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable(), type.annotations());
     }
     /**
      * The qualified name of a type that a file names by its simple name: one it imports, declares inside its own class or
      * finds in another file of its package.
      */
     private @Nullable String qualifiedIn(String name, SourceFile owner) {
-        final var imported = Nulls.first(Nulls.stream(owner.imports()).filter(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), name)).iterator());
+        final var imported = Nulls.first(owner.imports().stream().filter(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), name)).iterator());
         if (imported != null) {
             return imported.name();
         }
         final var files = new ArrayList<SourceFile>(siblings);
         files.add(file);
+        final var named = (sameName(file.packageName(), owner.packageName()) ? null :
+                Nulls.first(files.stream().filter(s -> sameName(s.packageName(), owner.packageName()) && s.className().equals(name) &&
+                (Nulls.stream(s.decls()).anyMatch(d -> isType(d) && java.util.Objects.equals(d.name(), name) && (s.path().equals(owner.path()) || !d.isPrivate()))))
+                .iterator()));
+        if (named != null) {
+            final var namedPackage = named.packageName();
+            return (!java.util.Objects.equals(named.path(), owner.path()) && java.util.Objects.equals(named.path(), file.path()) ? null :
+                    ((namedPackage == null ? "" : namedPackage + ".")) + name);
+        }
         final var declaring = (nestsType(owner, name, true) ? owner :
                 Nulls.first(files.stream().filter(s -> !s.path().equals(owner.path()) && sameName(s.packageName(), owner.packageName()) &&
                 nestsType(s, name, false))
                 .iterator()));
-        if (declaring == null || (!declaring.path().equals(owner.path()) && declaring.path().equals(file.path()))) {
+        if (declaring == null || (!java.util.Objects.equals(declaring.path(), owner.path()) && java.util.Objects.equals(declaring.path(), file.path()))) {
             return null;
         }
         final var packageName = declaring.packageName();
         return ((packageName == null ? "" : packageName + ".")) + declaring.className() + "." + name;
     }
     private boolean nestsType(SourceFile source, String name, boolean own) {
-        return !name.equals(source.className()) && (Nulls.stream(source.decls()).anyMatch(d -> isType(d) && java.util.Objects.equals(d.name(), name) && (own || !d.isPrivate())));
+        return !name.equals(source.className()) && (source.decls().stream().anyMatch(d -> isType(d) && java.util.Objects.equals(d.name(), name) && (own || !d.isPrivate())));
     }
     private boolean sameName(@Nullable String a, @Nullable String b) {
         return (a == null ? b == null : java.util.Objects.equals(a, b));
@@ -316,7 +327,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             return file;
         }
         for (final var sibling : siblings) {
-            if (samePackage(sibling) && sibling.decls().contains(decl)) {
+            if (sibling.decls().contains(decl)) {
                 return sibling;
             }
         }
@@ -325,7 +336,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private boolean samePackage(SourceFile other) {
         final var own = file.packageName();
         final var theirs = other.packageName();
-        return (own == null ? Boolean.valueOf(theirs == null) : own.equals(theirs));
+        return (own == null ? theirs == null : java.util.Objects.equals(own, theirs));
     }
     /**
      * `p.x()` on a data class or class of the build, `s.length()` on a String, `System.nanoTime()`: what
@@ -363,7 +374,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (!params.isEmpty() && params.size() != receiver.args().size()) {
             return null;
         }
-        final var value = (decl instanceof Decl.Interface decl$1 && c.args().isEmpty() ? Nulls.first(Nulls.stream(decl$1.members()).filter(m -> m.name().equals(c.name())).iterator()) : null);
+        final var value = (decl instanceof Decl.Interface decl$1 && c.args().isEmpty() ? Nulls.first(decl$1.members().stream().filter(m -> m.name().equals(c.name())).iterator()) : null);
         final var valueType = Nulls.map(value, $n1 -> $n1.type());
         if (valueType != null) {
             return Implementations.substitute(asWrittenHere(valueType, declaringFile(decl)), params, receiver.args());
@@ -391,7 +402,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (!params.isEmpty() && params.size() != receiver.args().size()) {
             return null;
         }
-        final var field = Nulls.first(fieldsOf(decl).stream().filter(f -> java.util.Objects.equals(f.name(), name)).iterator());
+        final var field = Nulls.first(fieldsOf(decl).stream().filter(f -> f.name().equals(name)).iterator());
         final var type = Nulls.map(field, $n1 -> $n1.type());
         return (type == null ? null : Implementations.substitute(asWrittenHere(type, declaringFile(decl)), params, receiver.args()));
     }
@@ -411,7 +422,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 }
             }
         }
-        return null;
+        return Nulls.map(Implementations.typeNamed(file, siblings, name), $n1 -> $n1.decl());
     }
     /** A few methods of the types every program uses, typed as javac types them. */
     private @Nullable TypeRef jdkMethod(TypeRef receiver, Expr.Call c) {
@@ -419,13 +430,13 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         final var owner = simpleName(receiver.name());
         final var pos = c.pos();
         final var arity = c.args().size();
-        if (java.util.Objects.equals(name, "toString") && arity == 0) {
+        if (name.equals("toString") && arity == 0) {
             return simple("String", pos);
         }
-        if (java.util.Objects.equals(name, "hashCode") && arity == 0) {
+        if (name.equals("hashCode") && arity == 0) {
             return simple("Int", pos);
         }
-        if (java.util.Objects.equals(name, "equals") && arity == 1) {
+        if (name.equals("equals") && arity == 1) {
             return simple("Boolean", pos);
         }
         if (owner.equals("String")) {
@@ -438,45 +449,51 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             if (STRING_BOOLEANS.contains(name)) {
                 return simple("Boolean", pos);
             }
-            if (java.util.Objects.equals(name, "lines") && arity == 0) {
+            if (name.equals("lines") && arity == 0) {
                 return new TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of());
             }
-            return (java.util.Objects.equals(name, "charAt") ? simple("Character", pos) : null);
+            return (name.equals("charAt") ? simple("Character", pos) : null);
+        }
+        if (owner.equals("Stream") && STREAM_KEEPS.contains(name)) {
+            return (receiver.args().size() == 1 ? nonNull(receiver) : null);
+        }
+        if (owner.equals("Optional") && name.equals("filter")) {
+            return (receiver.args().size() == 1 ? nonNull(receiver) : null);
         }
         if (COLLECTIONS.contains(owner)) {
-            if (java.util.Objects.equals(name, "stream") && arity == 0) {
+            if (name.equals("stream") && arity == 0) {
                 return (receiver.args().size() == 1 ? new TypeRef(pos, STREAM, receiver.args(), false, List.of()) : null);
             }
-            if (java.util.Objects.equals(name, "size") || java.util.Objects.equals(name, "indexOf")) {
+            if (name.equals("size") || name.equals("indexOf")) {
                 return simple("Int", pos);
             }
-            if (java.util.Objects.equals(name, "isEmpty") || java.util.Objects.equals(name, "contains") || java.util.Objects.equals(name, "add")) {
+            if (name.equals("isEmpty") || name.equals("contains") || name.equals("add")) {
                 return simple("Boolean", pos);
             }
-            if ((java.util.Objects.equals(name, "subList") || java.util.Objects.equals(name, "reversed")) && owner.equals("List")) {
+            if ((name.equals("subList") || name.equals("reversed")) && owner.equals("List")) {
                 return nonNull(receiver);
             }
-            final var element = receiver.args().size() == 1 && arity <= 1 && (java.util.Objects.equals(name, "get") || java.util.Objects.equals(name, "getFirst") || java.util.Objects.equals(name, "getLast"));
+            final var element = receiver.args().size() == 1 && arity <= 1 && (name.equals("get") || name.equals("getFirst") || name.equals("getLast"));
             return (element ? receiver.args().getFirst() : null);
         }
         if (MAPS.contains(owner)) {
-            if (java.util.Objects.equals(name, "size")) {
+            if (name.equals("size")) {
                 return simple("Int", pos);
             }
-            if (java.util.Objects.equals(name, "isEmpty") || java.util.Objects.equals(name, "containsKey") || java.util.Objects.equals(name, "containsValue")) {
+            if (name.equals("isEmpty") || name.equals("containsKey") || name.equals("containsValue")) {
                 return simple("Boolean", pos);
             }
             if (receiver.args().size() != 2) {
                 return null;
             }
             final var value = receiver.args().get(1);
-            if (java.util.Objects.equals(name, "keySet")) {
+            if (name.equals("keySet")) {
                 return new TypeRef(pos, "Set", List.of(receiver.args().get(0)), false, List.of());
             }
-            if (java.util.Objects.equals(name, "values")) {
+            if (name.equals("values")) {
                 return new TypeRef(pos, "Collection", List.of(value), false, List.of());
             }
-            return (java.util.Objects.equals(name, "get") && arity == 1 ? new TypeRef(pos, value.name(), value.args(), true, List.of()) : null);
+            return (name.equals("get") && arity == 1 ? new TypeRef(pos, value.name(), value.args(), true, List.of()) : null);
         }
         return null;
     }
@@ -486,23 +503,23 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         final var pos = c.pos();
         final var arity = c.args().size();
         if (owner.equals("System")) {
-            if (java.util.Objects.equals(name, "nanoTime") || java.util.Objects.equals(name, "currentTimeMillis")) {
+            if (name.equals("nanoTime") || name.equals("currentTimeMillis")) {
                 return simple("Long", pos);
             }
-            if (java.util.Objects.equals(name, "lineSeparator")) {
+            if (name.equals("lineSeparator")) {
                 return simple("String", pos);
             }
-            return ((java.util.Objects.equals(name, "getProperty") || java.util.Objects.equals(name, "getenv")) && arity == 1 ? new TypeRef(pos, "String", new ArrayList<TypeRef>(), true, List.of()) : null);
+            return ((name.equals("getProperty") || name.equals("getenv")) && arity == 1 ? new TypeRef(pos, "String", new ArrayList<TypeRef>(), true, List.of()) : null);
         }
         if (owner.equals("Math")) {
             if (MATH_DOUBLES.contains(name)) {
                 return simple("Double", pos);
             }
-            if (java.util.Objects.equals(name, "round") && arity == 1) {
+            if (name.equals("round") && arity == 1) {
                 final var $t1 = Nulls.map(of(c.args().getFirst()), $n1 -> $n1.name());
                 return simple(("Float".equals($t1) ? "Int" : "Long"), pos);
             }
-            if (!(java.util.Objects.equals(name, "max") || name.equals("min") || java.util.Objects.equals(name, "abs")) || arity == 0) {
+            if (!(name.equals("max") || name.equals("min") || name.equals("abs")) || arity == 0) {
                 return null;
             }
             @Nullable TypeRef widest = null;
@@ -517,46 +534,46 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         if (owner.equals("Integer") || owner.equals("Long") || owner.equals("Float") || owner.equals("Double") || owner.equals("Boolean")) {
             final var own = (owner.equals("Integer") ? "Int" : owner);
-            if (name.startsWith("parse") || java.util.Objects.equals(name, "valueOf") || java.util.Objects.equals(name, "sum") || java.util.Objects.equals(name, "max") || java.util.Objects.equals(name, "min")) {
+            if (name.startsWith("parse") || name.equals("valueOf") || name.equals("sum") || name.equals("max") || name.equals("min")) {
                 return simple(own, pos);
             }
-            if (java.util.Objects.equals(name, "compare") || java.util.Objects.equals(name, "signum") || java.util.Objects.equals(name, "bitCount")) {
+            if (name.equals("compare") || name.equals("signum") || name.equals("bitCount")) {
                 return simple("Int", pos);
             }
-            return (java.util.Objects.equals(name, "toString") || java.util.Objects.equals(name, "toHexString") || java.util.Objects.equals(name, "toBinaryString") ? simple("String", pos) : null);
+            return (name.equals("toString") || name.equals("toHexString") || name.equals("toBinaryString") ? simple("String", pos) : null);
         }
         if (owner.equals("Character")) {
             if (name.startsWith("is")) {
                 return simple("Boolean", pos);
             }
-            if (java.util.Objects.equals(name, "toUpperCase") || java.util.Objects.equals(name, "toLowerCase") || java.util.Objects.equals(name, "valueOf")) {
+            if (name.equals("toUpperCase") || name.equals("toLowerCase") || name.equals("valueOf")) {
                 return simple("Character", pos);
             }
-            return (java.util.Objects.equals(name, "getNumericValue") || java.util.Objects.equals(name, "compare") || java.util.Objects.equals(name, "digit") ? simple("Int", pos) : null);
+            return (name.equals("getNumericValue") || name.equals("compare") || name.equals("digit") ? simple("Int", pos) : null);
         }
         if (owner.equals("String")) {
-            return (java.util.Objects.equals(name, "valueOf") || java.util.Objects.equals(name, "join") || java.util.Objects.equals(name, "format") ? simple("String", pos) : null);
+            return (name.equals("valueOf") || name.equals("join") || name.equals("format") ? simple("String", pos) : null);
         }
         if (owner.equals("Objects")) {
-            if (java.util.Objects.equals(name, "equals") || java.util.Objects.equals(name, "isNull") || java.util.Objects.equals(name, "nonNull")) {
+            if (name.equals("equals") || name.equals("isNull") || name.equals("nonNull")) {
                 return simple("Boolean", pos);
             }
-            if (java.util.Objects.equals(name, "hash") || java.util.Objects.equals(name, "hashCode")) {
+            if (name.equals("hash") || name.equals("hashCode")) {
                 return simple("Int", pos);
             }
-            if (java.util.Objects.equals(name, "toString")) {
+            if (name.equals("toString")) {
                 return simple("String", pos);
             }
-            return (java.util.Objects.equals(name, "requireNonNull") && arity >= 1 ? nonNull(of(c.args().getFirst())) : null);
+            return (name.equals("requireNonNull") && arity >= 1 ? nonNull(of(c.args().getFirst())) : null);
         }
         if (owner.equals("List") || owner.equals("Set") || owner.equals("Stream")) {
-            return (java.util.Objects.equals(name, "of") && arity > 0 ? elementsOf(owner, c.args(), pos) : null);
+            return (name.equals("of") && arity > 0 ? elementsOf(owner, c.args(), pos) : null);
         }
         if (owner.equals("Files")) {
-            if (java.util.Objects.equals(name, "lines")) {
+            if (name.equals("lines")) {
                 return new TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of());
             }
-            final var paths = java.util.Objects.equals(name, "list") || java.util.Objects.equals(name, "walk") || java.util.Objects.equals(name, "find");
+            final var paths = name.equals("list") || name.equals("walk") || name.equals("find");
             return (paths ? new TypeRef(pos, STREAM, List.of(simple("java.nio.file.Path", pos)), false, List.of()) : null);
         }
         if (VALUE_TYPES.contains(owner)) {
@@ -613,7 +630,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return decl$1.fields();
             }
             case Decl.ClassDecl decl$2 -> {
-                final var fields = new ArrayList<Expr.Param>(Nulls.stream(decl$2.parameters()).map(Nulls.nonNull(p -> new Expr.Param(p.pos(), p.name(), p.type(), List.of()))).toList());
+                final var fields = new ArrayList<Expr.Param>(decl$2.parameters().stream().map(Nulls.nonNull(p -> new Expr.Param(p.pos(), p.name(), p.type(), List.of()))).toList());
                 for (final var p : decl$2.properties()) {
                     fields.add(new Expr.Param(p.pos(), p.name(), p.type(), List.of()));
                 }
@@ -629,7 +646,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     }
     private @Nullable TypeRef topLevelValue(String name) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Value decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
+            if (decl instanceof Decl.Value decl$1 && decl$1.name().equals(name)) {
                 return value(decl$1);
             }
         }
@@ -644,6 +661,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private static final Set<String> STRING_BOOLEANS = Set.of("isEmpty", "isBlank", "startsWith", "endsWith", "contains", "equalsIgnoreCase",
             "matches", "contentEquals");
     private static final Set<String> COLLECTIONS = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Collection");
+    private static final Set<String> STREAM_KEEPS = Set.of("filter", "sorted", "distinct", "limit", "skip", "peek", "takeWhile", "dropWhile");
     private static final Set<String> MAPS = Set.of("Map", "HashMap", "LinkedHashMap", "TreeMap", "ConcurrentHashMap");
     private static final Set<String> MATH_DOUBLES = Set.of("sqrt", "pow", "floor", "ceil", "random", "log", "log10", "exp", "sin", "cos", "tan",
             "atan2", "hypot", "cbrt", "rint", "toRadians", "toDegrees");
@@ -728,7 +746,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         return true;
     }
     private static boolean isString(@Nullable TypeRef type) {
-        return type != null && (java.util.Objects.equals(type.name(), "String") || java.util.Objects.equals(type.name(), "java.lang.String"));
+        return type != null && (type.name().equals("String") || type.name().equals("java.lang.String"));
     }
     private static @Nullable TypeRef nonNull(@Nullable TypeRef type) {
         return (type == null ? null : new TypeRef(type.pos(), type.name(), type.args(), false, type.annotations()));

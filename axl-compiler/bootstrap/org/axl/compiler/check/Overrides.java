@@ -106,8 +106,8 @@ import org.axl.compiler.check.Implementations.Overridable;
             return null;
         }
         final var loose = (Nulls.first(own.stream().filter(o -> o.name().equals(f.name()) && o.params().size() == f.params().size()).skip(1).iterator())) == null;
-        final var exact = Nulls.first(methods.stream().filter(m -> m.method().name().equals(f.name()) && sameParameters(f, m, typeParams, loose, false)).iterator());
-        return Nulls.or(exact, () -> (Nulls.first(methods.stream().filter(m -> m.method().name().equals(f.name()) && sameParameters(f, m, typeParams, loose, true)).iterator())));
+        final var exact = Nulls.first(methods.stream().filter(m -> java.util.Objects.equals(m.method().name(), f.name()) && sameParameters(f, m, typeParams, loose, false)).iterator());
+        return Nulls.or(exact, () -> (Nulls.first(methods.stream().filter(m -> java.util.Objects.equals(m.method().name(), f.name()) && sameParameters(f, m, typeParams, loose, true)).iterator())));
     }
     /** The parameters of the method that are the `char` of the Java method it overrides, which are written `Character`. */
     public static Set<String> charParameters(Decl.Function f, JavaMethod inherited) {
@@ -116,7 +116,7 @@ import org.axl.compiler.check.Implementations.Overridable;
         final var result = new HashSet<String>();
         var i = 0;
         while (i < f.params().size()) {
-            if (inherited.method().parameters().get(i).equals("char") && isCharacter(f.params().get(i).type())) {
+            if (java.util.Objects.equals(inherited.method().parameters().get(i), "char") && isCharacter(f.params().get(i).type())) {
                 result.add(f.params().get(i).name());
             }
             i += 1;
@@ -127,7 +127,7 @@ import org.axl.compiler.check.Implementations.Overridable;
     public static boolean givesChar(Decl.Function f, JavaMethod inherited) {
         Nulls.param(f, "f");
         Nulls.param(inherited, "inherited");
-        return inherited.method().result().equals("char") && isCharacter(f.returnType());
+        return java.util.Objects.equals(inherited.method().result(), "char") && isCharacter(f.returnType());
     }
     private static boolean isCharacter(@Nullable TypeRef type) {
         return type != null && type.name().equals("Character") && !type.nullable();
@@ -152,10 +152,10 @@ import org.axl.compiler.check.Implementations.Overridable;
             return null;
         }
         final var arity = f.params().size();
-        final var sameName = methods.stream().filter(m -> m.method().name().equals(f.name()) && m.method().parameters().size() == arity).toList();
+        final var sameName = methods.stream().filter(m -> java.util.Objects.equals(m.method().name(), f.name()) && m.method().parameters().size() == arity).toList();
         if (!sameName.isEmpty()) {
             final var single = sameName.size() == 1 && (Nulls.first(own.stream().filter(o -> o.name().equals(f.name())).skip(1).iterator())) == null;
-            if (!single || (methods.stream().anyMatch(m -> m.method().name().equals(f.name()) && m.method().parameters().size() != arity))) {
+            if (!single || (methods.stream().anyMatch(m -> java.util.Objects.equals(m.method().name(), f.name()) && m.method().parameters().size() != arity))) {
                 return null;
             }
             final var meant = sameName.getFirst();
@@ -164,7 +164,7 @@ import org.axl.compiler.check.Implementations.Overridable;
                     SILENCE +
                     " on the method when it is not meant to";
         }
-        if (methods.stream().anyMatch(m -> m.method().name().equals(f.name()))) {
+        if (methods.stream().anyMatch(m -> java.util.Objects.equals(m.method().name(), f.name()))) {
             return null;
         }
         final var close = Nulls.first(methods.stream().filter(m -> m.method().parameters().size() == arity && closeNames(m.method().name(), f.name()) &&
@@ -204,7 +204,7 @@ import org.axl.compiler.check.Implementations.Overridable;
             return java.util.Objects.equals(written, simpleName(result));
         }
         if (JAVA_PRIMITIVES.contains(result)) {
-            return java.util.Objects.equals(written, result) || NARROW_PRIMITIVES.contains(written) || (result.equals("char") && written.equals("Character"));
+            return java.util.Objects.equals(written, result) || NARROW_PRIMITIVES.contains(written) || (java.util.Objects.equals(result, "char") && java.util.Objects.equals(written, "Character"));
         }
         return !PRIMITIVES.containsValue(written) || inherited.boxes();
     }
@@ -234,7 +234,7 @@ import org.axl.compiler.check.Implementations.Overridable;
                 if (!loose || (PRIMITIVES.containsValue(written) && !inherited.boxes())) {
                     return false;
                 }
-            } else if (!java.util.Objects.equals(written, simpleName(m.parameters().get(i))) && !(chars && m.parameters().get(i).equals("char") && isCharacter(f.params().get(i).type()))) {
+            } else if (!java.util.Objects.equals(written, simpleName(m.parameters().get(i))) && !(chars && java.util.Objects.equals(m.parameters().get(i), "char") && isCharacter(f.params().get(i).type()))) {
                 return false;
             }
             i += 1;

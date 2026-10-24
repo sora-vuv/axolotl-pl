@@ -145,7 +145,7 @@ fn declsOf(file: SourceFile, siblings: List<SourceFile>) -> List<Decl> {
 private fn samePackage(file: SourceFile, other: SourceFile) -> Boolean {
     val own = file.packageName
     val theirs = other.packageName
-    return if (own == null) theirs == null else own.equals(theirs)
+    return if (own == null) theirs == null else own == theirs
 }
 
 private fn extendsType(decl: Decl, name: String) -> Boolean =

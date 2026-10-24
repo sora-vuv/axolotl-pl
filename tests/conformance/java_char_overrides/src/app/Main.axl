@@ -2,6 +2,7 @@ package app
 
 import java.io.StringWriter
 import java.io.Writer
+import java.util.function.Supplier
 
 // Java's `char` has no type in Axolotl; a method that overrides a Java method with a `char` takes and gives a `Character`.
 class Recording(private val delegate: Appendable) : Appendable {
@@ -19,7 +20,8 @@ class Recording(private val delegate: Appendable) : Appendable {
 
     fn append(c: Character) -> Appendable {
         lastChar = c
-        delegate.append(c)
+        val again: Supplier<Character> = { -> c }
+        delegate.append(again.get())
         return this
     }
 }

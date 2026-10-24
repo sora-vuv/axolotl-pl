@@ -67,6 +67,40 @@ class JavacClassesTest {
     }
 
     @Test
+    void readsTheParametersOfTheLambdasAMethodTakes() throws Exception {
+        try (var classes = new JavacClasses(List.of(), List.of())) {
+            var element = new JavaClasses.TypeTerm("", 0, List.of());
+            var key = element;
+            var value = new JavaClasses.TypeTerm("", 1, List.of());
+            // Predicate<? super T>, a type parameter of the class
+            assertEquals(List.of(List.of(element)), classes.lambdaParameters("java.util.stream.Stream", "anyMatch", 1, 0, 1));
+            // BiConsumer<? super K, ? super V>
+            assertEquals(List.of(List.of(key, value)), classes.lambdaParameters("java.util.Map", "forEach", 1, 0, 2));
+            // declared by Collection<E>, seen through ArrayList<E>
+            assertEquals(List.of(List.of(element)), classes.lambdaParameters("java.util.ArrayList", "removeIf", 1, 0, 1));
+            // Comparator<? super E>, and not its abstract equals
+            assertEquals(List.of(List.of(element, element)), classes.lambdaParameters("java.util.List", "sort", 1, 0, 2));
+            assertEquals(List.of(List.of(key)), classes.lambdaParameters("java.util.Map", "computeIfAbsent", 2, 1, 1));
+            // a type parameter of the method is not known, one of the class is
+            var combine = classes.lambdaParameters("java.util.concurrent.CompletableFuture", "thenCombine", 2, 1, 2);
+            assertEquals(List.of(List.of(element, JavaClasses.TypeTerm.UNKNOWN)), combine);
+            assertEquals(List.of(List.of(element)), classes.lambdaParameters("java.util.Optional", "map", 1, 0, 1));
+            // a class of the signature
+            assertEquals(List.of(List.of(element, new JavaClasses.TypeTerm("java.lang.Throwable", -1, List.of()))),
+                    classes.lambdaParameters("java.util.concurrent.CompletableFuture", "handle", 1, 0, 2));
+            // the constructor of a class with a comparator
+            assertTrue(classes.lambdaParameters("java.util.TreeMap", "<init>", 1, 0, 2).contains(List.of(key, key)));
+            // no functional interface of that many parameters, a class that is not there, an index that is not a lambda
+            assertEquals(List.of(), classes.lambdaParameters("java.util.Map", "forEach", 1, 0, 1));
+            assertEquals(List.of(), classes.lambdaParameters("java.util.NoSuchClass", "forEach", 1, 0, 2));
+            assertEquals(List.of(), classes.lambdaParameters("java.util.Map", "put", 2, 0, 1));
+            // static methods and primitive parameters
+            assertEquals(List.of(), classes.lambdaParameters("java.util.Comparator", "comparing", 1, 0, 1));
+            assertEquals(List.of(List.of(JavaClasses.TypeTerm.UNKNOWN)), classes.lambdaParameters("java.util.stream.IntStream", "filter", 1, 0, 1));
+        }
+    }
+
+    @Test
     void answersTheQuestionsOfARunWithOneCompiler() throws Exception {
         JavacClasses classes = JavacClasses.perQuestion(List.of(), List.of());
         List<String> typeParameters = classes.keptOpenFor(() -> classes.shape("java.util.ArrayList").typeParameters());

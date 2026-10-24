@@ -321,7 +321,7 @@ class InitOrder(val file: SourceFile) {
         }
         for (f in functions) {
             val body = f.exprBody
-            if (f.name.equals(inner.name) && body != null && unparenthesized(body) is Expr.Lambda) {
+            if (f.name == inner.name && body != null && unparenthesized(body) is Expr.Lambda) {
                 return lambdaOf(body)
             }
         }
@@ -425,9 +425,9 @@ class InitOrder(val file: SourceFile) {
     private fn isAmbiguous(call: Expr.Call) -> Boolean {
         val c = owner
         val arity = call.args.size()
-        return c != null && c.name.equals(file.className) &&
-            (c.methods |> anyMatch { m -> m.name.equals(call.name) && m.params.size() == arity }) &&
-            (file.decls |> anyMatch { d -> d is Decl.Function && d.name.equals(call.name) && d.params.size() == arity })
+        return c != null && c.name == file.className &&
+            (c.methods |> anyMatch { m -> m.name == call.name && m.params.size() == arity }) &&
+            (file.decls |> anyMatch { d -> d is Decl.Function && d.name == call.name && d.params.size() == arity })
     }
 
     /** What calling `this::m`, `Main::m` or `box::m` runs, where the box has a class of this file. */

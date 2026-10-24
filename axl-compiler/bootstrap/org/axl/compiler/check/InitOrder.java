@@ -148,7 +148,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
             case Expr.Binary expr$9 -> {
                 names(expr$9.left(), hidden, out);
                 names(expr$9.right(), hidden, out);
-                if (java.util.Objects.equals(expr$9.op(), "+")) {
+                if (expr$9.op().equals("+")) {
                     toStringOf(expr$9.left(), hidden, out);
                     toStringOf(expr$9.right(), hidden, out);
                 }
@@ -247,7 +247,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
     }
     private Decl.@Nullable ClassDecl resultClass(String function) {
         for (final var decl : file.decls()) {
-            final var result = (decl instanceof Decl.Function decl$1 && java.util.Objects.equals(decl$1.name(), function) ? decl$1.returnType() : null);
+            final var result = (decl instanceof Decl.Function decl$1 && decl$1.name().equals(function) ? decl$1.returnType() : null);
             if (result != null) {
                 return classNamed(result.name());
             }
@@ -256,7 +256,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
     }
     private Decl.@Nullable ClassDecl valueClass(String name) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Value decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
+            if (decl instanceof Decl.Value decl$1 && decl$1.name().equals(name)) {
                 final var type = decl$1.type();
                 return (type != null ? classNamed(type.name()) : constructed(decl$1.init()));
             }
@@ -273,7 +273,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
             }
             return valueElement(inner$1.name());
         }
-        if (inner instanceof Expr.Call inner$2 && inner$2.target() != null && java.util.Objects.equals(inner$2.name(), "of") && !inner$2.args().isEmpty()) {
+        if (inner instanceof Expr.Call inner$2 && inner$2.target() != null && inner$2.name().equals("of") && !inner$2.args().isEmpty()) {
             final var first = classOf(inner$2.args().get(0), hidden);
             return (first == null ? null : first.name());
         }
@@ -281,7 +281,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
     }
     private @Nullable String valueElement(String name) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Value decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
+            if (decl instanceof Decl.Value decl$1 && decl$1.name().equals(name)) {
                 final var type = decl$1.type();
                 final var init = decl$1.init();
                 return (type != null ? elementName(type) : Nulls.box((unparenthesized(init) instanceof Expr.Name ? null : elementOf(init, Set.of()))));
@@ -335,7 +335,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
     }
     private Decl.@Nullable ClassDecl classNamed(String name) {
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.ClassDecl decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
+            if (decl instanceof Decl.ClassDecl decl$1 && decl$1.name().equals(name)) {
                 return decl$1;
             }
         }
@@ -366,7 +366,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
         final var outer = owner;
         owner = c;
         for (final var m : c.methods()) {
-            if (java.util.Objects.equals(m.name(), name) && visited.add("method " + c.name() + "." + name)) {
+            if (m.name().equals(name) && visited.add("method " + c.name() + "." + name)) {
                 body(m, out);
             }
         }
@@ -423,8 +423,8 @@ import static org.axl.compiler.check.Libraries.classNamed;
         final var c = owner;
         final var arity = call.args().size();
         return c != null && c.name().equals(file.className()) &&
-                (Nulls.stream(c.methods()).anyMatch(m -> m.name().equals(call.name()) && m.params().size() == arity)) &&
-                (Nulls.stream(file.decls()).anyMatch(d -> d instanceof Decl.Function d$1 && d$1.name().equals(call.name()) && d$1.params().size() == arity));
+                (c.methods().stream().anyMatch(m -> m.name().equals(call.name()) && m.params().size() == arity)) &&
+                (file.decls().stream().anyMatch(d -> d instanceof Decl.Function d$1 && d$1.name().equals(call.name()) && d$1.params().size() == arity));
     }
     /** What calling `this::m`, `Main::m` or `box::m` runs, where the box has a class of this file. */
     private void calledRef(Expr.MethodRef ref, Set<String> hidden, Set<String> out) {
@@ -452,13 +452,13 @@ import static org.axl.compiler.check.Libraries.classNamed;
         if (c != null) {
             for (final var p : c.properties()) {
                 final var init = p.init();
-                if (java.util.Objects.equals(p.name(), name) && init != null && visited.add("property " + c.name() + "." + name)) {
+                if (p.name().equals(name) && init != null && visited.add("property " + c.name() + "." + name)) {
                     calledValue(unparenthesized(init), out);
                 }
             }
         }
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Value decl$1 && java.util.Objects.equals(decl$1.name(), name) && visited.add("val " + name)) {
+            if (decl instanceof Decl.Value decl$1 && decl$1.name().equals(name) && visited.add("val " + name)) {
                 calledValue(unparenthesized(decl$1.init()), out);
             }
         }
@@ -514,7 +514,7 @@ import static org.axl.compiler.check.Libraries.classNamed;
         final var outer = owner;
         owner = null;
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Function decl$1 && java.util.Objects.equals(decl$1.name(), name)) {
+            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(name)) {
                 body(decl$1, out);
             }
         }
@@ -751,14 +751,14 @@ import static org.axl.compiler.check.Libraries.classNamed;
         return (type.args().isEmpty() ? null : type.args().get(type.args().size() - 1).name());
     }
     private static boolean hasMethod(Decl.ClassDecl c, String name) {
-        return Nulls.stream(c.methods()).anyMatch(m -> java.util.Objects.equals(m.name(), name));
+        return c.methods().stream().anyMatch(m -> m.name().equals(name));
     }
     private static Expr.@Nullable Lambda lambdaOf(Expr expr) {
         final var inner = unparenthesized(expr);
         return (inner instanceof Expr.Lambda inner$1 ? inner$1 : null);
     }
     private static boolean isThis(Expr expr) {
-        return expr instanceof Expr.Name expr$1 && java.util.Objects.equals(expr$1.name(), "this");
+        return expr instanceof Expr.Name expr$1 && expr$1.name().equals("this");
     }
     private static String simpleName(String name) {
         return name.substring(name.lastIndexOf('.') + 1);

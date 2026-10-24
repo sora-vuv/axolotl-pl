@@ -22,6 +22,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
+import org.axl.compiler.gen.Generator;
 
 /**
  * The classes of a file are nested in its Java class, where Java lets any of them reach the private
@@ -129,9 +130,13 @@ final class PrivateAccess implements TaskListener {
             return false;
         }
 
-        /** `private Main() {}` with nothing but static members: the generated class of the functions of `Main.axl`. */
+        /**
+         * `private Main() {}` with nothing but static members: the generated class of the functions of `Main.axl`. Not the
+         * class beside an interface, `Shape$Private`: its functions belong to the interface, and its types are the file's.
+         */
         private boolean holder(ClassTree type, TreePath path) {
-            if (!(path.getParentPath().getLeaf() instanceof CompilationUnitTree) || type.getKind() != Tree.Kind.CLASS) {
+            if (!(path.getParentPath().getLeaf() instanceof CompilationUnitTree) || type.getKind() != Tree.Kind.CLASS
+                    || type.getSimpleName().toString().endsWith(Generator.PRIVATE_TYPES)) {
                 return false;
             }
             boolean closed = false;

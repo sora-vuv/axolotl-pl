@@ -100,7 +100,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
 
     /** The type of two branches when they have the same simple type, such as `Int` and `Int?`. */
     private fn common(a: TypeRef?, b: TypeRef?) -> TypeRef? {
-        if (a == null || b == null || !a.name.equals(b.name) || !a.args.isEmpty() || !b.args.isEmpty()) {
+        if (a == null || b == null || a.name != b.name || !a.args.isEmpty() || !b.args.isEmpty()) {
             return null
         }
         return TypeRef(a.pos, a.name, a.args, a.nullable || b.nullable, a.annotations)
@@ -154,14 +154,14 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn call(c: Expr.Call) -> TypeRef? {
-        val own = methods |> filter { m -> m.name.equals(c.name) && Decl.takes(m, c.args.size()) }
+        val own = methods |> filter { m -> m.name == c.name && Decl.takes(m, c.args.size()) }
         if (!own.isEmpty()) {
             // A type parameter of the method is not a type the property can have.
             return if (own.size() == 1 && own.getFirst().typeParams.isEmpty()) own.getFirst().returnType else null
         }
         val candidates = ArrayList<Decl.Function>()
         for (decl in file.decls) {
-            if (decl is Decl.Function && decl.name.equals(c.name) && Decl.takes(decl, c.args.size())) {
+            if (decl is Decl.Function && decl.name == c.name && Decl.takes(decl, c.args.size())) {
                 candidates.add(decl)
             }
         }
@@ -188,7 +188,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         var found: TypeRef? = null
         var count = 0
         for (i in file.imports) {
-            if (i.kind == Import.Kind.FN && i.simpleName().equals(c.name)) {
+            if (i.kind == Import.Kind.FN && i.simpleName() == c.name) {
                 val owner = i.name.substring(0, i.name.lastIndexOf("."))
                 val sibling = siblings |> filter { s -> qualifiedClass(s) == owner } |> first
                 if (sibling == null) {
@@ -196,7 +196,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
                     return null
                 }
                 for (decl in sibling.decls) {
-                    if (decl is Decl.Function && !decl.isPrivate && decl.name.equals(c.name) && Decl.takes(decl, c.args.size())) {
+                    if (decl is Decl.Function && !decl.isPrivate && decl.name == c.name && Decl.takes(decl, c.args.size())) {
                         count += 1
                         val type = decl.returnType
                         // A type parameter of the function is not a type the value can have.
@@ -220,10 +220,10 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return null
         }
         for (sibling in siblings) {
-            if (sibling.className.equals(target.name) && samePackage(sibling)) {
+            if (sibling.className == target.name && samePackage(sibling)) {
                 val candidates = ArrayList<Decl.Function>()
                 for (decl in sibling.decls) {
-                    if (decl is Decl.Function && !decl.isPrivate && decl.name.equals(c.name) && Decl.takes(decl, c.args.size())) {
+                    if (decl is Decl.Function && !decl.isPrivate && decl.name == c.name && Decl.takes(decl, c.args.size())) {
                         candidates.add(decl)
                     }
                 }
@@ -241,12 +241,15 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
      * `java.util.List<String>` for `List<String>`.
      */
     private fn asWrittenHere(type: TypeRef, owner: SourceFile) -> TypeRef {
-        if (owner.path.equals(file.path)) {
+        if (owner.path == file.path) {
             return type
         }
         val name = type.name
-        val qualified = if (name.contains(".")) null else qualifiedIn(name, owner)
-        val imported = qualified != null && (file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name.equals(qualified) })
+        // `Expr.Param` of a file that imports `Expr`: the first name is the one that stands for a type.
+        val head = if (name.contains(".")) name.substring(0, name.indexOf(".")) else name
+        val qualifiedHead = qualifiedIn(head, owner)
+        val qualified = if (qualifiedHead == null) null else qualifiedHead + name.substring(head.length())
+        val imported = qualifiedHead != null && (file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name == qualifiedHead })
         val written = if (qualified == null || imported) name else qualified
         return TypeRef(type.pos, written, type.args |> map { a -> asWrittenHere(a, owner) }, type.nullable, type.annotations)
     }
@@ -262,11 +265,20 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         }
         val files = ArrayList<SourceFile>(siblings)
         files.add(file)
+        // The type that a file is named for is not nested in anything: `Pos` of `Pos.axl`. In another package it needs one.
+        val named = if (sameName(file.packageName, owner.packageName)) null
+            else files |> filter { s -> sameName(s.packageName, owner.packageName) && s.className == name &&
+            (s.decls |> anyMatch { d -> isType(d) && d.name == name && (s.path == owner.path || !d.isPrivate) }) } |> first
+        if (named != null) {
+            val namedPackage = named.packageName
+            return if (named.path != owner.path && named.path == file.path) null
+                else (if (namedPackage == null) "" else namedPackage + ".") + name
+        }
         val declaring = if (nestsType(owner, name, true)) owner
-            else files |> filter { s -> !s.path.equals(owner.path) && sameName(s.packageName, owner.packageName) &&
+            else files |> filter { s -> s.path != owner.path && sameName(s.packageName, owner.packageName) &&
                 nestsType(s, name, false) } |> first
         // A type of this file needs no package.
-        if (declaring == null || (!declaring.path.equals(owner.path) && declaring.path.equals(file.path))) {
+        if (declaring == null || (declaring.path != owner.path && declaring.path == file.path)) {
             return null
         }
         val packageName = declaring.packageName
@@ -284,7 +296,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return file
         }
         for (sibling in siblings) {
-            if (samePackage(sibling) && sibling.decls.contains(decl)) {
+            if (sibling.decls.contains(decl)) {
                 return sibling
             }
         }
@@ -294,7 +306,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     private fn samePackage(other: SourceFile) -> Boolean {
         val own = file.packageName
         val theirs = other.packageName
-        return if (own == null) theirs == null else own.equals(theirs)
+        return if (own == null) theirs == null else own == theirs
     }
 
     /**
@@ -336,7 +348,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return null
         }
         // `q.left()` for `val left: T` of the interface.
-        val value = if (decl is Decl.Interface && c.args.isEmpty()) decl.members |> filter { m -> m.name.equals(c.name) } |> first else null
+        val value = if (decl is Decl.Interface && c.args.isEmpty()) decl.members |> filter { m -> m.name == c.name } |> first else null
         val valueType = value?.type
         if (valueType != null) {
             return Implementations.substitute(asWrittenHere(valueType, declaringFile(decl)), params, receiver.args)
@@ -347,7 +359,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             is Decl.Interface -> decl.methods
             else -> List.of()
         }
-        val named = methods |> filter { m -> m.name.equals(c.name) && Decl.takes(m, c.args.size()) }
+        val named = methods |> filter { m -> m.name == c.name && Decl.takes(m, c.args.size()) }
         // A type parameter of the method is not a type the property can have.
         if (named.size() != 1 || !named.getFirst().typeParams.isEmpty()) {
             return null
@@ -387,7 +399,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
                 }
             }
         }
-        return null
+        return Implementations.typeNamed(file, siblings, name)?.decl
     }
 
     /** A few methods of the types every program uses, typed as javac types them. */
@@ -419,6 +431,12 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
                 return TypeRef(pos, STREAM, List.of(simple("String", pos)), false, List.of())
             }
             return if (name == "charAt") simple("Character", pos) else null
+        }
+        if (owner == "Stream" && STREAM_KEEPS.contains(name)) {
+            return if (receiver.args.size() == 1) nonNull(receiver) else null
+        }
+        if (owner == "Optional" && name == "filter") {
+            return if (receiver.args.size() == 1) nonNull(receiver) else null
         }
         if (COLLECTIONS.contains(owner)) {
             if (name == "stream" && arity == 0) {
@@ -479,7 +497,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             if (name == "round" && arity == 1) {
                 return simple(if ("Float".equals(of(c.args.getFirst())?.name)) "Int" else "Long", pos)
             }
-            if (!(name == "max" || name.equals("min") || name == "abs") || arity == 0) {
+            if (!(name == "max" || name == "min" || name == "abs") || arity == 0) {
                 return null
             }
             var widest: TypeRef? = null
@@ -617,6 +635,8 @@ private val STRING_INTS: Set<String> = Set.of("length", "indexOf", "lastIndexOf"
 private val STRING_BOOLEANS: Set<String> = Set.of("isEmpty", "isBlank", "startsWith", "endsWith", "contains", "equalsIgnoreCase",
     "matches", "contentEquals")
 private val COLLECTIONS: Set<String> = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Collection")
+// The methods of a stream that give a stream of the same elements.
+private val STREAM_KEEPS: Set<String> = Set.of("filter", "sorted", "distinct", "limit", "skip", "peek", "takeWhile", "dropWhile")
 private val MAPS: Set<String> = Set.of("Map", "HashMap", "LinkedHashMap", "TreeMap", "ConcurrentHashMap")
 private val MATH_DOUBLES: Set<String> = Set.of("sqrt", "pow", "floor", "ceil", "random", "log", "log10", "exp", "sin", "cos", "tan",
     "atan2", "hypot", "cbrt", "rint", "toRadians", "toDegrees")
@@ -679,7 +699,7 @@ fn propertyTypes(file: SourceFile, siblings: List<SourceFile>, c: Decl.ClassDecl
 }
 
 private fn sameType(a: TypeRef, b: TypeRef) -> Boolean {
-    if (!a.name.equals(b.name) || a.args.size() != b.args.size()) {
+    if (a.name != b.name || a.args.size() != b.args.size()) {
         return false
     }
     var i = 0

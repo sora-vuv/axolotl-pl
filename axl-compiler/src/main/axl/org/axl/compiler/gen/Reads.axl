@@ -133,7 +133,7 @@ class Reads {
             return true
         }
         val type = TypeInference(inFile, knownTypes(), siblings).of(target)
-        return type == null || type.name.substring(type.name.lastIndexOf('.') + 1).equals(c.name)
+        return type == null || type.name.substring(type.name.lastIndexOf('.') + 1) == c.name
     }
 
     private fn knownTypes() -> Map<String, TypeRef> {
