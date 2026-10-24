@@ -249,7 +249,9 @@ expression gives that expression's value; a lambda with several statements gives
 `{ s -> val t = s.trim(); return t.length() }`. A lambda parameter takes its type from the call; for a method of a Java class it is the parameter type of the
 functional interface there, with the type arguments of the receiver when the code tells its type:
 `users.stream().anyMatch({ u -> u.name == "x" })`, `map.forEach({ k, v -> ... })`. A static method that infers the type,
-`Comparator.comparing({ p -> p.city() })`, still needs `{ p: Person -> ... }` or a method reference.
+`Comparator.comparing({ p -> p.city() })`, still needs `{ p: Person -> ... }` or a method reference. A lambda can be the
+value of an Axolotl interface with one abstract method too: `val digit: Parser<Int> = { input, pos -> ... }` for
+`interface Parser<T> { fn parse(input: String, pos: Int) -> T? }`.
 
 A lambda cannot use a `var` that changes, also not inside a `?:`, `?.` or `attempt` in it; copy the `var` to a `val`
 first. Where Java cannot tell a parameter's type, as in `Comparator.comparing({ p -> p.city() }).thenComparing(...)`,
