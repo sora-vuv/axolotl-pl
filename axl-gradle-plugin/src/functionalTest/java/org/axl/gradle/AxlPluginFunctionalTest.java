@@ -758,7 +758,7 @@ class AxlPluginFunctionalTest {
     @Test
     void writesLanguageServerConfig() throws IOException {
         Path build = project.resolve("core/build.gradle.kts");
-        Files.writeString(build, Files.readString(build) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n}\n");
+        Files.writeString(build, Files.readString(build) + "\naxl {\n    allOpen = listOf(\"core.Proxied\")\n    checkJava = true\n}\n");
         gradle(":core:axlLspConfig").build();
         String json = Files.readString(project.resolve("core/build/axl/axl.json"));
         assertTrue(json.contains(jsonString(project.resolve("core/src/main/axl"))), json);
@@ -776,6 +776,8 @@ class AxlPluginFunctionalTest {
         assertTrue(modules[2].contains("[" + jsonString(project.resolve("core/src/test/axl")) + ", "
                 + jsonString(project.resolve("core/src/main/axl")) + "]"), modules[2]);
         assertTrue(modules[2].contains("\"javaSourcepath\": [" + jsonString(project.resolve("core/src/main/java")) + "]"), modules[2]);
+        assertTrue(modules[1].contains("\"nullAway\": true,\n      \"checkJava\": true,\n      \"testCode\": false"), modules[1]);
+        assertTrue(modules[2].contains("\"nullAway\": true,\n      \"checkJava\": true,\n      \"testCode\": true"), modules[2]);
     }
 
     @Test

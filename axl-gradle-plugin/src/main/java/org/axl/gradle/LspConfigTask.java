@@ -32,7 +32,8 @@ public abstract class LspConfigTask extends DefaultTask {
 
     /**
      * A module of the language server: the source roots it sees, its own first, its Java source
-     * roots, those it only reads, its classpath, and the null mode of its source set.
+     * roots, those it only reads, its classpath, the null mode of its source set, and whether Error Prone and NullAway run,
+     * run on the hand-written Java too, and are told that the code is test code.
      */
     public abstract static class Module {
 
@@ -56,6 +57,15 @@ public abstract class LspConfigTask extends DefaultTask {
 
         @Input
         public abstract ListProperty<String> getTrustedPackages();
+
+        @Input
+        public abstract Property<Boolean> getNullAway();
+
+        @Input
+        public abstract Property<Boolean> getCheckJava();
+
+        @Input
+        public abstract Property<Boolean> getTestCode();
     }
 
     private final List<Module> modules = new ArrayList<>();
@@ -87,7 +97,10 @@ public abstract class LspConfigTask extends DefaultTask {
                 + "      \"classpath\": " + array(module.getClasspath()) + ",\n"
                 + "      \"strictNull\": " + module.getStrictNull().get() + ",\n"
                 + "      \"trustedPackages\": " + array(module.getTrustedPackages().get()) + ",\n"
-                + "      \"allOpen\": " + array(getAllOpen().get()) + "\n"
+                + "      \"allOpen\": " + array(getAllOpen().get()) + ",\n"
+                + "      \"nullAway\": " + module.getNullAway().get() + ",\n"
+                + "      \"checkJava\": " + module.getCheckJava().get() + ",\n"
+                + "      \"testCode\": " + module.getTestCode().get() + "\n"
                 + "    }";
     }
 

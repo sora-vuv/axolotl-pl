@@ -86,6 +86,11 @@ public class AxlPlugin implements Plugin<Project> {
                 TaskProvider<GenerateAxlTask> generate = project.getTasks().named(generateTaskName(sourceSet), GenerateAxlTask.class);
                 module.getStrictNull().set(generate.flatMap(GenerateAxlTask::getStrictNull));
                 module.getTrustedPackages().set(generate.flatMap(GenerateAxlTask::getTrustedPackages));
+                module.getNullAway().set(axl.getNullAway());
+                module.getCheckJava().set(axl.getCheckJava());
+                module.getTestCode().set(project.getTasks().named(sourceSet.getCompileJavaTaskName(), JavaCompile.class).flatMap(
+                        compile -> ((ExtensionAware) compile.getOptions()).getExtensions().getByType(ErrorProneOptions.class)
+                                .getCompilingTestOnlyCode()));
                 task.getModules().add(module);
             }
             task.getAllOpen().set(axl.getAllOpen());

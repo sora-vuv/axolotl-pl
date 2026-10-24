@@ -44,6 +44,12 @@ public class LspConfigMojo extends AbstractMojo {
     @Parameter(property = "axl.allOpen")
     List<String> allOpen = new ArrayList<>();
 
+    @Parameter(property = "axl.nullAway", defaultValue = "true")
+    boolean nullAway = true;
+
+    @Parameter(property = "axl.checkJava", defaultValue = "false")
+    boolean checkJava;
+
     @Parameter(defaultValue = "${project.build.directory}/axl/axl.json")
     File outputFile;
 
@@ -76,6 +82,8 @@ public class LspConfigMojo extends AbstractMojo {
         module.put("strictNull", strictNull);
         module.put("trustedPackages", trustedPackages);
         module.put("allOpen", allOpen);
+        module.put("nullAway", nullAway);
+        module.put("checkJava", checkJava);
         return module;
     }
 
