@@ -46,6 +46,8 @@ final class Messages {
     private static final Pattern NULLABLE_SELECTOR = Pattern.compile("^switch selector expression '(.+?)' is @Nullable");
     private static final Pattern NULLABLE_ITERABLE = Pattern.compile("^enhanced-for expression '?(.+?)'? is @Nullable");
     private static final Pattern GENERATED_OR_SUBJECT = Pattern.compile("\\w*\\$e\\d+");
+    private static final Pattern THROWS_CLASSES = Pattern.compile("@Throws\\(([^(){}]*)\\)");
+    private static final Pattern THROWS_LIST = Pattern.compile("@Throws\\(\\s*[\\w.$]+\\.class\\s*,");
     private static final Pattern OVERRIDE_TYPE_ARGUMENTS = Pattern.compile("^(?:Method returns (.+), but overridden method returns (.+)"
             + "|Parameter has type (.+), but overridden method has parameter type (.+)), which has mismatched type parameter nullability");
     private static final Pattern NULLABLE_ARGUMENT = Pattern.compile("^\\[NullAway] passing @Nullable parameter '(.+?)' where @NonNull is required");
@@ -656,6 +658,10 @@ final class Messages {
      * warnings that follow from another one about the .axl file axlSource.
      */
     static boolean ignored(String message, String javaText, String axlSource) {
+        // `@Throws(A.class, B.class)` is reported once, for the missing value.
+        if (message.equals("annotation values must be of the form 'name=value'") && THROWS_LIST.matcher(javaText).find()) {
+            return true;
+        }
         // The error about the overloads of `Nulls.sum` says it for a pipe's `sum`.
         if (message.startsWith("incompatible types: invalid method reference") && message.contains("found for plus(")
                 && javaText.contains(".reduce(Nulls::plus), 0)")) {
@@ -962,6 +968,12 @@ final class Messages {
         }
         if (message.startsWith("[NullAway] ")) {
             return nullAway(message, text, javaLines, javaLine, javaColumn, axlText);
+        }
+        if (message.startsWith("annotation @axl.lang.Throws is missing a default value")) {
+            Matcher classes = THROWS_CLASSES.matcher(axlText);
+            return new Translated(ErrorCode.JAVAC, "`@Throws` takes one array of classes: write `@Throws({ "
+                    + (classes.find() && !classes.group(1).isBlank() ? classes.group(1).strip() : "IOException.class, SQLException.class")
+                    + " })`");
         }
         if (message.equals("constant string too long")) {
             // Java joins constant strings at compile time, so `+` does not get past the limit.
