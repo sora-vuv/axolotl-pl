@@ -436,6 +436,12 @@ final class Messages {
         if (cause.message().startsWith(UNKNOWN_TYPE) && cause.line() <= effect.line() && OBJECT_MISMATCH.matcher(effect.message()).find()) {
             return true;
         }
+        // The same for a class that is used as a value, `List.of(args)`, and is not imported: the values made from its result.
+        boolean missingImport = cause.message().startsWith(UNKNOWN_NAME) && cause.message().contains(ADD_IMPORT);
+        if (missingImport && cause.line() <= effect.line()
+                && (OBJECT_MEMBER.matcher(effect.message()).find() || OBJECT_MISMATCH.matcher(effect.message()).find())) {
+            return true;
+        }
         // A pipe stage whose lambda gives no value leaves Java without the type of its parameter.
         if (cause.message().startsWith(LAMBDA_BLOCK_VALUE) && cause.line() < effect.line()
                 && OBJECT_MEMBER.matcher(effect.message()).find()) {
