@@ -283,13 +283,17 @@ public final class SourceParser {
             AxolotlParser.CountStepContext step = count.countStep();
             String loop = CountingRewrite.of(count.identifier().getText(), source(tokens, count.expression(0)), kind,
                     source(tokens, count.expression(1)), step == null ? null : source(tokens, step.expression()));
-            if (kind.equals("downTo")) {
+            if (kind.equals("downTo") && step != null) {
+                diagnostics.add(AxlDiagnostic.warning(path, count.countKind().getStart().getLine(),
+                        count.countKind().getStart().getCharPositionInLine() + 1, ErrorCode.SYNTAX,
+                        "`downTo` with `step` is deprecated and will be removed; count the steps and compute the value, so that "
+                                + "`continue` keeps working: " + loop));
+            } else if (kind.equals("downTo")) {
                 diagnostics.add(AxlDiagnostic.warning(path, count.countKind().getStart().getLine(),
                         count.countKind().getStart().getCharPositionInLine() + 1, ErrorCode.SYNTAX,
                         "`downTo` is deprecated and will be removed; count up and compute the value, so that `continue` "
                                 + "keeps working: " + loop));
-            }
-            if (step != null) {
+            } else if (step != null) {
                 diagnostics.add(AxlDiagnostic.warning(path, step.getStart().getLine(), step.getStart().getCharPositionInLine() + 1,
                         ErrorCode.SYNTAX, "`step` is deprecated and will be removed; count the steps and compute the value, "
                                 + "so that `continue` keeps working: " + loop));
