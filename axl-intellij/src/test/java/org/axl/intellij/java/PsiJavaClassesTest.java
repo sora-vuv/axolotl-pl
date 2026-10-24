@@ -304,6 +304,62 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of(List.of(element)), library.lambdaParameters("lib.Chain", "<init>", 1, 0, 1));
     }
 
+    public void testReadsTheResultsOfMethodsInTermsOfTheTypeParameters() {
+        addStreamTypes();
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        JavaClasses.TypeTerm element = new JavaClasses.TypeTerm("", 0, List.of());
+        JavaClasses.TypeTerm unknown = JavaClasses.TypeTerm.UNKNOWN;
+        // a type parameter of the class, declared by Base<E> and seen through Stream<T>
+        assertEquals(element, classes.resultTerm("par.Stream", "get", 0));
+        assertEquals(element, classes.resultTerm("par.Stream", "first", 0));
+        // a class with the type parameter in its arguments
+        JavaClasses.TypeTerm entry = new JavaClasses.TypeTerm("java.util.Map.Entry", -1,
+                List.of(new JavaClasses.TypeTerm("java.lang.String", -1, List.of()), element));
+        assertEquals(new JavaClasses.TypeTerm("java.util.Set", -1, List.of(entry)), classes.resultTerm("par.Stream", "pairs", 0));
+        // a type parameter of the method is unknown inside the result, an array, a primitive type and varargs altogether
+        assertEquals(new JavaClasses.TypeTerm("java.util.Optional", -1, List.of(unknown)), classes.resultTerm("par.Stream", "maybe", 1));
+        assertEquals(new JavaClasses.TypeTerm("par.Stream", -1, List.of(unknown)), classes.resultTerm("par.Stream", "map", 1));
+        assertEquals(unknown, classes.resultTerm("par.Stream", "names", 0));
+        assertEquals(unknown, classes.resultTerm("par.Stream", "number", 0));
+        assertEquals(unknown, classes.resultTerm("par.Stream", "count", 0));
+        assertEquals(unknown, classes.resultTerm("par.Stream", "all", 1));
+        // none of that name or arity, a static method, no such class
+        assertEquals(unknown, classes.resultTerm("par.Stream", "nothing", 0));
+        assertEquals(unknown, classes.resultTerm("par.Stream", "get", 1));
+        assertEquals(unknown, classes.resultTerm("par.Stream", "single", 2));
+        assertEquals(unknown, classes.resultTerm("par.NoSuchClass", "get", 0));
+        addLibrary();
+        JavaClasses library = PsiJavaClasses.of(file);
+        assertEquals(element, library.resultTerm("lib.Chain", "first", 0));
+    }
+
+    public void testReadsTheResultsOfGenericStaticMethodsInTermsOfTheirTypeParameters() {
+        addStreamTypes();
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        JavaClasses.TypeTerm first = new JavaClasses.TypeTerm("", 0, List.of());
+        JavaClasses.TypeTerm second = new JavaClasses.TypeTerm("", 1, List.of());
+        JavaClasses.GenericResult merging = classes.staticResultTerm("par.Stream", "merging", 2);
+        JavaClasses.TypeTerm stream = new JavaClasses.TypeTerm("par.Stream", -1, List.of(first));
+        assertEquals(new JavaClasses.TypeTerm("par.Merge", -1,
+                List.of(first, new JavaClasses.TypeTerm("java.util.List", -1, List.of(second)), stream)), merging.result());
+        assertEquals(List.of(first, new JavaClasses.TypeTerm("java.util.List", -1, List.of(second))), merging.parameters());
+        assertEquals(2, merging.typeParameters());
+        JavaClasses.GenericResult single = classes.staticResultTerm("par.Stream", "single", 2);
+        assertEquals(stream, single.result());
+        assertEquals(1, single.typeParameters());
+        assertEquals(List.of(first, first), single.parameters());
+        // several overloads of that arity, varargs, no type parameters, an instance method, none of that arity, no such class
+        assertNull(classes.staticResultTerm("par.Stream", "several", 1));
+        assertNull(classes.staticResultTerm("par.Stream", "all", 1));
+        assertNull(classes.staticResultTerm("par.Stream", "fixed", 1));
+        assertNull(classes.staticResultTerm("par.Stream", "get", 0));
+        assertNull(classes.staticResultTerm("par.Stream", "single", 1));
+        assertNull(classes.staticResultTerm("par.Stream", "nothing", 0));
+        assertNull(classes.staticResultTerm("par.NoSuchClass", "single", 2));
+    }
+
     public void testReadsOverridableMethodsWithTheirResultsAndWildcards() {
         addStreamTypes();
         AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
@@ -420,6 +476,22 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
                     public void unbounded(Pred<?> test) {}
 
                     public T get() { return null; }
+
+                    public java.util.Set<Map.Entry<String, T>> pairs() { return null; }
+
+                    public <Q> java.util.Optional<Q> maybe(Fn<T, Q> mapping) { return null; }
+
+                    public int count() { return 0; }
+
+                    public static <A, B> Merge<A, java.util.List<B>, Stream<A>> merging(A first, java.util.List<B> rest) { return null; }
+
+                    public static <A> Stream<A> single(A first, A second) { return null; }
+
+                    public static <A> Stream<A> several(A only) { return null; }
+
+                    public static <A> Stream<A> several(List<A> only) { return null; }
+
+                    public static <A> Stream<A> all(A... all) { return null; }
 
                     public String[] names() { return null; }
 

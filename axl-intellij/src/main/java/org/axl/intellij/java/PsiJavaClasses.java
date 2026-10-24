@@ -79,6 +79,8 @@ public final class PsiJavaClasses implements JavaClasses {
     private final Map<String, Optional<List<MethodShape>>> methods = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<Signature>>> signatures = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<List<TypeTerm>>>> lambdaParameters = new ConcurrentHashMap<>();
+    private final Map<String, Optional<TypeTerm>> resultTerms = new ConcurrentHashMap<>();
+    private final Map<String, Optional<GenericResult>> staticResultTerms = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> results = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> validated = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<String>>> annotations = new ConcurrentHashMap<>();
@@ -125,6 +127,19 @@ public final class PsiJavaClasses implements JavaClasses {
     public List<List<TypeTerm>> lambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
         return answer(lambdaParameters, qualifiedName + "#" + name + "#" + arity + "#" + index + "#" + count, qualifiedName,
                 cls -> lambdaParametersOf(cls, name, arity, index, count), jdk -> jdk.lambdaParameters(qualifiedName, name, arity, index, count));
+    }
+
+    @Override
+    public TypeTerm resultTerm(String qualifiedName, String name, int arity) {
+        TypeTerm term = answer(resultTerms, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> resultTermOf(cls, name, arity),
+                jdk -> jdk.resultTerm(qualifiedName, name, arity));
+        return term == null ? TypeTerm.UNKNOWN : term;
+    }
+
+    @Override
+    public @Nullable GenericResult staticResultTerm(String qualifiedName, String name, int arity) {
+        return answer(staticResultTerms, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> staticResultTermOf(cls, name, arity),
+                jdk -> jdk.staticResultTerm(qualifiedName, name, arity));
     }
 
     @Override
@@ -356,8 +371,8 @@ public final class PsiJavaClasses implements JavaClasses {
         return wildcard.getBound() != null ? wildcard.getBound() : PsiType.getJavaLangObject(place.getManager(), place.getResolveScope());
     }
 
-    /** A type in terms of the type parameters of the class, see {@link TypeTerm}. */
-    private static TypeTerm term(@Nullable PsiType type, PsiClass owner) {
+    /** A type in terms of the type parameters of the class or method, see {@link TypeTerm}. */
+    private static TypeTerm term(@Nullable PsiType type, PsiTypeParameterListOwner owner) {
         if (type instanceof PsiWildcardType wildcard) {
             return wildcard.getBound() == null ? TypeTerm.UNKNOWN : term(wildcard.getBound(), owner);
         }
@@ -373,6 +388,52 @@ public final class PsiJavaClasses implements JavaClasses {
             return TypeTerm.UNKNOWN;
         }
         return new TypeTerm(cls.getQualifiedName(), -1, Arrays.stream(classType.getParameters()).map(a -> term(a, owner)).toList());
+    }
+
+    /**
+     * The result of the public instance methods of that name that may take that many arguments, as javac reads it: seen from the
+     * class, unknown for varargs and when the methods differ.
+     */
+    private static TypeTerm resultTermOf(PsiClass cls, String name, int arity) {
+        TypeTerm found = null;
+        for (PsiMethod method : members(cls, name)) {
+            int count = method.getParameterList().getParametersCount();
+            PsiClass owner = method.getContainingClass();
+            if (!method.hasModifierProperty(PsiModifier.PUBLIC) || method.hasModifierProperty(PsiModifier.STATIC) || owner == null
+                    || count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                continue;
+            }
+            PsiSubstitutor seen = owner == cls ? PsiSubstitutor.EMPTY : TypeConversionUtil.getMaybeSuperClassSubstitutor(owner, cls, PsiSubstitutor.EMPTY);
+            PsiType returned = method.getReturnType();
+            TypeTerm term = method.isVarArgs() || seen == null || returned == null ? TypeTerm.UNKNOWN : term(seen.substitute(returned), cls);
+            if (found != null && !found.equals(term)) {
+                return TypeTerm.UNKNOWN;
+            }
+            found = term;
+        }
+        return found == null ? TypeTerm.UNKNOWN : found;
+    }
+
+    /** The one public static method of that name and arity, when it has type parameters and no varargs; null otherwise. */
+    private static @Nullable GenericResult staticResultTermOf(PsiClass cls, String name, int arity) {
+        PsiMethod found = null;
+        for (PsiMethod method : members(cls, name)) {
+            int count = method.getParameterList().getParametersCount();
+            if (!method.hasModifierProperty(PsiModifier.PUBLIC) || !method.hasModifierProperty(PsiModifier.STATIC)
+                    || count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                continue;
+            }
+            if (found != null) {
+                return null;
+            }
+            found = method;
+        }
+        if (found == null || found.isVarArgs() || !found.hasTypeParameters()) {
+            return null;
+        }
+        PsiMethod generic = found;
+        List<TypeTerm> parameters = Arrays.stream(generic.getParameterList().getParameters()).map(p -> term(p.getType(), generic)).toList();
+        return new GenericResult(term(generic.getReturnType(), generic), parameters, generic.getTypeParameters().length);
     }
 
     /** As javac reads it: the one result type of the public methods that may take that many arguments. */
