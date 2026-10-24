@@ -1,0 +1,28 @@
+package app
+
+// The public types and functions of an interface's file are members of the interface and its private types are kept beside
+// it, so the two sides cannot use each other's private members.
+interface Shape {
+    fn area() -> Double
+}
+
+class Circle private constructor(private val r: Double) : Shape {
+    private fn twice() -> Double = r * 2
+
+    fn area() -> Double = Helper(r).scale() + Helper(r).hidden()
+
+    constructor() = this(1.0)
+}
+
+private class Helper(private val v: Double) {
+    private val size: Int = 1
+
+    private fn hidden() -> Double = v
+
+    fn scale() -> Double = v * 2
+
+    fn look(c: Circle) -> Double = c.r + c.twice() + Circle(2.0).twice()
+
+}
+
+fn peek(h: Helper) -> Double = h.hidden()

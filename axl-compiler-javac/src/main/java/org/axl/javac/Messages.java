@@ -20,6 +20,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
+import org.axl.compiler.gen.Generator;
 
 /** Rewrites javac messages that have a clearer explanation in Axolotl terms. */
 final class Messages {
@@ -1308,6 +1309,44 @@ final class Messages {
         return Arrays.stream(javaLines).noneMatch(l -> varField.matcher(l).find());
     }
 
+    // The private types of an interface's file are in a class beside it, `final class Shape$Private {`.
+    private static final Pattern PRIVATE_TYPES_CLASS = Pattern.compile("^(?:@.*? )?(?:final )?class (\\w+)"
+            + Pattern.quote(Generator.PRIVATE_TYPES) + " \\{");
+
+    /**
+     * A private member used from the other side of an interface's file: the public types and functions are members of the
+     * interface, which are all public, so the private types are kept in a class beside it, and Java lets only the
+     * classes nested in one class use each other's private members. Null when the file has no such class, or the member
+     * and the code that uses it are on the same side. Without a member the constructor of the owner is meant.
+     */
+    private static String privateAcrossInterface(String[] javaLines, int javaLine, String owner, String member) {
+        int holder = -1;
+        String file = null;
+        for (int i = 0; i < javaLines.length && holder < 0; i++) {
+            Matcher found = PRIVATE_TYPES_CLASS.matcher(javaLines[i]);
+            if (found.find()) {
+                holder = i;
+                file = found.group(1);
+            }
+        }
+        if (holder < 0 || javaLine < 1) {
+            return null;
+        }
+        Pattern declaration = Pattern.compile("\\b(?:record|interface|class|enum)\\s+" + Pattern.quote(owner) + "\\b");
+        int declared = -1;
+        for (int i = 0; i < javaLines.length && declared < 0; i++) {
+            declared = declaration.matcher(javaLines[i]).find() ? i : -1;
+        }
+        if (declared < 0 || (javaLine - 1 >= holder) == (declared >= holder)) {
+            return null;
+        }
+        String what = member == null ? "the constructor of `" + owner + "` is private" : "`" + member + "` is private to `" + owner + "`";
+        String remedy = member == null ? "write the constructor" : "write `" + member + "`";
+        return what + ", but it is used from the other side of the interface `" + file + "`: its public types and functions are "
+                + "members of the interface, its private types are kept beside it, and neither can use the private members of "
+                + "the other; " + remedy + " without `private`, or use it from a type on the same side";
+    }
+
     private static String javacMessage(String message, String text, String[] javaLines) {
         return javacMessage(message, text, javaLines, -1);
     }
@@ -1490,6 +1529,10 @@ final class Messages {
         if (notApplicable.find()) {
             // The only constructor that takes that many values is private, as `class Parser private constructor(...)` makes it.
             if (message.startsWith("constructor ") && PRIVATE_REASON.matcher(message).find()) {
+                String split = privateAcrossInterface(javaLines, javaLine, notApplicable.group(1), null);
+                if (split != null) {
+                    return split;
+                }
                 return "`" + notApplicable.group(1) + "(" + argumentList(notApplicable.group(2)) + ")` is private to `"
                         + notApplicable.group(1) + "`; only the code of `" + notApplicable.group(1) + "` can use it";
             }
@@ -1519,6 +1562,11 @@ final class Messages {
             boolean constructor = privateAccess.group(2) != null && (owner.equals(name) || owner.endsWith("." + name));
             if (privateAccess.group(2) == null && isLibraryRecordField(privateAccess.group(3), name)) {
                 return "read the field `" + name + "` of `" + owner + "` with parentheses: `" + name + "()`";
+            }
+            String split = privateAcrossInterface(javaLines, javaLine, owner.substring(owner.lastIndexOf('.') + 1),
+                    constructor ? null : name);
+            if (split != null) {
+                return split;
             }
             return constructor ? "`" + owner + "` cannot be created here: its constructor is private"
                     : "`" + name + "` is private to `" + owner + "` and can only be used in that file";
