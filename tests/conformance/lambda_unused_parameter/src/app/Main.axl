@@ -1,0 +1,23 @@
+package app
+
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+import java.util.function.BiFunction
+import java.util.function.Function
+
+fn second(f: BiFunction<String, Int, Int>) -> Int = f.apply("a", 7)
+
+fn main() {
+    val groups = HashMap<String, List<Int>>()
+    groups.computeIfAbsent("a", { _ -> ArrayList<Int>() }).add(1)
+    groups.forEach({ _, v -> println(v) })
+    println(second({ _, b -> b }))
+    println(second({ _, _ -> 3 }))
+    val constant: Function<String, Int> = { _ -> 1 }
+    println(constant.apply("x"))
+    val typed: BiFunction<String, Int, Int> = { _: String, n: Int -> n + 1 }
+    println(typed.apply("x", 1))
+    println(List.of(1, 2, 3) |> map { _ -> "x" })
+    println(second({ x, _ -> x.length() }))
+}

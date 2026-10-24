@@ -876,9 +876,18 @@ private fn buildCondition(condition: WhenConditionContext) -> Expr.Cond {
 private fn buildLambda(ctx: LambdaContext) -> Expr.Lambda {
     val params = ArrayList<Expr.Param>()
     for (p in ctx.lambdaParam()) {
-        params.add(Param(pos(p.start), nameOf(p.identifier()), typeOrNull(p.type()), List.of()))
+        params.add(Param(pos(p.start), lambdaParamName(p), typeOrNull(p.type()), List.of()))
     }
     return Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(ctx.stop!!))
+}
+
+/**
+ * `_` names a parameter that the body does not read. Java 21 has no unnamed variables, so it becomes a name from its
+ * position, which no source can write (`$` is not allowed in names) and which is distinct for several `_`.
+ */
+private fn lambdaParamName(p: LambdaParamContext) -> String {
+    val name = nameOf(p.identifier())
+    return if (name == "_") "$unused" + p.start.getLine() + "_" + p.start.getCharPositionInLine() else name
 }
 
 private fn typeOrNull(ctx: TypeContext?) -> TypeRef? {

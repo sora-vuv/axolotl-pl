@@ -914,9 +914,17 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
     private static Expr.Lambda buildLambda(LambdaContext ctx) {
         final var params = new ArrayList<Expr.Param>();
         for (final var p : ctx.lambdaParam()) {
-            params.add(new Param(pos(p.start), nameOf(p.identifier()), typeOrNull(p.type()), List.of()));
+            params.add(new Param(pos(p.start), lambdaParamName(p), typeOrNull(p.type()), List.of()));
         }
         return new Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(Nulls.sure(ctx.stop)));
+    }
+    /**
+     * `_` names a parameter that the body does not read. Java 21 has no unnamed variables, so it becomes a name from its
+     * position, which no source can write (`$` is not allowed in names) and which is distinct for several `_`.
+     */
+    private static String lambdaParamName(LambdaParamContext p) {
+        final var name = nameOf(p.identifier());
+        return (name.equals("_") ? "$unused" + p.start.getLine() + "_" + p.start.getCharPositionInLine() : name);
     }
     private static @Nullable TypeRef typeOrNull(@Nullable TypeContext ctx) {
         if (ctx == null) {

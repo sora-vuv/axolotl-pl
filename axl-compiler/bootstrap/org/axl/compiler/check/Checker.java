@@ -1700,6 +1700,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "extends or of an interface it implements, as in `super.read()`");
             return;
         }
+        if (e.name().equals("_")) {
+            error(e.pos(), ErrorCode.SYNTAX, "`_` names a lambda parameter that the body does not read, so it has no value; " +
+                    "name the parameter to read it: `{ x -> ... x ... }`");
+            return;
+        }
         final var init = initOf;
         if (init != null && e.name().equals("this")) {
             error(e.pos(), ErrorCode.SYNTAX, "`init` runs before the fields of `" + init.name() + "` are set, so it has no " +
@@ -2698,7 +2703,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private void checkReserved(Pos pos, String name) {
-        if (RESERVED.contains(name)) {
+        if (name.equals("_")) {
+            error(pos, ErrorCode.RESERVED_NAME, "`_` cannot be used as a name: only a lambda parameter that the body does not " +
+                    "read can be `_`, as in `{ _, v -> ... }`");
+        } else if (RESERVED.contains(name)) {
             error(pos, ErrorCode.RESERVED_NAME, "`" + name + "` cannot be used as a name: Java, which the code becomes, reserves it");
         } else if (PACKAGE_ROOTS.contains(name)) {
             error(pos, ErrorCode.RESERVED_NAME, "`" + name + "` would hide the `" + name +
