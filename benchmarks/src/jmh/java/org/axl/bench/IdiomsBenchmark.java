@@ -1,0 +1,117 @@
+package org.axl.bench;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.TimeUnit;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.BenchmarkMode;
+import org.openjdk.jmh.annotations.Fork;
+import org.openjdk.jmh.annotations.Measurement;
+import org.openjdk.jmh.annotations.Mode;
+import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.Setup;
+import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.Warmup;
+
+/** Single constructs of Axolotl (`generated.Idioms`) against the way a Java developer writes them (`handwritten.Idioms`). */
+@State(Scope.Thread)
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(3)
+public class IdiomsBenchmark {
+
+    private List<Integer> ints;
+    private List<Double> doubles;
+    private Map<String, Integer> counts;
+    private List<String> keys;
+    private List<String> numbers;
+    private List<List<Integer>> rows;
+
+    @Setup
+    public void setUp() {
+        Random random = new Random(11);
+        ints = new ArrayList<>();
+        doubles = new ArrayList<>();
+        keys = new ArrayList<>();
+        counts = new HashMap<>();
+        numbers = new ArrayList<>();
+        rows = new ArrayList<>();
+        for (int i = 0; i < 100_000; i++) {
+            ints.add(1000 + random.nextInt(100_000));
+            doubles.add(random.nextDouble());
+            keys.add("key" + random.nextInt(1000));
+        }
+        for (int i = 0; i < 1000; i++) {
+            numbers.add(Integer.toString(random.nextInt(100_000)));
+            List<Integer> row = new ArrayList<>();
+            for (int k = 0; k < 6; k++) {
+                row.add(random.nextInt(10));
+            }
+            rows.add(row);
+            counts.put("key" + i, random.nextInt(6));
+        }
+        if (org.axl.bench.handwritten.Idioms.sumDoubled(ints) != org.axl.bench.generated.Idioms.sumDoubled(ints)
+                || org.axl.bench.handwritten.Idioms.sumDoubles(doubles) != org.axl.bench.generated.Idioms.sumDoubles(doubles)
+                || !org.axl.bench.handwritten.Idioms.parseSum(numbers).equals(org.axl.bench.generated.Idioms.parseSum(numbers))
+                || org.axl.bench.handwritten.Idioms.firstBig(rows) != org.axl.bench.generated.Idioms.firstBig(rows)
+                || org.axl.bench.handwritten.Idioms.countThrees(counts, keys) != org.axl.bench.generated.Idioms.countThrees(counts, keys)) {
+            throw new IllegalStateException("the two sides disagree");
+        }
+    }
+
+    @Benchmark
+    public int sumJava() {
+        return org.axl.bench.handwritten.Idioms.sumDoubled(ints);
+    }
+
+    @Benchmark
+    public int sumAxolotl() {
+        return org.axl.bench.generated.Idioms.sumDoubled(ints);
+    }
+
+    @Benchmark
+    public double sumDoublesJava() {
+        return org.axl.bench.handwritten.Idioms.sumDoubles(doubles);
+    }
+
+    @Benchmark
+    public double sumDoublesAxolotl() {
+        return org.axl.bench.generated.Idioms.sumDoubles(doubles);
+    }
+
+    @Benchmark
+    public int countJava() {
+        return org.axl.bench.handwritten.Idioms.countThrees(counts, keys);
+    }
+
+    @Benchmark
+    public int countAxolotl() {
+        return org.axl.bench.generated.Idioms.countThrees(counts, keys);
+    }
+
+    @Benchmark
+    public Object parseJava() {
+        return org.axl.bench.handwritten.Idioms.parseSum(numbers);
+    }
+
+    @Benchmark
+    public Object parseAxolotl() {
+        return org.axl.bench.generated.Idioms.parseSum(numbers);
+    }
+
+    @Benchmark
+    public int firstJava() {
+        return org.axl.bench.handwritten.Idioms.firstBig(rows);
+    }
+
+    @Benchmark
+    public int firstAxolotl() {
+        return org.axl.bench.generated.Idioms.firstBig(rows);
+    }
+}

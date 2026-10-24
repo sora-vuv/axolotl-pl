@@ -1,0 +1,76 @@
+package org.axl.bench.generated
+
+import java.nio.IntBuffer
+
+private fn flips(perm: IntBuffer, work: IntBuffer, n: Int) -> Int {
+    for (i in 0 until n) {
+        work.put(i, perm.get(i))
+    }
+    var count = 0
+    var k = work.get(0)
+    while (k != 0) {
+        var lo = 0
+        var hi = k
+        while (lo < hi) {
+            val t = work.get(lo)
+            work.put(lo, work.get(hi))
+            work.put(hi, t)
+            lo += 1
+            hi -= 1
+        }
+        count += 1
+        k = work.get(0)
+    }
+    return count
+}
+
+/** The checksum times 1000 plus the maximum number of flips over the permutations of 0 until n. */
+fn run(n: Int) -> Long {
+    val perm1 = IntBuffer.allocate(n)
+    val work = IntBuffer.allocate(n)
+    val count = IntBuffer.allocate(n)
+    for (i in 0 until n) {
+        perm1.put(i, i)
+    }
+    var maxFlips = 0
+    var checksum: Long = 0
+    var permCount = 0
+    var r = n
+    var more = true
+    while (more) {
+        while (r != 1) {
+            count.put(r - 1, r)
+            r -= 1
+        }
+        val f = flips(perm1, work, n)
+        if (f > maxFlips) {
+            maxFlips = f
+        }
+        if (permCount % 2 == 0) {
+            checksum += f
+        } else {
+            checksum -= f
+        }
+        var rotating = true
+        while (rotating) {
+            if (r == n) {
+                more = false
+                rotating = false
+            } else {
+                val first = perm1.get(0)
+                for (i in 0 until r) {
+                    perm1.put(i, perm1.get(i + 1))
+                }
+                perm1.put(r, first)
+                count.put(r, count.get(r) - 1)
+                if (count.get(r) > 0) {
+                    rotating = false
+                } else {
+                    r += 1
+                }
+            }
+        }
+        permCount += 1
+    }
+    return checksum * 1000 + maxFlips
+}

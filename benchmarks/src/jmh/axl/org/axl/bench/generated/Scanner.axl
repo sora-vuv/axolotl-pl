@@ -1,0 +1,70 @@
+package org.axl.bench.generated
+
+data class Parsed(val value: Long, val next: Int)
+
+private fn number(text: String, start: Int) -> Result<Parsed, String> {
+    var pos = start
+    var value: Long = 0
+    while (pos < text.length() && Character.isDigit(text.charAt(pos))) {
+        value = value * 10 + (text.charAt(pos) - '0')
+        pos += 1
+    }
+    if (pos == start) {
+        return Err("number expected at " + start)
+    }
+    return Ok(Parsed(value, pos))
+}
+
+private fn skipSpaces(text: String, start: Int) -> Int {
+    var pos = start
+    while (pos < text.length() && text.charAt(pos) == ' ') {
+        pos += 1
+    }
+    return pos
+}
+
+private fn term(text: String, start: Int) -> Result<Parsed, String> {
+    val first = try number(text, start)
+    var value = first.value
+    var pos = skipSpaces(text, first.next)
+    while (pos < text.length() && text.charAt(pos) == '*') {
+        val factor = try number(text, skipSpaces(text, pos + 1))
+        value = value * factor.value % 1000003
+        pos = skipSpaces(text, factor.next)
+    }
+    return Ok(Parsed(value, pos))
+}
+
+/** Evaluates statements such as `12 + 3 * 45 - 6;` and folds their values into one number. */
+fn run(text: String) -> Result<Long, String> {
+    var total: Long = 0
+    var acc: Long = 0
+    var sign: Long = 1
+    var pos = 0
+    while (pos < text.length()) {
+        val c = text.charAt(pos)
+        when (c) {
+            ' ' -> pos += 1
+            '+' -> {
+                sign = 1
+                pos += 1
+            }
+            '-' -> {
+                sign = -1
+                pos += 1
+            }
+            ';' -> {
+                total = total * 31 + acc
+                acc = 0
+                sign = 1
+                pos += 1
+            }
+            else -> {
+                val t = try term(text, pos)
+                acc += sign * t.value
+                pos = t.next
+            }
+        }
+    }
+    return Ok(total)
+}
