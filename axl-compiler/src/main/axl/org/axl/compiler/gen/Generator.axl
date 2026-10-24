@@ -3373,7 +3373,7 @@ class Generator(
         var i = 0
         while (i < args.size()) {
             val arg = withoutParens(args.get(i))
-            val element = if (lists.contains(arg)) arrayElement(signatures, i, args.size()) else null
+            val element = if (lists.contains(arg)) arrayElement(signatures, i, args.size(), listElement(arg)) else null
             if (element != null) {
                 arrayArguments.put(arg, element)
             }
@@ -3427,29 +3427,46 @@ class Generator(
     /**
      * The class of the elements of the array that each method with as many parameters takes at that
      * place, leaving out those that cannot take a list there at all; null when one takes the list itself.
+     * Where the methods take arrays of different classes, `f(String[])` beside `f(Integer[])`, the one of the
+     * class of the list's elements (listed) is used; null when the code does not tell it.
      */
-    private fn arrayElement(signatures: List<Signature>, index: Int, arity: Int) -> String? {
-        var element: String? = null
+    private fn arrayElement(signatures: List<Signature>, index: Int, arity: Int, listed: String?) -> String? {
+        val elements = LinkedHashSet<String>()
         for (signature in signatures) {
             val param = parameterAt(signature, index, arity)
             if (param != null && param.endsWith("[]")) {
                 val inner = param.substring(0, param.length() - 2)
                 // A primitive or a type variable has no package; a list is an Object or a Collection already.
-                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner) || (element != null && inner != element)) {
+                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner)) {
                     return null
                 }
-                element = inner
+                elements.add(inner)
             } else if (param != null && holdsList(param)) {
                 return null
             }
         }
-        val found = element
-        if (found == null) {
+        if (elements.isEmpty()) {
             return null
         }
+        val matching = if (elements.size() == 1) elements.stream().toList()
+            else elements |> filter { e -> listed != null && e.endsWith("." + listed) }
+        if (matching.size() != 1) {
+            return null
+        }
+        val found: String = matching.getFirst()
         val simple = found.substring(found.lastIndexOf('.') + 1)
         val imported = file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name == found }
         return if (imported || found == "java.lang." + simple) simple else found
+    }
+
+    /** The simple name of the class of the elements of a list the code tells the type of: `Integer` for `List.of(1, 2)`. */
+    private fn listElement(arg: Expr) -> String? {
+        val element = elementTypeOf(typeOf(arg))
+        if (element == null) {
+            return null
+        }
+        val simple = element.name.substring(element.name.lastIndexOf('.') + 1)
+        return if (simple == "Int") "Integer" else simple
     }
 
     /**

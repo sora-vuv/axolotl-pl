@@ -3245,7 +3245,7 @@ import org.axl.compiler.check.Whens;
         var i = 0;
         while (i < args.size()) {
             final var arg = withoutParens(args.get(i));
-            final var element = (lists.contains(arg) ? arrayElement(signatures, i, args.size()) : null);
+            final var element = (lists.contains(arg) ? arrayElement(signatures, i, args.size(), listElement(arg)) : null);
             if (element != null) {
                 arrayArguments.put(arg, element);
             }
@@ -3294,28 +3294,44 @@ import org.axl.compiler.check.Whens;
     /**
      * The class of the elements of the array that each method with as many parameters takes at that
      * place, leaving out those that cannot take a list there at all; null when one takes the list itself.
+     * Where the methods take arrays of different classes, `f(String[])` beside `f(Integer[])`, the one of the
+     * class of the list's elements (listed) is used; null when the code does not tell it.
      */
-    private @Nullable String arrayElement(List<Signature> signatures, int index, int arity) {
-        @Nullable String element = null;
+    private @Nullable String arrayElement(List<Signature> signatures, int index, int arity, @Nullable String listed) {
+        final var elements = new LinkedHashSet<String>();
         for (final var signature : signatures) {
             final var param = parameterAt(signature, index, arity);
             if (param != null && param.endsWith("[]")) {
                 final var inner = param.substring(0, param.length() - 2);
-                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner) || (element != null && !inner.equals(element))) {
+                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner)) {
                     return null;
                 }
-                element = inner;
+                elements.add(inner);
             } else if (param != null && holdsList(param)) {
                 return null;
             }
         }
-        final var found = element;
-        if (found == null) {
+        if (elements.isEmpty()) {
             return null;
         }
+        final var matching = (elements.size() == 1 ? elements.stream().toList() :
+                elements.stream().filter(e -> listed != null && e.endsWith("." + listed)).toList());
+        if (matching.size() != 1) {
+            return null;
+        }
+        final String found = matching.getFirst();
         final var simple = found.substring(found.lastIndexOf('.') + 1);
         final var imported = file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.name(), found));
-        return (imported || java.util.Objects.equals(found, "java.lang." + simple) ? simple : found);
+        return (imported || found.equals("java.lang." + simple) ? simple : found);
+    }
+    /** The simple name of the class of the elements of a list the code tells the type of: `Integer` for `List.of(1, 2)`. */
+    private @Nullable String listElement(Expr arg) {
+        final var element = elementTypeOf(typeOf(arg));
+        if (element == null) {
+            return null;
+        }
+        final var simple = element.name().substring(element.name().lastIndexOf('.') + 1);
+        return (simple.equals("Int") ? "Integer" : simple);
     }
     /**
      * The type of the parameter that takes the argument at that place, past the fixed parameters the type
