@@ -67,7 +67,8 @@ data class Point(val x: Int, val y: Int)
 fn moved(p: Point) -> Point = p.withX(p.x + 1)
 ```
 
-A `data class` is a Java record: immutable, with `equals`, `hashCode` and `toString`. `Point(1, 2)` creates one,
+A `data class` is a Java record: immutable, with `equals`, `hashCode` and `toString`; `==` compares values, as
+`equals` does, and `===` tests for the same object. `Point(1, 2)` creates one,
 `p.x` reads a field, and a wither per field returns a changed copy. Arguments of an Axolotl declaration may carry labels,
 `Point(x = 1, y = 2)`, checked against the parameters in their order. See [Data classes](language.md#data-classes).
 

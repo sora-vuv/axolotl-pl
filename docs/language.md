@@ -262,7 +262,7 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   such a call, `{ e -> listener?.onEvent(e) }` for a `Consumer`.
 - `a ?: b` is `a` unless it is null, then `b`; `b` is evaluated only when needed. `?:` binds looser than `+`, so inside
   text it is written in parentheses, as above. `?: throw NotFound(id)` throws instead;
-  `return` cannot be the fallback of `?:`, so keep the value in a `val` and check it.
+  `return`, `break` and `continue` cannot be the fallback of `?:`, so keep the value in a `val` and check it.
 - `a!!` is `a` when it is not null and throws `NullPointerException` otherwise, at the `!!`.
 - After `if (x != null)`, an early `return`, inside `&&`/`||`, or after `x!!` (also later in the same expression:
   `r!!.statusCode() + " " + r.body()`), a local, a parameter (also of a lambda) or a `val`
@@ -449,7 +449,8 @@ result, `ClassName` where `TypeName` is required, as in Java.
 A data class writes them in its body: `data class Money(val cents: Long) : Comparable<Money> { fn compareTo(o: Money) -> Int =
 Long.compare(cents, o.cents) }`. A method without parameters may be given by a data class field of the same name and a
 fitting type, as a record's accessor: `data class Insert(val lines: List<String>) : Delta` gives
-`fn lines() -> List<String>`; a class's property is a field and gives no method.
+`fn lines() -> List<String>`; a class's property is a field and gives no method, though a class `val` of the same name
+and a fitting type gives an interface `val`.
 
 A class may also have other methods of the same name with other parameter types, overloads, as in Java: only the
 method whose parameter types match the interface's implements it. An interface may itself overload a method with as
@@ -772,6 +773,18 @@ Java's `finally`: `hold` is your own function that gives an `AutoCloseable`, suc
 lock.lock(); return Locked(lock) }` with `class Locked(private val lock: Lock) : AutoCloseable { fn close() {
 lock.unlock() } }`; a constructor call works too. The resource is closed the same way, and the `else` works as with a
 name.
+
+A `use` takes one resource; a second one is a `use` inside the first, each with its own `else`:
+
+```axl
+fn copy(from: String, to: String) {
+    use (val input = FileInputStream(from)) {
+        use (val output = FileOutputStream(to)) {
+            input.transferTo(output)
+        } else e -> println("cannot write " + to + ": " + e)
+    } else e -> println("cannot read " + from + ": " + e)
+}
+```
 
 ## Pipes
 

@@ -11,7 +11,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 fn readPort(file: Path) -> Result<Int, String> {
-    val text = try attempt Files.readString(file) else e -> "cannot read " + file + ": " + e.getMessage()
+    val text = try attempt Files.readString(file) else e -> "cannot read " + file + ": " + e
     return attempt Integer.parseInt(text.trim()) else "not a number: " + text
 }
 

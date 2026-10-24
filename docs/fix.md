@@ -6,6 +6,17 @@ classpath of the build (`-cp`, the compile classpath of the source set):
     axl fix src/main/axl src/test/axl -cp "$(cat classpath.txt)"
     axl fix --check src            # lists the files that would change, exits with 1 if there are any
 
+A Gradle task prints the classpath of a source set:
+
+```kotlin
+tasks.register("printClasspath") {
+    doLast { println(sourceSets["test"].compileClasspath.asPath) }
+}
+```
+
+Without `-cp` the module is translated against the JDK only: rewrites that need the types of library classes, such as
+a comparison of values a library returns, are left out, and the others are made.
+
 What it rewrites:
 
 | Before | After | Where |

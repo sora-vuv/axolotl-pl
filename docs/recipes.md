@@ -1,7 +1,8 @@
 # Recipes
 
 Short answers to "how do I ..." for Java developers. Every snippet compiles with the default settings, strict null
-mode included. The [tour](tour.md) explains the language; [the reference](language.md) has the rules.
+mode included, once the file has its `package` line and the imports of the Java types it names (only `java.lang` is
+imported by itself). The [tour](tour.md) explains the language; [the reference](language.md) has the rules.
 
 ## Read the command-line arguments
 
