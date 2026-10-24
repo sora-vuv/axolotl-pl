@@ -2826,6 +2826,13 @@ import org.axl.compiler.check.Whens;
     }
     private Map<String, TypeRef> knownTypes() {
         final var result = new HashMap<String, TypeRef>(memberTypes);
+        final var narrowed = narrowedThis();
+        final var narrowedDecl = (narrowed == null ? null : buildType(narrowed.name()));
+        if (narrowedDecl != null) {
+            for (final var member : memberTypesOf(narrowedDecl).entrySet()) {
+                result.putIfAbsent(member.getKey(), member.getValue());
+            }
+        }
         for (final var local : localTypes.entrySet()) {
             final var type = local.getValue();
             if (type != null) {
@@ -3122,6 +3129,9 @@ import org.axl.compiler.check.Whens;
         if (known != null) {
             return (known.startsWith("@") || known.startsWith("!") ? known.substring(known.lastIndexOf(":") + 1) : known);
         }
+        if (analysis.staticNames().contains(n) && narrowedThisHas(n.name(), -1)) {
+            return exprIn(new Expr.Member(n.pos(), new Name(n.pos(), "this"), n.name(), false), inLambda);
+        }
         if ((inLambda || readsCopies) && analysis.mutableRefs().contains(n)) {
             return copies.getOrDefault(n.name(), n.name());
         }
@@ -3140,7 +3150,9 @@ import org.axl.compiler.check.Whens;
         final var owner = analysis.superOwners().get(n);
         return (owner == null ? n.name() : owner + ".super");
     }
-    private String callExpr(Expr.Call c, boolean inLambda) {
+    private String callExpr(Expr.Call call, boolean inLambda) {
+        final var c = (call.target() == null && !functionInScope(call.name()) && narrowedThisHas(call.name(), call.args().size()) ?
+                new Expr.Call(call.pos(), new Name(call.pos(), "this"), call.name(), call.args(), call.safe(), call.spread(), call.labels()) : call);
         final var target = c.target();
         if (target != null && isPath(target) && isTypeName(c.name())) {
             return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
@@ -3149,7 +3161,7 @@ import org.axl.compiler.check.Whens;
             typeJavaLambdas(c);
             final var chain = deconstructed(flattened(c));
             final var stored = storedType;
-            if (stored != null && isResultType(stored) && c.equals(storedValue)) {
+            if (stored != null && isResultType(stored) && java.util.Objects.equals(c, storedValue)) {
                 typeResultMapping(chain, stored);
             }
             return chainCode(chain, inLambda);
@@ -4608,6 +4620,81 @@ import org.axl.compiler.check.Whens;
         }
         return Map.of();
     }
+    /** The type `this` has in a branch of `this is T` or `when (this)`, or null. */
+    private @Nullable TypeRef narrowedThis() {
+        return narrowedTypes.get(Nulls.<String>or(smart.get("this"), () -> ""));
+    }
+    /** Whether the type that `this` is narrowed to has a field of that name, or, for arity from 0, a method that takes that many arguments. */
+    private boolean narrowedThisHas(String name, int arity) {
+        final var type = narrowedThis();
+        final var decl = (type == null ? null : buildType(type.name()));
+        if (decl == null) {
+            return false;
+        }
+        if (arity >= 0) {
+            return methodsOf(decl).stream().anyMatch(m -> m.name().equals(name) && Decl.takes(m, arity));
+        }
+        return fieldsOf(decl).stream().anyMatch(f -> f.equals(name));
+    }
+    private Map<String, TypeRef> memberTypesOf(Decl decl) {
+        switch (decl) {
+            case Decl.Interface decl$1 -> {
+                return fieldTypes(decl$1.members());
+            }
+            case Decl.ClassDecl decl$2 -> {
+                return TypeInference.propertyTypes(file, options.siblings(), decl$2);
+            }
+            case Decl.DataClass decl$3 -> {
+                return fieldTypes(decl$3.fields());
+            }
+            case Decl.EnumDecl decl$4 -> {
+                return fieldTypes(decl$4.fields());
+            }
+            default -> {
+                return Map.of();
+            }
+        }
+    }
+    private List<Decl.Function> methodsOf(Decl decl) {
+        switch (decl) {
+            case Decl.Interface decl$1 -> {
+                return decl$1.methods();
+            }
+            case Decl.ClassDecl decl$2 -> {
+                return decl$2.methods();
+            }
+            case Decl.DataClass decl$3 -> {
+                return decl$3.methods();
+            }
+            case Decl.EnumDecl decl$4 -> {
+                return decl$4.methods();
+            }
+            default -> {
+                return List.of();
+            }
+        }
+    }
+    private List<String> fieldsOf(Decl decl) {
+        final var names = new ArrayList<String>();
+        switch (decl) {
+            case Decl.Interface decl$1 -> {
+                names.addAll(decl$1.members().stream().map(Nulls.nonNull(m -> m.name())).toList());
+            }
+            case Decl.ClassDecl decl$2 -> {
+                names.addAll(decl$2.parameters().stream().map(Nulls.nonNull(p -> p.name())).toList());
+                names.addAll(decl$2.properties().stream().map(Nulls.nonNull(p -> p.name())).toList());
+            }
+            case Decl.DataClass decl$3 -> {
+                names.addAll(decl$3.fields().stream().map(Nulls.nonNull(f -> f.name())).toList());
+            }
+            case Decl.EnumDecl decl$4 -> {
+                names.addAll(decl$4.fields().stream().map(Nulls.nonNull(f -> f.name())).toList());
+            }
+            default -> {
+            }
+        }
+        return names;
+    }
     private String narrowedValue(Map<String, String> names, Supplier<String> body) {
         final var outer = smart;
         smart = union(outer, names);
@@ -5231,9 +5318,9 @@ import org.axl.compiler.check.Whens;
     private boolean isLocal(Expr target) {
         return target instanceof Expr.Name target$1 && analysis.mutableRefs().contains(target$1);
     }
-    /** A `val`, parameter or `val` property: a `var` may change between a type test and a use. */
+    /** A `val`, parameter or `val` property, or `this`: a `var` may change between a type test and a use. */
     private boolean neverChanges(Expr.Name name) {
-        return analysis.stableNames().contains(name) && !analysis.mutableRefs().contains(name);
+        return name.name().equals("this") || (analysis.stableNames().contains(name) && !analysis.mutableRefs().contains(name));
     }
     /** Java evaluates the object of `a.f = v` before `v`, so before a `try` in `v`. */
     private String assignTarget(int line, Expr target, boolean valueLifts) {

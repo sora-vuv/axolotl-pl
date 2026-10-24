@@ -2957,6 +2957,14 @@ class Generator(
 
     private fn knownTypes() -> Map<String, TypeRef> {
         val result = HashMap<String, TypeRef>(memberTypes)
+        // The members of the type `this` is narrowed to are read by their names, unless the code's own type has them.
+        val narrowed = narrowedThis()
+        val narrowedDecl = if (narrowed == null) null else buildType(narrowed.name)
+        if (narrowedDecl != null) {
+            for (member in memberTypesOf(narrowedDecl).entrySet()) {
+                result.putIfAbsent(member.getKey(), member.getValue())
+            }
+        }
         // A parameter or local may have the name of a property, also when its type is not known.
         for (local in localTypes.entrySet()) {
             val type = local.getValue()
@@ -3240,6 +3248,9 @@ class Generator(
             // A taken-apart `Ok` or `Err` is still the `Result` where it is used whole.
             return if (known.startsWith("@") || known.startsWith("!")) known.substring(known.lastIndexOf(":") + 1) else known
         }
+        if (analysis.staticNames.contains(n) && narrowedThisHas(n.name, -1)) {
+            return exprIn(Expr.Member(n.pos, Name(n.pos, "this"), n.name, false), inLambda)
+        }
         if ((inLambda || readsCopies) && analysis.mutableRefs.contains(n)) {
             return copies.getOrDefault(n.name, n.name)
         }
@@ -3261,7 +3272,10 @@ class Generator(
         return if (owner == null) n.name else owner + ".super"
     }
 
-    private fn callExpr(c: Expr.Call, inLambda: Boolean) -> String {
+    private fn callExpr(call: Expr.Call, inLambda: Boolean) -> String {
+        // `area()` in the branch of `this is Circle` is `this.area()` of the `Circle`, unless the code's own type has it.
+        val c = if (call.target == null && !functionInScope(call.name) && narrowedThisHas(call.name, call.args.size()))
+            Expr.Call(call.pos, Name(call.pos, "this"), call.name, call.args, call.safe, call.spread, call.labels) else call
         val target = c.target
         // `java.sql.Timestamp(1L)` and `Shapes.Circle(1.0)` create objects of a class named by its path.
         if (target != null && isPath(target) && isTypeName(c.name)) {
@@ -4810,6 +4824,53 @@ class Generator(
         return Map.of()
     }
 
+    /** The type `this` has in a branch of `this is T` or `when (this)`, or null. */
+    private fn narrowedThis() -> TypeRef? = narrowedTypes.get(smart.get("this") ?: "")
+
+    /** Whether the type that `this` is narrowed to has a field of that name, or, for arity from 0, a method that takes that many arguments. */
+    private fn narrowedThisHas(name: String, arity: Int) -> Boolean {
+        val type = narrowedThis()
+        val decl = if (type == null) null else buildType(type.name)
+        if (decl == null) {
+            return false
+        }
+        if (arity >= 0) {
+            return methodsOf(decl) |> anyMatch { m -> m.name == name && Decl.takes(m, arity) }
+        }
+        return fieldsOf(decl) |> anyMatch { f -> f == name }
+    }
+
+    private fn memberTypesOf(decl: Decl) -> Map<String, TypeRef> = when (decl) {
+        is Decl.Interface -> fieldTypes(decl.members)
+        is Decl.ClassDecl -> TypeInference.propertyTypes(file, options.siblings, decl)
+        is Decl.DataClass -> fieldTypes(decl.fields)
+        is Decl.EnumDecl -> fieldTypes(decl.fields)
+        else -> Map.of()
+    }
+
+    private fn methodsOf(decl: Decl) -> List<Decl.Function> = when (decl) {
+        is Decl.Interface -> decl.methods
+        is Decl.ClassDecl -> decl.methods
+        is Decl.DataClass -> decl.methods
+        is Decl.EnumDecl -> decl.methods
+        else -> List.of()
+    }
+
+    private fn fieldsOf(decl: Decl) -> List<String> {
+        val names = ArrayList<String>()
+        when (decl) {
+            is Decl.Interface -> names.addAll(decl.members |> map { m -> m.name })
+            is Decl.ClassDecl -> {
+                names.addAll(decl.parameters |> map { p -> p.name })
+                names.addAll(decl.properties |> map { p -> p.name })
+            }
+            is Decl.DataClass -> names.addAll(decl.fields |> map { f -> f.name })
+            is Decl.EnumDecl -> names.addAll(decl.fields |> map { f -> f.name })
+            else -> { }
+        }
+        return names
+    }
+
     private fn narrowedValue(names: Map<String, String>, body: Supplier<String>) -> String {
         val outer = smart
         smart = union(outer, names)
@@ -5457,9 +5518,9 @@ class Generator(
     /** A `var` local, which no call can change, unlike a property of a class. */
     private fn isLocal(target: Expr) -> Boolean = target is Expr.Name && analysis.mutableRefs.contains(target)
 
-    /** A `val`, parameter or `val` property: a `var` may change between a type test and a use. */
+    /** A `val`, parameter or `val` property, or `this`: a `var` may change between a type test and a use. */
     private fn neverChanges(name: Expr.Name) -> Boolean =
-        analysis.stableNames.contains(name) && !analysis.mutableRefs.contains(name)
+        name.name == "this" || (analysis.stableNames.contains(name) && !analysis.mutableRefs.contains(name))
 
     /** Java evaluates the object of `a.f = v` before `v`, so before a `try` in `v`. */
     private fn assignTarget(line: Int, target: Expr, valueLifts: Boolean) -> String {

@@ -70,9 +70,6 @@ final class Messages {
     private static final Pattern BOUNDS = Pattern.compile(
             "inference variable \\w+ has incompatible bounds; (?:equality constraints|upper bounds): (.+?); lower bounds: ([^;)]+)");
     private static final Pattern UNKNOWN = Pattern.compile("^cannot find symbol; symbol: (variable|method|class) (.+?); location: (.+)$");
-    private static final Pattern UNKNOWN_VARIABLE = Pattern.compile("^cannot find symbol; symbol: variable (\\w+)(?:;.*)?$");
-    // An arm of `when (this)`, which binds the case to a name the code does not use.
-    private static final Pattern CASE_OF_THIS = Pattern.compile("^\\s*case (?:[\\w$]+\\.)*([\\w$]+) \\$s\\d+ ->");
     // javac names no location for the annotation of a class.
     private static final Pattern UNKNOWN_ANNOTATION = Pattern.compile("^cannot find symbol; symbol: class (\\w+)$");
     private static final Pattern UNKNOWN_STATIC = Pattern.compile("^cannot find symbol; symbol: static (\\w+); location: \\w+ (.+)$");
@@ -865,25 +862,6 @@ final class Messages {
         }
     }
 
-    /** The type of the arm of a `when (this)` that the line is in, or null when it is in none. */
-    private static String caseOfThis(String[] javaLines, int javaLine) {
-        String type = null;
-        for (int i = Math.min(javaLine, javaLines.length) - 1; i >= 0; i--) {
-            String line = javaLines[i];
-            Matcher arm = CASE_OF_THIS.matcher(line);
-            if (type == null && arm.find()) {
-                type = arm.group(1);
-            }
-            if (line.contains("switch (this)")) {
-                return type;
-            }
-            if (METHOD_DECLARATION.matcher(line).find()) {
-                return null;
-            }
-        }
-        return null;
-    }
-
     /** Warnings about the shape of generated code, which the author cannot change. */
     static boolean ignored(String message) {
         // javac reports an unknown type a second time when it is thrown.
@@ -1073,14 +1051,6 @@ final class Messages {
             String plain = SUGGESTION.matcher(ERROR_PRONE_LINK.matcher(message).replaceAll("")).replaceAll("");
             String translated = ErrorProneMessages.translate(plain, text);
             return new Translated(ErrorCode.JAVAC, translated + listAsFormatValue(translated, text, javaLines, javaLine));
-        }
-        Matcher unknownVariable = UNKNOWN_VARIABLE.matcher(message);
-        String narrowedCase = unknownVariable.find() ? caseOfThis(javaLines, javaLine) : null;
-        if (narrowedCase != null) {
-            String field = unknownVariable.group(1);
-            return new Translated(ErrorCode.JAVAC, "`when (this)` does not narrow `this`, so `" + field + "` of `" + narrowedCase
-                    + "` is unknown here; name the value to narrow it: `when (val e = this) { is " + narrowedCase + " -> e."
-                    + field + " ... }`");
         }
         Matcher imported = IMPORTED_CLASS.matcher(text.strip());
         if (imported.find() && message.startsWith("cannot find symbol; symbol: class ")) {
