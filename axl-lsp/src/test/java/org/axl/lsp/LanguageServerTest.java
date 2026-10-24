@@ -18,6 +18,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.eclipse.lsp4j.ClientCapabilities;
 import org.eclipse.lsp4j.CompletionItem;
+import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.CompletionParams;
 import org.eclipse.lsp4j.DefinitionParams;
 import org.eclipse.lsp4j.Diagnostic;
@@ -224,6 +225,19 @@ class LanguageServerTest {
         assertTrue(instance.containsAll(List.of("length", "trim", "isEmpty")), instance.toString());
         List<String> statics = complete(9, 12).stream().map(CompletionItem::getInsertText).toList();
         assertTrue(statics.containsAll(List.of("parseInt", "valueOf", "MAX_VALUE")), statics.toString());
+    }
+
+    @Test
+    void asksAgainForTheClassesOfLibrariesAndAddsTheirImports() throws Exception {
+        open(MAIN);
+        diagnosticsWhere(List::isEmpty);
+        change(MAIN.replace("    return Ok(n * 2)", "    val m = HashM\n    return Ok(n * 2)"));
+        CompletionList list = server.getTextDocumentService().completion(new CompletionParams(new TextDocumentIdentifier(uri()),
+                new Position(8, 17))).get(30, TimeUnit.SECONDS).getRight();
+        assertTrue(list.isIncomplete());
+        CompletionItem map = list.getItems().stream().filter(i -> i.getLabel().equals("HashMap")).findFirst().orElseThrow();
+        assertEquals("java.util.HashMap", map.getDetail());
+        assertEquals(1, map.getAdditionalTextEdits().size());
     }
 
     @Test

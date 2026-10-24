@@ -19,6 +19,10 @@ import org.axl.compiler.ast.Pos;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemKind;
+import org.eclipse.lsp4j.CompletionList;
+import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.TextEdit;
 
 /** Keywords that fit the place, visible names, and members of types after a dot. */
 final class Completions {
@@ -38,6 +42,13 @@ final class Completions {
     private static final Pattern ANNOTATION = Pattern.compile("@\\s*\\w*$");
     private static final Pattern IMPORTED_TYPE = Pattern.compile("^\\s*import\\s+([\\w.]+)\\s*$", Pattern.MULTILINE);
 
+    // The word being typed at a name, whose classes of the JDK, the classpath and the sources are offered.
+    private static final Pattern WORD = Pattern.compile("(\\w*)$");
+    private static final String OWN = "1";
+    private static final String PACKAGE = "2";
+    private static final String BUILTIN = "3";
+    private static final String LIBRARY = "4";
+
     private final Workspace workspace;
 
     Completions(Workspace workspace) {
@@ -45,36 +56,48 @@ final class Completions {
     }
 
     List<CompletionItem> complete(String uri, int line, int character) {
+        return completion(uri, line, character).getItems();
+    }
+
+    /**
+     * incomplete when the classes of the libraries that start like the word typed were offered: a longer or a shorter
+     * word has others, which the editor asks for again.
+     */
+    CompletionList completion(String uri, int line, int character) {
         Document current = workspace.document(uri);
-        Document parsed = workspace.parsed(uri);
-        if (current == null || line < 0 || character < 0 || line >= current.lines.size()) {
-            return List.of();
+        if (current == null || line < 0 || character < 0 || line >= current.lines.size() || inLiteralOrComment(current, line, character)) {
+            return new CompletionList(false, List.of());
         }
-        if (inLiteralOrComment(current, line, character)) {
-            return List.of();
-        }
+        return list(current, workspace.parsed(uri), line, character);
+    }
+
+    private static CompletionList complete(List<CompletionItem> items) {
+        return new CompletionList(false, items);
+    }
+
+    private CompletionList list(Document current, Document parsed, int line, int character) {
         String prefix = current.lines.get(line).substring(0, Math.min(character, current.lines.get(line).length()));
         Pos pos = parsed == null ? null : positionIn(current, parsed, line, character);
         if (PIPE_STAGE.matcher(prefix).find()) {
-            return PIPE_STAGES.stream().map(name -> {
+            return complete(PIPE_STAGES.stream().map(name -> {
                 CompletionItem item = new CompletionItem(name);
                 item.setKind(CompletionItemKind.Method);
                 return item;
-            }).toList();
+            }).toList());
         }
         Matcher imported = IMPORT.matcher(prefix);
         if (imported.matches()) {
-            return imported(current, imported.group(1).isEmpty() ? "" : imported.group(1).substring(0, imported.group(1).length() - 1));
+            return complete(imported(current, imported.group(1).isEmpty() ? "" : imported.group(1).substring(0, imported.group(1).length() - 1)));
         }
         if (ANNOTATION.matcher(prefix).find()) {
-            return annotationTypes(current);
+            return complete(annotationTypes(current));
         }
         Token dot = memberDot(current, line, character);
         if (dot != null) {
             List<Receivers.Step> receiver = Receivers.steps(current, dot,
                     t -> parsed == null ? null : workspace.typeName(parsed, pos, t.getText()));
             boolean methodReference = dot.getType() == AxolotlLexer.COLONCOLON;
-            return parsed == null || receiver == null ? List.of() : members(parsed, pos, receiver, methodReference);
+            return complete(parsed == null || receiver == null ? List.of() : members(parsed, pos, receiver, methodReference));
         }
         boolean typeOnly = Keywords.typeExpected(current, line, character);
         List<CompletionItem> items = new ArrayList<>();
@@ -87,6 +110,7 @@ final class Completions {
                 CompletionItem item = new CompletionItem(symbol.name());
                 item.setInsertText(Keywords.quoted(symbol.name()));
                 item.setKind(kind(symbol.kind()));
+                item.setSortText((isType(symbol) ? OWN : "0") + symbol.name());
                 if (symbol.kind() == Symbols.Kind.FUNCTION && !symbol.function().typeParams().isEmpty()) {
                     // The result type of a generic function says little on its own: `T?`.
                     item.setDetail(Hovers.signature(symbol.function()));
@@ -106,10 +130,18 @@ final class Completions {
                 }
             }
         }
+        Set<String> declared = items.stream().map(CompletionItem::getLabel).collect(Collectors.toSet());
         if (typeOnly) {
-            Set<String> declared = items.stream().map(CompletionItem::getLabel).collect(Collectors.toSet());
-            builtinTypes(current).stream().filter(item -> !declared.contains(item.getLabel())).forEach(items::add);
-            return items;
+            builtinTypes(current).stream().filter(item -> declared.add(item.getLabel())).forEach(items::add);
+        }
+        boolean incomplete = false;
+        if (parsed != null) {
+            Matcher word = WORD.matcher(prefix);
+            String typed = word.find() ? word.group(1) : "";
+            incomplete = classes(current, parsed.packageName(), typed, items, declared);
+        }
+        if (typeOnly) {
+            return new CompletionList(incomplete, items);
         }
         if (parsed != null) {
             items.addAll(0, labels(current, parsed, pos, line, character));
@@ -119,14 +151,98 @@ final class Completions {
         for (String name : keywords.contains("null") ? PRELUDE : List.<String>of()) {
             CompletionItem item = new CompletionItem(name);
             item.setKind(CompletionItemKind.Function);
+            item.setSortText("0" + name);
             items.add(item);
         }
         for (String keyword : keywords) {
             CompletionItem item = new CompletionItem(keyword);
             item.setKind(CompletionItemKind.Keyword);
+            item.setSortText("0" + keyword);
             items.add(item);
         }
-        return items;
+        return new CompletionList(incomplete, items);
+    }
+
+    /**
+     * Adds the classes that a name may be: those of the package, then, for a word that starts with a capital, the public
+     * classes of the JDK, the classpath and the sources that start with it, with the import that names them. Returns
+     * whether the second were looked for. declared: the names offered already, which hide the classes of the same name.
+     */
+    private boolean classes(Document current, String pkg, String typed, List<CompletionItem> items, Set<String> declared) {
+        JavaModel java = workspace.javaModel(current.module);
+        for (TypeElement type : java.classesOf(pkg, pkg)) {
+            String name = type.getSimpleName().toString();
+            if (!name.contains("$") && declared.add(name)) {
+                items.add(classItem(type, PACKAGE, null));
+            }
+        }
+        if (typed.isEmpty() || !Character.isUpperCase(typed.charAt(0))) {
+            return false;
+        }
+        for (TypeElement type : java.classesStarting(typed)) {
+            String name = type.getSimpleName().toString();
+            String owner = java.packageOf(type);
+            boolean visible = owner.equals("java.lang") || owner.equals("axl.lang") || owner.equals(pkg);
+            if (declared.add(name)) {
+                items.add(classItem(type, visible ? BUILTIN : LIBRARY, visible ? null : importEdit(current, type.getQualifiedName().toString())));
+            }
+        }
+        return true;
+    }
+
+    private static CompletionItem classItem(TypeElement type, String rank, TextEdit importing) {
+        String name = type.getSimpleName().toString();
+        CompletionItem item = new CompletionItem(name);
+        item.setKind(switch (type.getKind()) {
+            case INTERFACE, ANNOTATION_TYPE -> CompletionItemKind.Interface;
+            case ENUM -> CompletionItemKind.Enum;
+            default -> CompletionItemKind.Class;
+        });
+        item.setInsertText(Keywords.quoted(name));
+        item.setSortText(rank + name);
+        item.setDetail(type.getQualifiedName().toString());
+        if (importing != null) {
+            item.setAdditionalTextEdits(List.of(importing));
+        }
+        return item;
+    }
+
+    /** Adds `import name` among the imports of a document, in order, or after its package line. */
+    private static TextEdit importEdit(Document document, String name) {
+        List<String> lines = document.lines;
+        int packageLine = -1;
+        int last = -1;
+        int later = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            String text = lines.get(i).strip();
+            if (text.startsWith("import ")) {
+                String imported = text.substring("import ".length()).strip();
+                last = i;
+                if (later < 0 && !imported.startsWith("fn ") && !imported.startsWith("val ") && imported.compareTo(name) > 0) {
+                    later = i;
+                }
+            } else if (text.startsWith("package ") && packageLine < 0) {
+                packageLine = i;
+            }
+        }
+        String statement = "import " + name;
+        if (later >= 0) {
+            return insert(lines, later, 0, statement + "\n");
+        }
+        if (last >= 0) {
+            return insert(lines, last + 1, 0, statement + "\n");
+        }
+        return packageLine >= 0 ? insert(lines, packageLine + 1, 0, "\n" + statement + "\n") : insert(lines, 0, 0, statement + "\n\n");
+    }
+
+    /** Text at the start of a line; at the end of the last line when the document ends there without a line break. */
+    private static TextEdit insert(List<String> lines, int line, int character, String text) {
+        if (line < lines.size()) {
+            Position at = new Position(line, character);
+            return new TextEdit(new Range(at, at), text);
+        }
+        Position end = new Position(lines.size() - 1, lines.getLast().length());
+        return new TextEdit(new Range(end, end), "\n" + text.stripTrailing());
     }
 
     /**
@@ -264,7 +380,7 @@ final class Completions {
             }
             members.removeIf(m -> m.getKind() != ElementKind.METHOD);
         }
-        List<CompletionItem> items = items(members);
+        List<CompletionItem> items = items(members, element);
         if (!type.statics()) {
             withers(document.module, element, items);
         }
@@ -287,6 +403,7 @@ final class Completions {
             item.setKind(CompletionItemKind.Method);
             item.setInsertText(name);
             item.setFilterText(name);
+            item.setSortText("0" + name);
             item.setDetail(Declarations.selfType(data));
             items.add(item);
         }
@@ -301,7 +418,7 @@ final class Completions {
         String pkg = Workspace.packageName(document.text);
         TypeElement type = qualifier.isEmpty() ? null : java.type(qualifier);
         if (type != null) {
-            return items(java.members(type, true, pkg));
+            return items(java.members(type, true, pkg), null);
         }
         List<CompletionItem> items = new ArrayList<>();
         for (String name : java.subpackages(qualifier)) {
@@ -309,7 +426,7 @@ final class Completions {
             item.setKind(CompletionItemKind.Module);
             items.add(item);
         }
-        items.addAll(items(new ArrayList<>(java.classesOf(qualifier, pkg))));
+        items.addAll(items(new ArrayList<>(java.classesOf(qualifier, pkg)), null));
         return items;
     }
 
@@ -351,14 +468,21 @@ final class Completions {
         return names.stream().distinct().map(name -> {
             CompletionItem item = new CompletionItem(name);
             item.setKind(CompletionItemKind.Class);
+            item.setSortText(BUILTIN + name);
             return item;
         }).toList();
     }
 
-    private static List<CompletionItem> items(List<Element> members) {
+    /** owner: the type whose members these are, whose own come before the inherited ones and those of Object; null for no order. */
+    private static List<CompletionItem> items(List<Element> members, TypeElement owner) {
         List<CompletionItem> items = new ArrayList<>();
         for (Element member : members) {
             CompletionItem item = new CompletionItem(member.getSimpleName().toString());
+            if (owner != null) {
+                Element declaring = member.getEnclosingElement();
+                boolean object = declaring instanceof TypeElement t && t.getQualifiedName().contentEquals("java.lang.Object");
+                item.setSortText((declaring.equals(owner) ? "0" : object ? "2" : "1") + member.getSimpleName());
+            }
             item.setKind(member.getKind() == ElementKind.METHOD ? CompletionItemKind.Method
                     : member instanceof TypeElement ? CompletionItemKind.Class : CompletionItemKind.Field);
             item.setLabel(JavaModel.signature(member));

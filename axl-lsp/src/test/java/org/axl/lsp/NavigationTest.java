@@ -1,6 +1,7 @@
 package org.axl.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,8 +11,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.eclipse.lsp4j.CompletionItem;
+import org.eclipse.lsp4j.CompletionList;
 import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.Location;
+import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.WorkspaceEdit;
 import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.junit.jupiter.api.AfterEach;
@@ -116,6 +119,15 @@ class NavigationTest {
     private List<CompletionItem> completionsAt(String uri, String text, String snippet) {
         int[] position = at(text, snippet);
         return new Completions(workspace).complete(uri, position[0], position[1]);
+    }
+
+    private CompletionList listAt(String uri, String text, String snippet) {
+        int[] position = at(text, snippet);
+        return new Completions(workspace).completion(uri, position[0], position[1]);
+    }
+
+    private CompletionItem itemAt(String uri, String text, String snippet, String label) {
+        return listAt(uri, text, snippet).getItems().stream().filter(i -> i.getLabel().equals(label)).findFirst().orElse(null);
     }
 
     private List<String> labelsAt(String uri, String text, String snippet) {
@@ -264,6 +276,85 @@ class NavigationTest {
                 .map(l -> l + "=put").sorted().toList(), renamedAt(uri, STORE, "fn |add", "put"));
         assertEquals(List.of(placeOf("Store.axl", STORE, "val |name"), placeOf("Store.axl", STORE, "Item#|name")),
                 referencesAt(uri, STORE, "val |name"));
+    }
+
+    private static final String SHELF = """
+            package app
+
+            fn main() {
+                val books = Bo
+                val index = HashM
+            }
+            """;
+
+    @Test
+    void offersTheTypesOfThePackageAndTheLibrariesWithTheirImports() throws Exception {
+        open("Book.axl", "package app\n\ndata class Book(val title: String)\n");
+        write("src/main/java/app/Checked.java", "package app;\n\npublic final class Checked {\n}\n");
+        write("src/main/axl/app/sub/Tool.axl", "package app.sub\n\ndata class Tool(val name: String)\n");
+        workspace.open(List.of(project));
+        String uri = open("Shelf.axl", SHELF);
+        CompletionList names = listAt(uri, SHELF, "val books = Bo|");
+        assertEquals("2Book", itemAt(uri, SHELF, "val books = Bo|", "Book").getSortText());
+        assertNull(itemAt(uri, SHELF, "val books = Bo|", "Book").getAdditionalTextEdits());
+        assertTrue(names.getItems().stream().anyMatch(i -> i.getLabel().equals("Checked")));
+        assertTrue(names.isIncomplete());
+        CompletionItem map = itemAt(uri, SHELF, "val index = HashM|", "HashMap");
+        assertEquals("java.util.HashMap", map.getDetail());
+        assertEquals("4HashMap", map.getSortText());
+        assertEquals(1, map.getAdditionalTextEdits().size());
+        assertEquals("\nimport java.util.HashMap\n", map.getAdditionalTextEdits().getFirst().getNewText());
+        assertEquals(new Position(1, 0), map.getAdditionalTextEdits().getFirst().getRange().getStart());
+        String typed = SHELF.replace("HashM", "Too");
+        String toolUri = open("Shelf.axl", typed);
+        assertEquals("\nimport app.sub.Tool\n", itemAt(toolUri, typed, "val index = Too|", "Tool").getAdditionalTextEdits().getFirst().getNewText());
+    }
+
+    @Test
+    void placesTheImportAmongTheImportsAndOffersEachNameOnce() throws Exception {
+        String text = """
+                package app
+
+                import java.util.ArrayList
+                import java.util.List
+
+                fn main() {
+                    val a = HashM
+                    val b = ArrayL
+                }
+                """;
+        String uri = open("Imports.axl", text);
+        CompletionItem map = itemAt(uri, text, "val a = HashM|", "HashMap");
+        assertEquals(new Position(3, 0), map.getAdditionalTextEdits().getFirst().getRange().getStart());
+        assertEquals("import java.util.HashMap\n", map.getAdditionalTextEdits().getFirst().getNewText());
+        List<CompletionItem> lists = listAt(uri, text, "val b = ArrayL|").getItems().stream().filter(i -> i.getLabel().equals("ArrayList")).toList();
+        assertEquals(1, lists.size());
+        assertEquals("1ArrayList", lists.getFirst().getSortText());
+        assertNull(lists.getFirst().getAdditionalTextEdits());
+    }
+
+    @Test
+    void offersTypesWhereATypeIsWrittenAndRanksOwnMembersBeforeObjects() throws Exception {
+        open("Book.axl", "package app\n\ndata class Book(val title: String)\n");
+        String text = """
+                package app
+
+                fn read(b: Bo, m: HashM) -> String = b.ti
+                """;
+        String uri = open("Read.axl", text);
+        assertEquals("2Book", itemAt(uri, text, "b: Bo|", "Book").getSortText());
+        assertEquals("java.util.HashMap", itemAt(uri, text, "m: HashM|", "HashMap").getDetail());
+        String members = """
+                package app
+
+                fn title(b: Book) -> String = b.ti
+                """;
+        String membersUri = open("Title.axl", members);
+        List<CompletionItem> items = completionsAt(membersUri, members, "b.ti|");
+        CompletionItem title = items.stream().filter(i -> "title".equals(i.getInsertText())).findFirst().orElseThrow();
+        CompletionItem object = items.stream().filter(i -> "getClass".equals(i.getInsertText())).findFirst().orElseThrow();
+        assertEquals("0title", title.getSortText());
+        assertEquals("2getClass", object.getSortText());
     }
 
     private static final String DTO = """

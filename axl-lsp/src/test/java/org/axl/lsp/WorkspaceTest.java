@@ -1611,12 +1611,13 @@ class WorkspaceTest {
         assertTypes(new Completions(workspace).complete(uri, 12, 9), "is");
     }
 
-    /** The file's types first, then the built-in ones and those of java.lang, and nothing else. */
+    /** The file's types first, then the built-in ones and those of java.lang, and classes, but no names of values or functions. */
     private static void assertTypes(List<CompletionItem> items, String where) {
         List<String> labels = labels(items);
         assertEquals(List.of("Shape", "Circle", "Square"), labels.subList(0, Math.min(3, labels.size())), where);
         assertTrue(labels.containsAll(List.of("Int", "Long", "Float", "Double", "Boolean", "Result", "String", "Object")), where + ": " + labels);
-        assertTrue(items.stream().allMatch(i -> i.getKind() == CompletionItemKind.Class), where + ": " + labels);
+        assertTrue(items.stream().allMatch(i -> List.of(CompletionItemKind.Class, CompletionItemKind.Interface, CompletionItemKind.Enum)
+                .contains(i.getKind())), where + ": " + labels);
     }
 
     @Test

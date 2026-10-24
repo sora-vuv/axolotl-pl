@@ -96,8 +96,11 @@ final class AxlTextDocumentService implements TextDocumentService {
 
     @Override
     public CompletableFuture<Either<List<CompletionItem>, CompletionList>> completion(CompletionParams params) {
-        return workspace.submit(() -> Either.forLeft(completions.complete(params.getTextDocument().getUri(),
-                params.getPosition().getLine(), params.getPosition().getCharacter())));
+        return workspace.submit(() -> {
+            CompletionList list = completions.completion(params.getTextDocument().getUri(), params.getPosition().getLine(),
+                    params.getPosition().getCharacter());
+            return list.isIncomplete() ? Either.forRight(list) : Either.forLeft(list.getItems());
+        });
     }
 
     @Override
