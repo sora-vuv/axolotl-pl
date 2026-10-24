@@ -81,6 +81,7 @@ needs both type arguments.
 | wither `withX` | method that returns a copy | the same |
 | interface with one abstract method | functional interface | SAM conversion, `Backoff { 3L }` |
 | `vararg parts: String` | `String... parts` | `vararg parts` |
+| `vararg items: String`, `vararg items: Int` next to each other | `String...`, `Integer...` overloads; a null array is no values | the same |
 | top-level `val X: Int = 3` | `public static final int X = 3` | `Retry.X` |
 | `private` type or function | not visible outside the file | the same |
 | `@Throws(IOException.class) fn write(...)` | `void write(...) throws IOException` | the same; Kotlin callers need not catch it |
