@@ -3601,7 +3601,7 @@ class Generator(
     /** Notes that the comparison is not made with `equals`, for `axl fix`. */
     private fn keep(b: Expr.Binary, reason: String) {
         val at = leftmost(b)
-        if (!(keptComparisons |> anyMatch { k -> k.line() == at.line && k.column() == at.column })) {
+        if (!(keptComparisons |> anyMatch { k -> k.line == at.line && k.column == at.column })) {
             keptComparisons.add(GeneratedUnit.Kept(at.line, at.column, reason))
         }
     }
