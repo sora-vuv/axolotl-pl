@@ -663,7 +663,7 @@ final class Messages {
     private static String unknownFunction(String symbol, String name, String[] javaLines) {
         String hint = Names.functionHint(name);
         String similar = hint == null ? Names.similar(name, javaLines) : null;
-        return "unknown function `" + symbol + "`; " + (hint != null ? hint : similar != null ? "did you mean `" + similar + "`?"
+        return "unknown function `" + withoutLambdas(symbol) + "`; " + (hint != null ? hint : similar != null ? "did you mean `" + similar + "`?"
                 : "check the spelling or add `import fn`");
     }
 
@@ -3281,11 +3281,13 @@ final class Messages {
     /** javac shows a lambda argument in Java syntax: `map((s)->s.length())`. */
     private static String withoutLambdas(String symbol) {
         int open = symbol.indexOf('(');
-        if (open < 0 || !symbol.contains("->")) {
+        // javac leaves the middle out of a long lambda, `(Character[...]= 'z')`, and its arrow with it.
+        if (open < 0 || !symbol.contains("->") && !symbol.contains("[...]")) {
             return symbol;
         }
         String args = symbol.substring(open + 1, symbol.length() - 1);
-        List<String> shown = splitTopLevel(args).stream().map(a -> a.contains("->") ? "{ ... }" : a.strip()).toList();
+        List<String> shown = splitTopLevel(args).stream()
+                .map(a -> a.contains("->") || a.contains("[...]") ? "{ ... }" : a.strip()).toList();
         return symbol.substring(0, open) + "(" + String.join(", ", shown) + ")";
     }
 

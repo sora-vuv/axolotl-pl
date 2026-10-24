@@ -1,0 +1,9 @@
+package app
+
+import java.util.function.Predicate
+
+fn main() {
+    val p: Predicate<Character> = satisfy("a letter", { c: Character -> Character.isLetter(c) && c != 'z' })
+    val q: Predicate<Character> = satisfy("a digit", { c -> Character.isDigit(c) })
+    println(p.test('a') && q.test('1'))
+}

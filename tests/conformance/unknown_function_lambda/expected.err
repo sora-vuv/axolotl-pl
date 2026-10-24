@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:6:35: error: unknown function `satisfy(String, { ... })`; check the spelling or add `import fn`
+AXL100 app/Main.axl:7:35: error: unknown function `satisfy(String, { ... })`; check the spelling or add `import fn`
