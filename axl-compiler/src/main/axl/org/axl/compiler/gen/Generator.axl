@@ -178,6 +178,7 @@ class Generator(
 
     // Start lines of expressions already asked for.
     val startLines: IdentityHashMap<Expr, Int> = IdentityHashMap<Expr, Int>()
+    val leftmosts: IdentityHashMap<Expr, Pos> = IdentityHashMap<Expr, Pos>()
 
     // The class whose members are being emitted, where a method hides a function of the same name.
     var currentClass: Decl.ClassDecl? = null
@@ -3627,7 +3628,18 @@ class Generator(
     }
 
     /** Where the code of an expression starts: the name a chain of calls and members begins with, not the last member. */
-    private fn leftmost(e: Expr) -> Pos = when (e) {
+    private fn leftmost(e: Expr) -> Pos {
+        // A long chain of operators would be walked again from each of its operators.
+        val known = leftmosts.get(e)
+        if (known != null) {
+            return known
+        }
+        val at = leftmostOf(e)
+        leftmosts.put(e, at)
+        return at
+    }
+
+    private fn leftmostOf(e: Expr) -> Pos = when (e) {
         is Expr.Call -> {
             val target = e.target
             if (target == null) e.pos else leftmost(target)

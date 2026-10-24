@@ -32,6 +32,9 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     var classes: JavaClasses? = null
 
+    /** How many operators deep the expression being typed is. */
+    private var operators: Int = 0
+
     fn value(value: Decl.Value) -> TypeRef? {
         if (value.type != null) {
             return value.type
@@ -134,8 +137,13 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         if (comparisons.contains(b.op)) {
             return simple("Boolean", b.pos)
         }
+        if (operators >= MAX_OPERATORS) {
+            return null
+        }
+        operators += 1
         val left = of(b.left)
         val right = of(b.right)
+        operators -= 1
         if (b.op == "+" && (isString(left) || isString(right))) {
             return simple("String", b.pos)
         }
@@ -705,6 +713,10 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
 }
 
 private val numbers: List<String> = List.of("Int", "Long", "Float", "Double")
+
+// The generator asks for the type of each operator of a chain such as `1 + 1 + ... + 1`, so typing a chain of thousands of
+// terms to its end each time takes time in the square of its length. A chain deeper than this has no type.
+private val MAX_OPERATORS = 100
 
 private val PRIMITIVE_RESULTS: Map<String, String> = Map.of("int", "Int", "long", "Long", "float", "Float", "double", "Double",
     "boolean", "Boolean", "char", "Character")

@@ -60,6 +60,20 @@ final class Document {
 
     /** parse: the text as {@link #parse} gives it, or null to parse it here; parsing a long file with errors takes long. */
     Document(String uri, String text, ProjectModel project, Function<Module, Path> drafts, Siblings siblings, SourceParser.Result parse) {
+        this(uri, text, project, drafts, siblings, parse, false);
+    }
+
+    /**
+     * The document before the Java of the other files of its module is written, which takes the whole module to translate:
+     * translated as a draft, so that a value whose type javac tells is typed `Object`. Its errors that follow from that are
+     * left out of {@link #earlyDiagnostics}, the others are those of the document.
+     */
+    static Document early(String uri, String text, ProjectModel project, Siblings siblings, SourceParser.Result parse) {
+        return new Document(uri, text, project, module -> null, siblings, parse, true);
+    }
+
+    private Document(String uri, String text, ProjectModel project, Function<Module, Path> drafts, Siblings siblings,
+                     SourceParser.Result parse, boolean early) {
         this.uri = uri;
         this.path = Path.of(URI.create(uri));
         this.text = text;
@@ -74,7 +88,7 @@ final class Document {
         this.module = project.moduleOf(path, parsed != null && parsed.packageName() != null ? parsed.packageName() : "");
         Path root = module.axlRootOf(path);
         this.sourcePath = (root != null ? root.relativize(path) : path.getFileName()).toString().replace('\\', '/');
-        this.options = options(module, drafts.apply(module)).withSiblings(siblings.of(module, path));
+        this.options = (early ? earlyOptions(module) : options(module, drafts.apply(module))).withSiblings(siblings.of(module, path));
         // The declarations of the other files of the package that the file names are its imports too.
         this.ast = parsed == null ? null : SamePackage.withImports(parsed, options.siblings(), text).file();
         this.translation = keptOpen(options, () -> Translator.translate(sourcePath, uri, text, syntax, options));
@@ -106,6 +120,12 @@ final class Document {
         sourcepath.addAll(module.sourcepath());
         return new Options(false).withJavaTypes(new JavacTypes(module.classpath(), sourcepath, module.strictNull(), module.trustedPackages()))
                 .withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath())).withAllOpen(module.allOpen());
+    }
+
+    /** Without the Java of the other files, which javac would read the types of values from; those are drafts. */
+    private static Options earlyOptions(Module module) {
+        return new Options(false).withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath()))
+                .withAllOpen(module.allOpen()).asDraft();
     }
 
     /**
@@ -172,6 +192,11 @@ final class Document {
 
     List<AxlDiagnostic> diagnostics() {
         return translation.diagnostics();
+    }
+
+    /** The diagnostics of an {@link #early} document: not those about the `Object` that stands for a type javac tells. */
+    List<AxlDiagnostic> earlyDiagnostics() {
+        return translation.diagnostics().stream().filter(d -> !d.message().contains("`Object`")).toList();
     }
 
     /**
@@ -308,6 +333,11 @@ final class Document {
     /** The file with the declarations of the other files of its package that it may name, as completion offers them. */
     SourceFile withPackage() {
         return ast == null ? null : SamePackage.withAllImports(ast, options.siblings());
+    }
+
+    /** The other .axl files of its module, parsed. */
+    List<SourceFile> siblings() {
+        return options.siblings();
     }
 
     /** Whether the file has top-level values without a written type, which javac types from other files. */

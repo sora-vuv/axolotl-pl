@@ -166,7 +166,7 @@ final class AxlTextDocumentService implements TextDocumentService {
     }
 
     /**
-     * One edit that replaces the whole text, or none when the file is formatted already or has syntax
+     * The edits of the lines the formatter changes, or none when the file is formatted already or has syntax
      * errors, which the diagnostics show. The editor's tab size is not asked: there is one style.
      */
     @Override
@@ -184,7 +184,7 @@ final class AxlTextDocumentService implements TextDocumentService {
             if (result.failed() || result.text().equals(document.text)) {
                 return List.of();
             }
-            return List.of(new TextEdit(new Range(new Position(0, 0), end(document.text)), result.text()));
+            return LineEdits.between(document.text, result.text());
         });
     }
 

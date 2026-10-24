@@ -113,12 +113,15 @@ public final class AxlLanguageServer implements LanguageServer, LanguageClientAw
         var edits = workspaceCapabilities == null ? null : workspaceCapabilities.getWorkspaceEdit();
         documents.clientRenamesFiles(edits != null && Boolean.TRUE.equals(edits.getDocumentChanges())
                 && edits.getResourceOperations() != null && edits.getResourceOperations().contains(ResourceOperationKind.Rename));
+        var window = params.getCapabilities() == null ? null : params.getCapabilities().getWindow();
+        boolean progress = window != null && Boolean.TRUE.equals(window.getWorkDoneProgress());
         JsonObject options = params.getInitializationOptions() instanceof JsonObject o ? o : new JsonObject();
         boolean translatorDiagnostics = !options.has(TRANSLATOR_DIAGNOSTICS) || options.get(TRANSLATOR_DIAGNOSTICS).getAsBoolean();
         JsonElement modules = options.get(MODULES) instanceof JsonArray array ? array : null;
         return workspace.submit(() -> {
             workspace.open(roots, modules);
             workspace.publishTranslatorDiagnostics(translatorDiagnostics);
+            workspace.reportProgress(progress);
             String version = AxlLanguageServer.class.getPackage().getImplementationVersion();
             ServerInfo info = version != null ? new ServerInfo("axl-lsp", version) : new ServerInfo("axl-lsp");
             return new InitializeResult(capabilities(), info);

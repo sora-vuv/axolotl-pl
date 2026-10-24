@@ -316,14 +316,16 @@ class LanguageServerTest {
     }
 
     @Test
-    void formatsTheWholeDocument() throws Exception {
+    void formatsOnlyTheLinesItChanges() throws Exception {
         String messy = MAIN.replace("fn greet(name: String)", "fn greet(name:String)").replace("n * 2", "n*2") + "\n\n";
         open(messy);
         diagnosticsWhere(List::isEmpty);
         List<? extends TextEdit> edits = format();
-        assertEquals(1, edits.size());
-        assertEquals(new Range(new Position(0, 0), new Position(12, 0)), edits.getFirst().getRange());
-        assertEquals(MAIN.replace("package app\n", "package app\n\n"), edits.getFirst().getNewText());
+        assertEquals(List.of(new Range(new Position(1, 0), new Position(1, 0)), new Range(new Position(3, 0), new Position(4, 0)),
+                new Range(new Position(8, 0), new Position(9, 0)), new Range(new Position(10, 0), new Position(12, 0))),
+                edits.stream().map(TextEdit::getRange).toList());
+        assertEquals(List.of("\n", "fn greet(name: String) -> String = Helper.salute(name)\n", "    return Ok(n * 2)\n", ""),
+                edits.stream().map(TextEdit::getNewText).toList());
 
         change(MAIN.replace("package app\n", "package app\n\n"));
         assertEquals(List.of(), format());

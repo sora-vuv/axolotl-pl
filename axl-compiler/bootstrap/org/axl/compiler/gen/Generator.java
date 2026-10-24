@@ -89,6 +89,7 @@ import org.axl.compiler.check.Whens;
     public List<Decl.TypeParam> currentTypeParams;
     public @Nullable TypeRef subjectTypeOf;
     public final IdentityHashMap<Expr, Integer> startLines;
+    public final IdentityHashMap<Expr, Pos> leftmosts;
     public Decl.@Nullable ClassDecl currentClass;
     /** The methods of the class or data class being emitted, which a call by a bare name may mean. */
     public List<Decl.Function> currentMethods;
@@ -174,6 +175,7 @@ import org.axl.compiler.check.Whens;
         this.currentTypeParams = List.of();
         this.subjectTypeOf = null;
         this.startLines = new IdentityHashMap<Expr, Integer>();
+        this.leftmosts = new IdentityHashMap<Expr, Pos>();
         this.currentClass = null;
         this.currentMethods = List.of();
         this.inInterface = false;
@@ -3481,6 +3483,15 @@ import org.axl.compiler.check.Whens;
     }
     /** Where the code of an expression starts: the name a chain of calls and members begins with, not the last member. */
     private Pos leftmost(Expr e) {
+        final var known = leftmosts.get(e);
+        if (known != null) {
+            return known;
+        }
+        final var at = leftmostOf(e);
+        leftmosts.put(e, at);
+        return at;
+    }
+    private Pos leftmostOf(Expr e) {
         switch (e) {
             case Expr.Call e$1 -> {
                 final var target = e$1.target();

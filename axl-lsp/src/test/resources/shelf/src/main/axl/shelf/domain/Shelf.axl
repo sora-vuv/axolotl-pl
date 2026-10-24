@@ -1,0 +1,14 @@
+package shelf.domain
+
+import java.util.List
+
+class Shelf {
+    fn addAuthor(name: String) -> Result<Author, String> {
+        if (name.isBlank()) {
+            return Err("blank")
+        }
+        return Ok(Author(1L, name))
+    }
+
+    fn names(authors: List<Author>) -> List<String> = authors |> map { it.name }
+}

@@ -159,7 +159,7 @@ class QuickFixesTest {
                     return v
                 }
                 """);
-        assertEquals(List.of("Make the result type `String?`", "Add `!!` after `n`", "Add `!!` after the call of `getenv`"), titles);
+        assertEquals(List.of("Add `!!` after `n`", "Add `!!` after the call of `getenv`", "Make the result type `String?`"), titles);
     }
 
     @Test

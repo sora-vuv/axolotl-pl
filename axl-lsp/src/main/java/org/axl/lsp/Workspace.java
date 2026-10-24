@@ -86,6 +86,8 @@ final class Workspace {
     // Files that are not open with diagnostics published, by URI, with their module.
     private final Map<String, Module> publishedClosed = new HashMap<>();
     private final Map<Module, CachedModel> javaModels = new HashMap<>();
+    // The first segments of the packages of each module, which tell a name that starts a package from an unknown one.
+    private final Map<Module, Set<String>> packageRoots = new HashMap<>();
     private final JavaStubs javaStubs = new JavaStubs();
     // The classes of the JDK and of each classpath, listed once.
     private final Map<List<Path>, ClassIndex> classIndexes = new HashMap<>();
@@ -100,6 +102,8 @@ final class Workspace {
     private ModuleCompiler compiler;
     // Off for a client that shows the translator's diagnostics itself, as the IntelliJ plugin does.
     private boolean translatorDiagnostics = true;
+    // Whether the client shows the progress of work that takes long, see Progress.
+    private boolean progressSupported;
     private volatile boolean shutDown;
 
     private static Thread thread(Runnable work, String name) {
@@ -159,6 +163,7 @@ final class Workspace {
         outdated.clear();
         javaModels.clear();
         classIndexes.clear();
+        packageRoots.clear();
         compileErrors.keySet().retainAll(project.modules());
         List<String> stale = publishedClosed.entrySet().stream().filter(e -> !project.modules().contains(e.getValue()))
                 .map(Map.Entry::getKey).toList();
@@ -170,6 +175,10 @@ final class Workspace {
 
     void publishTranslatorDiagnostics(boolean enabled) {
         translatorDiagnostics = enabled;
+    }
+
+    void reportProgress(boolean supported) {
+        progressSupported = supported;
     }
 
     /**
@@ -240,10 +249,31 @@ final class Workspace {
     }
 
     private void update(String uri, String text, SourceParser.Result parse) {
-        Document document = new Document(uri, text, project, this::draftsOf, this::siblingsOf, parse);
+        SourceParser.Result syntax = parse != null ? parse : Document.parse(uri, text);
+        publishEarly(uri, text, syntax);
+        Document document = new Document(uri, text, project, this::draftsOf, this::siblingsOf, syntax);
         open.put(uri, document);
         rememberParsed(document);
         publish(document);
+    }
+
+    /**
+     * The first document of a module is translated after the whole module is, which takes seconds in a large one. Its syntax
+     * errors and the translator's checks are published before, as the translation without the types javac tells finds them.
+     */
+    private void publishEarly(String uri, String text, SourceParser.Result syntax) {
+        if (client == null || !translatorDiagnostics) {
+            return;
+        }
+        SourceFile file = syntax.file();
+        Module module = project.moduleOf(Path.of(URI.create(uri)), file != null && file.packageName() != null ? file.packageName() : "");
+        if (drafts.containsKey(module)) {
+            return;
+        }
+        // A text with syntax errors is not translated further, so it needs none of the other files.
+        Document early = Document.early(uri, text, project, syntax.diagnostics().isEmpty() ? this::siblingsOf : (m, own) -> List.of(), syntax);
+        client.publishDiagnostics(new PublishDiagnosticsParams(uri,
+                early.earlyDiagnostics().stream().map(d -> toLsp(early, d)).distinct().toList()));
     }
 
     private void rememberParsed(Document document) {
@@ -355,7 +385,7 @@ final class Workspace {
         }
         for (Module module : modulesSeeing(document)) {
             List<Document> moduleDocuments = documentsOf(module);
-            compiled(module, moduleDocuments, compiler.compile(module, moduleDocuments, standIns(moduleDocuments)));
+            compiled(module, moduleDocuments, compiler.compile(module, moduleDocuments, standIns(moduleDocuments), translatorDiagnostics));
         }
     }
 
@@ -406,18 +436,23 @@ final class Workspace {
         List<Document> moduleDocuments = documentsOf(module);
         Map<String, GeneratedUnit> standIns = standIns(moduleDocuments);
         int request = compileRequests.merge(module, 1, Integer::sum);
+        boolean translatorMessages = translatorDiagnostics;
         compiles.execute(() -> {
             if (compileRequests.get(module) != request) {
                 return;
             }
+            Progress progress = Progress.begin(client, progressSupported, "Axolotl: compiling " + name(module),
+                    "translating and checking the module");
             try {
-                Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns);
+                Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns, translatorMessages);
                 submit(() -> {
                     compiled(module, moduleDocuments, errors);
                     return null;
                 });
             } catch (IOException | RuntimeException e) {
                 logFailure("Compiling " + module.root(), e);
+            } finally {
+                progress.end();
             }
         });
     }
@@ -642,16 +677,23 @@ final class Workspace {
         // Registered before the translation, which may take long, so that closing meanwhile deletes it.
         drafts.put(module, dir);
         boolean written = false;
+        Progress progress = Progress.begin(client, progressSupported, "Axolotl: reading " + name(module), "translating the module");
         try {
             writeDrafts(module, dir);
             written = true;
         } finally {
+            progress.end();
             if (!written || shutDown) {
                 drafts.remove(module);
                 deleteQuietly(dir);
             }
         }
         return dir;
+    }
+
+    /** What a module is called to the user: the name of its directory. */
+    private static String name(Module module) {
+        return module.root().getFileName() == null ? module.root().toString() : module.root().getFileName().toString();
     }
 
     private void writeDrafts(Module module, Path dir) {
@@ -964,8 +1006,24 @@ final class Workspace {
         if (!document.translation.hasErrors() && compiled != null) {
             all.addAll(movedTo(document, compiled));
         }
+        if (translatorDiagnostics && !document.translation.hasErrors()) {
+            all.addAll(unknownNames(document, compiled));
+        }
         // The translator may report the same problem twice, such as for both branches of one arm.
         return all.stream().map(d -> toLsp(document, d)).distinct().toList();
+    }
+
+    /**
+     * The names nothing declares, on the lines that are new since the last compilation: the lines it compiled are
+     * settled by javac's errors.
+     */
+    private List<AxlDiagnostic> unknownNames(Document document, Compiled compiled) {
+        Set<String> roots = new HashSet<>(packageRoots.computeIfAbsent(document.module, PackageRoots::of));
+        if (!document.packageName().isEmpty()) {
+            roots.add(document.packageName().split("\\.")[0]);
+        }
+        return UnknownNames.of(document, roots).stream()
+                .filter(d -> compiled == null || document.sameLineIn(compiled.version(), d.line() - 1) < 0).toList();
     }
 
     /** Errors of the compiled version on the lines that are unchanged in the current text, moved to them. */
