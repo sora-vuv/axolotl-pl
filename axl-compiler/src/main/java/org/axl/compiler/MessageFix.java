@@ -37,6 +37,7 @@ public record MessageFix(Kind kind, String name, String replacement) {
 
     private static final Pattern ADD_IMPORT = Pattern.compile("add `import ([\\w.]+)`");
     private static final Pattern DID_YOU_MEAN = Pattern.compile("^unknown (?:word|type|function|name|value)? ?`(\\w+)[^`]*`.*?; did you mean `(\\w+)`\\?");
+    private static final Pattern NO_METHOD = Pattern.compile("^`[^`]*`(?: of type `[^`]*`)? has no method `(\\w+)\\([^`]*\\)`; did you mean `(\\w+)`\\?");
     private static final Pattern WRITE_CALL = Pattern.compile("^unknown function `(\\w+)\\([^`]*\\)`; write `([\\w.]+)\\((?:\\.\\.\\.)?\\)`$");
     private static final Pattern NEW = Pattern.compile("^Axolotl creates objects without `new`");
     private static final Pattern METHOD = Pattern.compile("`(\\w+)` is a method: `\\1\\(\\)`");
@@ -52,7 +53,8 @@ public record MessageFix(Kind kind, String name, String replacement) {
         if ((m = ADD_IMPORT.matcher(message)).find()) {
             return new MessageFix(Kind.ADD_IMPORT, null, m.group(1));
         }
-        if ((m = DID_YOU_MEAN.matcher(message)).find() || (m = WRITE_CALL.matcher(message)).find()) {
+        if ((m = DID_YOU_MEAN.matcher(message)).find() || (m = NO_METHOD.matcher(message)).find()
+                || (m = WRITE_CALL.matcher(message)).find()) {
             return new MessageFix(Kind.REPLACE_NAME, m.group(1), m.group(2));
         }
         if (NEW.matcher(message).find()) {

@@ -20,6 +20,12 @@ class MessageFixTest {
         assertEquals(new MessageFix(Kind.REPLACE_NAME, "listOf", "List.of"),
                 MessageFix.of("unknown function `listOf(Int, Int)`; write `List.of(...)`"));
         assertEquals(new MessageFix(Kind.REPLACE_NAME, "emptyList", "List.of"), MessageFix.of("unknown function `emptyList()`; write `List.of()`"));
+        assertEquals(new MessageFix(Kind.REPLACE_NAME, "lenght", "length"),
+                MessageFix.of("`s` of type `String` has no method `lenght()`; did you mean `length`?"));
+        assertEquals(new MessageFix(Kind.REPLACE_NAME, "compil", "compile"),
+                MessageFix.of("`Pattern` has no method `compil(String)`; did you mean `compile`?"));
+        assertEquals(new MessageFix(Kind.REPLACE_NAME, "mapp", "map"),
+                MessageFix.of("`Stream<String>` has no method `mapp({ ... })`; did you mean `map`?"));
         assertEquals(Kind.REMOVE_NEW, MessageFix.of("Axolotl creates objects without `new`: `StringBuilder(...)`").kind());
         assertEquals(new MessageFix(Kind.CALL_METHOD, "size", null),
                 MessageFix.of("`List<Int>` has no field `size`; `size` is a method: `size()`"));
