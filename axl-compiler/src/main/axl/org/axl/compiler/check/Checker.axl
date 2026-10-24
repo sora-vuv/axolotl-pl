@@ -1990,10 +1990,35 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
      */
     private fn librarySignatures(c: Expr.Call) -> List<JavaClasses.Signature> {
         val target = c.target
+        val own = !c.safe && (target == null || (target is Expr.Name && target.name == "this"))
         val typeName = if (target == null || c.safe) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
         val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
-        return if (library == null) List.of() else classes.signatures(library.name, c.name) |>
-            filter { s -> s.parameters.size() == c.args.size() || (s.varargs() && c.args.size() >= s.parameters.size() - 1) }
+        val found: List<JavaClasses.Signature> = if (own) inheritedSignatures(currentSupertypes, c.name, HashSet<String>())
+            else if (library == null) List.of() else classes.signatures(library.name, c.name)
+        return found |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs() && c.args.size() >= s.parameters.size() - 1) }
+    }
+
+    /** The methods of that name the Java supertypes give, also those of the supertypes of the types of the build among them. */
+    private fn inheritedSignatures(supertypes: List<TypeRef>, name: String, seen: Set<String>) -> List<JavaClasses.Signature> {
+        val result = ArrayList<JavaClasses.Signature>()
+        for (t in supertypes) {
+            if (!seen.add(t.name)) {
+                continue
+            }
+            val found = Implementations.typeNamed(file, siblings, t.name)
+            val decl = found?.decl
+            if (decl is Decl.ClassDecl) {
+                result.addAll(inheritedSignatures(decl.supertypes, name, seen))
+            } else if (decl is Decl.Interface) {
+                result.addAll(inheritedSignatures(decl.supertypes, name, seen))
+            } else if (found == null) {
+                val library = Libraries.classNamed(file, classes, t.name)
+                if (library != null) {
+                    result.addAll(classes.signatures(library.name, name))
+                }
+            }
+        }
+        return result
     }
 
     /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */

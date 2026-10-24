@@ -1952,10 +1952,34 @@ import static org.axl.compiler.check.Implementations.erasedName;
      */
     private List<JavaClasses.Signature> librarySignatures(Expr.Call c) {
         final var target = c.target();
-        final var typeName = (target == null || c.safe() ? null : (target instanceof Expr.Call target$1 ? resultClass(target$1) : libraryClass(target)));
+        final var own = !c.safe() && (target == null || (target instanceof Expr.Name target$1 && target$1.name().equals("this")));
+        final var typeName = (target == null || c.safe() ? null : (target instanceof Expr.Call target$2 ? resultClass(target$2) : libraryClass(target)));
         final var library = (typeName == null ? null : Libraries.classNamed(file, classes, typeName));
-        return (library == null ? List.of() : Nulls.stream(classes.signatures(library.name(), c.name()))
-                .filter(s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1)).toList());
+        final List<JavaClasses.Signature> found = (own ? inheritedSignatures(currentSupertypes, c.name(), new HashSet<String>()) :
+                (library == null ? List.of() : classes.signatures(library.name(), c.name())));
+        return found.stream().filter(s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1)).toList();
+    }
+    /** The methods of that name the Java supertypes give, also those of the supertypes of the types of the build among them. */
+    private List<JavaClasses.Signature> inheritedSignatures(List<TypeRef> supertypes, String name, Set<String> seen) {
+        final var result = new ArrayList<JavaClasses.Signature>();
+        for (final var t : supertypes) {
+            if (!seen.add(t.name())) {
+                continue;
+            }
+            final var found = Implementations.typeNamed(file, siblings, t.name());
+            final var decl = Nulls.map(found, $n1 -> $n1.decl());
+            if (decl instanceof Decl.ClassDecl decl$1) {
+                result.addAll(inheritedSignatures(decl$1.supertypes(), name, seen));
+            } else if (decl instanceof Decl.Interface decl$2) {
+                result.addAll(inheritedSignatures(decl$2.supertypes(), name, seen));
+            } else if (found == null) {
+                final var library = Libraries.classNamed(file, classes, t.name());
+                if (library != null) {
+                    result.addAll(classes.signatures(library.name(), name));
+                }
+            }
+        }
+        return result;
     }
     /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */
     private @Nullable String libraryClass(Expr target) {
