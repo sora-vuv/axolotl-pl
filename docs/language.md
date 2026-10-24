@@ -93,7 +93,10 @@ function is called through its file, `Parse.number("42")`. A file whose name is 
 `Counter.axl` declaring `class Counter`, is that type, and its other declarations are its static members:
 `Counter.start("c")`. Every other type is nested in the class of its file (`Shapes.axl` makes `Shapes.Circle`).
 
-A `private` declaration stays in its file and is not part of the Java API. The type of a top-level `val` may be left out. Literals, constructor
+A `private` declaration stays in its file and is not part of the Java API. In the file of an interface, the public
+types and functions are members of the interface and the private types are kept beside it, since an interface's members
+are all public; each side uses the private members of its own types, and using those of the other side is an error
+that says to write the member without `private`. The type of a top-level `val` may be left out. Literals, constructor
 calls and functions of the same file are typed directly; anything else (a Java method, a function of another `.axl`
 file) is typed by javac from a draft translation of the module. When no type can be found, AXL009 asks for one.
 
@@ -227,8 +230,10 @@ may be null: `NaN` is not equal to itself and `0.0` equals `-0.0` (inside collec
 as in Kotlin). `===` and `!==` test whether two references are the same object,
 as in Kotlin, which sentinels need; they are an error on numbers, booleans and characters that cannot be null (write
 `==`). In `fn equals`, `this == other` would call `equals` again, so it is an error: write `this === other`. Values that can never be equal, such as a `String` and a number,
-and arrays, are errors. Where the compiler knows the type of neither side, as for the parameter of a lambda passed to a
-Java stream method, `==` stays Java's: write the type, `{ u: String -> ... }`.
+and arrays, are errors. Where the compiler knows the type of neither side, as for the result of a generic Java call
+kept in a `val` without a type, or the parameter of a lambda whose receiver's type the code does not tell
+(`supplier.get().stream().anyMatch({ u -> u == v })`), `==` stays Java's and is reported: write the type,
+`{ u: String -> ... }` or `val n: Int = entry.getValue()`.
 
 A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
 gives them. `+` joins text, so a list on its left is an error, and `?:` binds looser than `+` (see
@@ -239,7 +244,10 @@ gives them. `+` joins text, so a list on its left is an error, and `?:` binds lo
 Lambdas are written in braces: `{ x -> x + 1 }`, `{ a, b -> a.compareTo(b) }`. Without an arrow,
 `it` is the parameter if the body uses it: `{ it > 0 }`; `{ -> run() }` takes no parameters. A lambda of one
 expression gives that expression's value; a lambda with several statements gives its value with `return`:
-`{ s -> val t = s.trim(); return t.length() }`. A lambda parameter takes its type from the call.
+`{ s -> val t = s.trim(); return t.length() }`. A lambda parameter takes its type from the call; for a method of a Java class it is the parameter type of the
+functional interface there, with the type arguments of the receiver when the code tells its type:
+`users.stream().anyMatch({ u -> u.name == "x" })`, `map.forEach({ k, v -> ... })`. A static method that infers the type,
+`Comparator.comparing({ p -> p.city() })`, still needs `{ p: Person -> ... }` or a method reference.
 
 A lambda cannot use a `var` that changes, also not inside a `?:`, `?.` or `attempt` in it; copy the `var` to a `val`
 first. Where Java cannot tell a parameter's type, as in `Comparator.comparing({ p -> p.city() }).thenComparing(...)`,
