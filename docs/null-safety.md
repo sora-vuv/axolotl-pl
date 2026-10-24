@@ -102,7 +102,7 @@ annotations as `T?`, except what it trusts:
 - SLF4J's `LoggerFactory`, AssertJ's assertions (not `catch*` or `actual()`), Mockito's and BDDMockito's mocks, stubs
   and verifications, its argument matchers (`any()`, `eq(x)`, `anyString()`, which return null by design but only
   register a matcher for the call the mock records), and JUnit's `assertThrows`, `assertThrowsExactly` and
-  `assertInstanceOf`;
+  `assertInstanceOf`; JUnit 4's `Assert.assertThrows` and `ExpectedException.none()` and Mockito's `ArgumentCaptor.forClass`, whose `capture()` counts as a matcher (`getValue()` stays untrusted); Hamcrest's and JUnit 4's `assertThat(actual, matcher)` take a nullable actual value;
 - Jackson 3 (`tools.jackson`) and 2 (`com.fasterxml.jackson`): `JsonNode.path`, `at`, `findPath`, `required`,
   `asString()` and `asText()`, `values`, `properties`, `deepCopy` and the other views and copies of a node,
   `ObjectMapper.getTypeFactory`, `constructType`, `createObjectNode`, `valueToTree`, `writeValueAsString`, `reader`
@@ -173,7 +173,9 @@ annotations as `T?`, except what it trusts:
       `stringPropertyNames` (and their elements) (and their elements), `CharsetEncoder.encode`, `CharsetDecoder.decode` and `ResultSet.getMetaData`, except
       the members that document null, such as `InputStreamReader.getEncoding`, `Scanner.ioException`,
       `Locale.getExtension` and `StackTraceElement.getFileName`;
-    - the `wrap` and `allocate` factories of the `java.nio` buffers;
+    - the `wrap` and `allocate` factories of the `java.nio` buffers and their `array()`, `Date.toInstant`,
+      `Signature.sign`, `Mac.doFinal`, `KeyPairGenerator.generateKeyPair`, `KeyFactory.generatePublic` and
+      `generatePrivate` and `ECKey.getParams` (`Cipher.update`, `Key.getEncoded` and `KeyPair.getPublic` stay untrusted);
     - `Files` (except `probeContentType` and `getAttribute`), `Path` (except `getFileName`, `getParent`
       and `getRoot`), `File` (except `getParent`, `getParentFile`, `list` and `listFiles`), `Paths`,
       `Charset`, `StandardCharsets`, the readers, writers and streams of `java.io` (except
