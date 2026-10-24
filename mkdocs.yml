@@ -28,6 +28,7 @@ nav:
   - Null-safety reference: null-safety.md
   - Expansion rules: expansion.md
   - Migrating from Java: migration.md
+  - Upgrading to 0.4: upgrading.md
   - Leaving Axolotl: leaving.md
   - FAQ: faq.md
   - Stability: stability.md
