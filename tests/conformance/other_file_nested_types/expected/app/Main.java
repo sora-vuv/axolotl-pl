@@ -83,6 +83,13 @@ import java.util.Map;
         Nulls.param(k, "k");
         return a.equals(b) && k == Chains.Kind.ONE;
     }
+    public static final Chains.Chain FIRST = new Chains.Chain(List.of("t"), "first");
+    public static final class Box {
+        public final app.Chains.Chain chain = new Chains.Chain(List.of("x", "y"), "box");
+        public int size() {
+            return chain.steps().size();
+        }
+    }
     public static void main(String[] args) {
         final var c = new Chains.Chain(List.of("a", "b"), "n");
         System.out.println(count(c));
@@ -95,6 +102,8 @@ import java.util.Map;
         System.out.println(label(new Tag(c)));
         System.out.println(new Chains.Link(null, 7).weight);
         System.out.println(new Counting().twice(new Chains.Branch(new Chains.Leaf(1), new Chains.Leaf(2))));
+        System.out.println(FIRST.steps().size());
+        System.out.println(new Box().size() + new Box().chain.name().length());
         System.out.println(equal(c, new Chains.Chain(List.of("a", "b"), "n"), Chains.Kind.ONE));
         final List<Chains.Chain> xs = List.of(c);
         for (final var x : xs) {

@@ -43,6 +43,14 @@ class Counting : Chains.Walker {
 
 fn equal(a: Chains.Chain, b: Chains.Chain, k: Chains.Kind) -> Boolean = a == b && k == Chains.Kind.ONE
 
+// Values and properties without a written type get the type of a constructor written this way.
+val FIRST = Chains.Chain(List.of("t"), "first")
+
+class Box {
+    val chain = Chains.Chain(List.of("x", "y"), "box")
+    fn size() -> Int = chain.steps.size()
+}
+
 fn main() {
     val c = Chains.Chain(List.of("a", "b"), "n")
     println(count(c))
@@ -55,6 +63,8 @@ fn main() {
     println(label(Tag(c)))
     println(Chains.Link(next = null, weight = 7).weight)
     println(Counting().twice(Chains.Branch(Chains.Leaf(1), Chains.Leaf(2))))
+    println(FIRST.steps.size())
+    println(Box().size() + Box().chain.name.length())
     println(equal(c, Chains.Chain(List.of("a", "b"), "n"), Chains.Kind.ONE))
     val xs: List<Chains.Chain> = List.of(c)
     for (x in xs) {
