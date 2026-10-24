@@ -23,6 +23,13 @@ public class AxlLspModulesTest extends LightJavaCodeInsightFixtureTestCase {
             assertEquals(List.of(tests.getPath()), modules.get(1).get("javaSourceRoots"));
             assertEquals(List.of(production), modules.get(1).get("javaSourcepath"));
             assertNotNull(modules.get(0).get("root"));
+            // Without a description of the build: Error Prone and NullAway on the code of .axl files, and a test source set is test code.
+            assertEquals(true, modules.get(0).get("nullAway"));
+            assertEquals(false, modules.get(0).get("checkJava"));
+            assertEquals(false, modules.get(0).get("testCode"));
+            assertEquals(true, modules.get(1).get("testCode"));
+            assertEquals(false, modules.get(0).get("inlineElvis"));
+            assertFalse(modules.get(0).containsKey("javaRelease"));
         } finally {
             PsiTestUtil.removeSourceRoot(getModule(), tests);
         }
@@ -37,6 +44,18 @@ public class AxlLspModulesTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(false, module.get("strictNull"));
         assertEquals(List.of("picocli"), module.get("trustedPackages"));
         assertEquals(List.of("app.Proxied"), module.get("allOpen"));
+    }
+
+    public void testPassesWhatTheBuildSaysOfErrorProneTheReleaseAndTheElvis() {
+        VirtualFile main = myFixture.addFileToProject("app/Main.axl", "package app\n").getVirtualFile();
+        myFixture.addFileToProject("build/axl/axl.json", "{\"sourceRoots\": [\"" + main.getParent().getParent().getPath()
+                + "\"], \"nullAway\": false, \"checkJava\": true, \"testCode\": true, \"javaRelease\": 17, \"inlineElvis\": true}");
+        Map<String, Object> module = AxlLspModules.of(getProject()).getFirst();
+        assertEquals(false, module.get("nullAway"));
+        assertEquals(true, module.get("checkJava"));
+        assertEquals(true, module.get("testCode"));
+        assertEquals(17, module.get("javaRelease"));
+        assertEquals(true, module.get("inlineElvis"));
     }
 
     public void testTellsWhetherTheModulesChangedSinceTheServerStarted() throws IOException {

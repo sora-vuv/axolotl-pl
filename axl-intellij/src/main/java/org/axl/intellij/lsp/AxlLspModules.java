@@ -85,6 +85,14 @@ final class AxlLspModules {
         entry.put("strictNull", options.strictNull());
         entry.put("trustedPackages", options.trustedPackages());
         entry.put("allOpen", options.allOpen());
+        entry.put("nullAway", options.nullAway());
+        entry.put("checkJava", options.checkJava());
+        // As the Gradle task writes it: a test source set is test code unless the build says otherwise.
+        entry.put("testCode", options.testCode() != null ? options.testCode() : test);
+        if (options.javaRelease() != null) {
+            entry.put("javaRelease", options.javaRelease());
+        }
+        entry.put("inlineElvis", options.inlineElvis());
         result.add(entry);
     }
 

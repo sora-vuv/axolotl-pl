@@ -16,13 +16,20 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The options the build gives the .axl files of a module: strict null mode, the packages it trusts and the annotations
- * that leave a class open. The Gradle and Maven plugins write them to `build/axl/axl.json` and `target/axl/axl.json` for
+ * that leave a class open, whether Error Prone and NullAway run and on the hand-written Java too, whether the code is
+ * test code, the release it is compiled for and the translator's `inlineElvis`. The Gradle and Maven plugins write them to `build/axl/axl.json` and `target/axl/axl.json` for
  * the language server, one entry per source set; the nearest such file above a file whose entry lists the file's source
  * root counts, and without one a build that sets nothing does. A file is read again when it changes.
  */
-public record BuildOptions(boolean strictNull, List<String> trustedPackages, List<String> allOpen) {
+public record BuildOptions(boolean strictNull, List<String> trustedPackages, List<String> allOpen, boolean nullAway,
+                           boolean checkJava, @Nullable Boolean testCode, @Nullable Integer javaRelease, boolean inlineElvis) {
 
     public static final BuildOptions DEFAULT = new BuildOptions(true, List.of(), List.of());
+
+    /** testCode and javaRelease are null when the build does not say. */
+    public BuildOptions(boolean strictNull, List<String> trustedPackages, List<String> allOpen) {
+        this(strictNull, trustedPackages, allOpen, true, false, null, null, false);
+    }
 
     private static final List<String> DESCRIPTIONS = List.of("build/axl/axl.json", "target/axl/axl.json");
 
@@ -39,6 +46,11 @@ public record BuildOptions(boolean strictNull, List<String> trustedPackages, Lis
         boolean strictNull = true;
         List<String> trustedPackages;
         List<String> allOpen;
+        boolean nullAway = true;
+        boolean checkJava;
+        Boolean testCode;
+        Integer javaRelease;
+        boolean inlineElvis;
         List<Config> modules;
     }
 
@@ -108,7 +120,8 @@ public record BuildOptions(boolean strictNull, List<String> trustedPackages, Lis
         return entries.stream().filter(Objects::nonNull).map(entry -> new Module(
                 entry.sourceRoots == null ? List.of() : entry.sourceRoots.stream().filter(Objects::nonNull)
                         .map(root -> project.resolve(root).normalize()).toList(),
-                new BuildOptions(entry.strictNull, names(entry.trustedPackages), names(entry.allOpen)))).toList();
+                new BuildOptions(entry.strictNull, names(entry.trustedPackages), names(entry.allOpen), entry.nullAway,
+                        entry.checkJava, entry.testCode, entry.javaRelease, entry.inlineElvis))).toList();
     }
 
     private static List<String> names(@Nullable List<String> names) {
