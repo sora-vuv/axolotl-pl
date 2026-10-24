@@ -81,15 +81,18 @@ class NullsTest {
         assertThrows(UnsupportedOperationException.class, () -> list.add("c"));
         assertEquals(List.of(1, 2), Nulls.varargs(new int[] {1, 2}));
         assertEquals(List.of(true), Nulls.varargs(new boolean[] {true}));
-        assertNull(Nulls.varargs((String[]) null));
-        assertNull(Nulls.varargs((int[]) null));
+    }
+
+    @Test
+    void aNullArrayIsNoValues() {
+        assertEquals(List.of(), Nulls.varargs((String[]) null));
+        assertEquals(List.of(), Nulls.varargs((int[]) null));
+        assertEquals(List.of(), Nulls.varargs((String[]) null, "ids"));
     }
 
     @Test
     void checkedVarargsNameTheNull() {
         assertEquals(List.of("a"), Nulls.varargs(new String[] {"a"}, "ids"));
-        var array = assertThrows(NullPointerException.class, () -> Nulls.varargs((String[]) null, "ids"));
-        assertTrue(array.getMessage().startsWith("parameter ids of "), array.getMessage());
         var element = assertThrows(NullPointerException.class, () -> Nulls.varargs(new String[] {"a", null}, "ids"));
         assertTrue(element.getMessage().startsWith("parameter ids[1] of "), element.getMessage());
     }

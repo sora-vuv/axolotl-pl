@@ -1526,16 +1526,15 @@ import org.axl.compiler.check.Whens;
     }
     /**
      * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
-     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
-     * where the values may not be null.
+     * Javadoc and Kotlin see it; the body's list is `ids$`. A null array from Java is no values, as if the caller had passed
+     * none; checked, a null element fails on entry, where the values may not be null.
      */
     private String varargList(Expr.Param p, boolean checked, boolean boxed, Set<String> variables) {
         final var array = p.name();
-        if (!checked || !options.paramChecks()) {
+        if (!checked || !options.paramChecks() || !isChecked(Decl.elementType(p), boxed, variables)) {
             return "Nulls.varargs(" + array + ")";
         }
-        return (isChecked(Decl.elementType(p), boxed, variables) ? "Nulls.varargs(" + array + ", \"" + p.name() + "\")" :
-                "Nulls.varargs(Nulls.param(" + array + ", \"" + p.name() + "\"))");
+        return "Nulls.varargs(" + array + ", \"" + p.name() + "\")";
     }
     /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
     private String listType(Expr.Param p) {

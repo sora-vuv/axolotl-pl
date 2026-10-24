@@ -12,17 +12,17 @@ import org.jspecify.annotations.*;
     public static final class Plain implements Claims {
         @Override public String claim(String name, @Nullable String... items) {
             Nulls.param(name, "name");
-            java.util.List<@Nullable String> items$ = Nulls.varargs(Nulls.param(items, "items"));
+            java.util.List<@Nullable String> items$ = Nulls.varargs(items);
             return name + " strings " + items$.size();
         }
         @Override public String claim(String name, @Nullable Integer... items) {
             Nulls.param(name, "name");
-            java.util.List<@Nullable Integer> items$ = Nulls.varargs(Nulls.param(items, "items"));
+            java.util.List<@Nullable Integer> items$ = Nulls.varargs(items);
             return name + " ints " + items$.size();
         }
         @Override public String claim(String name, @Nullable Long... items) {
             Nulls.param(name, "name");
-            java.util.List<@Nullable Long> items$ = Nulls.varargs(Nulls.param(items, "items"));
+            java.util.List<@Nullable Long> items$ = Nulls.varargs(items);
             return name + " longs " + items$.size();
         }
     }

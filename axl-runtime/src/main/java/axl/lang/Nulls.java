@@ -57,17 +57,16 @@ import org.jspecify.annotations.Nullable;
         return value;
     }
     // A `vararg` parameter: the body reads the array Java passes as a list, a copy that the caller can no
-    // longer change. Without the parameter checks a null array from Java stays null, as the null of any
-    // other parameter does then, so that the function's own checks see it.
-    @SuppressWarnings("NullAway")
-    public static <T extends @Nullable Object> List<T> varargs(T[] values) {
-        return values == null ? null : Collections.unmodifiableList(Arrays.asList(values.clone()));
+    // longer change. A null array from Java, as in `f((String[]) null)`, is read as no values, an empty
+    // list, as if the caller had passed none; it is not an error and the parameter checks do not report it.
+    public static <T extends @Nullable Object> List<T> varargs(T @Nullable [] values) {
+        return values == null ? List.of() : Collections.unmodifiableList(Arrays.asList(values.clone()));
     }
-    // A `vararg` parameter of a non-null type, checked as a parameter is: a null array or element from
-    // Java fails on entry, naming it.
+    // A `vararg` parameter of a non-null type, checked as a parameter is: a null element from Java fails
+    // on entry, naming it. A null array is no values, as above.
     public static <T> List<T> varargs(T @Nullable [] values, String name) {
         if (values == null) {
-            throw nullParameter(name);
+            return List.of();
         }
         for (int i = 0; i < values.length; i++) {
             if (values[i] == null) {
@@ -76,10 +75,9 @@ import org.jspecify.annotations.Nullable;
         }
         return List.of(values);
     }
-    @SuppressWarnings("NullAway")
-    public static List<Integer> varargs(int[] values) {
+    public static List<Integer> varargs(int @Nullable [] values) {
         if (values == null) {
-            return null;
+            return List.of();
         }
         Integer[] boxed = new Integer[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -87,10 +85,9 @@ import org.jspecify.annotations.Nullable;
         }
         return List.of(boxed);
     }
-    @SuppressWarnings("NullAway")
-    public static List<Long> varargs(long[] values) {
+    public static List<Long> varargs(long @Nullable [] values) {
         if (values == null) {
-            return null;
+            return List.of();
         }
         Long[] boxed = new Long[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -98,10 +95,9 @@ import org.jspecify.annotations.Nullable;
         }
         return List.of(boxed);
     }
-    @SuppressWarnings("NullAway")
-    public static List<Float> varargs(float[] values) {
+    public static List<Float> varargs(float @Nullable [] values) {
         if (values == null) {
-            return null;
+            return List.of();
         }
         Float[] boxed = new Float[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -109,10 +105,9 @@ import org.jspecify.annotations.Nullable;
         }
         return List.of(boxed);
     }
-    @SuppressWarnings("NullAway")
-    public static List<Double> varargs(double[] values) {
+    public static List<Double> varargs(double @Nullable [] values) {
         if (values == null) {
-            return null;
+            return List.of();
         }
         Double[] boxed = new Double[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -120,10 +115,9 @@ import org.jspecify.annotations.Nullable;
         }
         return List.of(boxed);
     }
-    @SuppressWarnings("NullAway")
-    public static List<Boolean> varargs(boolean[] values) {
+    public static List<Boolean> varargs(boolean @Nullable [] values) {
         if (values == null) {
-            return null;
+            return List.of();
         }
         Boolean[] boxed = new Boolean[values.length];
         for (int i = 0; i < values.length; i++) {

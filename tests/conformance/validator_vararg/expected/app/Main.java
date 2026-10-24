@@ -13,7 +13,7 @@ import org.jspecify.annotations.*;
     }
     public static <T> T checkNotNullWith(@Nullable T value, String message, @Nullable Object... args) {
         Nulls.param(message, "message");
-        java.util.List<@Nullable Object> args$ = Nulls.varargs(Nulls.param(args, "args"));
+        java.util.List<@Nullable Object> args$ = Nulls.varargs(args);
         if (value == null) {
             throw new NullPointerException(String.format(message, Nulls.<Object>spread(args$)));
         }

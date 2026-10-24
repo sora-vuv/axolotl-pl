@@ -28,7 +28,5 @@ c-d
 j/kj/k
 [4, 3] words
 parameter parts[1] of Strings.join must not be null
-parameter parts of Strings.join must not be null
-parameter xs of Strings.sum must not be null
 parameter names[1] of the Tags constructor must not be null
-parameter names of Strings.count must not be null
+[] 0 0

@@ -12,7 +12,7 @@ import java.util.List;
         return String.join(separator, parts$);
     }
     public static int sum(int... xs) {
-        List<Integer> xs$ = Nulls.varargs(Nulls.param(xs, "xs"));
+        List<Integer> xs$ = Nulls.varargs(xs);
         var total = 0;
         for (final var x : xs$) {
             total += x;
@@ -20,15 +20,15 @@ import java.util.List;
         return total;
     }
     @SafeVarargs public static <T extends @Nullable Object> List<T> listOf(T... items) {
-        List<T> items$ = Nulls.varargs(Nulls.param(items, "items"));
+        List<T> items$ = Nulls.varargs(items);
         return items$;
     }
     public static long count(@Nullable String... names) {
-        List<@Nullable String> names$ = Nulls.varargs(Nulls.param(names, "names"));
+        List<@Nullable String> names$ = Nulls.varargs(names);
         return Nulls.nonNulls(names$.stream().filter(it -> it != null)).count();
     }
     public static String widths(@Nullable Long... sizes) {
-        List<@Nullable Long> sizes$ = Nulls.varargs(Nulls.param(sizes, "sizes"));
+        List<@Nullable Long> sizes$ = Nulls.varargs(sizes);
         return sizes$.toString();
     }
     public static String widened() {
@@ -81,10 +81,10 @@ import java.util.List;
             this.items = items;
         }
         @SafeVarargs public Box(T... items) {
-            this(Nulls.varargs(Nulls.param(items, "items")));
+            this(Nulls.varargs(items));
         }
         @SafeVarargs public final List<T> plus(T... more) {
-            List<T> more$ = Nulls.varargs(Nulls.param(more, "more"));
+            List<T> more$ = Nulls.varargs(more);
             final var all = new ArrayList<T>(items);
             all.addAll(more$);
             return all;
