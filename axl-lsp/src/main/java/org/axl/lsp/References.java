@@ -50,6 +50,12 @@ final class References {
      */
     enum Kind { NAME, MEMBER, WITHER, LABEL }
 
+    /**
+     * The uses of declarations, and the places that may be uses that the server cannot tell: a member access, `x.left`,
+     * on a value whose type it does not know.
+     */
+    record Scan(List<Use> uses, List<Use> unknown) {}
+
     /** A member of an .axl type: the document and the type that declare it. */
     record Member(Document document, Decl type, String name) {}
 
@@ -137,9 +143,15 @@ final class References {
      * them whose definition is one of them, the declarations included, and for a field of a data class its wither.
      */
     List<Use> uses(Module from, Set<Place> declarations, String name) {
+        return scan(from, declarations, name).uses();
+    }
+
+    /** Like {@link #uses}, with the member accesses on values of unknown type that are spelled like the declarations. */
+    Scan scan(Module from, Set<Place> declarations, String name) {
         List<Use> result = new ArrayList<>();
+        List<Use> unknown = new ArrayList<>();
         if (name == null || declarations.isEmpty()) {
-            return result;
+            return new Scan(result, unknown);
         }
         String wither = declarations.stream().anyMatch(d -> dataClassField(d, name)) ? Decl.witherName(name) : null;
         Set<Path> files = new LinkedHashSet<>();
@@ -163,18 +175,39 @@ final class References {
                 }
                 int start = current.utf16Column(line, token.getCharPositionInLine());
                 Place target = target(current, parsed, line, start);
+                int end = current.utf16Column(line, token.getCharPositionInLine() + token.getStopIndex() - token.getStartIndex() + 1);
+                Range range = new Range(new Position(line, start), new Position(line, end));
+                Token previous = parsed.previous(token);
+                boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT
+                        || previous.getType() == AxolotlLexer.SAFE_DOT || previous.getType() == AxolotlLexer.COLONCOLON);
                 if (target != null && declarations.contains(target)) {
-                    int end = current.utf16Column(line, token.getCharPositionInLine() + token.getStopIndex() - token.getStartIndex() + 1);
-                    Token previous = parsed.previous(token);
-                    boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT
-                            || previous.getType() == AxolotlLexer.SAFE_DOT || previous.getType() == AxolotlLexer.COLONCOLON);
                     Kind kind = !token.getText().equals(name) ? Kind.WITHER : member ? Kind.MEMBER
                             : Labels.isLabel(parsed, token) ? Kind.LABEL : Kind.NAME;
-                    result.add(new Use(current, new Range(new Position(line, start), new Position(line, end)), kind));
+                    result.add(new Use(current, range, kind));
+                } else if (target == null && access(parsed, token) && !receiverKnown(parsed, token)) {
+                    unknown.add(new Use(current, range, Kind.MEMBER));
                 }
             }
         }
-        return result;
+        return new Scan(result, unknown);
+    }
+
+    /** Whether a name is written after a dot, `x.left`, and not in an import. */
+    private static boolean access(Document document, Token token) {
+        Token previous = document.previous(token);
+        return previous != null && (previous.getType() == AxolotlLexer.DOT || previous.getType() == AxolotlLexer.SAFE_DOT)
+                && document.ast != null && document.ast.imports().stream().noneMatch(i -> i.pos().line() == token.getLine());
+    }
+
+    /** Whether the server knows the type of what stands before the dot of a member access, so that it can tell whose member it is. */
+    private boolean receiverKnown(Document document, Token member) {
+        if (document.ast == null) {
+            return false;
+        }
+        List<Receivers.Step> steps = Receivers.steps(document, document.previous(member),
+                t -> workspace.typeName(document, Document.start(t), t.getText()));
+        return steps != null && !steps.isEmpty()
+                && Receivers.typeOf(workspace.javaModel(document.module), document.ast, Document.start(member), steps).type() != null;
     }
 
     /**

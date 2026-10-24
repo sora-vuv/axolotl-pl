@@ -55,8 +55,17 @@ final class Declarations {
             return null;
         }
         JavaModel java = workspace.javaModel(document.module);
-        TypeElement owner = JavaModel.elementOf(Receivers.typeOf(java, document.ast, Document.start(name), steps).type());
-        return owner == null ? null : inheritedMember(document.module, owner, name.getText(), argumentTypes);
+        Receivers.Receiver receiver = Receivers.typeOf(java, document.ast, Document.start(name), steps);
+        TypeElement owner = JavaModel.elementOf(receiver.type());
+        Found found = owner == null ? null : inheritedMember(document.module, owner, name.getText(), argumentTypes);
+        return found != null || owner == null || !receiver.statics() ? found : nestedType(document.module, owner, name.getText());
+    }
+
+    /** A type nested in the class of an .axl file, written after its owner: `Binary` in `Expr.Binary`. */
+    private Found nestedType(Module module, TypeElement owner, String name) {
+        TypeAt nested = type(module, owner.getQualifiedName() + "." + name);
+        return nested == null || nested.decl() == null ? null
+                : new Found(nested.document(), nested.decl().namePos(), Hovers.declaration(nested.decl()));
     }
 
     /** A member of the type or, for a method with a body that it inherits, of an interface it implements. */

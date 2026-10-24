@@ -109,8 +109,12 @@ final class Definitions {
             return List.of();
         }
         JavaModel java = workspace.javaModel(document.module);
-        TypeElement owner = JavaModel.elementOf(Receivers.typeOf(java, document.ast, Document.start(name), steps).type());
+        Receivers.Receiver receiver = Receivers.typeOf(java, document.ast, Document.start(name), steps);
+        TypeElement owner = JavaModel.elementOf(receiver.type());
         Location found = owner == null ? null : java.declaration(java.member(owner, name.getText(), argumentTypes.get()));
+        if (found == null && owner != null && receiver.statics()) {
+            found = java.declaration(java.nestedType(owner, name.getText()));
+        }
         return found == null ? List.of() : List.of(found);
     }
 

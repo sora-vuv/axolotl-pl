@@ -88,10 +88,11 @@ final class Receivers {
         boolean statics = start.statics();
         int used = statics ? qualifiedLength(java, ast, receiver) : 1;
         for (Step step : receiver.subList(Math.min(used, receiver.size()), receiver.size())) {
-            TypeElement nested = statics && step.arguments() == null
-                    ? java.nestedType(JavaModel.elementOf(type), step.name()) : null;
-            if (nested != null) {
+            TypeElement nested = statics ? java.nestedType(JavaModel.elementOf(type), step.name()) : null;
+            // `Expr.Binary(left, right)` creates one, unless the class has a static method of that name.
+            if (nested != null && (step.arguments() == null || java.memberType(ast, type, step.name(), step.arguments()) == null)) {
                 type = nested.asType();
+                statics = step.arguments() == null;
                 continue;
             }
             type = java.memberType(ast, type, step.name(), step.arguments());

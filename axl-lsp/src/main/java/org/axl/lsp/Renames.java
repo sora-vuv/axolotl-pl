@@ -74,7 +74,9 @@ final class Renames {
         if (!target.written().equals(target.name())) {
             newName = fieldOfWither(target, newName);
         }
-        List<References.Use> uses = references.uses(target.document().module, target.declarations(), target.name());
+        References.Scan scan = references.scan(target.document().module, target.declarations(), target.name());
+        checkKnown(target, scan.unknown());
+        List<References.Use> uses = scan.uses();
         checkClashes(target, uses, newName);
         Map<String, List<TextEdit>> edits = new LinkedHashMap<>();
         for (References.Use use : uses) {
@@ -134,6 +136,20 @@ final class Renames {
             throw refused("renaming `" + name + "` renames its file " + file + " too, which this editor cannot do");
         }
         return target;
+    }
+
+    /**
+     * A member access on a value whose type the server does not know may be a use of the member, which a rename would
+     * leave unchanged and break.
+     */
+    private void checkKnown(Target target, List<References.Use> unknown) {
+        if (target.member() == null || unknown.isEmpty()) {
+            return;
+        }
+        References.Use first = unknown.getFirst();
+        throw refused("`" + target.name() + "` is also written at " + first.document().path.getFileName() + ":"
+                + (first.range().getStart().getLine() + 1) + " after a value whose type is not known, which may be a use of this member"
+                + (unknown.size() > 1 ? " (" + unknown.size() + " such places)" : ""));
     }
 
     private static Range tokenRange(Document current, int line, int parsedLine, Document parsed, Token token) {

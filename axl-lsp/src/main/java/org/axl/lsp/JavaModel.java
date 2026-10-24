@@ -149,10 +149,13 @@ final class JavaModel {
         return new JavaModel(task, files, units, generatedUnits);
     }
 
-    /** A type named in an .axl file: by import, declared in it, in the same package, in java.lang or axl.lang. */
+    /**
+     * A type named in an .axl file: by import, declared in it, in the same package, in java.lang or axl.lang; or a dotted
+     * name, a qualified class or a type of those with types nested in it, `Expr.Binary`.
+     */
     TypeElement resolveType(SourceFile file, String name) {
         if (name.contains(".")) {
-            return elements.getTypeElement(name);
+            return qualifiedType(file, name);
         }
         for (Import imp : file.imports()) {
             if (imp.kind() == Import.Kind.TYPE && imp.simpleName().equals(name)) {
@@ -180,6 +183,26 @@ final class JavaModel {
             }
         }
         return null;
+    }
+
+    private TypeElement qualifiedType(SourceFile file, String name) {
+        TypeElement qualified = elements.getTypeElement(name);
+        if (qualified != null) {
+            return qualified;
+        }
+        String[] segments = name.split("\\.");
+        TypeElement type = resolveType(file, segments[0]);
+        for (int i = 1; type != null && i < segments.length; i++) {
+            type = nestedIn(type, segments[i]);
+        }
+        return type;
+    }
+
+    /** A class declared in another, also one that is not public, or in the class that holds the private types of an interface. */
+    private TypeElement nestedIn(TypeElement owner, String name) {
+        TypeElement found = ElementFilter.typesIn(owner.getEnclosedElements()).stream()
+                .filter(t -> t.getSimpleName().contentEquals(name)).findFirst().orElse(null);
+        return found != null ? found : elements.getTypeElement(owner.getQualifiedName() + Generator.PRIVATE_TYPES + "." + name);
     }
 
     private static boolean isType(Decl decl) {
