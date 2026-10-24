@@ -33,6 +33,8 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     public List<Decl.Function> methods;
     /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     public @Nullable JavaClasses classes;
+    /** How many operators deep the expression being typed is. */
+    private int operators;
     public TypeInference(SourceFile file, Map<String, TypeRef> known, List<SourceFile> siblings) {
         Nulls.param(file, "file");
         Nulls.param(known, "known");
@@ -43,6 +45,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         this.inProgress = new HashSet<String>();
         this.methods = List.of();
         this.classes = null;
+        this.operators = 0;
     }
     public @Nullable TypeRef value(Decl.Value value) {
         Nulls.param(value, "value");
@@ -177,8 +180,13 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (comparisons.contains(b.op())) {
             return simple("Boolean", b.pos());
         }
+        if (operators >= MAX_OPERATORS) {
+            return null;
+        }
+        operators += 1;
         final var left = of(b.left());
         final var right = of(b.right());
+        operators -= 1;
         if (b.op().equals("+") && (isString(left) || isString(right))) {
             return simple("String", b.pos());
         }
@@ -729,6 +737,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         return null;
     }
     private static final List<String> numbers = List.of("Int", "Long", "Float", "Double");
+    private static final int MAX_OPERATORS = 100;
     private static final Map<String, String> PRIMITIVE_RESULTS = Map.of("int", "Int", "long", "Long", "float", "Float", "double", "Double",
             "boolean", "Boolean", "char", "Character");
     private static final Set<String> STRING_STRINGS = Set.of("toUpperCase", "toLowerCase", "trim", "strip", "stripLeading", "stripTrailing",

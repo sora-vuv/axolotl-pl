@@ -133,6 +133,17 @@ class TranslatorTest {
     }
 
     @Test
+    void longChainsOfOperatorsTranslateQuickly() {
+        StringBuilder chain = new StringBuilder("package p\nfn main() {\n    val x = 1");
+        chain.append(" + 1".repeat(30_000)).append("\n    println(x)\n}\n");
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            Translator.Result result = Translator.translate("A.axl", "A.axl", chain.toString());
+            assertTrue(result.diagnostics().isEmpty(), result.diagnostics().toString());
+            assertTrue(result.unit().javaSource().contains("1 + 1 + 1 + 1"));
+        });
+    }
+
+    @Test
     void packageMismatchPointsAtThePackageName() {
         Translator.Result result = Translator.translate("other/A.axl", "other/A.axl", "package app\n\nfn f() -> Int = 1\n");
         AxlDiagnostic warning = result.diagnostics().getFirst();
