@@ -414,9 +414,12 @@ public final class Fix {
         }
     }
 
-    /** The names of the data class fields and interface vals of the module: the names of `p.x()` that may be a field read. */
+    /**
+     * The names of the data class fields and interface vals of the module, and of the fields of `Ok` and `Err` in every module:
+     * the names of `p.x()` that may be a field read.
+     */
     private static Set<String> readNames(List<Translation.Input> inputs) {
-        Set<String> names = new HashSet<>();
+        Set<String> names = new HashSet<>(Set.of("value", "error"));
         for (Translation.Input input : inputs) {
             SourceFile file = SourceParser.parse(input.displayPath(), Translator.className(input.sourcePath()), input.text()).file();
             if (file == null) {

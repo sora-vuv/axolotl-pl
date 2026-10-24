@@ -164,6 +164,33 @@ class FixTest {
     }
 
     @Test
+    void readsTheFieldsOfOkAndErrWhetherOrNotTheModuleDeclaresFieldsOfThoseNames(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn parse(s: String) -> Result<Item, String> {
+                    if (s.isEmpty()) {
+                        return Err("empty")
+                    }
+                    return Ok(Item(s, s.length()))
+                }
+
+                fn main() {
+                    val q = parse("x")
+                    if (q is Err) {
+                        println(q.error())
+                        return
+                    }
+                    println(q.value().size())
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main.replace("q.error()", "q.error").replace("q.value().size()", "q.value.size"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.READ, 3), result.applied());
+        assertEquals(List.of(), result.refused());
+    }
+
+    @Test
     void rewritesTheComparisonOfTheResultsOfJavaMethodsWhoseTypeArgumentsTheReceiverTells(@TempDir Path tmp) throws Exception {
         Fix.FileResult result = fix(tmp, """
                 package app
