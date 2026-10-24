@@ -19,6 +19,7 @@ import org.axl.compiler.ast.TypeRef
  * superOwners: the `super` of a call of a default method, with the interface it reaches it through: `Notes.super`.
  * spreads: the lists after `*` in calls, with the type of the `vararg` parameter's values: a primitive such as `Int`, the
  * qualified class whose array the method takes, or an empty string where Java infers it.
+ * tryLambdas: lambdas that return a `Result` and have a `try` in them, which returns the `Err` from the lambda.
  */
 data class Analysis(
     val mutableRefs: Set<Expr.Name>,
@@ -28,5 +29,6 @@ data class Analysis(
     val fieldNames: Set<Expr.Name>,
     val mapResultTypes: Map<Expr.Stage, TypeRef>,
     val superOwners: Map<Expr.Name, String>,
-    val spreads: Map<Expr, String>
+    val spreads: Map<Expr, String>,
+    val tryLambdas: Set<Expr.Lambda>
 )

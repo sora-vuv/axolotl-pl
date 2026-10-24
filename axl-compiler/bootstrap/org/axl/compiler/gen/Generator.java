@@ -5065,6 +5065,9 @@ import org.axl.compiler.check.Whens;
     /** The body of a lambda that becomes a Java lambda with an expression body. */
     private @Nullable Expr javaExpression(Expr.Lambda l) {
         final var single = lambdaExpression(l.body());
+        if (analysis.tryLambdas().contains(l)) {
+            return null;
+        }
         return (single != null && !Checker.isAttemptStatement(single, valueStage) && !Checker.isWhenStatement(single, valueStage) &&
                 !safeCallWithoutResult(single) ?
                 single : null);
@@ -5102,7 +5105,12 @@ import org.axl.compiler.check.Whens;
                 ifTails.put(tail, WhenForm.RESULT);
             }
         }
-        emitStatements(body);
+        final var lifting = lambdaExpression(body);
+        if (lifting != null && analysis.tryLambdas().contains(l) && !(lifting instanceof Expr.Try lifting$1)) {
+            emitStatements(List.of(new Return(lifting.pos(), lifting)));
+        } else {
+            emitStatements(body);
+        }
         final var block = em.embedded();
         em = outer;
         smart = outerSmart;

@@ -23,9 +23,10 @@ import org.axl.compiler.ast.Stmt
 import org.axl.compiler.ast.TypeRef
 
 val TRY_IN_LAMBDA: String =
-    "`try` cannot be used in a lambda: it would return from the lambda, not from the function; move the steps into a " +
-    "function that returns `Result` and handle its result in the lambda, as in `when (val r = steps(x)) { is Ok -> ...; " +
-    "is Err -> ... }`, or use `|> mapResult` for a collection"
+    "`try` in a lambda returns the `Err` from the lambda, not from the function, so the lambda would have to return a " +
+    "`Result`, which the type it is passed or stored as must say, as `Function<Int, Result<Int, String>>` does; otherwise " +
+    "move the steps into a function that returns `Result` and handle its result in the lambda, as in `when (val r = " +
+    "steps(x)) { is Ok -> ...; is Err -> ... }`, or use `|> mapResult` for a collection"
 val TRY_IN_ATTEMPT: String =
     "`try` cannot be used in `attempt`: it would not return from the function; move it into a `val` before the `attempt`"
 val TRY_AFTER_SAFE_CALL: String =
@@ -116,6 +117,11 @@ private val PRIMITIVE_ELEMENTS: Set<String> = Set.of("Int", "Long", "Float", "Do
 // Element types of a `vararg` parameter that a list is never one value of, unlike `Object` or a type variable.
 private val VALUE_TYPES: Set<String> = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Character")
 
+// The position of the result among the type arguments of the Java interfaces whose method gives a value.
+private val RESULT_ARGUMENT: Map<String, Int> = Map.ofEntries(Map.entry("Function", 1), Map.entry("BiFunction", 2),
+    Map.entry("Supplier", 0), Map.entry("Callable", 0), Map.entry("UnaryOperator", 0), Map.entry("BinaryOperator", 0),
+    Map.entry("IntFunction", 0), Map.entry("LongFunction", 0), Map.entry("DoubleFunction", 0))
+
 private val COLLECTION_TYPES: Set<String> = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
     "TreeSet", "Collection")
 
@@ -192,6 +198,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     // Untyped `val`s set from `List.of(...)` or a new collection, by where their name is.
     val collections: HashSet<Pos> = HashSet<Pos>()
     var lambdaDepth: Int = 0
+    // The lambdas whose own result is a `Result`, where `try` returns the `Err` from the lambda; see expectResult.
+    val resultLambdas: Set<Expr.Lambda> = Collections.newSetFromMap(IdentityHashMap<Expr.Lambda, Boolean>())
+    // Whether the innermost lambda is one of them.
+    var lambdaResult: Boolean = false
+    var currentLambda: Expr.Lambda? = null
+    val tryLambdas: Set<Expr.Lambda> = Collections.newSetFromMap(IdentityHashMap<Expr.Lambda, Boolean>())
     // Whether the innermost of the lambdas is the body or handler of an `attempt`, not a lambda written as one.
     var inAttempt: Boolean = false
     var safeTailDepth: Int = 0
@@ -586,6 +598,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (p in c.properties) {
             val init = p.init
             if (init != null) {
+                expectResult(init, propertyType(p), file)
                 expr(init)
             }
         }
@@ -1045,6 +1058,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn topLevelValue(value: Decl.Value) {
         val init = value.init
+        expectResult(init, value.type, file)
         if (init is Expr.Try) {
             error(init.pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, TRY_NEEDS_RESULT)
             expr(init.inner)
@@ -1076,6 +1090,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn expressionBody(f: Decl.Function, body: Expr) {
+        expectResult(body, f.returnType, file)
         val inner = unparenthesized(body)
         if (inner is Expr.When) {
             whenResults.put(inner, f.returnType != null)
@@ -1259,6 +1274,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         declaredType = stmt.type
         val value = stmt.init
+        expectResult(value, stmt.type, file)
         if (value is Expr.Try) {
             statementTry(value)
         } else {
@@ -1386,12 +1402,15 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (inner is Expr.When) {
             whenResults.put(inner, true)
         }
+        if (lambdaDepth == 0) {
+            expectResult(value, current?.returnType, file)
+        }
         if (value !is Expr.Try) {
             expr(value)
-        } else if (lambdaDepth > 0 || !returnsResult(current)) {
+        } else if (if (lambdaDepth > 0) !lambdaResult || inAttempt else !returnsResult(current)) {
             statementTry(value)
         } else {
-            error(value.pos, ErrorCode.RETURN_TRY, RETURN_TRY)
+            error(value.pos, ErrorCode.RETURN_TRY, if (lambdaDepth > 0) RETURN_TRY.replace("function", "lambda") else RETURN_TRY)
             expr(value.inner)
         }
     }
@@ -1615,7 +1634,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             error(pos, ErrorCode.TRY_IN_EXPRESSION, what + " cannot be used in a `when` that gives a value, since it " +
                 "would return from the function in the middle of the `when`; write the `when` as a statement " +
                 "or as `return when ...`")
-        } else if (lambdaDepth > 0) {
+        } else if (lambdaDepth > 0 && !(isTry && lambdaResult && !inAttempt)) {
             val message = if (isTry && inAttempt) TRY_IN_ATTEMPT else if (isTry) TRY_IN_LAMBDA
                 else what + " cannot be used in a lambda: it would return from the lambda, not the function"
             error(pos, ErrorCode.TRY_IN_EXPRESSION, message)
@@ -1623,6 +1642,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val message = if (isTry) TRY_AFTER_SAFE_CALL
                 else what + " after `?.` runs only for a non-null value; move it into a separate `val`"
             error(pos, ErrorCode.TRY_IN_EXPRESSION, message)
+        } else if (lambdaDepth > 0) {
+            // A lambda that returns a `Result`: the function around it does not matter.
+            val lambda = currentLambda
+            if (lambda != null) {
+                tryLambdas.add(lambda)
+            }
         } else if (returnsNullableResult()) {
             error(pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, what + " needs a function that returns `Result` without `?`; " +
                 "this one may return null instead")
@@ -1805,6 +1830,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (safeTail) {
             safeTailDepth = safeTailDepth + 1
         }
+        markResultLambdas(e)
         exprs(e.args)
         if (safeTail) {
             safeTailDepth = safeTailDepth - 1
@@ -1819,6 +1845,65 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         checkLabels(e)
     }
+
+    /** A lambda argument whose parameter is a function type that gives a `Result`, in each function the call may run. */
+    private fn markResultLambdas(c: Expr.Call) {
+        if (c.args |> noneMatch { a -> unparenthesized(a) is Expr.Lambda }) {
+            return
+        }
+        val callees = callees(c)
+        var i = 0
+        while (i < c.args.size() && !callees.isEmpty()) {
+            val lambda = unparenthesized(c.args.get(i))
+            val index = i
+            if (lambda is Expr.Lambda && (callees |> allMatch { k -> givesResult(k, index) })) {
+                resultLambdas.add(lambda)
+            }
+            i += 1
+        }
+    }
+
+    private fn givesResult(k: Callee, index: Int) -> Boolean {
+        val type = if (index < k.params.size() && !(k.vararg && index == k.params.size() - 1)) k.params.get(index).type else null
+        return type != null && !k.typeParams.contains(type.name) && lambdaGivesResult(type, k.file)
+    }
+
+    /** Remembers the lambda that stands for a value of that type as one that returns a `Result`, when the type says so. */
+    private fn expectResult(value: Expr, type: TypeRef?, from: SourceFile) {
+        val lambda = unparenthesized(value)
+        if (lambda is Expr.Lambda && type != null && lambdaGivesResult(type, from)) {
+            resultLambdas.add(lambda)
+        }
+    }
+
+    /**
+     * Whether the one method that a lambda of this type implements gives a `Result`: the result of a Java `Function`, `Supplier`
+     * and the like, or of the one method without a body of an interface of the build, with its type arguments put in.
+     */
+    private fn lambdaGivesResult(type: TypeRef, from: SourceFile) -> Boolean {
+        val simple = type.name.substring(type.name.lastIndexOf('.') + 1)
+        val position = RESULT_ARGUMENT.get(simple)
+        if (position != null) {
+            return position < type.args.size() && isPlainResult(type.args.get(position))
+        }
+        val decl = Implementations.typeNamed(from, siblings, type.name)?.decl
+        if (decl !is Decl.Interface) {
+            return false
+        }
+        val required = decl.methods |> filter { m -> m.exprBody == null && m.body == null }
+        val result = if (required.size() == 1) required.getFirst().returnType else null
+        if (result == null) {
+            return false
+        }
+        if (isPlainResult(result)) {
+            return true
+        }
+        val names = decl.typeParams |> map { p -> p.name }
+        val at = names.indexOf(result.name)
+        return at >= 0 && at < type.args.size() && !result.nullable && isPlainResult(type.args.get(at))
+    }
+
+    private fn isPlainResult(type: TypeRef) -> Boolean = isResult(type) && !type.nullable
 
     /**
      * `Order(id = "1", customer = c)`: each label names the parameter its value goes to, in the order of the parameters.
@@ -2650,6 +2735,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn lambdaExpr(l: Expr.Lambda, takesElement: Boolean) {
         scope = Scope(scope, false)
         lambdaDepth = lambdaDepth + 1
+        val outerResult = lambdaResult
+        val outerLambda = currentLambda
+        lambdaResult = resultLambdas.contains(l)
+        currentLambda = l
         val outerAttempt = inAttempt
         inAttempt = false
         // A loop around the lambda is not one its body can leave.
@@ -2688,6 +2777,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         loopDepth = outerLoops
         inAttempt = outerAttempt
+        lambdaResult = outerResult
+        currentLambda = outerLambda
         lambdaDepth = lambdaDepth - 1
         pop()
     }
@@ -3003,7 +3094,7 @@ fn check(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, dia
     checker.run()
     diagnostics.addAll(checker.diagnostics)
     return Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads)
+        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas)
 }
 
 private fn isNullConstant(c: Expr.Cond) -> Boolean {

@@ -1,0 +1,34 @@
+package app
+
+import java.util.function.Function
+
+fn half(n: Int) -> Result<Int, String> = if (n % 2 == 0) Ok(n / 2) else Err("odd")
+
+interface Plain<T> {
+    fn get(n: Int) -> T
+}
+
+fn runPlain(plain: Plain<Int>, n: Int) -> Int = plain.get(n)
+
+fn lengths() -> Result<Int, String> {
+    val f: Function<Int, Int> = { n ->
+        val h = try half(n)
+        return h
+    }
+    val g: Function<Int, Result<Int, String>> = { n ->
+        return try half(n)
+    }
+    val h: Function<Int, Result<Int, String>> = { n ->
+        val a = attempt Integer.parseInt("1") else e -> try half(n)
+        return half(a)
+    }
+    val k: Function<Int, Result<Int, String>> = { n ->
+        val xs = List.of(n) |> mapResult { x -> half(x) }
+        return Ok(1)
+    }
+    return Ok(runPlain({ n -> try half(n) }, 1))
+}
+
+fn main() {
+    println(lengths())
+}

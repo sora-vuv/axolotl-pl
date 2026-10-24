@@ -5276,6 +5276,10 @@ class Generator(
     /** The body of a lambda that becomes a Java lambda with an expression body. */
     private fn javaExpression(l: Expr.Lambda) -> Expr? {
         val single = lambdaExpression(l.body)
+        // A `try` inside the value returns the `Err` from the lambda, so the value comes after statements.
+        if (analysis.tryLambdas.contains(l)) {
+            return null
+        }
         return if (single != null && !Checker.isAttemptStatement(single, valueStage) && !Checker.isWhenStatement(single, valueStage) &&
             !safeCallWithoutResult(single)) single else null
     }
@@ -5316,7 +5320,12 @@ class Generator(
                 ifTails.put(tail, WhenForm.RESULT)
             }
         }
-        emitStatements(body)
+        val lifting = lambdaExpression(body)
+        if (lifting != null && analysis.tryLambdas.contains(l) && lifting !is Expr.Try) {
+            emitStatements(List.of(Return(lifting.pos, lifting)))
+        } else {
+            emitStatements(body)
+        }
         val block = em.embedded()
         em = outer
         smart = outerSmart

@@ -61,6 +61,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public final HashMap<Pos, String> createdTypes;
     public final HashSet<Pos> collections;
     public int lambdaDepth;
+    public final Set<Expr.Lambda> resultLambdas;
+    public boolean lambdaResult;
+    public Expr.@Nullable Lambda currentLambda;
+    public final Set<Expr.Lambda> tryLambdas;
     public boolean inAttempt;
     public int safeTailDepth;
     /** Inside the methods of a class that implements a Java interface, where `Integer` is Java's box. */
@@ -111,6 +115,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.createdTypes = new HashMap<Pos, String>();
         this.collections = new HashSet<Pos>();
         this.lambdaDepth = 0;
+        this.resultLambdas = Collections.newSetFromMap(new IdentityHashMap<Expr.Lambda, Boolean>());
+        this.lambdaResult = false;
+        this.currentLambda = null;
+        this.tryLambdas = Collections.newSetFromMap(new IdentityHashMap<Expr.Lambda, Boolean>());
         this.inAttempt = false;
         this.safeTailDepth = 0;
         this.integerAllowed = false;
@@ -507,6 +515,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var p : c.properties()) {
             final var init = p.init();
             if (init != null) {
+                expectResult(init, propertyType(p), file);
                 expr(init);
             }
         }
@@ -968,6 +977,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private void topLevelValue(Decl.Value value) {
         final var init = value.init();
+        expectResult(init, value.type(), file);
         if (init instanceof Expr.Try init$1) {
             error(init$1.pos(), ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, TRY_NEEDS_RESULT);
             expr(init$1.inner());
@@ -997,6 +1007,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         current = null;
     }
     private void expressionBody(Decl.Function f, Expr body) {
+        expectResult(body, f.returnType(), file);
         final var inner = unparenthesized(body);
         if (inner instanceof Expr.When inner$1) {
             whenResults.put(inner$1, f.returnType() != null);
@@ -1196,6 +1207,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         declaredType = stmt.type();
         final var value = stmt.init();
+        expectResult(value, stmt.type(), file);
         if (value instanceof Expr.Try value$3) {
             statementTry(value$3);
         } else {
@@ -1317,12 +1329,16 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (inner instanceof Expr.When inner$1) {
             whenResults.put(inner$1, true);
         }
+        if (lambdaDepth == 0) {
+            final var $t1 = Nulls.map(current, $n1 -> $n1.returnType());
+            expectResult(value, $t1, file);
+        }
         if (!(value instanceof Expr.Try value$2)) {
             expr(value);
-        } else if (lambdaDepth > 0 || !returnsResult(current)) {
+        } else if ((lambdaDepth > 0 ? !lambdaResult || inAttempt : !returnsResult(current))) {
             statementTry(value$2);
         } else {
-            error(value$2.pos(), ErrorCode.RETURN_TRY, RETURN_TRY);
+            error(value$2.pos(), ErrorCode.RETURN_TRY, (lambdaDepth > 0 ? RETURN_TRY.replace("function", "lambda") : RETURN_TRY));
             expr(value$2.inner());
         }
     }
@@ -1543,7 +1559,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             error(pos, ErrorCode.TRY_IN_EXPRESSION, what + " cannot be used in a `when` that gives a value, since it " +
                     "would return from the function in the middle of the `when`; write the `when` as a statement " +
                     "or as `return when ...`");
-        } else if (lambdaDepth > 0) {
+        } else if (lambdaDepth > 0 && !(isTry && lambdaResult && !inAttempt)) {
             final var message = (isTry && inAttempt ? TRY_IN_ATTEMPT : (isTry ? TRY_IN_LAMBDA :
                     what + " cannot be used in a lambda: it would return from the lambda, not the function"));
             error(pos, ErrorCode.TRY_IN_EXPRESSION, message);
@@ -1551,6 +1567,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var message = (isTry ? TRY_AFTER_SAFE_CALL :
                     what + " after `?.` runs only for a non-null value; move it into a separate `val`");
             error(pos, ErrorCode.TRY_IN_EXPRESSION, message);
+        } else if (lambdaDepth > 0) {
+            final var lambda = currentLambda;
+            if (lambda != null) {
+                tryLambdas.add(lambda);
+            }
         } else if (returnsNullableResult()) {
             error(pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, what + " needs a function that returns `Result` without `?`; " +
                     "this one may return null instead");
@@ -1755,6 +1776,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (safeTail) {
             safeTailDepth = safeTailDepth + 1;
         }
+        markResultLambdas(e);
         exprs(e.args());
         if (safeTail) {
             safeTailDepth = safeTailDepth - 1;
@@ -1768,6 +1790,62 @@ import static org.axl.compiler.check.Implementations.erasedName;
             entityConstructor(e);
         }
         checkLabels(e);
+    }
+    /** A lambda argument whose parameter is a function type that gives a `Result`, in each function the call may run. */
+    private void markResultLambdas(Expr.Call c) {
+        if (c.args().stream().noneMatch(a -> unparenthesized(a) instanceof Expr.Lambda)) {
+            return;
+        }
+        final var callees = callees(c);
+        var i = 0;
+        while (i < c.args().size() && !callees.isEmpty()) {
+            final var lambda = unparenthesized(c.args().get(i));
+            final var index = i;
+            if (lambda instanceof Expr.Lambda lambda$1 && (callees.stream().allMatch(k -> givesResult(k, index)))) {
+                resultLambdas.add(lambda$1);
+            }
+            i += 1;
+        }
+    }
+    private boolean givesResult(Callee k, int index) {
+        final var type = (index < k.params().size() && !(k.vararg() && index == k.params().size() - 1) ? k.params().get(index).type() : null);
+        return type != null && !k.typeParams().contains(type.name()) && lambdaGivesResult(type, k.file());
+    }
+    /** Remembers the lambda that stands for a value of that type as one that returns a `Result`, when the type says so. */
+    private void expectResult(Expr value, @Nullable TypeRef type, SourceFile from) {
+        final var lambda = unparenthesized(value);
+        if (lambda instanceof Expr.Lambda lambda$1 && type != null && lambdaGivesResult(type, from)) {
+            resultLambdas.add(lambda$1);
+        }
+    }
+    /**
+     * Whether the one method that a lambda of this type implements gives a `Result`: the result of a Java `Function`, `Supplier`
+     * and the like, or of the one method without a body of an interface of the build, with its type arguments put in.
+     */
+    private boolean lambdaGivesResult(TypeRef type, SourceFile from) {
+        final var simple = type.name().substring(type.name().lastIndexOf('.') + 1);
+        final var position = RESULT_ARGUMENT.get(simple);
+        if (position != null) {
+            return position < type.args().size() && isPlainResult(type.args().get(position));
+        }
+        final var decl = Nulls.map(Implementations.typeNamed(from, siblings, type.name()), $n1 -> $n1.decl());
+        if (!(decl instanceof Decl.Interface decl$1)) {
+            return false;
+        }
+        final var required = decl$1.methods().stream().filter(m -> m.exprBody() == null && m.body() == null).toList();
+        final var result = (required.size() == 1 ? required.getFirst().returnType() : null);
+        if (result == null) {
+            return false;
+        }
+        if (isPlainResult(result)) {
+            return true;
+        }
+        final var names = decl$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
+        final var at = names.indexOf(result.name());
+        return at >= 0 && at < type.args().size() && !result.nullable() && isPlainResult(type.args().get(at));
+    }
+    private boolean isPlainResult(TypeRef type) {
+        return isResult(type) && !type.nullable();
     }
     /**
      * `Order(id = "1", customer = c)`: each label names the parameter its value goes to, in the order of the parameters.
@@ -2590,6 +2668,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void lambdaExpr(Expr.Lambda l, boolean takesElement) {
         scope = new Scope(scope, false);
         lambdaDepth = lambdaDepth + 1;
+        final var outerResult = lambdaResult;
+        final var outerLambda = currentLambda;
+        lambdaResult = resultLambdas.contains(l);
+        currentLambda = l;
         final var outerAttempt = inAttempt;
         inAttempt = false;
         final var outerLoops = loopDepth;
@@ -2624,6 +2706,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         loopDepth = outerLoops;
         inAttempt = outerAttempt;
+        lambdaResult = outerResult;
+        currentLambda = outerLambda;
         lambdaDepth = lambdaDepth - 1;
         pop();
     }
@@ -2926,9 +3010,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         diagnostics.add(AxlDiagnostic.error(file.path(), pos.line(), pos.column(), code, message));
     }
     public static final String TRY_IN_LAMBDA =
-            "`try` cannot be used in a lambda: it would return from the lambda, not from the function; move the steps into a " +
-            "function that returns `Result` and handle its result in the lambda, as in `when (val r = steps(x)) { is Ok -> ...; " +
-            "is Err -> ... }`, or use `|> mapResult` for a collection";
+            "`try` in a lambda returns the `Err` from the lambda, not from the function, so the lambda would have to return a " +
+            "`Result`, which the type it is passed or stored as must say, as `Function<Int, Result<Int, String>>` does; otherwise " +
+            "move the steps into a function that returns `Result` and handle its result in the lambda, as in `when (val r = " +
+            "steps(x)) { is Ok -> ...; is Err -> ... }`, or use `|> mapResult` for a collection";
     public static final String TRY_IN_ATTEMPT =
             "`try` cannot be used in `attempt`: it would not return from the function; move it into a `val` before the `attempt`";
     public static final String TRY_AFTER_SAFE_CALL =
@@ -2981,6 +3066,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private static final Set<String> NUMBER_TYPES = Set.of("Int", "Long", "Float", "Double");
     private static final Set<String> PRIMITIVE_ELEMENTS = Set.of("Int", "Long", "Float", "Double", "Boolean");
     private static final Set<String> VALUE_TYPES = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Character");
+    private static final Map<String, Integer> RESULT_ARGUMENT = Map.ofEntries(Map.entry("Function", 1), Map.entry("BiFunction", 2),
+            Map.entry("Supplier", 0), Map.entry("Callable", 0), Map.entry("UnaryOperator", 0), Map.entry("BinaryOperator", 0),
+            Map.entry("IntFunction", 0), Map.entry("LongFunction", 0), Map.entry("DoubleFunction", 0));
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
             "TreeSet", "Collection");
     /**
@@ -3057,7 +3145,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         checker.run();
         diagnostics.addAll(checker.diagnostics);
         return new Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads);
+                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas);
     }
     private static boolean isNullConstant(Expr.Cond c) {
         final var constant = c.constant();

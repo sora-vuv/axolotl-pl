@@ -4,7 +4,8 @@ import org.axl.compiler.ast.Expr
 
 /*
  * Finds expressions that must be split into statements: a `try` or a `mapResult` stage returns from
- * the function, which an expression cannot do. Lambdas never contain them; the checker rejects that.
+ * the function, which an expression cannot do. A lambda contains a `try` only when it returns a `Result`, and
+ * the `try` returns the `Err` from the lambda; the checker rejects the others.
  * A `?.` chain passed to a call is split off too: as an argument, Java cannot infer the type of its
  * `Nulls.map` and overloads such as `println(String)` and `println(char[])` become ambiguous. So is
  * the left side of `a?.b ?: 0`, for the same reason with the number overloads of Nulls.or.
