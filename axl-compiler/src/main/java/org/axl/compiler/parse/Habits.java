@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.antlr.v4.runtime.Token;
 
 /**
@@ -320,8 +321,7 @@ final class Habits {
             // A name in backticks is a token of its own, so this is a JavaScript template string.
             case "`" -> "Axolotl has no template strings; join the parts with `+`: `\"n is \" + n`";
             case "#" -> !alone(tokens, i) && startsLine(tokens, i) ? "comments start with `//`" : null;
-            case "|" -> unionType(tokens, i) ? "a parameter has one type; Axolotl has no union types, so take a common "
-                    + "interface or `Object`" : BIT_OPERATORS;
+            case "|" -> unionType(tokens, i) ? handlerUnion(tokens, i) : BIT_OPERATORS;
             case "&", "^", "~" -> BIT_OPERATORS;
             default -> null;
         };
@@ -356,12 +356,45 @@ final class Habits {
 
     /** `a: String | Int` in a parameter list. */
     private static boolean unionType(List<Token> tokens, int i) {
+        return unionColon(tokens, i) >= 0;
+    }
+
+    /** The `:` before the `|` of a type, or -1. */
+    private static int unionColon(List<Token> tokens, int i) {
         for (int j = i - 1; j >= 0 && type(tokens, j) != AxolotlLexer.LPAREN && type(tokens, j) != AxolotlLexer.COMMA; j--) {
             if (type(tokens, j) == AxolotlLexer.COLON) {
-                return true;
+                return j;
             }
         }
-        return false;
+        return -1;
+    }
+
+    /**
+     * The union of a parameter, or of a handler, `else e: IOException | SignatureException ->`, where the classes of a
+     * Java multi-catch go: the handler takes one class, so the message shows the common supertype and a test for each.
+     */
+    private static String handlerUnion(List<Token> tokens, int i) {
+        int colon = unionColon(tokens, i);
+        int name = SourceParser.previousCode(tokens, colon);
+        if (type(tokens, name) != AxolotlLexer.IDENTIFIER || type(tokens, SourceParser.previousCode(tokens, name)) != AxolotlLexer.ELSE) {
+            return "a parameter has one type; Axolotl has no union types, so take a common interface or `Object`";
+        }
+        List<String> classes = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (int j = SourceParser.nextCode(tokens, colon); type(tokens, j) != Token.EOF && type(tokens, j) != AxolotlLexer.ARROW
+                && tokens.get(j).getLine() == tokens.get(colon).getLine(); j = SourceParser.nextCode(tokens, j)) {
+            if (text(tokens, j).equals("|")) {
+                classes.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(text(tokens, j));
+            }
+        }
+        classes.add(current.toString());
+        String tests = classes.stream().map(c -> text(tokens, name) + " is " + c).collect(Collectors.joining(" || "));
+        return "a handler takes one class, and Axolotl has no union types; catch their common supertype, `Exception` if there is "
+                + "no closer one, and test the class with `is`: `else " + text(tokens, name) + ": Exception -> throw if (" + tests
+                + ") IllegalStateException(" + text(tokens, name) + ") else IllegalArgumentException(" + text(tokens, name) + ")`";
     }
 
     private static boolean followedBy(List<Token> tokens, int i, int type) {

@@ -35,5 +35,6 @@ AXL001 app/ShiftRight.axl:3:25: error: Axolotl has no bit operators such as `&`,
 AXL001 app/ShlWord.axl:3:25: error: Axolotl has no bit operators such as `&`, `|`, `^`, `~`, `<<` and `>>`; for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in the project and call it; to double a value, multiply: `n * 2`, `Math.multiplyExact(n, 2)` to catch an overflow, or `Math.round(Math.pow(2.0, n))` for `1L << n`
 AXL001 app/TypeAlias.axl:3:1: error: Axolotl has no type aliases; write the type itself
 AXL001 app/Typeof.axl:3:30: error: Axolotl tests types with `is`: `if (x is String) { ... }`
+AXL001 app/UnionHandler.axl:9:66: error: a handler takes one class, and Axolotl has no union types; catch their common supertype, `Exception` if there is no closer one, and test the class with `is`: `else e: Exception -> throw if (e is IOException || e is SignatureException) IllegalStateException(e) else IllegalArgumentException(e)`
 AXL001 app/UnionType.axl:3:16: error: a parameter has one type; Axolotl has no union types, so take a common interface or `Object`
 AXL001 app/XorWord.axl:3:33: error: Axolotl has no bit operators such as `&`, `|`, `^`, `~`, `<<` and `>>`; for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in the project and call it

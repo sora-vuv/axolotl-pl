@@ -1,0 +1,9 @@
+package app
+
+import java.io.IOException
+import java.security.SignatureException
+
+@Throws({ IOException.class, SignatureException.class })
+fn risky(n: Int) -> Int = n
+
+fn wrapped(n: Int) -> Int = attempt risky(n) else e: IOException | SignatureException -> throw IllegalStateException(e)
