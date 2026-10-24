@@ -1,0 +1,295 @@
+/*
+ * Copyright (C) 2014 Google, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Type
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import javax.lang.model.element.Element
+import javax.lang.model.element.PackageElement
+import javax.lang.model.element.TypeElement
+import javax.lang.model.util.SimpleElementVisitor8
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.immutableList
+
+/** The name representing the default Java package. */
+private val NO_PACKAGE: String = ""
+
+val OBJECT: ClassName = get(Object.class)
+
+/**
+ * Returns the class name for {@code clazz}.
+ */
+fn get(clazz: Class<*>) -> ClassName {
+    checkNotNull(clazz, "clazz == null")
+    checkArgument(!clazz.isPrimitive(), "primitive types cannot be represented as a ClassName")
+    checkArgument(Void.TYPE != clazz, "'void' type cannot be represented as a ClassName")
+    checkArgument(!clazz.isArray(), "array types cannot be represented as a ClassName")
+
+    var current: Class<*> = clazz
+    var anonymousSuffix = ""
+    while (current.isAnonymousClass()) {
+        val lastDollar = current.getName().lastIndexOf('$')
+        anonymousSuffix = current.getName().substring(lastDollar) + anonymousSuffix
+        current = current.getEnclosingClass()!!
+    }
+    val name = current.getSimpleName() + anonymousSuffix
+
+    val enclosing = current.getEnclosingClass()
+    if (enclosing == null) {
+        // Avoid unreliable Class.getPackage(). https://github.com/square/javapoet/issues/295
+        val lastDot = current.getName().lastIndexOf('.')
+        val packageName = if (lastDot != -1) current.getName().substring(0, lastDot) else NO_PACKAGE
+        return ClassName(packageName, null, name, Collections.emptyList())
+    }
+
+    return get(enclosing).nestedClass(name)
+}
+
+fn get(type: Type) -> TypeName = TypeName.get(type)
+
+/**
+ * Returns a new {@link ClassName} instance for the given fully-qualified class name string. This
+ * method assumes that the input is ASCII and follows typical Java style (lowercase package
+ * names, UpperCamelCase class names) and may produce incorrect results or throw
+ * {@link IllegalArgumentException} otherwise. For that reason, {@link #get(Class)} and
+ * {@link #get(Class)} should be preferred as they can correctly create {@link ClassName}
+ * instances without such restrictions.
+ */
+fn bestGuess(classNameString: String) -> ClassName {
+    // Add the package name, like "java.util.concurrent", or "" for no package.
+    var p = 0
+    while (p < classNameString.length() && Character.isLowerCase(classNameString.codePointAt(p))) {
+        p = classNameString.indexOf('.', p) + 1
+        checkArgument(p != 0, "couldn't make a guess for %s", classNameString)
+    }
+    val packageName = if (p == 0) NO_PACKAGE else classNameString.substring(0, p - 1)
+
+    // Add class names like "Map" and "Entry".
+    var className: ClassName? = null
+    for (simpleName in classNameString.substring(p).split("\\.", -1)) {
+        checkArgument(!simpleName.isEmpty() && Character.isUpperCase(simpleName.codePointAt(0)),
+            "couldn't make a guess for %s", classNameString)
+        className = ClassName(packageName, className, simpleName, Collections.emptyList())
+    }
+
+    return className!!
+}
+
+/**
+ * Returns a class name created from the given parts. For example, calling this with package name
+ * {@code "java.util"} and simple names {@code "Map"}, {@code "Entry"} yields {@link Map.Entry}.
+ */
+fn get(packageName: String, simpleName: String, vararg simpleNames: String) -> ClassName {
+    var className = ClassName(packageName, null, simpleName, Collections.emptyList())
+    for (name in simpleNames) {
+        className = className.nestedClass(name)
+    }
+    return className
+}
+
+/** Returns the class name for {@code element}. */
+fn get(element: TypeElement) -> ClassName {
+    checkNotNull(element, "element == null")
+    val simpleName = element.getSimpleName().toString()
+    return EnclosingElementVisitor(element, simpleName).visit(element.getEnclosingElement())
+}
+
+/** Finds the class name of an element from the element that encloses it; an anonymous class in JavaPoet. */
+class EnclosingElementVisitor(
+    private val element: TypeElement,
+    private val simpleName: String
+) : SimpleElementVisitor8<ClassName, Void?>() {
+    fn visitPackage(packageElement: PackageElement, p: Void?) -> ClassName =
+        ClassName.get(packageElement.getQualifiedName().toString(), simpleName)
+
+    fn visitType(enclosingClass: TypeElement, p: Void?) -> ClassName =
+        ClassName.get(enclosingClass).nestedClass(simpleName)
+
+    fn visitUnknown(unknown: Element, p: Void?) -> ClassName = ClassName.get("", simpleName)
+
+    fn defaultAction(enclosingElement: Element, p: Void?) -> ClassName {
+        throw IllegalArgumentException("Unexpected type nesting: " + element)
+    }
+}
+
+private fn append(names: List<String>, last: String) -> List<String> {
+    val result = ArrayList<String>(names)
+    result.add(last)
+    return result
+}
+
+/** A fully-qualified class name for top-level and member classes. */
+class ClassName private constructor(
+    /** The package name of this class, or "" if this is in the default package. */
+    private val packageName: String,
+    /** The enclosing class, or null if this is not enclosed in another class. */
+    private val enclosingClassName: ClassName?,
+    /** This class name, like "Entry" for java.util.Map.Entry. */
+    private val simpleName: String,
+    val annotations: List<AnnotationSpec>
+) : TypeName, Comparable<ClassName> {
+    private var simpleNames: List<String>? = null
+
+    /** The full class name like "java.util.Map.Entry". */
+    private val canonicalName: String = if (enclosingClassName != null)
+        enclosingClassName.canonicalName() + "." + simpleName
+        else if (packageName.isEmpty()) simpleName else packageName + "." + simpleName
+
+    private var cachedString: String? = null
+
+    fn annotations() -> List<AnnotationSpec> = annotations
+
+    fn annotated(annotations: List<AnnotationSpec>) -> ClassName =
+        ClassName(packageName, enclosingClassName, simpleName, concatAnnotations(annotations))
+
+    fn withoutAnnotations() -> ClassName {
+        if (!isAnnotated()) {
+            return this
+        }
+        val resultEnclosingClassName = enclosingClassName?.withoutAnnotations()
+        return ClassName(packageName, resultEnclosingClassName, simpleName, Collections.emptyList())
+    }
+
+    fn isAnnotated() -> Boolean = !annotations.isEmpty() || (enclosingClassName != null && enclosingClassName.isAnnotated())
+
+    /**
+     * Returns the package name, like {@code "java.util"} for {@code Map.Entry}. Returns the empty
+     * string for the default package.
+     */
+    fn packageName() -> String = packageName
+
+    /**
+     * Returns the enclosing class, like {@link Map} for {@code Map.Entry}. Returns null if this class
+     * is not nested in another class.
+     */
+    fn enclosingClassName() -> ClassName? = enclosingClassName
+
+    /**
+     * Returns the top class in this nesting group. Equivalent to chained calls to {@link
+     * #enclosingClassName()} until the result's enclosing class is null.
+     */
+    fn topLevelClassName() -> ClassName = if (enclosingClassName != null) enclosingClassName.topLevelClassName() else this
+
+    /** Return the binary name of a class. */
+    fn reflectionName() -> String = if (enclosingClassName != null)
+        enclosingClassName.reflectionName() + "$" + simpleName
+        else if (packageName.isEmpty()) simpleName else packageName + "." + simpleName
+
+    fn simpleNames() -> List<String> {
+        val known = simpleNames
+        if (known != null) {
+            return known
+        }
+
+        val names = if (enclosingClassName == null) Collections.singletonList(simpleName)
+            else Collections.unmodifiableList(append(enclosingClassName.simpleNames(), simpleName))
+        simpleNames = names
+        return names
+    }
+
+    /**
+     * Returns a class that shares the same enclosing package or class. If this class is enclosed by
+     * another class, this is equivalent to {@code enclosingClassName().nestedClass(name)}. Otherwise
+     * it is equivalent to {@code get(packageName(), name)}.
+     */
+    fn peerClass(name: String) -> ClassName = ClassName(packageName, enclosingClassName, name, Collections.emptyList())
+
+    /**
+     * Returns a new {@link ClassName} instance for the specified {@code name} as nested inside this
+     * class.
+     */
+    fn nestedClass(name: String) -> ClassName = ClassName(packageName, this, name, Collections.emptyList())
+
+    /** Returns the simple name of this class, like {@code "Entry"} for {@link Map.Entry}. */
+    fn simpleName() -> String = simpleName
+
+    /**
+     * Returns the full class name of this class.
+     * Like {@code "java.util.Map.Entry"} for {@link Map.Entry}.
+     * */
+    fn canonicalName() -> String = canonicalName
+
+    fn compareTo(o: ClassName) -> Int = canonicalName.compareTo(o.canonicalName())
+
+    fn emit(out: CodeWriter) -> CodeWriter {
+        var charsEmitted = false
+        val classes = enclosingClasses()
+        for (i in 0 until classes.size()) {
+            val className = classes.get(i)
+            var name = ""
+            if (charsEmitted) {
+                // We've already emitted an enclosing class. Emit as we go.
+                out.emit(".")
+                name = className.simpleName()
+            } else if (className.isAnnotated() || i == classes.size() - 1) {
+                // We encountered the first enclosing class that must be emitted.
+                val qualifiedName = out.lookupName(className)
+                val dot = qualifiedName.lastIndexOf('.')
+                if (dot != -1) {
+                    out.emitAndIndent(qualifiedName.substring(0, dot + 1))
+                    name = qualifiedName.substring(dot + 1)
+                    charsEmitted = true
+                } else {
+                    name = qualifiedName
+                }
+            } else {
+                // Don't emit this enclosing type. Keep going so we can be more precise.
+                continue
+            }
+
+            if (className.isAnnotated()) {
+                if (charsEmitted) {
+                    out.emit(" ")
+                }
+                className.emitAnnotations(out)
+            }
+
+            out.emit(name)
+            charsEmitted = true
+        }
+
+        return out
+    }
+
+    /** Returns all enclosing classes in this, outermost first. */
+    private fn enclosingClasses() -> List<ClassName> {
+        val result = ArrayList<ClassName>()
+        var c: ClassName? = this
+        while (c != null) {
+            result.add(c)
+            c = c.enclosingClassName()
+        }
+        Collections.reverse(result)
+        return result
+    }
+
+    fn equals(o: Object?) -> Boolean = TypeName.sameTypeName(this, o)
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val cached = cachedString
+        if (cached != null) {
+            return cached
+        }
+        val result = TypeName.render(this)
+        cachedString = result
+        return result
+    }
+}

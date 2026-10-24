@@ -1,0 +1,521 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Type
+import java.util.ArrayList
+import java.util.Collections
+import java.util.LinkedHashSet
+import java.util.List
+import java.util.Map
+import java.util.Set
+import javax.lang.model.SourceVersion
+import javax.lang.model.element.Element
+import javax.lang.model.element.ExecutableElement
+import javax.lang.model.element.Modifier
+import javax.lang.model.element.TypeParameterElement
+import javax.lang.model.type.DeclaredType
+import javax.lang.model.type.ExecutableType
+import javax.lang.model.type.TypeMirror
+import javax.lang.model.util.Types
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkArgumentNotNull
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.checkState
+import fn com.squareup.javapoet.Util.immutableList
+import fn com.squareup.javapoet.Util.immutableSet
+
+val CONSTRUCTOR: String = "<init>"
+
+fn methodBuilder(name: String) -> Builder {
+    checkNotNull(name, "name == null")
+    return Builder(name).setName(name)
+}
+
+fn constructorBuilder() -> Builder = Builder(CONSTRUCTOR).setName(CONSTRUCTOR)
+
+/**
+ * Returns a new method spec builder that overrides {@code method}.
+ *
+ * <p>This will copy its visibility modifiers, type parameters, return type, name, parameters, and
+ * throws declarations. An {@link Override} annotation will be added.
+ *
+ * <p>Note that in JavaPoet 1.2 through 1.7 this method retained annotations from the method and
+ * parameters of the overridden method. Since JavaPoet 1.8 annotations must be added separately.
+ */
+fn overriding(method: ExecutableElement) -> Builder {
+    val methodBuilder = overridingWithoutExceptions(method)
+    for (thrownType in method.getThrownTypes()) {
+        methodBuilder.addException(TypeName.get(thrownType))
+    }
+    return methodBuilder
+}
+
+/** Everything that {@code overriding(method)} copies except the thrown types, which the other form resolves. */
+private fn overridingWithoutExceptions(method: ExecutableElement) -> Builder {
+    checkNotNull(method, "method == null")
+
+    val enclosingClass = method.getEnclosingElement()!!
+    if (enclosingClass.getModifiers().contains(Modifier.FINAL)) {
+        throw IllegalArgumentException("Cannot override method on final class " + enclosingClass)
+    }
+
+    val modifiers: Set<Modifier> = method.getModifiers()
+    if (modifiers.contains(Modifier.PRIVATE)
+        || modifiers.contains(Modifier.FINAL)
+        || modifiers.contains(Modifier.STATIC)) {
+        throw IllegalArgumentException("cannot override method with modifiers: " + modifiers)
+    }
+
+    val methodName = method.getSimpleName().toString()
+    val methodBuilder = methodBuilder(methodName)
+
+    methodBuilder.addAnnotation(Override.class)
+
+    val mutableModifiers = LinkedHashSet<Modifier>(modifiers)
+    mutableModifiers.remove(Modifier.ABSTRACT)
+    mutableModifiers.remove(Modifier.DEFAULT)
+    methodBuilder.addModifiers(mutableModifiers)
+
+    for (typeParameterElement in method.getTypeParameters()) {
+        val typeVar = typeParameterElement.asType()
+        if (typeVar !is javax.lang.model.type.TypeVariable) {
+            throw ClassCastException("not a type variable: " + String.valueOf(typeVar))
+        }
+        methodBuilder.addTypeVariable(TypeVariableName.get(typeVar))
+    }
+
+    methodBuilder.returns(TypeName.get(method.getReturnType()))
+    methodBuilder.addParameters(ParameterSpec.parametersOf(method))
+    methodBuilder.varargs(method.isVarArgs())
+
+    return methodBuilder
+}
+
+/**
+ * Returns a new method spec builder that overrides {@code method} as a member of {@code
+ * enclosing}. This will resolve type parameters: for example overriding {@link
+ * Comparable#compareTo} in a type that implements {@code Comparable<Movie>}, the {@code T}
+ * parameter will be resolved to {@code Movie}.
+ *
+ * <p>This will copy its visibility modifiers, type parameters, return type, name, parameters, and
+ * throws declarations. An {@link Override} annotation will be added.
+ *
+ * <p>Note that in JavaPoet 1.2 through 1.7 this method retained annotations from the method and
+ * parameters of the overridden method. Since JavaPoet 1.8 annotations must be added separately.
+ */
+fn overriding(method: ExecutableElement, enclosing: DeclaredType, types: Types) -> Builder {
+    val executableType = types.asMemberOf(enclosing, method)
+    if (executableType !is ExecutableType) {
+        throw ClassCastException("not an executable type: " + String.valueOf(executableType))
+    }
+    val resolvedParameterTypes = executableType.getParameterTypes()
+    val resolvedThrownTypes = executableType.getThrownTypes()
+    val resolvedReturnType = executableType.getReturnType()
+
+    val builder = overridingWithoutExceptions(method)
+    builder.returns(TypeName.get(resolvedReturnType))
+    for (i in 0 until builder.parameters.size()) {
+        val parameter = builder.parameters.get(i)
+        val type = TypeName.get(resolvedParameterTypes.get(i)!!)
+        builder.parameters.set(i, parameter.toBuilder(type, parameter.name).build())
+    }
+    for (i in 0 until resolvedThrownTypes.size()) {
+        builder.addException(TypeName.get(resolvedThrownTypes.get(i)!!))
+    }
+
+    return builder
+}
+
+/** A generated constructor or method declaration. */
+class MethodSpec private constructor(
+    val name: String,
+    val javadoc: CodeBlock,
+    val annotations: List<AnnotationSpec>,
+    val modifiers: Set<Modifier>,
+    val typeVariables: List<TypeVariableName>,
+    val returnType: TypeName?,
+    val parameters: List<ParameterSpec>,
+    val varargs: Boolean,
+    val exceptions: List<TypeName>,
+    val code: CodeBlock,
+    val defaultValue: CodeBlock?
+) {
+    fn emit(codeWriter: CodeWriter, enclosingName: String?, implicitModifiers: Set<Modifier>) {
+        codeWriter.emitJavadoc(javadocWithParameters())
+        codeWriter.emitAnnotations(annotations, false)
+        codeWriter.emitModifiers(modifiers, implicitModifiers)
+
+        if (!typeVariables.isEmpty()) {
+            codeWriter.emitTypeVariables(typeVariables)
+            codeWriter.emit(" ")
+        }
+
+        if (isConstructor()) {
+            codeWriter.emit("$L($Z", enclosingName)
+        } else {
+            codeWriter.emit("$T $L($Z", returnType, name)
+        }
+
+        var firstParameter = true
+        val i = parameters.iterator()
+        while (i.hasNext()) {
+            val parameter = i.next()
+            if (!firstParameter) {
+                codeWriter.emit(",").emitWrappingSpace()
+            }
+            parameter.emit(codeWriter, !i.hasNext() && varargs)
+            firstParameter = false
+        }
+
+        codeWriter.emit(")")
+
+        if (defaultValue != null && !defaultValue.isEmpty()) {
+            codeWriter.emit(" default ")
+            codeWriter.emit(defaultValue)
+        }
+
+        if (!exceptions.isEmpty()) {
+            codeWriter.emitWrappingSpace().emit("throws")
+            var firstException = true
+            for (exception in exceptions) {
+                if (!firstException) {
+                    codeWriter.emit(",")
+                }
+                codeWriter.emitWrappingSpace().emit("$T", exception)
+                firstException = false
+            }
+        }
+
+        if (hasModifier(Modifier.ABSTRACT)) {
+            codeWriter.emit(";\n")
+        } else if (hasModifier(Modifier.NATIVE)) {
+            // Code is allowed to support stuff like GWT JSNI.
+            codeWriter.emit(code)
+            codeWriter.emit(";\n")
+        } else {
+            codeWriter.emit(" {\n")
+
+            codeWriter.indent()
+            codeWriter.emit(code, true)
+            codeWriter.unindent()
+
+            codeWriter.emit("}\n")
+        }
+        codeWriter.popTypeVariables(typeVariables)
+    }
+
+    private fn javadocWithParameters() -> CodeBlock {
+        val builder = javadoc.toBuilder()
+        var emitTagNewline = true
+        for (parameterSpec in parameters) {
+            if (!parameterSpec.javadoc.isEmpty()) {
+                // Emit a new line before @param section only if the method javadoc is present.
+                if (emitTagNewline && !javadoc.isEmpty()) {
+                    builder.add("\n")
+                }
+                emitTagNewline = false
+                builder.add("@param $L $L", parameterSpec.name, parameterSpec.javadoc)
+            }
+        }
+        return builder.build()
+    }
+
+    fn hasModifier(modifier: Modifier) -> Boolean = modifiers.contains(modifier)
+
+    fn isConstructor() -> Boolean = name == CONSTRUCTOR
+
+    fn equals(o: Object?) -> Boolean {
+        if (this === o) {
+            return true
+        }
+        if (o == null) {
+            return false
+        }
+        if (getClass() != o.getClass()) {
+            return false
+        }
+        return toString() == o.toString()
+    }
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val out = StringBuilder()
+        val codeWriter = CodeWriter(out)
+        emit(codeWriter, "Constructor", Collections.emptySet())
+        return out.toString()
+    }
+
+    fn toBuilder() -> Builder {
+        val builder = Builder(name)
+        builder.addJavadoc(javadoc)
+        builder.annotations.addAll(annotations)
+        builder.modifiers.addAll(modifiers)
+        builder.typeVariables.addAll(typeVariables)
+        if (returnType != null) {
+            builder.returns(returnType)
+        }
+        builder.parameters.addAll(parameters)
+        builder.addExceptions(exceptions)
+        builder.addCode(code)
+        builder.varargs(varargs)
+        if (defaultValue != null) {
+            builder.defaultValue(defaultValue)
+        }
+        return builder
+    }
+}
+
+class Builder(private var name: String) {
+    private val javadoc = CodeBlock.builder()
+    private var returnType: TypeName? = null
+    private val exceptions = LinkedHashSet<TypeName>()
+    private val code = CodeBlock.builder()
+    private var varargs: Boolean = false
+    private var defaultValue: CodeBlock? = null
+
+    val typeVariables: List<TypeVariableName> = ArrayList<TypeVariableName>()
+    val annotations: List<AnnotationSpec> = ArrayList<AnnotationSpec>()
+    val modifiers: List<Modifier> = ArrayList<Modifier>()
+    val parameters: List<ParameterSpec> = ArrayList<ParameterSpec>()
+
+    fn setName(name: String) -> Builder {
+        checkNotNull(name, "name == null")
+        checkArgument(name == CONSTRUCTOR || SourceVersion.isName(name), "not a valid name: %s", name)
+        this.name = name
+        this.returnType = if (name == CONSTRUCTOR) null else TypeName.VOID
+        return this
+    }
+
+    fn addJavadoc(format: String, vararg args: Object?) -> Builder {
+        javadoc.add(format, *args)
+        return this
+    }
+
+    fn addJavadoc(block: CodeBlock) -> Builder {
+        javadoc.add(block)
+        return this
+    }
+
+    fn addAnnotations(annotationSpecs: Iterable<AnnotationSpec>?) -> Builder {
+        for (annotationSpec in checkArgumentNotNull(annotationSpecs, "annotationSpecs == null")) {
+            this.annotations.add(annotationSpec)
+        }
+        return this
+    }
+
+    fn addAnnotation(annotationSpec: AnnotationSpec) -> Builder {
+        this.annotations.add(annotationSpec)
+        return this
+    }
+
+    fn addAnnotation(annotation: ClassName) -> Builder {
+        checkNotNull(annotation, "type == null")
+        this.annotations.add(AnnotationSpec.builder(annotation).build())
+        return this
+    }
+
+    fn addAnnotation(annotation: Class<*>) -> Builder {
+        checkNotNull(annotation, "clazz == null")
+        return addAnnotation(ClassName.get(annotation))
+    }
+
+    fn addModifiers(vararg modifiers: Modifier) -> Builder {
+        checkNotNull(modifiers, "modifiers == null")
+        this.modifiers.addAll(modifiers)
+        return this
+    }
+
+    fn addModifiers(modifiers: Iterable<Modifier>) -> Builder {
+        checkNotNull(modifiers, "modifiers == null")
+        for (modifier in modifiers) {
+            this.modifiers.add(modifier)
+        }
+        return this
+    }
+
+    fn addTypeVariables(typeVariables: Iterable<TypeVariableName>?) -> Builder {
+        for (typeVariable in checkArgumentNotNull(typeVariables, "typeVariables == null")) {
+            this.typeVariables.add(typeVariable)
+        }
+        return this
+    }
+
+    fn addTypeVariable(typeVariable: TypeVariableName) -> Builder {
+        typeVariables.add(typeVariable)
+        return this
+    }
+
+    fn returns(returnType: TypeName) -> Builder {
+        checkState(name != CONSTRUCTOR, "constructor cannot have return type.")
+        this.returnType = returnType
+        return this
+    }
+
+    fn returns(returnType: Type) -> Builder = returns(TypeName.get(returnType))
+
+    fn addParameters(parameterSpecs: Iterable<ParameterSpec>?) -> Builder {
+        for (parameterSpec in checkArgumentNotNull(parameterSpecs, "parameterSpecs == null")) {
+            this.parameters.add(parameterSpec)
+        }
+        return this
+    }
+
+    fn addParameter(parameterSpec: ParameterSpec) -> Builder {
+        this.parameters.add(parameterSpec)
+        return this
+    }
+
+    fn addParameter(type: TypeName, name: String, vararg modifiers: Modifier) -> Builder =
+        addParameter(ParameterSpec.builder(type, name, *modifiers).build())
+
+    fn addParameter(type: Type, name: String, vararg modifiers: Modifier) -> Builder =
+        addParameter(TypeName.get(type), name, *modifiers)
+
+    fn varargs() -> Builder = varargs(true)
+
+    fn varargs(varargs: Boolean) -> Builder {
+        this.varargs = varargs
+        return this
+    }
+
+    fn addExceptions(exceptions: Iterable<TypeName>?) -> Builder {
+        for (exception in checkArgumentNotNull(exceptions, "exceptions == null")) {
+            this.exceptions.add(exception)
+        }
+        return this
+    }
+
+    fn addException(exception: TypeName) -> Builder {
+        this.exceptions.add(exception)
+        return this
+    }
+
+    fn addException(exception: Type) -> Builder = addException(TypeName.get(exception))
+
+    fn addCode(format: String, vararg args: Object?) -> Builder {
+        code.add(format, *args)
+        return this
+    }
+
+    fn addNamedCode(format: String, args: Map<String, *>) -> Builder {
+        code.addNamed(format, args)
+        return this
+    }
+
+    fn addCode(codeBlock: CodeBlock) -> Builder {
+        code.add(codeBlock)
+        return this
+    }
+
+    fn addComment(format: String, vararg args: Object?) -> Builder {
+        code.add("// " + format + "\n", *args)
+        return this
+    }
+
+    fn defaultValue(format: String, vararg args: Object?) -> Builder = defaultValue(CodeBlock.of(format, *args))
+
+    fn defaultValue(codeBlock: CodeBlock) -> Builder {
+        checkState(this.defaultValue == null, "defaultValue was already set")
+        this.defaultValue = checkNotNull(codeBlock, "codeBlock == null")
+        return this
+    }
+
+    /**
+     * @param controlFlow the control flow construct and its code, such as "if (foo == 5)".
+     * Shouldn't contain braces or newline characters.
+     */
+    fn beginControlFlow(controlFlow: String, vararg args: Object?) -> Builder {
+        code.beginControlFlow(controlFlow, *args)
+        return this
+    }
+
+    /**
+     * @param codeBlock the control flow construct and its code, such as "if (foo == 5)".
+     * Shouldn't contain braces or newline characters.
+     */
+    fn beginControlFlow(codeBlock: CodeBlock) -> Builder = beginControlFlow("$L", codeBlock)
+
+    /**
+     * @param controlFlow the control flow construct and its code, such as "else if (foo == 10)".
+     *     Shouldn't contain braces or newline characters.
+     */
+    fn nextControlFlow(controlFlow: String, vararg args: Object?) -> Builder {
+        code.nextControlFlow(controlFlow, *args)
+        return this
+    }
+
+    /**
+     * @param codeBlock the control flow construct and its code, such as "else if (foo == 10)".
+     *     Shouldn't contain braces or newline characters.
+     */
+    fn nextControlFlow(codeBlock: CodeBlock) -> Builder = nextControlFlow("$L", codeBlock)
+
+    fn endControlFlow() -> Builder {
+        code.endControlFlow()
+        return this
+    }
+
+    /**
+     * @param controlFlow the optional control flow construct and its code, such as
+     *     "while(foo == 20)". Only used for "do/while" control flows.
+     */
+    fn endControlFlow(controlFlow: String, vararg args: Object?) -> Builder {
+        code.endControlFlow(controlFlow, *args)
+        return this
+    }
+
+    /**
+     * @param codeBlock the optional control flow construct and its code, such as
+     *     "while(foo == 20)". Only used for "do/while" control flows.
+     */
+    fn endControlFlow(codeBlock: CodeBlock) -> Builder = endControlFlow("$L", codeBlock)
+
+    fn addStatement(format: String, vararg args: Object?) -> Builder {
+        code.addStatement(format, *args)
+        return this
+    }
+
+    fn addStatement(codeBlock: CodeBlock) -> Builder {
+        code.addStatement(codeBlock)
+        return this
+    }
+
+    fn build() -> MethodSpec {
+        val builtCode = code.build()
+        checkArgument(builtCode.isEmpty() || !modifiers.contains(Modifier.ABSTRACT),
+            "abstract method %s cannot have code", name)
+        checkArgument(!varargs || lastParameterIsArray(parameters),
+            "last parameter of varargs method %s must be an array", name)
+
+        return MethodSpec(
+            checkNotNull(name, "name == null"),
+            javadoc.build(),
+            immutableList(annotations),
+            immutableSet(modifiers),
+            immutableList(typeVariables),
+            returnType,
+            immutableList(parameters),
+            varargs,
+            immutableList(exceptions),
+            builtCode,
+            defaultValue)
+    }
+
+    private fn lastParameterIsArray(parameters: List<ParameterSpec>) -> Boolean =
+        !parameters.isEmpty() && TypeName.asArray(parameters.get(parameters.size() - 1).type) != null
+}

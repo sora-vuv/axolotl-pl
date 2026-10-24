@@ -1,0 +1,184 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Type
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.Set
+import javax.lang.model.SourceVersion
+import javax.lang.model.element.ElementKind
+import javax.lang.model.element.ExecutableElement
+import javax.lang.model.element.VariableElement
+import javax.lang.model.element.Modifier
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkArgumentNotNull
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.immutableList
+import fn com.squareup.javapoet.Util.immutableSet
+
+fn get(element: VariableElement) -> ParameterSpec {
+    checkArgument(element.getKind() == ElementKind.PARAMETER, "element is not a parameter")
+
+    val type = TypeName.get(element.asType())
+    val name = element.getSimpleName().toString()
+    // Copying parameter annotations can be incorrect so we're deliberately not including them.
+    // See https://github.com/square/javapoet/issues/482.
+    return builder(type, name).addModifiers(element.getModifiers()).build()
+}
+
+fn parametersOf(method: ExecutableElement) -> List<ParameterSpec> {
+    val result = ArrayList<ParameterSpec>()
+    for (parameter in method.getParameters()) {
+        result.add(get(parameter))
+    }
+    return result
+}
+
+private fn isValidParameterName(name: String) -> Boolean {
+    // Allow "this" for explicit receiver parameters
+    // See https://docs.oracle.com/javase/specs/jls/se8/html/jls-8.html#jls-8.4.1.
+    if (name.endsWith(".this")) {
+        return SourceVersion.isIdentifier(name.substring(0, name.length() - ".this".length()))
+    }
+    return name == "this" || SourceVersion.isName(name)
+}
+
+fn builder(type: TypeName, name: String, vararg modifiers: Modifier) -> Builder {
+    checkNotNull(type, "type == null")
+    checkArgument(isValidParameterName(name), "not a valid name: %s", name)
+    return Builder(type, name).addModifiers(*modifiers)
+}
+
+fn builder(type: Type, name: String, vararg modifiers: Modifier) -> Builder =
+    builder(TypeName.get(type), name, *modifiers)
+
+/** A generated parameter declaration. */
+class ParameterSpec private constructor(
+    val name: String,
+    val annotations: List<AnnotationSpec>,
+    val modifiers: Set<Modifier>,
+    val type: TypeName,
+    val javadoc: CodeBlock
+) {
+    fn hasModifier(modifier: Modifier) -> Boolean = modifiers.contains(modifier)
+
+    fn emit(codeWriter: CodeWriter, varargs: Boolean) {
+        codeWriter.emitAnnotations(annotations, true)
+        codeWriter.emitModifiers(modifiers)
+        if (varargs) {
+            TypeName.asArray(type)!!.emit(codeWriter, true)
+        } else {
+            type.emit(codeWriter)
+        }
+        codeWriter.emit(" $L", name)
+    }
+
+    fn equals(o: Object?) -> Boolean {
+        if (this === o) {
+            return true
+        }
+        if (o == null) {
+            return false
+        }
+        if (getClass() != o.getClass()) {
+            return false
+        }
+        return toString() == o.toString()
+    }
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val out = StringBuilder()
+        val codeWriter = CodeWriter(out)
+        emit(codeWriter, false)
+        return out.toString()
+    }
+
+    fn toBuilder() -> Builder = toBuilder(type, name)
+
+    fn toBuilder(type: TypeName, name: String) -> Builder {
+        val builder = Builder(type, name)
+        builder.annotations.addAll(annotations)
+        builder.modifiers.addAll(modifiers)
+        return builder
+    }
+}
+
+class Builder(private val type: TypeName, private val name: String) {
+    private val javadoc = CodeBlock.builder()
+
+    val annotations: List<AnnotationSpec> = ArrayList<AnnotationSpec>()
+    val modifiers: List<Modifier> = ArrayList<Modifier>()
+
+    fn addJavadoc(format: String, vararg args: Object?) -> Builder {
+        javadoc.add(format, *args)
+        return this
+    }
+
+    fn addJavadoc(block: CodeBlock) -> Builder {
+        javadoc.add(block)
+        return this
+    }
+
+    fn addAnnotations(annotationSpecs: Iterable<AnnotationSpec>?) -> Builder {
+        for (annotationSpec in checkArgumentNotNull(annotationSpecs, "annotationSpecs == null")) {
+            this.annotations.add(annotationSpec)
+        }
+        return this
+    }
+
+    fn addAnnotation(annotationSpec: AnnotationSpec) -> Builder {
+        this.annotations.add(annotationSpec)
+        return this
+    }
+
+    fn addAnnotation(annotation: ClassName) -> Builder {
+        checkNotNull(annotation, "type == null")
+        this.annotations.add(AnnotationSpec.builder(annotation).build())
+        return this
+    }
+
+    fn addAnnotation(annotation: Class<*>) -> Builder {
+        checkNotNull(annotation, "clazz == null")
+        return addAnnotation(ClassName.get(annotation))
+    }
+
+    fn addModifiers(vararg modifiers: Modifier) -> Builder {
+        this.modifiers.addAll(modifiers)
+        return this
+    }
+
+    fn addModifiers(modifiers: Iterable<Modifier>) -> Builder {
+        checkNotNull(modifiers, "modifiers == null")
+        for (modifier in modifiers) {
+            if (modifier != Modifier.FINAL) {
+                throw IllegalStateException("unexpected parameter modifier: " + modifier)
+            }
+            this.modifiers.add(modifier)
+        }
+        return this
+    }
+
+    fn build() -> ParameterSpec = ParameterSpec(
+        checkNotNull(name, "name == null"),
+        immutableList(annotations),
+        immutableSet(modifiers),
+        checkNotNull(type, "type == null"),
+        javadoc.build())
+}

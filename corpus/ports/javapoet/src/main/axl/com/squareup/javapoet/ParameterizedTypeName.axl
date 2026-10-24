@@ -1,0 +1,152 @@
+/*
+ * Copyright (C) 2014 Google, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Modifier
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
+import java.util.ArrayList
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.immutableList
+
+/** Returns a parameterized type, applying {@code typeArguments} to {@code rawType}. */
+fn get(rawType: ClassName, vararg typeArguments: TypeName) -> ParameterizedTypeName =
+    create(null, rawType, ArrayList<TypeName>(typeArguments), Collections.emptyList())
+
+/** Returns a parameterized type, applying {@code typeArguments} to {@code rawType}. */
+fn get(rawType: Class<*>, vararg typeArguments: Type) -> ParameterizedTypeName =
+    create(null, ClassName.get(rawType), TypeName.list(typeArguments), Collections.emptyList())
+
+fn get(type: Type) -> TypeName = TypeName.get(type)
+
+/** Returns a parameterized type equivalent to {@code type}. */
+fn get(type: ParameterizedType) -> ParameterizedTypeName = get(type, LinkedHashMap<Type, TypeVariableName>())
+
+/** Returns a parameterized type equivalent to {@code type}. */
+fn get(type: ParameterizedType, map: Map<Type, TypeVariableName>) -> ParameterizedTypeName {
+    val rawClass = type.getRawType()
+    if (rawClass !is Class) {
+        throw ClassCastException("not a class: " + rawClass)
+    }
+    val rawType = ClassName.get(rawClass)
+    val owner = type.getOwnerType()
+    val ownerType: ParameterizedType? =
+        if (owner is ParameterizedType && !Modifier.isStatic(rawClass.getModifiers())) owner else null
+    val typeArguments = TypeName.list(List.of(type.getActualTypeArguments()), map)
+    return if (ownerType != null) get(ownerType, map).nestedClass(rawType.simpleName(), typeArguments)
+        else create(null, rawType, typeArguments, Collections.emptyList())
+}
+
+/**
+ * Builds a parameterized type, checking its arguments. Every construction goes through here, as
+ * JavaPoet's constructor does.
+ */
+fn create(
+    enclosingType: ParameterizedTypeName?,
+    rawType: ClassName,
+    typeArguments: List<TypeName>,
+    annotations: List<AnnotationSpec>
+) -> ParameterizedTypeName {
+    val checkedRawType = checkNotNull(rawType, "rawType == null").annotated(annotations)
+    val checkedArguments: List<TypeName> = immutableList(typeArguments)
+    checkArgument(!checkedArguments.isEmpty() || enclosingType != null, "no type arguments: %s", rawType)
+    for (typeArgument in checkedArguments) {
+        checkArgument(!typeArgument.isPrimitive() && typeArgument != TypeName.VOID,
+            "invalid type parameter: %s", typeArgument)
+    }
+    return ParameterizedTypeName(enclosingType, checkedRawType, checkedArguments, immutableList(annotations))
+}
+
+class ParameterizedTypeName private constructor(
+    private val enclosingType: ParameterizedTypeName?,
+    val rawType: ClassName,
+    val typeArguments: List<TypeName>,
+    val annotations: List<AnnotationSpec>
+) : TypeName {
+    private var cachedString: String? = null
+
+    fn annotations() -> List<AnnotationSpec> = annotations
+
+    fn annotated(annotations: List<AnnotationSpec>) -> ParameterizedTypeName =
+        create(enclosingType, rawType, typeArguments, concatAnnotations(annotations))
+
+    fn withoutAnnotations() -> ParameterizedTypeName =
+        create(enclosingType, rawType.withoutAnnotations(), typeArguments, Collections.emptyList())
+
+    fn emit(out: CodeWriter) -> CodeWriter {
+        if (enclosingType != null) {
+            enclosingType.emit(out)
+            out.emit(".")
+            if (isAnnotated()) {
+                out.emit(" ")
+                emitAnnotations(out)
+            }
+            out.emit(rawType.simpleName())
+        } else {
+            rawType.emit(out)
+        }
+        if (!typeArguments.isEmpty()) {
+            out.emitAndIndent("<")
+            var firstParameter = true
+            for (parameter in typeArguments) {
+                if (!firstParameter) {
+                    out.emitAndIndent(", ")
+                }
+                parameter.emit(out)
+                firstParameter = false
+            }
+            out.emitAndIndent(">")
+        }
+        return out
+    }
+
+    /**
+     * Returns a new {@link ParameterizedTypeName} instance for the specified {@code name} as nested
+     * inside this class.
+     */
+    fn nestedClass(name: String) -> ParameterizedTypeName {
+        checkNotNull(name, "name == null")
+        return create(this, rawType.nestedClass(name), ArrayList<TypeName>(), ArrayList<AnnotationSpec>())
+    }
+
+    /**
+     * Returns a new {@link ParameterizedTypeName} instance for the specified {@code name} as nested
+     * inside this class, with the specified {@code typeArguments}.
+     */
+    fn nestedClass(name: String, typeArguments: List<TypeName>) -> ParameterizedTypeName {
+        checkNotNull(name, "name == null")
+        return create(this, rawType.nestedClass(name), typeArguments, ArrayList<AnnotationSpec>())
+    }
+
+    fn equals(o: Object?) -> Boolean = TypeName.sameTypeName(this, o)
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val cached = cachedString
+        if (cached != null) {
+            return cached
+        }
+        val result = TypeName.render(this)
+        cachedString = result
+        return result
+    }
+}

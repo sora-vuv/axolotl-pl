@@ -1,0 +1,308 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.GenericArrayType
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
+import java.lang.reflect.TypeVariable
+import java.lang.reflect.WildcardType
+import java.util.ArrayList
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import javax.lang.model.element.Modifier
+import javax.lang.model.element.TypeElement
+import javax.lang.model.element.TypeParameterElement
+import javax.lang.model.type.ArrayType
+import javax.lang.model.type.DeclaredType
+import javax.lang.model.type.ErrorType
+import javax.lang.model.type.NoType
+import javax.lang.model.type.PrimitiveType
+import javax.lang.model.type.TypeKind
+import javax.lang.model.type.TypeMirror
+import javax.lang.model.util.SimpleTypeVisitor8
+
+/**
+ * Any type in Java's type system, plus {@code void}. This class is an identifier for primitive
+ * types like {@code int} and raw reference types like {@code String} and {@code List}. It also
+ * identifies composite types like {@code char[]} and {@code Set<Long>}.
+ *
+ * <p>Type names are dumb identifiers only and do not model the values they name. For example, the
+ * type name for {@code java.util.List} doesn't know about the {@code size()} method, the fact that
+ * lists are collections, or even that it accepts a single type parameter.
+ *
+ * <p>Instances of this class are immutable value objects that implement {@code equals()} and {@code
+ * hashCode()} properly.
+ *
+ * <h3>Referencing existing types</h3>
+ *
+ * <p>Primitives and void are constants that you can reference directly: see {@link #INT}, {@link
+ * #DOUBLE}, and {@link #VOID}.
+ *
+ * <p>In reflection code, you can use {@link #get(Type)}.
+ *
+ * <h3>Defining new types</h3>
+ *
+ * <p>Create new reference types like {@code com.example.HelloWorld} with {@link
+ * ClassName#get(String, String, String...)}. To build composite types like {@code char[]} and
+ * {@code Set<Long>}, use the factory methods on {@link ArrayTypeName}, {@link
+ * ParameterizedTypeName}, {@link TypeVariableName}, and {@link WildcardTypeName}.
+ */
+sealed interface TypeName {
+    fn annotations() -> List<AnnotationSpec>
+
+    fn annotated(annotations: List<AnnotationSpec>) -> TypeName
+
+    fn annotated(vararg annotations: AnnotationSpec) -> TypeName {
+        val all = ArrayList<AnnotationSpec>()
+        for (annotation in annotations) {
+            all.add(annotation)
+        }
+        return annotated(all)
+    }
+
+    fn withoutAnnotations() -> TypeName
+
+    fn concatAnnotations(annotations: List<AnnotationSpec>) -> List<AnnotationSpec> {
+        val allAnnotations = ArrayList<AnnotationSpec>(annotations())
+        for (annotation in annotations) {
+            allAnnotations.add(annotation)
+        }
+        return Collections.unmodifiableList(allAnnotations)
+    }
+
+    fn isAnnotated() -> Boolean = !annotations().isEmpty()
+
+    /**
+     * Returns true if this is a primitive type like {@code int}. Returns false for all other types
+     * types including boxed primitives and {@code void}.
+     */
+    fn isPrimitive() -> Boolean = false
+
+    /**
+     * Returns true if this is a boxed primitive type like {@code Integer}. Returns false for all
+     * other types types including unboxed primitives and {@code java.lang.Void}.
+     */
+    fn isBoxedPrimitive() -> Boolean {
+        val unboxed = unboxedOf(withoutAnnotations())
+        return unboxed != null && unboxed != VOID
+    }
+
+    /**
+     * Returns a boxed type if this is a primitive type (like {@code Integer} for {@code int}) or
+     * {@code void}. Returns this type if boxing doesn't apply.
+     */
+    fn box() -> TypeName = this
+
+    /**
+     * Returns an unboxed type if this is a boxed primitive type (like {@code int} for {@code
+     * Integer}) or {@code Void}. Returns this type if it is already unboxed.
+     *
+     * @throws UnsupportedOperationException if this type isn't eligible for unboxing.
+     */
+    fn unbox() -> TypeName {
+        val unboxed = unboxedOf(withoutAnnotations())
+        if (unboxed == null) {
+            throw UnsupportedOperationException("cannot unbox " + this)
+        }
+        return if (annotations().isEmpty()) unboxed else unboxed.annotated(annotations())
+    }
+
+    fn emit(out: CodeWriter) -> CodeWriter
+
+    fn emitAnnotations(out: CodeWriter) -> CodeWriter {
+        for (annotation in annotations()) {
+            annotation.emit(out, true)
+            out.emit(" ")
+        }
+        return out
+    }
+}
+
+@SuppressWarnings("ClassInitializationDeadlock")
+val VOID: TypeName = KeywordTypeName("void", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val BOOLEAN: TypeName = KeywordTypeName("boolean", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val BYTE: TypeName = KeywordTypeName("byte", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val SHORT: TypeName = KeywordTypeName("short", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val INT: TypeName = KeywordTypeName("int", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val LONG: TypeName = KeywordTypeName("long", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val CHAR: TypeName = KeywordTypeName("char", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val FLOAT: TypeName = KeywordTypeName("float", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val DOUBLE: TypeName = KeywordTypeName("double", Collections.emptyList())
+@SuppressWarnings("ClassInitializationDeadlock")
+val OBJECT: ClassName = ClassName.get("java.lang", "Object")
+
+/** The primitive type or {@code void} that {@code type} boxes, or null if it is not a boxed primitive. */
+private fn unboxedOf(type: TypeName) -> TypeName? {
+    if (type !is ClassName) {
+        return null
+    }
+    return when (type.canonicalName()) {
+        "java.lang.Void" -> VOID
+        "java.lang.Boolean" -> BOOLEAN
+        "java.lang.Byte" -> BYTE
+        "java.lang.Short" -> SHORT
+        "java.lang.Integer" -> INT
+        "java.lang.Long" -> LONG
+        "java.lang.Character" -> CHAR
+        "java.lang.Float" -> FLOAT
+        "java.lang.Double" -> DOUBLE
+        else -> null
+    }
+}
+
+/** The text of {@code typeName}, as it is written in a file with no imports. */
+fn render(typeName: TypeName) -> String {
+    val resultBuilder = StringBuilder()
+    val codeWriter = CodeWriter(resultBuilder)
+    typeName.emit(codeWriter)
+    return resultBuilder.toString()
+}
+
+/** Whether {@code o} is a type name of the same kind with the same text as {@code typeName}. */
+fn sameTypeName(typeName: TypeName, o: Object?) -> Boolean {
+    if (o == null) {
+        return false
+    }
+    if (typeName.getClass() != o.getClass()) {
+        return false
+    }
+    return typeName.toString() == o.toString()
+}
+
+/** Returns a type name equivalent to {@code mirror}. */
+fn get(mirror: TypeMirror) -> TypeName = get(mirror, LinkedHashMap<TypeParameterElement, TypeVariableName>())
+
+fn get(mirror: TypeMirror, typeVariables: Map<TypeParameterElement, TypeVariableName>) -> TypeName =
+    TypeMirrorVisitor(typeVariables).visit(mirror)
+
+/** Turns the kinds of {@code TypeMirror} into the matching {@code TypeName}; an anonymous class in JavaPoet. */
+class TypeMirrorVisitor(
+    private val typeVariables: Map<TypeParameterElement, TypeVariableName>
+) : SimpleTypeVisitor8<TypeName, Void?>() {
+    fn visitPrimitive(t: PrimitiveType, p: Void?) -> TypeName {
+        val kind = t.getKind()
+        if (kind == TypeKind.BOOLEAN) { return TypeName.BOOLEAN }
+        if (kind == TypeKind.BYTE) { return TypeName.BYTE }
+        if (kind == TypeKind.SHORT) { return TypeName.SHORT }
+        if (kind == TypeKind.INT) { return TypeName.INT }
+        if (kind == TypeKind.LONG) { return TypeName.LONG }
+        if (kind == TypeKind.CHAR) { return TypeName.CHAR }
+        if (kind == TypeKind.FLOAT) { return TypeName.FLOAT }
+        if (kind == TypeKind.DOUBLE) { return TypeName.DOUBLE }
+        throw AssertionError()
+    }
+
+    fn visitDeclared(t: DeclaredType, p: Void?) -> TypeName {
+        val element = t.asElement()
+        if (element !is TypeElement) {
+            throw ClassCastException("not a type element: " + String.valueOf(element))
+        }
+        val rawType = ClassName.get(element)
+        val enclosingType = t.getEnclosingType()
+        val enclosing: TypeName? =
+            if (enclosingType.getKind() != TypeKind.NONE && !element.getModifiers().contains(Modifier.STATIC))
+                visit(enclosingType)
+            else null
+        if (t.getTypeArguments().isEmpty() && enclosing !is ParameterizedTypeName) {
+            return rawType
+        }
+
+        val typeArgumentNames = ArrayList<TypeName>()
+        for (mirror in t.getTypeArguments()) {
+            typeArgumentNames.add(TypeName.get(mirror, typeVariables))
+        }
+        return if (enclosing is ParameterizedTypeName) enclosing.nestedClass(rawType.simpleName(), typeArgumentNames)
+            else ParameterizedTypeName.create(null, rawType, typeArgumentNames, Collections.emptyList())
+    }
+
+    fn visitError(t: ErrorType, p: Void?) -> TypeName = visitDeclared(t, null)
+
+    fn visitArray(t: ArrayType, p: Void?) -> TypeName = ArrayTypeName.get(t, typeVariables)
+
+    fn visitTypeVariable(t: javax.lang.model.type.TypeVariable, p: Void?) -> TypeName =
+        TypeVariableName.get(t, typeVariables)
+
+    fn visitWildcard(t: javax.lang.model.type.WildcardType, p: Void?) -> TypeName =
+        WildcardTypeName.get(t, typeVariables)
+
+    fn visitNoType(t: NoType, p: Void?) -> TypeName {
+        if (t.getKind() == TypeKind.VOID) {
+            return TypeName.VOID
+        }
+        return super.visitUnknown(t, null)
+    }
+
+    fn defaultAction(e: TypeMirror, p: Void?) -> TypeName {
+        throw IllegalArgumentException("Unexpected type mirror: " + e)
+    }
+}
+
+/** Returns a type name equivalent to {@code type}. */
+fn get(type: Type) -> TypeName = get(type, LinkedHashMap<Type, TypeVariableName>())
+
+fn get(type: Type, map: Map<Type, TypeVariableName>) -> TypeName {
+    if (type is Class) {
+        if (type == Void.TYPE) { return VOID }
+        if (type == Boolean.TYPE) { return BOOLEAN }
+        if (type == Byte.TYPE) { return BYTE }
+        if (type == Short.TYPE) { return SHORT }
+        if (type == Integer.TYPE) { return INT }
+        if (type == Long.TYPE) { return LONG }
+        if (type == Character.TYPE) { return CHAR }
+        if (type == Float.TYPE) { return FLOAT }
+        if (type == Double.TYPE) { return DOUBLE }
+        if (type.isArray()) { return ArrayTypeName.of(get(type.getComponentType()!!, map)) }
+        return ClassName.get(type)
+    } else if (type is ParameterizedType) {
+        return ParameterizedTypeName.get(type, map)
+    } else if (type is WildcardType) {
+        return WildcardTypeName.get(type, map)
+    } else if (type is TypeVariable) {
+        return TypeVariableName.get(type, map)
+    } else if (type is GenericArrayType) {
+        return ArrayTypeName.get(type, map)
+    } else {
+        throw IllegalArgumentException("unexpected type: " + type)
+    }
+}
+
+/** Converts a list of types to a list of type names. */
+fn list(types: List<Type>) -> List<TypeName> = list(types, LinkedHashMap<Type, TypeVariableName>())
+
+fn list(types: List<Type>, map: Map<Type, TypeVariableName>) -> List<TypeName> {
+    val result = ArrayList<TypeName>(types.size())
+    for (type in types) {
+        result.add(get(type, map))
+    }
+    return result
+}
+
+/** Returns the array component of {@code type}, or null if {@code type} is not an array. */
+fn arrayComponent(type: TypeName) -> TypeName? = if (type is ArrayTypeName) type.componentType else null
+
+/** Returns {@code type} as an array, or null if {@code type} is not an array. */
+fn asArray(type: TypeName) -> ArrayTypeName? = if (type is ArrayTypeName) type else null

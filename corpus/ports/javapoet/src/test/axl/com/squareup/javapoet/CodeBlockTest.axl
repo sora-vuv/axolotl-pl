@@ -1,0 +1,306 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.util.ArrayList
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import org.junit.Test
+import fn com.google.common.truth.Truth.assertThat
+import fn org.junit.Assert.assertFalse
+import fn org.junit.Assert.assertThrows
+import fn org.junit.Assert.assertTrue
+
+private val INDEX_MESSAGE: String = "$$, $>, $<, $[, $], $W, and $Z may not have an index"
+
+class CodeBlockTest {
+    @Test
+    fn equalsAndHashCode() {
+        var a: CodeBlock = CodeBlock.builder().build()
+        var b: CodeBlock = CodeBlock.builder().build()
+        assertThat(a == b).isTrue()
+        assertThat(a.hashCode()).isEqualTo(b.hashCode())
+        a = CodeBlock.builder().add("$L", "taco").build()
+        b = CodeBlock.builder().add("$L", "taco").build()
+        assertThat(a == b).isTrue()
+        assertThat(a.hashCode()).isEqualTo(b.hashCode())
+    }
+
+    @Test
+    fn of() {
+        val a = CodeBlock.of("$L taco", "delicious")
+        assertThat(a.toString()).isEqualTo("delicious taco")
+    }
+
+    @Test
+    fn isEmpty() {
+        assertTrue(CodeBlock.builder().isEmpty())
+        assertTrue(CodeBlock.builder().add("").isEmpty())
+        assertFalse(CodeBlock.builder().add(" ").isEmpty())
+    }
+
+    @Test
+    fn indentCannotBeIndexed() {
+        val exp = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1>", "taco").build() })
+        assertThat(exp).hasMessageThat().isEqualTo(INDEX_MESSAGE)
+    }
+
+    @Test
+    fn deindentCannotBeIndexed() {
+        val exp = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1<", "taco").build() })
+        assertThat(exp).hasMessageThat().isEqualTo(INDEX_MESSAGE)
+    }
+
+    @Test
+    fn dollarSignEscapeCannotBeIndexed() {
+        val exp = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1$", "taco").build() })
+        assertThat(exp).hasMessageThat().isEqualTo(INDEX_MESSAGE)
+    }
+
+    @Test
+    fn statementBeginningCannotBeIndexed() {
+        val exp = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1[", "taco").build() })
+        assertThat(exp).hasMessageThat().isEqualTo(INDEX_MESSAGE)
+    }
+
+    @Test
+    fn statementEndingCannotBeIndexed() {
+        val exp = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1]", "taco").build() })
+        assertThat(exp).hasMessageThat().isEqualTo(INDEX_MESSAGE)
+    }
+
+    @Test
+    fn nameFormatCanBeIndexed() {
+        val block = CodeBlock.builder().add("$1N", "taco").build()
+        assertThat(block.toString()).isEqualTo("taco")
+    }
+
+    @Test
+    fn literalFormatCanBeIndexed() {
+        val block = CodeBlock.builder().add("$1L", "taco").build()
+        assertThat(block.toString()).isEqualTo("taco")
+    }
+
+    @Test
+    fn stringFormatCanBeIndexed() {
+        val block = CodeBlock.builder().add("$1S", "taco").build()
+        assertThat(block.toString()).isEqualTo("\"taco\"")
+    }
+
+    @Test
+    fn typeFormatCanBeIndexed() {
+        val block = CodeBlock.builder().add("$1T", String.class).build()
+        assertThat(block.toString()).isEqualTo("java.lang.String")
+    }
+
+    @Test
+    fn simpleNamedArgument() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("text", "taco")
+        val block = CodeBlock.builder().addNamed("$text:S", map).build()
+        assertThat(block.toString()).isEqualTo("\"taco\"")
+    }
+
+    @Test
+    fn repeatedNamedArgument() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("text", "tacos")
+        val block = CodeBlock.builder()
+            .addNamed("\"I like \" + $text:S + \". Do you like \" + $text:S + \"?\"", map)
+            .build()
+        assertThat(block.toString()).isEqualTo(
+            "\"I like \" + \"tacos\" + \". Do you like \" + \"tacos\" + \"?\"")
+    }
+
+    @Test
+    fn namedAndNoArgFormat() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("text", "tacos")
+        val block = CodeBlock.builder()
+            .addNamed("$>\n$text:L for $$3.50", map).build()
+        assertThat(block.toString()).isEqualTo("\n  tacos for $3.50")
+    }
+
+    @Test
+    fn missingNamedArgument() {
+        val map = LinkedHashMap<String, Object>()
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().addNamed("$text:S", map).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("Missing named argument for $text")
+    }
+
+    @Test
+    fn lowerCaseNamed() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("Text", "tacos")
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().addNamed("$Text:S", map).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("argument 'Text' must start with a lowercase character")
+    }
+
+    @Test
+    fn multipleNamedArguments() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("pipe", System.class)
+        map.put("text", "tacos")
+
+        val block = CodeBlock.builder()
+            .addNamed("$pipe:T.out.println(\"Let's eat some $text:L\");", map)
+            .build()
+
+        assertThat(block.toString()).isEqualTo(
+            "java.lang.System.out.println(\"Let's eat some tacos\");")
+    }
+
+    @Test
+    fn namedNewline() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("clazz", Integer.class)
+        val block = CodeBlock.builder().addNamed("$clazz:T\n", map).build()
+        assertThat(block.toString()).isEqualTo("java.lang.Integer\n")
+    }
+
+    @Test
+    fn danglingNamed() {
+        val map = LinkedHashMap<String, Object>()
+        map.put("clazz", Integer.class)
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().addNamed("$clazz:T$", map).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("dangling $ at end")
+    }
+
+    @Test
+    fn indexTooHigh() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$2T", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("index 2 for '$2T' not in range (received 1 arguments)")
+    }
+
+    @Test
+    fn indexIsZero() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$0T", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("index 0 for '$0T' not in range (received 1 arguments)")
+    }
+
+    @Test
+    fn indexIsNegative() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$-1T", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("invalid format string: '$-1T'")
+    }
+
+    @Test
+    fn indexWithoutFormatType() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("dangling format characters in '$1'")
+    }
+
+    @Test
+    fn indexWithoutFormatTypeNotAtStringEnd() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1 taco", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("invalid format string: '$1 taco'")
+    }
+
+    @Test
+    fn indexButNoArguments() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$1T").build() })
+        assertThat(expected).hasMessageThat().isEqualTo("index 1 for '$1T' not in range (received 0 arguments)")
+    }
+
+    @Test
+    fn formatIndicatorAlone() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("dangling format characters in '$'")
+    }
+
+    @Test
+    fn formatIndicatorWithoutIndexOrFormatType() {
+        val expected = assertThrows(IllegalArgumentException.class, { -> CodeBlock.builder().add("$ tacoString", String.class).build() })
+        assertThat(expected).hasMessageThat().isEqualTo("invalid format string: '$ tacoString'")
+    }
+
+    @Test
+    fn sameIndexCanBeUsedWithDifferentFormats() {
+        val block = CodeBlock.builder()
+            .add("$1T.out.println($1S)", ClassName.get(System.class))
+            .build()
+        assertThat(block.toString()).isEqualTo("java.lang.System.out.println(\"java.lang.System\")")
+    }
+
+    @Test
+    fn tooManyStatementEnters() {
+        val codeBlock = CodeBlock.builder().add("$[$[").build()
+        // We can't report this error until rendering type because code blocks might be composed.
+        val expected = assertThrows(IllegalStateException.class, { -> codeBlock.toString() })
+        assertThat(expected).hasMessageThat().isEqualTo("statement enter $[ followed by statement enter $[")
+    }
+
+    @Test
+    fn statementExitWithoutStatementEnter() {
+        val codeBlock = CodeBlock.builder().add("$]").build()
+        // We can't report this error until rendering type because code blocks might be composed.
+        val expected = assertThrows(IllegalStateException.class, { -> codeBlock.toString() })
+        assertThat(expected).hasMessageThat().isEqualTo("statement exit $] has no matching statement enter $[")
+    }
+
+    @Test
+    fn join() {
+        val codeBlocks = ArrayList<CodeBlock>()
+        codeBlocks.add(CodeBlock.of("$S", "hello"))
+        codeBlocks.add(CodeBlock.of("$T", ClassName.get("world", "World")))
+        codeBlocks.add(CodeBlock.of("need tacos"))
+
+        val joined = CodeBlock.join(codeBlocks, " || ")
+        assertThat(joined.toString()).isEqualTo("\"hello\" || world.World || need tacos")
+    }
+
+    @Test
+    fn joining() {
+        val codeBlocks = ArrayList<CodeBlock>()
+        codeBlocks.add(CodeBlock.of("$S", "hello"))
+        codeBlocks.add(CodeBlock.of("$T", ClassName.get("world", "World")))
+        codeBlocks.add(CodeBlock.of("need tacos"))
+
+        val joined: CodeBlock = codeBlocks.stream().collect(CodeBlock.joining(" || "))
+        assertThat(joined.toString()).isEqualTo("\"hello\" || world.World || need tacos")
+    }
+
+    @Test
+    fn joiningSingle() {
+        val codeBlocks = ArrayList<CodeBlock>()
+        codeBlocks.add(CodeBlock.of("$S", "hello"))
+
+        val joined: CodeBlock = codeBlocks.stream().collect(CodeBlock.joining(" || "))
+        assertThat(joined.toString()).isEqualTo("\"hello\"")
+    }
+
+    @Test
+    fn joiningWithPrefixAndSuffix() {
+        val codeBlocks = ArrayList<CodeBlock>()
+        codeBlocks.add(CodeBlock.of("$S", "hello"))
+        codeBlocks.add(CodeBlock.of("$T", ClassName.get("world", "World")))
+        codeBlocks.add(CodeBlock.of("need tacos"))
+
+        val joined: CodeBlock = codeBlocks.stream().collect(CodeBlock.joining(" || ", "start {", "} end"))
+        assertThat(joined.toString()).isEqualTo("start {\"hello\" || world.World || need tacos} end")
+    }
+
+    @Test
+    fn clear() {
+        val block = CodeBlock.builder()
+            .addStatement("$S", "Test string")
+            .clear()
+            .build()
+
+        assertThat(block.toString()).isEmpty()
+    }
+}

@@ -25,4 +25,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "corpus-ports"
 
-include("commons-cli", "java-diff-utils", "commons-csv", "minimal-json", "jsemver")
+include("commons-cli", "java-diff-utils", "commons-csv", "minimal-json", "jsemver", "javapoet")

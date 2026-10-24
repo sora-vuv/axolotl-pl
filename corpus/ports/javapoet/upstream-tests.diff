@@ -1,0 +1,24 @@
+diff -ruN a/src/test/java/com/squareup/javapoet/FileReadingTest.java b/src/test/java/com/squareup/javapoet/FileReadingTest.java
+--- a/src/test/java/com/squareup/javapoet/FileReadingTest.java
++++ b/src/test/java/com/squareup/javapoet/FileReadingTest.java
+@@ -105,7 +105,7 @@
+     CompilationTask task = compiler.getTask(null, 
+         fileManager,
+         diagnosticCollector,
+-        Collections.emptySet(),
++        Collections.singleton("-proc:none"),
+         Collections.emptySet(),
+         Collections.singleton(javaFile.toJavaFileObject()));
+     
+diff -ruN a/src/test/java/com/squareup/javapoet/MethodSpecTest.java b/src/test/java/com/squareup/javapoet/MethodSpecTest.java
+--- a/src/test/java/com/squareup/javapoet/MethodSpecTest.java
++++ b/src/test/java/com/squareup/javapoet/MethodSpecTest.java
+@@ -267,7 +267,7 @@
+             .superclass(abstractTypeElement.asType())
+             .addMethod(MethodSpec.overriding(fooElement).build())
+             .build();
+-    JavaFileObject jfo = JavaFile.builder(implClassName.packageName, type).build().toJavaFileObject();
++    JavaFileObject jfo = JavaFile.builder(implClassName.packageName(), type).build().toJavaFileObject();
+     Compilation compilation = javac().compile(jfo);
+     assertThat(compilation).succeeded();
+   }

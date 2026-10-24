@@ -1,0 +1,539 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.EnumSet
+import java.util.LinkedHashMap
+import java.util.LinkedHashSet
+import java.util.List
+import java.util.Locale
+import java.util.Map
+import java.util.Set
+import java.util.regex.Pattern
+import javax.lang.model.SourceVersion
+import javax.lang.model.element.Modifier
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.checkState
+import fn com.squareup.javapoet.Util.stringLiteralWithDoubleQuotes
+
+/** Tells "no package pushed" from the default package, which is the empty string. */
+private val NO_PACKAGE: String = String()
+
+private val LINE_BREAKING_PATTERN: Pattern = Pattern.compile("\\R")
+
+private fn extractMemberName(part: String) -> String {
+    checkArgument(Character.isJavaIdentifierStart(part.charAt(0)), "not an identifier: %s", part)
+    for (i in 1..part.length()) {
+        if (!SourceVersion.isIdentifier(part.substring(0, i))) {
+            return part.substring(0, i - 1)
+        }
+    }
+    return part
+}
+
+private fn classNamesOf(staticImports: Set<String>) -> Set<String> {
+    val names = LinkedHashSet<String>()
+    for (signature in staticImports) {
+        names.add(signature.substring(0, signature.lastIndexOf('.')))
+    }
+    return names
+}
+
+/** A makeshift multi-set implementation */
+private class Multiset<T> {
+    private val map = LinkedHashMap<T, Int>()
+
+    fn add(t: T) {
+        val count = map.getOrDefault(t, 0)
+        map.put(t, count + 1)
+    }
+
+    fn remove(t: T) {
+        val count = map.getOrDefault(t, 0)
+        if (count == 0) {
+            throw IllegalStateException(t + " is not in the multiset")
+        }
+        map.put(t, count - 1)
+    }
+
+    fn contains(t: T) -> Boolean = map.getOrDefault(t, 0) > 0
+}
+
+/**
+ * Converts a {@link JavaFile} to a string suitable to both human- and javac-consumption. This
+ * honors imports, indentation, and deferred variable names.
+ */
+class CodeWriter private constructor(
+    private val out: LineWrapper,
+    private val indent: String,
+    private val importedTypes: Map<String, ClassName>,
+    private val staticImports: Set<String>,
+    private val alwaysQualify: Set<String>
+) {
+    constructor(out: Appendable) = this(out, "  ", Collections.emptySet(), Collections.emptySet())
+
+    constructor(out: Appendable, indent: String, staticImports: Set<String>, alwaysQualify: Set<String>) =
+        this(out, indent, Collections.emptyMap(), staticImports, alwaysQualify)
+
+    constructor(
+        out: Appendable,
+        indent: String,
+        importedTypes: Map<String, ClassName>,
+        staticImports: Set<String>,
+        alwaysQualify: Set<String>
+    ) = this(LineWrapper(out, indent, 100), indent, importedTypes, staticImports, alwaysQualify)
+
+    private var indentLevel: Int = 0
+
+    private var javadoc: Boolean = false
+    private var comment: Boolean = false
+
+    private var packageName: String = NO_PACKAGE
+    private val typeSpecStack = ArrayList<TypeSpec>()
+    private val staticImportClassNames: Set<String> = classNamesOf(staticImports)
+    private val importableTypes = LinkedHashMap<String, ClassName>()
+    private val referencedNames = LinkedHashSet<String>()
+    private val currentTypeVariables = Multiset<String>()
+    private var trailingNewline: Boolean = false
+
+    /**
+     * When emitting a statement, this is the line of the statement currently being written. The first
+     * line of a statement is indented normally and subsequent wrapped lines are double-indented. This
+     * is -1 when the currently-written line isn't part of a statement.
+     */
+    var statementLine: Int = -1
+
+    fn importedTypes() -> Map<String, ClassName> = importedTypes
+
+    fn indent() -> CodeWriter = indent(1)
+
+    fn indent(levels: Int) -> CodeWriter {
+        indentLevel += levels
+        return this
+    }
+
+    fn unindent() -> CodeWriter = unindent(1)
+
+    fn unindent(levels: Int) -> CodeWriter {
+        checkArgument(indentLevel - levels >= 0, "cannot unindent %s from %s", levels, indentLevel)
+        indentLevel -= levels
+        return this
+    }
+
+    fn pushPackage(packageName: String) -> CodeWriter {
+        checkState(this.packageName === NO_PACKAGE, "package already set: %s", this.packageName)
+        this.packageName = checkNotNull(packageName, "packageName == null")
+        return this
+    }
+
+    fn popPackage() -> CodeWriter {
+        checkState(this.packageName !== NO_PACKAGE, "package not set")
+        this.packageName = NO_PACKAGE
+        return this
+    }
+
+    fn pushType(type: TypeSpec) -> CodeWriter {
+        this.typeSpecStack.add(type)
+        return this
+    }
+
+    fn popType() -> CodeWriter {
+        this.typeSpecStack.remove(typeSpecStack.size() - 1)
+        return this
+    }
+
+    fn emitComment(codeBlock: CodeBlock) {
+        trailingNewline = true // Force the '//' prefix for the comment.
+        comment = true
+        emit(codeBlock)
+        emit("\n")
+        comment = false
+    }
+
+    fn emitJavadoc(javadocCodeBlock: CodeBlock) {
+        if (javadocCodeBlock.isEmpty()) {
+            return
+        }
+
+        emit("/**\n")
+        javadoc = true
+        emit(javadocCodeBlock, true)
+        javadoc = false
+        emit(" */\n")
+    }
+
+    fn emitAnnotations(annotations: List<AnnotationSpec>, inline: Boolean) {
+        for (annotationSpec in annotations) {
+            annotationSpec.emit(this, inline)
+            emit(if (inline) " " else "\n")
+        }
+    }
+
+    /**
+     * Emits {@code modifiers} in the standard order. Modifiers in {@code implicitModifiers} will not
+     * be emitted.
+     */
+    fn emitModifiers(modifiers: Set<Modifier>, implicitModifiers: Set<Modifier>) {
+        if (modifiers.isEmpty()) {
+            return
+        }
+        for (modifier in EnumSet.copyOf(modifiers)) {
+            if (implicitModifiers.contains(modifier)) {
+                continue
+            }
+            emitAndIndent(modifier.name().toLowerCase(Locale.US))
+            emitAndIndent(" ")
+        }
+    }
+
+    fn emitModifiers(modifiers: Set<Modifier>) {
+        emitModifiers(modifiers, Collections.emptySet())
+    }
+
+    /**
+     * Emit type variables with their bounds. This should only be used when declaring type variables;
+     * everywhere else bounds are omitted.
+     */
+    fn emitTypeVariables(typeVariables: List<TypeVariableName>) {
+        if (typeVariables.isEmpty()) {
+            return
+        }
+
+        for (typeVariable in typeVariables) {
+            currentTypeVariables.add(typeVariable.name)
+        }
+
+        emit("<")
+        var firstTypeVariable = true
+        for (typeVariable in typeVariables) {
+            if (!firstTypeVariable) {
+                emit(", ")
+            }
+            emitAnnotations(typeVariable.annotations, true)
+            emit("$L", typeVariable.name)
+            var firstBound = true
+            for (bound in typeVariable.bounds) {
+                emit(if (firstBound) " extends $T" else " & $T", bound)
+                firstBound = false
+            }
+            firstTypeVariable = false
+        }
+        emit(">")
+    }
+
+    fn popTypeVariables(typeVariables: List<TypeVariableName>) {
+        for (typeVariable in typeVariables) {
+            currentTypeVariables.remove(typeVariable.name)
+        }
+    }
+
+    fn emit(s: String) -> CodeWriter = emitAndIndent(s)
+
+    fn emit(format: String, vararg args: Object?) -> CodeWriter = emit(CodeBlock.of(format, *args))
+
+    fn emit(codeBlock: CodeBlock) -> CodeWriter = emit(codeBlock, false)
+
+    fn emit(codeBlock: CodeBlock, ensureTrailingNewline: Boolean) -> CodeWriter {
+        var a = 0
+        var deferredTypeName: ClassName? = null // used by "import static" logic
+        val partIterator = codeBlock.formatParts.listIterator()
+        while (partIterator.hasNext()) {
+            val part = partIterator.next()
+            if (part == "$L") {
+                emitLiteral(codeBlock.args.get(a))
+                a += 1
+            } else if (part == "$N") {
+                emitAndIndent(stringArg(codeBlock.args.get(a))!!)
+                a += 1
+            } else if (part == "$S") {
+                val string = stringArg(codeBlock.args.get(a))
+                a += 1
+                // Emit null as a literal null: no quotes.
+                emitAndIndent(if (string != null) stringLiteralWithDoubleQuotes(string, indent) else "null")
+            } else if (part == "$T") {
+                val typeName = typeArg(codeBlock.args.get(a))
+                a += 1
+                // defer "typeName.emit(this)" if next format part will be handled by the default case
+                var deferred = false
+                if (typeName is ClassName && partIterator.hasNext()) {
+                    if (!codeBlock.formatParts.get(partIterator.nextIndex()).startsWith("$")) {
+                        if (staticImportClassNames.contains(typeName.canonicalName())) {
+                            checkState(deferredTypeName == null, "pending type for static import?!")
+                            deferredTypeName = typeName
+                            deferred = true
+                        }
+                    }
+                }
+                if (!deferred) {
+                    typeName.emit(this)
+                }
+            } else if (part == "$$") {
+                emitAndIndent("$")
+            } else if (part == "$>") {
+                indent()
+            } else if (part == "$<") {
+                unindent()
+            } else if (part == "$[") {
+                checkState(statementLine == -1, "statement enter $[ followed by statement enter $[")
+                statementLine = 0
+            } else if (part == "$]") {
+                checkState(statementLine != -1, "statement exit $] has no matching statement enter $[")
+                if (statementLine > 0) {
+                    unindent(2) // End a multi-line statement. Decrease the indentation level.
+                }
+                statementLine = -1
+            } else if (part == "$W") {
+                out.wrappingSpace(indentLevel + 2)
+            } else if (part == "$Z") {
+                out.zeroWidthSpace(indentLevel + 2)
+            } else {
+                // handle deferred type
+                var handled = false
+                val deferredType = deferredTypeName
+                if (deferredType != null) {
+                    if (part.startsWith(".")) {
+                        if (emitStaticImportMember(deferredType.canonicalName(), part)) {
+                            // okay, static import hit and all was emitted, so clean-up and jump to next part
+                            deferredTypeName = null
+                            handled = true
+                        }
+                    }
+                    if (!handled) {
+                        deferredType.emit(this)
+                        deferredTypeName = null
+                    }
+                }
+                if (!handled) {
+                    emitAndIndent(part)
+                }
+            }
+        }
+        if (ensureTrailingNewline && out.lastChar() != '\n') {
+            emit("\n")
+        }
+        return this
+    }
+
+    fn emitWrappingSpace() -> CodeWriter {
+        out.wrappingSpace(indentLevel + 2)
+        return this
+    }
+
+    private fn emitStaticImportMember(canonical: String, part: String) -> Boolean {
+        val partWithoutLeadingDot = part.substring(1)
+        if (partWithoutLeadingDot.isEmpty()) {
+            return false
+        }
+        val first = partWithoutLeadingDot.charAt(0)
+        if (!Character.isJavaIdentifierStart(first)) {
+            return false
+        }
+        val explicit = canonical + "." + extractMemberName(partWithoutLeadingDot)
+        val wildcard = canonical + ".*"
+        if (staticImports.contains(explicit) || staticImports.contains(wildcard)) {
+            emitAndIndent(partWithoutLeadingDot)
+            return true
+        }
+        return false
+    }
+
+    private fn emitLiteral(o: Object?) {
+        if (o is TypeSpec) {
+            o.emit(this, null, Collections.emptySet())
+        } else if (o is AnnotationSpec) {
+            o.emit(this, true)
+        } else if (o is CodeBlock) {
+            emit(o)
+        } else {
+            emitAndIndent(String.valueOf(o))
+        }
+    }
+
+    /**
+     * Returns the best name to identify {@code className} with in the current context. This uses the
+     * available imports and the current scope to find the shortest name available. It does not honor
+     * names visible due to inheritance.
+     */
+    fn lookupName(className: ClassName) -> String {
+        // If the top level simple name is masked by a current type variable, use the canonical name.
+        val topLevelSimpleName = className.topLevelClassName().simpleName()
+        if (currentTypeVariables.contains(topLevelSimpleName)) {
+            return className.canonicalName()
+        }
+
+        // Find the shortest suffix of className that resolves to className. This uses both local type
+        // names (so `Entry` in `Map` refers to `Map.Entry`). Also uses imports.
+        var nameResolved = false
+        var c: ClassName? = className
+        while (c != null) {
+            val resolved = resolve(c.simpleName())
+            nameResolved = resolved != null
+
+            if (resolved != null && resolved.canonicalName() == c.canonicalName()) {
+                val suffixOffset = c.simpleNames().size() - 1
+                return String.join(".", className.simpleNames().subList(suffixOffset, className.simpleNames().size()))
+            }
+            c = c.enclosingClassName()
+        }
+
+        // If the name resolved but wasn't a match, we're stuck with the fully qualified name.
+        if (nameResolved) {
+            return className.canonicalName()
+        }
+
+        // If the class is in the same package, we're done.
+        if (packageName == className.packageName()) {
+            referencedNames.add(topLevelSimpleName)
+            return String.join(".", className.simpleNames())
+        }
+
+        // We'll have to use the fully-qualified name. Mark the type as importable for a future pass.
+        if (!javadoc) {
+            importableType(className)
+        }
+
+        return className.canonicalName()
+    }
+
+    private fn importableType(className: ClassName) {
+        if (className.packageName().isEmpty()) {
+            return
+        } else if (alwaysQualify.contains(className.simpleName())) {
+            // TODO what about nested types like java.util.Map.Entry?
+            return
+        }
+        val topLevelClassName = className.topLevelClassName()
+        val simpleName = topLevelClassName.simpleName()
+        val replaced = importableTypes.put(simpleName, topLevelClassName)
+        if (replaced != null) {
+            importableTypes.put(simpleName, replaced) // On collision, prefer the first inserted.
+        }
+    }
+
+    /**
+     * Returns the class referenced by {@code simpleName}, using the current nesting context and
+     * imports.
+     */
+    // TODO(jwilson): also honor superclass members when resolving names.
+    private fn resolve(simpleName: String) -> ClassName? {
+        // Match a child of the current (potentially nested) class.
+        for (i in 0 until typeSpecStack.size()) {
+            val depth = typeSpecStack.size() - 1 - i
+            val typeSpec = typeSpecStack.get(depth)
+            if (typeSpec.nestedTypesSimpleNames.contains(simpleName)) {
+                return stackClassName(depth, simpleName)
+            }
+        }
+
+        // Match the top-level class.
+        if (typeSpecStack.size() > 0 && typeSpecStack.get(0).name == simpleName) {
+            return ClassName.get(packageName, simpleName)
+        }
+
+        // Match an imported type.
+        val importedType = importedTypes.get(simpleName)
+        if (importedType != null) {
+            return importedType
+        }
+
+        // No match.
+        return null
+    }
+
+    /** Returns the class named {@code simpleName} when nested in the class at {@code stackDepth}. */
+    private fn stackClassName(stackDepth: Int, simpleName: String) -> ClassName {
+        var className = ClassName.get(packageName, typeSpecStack.get(0).name!!)
+        for (i in 1..stackDepth) {
+            className = className.nestedClass(typeSpecStack.get(i).name!!)
+        }
+        return className.nestedClass(simpleName)
+    }
+
+    /**
+     * Emits {@code s} with indentation as required. It's important that all code that writes to
+     * {@link #out} does it through here, since we emit indentation lazily in order to avoid
+     * unnecessary trailing whitespace.
+     */
+    fn emitAndIndent(s: String) -> CodeWriter {
+        var first = true
+        for (line in LINE_BREAKING_PATTERN.split(s, -1)) {
+            // Emit a newline character. Make sure blank lines in Javadoc & comments look good.
+            if (!first) {
+                if ((javadoc || comment) && trailingNewline) {
+                    emitIndentation()
+                    out.append(if (javadoc) " *" else "//")
+                }
+                out.append("\n")
+                trailingNewline = true
+                if (statementLine != -1) {
+                    if (statementLine == 0) {
+                        indent(2) // Begin multiple-line statement. Increase the indentation level.
+                    }
+                    statementLine += 1
+                }
+            }
+
+            first = false
+            if (line.isEmpty()) {
+                continue // Don't indent empty lines.
+            }
+
+            // Emit indentation and comment prefix if necessary.
+            if (trailingNewline) {
+                emitIndentation()
+                if (javadoc) {
+                    out.append(" * ")
+                } else if (comment) {
+                    out.append("// ")
+                }
+            }
+
+            out.append(line)
+            trailingNewline = false
+        }
+        return this
+    }
+
+    private fn emitIndentation() {
+        for (j in 0 until indentLevel) {
+            out.append(indent)
+        }
+    }
+
+    /**
+     * Returns the types that should have been imported for this code. If there were any simple name
+     * collisions, that type's first use is imported.
+     */
+    fn suggestedImports() -> Map<String, ClassName> {
+        val result = LinkedHashMap<String, ClassName>(importableTypes)
+        result.keySet().removeAll(referencedNames)
+        return result
+    }
+}
+
+/** The argument of a {@code $N} or {@code $S}: a string, or null. */
+private fn stringArg(o: Object?) -> String? = if (o is String) o else null
+
+/** The argument of a {@code $T}, which {@code CodeBlock.Builder} has turned into a type name. */
+private fn typeArg(o: Object?) -> TypeName {
+    if (o is TypeName) {
+        return o
+    }
+    throw ClassCastException("not a type name: " + String.valueOf(o))
+}

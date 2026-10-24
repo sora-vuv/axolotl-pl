@@ -17,6 +17,7 @@ test changes, to apply with `patch -p1` to the upstream tests of the commit.
 | [`ports/commons-csv`](ports/commons-csv/README.md) | [apache/commons-csv](https://github.com/apache/commons-csv) | `b217f58f` | Apache-2.0 | 972 pass, 11 skipped upstream |
 | [`ports/minimal-json`](ports/minimal-json/README.md) | [ralfstx/minimal-json](https://github.com/ralfstx/minimal-json) | `c091e698` | MIT | 454 pass |
 | [`ports/jsemver`](ports/jsemver/README.md) | [zafarkhaja/jsemver](https://github.com/zafarkhaja/jsemver) | `75b5abe9` | MIT | 323 pass |
+| [`ports/javapoet`](ports/javapoet/README.md) | [square/javapoet](https://github.com/square/javapoet) | `b9017a95` | Apache-2.0 | 387 pass, 1 skipped upstream |
 
 ## Applications and programs
 
