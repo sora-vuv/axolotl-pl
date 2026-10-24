@@ -1500,9 +1500,9 @@ final class NullChecker implements TaskListener {
                                                boolean nullAwayChecks) {
             String problem = origin == Origin.PLATFORM
                     ? "Java code without nullness annotations may call `" + reference + "` on null; pass a lambda that checks for null"
-                    : origin == Origin.OPEN ? "`" + reference + "` is called on values of type `" + receiver + "`, which stands for "
-                    + "any type, nullable ones too; use a lambda with `?.`, `?:`, a null check or `!!`, or `" + receiver
-                    + " : Object` on the declaration to rule null out"
+                    : origin == Origin.OPEN ? "`" + reference + "` is called on values of type `" + openName(receiver) + "`, which stands for "
+                    + "any type, nullable ones too; use a lambda with `?.`, `?:`, a null check or `!!`"
+                    + (captured(receiver) ? "" : ", or `" + receiver + " : Object` on the declaration to rule null out")
                     : "`" + reference + "` is called on values that may be null; use a lambda with `?.`, or drop the nulls first";
             return report(reference, origin, nullAwayChecks, problem);
         }
@@ -3083,7 +3083,7 @@ final class NullChecker implements TaskListener {
                     case HIDDEN -> givesDefault(initializers.get(element(e)))
                             ? name + ": it holds a default, the last argument of a call, which may be null"
                             : name + ": it holds a value of a type argument written with `?`";
-                    case OPEN -> name + ": `" + typeOf(e) + "` stands for any type, nullable ones too";
+                    case OPEN -> name + ": `" + openName(typeOf(e)) + "` stands for any type, nullable ones too";
                     case ABSENT -> name + ": it holds the result of a JDK method that returns null when there is no value";
                     default -> name;
                 };
@@ -3130,7 +3130,7 @@ final class NullChecker implements TaskListener {
                 return switch (origin) {
                     case PLATFORM -> name + " comes from Java code without nullness annotations and may be null";
                     case HIDDEN -> name + " may be null: its type is a type argument written with `?`";
-                    case OPEN -> name + " may be null: its type `" + typeOf(e) + "` stands for any type, nullable ones too";
+                    case OPEN -> name + " may be null: its type `" + openName(typeOf(e)) + "` stands for any type, nullable ones too";
                     case ABSENT -> name + " may be null: " + (element != null && isThrowable(element.getEnclosingElement())
                             ? "an exception made without one has none" : "the JDK method returns null when there is no value");
                     default -> name + " may be null";
@@ -3189,7 +3189,7 @@ final class NullChecker implements TaskListener {
                         : reassigned.contains(element(receiver(value))) ? REASSIGNED_FIX : CHANGING_FIX;
                 return report(at, origin, false, describe(value) + problem + "; " + changing);
             }
-            String how = origin == Origin.OPEN && fix.equals(FIX)
+            String how = origin == Origin.OPEN && fix.equals(FIX) && !captured(typeOf(value))
                     ? fix + ", or `" + typeOf(value) + " : Object` on the declaration to rule null out" : fix;
             return report(at, origin, checked, describe(value) + problem + "; " + how);
         }
@@ -3674,6 +3674,15 @@ final class NullChecker implements TaskListener {
     }
 
     /** `T` without a bound is `T extends @Nullable Object` in the generated code: it stands for `String?` as well as `String`. */
+    /** The type `*` of a type argument written without a type: javac names its capture `capture#1 of ? extends ...`. */
+    private static boolean captured(TypeMirror type) {
+        return type instanceof TypeVariable && type.toString().startsWith("capture#");
+    }
+
+    private static String openName(TypeMirror type) {
+        return captured(type) ? "*" : String.valueOf(type);
+    }
+
     private static boolean openTypeVariable(TypeMirror type) {
         return type instanceof TypeVariable variable && nullableAnnotated(variable.getUpperBound());
     }
@@ -3730,7 +3739,7 @@ final class NullChecker implements TaskListener {
     /** The type as Axolotl writes it, for messages. */
     private static String typeName(TypeMirror type) {
         String name = type.toString().replaceAll("@\\S+ ", "").replaceAll("\\b(?:[a-z]\\w*\\.)+([A-Z])", "$1");
-        return name.replace("Integer", "Int").replace("Character", "Char");
+        return name.replace("? extends Object", "*").replace("Integer", "Int").replace("Character", "Char");
     }
 
     private static ExpressionTree unwrap(ExpressionTree expression) {

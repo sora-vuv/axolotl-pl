@@ -13,7 +13,7 @@ import java.util.List;
         Nulls.param(text, "text");
         System.out.println("ignored " + text);
     }
-    public static void parse(List<String> texts, Handler<?> handler) {
+    public static void parse(List<String> texts, Handler<? extends @Nullable Object> handler) {
         Nulls.param(texts, "texts");
         Nulls.param(handler, "handler");
         handler.startArray();

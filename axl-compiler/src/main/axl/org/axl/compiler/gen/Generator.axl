@@ -1260,8 +1260,10 @@ class Generator(
         val outerPrivate = inPrivateType
         val outerVariables = nullableVariables
         val outerMembers = memberTypes
+        val outerSupertypes = currentSupertypes
         overridden = Implementations.overridable(file, options.siblings, iface.supertypes)
         requiredMethods = Implementations.requiredMethods(file, options.siblings, options.classes, iface.supertypes)
+        currentSupertypes = iface.supertypes
         currentMethods = iface.methods
         val values = ArrayList<Expr.Param>(iface.members)
         for (inherited in Implementations.requiredValues(file, options.siblings, iface.supertypes)) {
@@ -1280,6 +1282,7 @@ class Generator(
         }
         interfaceValues = List.of()
         inInterface = false
+        currentSupertypes = outerSupertypes
         currentMethods = outerMethods
         memberTypes = outerMembers
         overridden = outerOverridden
@@ -1603,16 +1606,15 @@ class Generator(
 
     /**
      * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
-     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
-     * where the values may not be null.
+     * Javadoc and Kotlin see it; the body's list is `ids$`. A null array from Java is no values, as if the caller had passed
+     * none; checked, a null element fails on entry, where the values may not be null.
      */
     private fn varargList(p: Expr.Param, checked: Boolean, boxed: Boolean, variables: Set<String>) -> String {
         val array = p.name
-        if (!checked || !options.paramChecks()) {
+        if (!checked || !options.paramChecks() || !isChecked(Decl.elementType(p), boxed, variables)) {
             return "Nulls.varargs(" + array + ")"
         }
-        return if (isChecked(Decl.elementType(p), boxed, variables)) "Nulls.varargs(" + array + ", \"" + p.name + "\")"
-            else "Nulls.varargs(Nulls.param(" + array + ", \"" + p.name + "\"))"
+        return "Nulls.varargs(" + array + ", \"" + p.name + "\")"
     }
 
     /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
@@ -3274,7 +3276,8 @@ class Generator(
     }
 
     private fn passArraysToConstructor(c: Expr.Call) {
-        if (Character.isUpperCase(c.name.charAt(0)) && !declaredFunctions.contains(c.name) && declaredType(c.name) == null) {
+        if (Character.isUpperCase(c.name.charAt(0)) && !declaredFunctions.contains(c.name) && declaredType(c.name) == null &&
+                !callsMethod(c.name)) {
             passArrays(c.name, "<init>", c.args)
         }
     }
@@ -3374,7 +3377,7 @@ class Generator(
         var i = 0
         while (i < args.size()) {
             val arg = withoutParens(args.get(i))
-            val element = if (lists.contains(arg)) arrayElement(signatures, i, args.size()) else null
+            val element = if (lists.contains(arg)) arrayElement(signatures, i, args.size(), listElement(arg)) else null
             if (element != null) {
                 arrayArguments.put(arg, element)
             }
@@ -3428,29 +3431,46 @@ class Generator(
     /**
      * The class of the elements of the array that each method with as many parameters takes at that
      * place, leaving out those that cannot take a list there at all; null when one takes the list itself.
+     * Where the methods take arrays of different classes, `f(String[])` beside `f(Integer[])`, the one of the
+     * class of the list's elements (listed) is used; null when the code does not tell it.
      */
-    private fn arrayElement(signatures: List<Signature>, index: Int, arity: Int) -> String? {
-        var element: String? = null
+    private fn arrayElement(signatures: List<Signature>, index: Int, arity: Int, listed: String?) -> String? {
+        val elements = LinkedHashSet<String>()
         for (signature in signatures) {
             val param = parameterAt(signature, index, arity)
             if (param != null && param.endsWith("[]")) {
                 val inner = param.substring(0, param.length() - 2)
                 // A primitive or a type variable has no package; a list is an Object or a Collection already.
-                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner) || (element != null && inner != element)) {
+                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner)) {
                     return null
                 }
-                element = inner
+                elements.add(inner)
             } else if (param != null && holdsList(param)) {
                 return null
             }
         }
-        val found = element
-        if (found == null) {
+        if (elements.isEmpty()) {
             return null
         }
+        val matching = if (elements.size() == 1) elements.stream().toList()
+            else elements |> filter { e -> listed != null && e.endsWith("." + listed) }
+        if (matching.size() != 1) {
+            return null
+        }
+        val found: String = matching.getFirst()
         val simple = found.substring(found.lastIndexOf('.') + 1)
         val imported = file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name == found }
         return if (imported || found == "java.lang." + simple) simple else found
+    }
+
+    /** The simple name of the class of the elements of a list the code tells the type of: `Integer` for `List.of(1, 2)`. */
+    private fn listElement(arg: Expr) -> String? {
+        val element = elementTypeOf(typeOf(arg))
+        if (element == null) {
+            return null
+        }
+        val simple = element.name.substring(element.name.lastIndexOf('.') + 1)
+        return if (simple == "Int") "Integer" else simple
     }
 
     /**
@@ -4804,7 +4824,7 @@ class Generator(
         if (c.name == "Character" && c.args.size() == 1 && !declaredFunctions.contains(c.name)) {
             return "Nulls.toChar(" + args + ")"
         }
-        if (Character.isUpperCase(c.name.charAt(0)) && !declaredFunctions.contains(c.name)) {
+        if (Character.isUpperCase(c.name.charAt(0)) && !declaredFunctions.contains(c.name) && !callsMethod(c.name)) {
             return "new " + c.name + "(" + args + ")"
         }
         if (callsHiddenFunction(c)) {
@@ -4823,6 +4843,18 @@ class Generator(
         }
         val owner = currentClass
         return owner != null && (owner.supertypes |> anyMatch { t -> inheritsMethod(t, name) })
+    }
+
+    /**
+     * Whether a call of a name that starts with a capital letter, `DERToJOSE(x)`, runs a method of the class, one it inherits
+     * included, and creates no object: no type has that name.
+     */
+    private fn callsMethod(name: String) -> Boolean {
+        if (declaredType(name) != null || Libraries.classNamed(file, options.classes, name) != null) {
+            return false
+        }
+        return (currentMethods |> anyMatch { m -> m.name == name }) || (overridden.methods |> anyMatch { m -> m.method.name == name })
+            || (currentSupertypes |> anyMatch { t -> inheritsMethod(t, name) })
     }
 
     private fn inheritsMethod(supertype: TypeRef, name: String) -> Boolean {
@@ -5555,7 +5587,7 @@ class Generator(
 
     /** A class, or a static field reached through classes and packages, such as `System.out`. */
     private fn isPath(e: Expr) -> Boolean = when (e) {
-        is Expr.Name -> analysis.staticNames.contains(e)
+        is Expr.Name -> e.name != "this" && analysis.staticNames.contains(e)
         is Expr.Member -> !e.safe && isPath(e.target)
         else -> false
     }
@@ -5664,7 +5696,7 @@ class Generator(
         return String.join(", ", texts)
     }
 
-    private fn isStaticName(e: Expr) -> Boolean = e is Expr.Name && analysis.staticNames.contains(e)
+    private fn isStaticName(e: Expr) -> Boolean = e is Expr.Name && e.name != "this" && analysis.staticNames.contains(e)
 
     /** `xs |> ... |> mapResult { f(it) } |> ...`: a loop that returns the first `Err` from the function. */
     private fn pipeLifted(line: Int, pipe: Expr.Pipe) -> Lifted {
@@ -5995,6 +6027,7 @@ class Generator(
 
 fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: Options,
             valueTypes: Map<String, String>, propertyTypes: Map<String, TypeRef>) -> GeneratedUnit {
+    closedParams.set(closedTypeParams(file, options.siblings))
     val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName ?: "", file.className, generator.em.text(),
@@ -6008,6 +6041,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
  */
 fn probe(file: SourceFile, analysis: Analysis, options: Options, valueTypes: Map<String, String>,
          probed: Set<String>) -> GeneratedUnit {
+    closedParams.set(closedTypeParams(file, options.siblings))
     val generator = Generator(file, analysis, options, valueTypes, Map.of(), probed)
     generator.emitFile()
     val name = file.className + ".axl"
@@ -6024,9 +6058,34 @@ fn javaType(type: TypeRef) -> String = typeText(type, false)
 /** Primitive names become wrappers inside generics and when nullable. */
 private fn boxedType(type: TypeRef) -> String = typeText(type, true)
 
+/**
+ * For each type of the build with type parameters, whether each has a bound that is not null: `Box<*>` of
+ * `class Box<T : Object>` stays Java's `Box<?>`, since `? extends @Nullable Object` is no argument for it.
+ * Per thread, set while a file is translated.
+ */
+private val closedParams: ThreadLocal<Map<String, List<Boolean>>> = ThreadLocal<Map<String, List<Boolean>>>()
+
+private fn closedTypeParams(file: SourceFile, siblings: List<SourceFile>) -> Map<String, List<Boolean>> {
+    val result = HashMap<String, List<Boolean>>()
+    val files = ArrayList<SourceFile>(siblings)
+    files.add(file)
+    for (f in files) {
+        for (decl in f.decls) {
+            val params = if (isTypeDecl(decl)) typeParamsOf(decl) else List.of()
+            if (!params.isEmpty()) {
+                result.put(decl.name, params |> map { p -> isClosed(p.bound) })
+            }
+        }
+    }
+    return result
+}
+
+private fn isClosed(bound: TypeRef?) -> Boolean = bound != null && !bound.nullable
+
+/** `*` is any type argument, nullable ones too, as Java's `?` is not where the code is null-marked. */
 private fn typeText(type: TypeRef, generic: Boolean) -> String {
     if (type.name == TypeRef.ANY) {
-        return "?"
+        return "? extends @Nullable Object"
     }
     val array = ARRAY_NAMES.get(type.name)
     if (array != null) {
@@ -6038,7 +6097,12 @@ private fn typeText(type: TypeRef, generic: Boolean) -> String {
         name = if (generic || type.nullable) BOXED_NAMES.getOrDefault(type.name, primitive) else primitive
     }
     if (!type.args.isEmpty()) {
-        val args = type.args |> map { t -> typeText(t, true) }
+        val closed = (closedParams.get() ?: Map.of()).get(plainName(type.name))
+        val args = ArrayList<String>()
+        for (t in type.args) {
+            val stays = closed != null && args.size() < closed.size() && closed.get(args.size())
+            args.add(if (t.name == TypeRef.ANY && stays) "?" else typeText(t, true))
+        }
         name += "<" + String.join(", ", args) + ">"
     }
     val prefix = annotations(type.annotations) + (if (type.nullable) "@Nullable " else "")

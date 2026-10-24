@@ -1197,8 +1197,10 @@ import org.axl.compiler.check.Whens;
         final var outerPrivate = inPrivateType;
         final var outerVariables = nullableVariables;
         final var outerMembers = memberTypes;
+        final var outerSupertypes = currentSupertypes;
         overridden = Implementations.overridable(file, options.siblings(), iface.supertypes());
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), iface.supertypes());
+        currentSupertypes = iface.supertypes();
         currentMethods = iface.methods();
         final var values = new ArrayList<Expr.Param>(iface.members());
         for (final var inherited : Implementations.requiredValues(file, options.siblings(), iface.supertypes())) {
@@ -1217,6 +1219,7 @@ import org.axl.compiler.check.Whens;
         }
         interfaceValues = List.of();
         inInterface = false;
+        currentSupertypes = outerSupertypes;
         currentMethods = outerMethods;
         memberTypes = outerMembers;
         overridden = outerOverridden;
@@ -1526,16 +1529,15 @@ import org.axl.compiler.check.Whens;
     }
     /**
      * The list a `vararg` parameter is in the body, from the array Java passes under the parameter's own name, so that
-     * Javadoc and Kotlin see it; the body's list is `ids$`. Checked, a null array or element from Java fails on entry,
-     * where the values may not be null.
+     * Javadoc and Kotlin see it; the body's list is `ids$`. A null array from Java is no values, as if the caller had passed
+     * none; checked, a null element fails on entry, where the values may not be null.
      */
     private String varargList(Expr.Param p, boolean checked, boolean boxed, Set<String> variables) {
         final var array = p.name();
-        if (!checked || !options.paramChecks()) {
+        if (!checked || !options.paramChecks() || !isChecked(Decl.elementType(p), boxed, variables)) {
             return "Nulls.varargs(" + array + ")";
         }
-        return (isChecked(Decl.elementType(p), boxed, variables) ? "Nulls.varargs(" + array + ", \"" + p.name() + "\")" :
-                "Nulls.varargs(Nulls.param(" + array + ", \"" + p.name() + "\"))");
+        return "Nulls.varargs(" + array + ", \"" + p.name() + "\")";
     }
     /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
     private String listType(Expr.Param p) {
@@ -3151,7 +3153,8 @@ import org.axl.compiler.check.Whens;
         return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()));
     }
     private void passArraysToConstructor(Expr.Call c) {
-        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && declaredType(c.name()) == null) {
+        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && declaredType(c.name()) == null &&
+                !callsMethod(c.name())) {
             passArrays(c.name(), "<init>", c.args());
         }
     }
@@ -3246,7 +3249,7 @@ import org.axl.compiler.check.Whens;
         var i = 0;
         while (i < args.size()) {
             final var arg = withoutParens(args.get(i));
-            final var element = (lists.contains(arg) ? arrayElement(signatures, i, args.size()) : null);
+            final var element = (lists.contains(arg) ? arrayElement(signatures, i, args.size(), listElement(arg)) : null);
             if (element != null) {
                 arrayArguments.put(arg, element);
             }
@@ -3295,28 +3298,44 @@ import org.axl.compiler.check.Whens;
     /**
      * The class of the elements of the array that each method with as many parameters takes at that
      * place, leaving out those that cannot take a list there at all; null when one takes the list itself.
+     * Where the methods take arrays of different classes, `f(String[])` beside `f(Integer[])`, the one of the
+     * class of the list's elements (listed) is used; null when the code does not tell it.
      */
-    private @Nullable String arrayElement(List<Signature> signatures, int index, int arity) {
-        @Nullable String element = null;
+    private @Nullable String arrayElement(List<Signature> signatures, int index, int arity, @Nullable String listed) {
+        final var elements = new LinkedHashSet<String>();
         for (final var signature : signatures) {
             final var param = parameterAt(signature, index, arity);
             if (param != null && param.endsWith("[]")) {
                 final var inner = param.substring(0, param.length() - 2);
-                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner) || (element != null && !inner.equals(element))) {
+                if (!inner.contains(".") || inner.endsWith("]") || LIST_SUPERTYPES.contains(inner)) {
                     return null;
                 }
-                element = inner;
+                elements.add(inner);
             } else if (param != null && holdsList(param)) {
                 return null;
             }
         }
-        final var found = element;
-        if (found == null) {
+        if (elements.isEmpty()) {
             return null;
         }
+        final var matching = (elements.size() == 1 ? elements.stream().toList() :
+                elements.stream().filter(e -> listed != null && e.endsWith("." + listed)).toList());
+        if (matching.size() != 1) {
+            return null;
+        }
+        final String found = matching.getFirst();
         final var simple = found.substring(found.lastIndexOf('.') + 1);
         final var imported = file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.name(), found));
-        return (imported || java.util.Objects.equals(found, "java.lang." + simple) ? simple : found);
+        return (imported || found.equals("java.lang." + simple) ? simple : found);
+    }
+    /** The simple name of the class of the elements of a list the code tells the type of: `Integer` for `List.of(1, 2)`. */
+    private @Nullable String listElement(Expr arg) {
+        final var element = elementTypeOf(typeOf(arg));
+        if (element == null) {
+            return null;
+        }
+        final var simple = element.name().substring(element.name().lastIndexOf('.') + 1);
+        return (simple.equals("Int") ? "Integer" : simple);
     }
     /**
      * The type of the parameter that takes the argument at that place, past the fixed parameters the type
@@ -4602,7 +4621,7 @@ import org.axl.compiler.check.Whens;
         if (c.name().equals("Character") && c.args().size() == 1 && !declaredFunctions.contains(c.name())) {
             return "Nulls.toChar(" + args + ")";
         }
-        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name())) {
+        if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && !callsMethod(c.name())) {
             return "new " + c.name() + "(" + args + ")";
         }
         if (callsHiddenFunction(c)) {
@@ -4620,6 +4639,17 @@ import org.axl.compiler.check.Whens;
         }
         final var owner = currentClass;
         return owner != null && (owner.supertypes().stream().anyMatch(t -> inheritsMethod(t, name)));
+    }
+    /**
+     * Whether a call of a name that starts with a capital letter, `DERToJOSE(x)`, runs a method of the class, one it inherits
+     * included, and creates no object: no type has that name.
+     */
+    private boolean callsMethod(String name) {
+        if (declaredType(name) != null || Libraries.classNamed(file, options.classes(), name) != null) {
+            return false;
+        }
+        return (currentMethods.stream().anyMatch(m -> m.name().equals(name))) || (overridden.methods().stream().anyMatch(m -> m.method().name().equals(name))) ||
+                (currentSupertypes.stream().anyMatch(t -> inheritsMethod(t, name)));
     }
     private boolean inheritsMethod(TypeRef supertype, String name) {
         final var library = Libraries.classNamed(file, options.classes(), supertype.name());
@@ -5341,7 +5371,7 @@ import org.axl.compiler.check.Whens;
     private boolean isPath(Expr e) {
         switch (e) {
             case Expr.Name e$1 -> {
-                return analysis.staticNames().contains(e$1);
+                return !e$1.name().equals("this") && analysis.staticNames().contains(e$1);
             }
             case Expr.Member e$2 -> {
                 return !e$2.safe() && isPath(e$2.target());
@@ -5446,7 +5476,7 @@ import org.axl.compiler.check.Whens;
         return String.join(", ", texts);
     }
     private boolean isStaticName(Expr e) {
-        return e instanceof Expr.Name e$1 && analysis.staticNames().contains(e$1);
+        return e instanceof Expr.Name e$1 && !e$1.name().equals("this") && analysis.staticNames().contains(e$1);
     }
     /** `xs |> ... |> mapResult { f(it) } |> ...`: a loop that returns the first `Err` from the function. */
     private Lifted pipeLifted(int line, Expr.Pipe pipe) {
@@ -5849,6 +5879,7 @@ import org.axl.compiler.check.Whens;
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
         Nulls.param(propertyTypes, "propertyTypes");
+        closedParams.set(closedTypeParams(file, options.siblings()));
         final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
@@ -5866,6 +5897,7 @@ import org.axl.compiler.check.Whens;
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
         Nulls.param(probed, "probed");
+        closedParams.set(closedTypeParams(file, options.siblings()));
         final var generator = new Generator(file, analysis, options, valueTypes, Map.of(), probed);
         generator.emitFile();
         final var name = file.className() + ".axl";
@@ -5884,9 +5916,33 @@ import org.axl.compiler.check.Whens;
     private static String boxedType(TypeRef type) {
         return typeText(type, true);
     }
+    /**
+     * For each type of the build with type parameters, whether each has a bound that is not null: `Box<*>` of
+     * `class Box<T : Object>` stays Java's `Box<?>`, since `? extends @Nullable Object` is no argument for it.
+     * Per thread, set while a file is translated.
+     */
+    private static final ThreadLocal<Map<String, List<Boolean>>> closedParams = new ThreadLocal<Map<String, List<Boolean>>>();
+    private static Map<String, List<Boolean>> closedTypeParams(SourceFile file, List<SourceFile> siblings) {
+        final var result = new HashMap<String, List<Boolean>>();
+        final var files = new ArrayList<SourceFile>(siblings);
+        files.add(file);
+        for (final var f : files) {
+            for (final var decl : f.decls()) {
+                final List<Decl.TypeParam> params = (isTypeDecl(decl) ? typeParamsOf(decl) : List.of());
+                if (!params.isEmpty()) {
+                    result.put(decl.name(), params.stream().map(Nulls.nonNull(p -> isClosed(p.bound()))).toList());
+                }
+            }
+        }
+        return result;
+    }
+    private static boolean isClosed(@Nullable TypeRef bound) {
+        return bound != null && !bound.nullable();
+    }
+    /** `*` is any type argument, nullable ones too, as Java's `?` is not where the code is null-marked. */
     private static String typeText(TypeRef type, boolean generic) {
         if (type.name().equals(TypeRef.ANY)) {
-            return "?";
+            return "? extends @Nullable Object";
         }
         final var array = ARRAY_NAMES.get(type.name());
         if (array != null) {
@@ -5898,7 +5954,12 @@ import org.axl.compiler.check.Whens;
             name = (generic || type.nullable() ? BOXED_NAMES.getOrDefault(type.name(), primitive) : primitive);
         }
         if (!type.args().isEmpty()) {
-            final var args = type.args().stream().map(Nulls.asGiven(t -> typeText(t, true))).toList();
+            final var closed = Nulls.<Map<String, List<Boolean>>>or(closedParams.get(), () -> Map.of()).get(plainName(type.name()));
+            final var args = new ArrayList<String>();
+            for (final var t : type.args()) {
+                final var stays = closed != null && args.size() < closed.size() && closed.get(args.size());
+                args.add((t.name().equals(TypeRef.ANY) && stays ? "?" : typeText(t, true)));
+            }
             name += "<" + String.join(", ", args) + ">";
         }
         final var prefix = annotations(type.annotations()) + ((type.nullable() ? "@Nullable " : ""));

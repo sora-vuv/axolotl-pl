@@ -156,7 +156,9 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     private fn call(c: Expr.Call) -> TypeRef? {
-        val own = methods |> filter { m -> m.name == c.name && Decl.takes(m, c.args.size()) }
+        // A type of the name wins over a method of the name: `Widget(2)` creates the object.
+        val creates = Character.isUpperCase(c.name.charAt(0)) && typeNamed(c.name) != null
+        val own = if (creates) List.of() else methods |> filter { m -> m.name == c.name && Decl.takes(m, c.args.size()) }
         if (!own.isEmpty()) {
             // A type parameter of the method is not a type the property can have.
             return if (own.size() == 1 && own.getFirst().typeParams.isEmpty()) own.getFirst().returnType else null

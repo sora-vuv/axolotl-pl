@@ -1,0 +1,28 @@
+package app
+
+import java.util.List
+
+// A method inherited from a Java interface is called with `*list` bare or through `this`, also through an interface of the build.
+interface Sentence : Joiner {
+    fn words(first: String, rest: List<String>) -> String = prefixed(first, *rest)
+
+    fn twice(parts: List<String>) -> String = this.join(*parts) + "|" + join(*parts)
+}
+
+class Dashes : Sentence {
+    fn join(vararg parts: String) -> String = String.join("-", parts)
+
+    fn prefixed(prefix: String, vararg parts: String) -> String = prefix + ":" + join(*parts)
+
+    fn all(parts: List<String>) -> String = join(*parts)
+
+    fn viaThis(prefix: String, parts: List<String>) -> String = this.prefixed(prefix, *parts)
+}
+
+fn main() {
+    val dashes = Dashes()
+    println(dashes.words("a", List.of("b", "c")))
+    println(dashes.twice(List.of("x", "y")))
+    println(dashes.all(List.of("p", "q", "r")))
+    println(dashes.viaThis("k", List.of()))
+}

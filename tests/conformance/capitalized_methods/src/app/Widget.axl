@@ -1,0 +1,4 @@
+package app
+
+// A type of the name wins over a method of the name: `Widget(2)` creates the object.
+data class Widget(val size: Int)

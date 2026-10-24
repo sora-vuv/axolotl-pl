@@ -1,0 +1,9 @@
+package app
+
+import java.util.List
+
+class Tags(val names: List<String>) {
+    constructor(vararg names: String) = this(names)
+
+    fn size() -> Int = names.size()
+}

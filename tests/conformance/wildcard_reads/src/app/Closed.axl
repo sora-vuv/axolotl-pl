@@ -1,0 +1,4 @@
+package app
+
+// `T : Object` keeps its values out of null, also through `Closed<*>`.
+data class Closed<T : Object>(val value: T)

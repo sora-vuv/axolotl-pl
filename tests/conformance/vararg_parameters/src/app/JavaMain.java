@@ -17,10 +17,10 @@ public final class JavaMain {
         System.out.println(java.twice("j", "k"));
         System.out.println(Strings.lengths("ab", "c") + " " + parameterName());
         expectNull(() -> Strings.join("-", "a", null));
-        expectNull(() -> Strings.join("-", (String[]) null));
-        expectNull(() -> Strings.sum((int[]) null));
         expectNull(() -> new Strings.Tags("a", null));
-        expectNull(() -> Strings.count((String[]) null));
+        // A null array is no values.
+        System.out.println("[" + Strings.join("-", (String[]) null) + "] " + Strings.sum((int[]) null) + " " +
+            Strings.count((String[]) null));
     }
 
     /** A vararg parameter keeps the name it has in Axolotl, which Javadoc and Kotlin callers see. */

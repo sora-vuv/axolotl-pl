@@ -21,7 +21,7 @@ import java.util.Map;
             return new Book(title);
         }
     }
-    public static String typeOf(TypeToken<?> token) {
+    public static String typeOf(TypeToken<? extends @Nullable Object> token) {
         Nulls.param(token, "token");
         return token.type().getTypeName();
     }

@@ -1,0 +1,5 @@
+package app
+
+interface Base {
+    fn Wrap(s: String) -> String = "[" + s + "]"
+}

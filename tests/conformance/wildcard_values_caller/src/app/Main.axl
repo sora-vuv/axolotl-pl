@@ -1,0 +1,22 @@
+package app
+
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+
+fn main() {
+    val values = HashMap<String, Object?>()
+    values.put("a", 1)
+    values.put("b", null)
+    println(Wild.size(values))
+    println(Wild.describe(values))
+    val names = HashMap<String, String>()
+    names.put("k", "v")
+    println(Wild.describe(names))
+    val maybe = ArrayList<String?>()
+    maybe.add(null)
+    println(Wild.count(maybe))
+    println(Wild.count(List.of(1, 2)))
+    println(Wild.kinds(String.class))
+    println(Wild.closedValue(Closed<String>("c")))
+}

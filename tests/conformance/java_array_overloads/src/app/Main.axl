@@ -1,0 +1,22 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+
+// Java overloads that take String[], Integer[] and Long[] are told apart by the elements of the list.
+fn strings(claims: Claims, names: List<String>) -> String = claims.claim("s", names)
+
+fn main() {
+    val claims = Claims()
+    println(claims.claim("a", List.of("x", "y")))
+    println(claims.claim("b", List.of(1, 2, 3)))
+    println(claims.claim("c", List.of(1L)))
+    val ids: List<Long> = List.of(4L, 5L)
+    println(claims.claim("d", ids))
+    val numbers = ArrayList<Int>()
+    numbers.add(7)
+    println(claims.claim("e", numbers))
+    println(strings(claims, List.of("p")))
+    println(Claims.of(List.of(1.5, 2.5)))
+    println(Claims.of(List.of(true)))
+}
