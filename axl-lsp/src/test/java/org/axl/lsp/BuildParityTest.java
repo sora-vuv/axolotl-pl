@@ -104,6 +104,23 @@ class BuildParityTest {
     }
 
     @Test
+    void compilesForTheReleaseOfTheBuild() throws Exception {
+        Path source = project.resolve("src/main/java/shelf/Legacy.java");
+        Files.writeString(source, "package shelf;\n\npublic class Legacy {\n    public void shout(Object o) {\n"
+                + "        if (o instanceof Record r) {\n            System.out.println(r);\n        }\n"
+                + "        Object x = switch (o) {\n            case String s -> s;\n            default -> o;\n        };\n    }\n}\n");
+        Path description = project.resolve("axl.json");
+        String json = "{\"sourceRoots\": [\"src/main/axl\"], \"javaSourceRoots\": [\"src/main/java\"], \"javaRelease\": %d}";
+
+        Files.writeString(description, json.formatted(21));
+        assertFalse(saveSeeder().stream().anyMatch(d -> d.startsWith("Legacy.java")));
+
+        Files.writeString(description, json.formatted(17));
+        Set<String> shown = saveSeeder();
+        assertTrue(shown.stream().anyMatch(d -> d.startsWith("Legacy.java") && d.contains("17")), shown.toString());
+    }
+
+    @Test
     void leavesTheMessagesOfTheTranslatorToAClientThatShowsThem() throws Exception {
         Path odd = Files.createDirectories(project.resolve("src/main/axl/other")).resolve("Odd.axl");
         Files.writeString(odd, "package shelf.app\n\nfn odd() -> Int = 1\n");

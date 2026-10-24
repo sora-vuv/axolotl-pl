@@ -118,14 +118,13 @@ final class Document {
     static Options options(Module module, Path drafts) {
         List<Path> sourcepath = new ArrayList<>(List.of(drafts));
         sourcepath.addAll(module.sourcepath());
-        return new Options(false).withJavaTypes(new JavacTypes(module.classpath(), sourcepath, module.strictNull(), module.trustedPackages()))
-                .withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath())).withAllOpen(module.allOpen());
+        return module.options().withJavaTypes(new JavacTypes(module.classpath(), sourcepath, module.strictNull(), module.trustedPackages()))
+                .withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath()));
     }
 
     /** Without the Java of the other files, which javac would read the types of values from; those are drafts. */
     private static Options earlyOptions(Module module) {
-        return new Options(false).withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath()))
-                .withAllOpen(module.allOpen()).asDraft();
+        return module.options().withClasses(JavacClasses.perQuestion(module.classpath(), module.sourcepath())).asDraft();
     }
 
     /**

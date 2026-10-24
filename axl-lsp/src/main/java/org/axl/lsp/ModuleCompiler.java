@@ -21,7 +21,6 @@ import javax.tools.JavaFileObject;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
 import org.axl.compiler.GeneratedUnit;
-import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.javac.AxlBuild;
@@ -215,13 +214,13 @@ final class ModuleCompiler {
         }
         JavaCompilation.Outcome outcome;
         try {
-            outcome = JavaCompilation.compile(sources, classpath, List.of(), classes, module.javaSourcepathOptions(),
+            outcome = JavaCompilation.compile(sources, classpath, List.of(), classes, module.javacOptions(),
                     nullChecks && module.nullAway(), module.strictNull(), module.trustedPackages(), module.allOpen(), unchecked,
                     module.testCode());
         } catch (IllegalStateException e) {
             // Started without the JVM options Error Prone needs: plain javac still finds type errors.
             nullChecks = false;
-            outcome = JavaCompilation.compile(sources, classpath, List.of(), classes, module.javaSourcepathOptions(), false,
+            outcome = JavaCompilation.compile(sources, classpath, List.of(), classes, module.javacOptions(), false,
                     module.strictNull(), module.trustedPackages(), module.allOpen(), unchecked, module.testCode());
         }
         return outcome.diagnostics().stream().map(JavacMessage::of).toList();
@@ -433,7 +432,7 @@ final class ModuleCompiler {
         if (state.javaClasses == null) {
             state.javaClasses = new JavacClasses(module.classpath(), module.sourcepath());
         }
-        List<Translator.Result> results = Translation.run(inputs, context, new Options(false).withAllOpen(module.allOpen()),
+        List<Translator.Result> results = Translation.run(inputs, context, module.options(),
                 module.classpath(), module.sourcepath(), state.generated, module.strictNull(), module.trustedPackages(),
                 ParsedSources::parse, state.javaClasses);
         for (int i = 0; i < results.size(); i++) {
