@@ -173,6 +173,11 @@ final class Workspace {
         }
     }
 
+    /** For tests: what the compiler did in its last compilation. */
+    ModuleCompiler compiler() {
+        return compiler;
+    }
+
     void publishTranslatorDiagnostics(boolean enabled) {
         translatorDiagnostics = enabled;
     }
