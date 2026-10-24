@@ -419,7 +419,7 @@ import org.axl.compiler.check.Whens;
     /** A data class or interface named like the file is the class of the file; the rest of the file is in it. */
     private @Nullable Decl typeOfFile() {
         for (final var d : file.decls()) {
-            if (d.name().equals(file.className()) && isTypeDecl(d)) {
+            if (java.util.Objects.equals(d.name(), file.className()) && isTypeDecl(d)) {
                 return d;
             }
         }
@@ -500,7 +500,7 @@ import org.axl.compiler.check.Whens;
     /** The other types of the file are nested in the type of the file, so its header, outside its body, names them through it. */
     private TypeRef headerType(TypeRef type) {
         final var nested = !type.name().equals(file.className()) &&
-                (file.decls().stream().anyMatch(d -> isTypeDecl(d) && !isHeld(d) && d.name().equals(type.name())));
+                (file.decls().stream().anyMatch(d -> isTypeDecl(d) && !isHeld(d) && java.util.Objects.equals(d.name(), type.name())));
         return new TypeRef(type.pos(), (nested ? file.className() + "." + type.name() : type.name()),
                 type.args().stream().map(Nulls.nonNull(t -> headerType(t))).toList(), type.nullable(), type.annotations());
     }
@@ -1256,7 +1256,7 @@ import org.axl.compiler.check.Whens;
         final var own = new ArrayList<String>();
         for (final var d : file.decls()) {
             if (isTypeDecl(d) && extendsInterface(supertypesOf(d), iface.name())) {
-                final var nestedInInterface = iface.name().equals(file.className()) && !d.name().equals(file.className()) && !isHeld(d);
+                final var nestedInInterface = iface.name().equals(file.className()) && !java.util.Objects.equals(d.name(), file.className()) && !isHeld(d);
                 own.add((nestedInInterface ? iface.name() + "." + d.name() : d.name()));
             }
         }
@@ -1538,7 +1538,7 @@ import org.axl.compiler.check.Whens;
     /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
     private String listType(Expr.Param p) {
         final var type = memberType(p);
-        final var imported = file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(type.name()));
+        final var imported = file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.name(), type.name()));
         return javaType((imported ? new TypeRef(type.pos(), "List", type.args(), false, List.of()) : type));
     }
     /**
@@ -1680,7 +1680,7 @@ import org.axl.compiler.check.Whens;
         final var javaOwner = (owner != null ? Nulls.box(owner) : importedOwner(call.name()));
         final var library = (javaOwner == null ? null : Libraries.classNamed(file, options.classes(), javaOwner));
         final var validated = (library == null ? null : options.classes().validated(library.name(), call.name(), arity));
-        return validated != null && (validated.isEmpty() || validated.equals(type.name()) || validated.endsWith("." + type.name()));
+        return validated != null && (validated.isEmpty() || java.util.Objects.equals(validated, type.name()) || validated.endsWith("." + type.name()));
     }
     /**
      * The functions of the build a call may reach, by the owner written before it: the methods of the class, the
@@ -2125,7 +2125,7 @@ import org.axl.compiler.check.Whens;
         if (implementations.size() != 2 || !implementations.contains(testedName)) {
             return null;
         }
-        final var otherName = (implementations.get(0).equals(testedName) ? implementations.get(1) : implementations.get(0));
+        final var otherName = (java.util.Objects.equals(implementations.get(0), testedName) ? implementations.get(1) : implementations.get(0));
         final var other = new TypeRef(tested.pos(), otherName, List.of(), false, List.of());
         final var otherDecl = declaredType(otherName);
         if (otherDecl != null && !typeParamsOf(otherDecl).isEmpty() && argumentsOf(other, subject) == null) {
@@ -2543,7 +2543,7 @@ import org.axl.compiler.check.Whens;
                         ") {");
             }
         });
-        localTypes.put(loop.name(), (type == null ? null : new TypeRef(loop.namePos(), (type.equals("long") ? "Long" : "Int"), List.of(), false, List.of())));
+        localTypes.put(loop.name(), (type == null ? null : new TypeRef(loop.namePos(), (java.util.Objects.equals(type, "long") ? "Long" : "Int"), List.of(), false, List.of())));
         inLoop(label, () -> {
             if (!counter.equals(name)) {
                 em.indent();
@@ -4060,7 +4060,7 @@ import org.axl.compiler.check.Whens;
     private boolean samePackage(SourceFile other) {
         final var own = file.packageName();
         final var theirs = other.packageName();
-        return (own == null ? theirs == null : own.equals(theirs));
+        return (own == null ? theirs == null : java.util.Objects.equals(own, theirs));
     }
     /**
      * Whether the name is that of a type the file declares: its simple name, or the qualified one that a type
@@ -4133,7 +4133,7 @@ import org.axl.compiler.check.Whens;
             return false;
         }
         if (known.startsWith("!")) {
-            return known.substring(1, known.indexOf(":")).equals(m.name());
+            return java.util.Objects.equals(known.substring(1, known.indexOf(":")), m.name());
         }
         return known.startsWith("@") && (m.name().equals("value") || m.name().equals("error")) && patternVariableOf(known, m.name()) != null;
     }

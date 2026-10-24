@@ -358,7 +358,7 @@ import org.axl.compiler.check.Libraries;
             if (Character.isUpperCase(call.name().charAt(0))) {
                 return call.name();
             }
-            final var imported = Nulls.first(file.imports().stream().filter(i -> i.kind() == Import.Kind.FN && i.simpleName().equals(call.name())).iterator());
+            final var imported = Nulls.first(file.imports().stream().filter(i -> i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), call.name())).iterator());
             return (imported == null ? null : imported.name().substring(0, imported.name().lastIndexOf(".")));
         }
         if (!(target instanceof Expr.Name target$1)) {

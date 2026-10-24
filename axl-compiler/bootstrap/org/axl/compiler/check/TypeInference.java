@@ -227,7 +227,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         @Nullable TypeRef found = null;
         var count = 0;
         for (final var i : file.imports()) {
-            if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+            if (i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), c.name())) {
                 final var owner = i.name().substring(0, i.name().lastIndexOf("."));
                 final var sibling = Nulls.first(siblings.stream().filter(s -> qualifiedClass(s).equals(owner)).iterator());
                 if (sibling == null) {
@@ -281,7 +281,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         final var head = (name.contains(".") ? name.substring(0, name.indexOf(".")) : name);
         final var qualifiedHead = qualifiedIn(head, owner);
         final var qualified = (qualifiedHead == null ? null : qualifiedHead + name.substring(head.length()));
-        final var imported = qualifiedHead != null && (file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(qualifiedHead)));
+        final var imported = qualifiedHead != null && (file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.name(), qualifiedHead)));
         final var written = (qualified == null || imported ? name : qualified);
         return new TypeRef(type.pos(), written, type.args().stream().map(Nulls.nonNull(a -> asWrittenHere(a, owner))).toList(), type.nullable(), type.annotations());
     }
@@ -302,14 +302,14 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 .iterator()));
         if (named != null) {
             final var namedPackage = named.packageName();
-            return (!named.path().equals(owner.path()) && named.path().equals(file.path()) ? null :
+            return (!java.util.Objects.equals(named.path(), owner.path()) && java.util.Objects.equals(named.path(), file.path()) ? null :
                     ((namedPackage == null ? "" : namedPackage + ".")) + name);
         }
         final var declaring = (nestsType(owner, name, true) ? owner :
                 Nulls.first(files.stream().filter(s -> !s.path().equals(owner.path()) && sameName(s.packageName(), owner.packageName()) &&
                 nestsType(s, name, false))
                 .iterator()));
-        if (declaring == null || (!declaring.path().equals(owner.path()) && declaring.path().equals(file.path()))) {
+        if (declaring == null || (!java.util.Objects.equals(declaring.path(), owner.path()) && java.util.Objects.equals(declaring.path(), file.path()))) {
             return null;
         }
         final var packageName = declaring.packageName();
@@ -336,7 +336,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private boolean samePackage(SourceFile other) {
         final var own = file.packageName();
         final var theirs = other.packageName();
-        return (own == null ? theirs == null : own.equals(theirs));
+        return (own == null ? theirs == null : java.util.Objects.equals(own, theirs));
     }
     /**
      * `p.x()` on a data class or class of the build, `s.length()` on a String, `System.nanoTime()`: what

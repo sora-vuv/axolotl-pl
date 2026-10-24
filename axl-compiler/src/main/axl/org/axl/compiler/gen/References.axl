@@ -330,7 +330,7 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
             if (Character.isUpperCase(call.name.charAt(0))) {
                 return call.name
             }
-            val imported = file.imports |> filter { i -> i.kind == Import.Kind.FN && i.simpleName().equals(call.name) } |> first
+            val imported = file.imports |> filter { i -> i.kind == Import.Kind.FN && i.simpleName() == call.name } |> first
             return if (imported == null) null else imported.name.substring(0, imported.name.lastIndexOf("."))
         }
         if (target !is Expr.Name) {

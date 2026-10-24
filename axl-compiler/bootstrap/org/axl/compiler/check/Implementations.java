@@ -250,7 +250,7 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.param(decl, "decl");
         final var pkg = file.packageName();
         final var prefix = (pkg == null ? "" : pkg + ".");
-        return (decl.name().equals(file.className()) ? prefix + decl.name() : prefix + file.className() + "." + decl.name());
+        return (java.util.Objects.equals(decl.name(), file.className()) ? prefix + decl.name() : prefix + file.className() + "." + decl.name());
     }
     private static List<Decl.Function> methodsOf(Decl decl) {
         switch (decl) {
@@ -801,7 +801,7 @@ import org.axl.compiler.ast.TypeRef;
     private static boolean samePackage(SourceFile file, SourceFile other) {
         final var own = file.packageName();
         final var theirs = other.packageName();
-        return (own == null ? theirs == null : own.equals(theirs));
+        return (own == null ? theirs == null : java.util.Objects.equals(own, theirs));
     }
     /** What the subtype of a result is looked up with. */
     @SuppressWarnings("EffectivelyPrivate") private record Resolver(SourceFile file, List<SourceFile> siblings, JavaClasses classes) {}

@@ -589,7 +589,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             pop();
             final var types = new ArrayList<@Nullable TypeRef>();
             for (final var p : k.params()) {
-                types.add((k.vararg() && p.equals(k.params().getLast()) ? Decl.elementType(p) : p.type()));
+                types.add((k.vararg() && java.util.Objects.equals(p, k.params().getLast()) ? Decl.elementType(p) : p.type()));
             }
             final var earlier = taken.putIfAbsent(erasure(types, typeParams) + ((k.vararg() ? "[]" : "")), k.namePos().line());
             if (earlier != null && earlier == 0 && types.isEmpty() && !data) {
@@ -854,7 +854,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     Character.toUpperCase(name.charAt(0)) +
                     name.substring(1) +
                     "`: `Name(...)` creates an object");
-        } else if (name.equals(file.className()) && decl.isPrivate()) {
+        } else if (java.util.Objects.equals(name, file.className()) && decl.isPrivate()) {
             error(decl.namePos(), ErrorCode.SYNTAX, "`" + name + "` is the type of this file and cannot be private");
         } else if (SHADOWED_TYPES.contains(name)) {
             error(decl.namePos(), ErrorCode.RESERVED_NAME, "a type named `" + name + "` would hide the `" + name +
@@ -1373,7 +1373,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
             final var imported = new ArrayList<Decl.Function>();
             for (final var i : file.imports()) {
-                if (i.kind() == Import.Kind.FN && i.simpleName().equals(c.name())) {
+                if (i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), c.name())) {
                     imported.addAll(functionsOfFile(i.name().substring(0, i.name().lastIndexOf('.')), c));
                 }
             }
@@ -1414,7 +1414,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var className = name.substring(dot + 1);
         for (final var sibling : siblings) {
             final var theirs = sibling.packageName();
-            final var same = (packageName == null ? theirs == null : packageName.equals(theirs));
+            final var same = (packageName == null ? theirs == null : java.util.Objects.equals(packageName, theirs));
             if (same && sibling.className().equals(className)) {
                 return functionsNamed(functionsIn(sibling.decls()), c).stream().filter(f -> !f.isPrivate()).toList();
             }
@@ -1431,9 +1431,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var sibling : siblings) {
             final var own = file.packageName();
             final var theirs = sibling.packageName();
-            if ((own == null ? theirs == null : own.equals(theirs))) {
+            if ((own == null ? theirs == null : java.util.Objects.equals(own, theirs))) {
                 for (final var decl : sibling.decls()) {
-                    if (decl.name().equals(name) && isTypeDecl(decl)) {
+                    if (java.util.Objects.equals(decl.name(), name) && isTypeDecl(decl)) {
                         return decl;
                     }
                 }

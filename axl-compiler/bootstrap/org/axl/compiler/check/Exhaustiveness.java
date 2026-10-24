@@ -154,7 +154,7 @@ import org.axl.compiler.ast.TypeRef;
     private static boolean samePackage(SourceFile file, SourceFile other) {
         final var own = file.packageName();
         final var theirs = other.packageName();
-        return (own == null ? theirs == null : own.equals(theirs));
+        return (own == null ? theirs == null : java.util.Objects.equals(own, theirs));
     }
     private static boolean extendsType(Decl decl, String name) {
         return supertypesOf(decl).stream().anyMatch(t -> simpleName(t.name()).equals(name));
