@@ -24,9 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.NavigableMap;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -80,9 +78,6 @@ final class JavaModel {
             "Int", "java.lang.Integer", "Long", "java.lang.Long", "Boolean", "java.lang.Boolean", "Float", "java.lang.Float",
             "Double", "java.lang.Double");
 
-    // Packages of the JDK and of libraries that are not an API to use.
-    private static final List<String> INTERNAL_PACKAGES = List.of("sun.", "com.sun.", "jdk.internal.");
-
     private static final Map<String, String> AXL_NAMES = Map.of("int", "Int", "Integer", "Int", "long", "Long",
             "boolean", "Boolean", "float", "Float", "double", "Double");
 
@@ -110,7 +105,6 @@ final class JavaModel {
     private final List<String> sourcePackages = new ArrayList<>();
     private final Set<String> attributed = new HashSet<>();
     private Set<String> packages;
-    private NavigableMap<String, List<TypeElement>> classIndex;
 
     private JavaModel(JavacTaskImpl task, StandardJavaFileManager files, Iterable<? extends CompilationUnitTree> units,
                       List<GeneratedUnit> generatedUnits) {
@@ -558,26 +552,20 @@ final class JavaModel {
         return elements.getPackageOf(type).getQualifiedName().toString();
     }
 
-    /**
-     * The public classes, not nested ones, of the JDK, the classpath and the sources whose simple name starts with a prefix,
-     * ignoring case. The names are listed once for the model, when first asked for.
-     */
-    List<TypeElement> classesStarting(String prefix) {
-        if (classIndex == null) {
-            classIndex = new TreeMap<>();
-            for (String pkg : packages()) {
-                PackageElement element = INTERNAL_PACKAGES.stream().anyMatch(pkg::startsWith) ? null : elements.getPackageElement(pkg);
-                for (TypeElement type : element == null ? List.<TypeElement>of() : ElementFilter.typesIn(element.getEnclosedElements())) {
-                    String name = type.getSimpleName().toString();
-                    if (!name.contains("$")) {
-                        classIndex.computeIfAbsent(name.toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(type);
-                    }
+    /** The public classes of the packages of the Java sources and the generated code whose simple name starts with a prefix, ignoring case. */
+    List<TypeElement> sourceClassesStarting(String prefix) {
+        String lower = prefix.toLowerCase(Locale.ROOT);
+        List<TypeElement> result = new ArrayList<>();
+        for (String pkg : new TreeSet<>(sourcePackages)) {
+            PackageElement element = elements.getPackageElement(pkg);
+            for (TypeElement type : element == null ? List.<TypeElement>of() : ElementFilter.typesIn(element.getEnclosedElements())) {
+                String name = type.getSimpleName().toString();
+                if (name.toLowerCase(Locale.ROOT).startsWith(lower) && !name.contains("$") && type.getModifiers().contains(Modifier.PUBLIC)) {
+                    result.add(type);
                 }
             }
         }
-        String lower = prefix.toLowerCase(Locale.ROOT);
-        return classIndex.subMap(lower, lower + Character.MAX_VALUE).values().stream().flatMap(List::stream)
-                .filter(t -> t.getModifiers().contains(Modifier.PUBLIC)).toList();
+        return result;
     }
 
     /** A class by its canonical name, such as `app.Tool.Inner`; null if unknown. */

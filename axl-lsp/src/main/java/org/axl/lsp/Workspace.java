@@ -40,6 +40,7 @@ import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.axl.compiler.parse.SourceParser;
+import org.axl.javac.RuntimeClasspath;
 import org.axl.javac.Translation;
 import org.eclipse.lsp4j.Diagnostic;
 import org.eclipse.lsp4j.DiagnosticSeverity;
@@ -85,6 +86,8 @@ final class Workspace {
     private final Map<String, Module> publishedClosed = new HashMap<>();
     private final Map<Module, CachedModel> javaModels = new HashMap<>();
     private final JavaStubs javaStubs = new JavaStubs();
+    // The classes of the JDK and of each classpath, listed once.
+    private final Map<List<Path>, ClassIndex> classIndexes = new HashMap<>();
     // Files that are not open, by path, translated once for each text they have on disk.
     private final Map<Path, Document> closedDocuments = new HashMap<>();
     // Closed files whose translation may have changed with an edit of another file, translated again when compiled.
@@ -154,6 +157,7 @@ final class Workspace {
         closedDocuments.clear();
         outdated.clear();
         javaModels.clear();
+        classIndexes.clear();
         compileErrors.keySet().retainAll(project.modules());
         List<String> stale = publishedClosed.entrySet().stream().filter(e -> !project.modules().contains(e.getValue()))
                 .map(Map.Entry::getKey).toList();
@@ -536,6 +540,15 @@ final class Workspace {
             javaModels.put(module, cached);
         }
         return cached.model();
+    }
+
+    /** The names of the classes of the JDK and the classpath of a module. */
+    ClassIndex classIndex(Module module) {
+        return classIndexes.computeIfAbsent(module.classpath(), classpath -> {
+            List<Path> all = new ArrayList<>(RuntimeClasspath.entries());
+            all.addAll(classpath);
+            return ClassIndex.of(all);
+        });
     }
 
     /** The arguments of a call for choosing an overload, with the types of names that are known. */

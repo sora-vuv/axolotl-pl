@@ -324,7 +324,7 @@ class NavigationTest {
         assertTrue(names.isIncomplete());
         CompletionItem map = itemAt(uri, SHELF, "val index = HashM|", "HashMap");
         assertEquals("java.util.HashMap", map.getDetail());
-        assertEquals("4HashMap", map.getSortText());
+        assertEquals("5HashMap", map.getSortText());
         assertEquals(1, map.getAdditionalTextEdits().size());
         assertEquals("\nimport java.util.HashMap\n", map.getAdditionalTextEdits().getFirst().getNewText());
         assertEquals(new Position(1, 0), map.getAdditionalTextEdits().getFirst().getRange().getStart());

@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
@@ -46,8 +47,9 @@ final class Completions {
     private static final Pattern WORD = Pattern.compile("(\\w*)$");
     private static final String OWN = "1";
     private static final String PACKAGE = "2";
-    private static final String BUILTIN = "3";
-    private static final String LIBRARY = "4";
+    private static final String MODULE = "3";
+    private static final String BUILTIN = "4";
+    private static final String LIBRARY = "5";
 
     private final Workspace workspace;
 
@@ -179,12 +181,25 @@ final class Completions {
         if (typed.isEmpty() || !Character.isUpperCase(typed.charAt(0))) {
             return false;
         }
-        for (TypeElement type : java.classesStarting(typed)) {
+        Map<String, TypeElement> found = new LinkedHashMap<>();
+        java.sourceClassesStarting(typed).forEach(type -> found.put(type.getQualifiedName().toString(), type));
+        Set<String> sources = new HashSet<>(found.keySet());
+        for (String qualified : workspace.classIndex(current.module).startingWith(typed)) {
+            TypeElement type = found.containsKey(qualified) ? null : java.type(qualified);
+            if (type != null && type.getModifiers().contains(Modifier.PUBLIC)) {
+                found.put(qualified, type);
+            }
+        }
+        // Classes of one name in several packages are all offered, each with the import that names it.
+        Set<String> taken = new HashSet<>(declared);
+        for (TypeElement type : found.values()) {
             String name = type.getSimpleName().toString();
             String owner = java.packageOf(type);
             boolean visible = owner.equals("java.lang") || owner.equals("axl.lang") || owner.equals(pkg);
-            if (declared.add(name)) {
-                items.add(classItem(type, visible ? BUILTIN : LIBRARY, visible ? null : importEdit(current, type.getQualifiedName().toString())));
+            if (!taken.contains(name)) {
+                String rank = visible ? BUILTIN : sources.contains(type.getQualifiedName().toString()) ? MODULE : LIBRARY;
+                items.add(classItem(type, rank, visible ? null : importEdit(current, type.getQualifiedName().toString())));
+                declared.add(name);
             }
         }
         return true;
