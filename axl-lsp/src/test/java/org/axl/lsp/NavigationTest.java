@@ -182,6 +182,7 @@ class NavigationTest {
         assertEquals(List.of(placeOf("Expr.axl", EXPR, "val |op")), definitionsAt(uses, USES, "e.|op"));
         assertEquals(List.of(placeOf("Expr.axl", EXPR, "val |right")), definitionsAt(uses, USES, "made.|right"));
         assertTrue(insertsAt(uses, USES, "b.|left").containsAll(List.of("left", "op", "right")));
+        assertTrue(insertsAt(uses, USES, "Expr.|Binary)").containsAll(List.of("Binary", "Num")));
         assertContains(hoverAt(uses, USES, "Expr.|Binary)"), "data class Binary(val left: Expr");
         assertContains(hoverAt(uses, USES, "|Expr.Binary)"), "sealed interface Expr");
         assertEquals(List.of(placeOf("Expr.axl", EXPR, "class |Binary")), definitionsAt(uses, USES, "Expr.|Binary)"));
@@ -197,6 +198,11 @@ class NavigationTest {
         assertEquals(left, referencesAt(expr, EXPR, "val |left"));
         assertEquals(List.of(placeOf("Expr.axl", EXPR, "val |op"), placeOf("Uses.axl", USES, "e.|op")), referencesAt(expr, EXPR, "val |op"));
         assertEquals(left.stream().map(l -> l + "=lhs").sorted().toList(), renamedAt(expr, EXPR, "val |left", "lhs"));
+        List<String> binary = List.of(placeOf("Expr.axl", EXPR, "class |Binary"), placeOf("Uses.axl", USES, "b: Expr.|Binary)"),
+                placeOf("Uses.axl", USES, "is Expr.|Binary)"), placeOf("Uses.axl", USES, "-> Expr.|Binary {"),
+                placeOf("Uses.axl", USES, "= Expr.|Binary(Num"));
+        assertEquals(binary, referencesAt(expr, EXPR, "class |Binary"));
+        assertEquals(binary.stream().map(l -> l + "=Infix").sorted().toList(), renamedAt(expr, EXPR, "class |Binary", "Infix"));
     }
 
     @Test
