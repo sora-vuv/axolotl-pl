@@ -1,0 +1,13 @@
+package com.auth0.jwt
+
+/** The algorithm used to sign a JWT. */
+val ALGORITHM = "alg"
+
+/** The content type of the JWT. */
+val CONTENT_TYPE = "cty"
+
+/** The media type of the JWT. */
+val TYPE = "typ"
+
+/** The key ID of a JWT used to specify the key for signature validation. */
+val KEY_ID = "kid"

@@ -1,0 +1,32 @@
+package com.auth0.jwt.algorithms
+
+import fn org.hamcrest.MatcherAssert.assertThat
+import fn org.hamcrest.Matchers.`is`
+import fn org.hamcrest.Matchers.emptyString
+import fn org.hamcrest.Matchers.not
+import fn org.junit.Assert.fail
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+import java.util.regex.Pattern
+
+private val authHeaderPattern = Pattern.compile("^([\\w-]+)\\.([\\w-]+)\\.([\\w-]+)")
+
+fn asJWT(algorithm: Algorithm, header: String, payload: String) -> String {
+    val signatureBytes = algorithm.sign(header.getBytes(StandardCharsets.UTF_8), payload.getBytes(StandardCharsets.UTF_8))
+    val jwtSignature = Base64.getUrlEncoder().withoutPadding().encodeToString(signatureBytes)
+    return String.format("%s.%s.%s", header, payload, jwtSignature)
+}
+
+fn assertSignatureValue(jwt: String, expectedSignature: String) {
+    val jwtSignature = jwt.substring(jwt.lastIndexOf('.') + 1)
+    assertThat(jwtSignature, `is`(expectedSignature))
+}
+
+fn assertSignaturePresent(jwt: String) {
+    val matcher = authHeaderPattern.matcher(jwt)
+    if (!matcher.find() || matcher.groupCount() < 3) {
+        fail("No signature present in " + jwt)
+    }
+
+    assertThat(matcher.group(3), not(`is`(emptyString())))
+}

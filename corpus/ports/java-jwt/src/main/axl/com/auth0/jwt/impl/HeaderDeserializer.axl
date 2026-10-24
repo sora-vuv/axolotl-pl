@@ -1,0 +1,36 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.HeaderParams
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.interfaces.Header
+import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.deser.std.StdDeserializer
+import java.util.Map
+
+/** Parses a JSON object into a Header. */
+class HeaderDeserializer : StdDeserializer<Header>(Header.class) {
+
+    fn deserialize(p: JsonParser, ctxt: DeserializationContext) -> Header {
+        val codec = p.getCodec()!!
+        val tree: Map<String, JsonNode> = codec.readValue(p, TypeReference<Map<String, JsonNode>>() {})
+            ?: throw JWTDecodeException("Parsing the Header's JSON resulted on a Null map")
+
+        val algorithm = getString(tree, HeaderParams.ALGORITHM)
+        val type = getString(tree, HeaderParams.TYPE)
+        val contentType = getString(tree, HeaderParams.CONTENT_TYPE)
+        val keyId = getString(tree, HeaderParams.KEY_ID)
+
+        return BasicHeader(algorithm, type, contentType, keyId, tree, codec)
+    }
+
+    fn getString(tree: Map<String, JsonNode>, claimName: String) -> String? {
+        val node = tree.get(claimName)
+        if (node == null || node.isNull()) {
+            return null
+        }
+        return node.asText(null)
+    }
+}

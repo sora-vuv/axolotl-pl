@@ -1,0 +1,7 @@
+package com.auth0.jwt.interfaces
+
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+
+/** Provides the Public and Private RSA Keys. */
+interface RSAKeyProvider : KeyProvider<RSAPublicKey, RSAPrivateKey>

@@ -1,0 +1,26 @@
+package com.auth0.jwt.interfaces
+
+import java.security.PrivateKey
+import java.security.PublicKey
+
+/**
+ * Generic Public/Private Key provider.
+ *
+ * @param U the Public Key type
+ * @param R the Private Key type
+ */
+interface KeyProvider<U : PublicKey, R : PrivateKey> {
+    /**
+     * Getter for the Public Key instance with the given id. Used to verify the signature on the JWT verification stage.
+     *
+     * @param keyId the Key Id specified in the Token's Header or null if none is available.
+     * @return the Public Key instance
+     */
+    fn getPublicKeyById(keyId: String?) -> U?
+
+    /** Getter for the Private Key instance. Used to sign the content on the JWT signing stage. */
+    fn getPrivateKey() -> R?
+
+    /** Getter for the Id of the Private Key used to sign the tokens, or null if it's not specified. */
+    fn getPrivateKeyId() -> String?
+}

@@ -1,0 +1,311 @@
+package com.auth0.jwt.algorithms
+
+import com.auth0.jwt.JWT
+import com.auth0.jwt.exceptions.SignatureGenerationException
+import com.auth0.jwt.exceptions.SignatureVerificationException
+import com.auth0.jwt.interfaces.DecodedJWT
+import fn org.hamcrest.MatcherAssert.assertThat
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.asJWT
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.assertSignaturePresent
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.assertSignatureValue
+import fn org.hamcrest.Matchers.`is`
+import fn org.hamcrest.Matchers.isA
+import fn org.hamcrest.Matchers.nullValue
+import fn org.junit.Assert.assertArrayEquals
+import fn org.mockito.ArgumentMatchers.any
+import fn org.mockito.ArgumentMatchers.anyString
+import fn org.mockito.Mockito.`when`
+import fn org.mockito.Mockito.mock
+import fn com.auth0.jwt.TestSupport.bytes
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets
+import java.security.InvalidKeyException
+import java.security.NoSuchAlgorithmException
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExpectedException
+
+
+    // Sign
+
+private val HS256Header = "eyJhbGciOiJIUzI1NiJ9"
+private val HS384Header = "eyJhbGciOiJIUzM4NCJ9"
+private val HS512Header = "eyJhbGciOiJIUzUxMiJ9"
+private val auth0IssPayload = "eyJpc3MiOiJhdXRoMCJ9"
+
+class HMACAlgorithmTest {
+    @Rule
+    val exception: ExpectedException = ExpectedException.none()
+
+    // Verify
+
+    @Test
+    fn shouldGetStringBytes() {
+        val text = "abcdef123456!@#$%^"
+        val expectedBytes = text.getBytes(StandardCharsets.UTF_8)
+        assertArrayEquals(expectedBytes, HMACAlgorithm.getSecretBytes(text))
+    }
+
+    @Test
+    fn shouldCopyTheReceivedSecretArray() {
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        val secretArray = "secret".getBytes(Charset.defaultCharset())
+        val algorithmString = Algorithm.HMAC256(secretArray)
+
+        val decoded = JWT.decode(jwt)
+        algorithmString.verify(decoded)
+        ByteBuffer.wrap(secretArray).put(0, ByteBuffer.wrap(secretArray).get(1))
+        algorithmString.verify(decoded)
+    }
+
+    @Test
+    fn shouldPassHMAC256Verification() {
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        val algorithmString = Algorithm.HMAC256("secret")
+        val algorithmBytes = Algorithm.HMAC256("secret".getBytes(StandardCharsets.UTF_8))
+        val decoded = JWT.decode(jwt)
+        algorithmString.verify(decoded)
+        algorithmBytes.verify(decoded)
+    }
+
+    @Test
+    fn shouldFailHMAC256VerificationWithInvalidSecretString() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: HmacSHA256")
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        val algorithm = Algorithm.HMAC256("not_real_secret")
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailHMAC256VerificationWithInvalidSecretBytes() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: HmacSHA256")
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        val algorithm = Algorithm.HMAC256("not_real_secret".getBytes(StandardCharsets.UTF_8))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassHMAC384Verification() {
+        val jwt = "eyJhbGciOiJIUzM4NCIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.uztpK_wUMYJhrRv8SV-1LU4aPnwl-EM1q-wJnqgyb5DHoDteP6lN_gE1xnZJH5vw"
+        val algorithmString = Algorithm.HMAC384("secret")
+        val algorithmBytes = Algorithm.HMAC384("secret".getBytes(StandardCharsets.UTF_8))
+        val decoded = JWT.decode(jwt)
+        algorithmString.verify(decoded)
+        algorithmBytes.verify(decoded)
+    }
+
+    @Test
+    fn shouldFailHMAC384VerificationWithInvalidSecretString() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: HmacSHA384")
+        val jwt = "eyJhbGciOiJIUzM4NCIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.uztpK_wUMYJhrRv8SV-1LU4aPnwl-EM1q-wJnqgyb5DHoDteP6lN_gE1xnZJH5vw"
+        val algorithm = Algorithm.HMAC384("not_real_secret")
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailHMAC384VerificationWithInvalidSecretBytes() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: HmacSHA384")
+        val jwt = "eyJhbGciOiJIUzM4NCIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.uztpK_wUMYJhrRv8SV-1LU4aPnwl-EM1q-wJnqgyb5DHoDteP6lN_gE1xnZJH5vw"
+        val algorithm = Algorithm.HMAC384("not_real_secret".getBytes(StandardCharsets.UTF_8))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassHMAC512Verification() {
+        val jwt = "eyJhbGciOiJIUzUxMiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.VUo2Z9SWDV-XcOc_Hr6Lff3vl7L9e5Vb8ThXpmGDFjHxe3Dr1ZBmUChYF-xVA7cAdX1P_D4ZCUcsv3IefpVaJw"
+        val algorithmString = Algorithm.HMAC512("secret")
+        val algorithmBytes = Algorithm.HMAC512("secret".getBytes(StandardCharsets.UTF_8))
+        val decoded = JWT.decode(jwt)
+        algorithmString.verify(decoded)
+        algorithmBytes.verify(decoded)
+    }
+
+    @Test
+    fn shouldFailHMAC512VerificationWithInvalidSecretString() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: HmacSHA512")
+        val jwt = "eyJhbGciOiJIUzUxMiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.VUo2Z9SWDV-XcOc_Hr6Lff3vl7L9e5Vb8ThXpmGDFjHxe3Dr1ZBmUChYF-xVA7cAdX1P_D4ZCUcsv3IefpVaJw"
+        val algorithm = Algorithm.HMAC512("not_real_secret")
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailHMAC512VerificationWithInvalidSecretBytes() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: HmacSHA512")
+        val jwt = "eyJhbGciOiJIUzUxMiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.VUo2Z9SWDV-XcOc_Hr6Lff3vl7L9e5Vb8ThXpmGDFjHxe3Dr1ZBmUChYF-xVA7cAdX1P_D4ZCUcsv3IefpVaJw"
+        val algorithm = Algorithm.HMAC512("not_real_secret".getBytes(StandardCharsets.UTF_8))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnVerifyWhenSignatureAlgorithmDoesNotExists() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: some-alg")
+        exception.expectCause(isA(NoSuchAlgorithmException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.verifySignatureFor(anyString(), any(ByteArray.class), any(String.class), any(String.class), any(ByteArray.class)))
+                .thenThrow(NoSuchAlgorithmException.class)
+
+        val algorithm = HMACAlgorithm(crypto, "some-alg", "some-algorithm", "secret".getBytes(StandardCharsets.UTF_8))
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnVerifyWhenTheSecretIsInvalid() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: some-alg")
+        exception.expectCause(isA(InvalidKeyException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.verifySignatureFor(anyString(), any(ByteArray.class), any(String.class), any(String.class), any(ByteArray.class)))
+                .thenThrow(InvalidKeyException.class)
+
+        val algorithm = HMACAlgorithm(crypto, "some-alg", "some-algorithm", "secret".getBytes(StandardCharsets.UTF_8))
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoHMAC256SigningWithBytes() {
+        val algorithm = Algorithm.HMAC256("secret".getBytes(StandardCharsets.UTF_8))
+
+        val jwt = asJWT(algorithm, HS256Header, auth0IssPayload)
+        val expectedSignature = "s69x7Mmu4JqwmdxiK6sesALO7tcedbFsKEEITUxw9ho"
+
+        assertSignaturePresent(jwt)
+        assertSignatureValue(jwt, expectedSignature)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoHMAC384SigningWithBytes() {
+        val algorithm = Algorithm.HMAC384("secret".getBytes(StandardCharsets.UTF_8))
+
+        val jwt = asJWT(algorithm, HS384Header, auth0IssPayload)
+        val expectedSignature = "4-y2Gxz_foN0jAOFimmBPF7DWxf4AsjM20zxNkHg8Zah5Q64G42P9GfjmUp4Hldt"
+
+        assertSignaturePresent(jwt)
+        assertSignatureValue(jwt, expectedSignature)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoHMAC512SigningWithBytes() {
+        val algorithm = Algorithm.HMAC512("secret".getBytes(StandardCharsets.UTF_8))
+
+        val jwt = asJWT(algorithm, HS512Header, auth0IssPayload)
+        val expectedSignature = "OXWyxmf-VcVo8viOiTFfLaEy6mrQqLEos5R82Xsx8mtFxQadJAQ1aVniIWN8qT2GNE_pMQPcdzk4x7Cqxsp1dw"
+
+        assertSignaturePresent(jwt)
+        assertSignatureValue(jwt, expectedSignature)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoHMAC256SigningWithString() {
+        val algorithm = Algorithm.HMAC256("secret")
+
+        val jwt = asJWT(algorithm, HS256Header, auth0IssPayload)
+        val expectedSignature = "s69x7Mmu4JqwmdxiK6sesALO7tcedbFsKEEITUxw9ho"
+
+        assertSignaturePresent(jwt)
+        assertSignatureValue(jwt, expectedSignature)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoHMAC384SigningWithString() {
+        val algorithm = Algorithm.HMAC384("secret")
+
+        val jwt = asJWT(algorithm, HS384Header, auth0IssPayload)
+        val expectedSignature = "4-y2Gxz_foN0jAOFimmBPF7DWxf4AsjM20zxNkHg8Zah5Q64G42P9GfjmUp4Hldt"
+
+        assertSignaturePresent(jwt)
+        assertSignatureValue(jwt, expectedSignature)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoHMAC512SigningWithString() {
+        val algorithm = Algorithm.HMAC512("secret")
+
+        val jwt = asJWT(algorithm ,HS512Header, auth0IssPayload)
+        val expectedSignature = "OXWyxmf-VcVo8viOiTFfLaEy6mrQqLEos5R82Xsx8mtFxQadJAQ1aVniIWN8qT2GNE_pMQPcdzk4x7Cqxsp1dw"
+
+        assertSignaturePresent(jwt)
+        assertSignatureValue(jwt, expectedSignature)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnSignWhenSignatureAlgorithmDoesNotExists() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: some-algorithm")
+        exception.expectCause(isA(NoSuchAlgorithmException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.createSignatureFor(anyString(), any(ByteArray.class), any(ByteArray.class), any(ByteArray.class)))
+                .thenThrow(NoSuchAlgorithmException.class)
+
+        val algorithm = HMACAlgorithm(crypto, "some-alg", "some-algorithm", "secret".getBytes(StandardCharsets.UTF_8))
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldThrowOnSignWhenTheSecretIsInvalid() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: some-algorithm")
+        exception.expectCause(isA(InvalidKeyException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.createSignatureFor(anyString(), any(ByteArray.class), any(ByteArray.class), any(ByteArray.class)))
+                .thenThrow(InvalidKeyException.class)
+
+        val algorithm = HMACAlgorithm(crypto, "some-alg", "some-algorithm", "secret".getBytes(StandardCharsets.UTF_8))
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldReturnNullSigningKeyId() {
+        assertThat(Algorithm.HMAC256("secret").getSigningKeyId(), `is`(nullValue()))
+    }
+
+    @Test
+    fn shouldBeEqualSignatureMethodResults() {
+        val algorithm = Algorithm.HMAC256("secret")
+
+        val header = bytes(0x00, 0x01, 0x02)
+        val payload = bytes(0x04, 0x05, 0x06)
+
+        val bout = ByteArrayOutputStream()
+        bout.write(header)
+        bout.write('.')
+        bout.write(payload)
+
+        assertThat(algorithm.sign(bout.toByteArray()), `is`(algorithm.sign(header, payload)))
+    }
+
+
+    @Test
+    fn shouldThrowWhenSignatureNotValidBase64() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectCause(isA(IllegalArgumentException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.verifySignatureFor(anyString(), any(ByteArray.class), any(String.class), any(String.class), any(ByteArray.class)))
+                .thenThrow(NoSuchAlgorithmException.class)
+
+        val algorithm = HMACAlgorithm(crypto, "some-alg", "some-algorithm", "secret".getBytes(StandardCharsets.UTF_8))
+        val jwt = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWm+i903JuUoDRZDBPB7HwkS4nVyWH1M"
+        algorithm.verify(JWT.decode(jwt))
+    }
+}

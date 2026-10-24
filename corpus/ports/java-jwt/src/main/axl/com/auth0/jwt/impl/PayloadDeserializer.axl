@@ -1,0 +1,96 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.RegisteredClaims
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.interfaces.Payload
+import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.core.ObjectCodec
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.DeserializationContext
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.deser.std.StdDeserializer
+import java.time.DateTimeException
+import java.time.Instant
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.Map
+
+/** Parses a JSON object into a Payload. */
+class PayloadDeserializer : StdDeserializer<Payload>(Payload.class) {
+
+    fn deserialize(p: JsonParser, ctxt: DeserializationContext) -> Payload {
+        val codec = p.getCodec()!!
+        val tree: Map<String, JsonNode> = codec.readValue(p, TypeReference<Map<String, JsonNode>>() {})
+            ?: throw JWTDecodeException("Parsing the Payload's JSON resulted on a Null map")
+
+        val issuer = getString(tree, RegisteredClaims.ISSUER)
+        val subject = getString(tree, RegisteredClaims.SUBJECT)
+        val audience = getStringOrArray(codec, tree, RegisteredClaims.AUDIENCE)
+        val expiresAt = getInstantFromSeconds(tree, RegisteredClaims.EXPIRES_AT)
+        val notBefore = getInstantFromSeconds(tree, RegisteredClaims.NOT_BEFORE)
+        val issuedAt = getInstantFromSeconds(tree, RegisteredClaims.ISSUED_AT)
+        val jwtId = getString(tree, RegisteredClaims.JWT_ID)
+
+        return PayloadImpl(issuer, subject, audience, expiresAt, notBefore, issuedAt, jwtId, tree, codec)
+    }
+
+    @Throws(JWTDecodeException.class)
+    fn getStringOrArray(codec: ObjectCodec, tree: Map<String, JsonNode>, claimName: String) -> List<String?>? {
+        val node = tree.get(claimName)
+        if (node == null || node.isNull() || !(node.isArray() || node.isTextual())) {
+            return null
+        }
+        if (node.isTextual()) {
+            return Collections.singletonList(node.asText())
+        }
+        val list = ArrayList<String?>(node.size())
+        for (i in 0 until node.size()) {
+            list.add(attempt codec.treeToValue(node.get(i), String.class) else e: JsonProcessingException ->
+                throw JWTDecodeException("Couldn't map the Claim's array contents to String", e))
+        }
+        return list
+    }
+
+    fn getInstantFromSeconds(tree: Map<String, JsonNode>, claimName: String) -> Instant? {
+        val node = tree.get(claimName)
+        if (node == null || node.isNull()) {
+            return null
+        }
+
+        // A NumericDate per RFC 7519 is a JSON number and may be written in scientific notation
+        // (for example 1.7e9). Split the two failure modes so the thrown error is accurate: a
+        // genuinely non-numeric value, versus a numeric value that is out of the range a long can
+        // hold (such as 1.733162101e+26). Previously both produced "non-numeric date value", which
+        // is wrong for the second case and made large/scientific values look unsupported.
+        if (!node.isNumber()) {
+            throw JWTDecodeException(String.format("The claim '%s' contained a non-numeric date value.", claimName))
+        }
+        if (!node.canConvertToLong()) {
+            throw JWTDecodeException(
+                String.format(
+                    "The claim '%s' value (%s) is out of the range representable as a NumericDate.",
+                    claimName, node.asText()
+                )
+            )
+        }
+        val epochSecond = node.asLong()
+        return attempt Instant.ofEpochSecond(epochSecond) else e: DateTimeException ->
+            throw JWTDecodeException(
+                String.format(
+                    "The claim '%s' value (%s) is outside the valid Instant epoch-second range.",
+                    claimName, epochSecond
+                ),
+                e
+            )
+    }
+
+    fn getString(tree: Map<String, JsonNode>, claimName: String) -> String? {
+        val node = tree.get(claimName)
+        if (node == null || node.isNull()) {
+            return null
+        }
+        return node.asText(null)
+    }
+}

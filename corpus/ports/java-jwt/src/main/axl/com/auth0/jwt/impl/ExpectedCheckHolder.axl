@@ -1,0 +1,13 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.DecodedJWT
+
+/** Holds the claim name and the check that is executed against that claim while verifying a JWT. */
+interface ExpectedCheckHolder {
+    /** Returns the claim name to be verified. */
+    fn getClaimName() -> String
+
+    /** Verifies the claim value against the check and returns whether it is valid. */
+    fn verify(claim: Claim, decodedJWT: DecodedJWT) -> Boolean
+}

@@ -1,0 +1,528 @@
+package com.auth0.jwt
+
+import com.auth0.jwt.algorithms.Algorithm
+import com.auth0.jwt.exceptions.JWTCreationException
+import com.auth0.jwt.exceptions.SignatureGenerationException
+import com.auth0.jwt.impl.HeaderClaimsHolder
+import com.auth0.jwt.impl.HeaderSerializer
+import com.auth0.jwt.impl.PayloadClaimsHolder
+import com.auth0.jwt.impl.PayloadSerializer
+import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.MapperFeature
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.databind.module.SimpleModule
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.Base64
+import java.util.Date
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+
+private val module: SimpleModule = createModule()
+
+private val mapper: ObjectMapper = JsonMapper.builder()
+    .configure(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY, true)
+    .build()
+    .registerModule(module)
+
+private fn createModule() -> SimpleModule {
+    val module = SimpleModule()
+    module.addSerializer(PayloadClaimsHolder.class, PayloadSerializer())
+    module.addSerializer(HeaderClaimsHolder.class, HeaderSerializer())
+    return module
+}
+
+/**
+ * The JWTCreator class holds the sign method to generate a complete JWT (with Signature) from a given Header and Payload content.
+ *
+ * The JWTCreator instance is not thread safe. If you need to create multiple JWTs, make sure you are using a new instance of this class for each token.
+ */
+class JWTCreator private constructor(
+    private val algorithm: Algorithm,
+    private val headerClaims: Map<String, Object?>,
+    private val payloadClaims: Map<String, Object?>
+) {
+    private val headerJson: String = write(HeaderClaimsHolder(headerClaims))
+    private val payloadJson: String = write(PayloadClaimsHolder(payloadClaims))
+
+    @Throws(SignatureGenerationException.class)
+    private fn sign() -> String {
+        val header = Base64.getUrlEncoder().withoutPadding().encodeToString(headerJson.getBytes(StandardCharsets.UTF_8))
+        val payload = Base64.getUrlEncoder().withoutPadding().encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8))
+        val signatureBytes = algorithm.sign(header.getBytes(StandardCharsets.UTF_8), payload.getBytes(StandardCharsets.UTF_8))
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(signatureBytes)
+        return String.format("%s.%s.%s", header, payload, signature)
+    }
+}
+
+private fn write(holder: Object) -> String =
+    attempt mapper.writeValueAsString(holder) else e: JsonProcessingException ->
+        throw JWTCreationException("Some of the Claims couldn't be converted to a valid JSON format.", e)
+
+fn init() -> JWTCreator.Builder = Builder()
+
+/**
+ * The Builder class holds the Claims that defines the JWT to be created.
+ */
+class Builder() {
+    private val payloadClaims: Map<String, Object?> = LinkedHashMap<String, Object?>()
+    private val headerClaims: Map<String, Object?> = LinkedHashMap<String, Object?>()
+
+    /**
+     * Add specific Claims to set as the Header.
+     * If provided map is null then nothing is changed
+     * If provided map contains a claim with null value then that claim will be removed from the header
+     *
+     * @param headerClaims the values to use as Claims in the token's Header.
+     * @return this same Builder instance.
+     */
+    fn withHeader(headerClaims: Map<String, Object?>?) -> Builder {
+        if (headerClaims == null) {
+            return this
+        }
+        for (entry in headerClaims.entrySet()) {
+            val value = entry.getValue()
+            if (value == null) {
+                this.headerClaims.remove(entry.getKey())
+            } else {
+                this.headerClaims.put(entry.getKey(), value)
+            }
+        }
+        return this
+    }
+
+    /**
+     * Add specific Claims to set as the Header.
+     * If provided json is null then nothing is changed
+     * If provided json contains a claim with null value then that claim will be removed from the header
+     *
+     * @param headerClaimsJson the values to use as Claims in the token's Header.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if json value has invalid structure.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withHeader(headerClaimsJson: String?) -> Builder {
+        if (headerClaimsJson == null) {
+            return this
+        }
+        val claims = attempt mapper.readValue(headerClaimsJson, TypeReference<LinkedHashMap<String, Object>>() {}) else e: JsonProcessingException ->
+            throw IllegalArgumentException("Invalid header JSON", e)
+        return withHeader(if (claims == null) null else LinkedHashMap<String, Object?>(claims))
+    }
+
+    /**
+     * Add a specific Key Id ("kid") claim to the Header.
+     * If the {@link Algorithm} used to sign this token was instantiated with a KeyProvider, the 'kid' value will be taken from that provider and this value will be ignored.
+     *
+     * @param keyId the Key Id value.
+     * @return this same Builder instance.
+     */
+    fn withKeyId(keyId: String?) -> Builder {
+        this.headerClaims.put(HeaderParams.KEY_ID, keyId)
+        return this
+    }
+
+    /**
+     * Add a specific Issuer ("iss") claim to the Payload.
+     *
+     * @param issuer the Issuer value.
+     * @return this same Builder instance.
+     */
+    fn withIssuer(issuer: String?) -> Builder {
+        addClaim(RegisteredClaims.ISSUER, issuer)
+        return this
+    }
+
+    /**
+     * Add a specific Subject ("sub") claim to the Payload.
+     *
+     * @param subject the Subject value.
+     * @return this same Builder instance.
+     */
+    fn withSubject(subject: String?) -> Builder {
+        addClaim(RegisteredClaims.SUBJECT, subject)
+        return this
+    }
+
+    /**
+     * Add a specific Audience ("aud") claim to the Payload.
+     *
+     * @param audience the Audience value.
+     * @return this same Builder instance.
+     */
+    fn withAudience(vararg audience: String?) -> Builder {
+        addClaim(RegisteredClaims.AUDIENCE, audience)
+        return this
+    }
+
+    /**
+     * Add a specific Expires At ("exp") claim to the Payload.
+     *
+     * @param expiresAt the Expires At value.
+     * @return this same Builder instance.
+     */
+    fn withExpiresAt(expiresAt: Date?) -> Builder {
+        addClaim(RegisteredClaims.EXPIRES_AT, expiresAt)
+        return this
+    }
+
+    /**
+     * Add a specific Expires At ("exp") claim to the Payload.
+     *
+     * @param expiresAt the Expires At value.
+     * @return this same Builder instance.
+     */
+    fn withExpiresAt(expiresAt: Instant?) -> Builder {
+        addClaim(RegisteredClaims.EXPIRES_AT, expiresAt)
+        return this
+    }
+
+    /**
+     * Add a specific Not Before ("nbf") claim to the Payload.
+     *
+     * @param notBefore the Not Before value.
+     * @return this same Builder instance.
+     */
+    fn withNotBefore(notBefore: Date?) -> Builder {
+        addClaim(RegisteredClaims.NOT_BEFORE, notBefore)
+        return this
+    }
+
+    /**
+     * Add a specific Not Before ("nbf") claim to the Payload.
+     *
+     * @param notBefore the Not Before value.
+     * @return this same Builder instance.
+     */
+    fn withNotBefore(notBefore: Instant?) -> Builder {
+        addClaim(RegisteredClaims.NOT_BEFORE, notBefore)
+        return this
+    }
+
+    /**
+     * Add a specific Issued At ("iat") claim to the Payload.
+     *
+     * @param issuedAt the Issued At value.
+     * @return this same Builder instance.
+     */
+    fn withIssuedAt(issuedAt: Date?) -> Builder {
+        addClaim(RegisteredClaims.ISSUED_AT, issuedAt)
+        return this
+    }
+
+    /**
+     * Add a specific Issued At ("iat") claim to the Payload.
+     *
+     * @param issuedAt the Issued At value.
+     * @return this same Builder instance.
+     */
+    fn withIssuedAt(issuedAt: Instant?) -> Builder {
+        addClaim(RegisteredClaims.ISSUED_AT, issuedAt)
+        return this
+    }
+
+    /**
+     * Add a specific JWT Id ("jti") claim to the Payload.
+     *
+     * @param jwtId the Token Id value.
+     * @return this same Builder instance.
+     */
+    fn withJWTId(jwtId: String?) -> Builder {
+        addClaim(RegisteredClaims.JWT_ID, jwtId)
+        return this
+    }
+
+    /**
+     * Add a custom Claim value.
+     *
+     * @param name  the Claim's name.
+     * @param value the Claim's value.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Boolean?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /** Add a custom Claim value. */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Int?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /** Add a custom Claim value. */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Long?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /** Add a custom Claim value. */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Double?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /** Add a custom Claim value. */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: String?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /** Add a custom Claim value. */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Date?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /** Add a custom Claim value. */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Instant?) -> Builder {
+        assertNonNull(name)
+        addClaim(name, value)
+        return this
+    }
+
+    /**
+     * Add a custom Map Claim with the given items.
+     *
+     * @param name the Claim's name.
+     * @param map  the Claim's key-values.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null, or if the map contents does not validate.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim<V>(name: String, map: Map<String, V>?) -> Builder {
+        assertNonNull(name)
+        // validate map contents
+        if (map != null && !validateMap(map)) {
+            throw IllegalArgumentException("Expected map containing Map, List, Boolean, Integer, Long, Double, String and Date")
+        }
+        addClaim(name, map)
+        return this
+    }
+
+    /**
+     * Add a custom List Claim with the given items.
+     *
+     * @param name the Claim's name.
+     * @param list the Claim's list of values.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null, or if the list contents does not validate.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withClaim<E>(name: String, list: List<E>?) -> Builder {
+        assertNonNull(name)
+        // validate list contents
+        if (list != null && !validateList(list)) {
+            throw IllegalArgumentException("Expected list containing Map, List, Boolean, Integer, Long, Double, String and Date")
+        }
+        addClaim(name, list)
+        return this
+    }
+
+    /**
+     * Add a custom Claim with a null value.
+     *
+     * @param name the Claim's name.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withNullClaim(name: String) -> Builder {
+        assertNonNull(name)
+        addClaim(name, null)
+        return this
+    }
+
+    /**
+     * Add a custom Array Claim with the given items.
+     *
+     * @param name  the Claim's name.
+     * @param items the Claim's items.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withArrayClaim(name: String, vararg items: String?) -> Builder = withArrayClaimItems(name, items)
+
+    /**
+     * Add a custom Array Claim with the given items.
+     *
+     * @param name  the Claim's name.
+     * @param items the Claim's items.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withArrayClaim(name: String, vararg items: Int?) -> Builder = withArrayClaimItems(name, items)
+
+    /**
+     * Add a custom Array Claim with the given items.
+     *
+     * @param name  the Claim's name.
+     * @param items the Claim's items.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the name is null.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withArrayClaim(name: String, vararg items: Long?) -> Builder = withArrayClaimItems(name, items)
+
+    private fn withArrayClaimItems(name: String, items: List<*>) -> Builder {
+        assertNonNull(name)
+        addClaim(name, items)
+        return this
+    }
+
+    /**
+     * Add specific Claims to set as the Payload. If the provided map is null then nothing is changed.
+     *
+     * @param payloadClaims the values to use as Claims in the token's payload.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if any of the claim keys or null or its value is not of a supported type.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withPayload<V>(payloadClaims: Map<String, V>?) -> Builder {
+        if (payloadClaims == null) {
+            return this
+        }
+        if (!validatePayload(payloadClaims)) {
+            throw IllegalArgumentException("Claim values must only be of types Map, List, Boolean, Integer, Long, Double, String, Date, Instant, and Null")
+        }
+        // add claims only after validating all claims so as not to corrupt the claims map of this builder
+        for (entry in payloadClaims.entrySet()) {
+            addClaim(entry.getKey(), entry.getValue())
+        }
+        return this
+    }
+
+    /**
+     * Add specific Claims to set as the Payload. If the provided json is null then nothing is changed.
+     *
+     * @param payloadClaimsJson the values to use as Claims in the token's payload.
+     * @return this same Builder instance.
+     * @throws IllegalArgumentException if the provided json is not valid json, or if any of the claim keys or null or its value is not of a supported type.
+     */
+    @Throws(IllegalArgumentException.class)
+    fn withPayload(payloadClaimsJson: String?) -> Builder {
+        if (payloadClaimsJson == null) {
+            return this
+        }
+        val claims = attempt mapper.readValue(payloadClaimsJson, TypeReference<LinkedHashMap<String, Object>>() {}) else e: JsonProcessingException ->
+            throw IllegalArgumentException("Invalid payload JSON", e)
+        return withPayload(claims)
+    }
+
+    private fn validatePayload<V>(payload: Map<String, V>) -> Boolean {
+        for (entry in payload.entrySet()) {
+            val key = entry.getKey()
+            assertNonNull(key)
+            val value = entry.getValue()
+            if (value is List && !validateList(value)) {
+                return false
+            } else if (value is Map && !validateMap(value)) {
+                return false
+            } else if (!isSupportedType(value)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Creates a new JWT and signs is with the given algorithm.
+     *
+     * @param algorithm used to sign the JWT
+     * @return a new JWT token
+     * @throws IllegalArgumentException if the provided algorithm is null.
+     * @throws JWTCreationException     if the claims could not be converted to a valid JSON or there was a problem with the signing key.
+     */
+    @Throws({ IllegalArgumentException.class, JWTCreationException.class })
+    fn sign(algorithm: Algorithm?) -> String {
+        if (algorithm == null) {
+            throw IllegalArgumentException("The Algorithm cannot be null.")
+        }
+        headerClaims.put(HeaderParams.ALGORITHM, algorithm.getName())
+        if (!headerClaims.containsKey(HeaderParams.TYPE)) {
+            headerClaims.put(HeaderParams.TYPE, "JWT")
+        }
+        val signingKeyId = algorithm.getSigningKeyId()
+        if (signingKeyId != null) {
+            withKeyId(signingKeyId)
+        }
+        return JWTCreator(algorithm, headerClaims, payloadClaims).sign()
+    }
+
+    // Checks the name before the parameter check of the compiler does, which would throw a NullPointerException.
+    private fn assertNonNull(name: String?) -> String {
+        if (name == null) {
+            throw IllegalArgumentException("The Custom Claim's name can't be null.")
+        }
+        return name
+    }
+
+    private fn addClaim(name: String, value: Object?) {
+        payloadClaims.put(name, value)
+    }
+}
+
+private fn validateMap<K, V>(map: Map<K, V>) -> Boolean {
+    // do not accept null values in maps
+    for (entry in map.entrySet()) {
+        val value = entry.getValue()
+        if (!isSupportedType(value)) {
+            return false
+        }
+        if (entry.getKey() !is String) {
+            return false
+        }
+    }
+    return true
+}
+
+private fn validateList<E>(list: List<E>) -> Boolean {
+    // accept null values in list
+    for (value in list) {
+        if (!isSupportedType(value)) {
+            return false
+        }
+    }
+    return true
+}
+
+private fn isSupportedType(value: Object?) -> Boolean {
+    if (value is List) {
+        return validateList(value)
+    } else if (value is Map) {
+        return validateMap(value)
+    } else {
+        return isBasicType(value)
+    }
+}
+
+private fn isBasicType(value: Object?) -> Boolean {
+    if (value == null) {
+        return true
+    }
+    val c = value.getClass()
+    if (c.isArray()) {
+        return c == Integer.class.arrayType() || c == Long.class.arrayType() || c == String.class.arrayType()
+    }
+    return c == String.class || c == Integer.class || c == Long.class || c == Double.class ||
+        c == Date.class || c == Instant.class || c == Boolean.class
+}

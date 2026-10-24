@@ -1,0 +1,36 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.Header
+import com.fasterxml.jackson.core.ObjectCodec
+import com.fasterxml.jackson.databind.JsonNode
+import java.io.Serializable
+import java.util.Collections
+import java.util.Map
+
+private val serialVersionUID: Long = -4659137688548605095L
+
+/** The JWT header, with the registered parameters and the tree of all of them. */
+class BasicHeader(
+    private val algorithm: String?,
+    private val type: String?,
+    private val contentType: String?,
+    private val keyId: String?,
+    private val rawTree: Map<String, JsonNode>?,
+    private val objectCodec: ObjectCodec
+) : Header, Serializable {
+
+    private val tree: Map<String, JsonNode> = if (rawTree == null) Collections.emptyMap() else Collections.unmodifiableMap(rawTree)
+
+    fn getTree() -> Map<String, JsonNode> = tree
+
+    fn getAlgorithm() -> String? = algorithm
+
+    fn getType() -> String? = type
+
+    fn getContentType() -> String? = contentType
+
+    fn getKeyId() -> String? = keyId
+
+    fn getHeaderClaim(name: String) -> Claim = extractClaim(name, tree, objectCodec)
+}

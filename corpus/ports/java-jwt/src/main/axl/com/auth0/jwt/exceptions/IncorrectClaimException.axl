@@ -1,0 +1,33 @@
+package com.auth0.jwt.exceptions
+
+import com.auth0.jwt.interfaces.Claim
+
+private val serialVersionUID: Long = 0L
+
+/**
+ * This exception is thrown when the expected value is not found while verifying the Claims.
+ *
+ * @param message The error message
+ * @param claimName The Claim name for which verification failed
+ * @param claimValue The Claim value for which verification failed
+ */
+class IncorrectClaimException(
+    private val message: String,
+    private val claimName: String,
+    private val claimValue: Claim
+) : InvalidClaimException(message) {
+
+    /**
+     * This method can be used to fetch the name for which the Claim verification failed.
+     *
+     * @return The claim name for which the verification failed.
+     */
+    fn getClaimName() -> String = claimName
+
+    /**
+     * This method can be used to fetch the value for which the Claim verification failed.
+     *
+     * @return The value for which the verification failed
+     */
+    fn getClaimValue() -> Claim = claimValue
+}

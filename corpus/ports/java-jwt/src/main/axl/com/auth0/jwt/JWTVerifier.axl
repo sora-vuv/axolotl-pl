@@ -1,0 +1,420 @@
+package com.auth0.jwt
+
+import com.auth0.jwt.algorithms.Algorithm
+import com.auth0.jwt.exceptions.AlgorithmMismatchException
+import com.auth0.jwt.exceptions.IncorrectClaimException
+import com.auth0.jwt.exceptions.InvalidClaimException
+import com.auth0.jwt.exceptions.JWTVerificationException
+import com.auth0.jwt.exceptions.MissingClaimException
+import com.auth0.jwt.exceptions.TokenExpiredException
+import com.auth0.jwt.impl.ExpectedCheckHolder
+import com.auth0.jwt.impl.JWTParser
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.DecodedJWT
+import com.auth0.jwt.interfaces.Verification
+import java.lang.reflect.Array
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.ArrayList
+import java.util.Collections
+import java.util.Date
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.function.BiPredicate
+
+/**
+ * Class that verifies a JWT according to the requirements imposed by the {@link Verification} instance that created it.
+ *
+ * This class is thread-safe.
+ */
+class JWTVerifier(
+    private val algorithm: Algorithm,
+    private val checks: List<ExpectedCheckHolder>
+) : com.auth0.jwt.interfaces.JWTVerifier {
+
+    val expectedChecks: List<ExpectedCheckHolder> = Collections.unmodifiableList(checks)
+    private val parser: JWTParser = JWTParser()
+
+    @Throws(JWTVerificationException.class)
+    fn verify(token: String?) -> DecodedJWT {
+        val jwt = JWTDecoder(parser, token)
+        return verify(jwt)
+    }
+
+    @Throws(JWTVerificationException.class)
+    fn verify(jwt: DecodedJWT) -> DecodedJWT {
+        verifyAlgorithm(jwt, algorithm)
+        algorithm.verify(jwt)
+        verifyClaims(jwt, expectedChecks)
+        return jwt
+    }
+
+    /**
+     * Verifies whether the JWT algorithm matches the algorithm required.
+     *
+     * @param jwt               the jwt to be verified.
+     * @param expectedAlgorithm the required algorithm.
+     * @throws AlgorithmMismatchException if the algorithm stated in the token's header is not equal to the one defined in the {@link JWTVerifier}.
+     */
+    private fn verifyAlgorithm(jwt: DecodedJWT, expectedAlgorithm: Algorithm) {
+        if (expectedAlgorithm.getName() != jwt.getAlgorithm()) {
+            throw AlgorithmMismatchException("The provided Algorithm doesn't match the one defined in the JWT's Header.")
+        }
+    }
+
+    private fn verifyClaims(jwt: DecodedJWT, expectedChecks: List<ExpectedCheckHolder>) {
+        for (expectedCheck in expectedChecks) {
+            val claimName = expectedCheck.getClaimName()
+            val claim = jwt.getClaim(claimName)
+
+            val isValid = expectedCheck.verify(claim, jwt)
+
+            if (!isValid) {
+                throw IncorrectClaimException(
+                    String.format("The Claim '%s' value doesn't match the required one.", claimName),
+                    claimName,
+                    claim
+                )
+            }
+        }
+    }
+}
+
+fn init(algorithm: Algorithm?) -> Verification = BaseVerification(algorithm)
+
+/**
+ * Initializes the Verification builder with the given {@link Algorithm}.
+ *
+ * @param algorithm the Algorithm to use in the verification.
+ * @throws IllegalArgumentException if the provided algorithm is null.
+ */
+class BaseVerification(private val given: Algorithm?) : Verification {
+    private val algorithm: Algorithm = algorithmOrFail(given)
+    private val expectedChecks: List<ExpectedCheckHolder> = ArrayList<ExpectedCheckHolder>()
+    private var defaultLeeway: Long = 0L
+    private val customLeeways: Map<String, Long> = HashMap<String, Long>()
+    private var ignoreIssuedAt: Boolean = false
+    private late var clock: Clock
+
+    fn withIssuer(vararg issuer: String?) -> Verification {
+        val value = if (isNullOrEmpty(issuer)) null else issuer
+        addCheck(RegisteredClaims.ISSUER, { claim, decodedJWT ->
+            if (verifyNull(claim, value)) {
+                return true
+            }
+            if (value == null || !value.contains(claim.asString())) {
+                throw IncorrectClaimException("The Claim 'iss' value doesn't match the required issuer.", RegisteredClaims.ISSUER, claim)
+            }
+            return true
+        })
+        return this
+    }
+
+    fn withSubject(subject: String?) -> Verification {
+        addCheck(RegisteredClaims.SUBJECT, { claim, decodedJWT -> verifyNull(claim, subject) || subject == claim.asString() })
+        return this
+    }
+
+    fn withAudience(vararg audience: String?) -> Verification {
+        val value = if (isNullOrEmpty(audience)) null else audience
+        addCheck(RegisteredClaims.AUDIENCE, { claim, decodedJWT ->
+            if (verifyNull(claim, value)) {
+                return true
+            }
+            if (!assertValidAudienceClaim(decodedJWT.getAudience(), value, true)) {
+                throw IncorrectClaimException("The Claim 'aud' value doesn't contain the required audience.", RegisteredClaims.AUDIENCE, claim)
+            }
+            return true
+        })
+        return this
+    }
+
+    fn withAnyOfAudience(vararg audience: String?) -> Verification {
+        val value = if (isNullOrEmpty(audience)) null else audience
+        addCheck(RegisteredClaims.AUDIENCE, { claim, decodedJWT ->
+            if (verifyNull(claim, value)) {
+                return true
+            }
+            if (!assertValidAudienceClaim(decodedJWT.getAudience(), value, false)) {
+                throw IncorrectClaimException("The Claim 'aud' value doesn't contain the required audience.", RegisteredClaims.AUDIENCE, claim)
+            }
+            return true
+        })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn acceptLeeway(leeway: Long) -> Verification {
+        assertPositive(leeway)
+        this.defaultLeeway = leeway
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn acceptExpiresAt(leeway: Long) -> Verification {
+        assertPositive(leeway)
+        customLeeways.put(RegisteredClaims.EXPIRES_AT, leeway)
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn acceptNotBefore(leeway: Long) -> Verification {
+        assertPositive(leeway)
+        customLeeways.put(RegisteredClaims.NOT_BEFORE, leeway)
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn acceptIssuedAt(leeway: Long) -> Verification {
+        assertPositive(leeway)
+        customLeeways.put(RegisteredClaims.ISSUED_AT, leeway)
+        return this
+    }
+
+    fn ignoreIssuedAt() -> Verification {
+        this.ignoreIssuedAt = true
+        return this
+    }
+
+    fn withJWTId(jwtId: String?) -> Verification {
+        addCheck(RegisteredClaims.JWT_ID, { claim, decodedJWT -> verifyNull(claim, jwtId) || jwtId == claim.asString() })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaimPresence(name: String) -> Verification {
+        assertNonNull(name)
+        // since addCheck already checks presence, we just return true
+        withClaim(name, { claim, decodedJWT -> true })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withNullClaim(name: String) -> Verification {
+        assertNonNull(name)
+        withClaim(name, { claim, decodedJWT -> claim.isNull() })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Boolean?) -> Verification {
+        assertNonNull(name)
+        addCheck(name, { claim, decodedJWT -> verifyNull(claim, value) || value == claim.asBoolean() })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Int?) -> Verification {
+        assertNonNull(name)
+        addCheck(name, { claim, decodedJWT -> verifyNull(claim, value) || value == claim.asInt() })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Long?) -> Verification {
+        assertNonNull(name)
+        addCheck(name, { claim, decodedJWT -> verifyNull(claim, value) || value == claim.asLong() })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Double?) -> Verification {
+        assertNonNull(name)
+        // Double.equals, as the original: == on a Double? is a numeric comparison where NaN differs from itself and 0.0 equals -0.0
+        addCheck(name, { claim, decodedJWT -> verifyNull(claim, value) || (value != null && value == claim.asDouble()) })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: String?) -> Verification {
+        assertNonNull(name)
+        addCheck(name, { claim, decodedJWT -> verifyNull(claim, value) || value == claim.asString() })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Date?) -> Verification = withClaim(name, value?.toInstant())
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, value: Instant?) -> Verification {
+        assertNonNull(name)
+        // Since date-time claims are serialized as epoch seconds,
+        // we need to compare them with only seconds-granularity
+        addCheck(name, { claim, decodedJWT ->
+            verifyNull(claim, value) || (value != null && value.truncatedTo(ChronoUnit.SECONDS) == claim.asInstant())
+        })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withClaim(name: String, predicate: BiPredicate<Claim, DecodedJWT>?) -> Verification {
+        assertNonNull(name)
+        addCheck(name, { claim, decodedJWT -> verifyNull(claim, predicate) || (predicate != null && predicate.test(claim, decodedJWT)) })
+        return this
+    }
+
+    @Throws(IllegalArgumentException.class)
+    fn withArrayClaim(name: String, vararg items: String?) -> Verification = withArrayClaimItems(name, items, false)
+
+    @Throws(IllegalArgumentException.class)
+    fn withArrayClaim(name: String, vararg items: Int?) -> Verification = withArrayClaimItems(name, items, false)
+
+    @Throws(IllegalArgumentException.class)
+    fn withArrayClaim(name: String, vararg items: Long?) -> Verification = withArrayClaimItems(name, items, true)
+
+    private fn withArrayClaimItems(name: String, items: List<*>, toLongs: Boolean) -> Verification {
+        assertNonNull(name)
+        // A null array from Java is no values; it matches a null claim, as in the original.
+        addCheck(name, { claim, decodedJWT ->
+            if (claim.isNull()) items.isEmpty() else assertValidCollectionClaim(claim, items, toLongs)
+        })
+        return this
+    }
+
+    /**
+     * Creates a new and reusable instance of the JWTVerifier with the configuration already provided.
+     *
+     * @return a new JWTVerifier instance
+     */
+    fn build() -> JWTVerifier = this.build(Clock.systemUTC())
+
+    /**
+     * Creates a new and reusable instance of the JWTVerifier with the configuration already provided.
+     * ONLY FOR TEST PURPOSES.
+     *
+     * @param clock the instance that will handle the current time.
+     * @return a new JWTVerifier instance with a custom Clock.
+     */
+    fn build(clock: Clock) -> JWTVerifier {
+        this.clock = clock
+        addMandatoryClaimChecks()
+        return JWTVerifier(algorithm, expectedChecks)
+    }
+
+    fn getLeewayFor(name: String) -> Long = customLeeways.getOrDefault(name, defaultLeeway)
+
+    private fn addMandatoryClaimChecks() {
+        val expiresAtLeeway = getLeewayFor(RegisteredClaims.EXPIRES_AT)
+        val notBeforeLeeway = getLeewayFor(RegisteredClaims.NOT_BEFORE)
+        val issuedAtLeeway = getLeewayFor(RegisteredClaims.ISSUED_AT)
+
+        expectedChecks.add(constructExpectedCheck(RegisteredClaims.EXPIRES_AT, { claim, decodedJWT ->
+            assertValidInstantClaim(RegisteredClaims.EXPIRES_AT, claim, expiresAtLeeway, true)
+        }))
+        expectedChecks.add(constructExpectedCheck(RegisteredClaims.NOT_BEFORE, { claim, decodedJWT ->
+            assertValidInstantClaim(RegisteredClaims.NOT_BEFORE, claim, notBeforeLeeway, false)
+        }))
+        if (!ignoreIssuedAt) {
+            expectedChecks.add(constructExpectedCheck(RegisteredClaims.ISSUED_AT, { claim, decodedJWT ->
+                assertValidInstantClaim(RegisteredClaims.ISSUED_AT, claim, issuedAtLeeway, false)
+            }))
+        }
+    }
+
+    private fn assertValidCollectionClaim(claim: Claim, expectedClaimValue: List<*>, toLongs: Boolean) -> Boolean {
+        val claimArr = ArrayList<Object?>()
+        val claimAsObject = claim.as(Object.class.arrayType())
+        // Jackson uses 'natural' mapping which uses Integer if value fits in 32 bits.
+        for (i in 0 until Array.getLength(claimAsObject)) {
+            val cao = Array.get(claimAsObject, i)
+            // convert Integers to Longs for comparison with equals
+            if (toLongs && cao is Integer) {
+                claimArr.add(Long.valueOf(cao.longValue()))
+            } else {
+                claimArr.add(cao)
+            }
+        }
+        return claimArr.containsAll(expectedClaimValue)
+    }
+
+    private fn assertValidInstantClaim(claimName: String, claim: Claim, leeway: Long, shouldBeFuture: Boolean) -> Boolean {
+        val claimVal = claim.asInstant()
+        val now = clock.instant().truncatedTo(ChronoUnit.SECONDS)
+        if (shouldBeFuture) {
+            if (claimVal != null && !assertInstantIsFuture(claimVal, leeway, now)) {
+                throw TokenExpiredException(String.format("The Token has expired on %s.", claimVal), claimVal)
+            }
+        } else if (!assertInstantIsLessThanOrEqualToNow(claimVal, leeway, now)) {
+            throw IncorrectClaimException(String.format("The Token can't be used before %s.", claimVal), claimName, claim)
+        }
+        return true
+    }
+
+    private fn assertInstantIsFuture(claimVal: Instant?, leeway: Long, now: Instant) -> Boolean =
+        claimVal == null || now.minus(Duration.ofSeconds(leeway)).isBefore(claimVal)
+
+    private fn assertInstantIsLessThanOrEqualToNow(claimVal: Instant?, leeway: Long, now: Instant) -> Boolean =
+        !(claimVal != null && now.plus(Duration.ofSeconds(leeway)).isBefore(claimVal))
+
+    private fn assertValidAudienceClaim(actualAudience: List<String?>?, expectedAudience: List<String?>?, shouldContainAll: Boolean) -> Boolean {
+        if (actualAudience == null || expectedAudience == null) {
+            return false
+        }
+        if (shouldContainAll) {
+            return actualAudience.containsAll(expectedAudience)
+        } else {
+            return !Collections.disjoint(actualAudience, expectedAudience)
+        }
+    }
+
+    private fn assertPositive(leeway: Long) {
+        if (leeway < 0) {
+            throw IllegalArgumentException("Leeway value can't be negative.")
+        }
+    }
+
+    // Checks the name before the parameter check of the compiler does, which would throw a NullPointerException.
+    private fn assertNonNull(name: String?) -> String {
+        if (name == null) {
+            throw IllegalArgumentException("The Custom Claim's name can't be null.")
+        }
+        return name
+    }
+
+    private fn addCheck(name: String, predicate: BiPredicate<Claim, DecodedJWT>) {
+        expectedChecks.add(constructExpectedCheck(name, { claim, decodedJWT ->
+            if (claim.isMissing()) {
+                throw MissingClaimException(name)
+            }
+            return predicate.test(claim, decodedJWT)
+        }))
+    }
+
+    private fn constructExpectedCheck(claimName: String, check: BiPredicate<Claim, DecodedJWT>) -> ExpectedCheckHolder =
+        Check(claimName, check)
+
+    private fn verifyNull(claim: Claim, value: Object?) -> Boolean = value == null && claim.isNull()
+
+    private fn isNullOrEmpty(args: List<String?>?) -> Boolean {
+        if (args == null || args.isEmpty()) {
+            return true
+        }
+        var isAllNull = true
+        for (arg in args) {
+            if (arg != null) {
+                isAllNull = false
+                break
+            }
+        }
+        return isAllNull
+    }
+}
+
+private fn algorithmOrFail(algorithm: Algorithm?) -> Algorithm {
+    if (algorithm == null) {
+        throw IllegalArgumentException("The Algorithm cannot be null.")
+    }
+    return algorithm
+}
+
+private class Check(
+    private val claimName: String,
+    private val check: BiPredicate<Claim, DecodedJWT>
+) : ExpectedCheckHolder {
+    fn getClaimName() -> String = claimName
+
+    fn verify(claim: Claim, decodedJWT: DecodedJWT) -> Boolean = check.test(claim, decodedJWT)
+}

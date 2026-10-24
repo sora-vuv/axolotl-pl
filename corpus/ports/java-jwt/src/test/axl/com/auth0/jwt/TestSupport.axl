@@ -1,0 +1,110 @@
+package com.auth0.jwt
+
+import com.auth0.jwt.algorithms.ECDSAAlgorithm
+import java.security.interfaces.ECKey
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
+import java.security.interfaces.RSAKey
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.nio.ByteBuffer
+import java.util.Arrays
+import java.time.Instant
+import java.util.Date
+import java.util.function.BiPredicate
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.DecodedJWT
+
+// The tests of the original cast what the key readers give to the type a test needs. Axolotl has no casts: a type test
+// narrows the value, and the function fails the test when the key is of another kind.
+
+fn asEcKey(key: Object?) -> ECKey {
+    if (key is ECKey) {
+        return key
+    }
+    throw AssertionError("not an EC key: " + String.valueOf(key))
+}
+
+fn asEcPublic(key: Object?) -> ECPublicKey {
+    if (key is ECPublicKey) {
+        return key
+    }
+    throw AssertionError("not an EC public key: " + String.valueOf(key))
+}
+
+fn asEcPrivate(key: Object?) -> ECPrivateKey {
+    if (key is ECPrivateKey) {
+        return key
+    }
+    throw AssertionError("not an EC private key: " + String.valueOf(key))
+}
+
+fn asRsaKey(key: Object?) -> RSAKey {
+    if (key is RSAKey) {
+        return key
+    }
+    throw AssertionError("not an RSA key: " + String.valueOf(key))
+}
+
+fn asRsaPublic(key: Object?) -> RSAPublicKey {
+    if (key is RSAPublicKey) {
+        return key
+    }
+    throw AssertionError("not an RSA public key: " + String.valueOf(key))
+}
+
+fn asRsaPrivate(key: Object?) -> RSAPrivateKey {
+    if (key is RSAPrivateKey) {
+        return key
+    }
+    throw AssertionError("not an RSA private key: " + String.valueOf(key))
+}
+
+fn asEcdsa(algorithm: Object?) -> ECDSAAlgorithm {
+    if (algorithm is ECDSAAlgorithm) {
+        return algorithm
+    }
+    throw AssertionError("not an ECDSAAlgorithm: " + String.valueOf(algorithm))
+}
+
+// A typed null picks the overload of Java's `withClaim(name, (Boolean) null)`.
+val NULL_BOOLEAN: Boolean? = null
+val NULL_INT: Int? = null
+val NULL_LONG: Long? = null
+val NULL_DOUBLE: Double? = null
+val NULL_STRING: String? = null
+val NULL_DATE: Date? = null
+val NULL_INSTANT: Instant? = null
+val NULL_PREDICATE: BiPredicate<Claim, DecodedJWT>? = null
+
+// Axolotl has no array literals: `new byte[]{0x00, 0x01}` is `bytes(0x00, 0x01)`.
+fn bytes(vararg values: Int) -> ByteArray {
+    val buffer = ByteBuffer.allocate(values.size())
+    for (v in values) {
+        buffer.put(Integer.valueOf(v).byteValue())
+    }
+    return buffer.array()
+}
+
+// Java's array element access and its (byte) casts, which Axolotl has no syntax for: the element at `index` as a
+// signed number, the same write, the low eight bits of a number as a signed number, and a filled array.
+fn byteAt(array: ByteArray, index: Int) -> Int = ByteBuffer.wrap(array).get(index)
+
+fn setByte(array: ByteArray, index: Int, value: Int) {
+    ByteBuffer.wrap(array).put(index, Integer.valueOf(value).byteValue())
+}
+
+fn signed(value: Int) -> Int = Integer.valueOf(value).byteValue()
+
+fn filled(size: Int, value: Int) -> ByteArray {
+    val array = ByteArray(size)
+    Arrays.fill(array, Integer.valueOf(value).byteValue())
+    return array
+}
+
+fn asBase(verification: Object?) -> JWTVerifier.BaseVerification {
+    if (verification is JWTVerifier.BaseVerification) {
+        return verification
+    }
+    throw AssertionError("not a BaseVerification: " + String.valueOf(verification))
+}

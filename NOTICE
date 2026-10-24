@@ -10,6 +10,6 @@ The corpus directory of the source repository holds Axolotl ports of third-party
 licenses, with each library's license and notice files in its directory; none of it is part of the Axolotl
 artifacts. The ports of Apache Commons CLI and Apache Commons CSV include software developed at The Apache Software
 Foundation (https://www.apache.org/), Copyright 2002-2026 and 2005-2026 The Apache Software Foundation. The ports of
-java-diff-utils (Apache License 2.0), JavaPoet (Apache License 2.0, Copyright 2014-2019 Square, Inc.), minimal-json (MIT
-License, Copyright (c) 2013, 2014 EclipseSource) and jsemver (MIT License, Copyright 2012-2024 Zafar Khaja) are based on
-those projects.
+java-diff-utils (Apache License 2.0), JavaPoet (Apache License 2.0, Copyright 2014-2019 Square, Inc.), java-jwt (MIT
+License, Copyright (c) 2015 Auth0, Inc.), minimal-json (MIT License, Copyright (c) 2013, 2014 EclipseSource) and jsemver
+(MIT License, Copyright 2012-2024 Zafar Khaja) are based on those projects.

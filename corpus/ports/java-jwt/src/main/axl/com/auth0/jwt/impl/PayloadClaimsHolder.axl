@@ -1,0 +1,6 @@
+package com.auth0.jwt.impl
+
+import java.util.Map
+
+/** Holds the claims of a JWT payload, to be serialized by the PayloadSerializer. */
+class PayloadClaimsHolder(private val claims: Map<String, Object?>?) : ClaimsHolder(claims)

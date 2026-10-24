@@ -1,0 +1,64 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.Payload
+import com.fasterxml.jackson.core.ObjectCodec
+import com.fasterxml.jackson.databind.JsonNode
+import java.io.Serializable
+import java.time.Instant
+import java.util.Collections
+import java.util.Date
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+
+private val serialVersionUID: Long = 1659021498824562311L
+
+/** The JWT payload, with the registered claims and the tree of all of them. */
+class PayloadImpl(
+    private val issuer: String?,
+    private val subject: String?,
+    private val rawAudience: List<String?>?,
+    private val expiresAt: Instant?,
+    private val notBefore: Instant?,
+    private val issuedAt: Instant?,
+    private val jwtId: String?,
+    private val rawTree: Map<String, JsonNode>?,
+    private val objectCodec: ObjectCodec
+) : Payload, Serializable {
+
+    private val audience: List<String?>? = if (rawAudience != null) Collections.unmodifiableList(rawAudience) else null
+    private val tree: Map<String, JsonNode> = if (rawTree != null) Collections.unmodifiableMap(rawTree) else Collections.emptyMap()
+
+    fn getTree() -> Map<String, JsonNode> = tree
+
+    fn getIssuer() -> String? = issuer
+
+    fn getSubject() -> String? = subject
+
+    fn getAudience() -> List<String?>? = audience
+
+    fn getExpiresAt() -> Date? = if (expiresAt != null) Date.from(expiresAt) else null
+
+    fn getExpiresAtAsInstant() -> Instant? = expiresAt
+
+    fn getIssuedAt() -> Date? = if (issuedAt != null) Date.from(issuedAt) else null
+
+    fn getIssuedAtAsInstant() -> Instant? = issuedAt
+
+    fn getNotBefore() -> Date? = if (notBefore != null) Date.from(notBefore) else null
+
+    fn getNotBeforeAsInstant() -> Instant? = notBefore
+
+    fn getId() -> String? = jwtId
+
+    fn getClaim(name: String) -> Claim = extractClaim(name, tree, objectCodec)
+
+    fn getClaims() -> Map<String, Claim> {
+        val claims = HashMap<String, Claim>(tree.size() * 2)
+        for (name in tree.keySet()) {
+            claims.put(name, extractClaim(name, tree, objectCodec))
+        }
+        return Collections.unmodifiableMap(claims)
+    }
+}

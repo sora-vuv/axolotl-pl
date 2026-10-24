@@ -1,7 +1,7 @@
 # Corpus
 
 Axolotl code written while trying the language on real libraries and applications, kept as a regression corpus: about
-16,000 lines in 245 `.axl` files. Each project builds against the compiler, the libraries and the Gradle plugin of this
+29,000 lines in 316 `.axl` files. Each project builds against the compiler, the libraries and the Gradle plugin of this
 checkout, and its tests must pass.
 
 ## Ports of Java libraries
@@ -18,6 +18,7 @@ test changes, to apply with `patch -p1` to the upstream tests of the commit.
 | [`ports/minimal-json`](ports/minimal-json/README.md) | [ralfstx/minimal-json](https://github.com/ralfstx/minimal-json) | `c091e698` | MIT | 454 pass |
 | [`ports/jsemver`](ports/jsemver/README.md) | [zafarkhaja/jsemver](https://github.com/zafarkhaja/jsemver) | `75b5abe9` | MIT | 323 pass |
 | [`ports/javapoet`](ports/javapoet/README.md) | [square/javapoet](https://github.com/square/javapoet) | `b9017a95` | Apache-2.0 | 387 pass, 1 skipped upstream |
+| [`ports/java-jwt`](ports/java-jwt/README.md) | [auth0/java-jwt](https://github.com/auth0/java-jwt) | `1d589a4c` | MIT | 710 pass |
 
 ## Applications and programs
 

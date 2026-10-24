@@ -1,0 +1,4 @@
+package com.auth0.jwt.impl
+
+/** Serializer for the claims of a header. */
+class HeaderSerializer : ClaimsSerializer<HeaderClaimsHolder>(HeaderClaimsHolder.class)
