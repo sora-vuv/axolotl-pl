@@ -1,14 +1,17 @@
 package org.axl.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.MessageActionItem;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.ProgressParams;
@@ -95,6 +98,21 @@ class StartUpTest {
         workspace.update(uri, Files.readString(project.resolve("src/main/axl/app/Main.axl")));
 
         assertEquals(List.of("diagnostics: 0", "diagnostics: 0"), events);
+    }
+
+    @Test
+    void answersALineOfTwentyThousandAdditionsInSeconds() throws Exception {
+        String text = "package app\n\nfn main() {\n    val x = 1" + " + 1".repeat(20_000) + "\n    println(x)\n}\n";
+        String uri = write("Main.axl", text);
+
+        // On the thread of the workspace, whose stack is large; the translation took half a minute before it was linear.
+        Hover hover = assertTimeoutPreemptively(Duration.ofSeconds(30), () -> workspace.submit(() -> {
+            workspace.update(uri, text);
+            return new Hovers(workspace).hover(uri, 3, 9);
+        }).get());
+
+        assertEquals(List.of("diagnostics: 0", "diagnostics: 0"), events);
+        assertTrue(hover.getContents().getRight().getValue().contains("val x"), String.valueOf(hover));
     }
 
     private final class Client implements LanguageClient {
