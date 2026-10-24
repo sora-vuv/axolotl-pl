@@ -1,0 +1,39 @@
+package app
+
+// In the file of an interface the public types and functions are members of the interface, and the private types are kept
+// beside it. Each side sees the private members of its own types, as the types of any file do.
+interface Ruler {
+    fn length() -> Int
+}
+
+class Metre(private val scale: Int) : Ruler {
+    private fn base() -> Int = 100
+
+    fn length() -> Int = base() * scale
+
+    fn twin(other: Metre) -> Int = other.scale + other.base()
+}
+
+fn doubled(m: Metre) -> Int = m.length() * 2
+
+private class Foot private constructor(private val count: Int) : Ruler {
+    private fn inches() -> Int = count * 12
+
+    fn length() -> Int = inches() + Hidden(count).offset()
+
+    fn alike(other: Foot) -> Int = other.count + other.inches()
+
+    constructor() = this(1)
+}
+
+private class Hidden(private val seed: Int) {
+    fn offset() -> Int = reveal(this) + Foot(seed).count
+
+    private fn secret() -> Int = seed + 1
+}
+
+private fn reveal(h: Hidden) -> Int = h.secret()
+
+fn feet() -> Ruler = Foot()
+
+fn compare() -> Int = Foot().alike(Foot())
