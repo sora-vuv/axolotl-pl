@@ -73,7 +73,9 @@ annotations as `T?`, except what it trusts:
 - the build's own Java: sources compiled together with the `.axl` files (generated ones too, such as an ANTLR parser)
   and classes in a directory on the classpath, where Gradle puts the main classes for the tests and the classes of the
   build's other projects. The team owns this code, and NullAway can check it in the same compile; strict mode is about
-  libraries. In a `@NullMarked` scope its `@Nullable` counts as a library's. Libraries come in jars: Maven hands a
+  libraries. A port that keeps Java files without nullness annotations should mark them `@NullMarked` with `@Nullable`
+  where they return null, or turn on `checkJava` (see [Gradle](gradle.md)), since an unannotated method that returns
+  null is taken as never null there. In a `@NullMarked` scope its `@Nullable` counts as a library's. Libraries come in jars: Maven hands a
   reactor module over as `target/classes` before `package` and as a jar after it, so mark such a module `@NullMarked`
   or name it in `trustedPackages`;
 - the methods of a package annotated with Spring's `@NonNullApi` and the fields of one with `@NonNullFields` (Spring 6

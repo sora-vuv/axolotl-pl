@@ -52,7 +52,10 @@ them from Axolotl:
   RuntimeException(...)`, but Axolotl classes stay final, and an interface with methods takes the role
   of an abstract class;
 - annotation types;
-- code that needs arrays, casts, `switch`, `synchronized` or labels. Java methods that take an array of objects accept a list,
+- an API whose signatures have arrays (`String[]` results, `T[]` in an interface Java code implements) and anonymous
+  classes; put them in a small Java interface whose default methods adapt the Axolotl class;
+- code that needs arrays, casts, `switch`, `synchronized`, `finally` (a `use` with a small `AutoCloseable` takes its
+  place, see [Recipes](recipes.md#run-work-concurrently)), one handler for several exception classes, or labels. Java methods that take an array of objects accept a list,
   `ByteArray(n)` and `CharArray(n)` cover IO buffers, Axolotl reads a Java array as `List.of(array)`, converts numbers with methods such as `Math.toIntExact(Math.round(x))`, chooses
   with `when`, and locks with the classes of `java.util.concurrent`.
 

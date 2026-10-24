@@ -173,6 +173,8 @@ A class whose methods carry `@Test` is a JUnit test class, and the assertions ar
 - A nested JUnit class (`@Nested`) cannot be written, because Axolotl has no nested classes; use separate test files,
   or a Java test class.
 - In strict null mode Mockito's argument matchers need no `!!`: `verify(items, never()).save(any())`.
+- Axolotl classes are final, so mocking one needs Mockito 5 (its default mock maker handles final classes) or
+  `mockito-inline` with Mockito 4.
 - `Assertions.fail` is not an exit: after it the compiler still wants a value or a `return`. Write
   `throw AssertionError("...")` instead.
 - Test and lifecycle methods may call Java methods that declare checked exceptions directly, as with `throws
