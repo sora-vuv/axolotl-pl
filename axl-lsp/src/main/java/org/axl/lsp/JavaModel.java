@@ -618,6 +618,11 @@ final class JavaModel {
                 .findFirst().orElse(null);
     }
 
+    /** The type of a member as the receiver has it: the method `get` of a `List<String>` returns a `String`. */
+    TypeMirror asMember(TypeMirror receiver, Element member) {
+        return asMemberOf(receiver, member);
+    }
+
     private TypeMirror asMemberOf(TypeMirror receiver, Element member) {
         return receiver instanceof DeclaredType declared ? types.asMemberOf(declared, member) : member.asType();
     }

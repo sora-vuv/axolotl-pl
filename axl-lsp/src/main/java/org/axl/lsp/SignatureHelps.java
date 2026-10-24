@@ -9,7 +9,9 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
@@ -298,19 +300,26 @@ final class SignatureHelps {
     }
 
     /** `substring(beginIndex: Int, endIndex: Int) -> String`; a parameter javac knows no name of shows its type only. */
-    private static Signature javaSignature(ExecutableElement method, String name) {
+    static Signature javaSignature(ExecutableElement method, String name) {
+        return javaSignature(method, name, null);
+    }
+
+    /** like {@link #javaSignature(ExecutableElement, String)}; type: the method as a receiver has it, with its type arguments filled in. */
+    static Signature javaSignature(ExecutableElement method, String name, ExecutableType type) {
         List<String> parameters = new ArrayList<>();
         List<? extends VariableElement> params = method.getParameters();
         for (int i = 0; i < params.size(); i++) {
             VariableElement p = params.get(i);
-            boolean vararg = method.isVarArgs() && i == params.size() - 1 && p.asType() instanceof ArrayType;
-            String type = JavaModel.display(vararg ? ((ArrayType) p.asType()).getComponentType() : p.asType());
+            TypeMirror parameterType = type == null ? p.asType() : type.getParameterTypes().get(i);
+            boolean vararg = method.isVarArgs() && i == params.size() - 1 && parameterType instanceof ArrayType;
+            String written = JavaModel.display(vararg ? ((ArrayType) parameterType).getComponentType() : parameterType);
             String parameterName = p.getSimpleName().toString();
-            String text = UNKNOWN_NAME.matcher(parameterName).matches() ? type : parameterName + ": " + type;
+            String text = UNKNOWN_NAME.matcher(parameterName).matches() ? written : parameterName + ": " + written;
             parameters.add(vararg ? "vararg " + text : text);
         }
-        boolean nothing = method.getKind() == ElementKind.CONSTRUCTOR || method.getReturnType().getKind() == TypeKind.VOID;
-        return new Signature(name, parameters, nothing ? "" : " -> " + JavaModel.display(method.getReturnType()), method.isVarArgs(), true);
+        TypeMirror result = type == null ? method.getReturnType() : type.getReturnType();
+        boolean nothing = method.getKind() == ElementKind.CONSTRUCTOR || result.getKind() == TypeKind.VOID;
+        return new Signature(name, parameters, nothing ? "" : " -> " + JavaModel.display(result), method.isVarArgs(), true);
     }
 
     private static SignatureInformation information(Signature signature) {

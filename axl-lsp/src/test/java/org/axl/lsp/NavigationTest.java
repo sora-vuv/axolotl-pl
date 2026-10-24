@@ -278,6 +278,46 @@ class NavigationTest {
                 referencesAt(uri, STORE, "val |name"));
     }
 
+    private static final String JAVA = """
+            package app
+
+            import java.util.HashMap
+            import java.util.List
+
+            fn demo(names: List<String>, ids: HashMap<String, Int>, text: String) -> Int {
+                val h = java.util.Objects.hashCode(text)
+                val one = ids.get("a")
+                val big = Integer.MAX_VALUE
+                val lengths = names |> map { it.length() } |> sorted
+                val flag: Boolean = true
+                val entry: java.util.Map.Entry<String, Int>? = null
+                return h + big
+            }
+            """;
+
+    @Test
+    void hoversJavaMembersJavaTypesAndPipeStages() throws Exception {
+        String uri = open("Java.axl", JAVA);
+        String hash = hoverAt(uri, JAVA, "Objects.|hashCode");
+        assertContains(hash, "fn hashCode(");
+        assertContains(hash, ") -> Int");
+        assertContains(hash, "// java.util.Objects");
+        String get = hoverAt(uri, JAVA, "ids.|get(");
+        assertContains(get, "fn get(Object) -> Int");
+        assertContains(get, "// java.util.HashMap");
+        assertContains(hoverAt(uri, JAVA, "Integer.|MAX_VALUE"), "val MAX_VALUE: Int");
+        String map = hoverAt(uri, JAVA, "|map { it.length() }");
+        assertContains(map, "map { }: replaces each element");
+        assertContains(map, "it: String");
+        int sorted = JAVA.indexOf("sorted");
+        int line = (int) JAVA.substring(0, sorted).chars().filter(c -> c == '\n').count();
+        Hover stage = new Hovers(workspace).hover(uri, line, sorted - JAVA.lastIndexOf('\n', sorted) - 1 + 2);
+        assertContains(stage.getContents().getRight().getValue(), "sorted, sorted(comparator)");
+        assertContains(hoverAt(uri, JAVA, "text: |String"), "class String\n// java.lang.String");
+        assertContains(hoverAt(uri, JAVA, "flag: |Boolean"), "class Boolean\n// java.lang.Boolean");
+        assertContains(hoverAt(uri, JAVA, "java.util.Map.|Entry"), "interface Entry<K, V>\n// java.util.Map.Entry");
+    }
+
     private static final String BOTH = """
             package app
 

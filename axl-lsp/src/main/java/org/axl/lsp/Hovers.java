@@ -2,13 +2,22 @@ package org.axl.lsp;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
+import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.eclipse.lsp4j.Hover;
@@ -67,7 +76,14 @@ final class Hovers {
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);
         if (isMember(document, token)) {
             Declarations.Found member = declarations.member(document, token, argumentTypes);
-            return member == null || member.hiddenFrom(document, Document.start(token)) ? null : member.text();
+            if (member != null) {
+                return member.hiddenFrom(document, Document.start(token)) ? null : member.text();
+            }
+            return javaMember(document, token, argumentTypes);
+        }
+        if (document.previous(token) != null && document.previous(token).getType() == AxolotlLexer.PIPE
+                && PIPE_STAGES.containsKey(token.getText())) {
+            return pipeStage(document, token);
         }
         TypeParameters.Owner owner = TypeParameters.ownerOf(document.ast, Document.start(token), token.getText());
         if (owner != null) {
@@ -82,7 +98,113 @@ final class Hovers {
         if (declared != null) {
             return declared.text();
         }
-        return siblingClass(document, token.getText());
+        String sibling = siblingClass(document, token.getText());
+        return sibling != null ? sibling : javaType(document, token.getText());
+    }
+
+    /** A field, constant, method or nested type of a Java class after a dot, as Axolotl writes it, with the class that declares it. */
+    private String javaMember(Document document, Token name, Supplier<List<String>> argumentTypes) {
+        List<Receivers.Step> steps = Receivers.steps(document, document.previous(name),
+                t -> workspace.typeName(document, Document.start(t), t.getText()));
+        if (steps == null || steps.isEmpty()) {
+            return null;
+        }
+        JavaModel java = workspace.javaModel(document.module);
+        Receivers.Receiver receiver = Receivers.typeOf(java, document.ast, Document.start(name), steps);
+        TypeElement owner = JavaModel.elementOf(receiver.type());
+        if (owner == null) {
+            // A class written with its package: `java.util.List`.
+            String qualified = steps.stream().map(Receivers.Step::name).collect(Collectors.joining(".")) + "." + name.getText();
+            TypeElement type = steps.stream().allMatch(s -> s.arguments() == null) ? java.type(qualified) : null;
+            return type == null ? null : typeText(type);
+        }
+        Element member = java.member(owner, name.getText(), argumentTypes.get());
+        if (member == null && receiver.statics()) {
+            TypeElement nested = java.nestedType(owner, name.getText());
+            return nested == null ? null : typeText(nested);
+        }
+        if (member == null) {
+            return null;
+        }
+        String declaring = ((TypeElement) member.getEnclosingElement()).getQualifiedName().toString();
+        return javaMemberText(java, receiver.type(), member) + "\n// " + declaring;
+    }
+
+    private static String javaMemberText(JavaModel java, TypeMirror receiver, Element member) {
+        if (member instanceof ExecutableElement method) {
+            SignatureHelps.Signature signature = SignatureHelps.javaSignature(method, method.getSimpleName().toString(),
+                    java.asMember(receiver, method) instanceof ExecutableType type ? type : null);
+            return "fn " + signature.before() + "(" + String.join(", ", signature.parameters()) + ")" + signature.after();
+        }
+        String name = member.getSimpleName().toString();
+        if (member.getKind() == ElementKind.ENUM_CONSTANT) {
+            return name + ": " + member.getEnclosingElement().getSimpleName();
+        }
+        String keyword = member.getModifiers().contains(Modifier.FINAL) ? "val " : "var ";
+        return keyword + name + ": " + JavaModel.display(java.asMember(receiver, member));
+    }
+
+    /** A class named in the file by import, by its package or by java.lang, such as `String` or `HashMap`. */
+    private String javaType(Document document, String name) {
+        JavaModel java = workspace.javaModel(document.module);
+        TypeElement type = java.resolveType(document.ast, new TypeRef(new Pos(0, 0), name, List.of(), false, List.of()));
+        return type == null ? null : typeText(type);
+    }
+
+    /** `class HashMap<K, V>`, `interface List<E>`, with the qualified name of the class. */
+    private static String typeText(TypeElement type) {
+        String keyword = switch (type.getKind()) {
+            case INTERFACE -> "interface";
+            case ANNOTATION_TYPE -> "annotation class";
+            case ENUM -> "enum";
+            default -> "class";
+        };
+        String parameters = type.getTypeParameters().isEmpty() ? ""
+                : type.getTypeParameters().stream().map(p -> p.getSimpleName().toString()).collect(Collectors.joining(", ", "<", ">"));
+        return keyword + " " + type.getSimpleName() + parameters + "\n// " + type.getQualifiedName();
+    }
+
+    // What a stage of a pipe does and what it gives, as the language reference describes them.
+    private static final Map<String, String> PIPE_STAGES = Map.ofEntries(
+            Map.entry("filter", "filter { }: keeps the elements for which the lambda is true; a List of the same elements"),
+            Map.entry("map", "map { }: replaces each element by the lambda's result; a List of the results"),
+            Map.entry("flatMap", "flatMap { }: puts the collection the lambda gives for each element in its place; a List"),
+            Map.entry("mapResult", "mapResult { }: maps every element to a Result; the first Err is returned from the function"),
+            Map.entry("peek", "peek { }: runs the lambda on each element and keeps the elements; a List of the same elements"),
+            Map.entry("sorted", "sorted, sorted(comparator), sorted { a, b -> }: natural order, a Comparator or a comparison; a List"),
+            Map.entry("distinct", "distinct: drops the elements equal to an earlier one; a List"),
+            Map.entry("limit", "limit(n): the first n elements; a List"),
+            Map.entry("skip", "skip(n): all but the first n elements; a List"),
+            Map.entry("forEach", "forEach { }: runs the lambda on each element; ends the pipe, with no value"),
+            Map.entry("anyMatch", "anyMatch { }: whether the lambda is true for some element; ends the pipe with a Boolean"),
+            Map.entry("allMatch", "allMatch { }: whether the lambda is true for every element; ends the pipe with a Boolean"),
+            Map.entry("noneMatch", "noneMatch { }: whether the lambda is true for no element; ends the pipe with a Boolean"),
+            Map.entry("count", "count: the number of elements; ends the pipe with a Long"),
+            Map.entry("first", "first: the first element, or null for none; ends the pipe with the element type, nullable"),
+            Map.entry("toSet", "toSet: the elements as a Set in element order; ends the pipe"),
+            Map.entry("join", "join, join(separator): the toString of each element, joined; ends the pipe with a String"),
+            Map.entry("groupBy", "groupBy { }: the elements by the lambda's result, in element order; ends the pipe with a Map<K, List<T>>"),
+            Map.entry("sum", "sum: the sum of Int, Long or Double elements, 0 for none; ends the pipe with that type"));
+
+    /** The stage after `|>`, with the type of the element it takes when its lambda says it. */
+    private String pipeStage(Document document, Token stage) {
+        String text = PIPE_STAGES.get(stage.getText());
+        Token open = document.next(stage);
+        Token inLambda = open == null ? null : lambdaElement(document, open);
+        if (inLambda == null) {
+            return text;
+        }
+        Symbols.Symbol element = Symbols.lookup(document.ast, Document.end(inLambda), "it");
+        return element == null ? text : text + "\nit: " + type(document, element);
+    }
+
+    /** The first token inside the braces of a stage's lambda that takes `it`, `{ it`; null for no lambda or one with parameters. */
+    private static Token lambdaElement(Document document, Token after) {
+        Token first = after.getType() == AxolotlLexer.LBRACE ? document.next(after) : null;
+        Token second = first == null ? null : document.next(first);
+        boolean parameters = first != null && second != null && first.getType() == AxolotlLexer.IDENTIFIER
+                && (second.getType() == AxolotlLexer.ARROW || second.getType() == AxolotlLexer.COMMA);
+        return first == null || first.getType() == AxolotlLexer.RBRACE || parameters ? null : first;
     }
 
     /** A class of another file of the package, such as `Counter` in `Counter.start()`. */
