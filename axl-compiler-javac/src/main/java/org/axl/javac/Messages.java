@@ -46,6 +46,9 @@ final class Messages {
     private static final Pattern NULLABLE_SELECTOR = Pattern.compile("^switch selector expression '(.+?)' is @Nullable");
     private static final Pattern NULLABLE_ITERABLE = Pattern.compile("^enhanced-for expression '?(.+?)'? is @Nullable");
     private static final Pattern GENERATED_OR_SUBJECT = Pattern.compile("\\w*\\$e\\d+");
+    private static final Pattern HANDLER_RUNTIME_EXCEPTION = Pattern.compile("^incompatible types: cannot infer type-variable\\(s\\) "
+            + "[\\w, ]+; \\(argument mismatch; bad return type in lambda expression; ([\\w.$]+) cannot be converted to (?:java\\.lang\\.)?RuntimeException\\)");
+    private static final Pattern UNTYPED_ATTEMPT_VALUE = Pattern.compile("(?:final )?var (\\w+) = Attempts\\.orThrow\\(");
     private static final Pattern THROWS_CLASSES = Pattern.compile("@Throws\\(([^(){}]*)\\)");
     private static final Pattern THROWS_LIST = Pattern.compile("@Throws\\(\\s*[\\w.$]+\\.class\\s*,");
     private static final Pattern OVERRIDE_TYPE_ARGUMENTS = Pattern.compile("^(?:Method returns (.+), but overridden method returns (.+)"
@@ -974,6 +977,14 @@ final class Messages {
             return new Translated(ErrorCode.JAVAC, "`@Throws` takes one array of classes: write `@Throws({ "
                     + (classes.find() && !classes.group(1).isBlank() ? classes.group(1).strip() : "IOException.class, SQLException.class")
                     + " })`");
+        }
+        Matcher handlerThrows = HANDLER_RUNTIME_EXCEPTION.matcher(message);
+        Matcher untypedValue = UNTYPED_ATTEMPT_VALUE.matcher(text);
+        if (handlerThrows.find() && untypedValue.find()) {
+            String name = untypedValue.group(1);
+            return new Translated(ErrorCode.JAVAC, "`attempt` in a `val` without a type can throw only a `RuntimeException`, and `"
+                    + axlType(handlerThrows.group(1)) + "` is not one; write the type of `" + name + "`, as in `val " + name
+                    + ": String = attempt ...`, or throw `IllegalStateException(e)`");
         }
         if (message.equals("constant string too long")) {
             // Java joins constant strings at compile time, so `+` does not get past the limit.

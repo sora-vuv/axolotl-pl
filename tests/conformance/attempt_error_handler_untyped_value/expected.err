@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:7:25: error: `attempt` in a `val` without a type can throw only a `RuntimeException`, and `AssertionError` is not one; write the type of `value`, as in `val value: String = attempt ...`, or throw `IllegalStateException(e)`
