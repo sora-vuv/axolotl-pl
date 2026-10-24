@@ -12,7 +12,8 @@ Axolotl form; this page lists them in one place.
 | `p.copy(turns = p.turns + 1)` | `p.withTurns(p.turns + 1)`: every data class field has a wither |
 | `Order(id = "1", total = 5L)` | the same for Axolotl declarations, checked in the order of the parameters; on a Java call a label is an error |
 | `fun f(x: Int = 0)` | an overload, or a `constructor` that passes the default with `this(...)` (also in a data class) |
-| `a == b`, `a === b` | `a == b` compares values, as in Kotlin; there is no `===` |
+| `a == b`, `a === b` | the same: `==` compares values, `===` tests identity |
+| `@Throws(IOException::class)` | `@Throws(IOException.class)` |
 | `when { a > b -> ... }` | `if (a > b) ... else ...`: a `when` needs a subject |
 | `when (x) { in 1..5 -> ... }` | `if (x >= 1 && x <= 5) ... else ...` |
 | `object Config` | top-level `val` and `fn` in the file `Config.axl` |

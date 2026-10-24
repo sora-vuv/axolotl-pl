@@ -14,6 +14,7 @@ What it rewrites:
 | `Objects.equals(a, b)` | `a == b` | as above |
 | `p.x()` | `p.x` | a data class field or an interface `val` that the compiler reads as a field there |
 | `for (i in a downTo b step s)` | the counting loop the warning shows | with a counter name the file does not use |
+| `this == other` in `fn equals` | `this === other` | always: `==` there is an error |
 
 Like the [formatter](fmt.md), `axl fix` checks every file. It translates the module with the rewrites and compares the
 Java with what the code generated before: the Java must be the same, or differ only where `==` calls `equals` another
@@ -21,6 +22,9 @@ way (`a.equals(b)` or `Objects.equals(a, b)`, as the compiler writes it), or, fo
 rewrite that changes anything else is not made. If the rewrites of a file do not hold together, or the code has errors,
 the file is left unchanged and `axl` says why. Comments and layout stay; a call that is split over lines or has a
 comment inside is left alone.
+
+A file whose `equals` compares `this` with `==` does not compile, so that rewrite is made without the check of the
+Java; a file that still has errors afterwards is left unchanged.
 
 What stays, and is listed with its reason (`--explain` also lists calls of a method named like a field):
 

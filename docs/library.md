@@ -83,6 +83,11 @@ needs both type arguments.
 | `vararg parts: String` | `String... parts` | `vararg parts` |
 | top-level `val X: Int = 3` | `public static final int X = 3` | `Retry.X` |
 | `private` type or function | not visible outside the file | the same |
+| `@Throws(IOException.class) fn write(...)` | `void write(...) throws IOException` | the same; Kotlin callers need not catch it |
+
+Without `@Throws` a function declares no checked exceptions, and a Java `catch (IOException e)` around its call does
+not compile ("never thrown"); annotate the functions that throw one on purpose. Adding or removing an exception in a
+later version breaks Java callers that catch it.
 
 Everything not `private` is public API: Axolotl has no package-private level. Put a helper that two files share in a
 package whose name says it is internal, such as `dev.example.retry.internal`.

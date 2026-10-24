@@ -205,7 +205,8 @@ are names elsewhere.
 ## Expressions
 
 Calls, member access, `+ - * / %`, comparisons, `== !=`, `&& || !`, string concatenation with `+` (there are no
-string templates and no bit operators), lambdas, method references `String::length` and class literals `String.class`
+string templates, text blocks or bit operators; a `$` in a string is text, and only `$name` of a value in scope
+gets a warning), lambdas, method references `String::length` and class literals `String.class`
 work as in Java (`Int.class` is `Integer.class`, the class a Java API such as Jackson wants). A call of a capitalized name creates an object: `StringBuilder("x")`,
 `ArrayList<String>()`, also when it is qualified by a package: `java.sql.Timestamp(1L)`. Names use the letters A to Z
 and a to z, digits and `_`.
@@ -215,8 +216,9 @@ Numbers, booleans and characters that cannot be null, enum constants and `null` 
 other value with `equals`, so a class's own `equals` is used and either side may be null. A plain number next to a
 `Long?`, `Float?` or `Double?` takes its type (`l == 3`). Floating point numbers compare as numbers whether or not they
 may be null: `NaN` is not equal to itself and `0.0` equals `-0.0` (inside collections and data classes `equals` decides,
-as in Kotlin). There is no identity comparison of objects, except that `this == other` in `fn equals` tests identity,
-since calling `equals` from `equals` would never end. Values that can never be equal, such as a `String` and a number,
+as in Kotlin). `===` and `!==` test whether two references are the same object,
+as in Kotlin, which sentinels need; they are an error on numbers, booleans and characters that cannot be null (write
+`==`). In `fn equals`, `this == other` would call `equals` again, so it is an error: write `this === other`. Values that can never be equal, such as a `String` and a number,
 and arrays, are errors. Where the compiler knows the type of neither side, as for the parameter of a lambda passed to a
 Java stream method, `==` stays Java's: write the type, `{ u: String -> ... }`.
 
@@ -713,10 +715,10 @@ value in its `else`.
 
 ### Checked exceptions
 
-Axolotl has no `throws` clause. A call that can throw a checked exception goes inside an `attempt`, or in a `use`
+A call that can throw a checked exception goes inside an `attempt`, or in a `use`
 whose `else` handles it; elsewhere it is an error. This holds for functions, methods and lambdas alike.
 
-Four places may let a checked exception through, because a Java signature declares it:
+Five places may let a checked exception through, because a Java signature declares it:
 
 - A method that overrides or implements a Java method may throw what that method declares, as Java's could:
   `fn doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain)` of a
@@ -735,6 +737,10 @@ Four places may let a checked exception through, because a Java signature declar
   written type, the result type of a function, the parameter of a Java method or constructor of a class it knows
   (also of an `import fn`), or of a local created by a constructor or static factory. A chain such as
   `jdbc.sql(...).query(Main::mapAuthor)` is not covered; use a lambda or an `attempt` there.
+- A function, method or constructor annotated `@Throws(IOException.class)` (or `@Throws({ A.class, B.class })`,
+  `axl.lang.Throws`, named as Kotlin's) declares those exceptions in its Java signature, so Java callers can catch them,
+  and its body may call code that throws them without `attempt`. Axolotl callers use `attempt`, as for a Java method
+  that declares them. A library marks the functions that throw on purpose this way.
 - A JUnit test or lifecycle method (`@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`,
   `@BeforeEach`, `@AfterEach`, `@BeforeAll`, `@AfterAll`, and JUnit 4's `@Test`, `@Before`, `@After`) may throw any
   checked exception, as a Java test method with `throws Exception` may: `Files.readString(path)` and
@@ -895,6 +901,8 @@ Axolotl has lists, not arrays. Where a Java method takes an array of objects, pa
 keeps its type arguments; a `List.of(...)` written in the call works too, and `List.of(Dot(1), Box(2))` of classes of
 the build that share one interface is a list of that interface.
 
+The class of an array of objects is `String.class.arrayType()`; there is no `String[].class`.
+
 For input and output buffers, `ByteArray(n)` and `CharArray(n)` create Java's `byte[]` and `char[]`, which are also
 the type names: `fn copy(input: InputStream, buffer: ByteArray)`. Pass them to Java (`read`, `write`,
 `String(buf, 0, n, UTF_8)`, `ByteBuffer.wrap(buf)`), read `.length`, or go over them with `for (b in buf)`. Their
@@ -924,8 +932,9 @@ Jackson's `TypeReference` and Spring's `ParameterizedTypeReference` read the typ
 
 A library written in Axolotl gives Java the shape of Axolotl: final classes, lists instead of arrays, `Result`
 instead of checked exceptions, `Character` for a character, and public or private members only. [Publishing a library](library.md) shows
-the shapes and lists which changes of a later version keep compiled callers working. Where Java
-callers need more, such as `String[]` results or a `throws` clause, add a Java interface to the module
+the shapes and lists which changes of a later version keep compiled callers working. A `throws` clause comes
+from `@Throws` (see [Checked exceptions](#checked-exceptions)). Where Java callers need more, such as `String[]`
+results, add a Java interface to the module
 whose default methods adapt the Axolotl class, and let the class implement it:
 
 ```java
