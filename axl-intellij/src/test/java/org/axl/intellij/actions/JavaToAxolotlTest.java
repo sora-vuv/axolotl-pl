@@ -787,6 +787,63 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
                 "package util;\npublic enum Light implements Runnable {\n    ON, OFF;\n    public void run() { }\n}\n"));
     }
 
+    public void testConvertsLambdasAndMethodReferences() {
+        String axl = convert("Lambdas.java", inClass("""
+                public static int run(java.util.List<String> names) {
+                    names.forEach(n -> System.out.println(n));
+                    names.sort((a, b) -> a.compareTo(b));
+                    Runnable r = () -> System.out.println("x");
+                    names.removeIf((String s) -> s.isEmpty());
+                    names.forEach(System.out::println);
+                    names.forEach(String::trim);
+                    names.forEach(n -> {
+                        String t = n.trim();
+                        System.out.println(t);
+                    });
+                    java.util.function.Supplier<Integer> size = () -> {
+                        return names.size();
+                    };
+                    return size.get();
+                }"""));
+        assertTrue(axl, axl.contains("    names.forEach({ n -> println(n) })\n    names.sort({ a, b -> a.compareTo(b) })\n"
+                + "    val r: Runnable = { -> println(\"x\") }\n    names.removeIf({ s: String -> s.isEmpty() })\n"
+                + "    names.forEach(System.out::println)\n    names.forEach(String::trim)\n"
+                + "    names.forEach({ n ->\n        val t: String = n.trim()\n        println(t)\n    })\n"
+                + "    val size: Supplier<Integer> = { -> names.size() }\n"));
+        assertRefused("New.java", inClass("public static java.util.function.Supplier<StringBuilder> f() { return StringBuilder::new; }"));
+        assertRefused("This.java", "package util;\npublic class This {\n    public int f() { return 1; }\n"
+                + "    public Runnable g() { return this::f; }\n}\n");
+        assertRefused("Capture.java", inClass("public static Runnable f() { int[] n = {0}; return () -> n[0]++; }"));
+    }
+
+    public void testConvertsCountingLoops() {
+        String axl = convert("Sums.java", inClass("""
+                public static int sum(int n) {
+                    int total = 0;
+                    for (int i = 0; i < n; i++) {
+                        total += i;
+                    }
+                    for (int j = 1; j <= n * 2; ++j) {
+                        total += j;
+                    }
+                    for (int k = n; k < 10; k++) {
+                        total += k;
+                    }
+                    return total;
+                }"""));
+        assertTrue(axl, axl.contains("    for (i in 0 until n) {\n        total += i\n    }\n"));
+        assertTrue(axl, axl.contains("    for (j in 1..n * 2) {\n"));
+        assertTrue(axl, axl.contains("    for (k in n until 10) {\n"));
+        // the bound changes, the variable changes, the bound is a call, a step, a wider variable, no braces, no declaration
+        assertRefused("Moving.java", inClass("public static int f(int n) { int t = 0; int m = n; for (int i = 0; i < m; i++) { m--; t += i; } return t; }"));
+        assertRefused("Skipping.java", inClass("public static int f(int n) { int t = 0; for (int i = 0; i < n; i++) { i += 1; t += i; } return t; }"));
+        assertRefused("Call.java", inClass("public static int f(java.util.List<String> xs) { int t = 0; for (int i = 0; i < xs.size(); i++) { t += i; } return t; }"));
+        assertRefused("Step.java", inClass("public static int f(int n) { int t = 0; for (int i = 0; i < n; i += 2) { t += i; } return t; }"));
+        assertRefused("Wide.java", inClass("public static long f(int n) { long t = 0; for (long i = 0; i < n; i++) { t += i; } return t; }"));
+        assertRefused("Bare.java", inClass("public static int f(int n) { int t = 0; for (int i = 0; i < n; i++) t += i; return t; }"));
+        assertRefused("Forever.java", inClass("public static void f() { for (;;) { break; } }"));
+    }
+
     public void testConvertsIncrementAndDecrementStatements() {
         String axl = convert("Steps.java", inClass("""
                 public static int f(int n) {

@@ -7,6 +7,7 @@ import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiArrayInitializerMemberValue;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiAssignmentExpression;
+import com.intellij.psi.PsiBinaryExpression;
 import com.intellij.psi.PsiBlockStatement;
 import com.intellij.psi.PsiBreakStatement;
 import com.intellij.psi.PsiClass;
@@ -25,6 +26,7 @@ import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiExpressionList;
 import com.intellij.psi.PsiExpressionStatement;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiForStatement;
 import com.intellij.psi.PsiForeachStatement;
 import com.intellij.psi.PsiIfStatement;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
@@ -32,11 +34,13 @@ import com.intellij.psi.PsiImportStatement;
 import com.intellij.psi.PsiImportStaticStatement;
 import com.intellij.psi.PsiInstanceOfExpression;
 import com.intellij.psi.PsiJavaFile;
+import com.intellij.psi.PsiLambdaExpression;
 import com.intellij.psi.PsiLiteralExpression;
 import com.intellij.psi.PsiLocalVariable;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiMethodCallExpression;
+import com.intellij.psi.PsiMethodReferenceExpression;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiModifierListOwner;
@@ -55,6 +59,7 @@ import com.intellij.psi.PsiResourceListElement;
 import com.intellij.psi.PsiResourceVariable;
 import com.intellij.psi.PsiReturnStatement;
 import com.intellij.psi.PsiStatement;
+import com.intellij.psi.PsiSuperExpression;
 import com.intellij.psi.PsiSwitchBlock;
 import com.intellij.psi.PsiSwitchExpression;
 import com.intellij.psi.PsiSwitchLabeledRuleStatement;
@@ -94,10 +99,12 @@ import org.axl.compiler.Translator;
 /**
  * Converts the subset of Java that maps one to one: a class with static methods and fields and
  * nested records, enums, interfaces and classes, or one record, enum, interface or class, with
- * their annotations and type parameters; a class may extend a Java class, a record have methods and
- * an enum fields. Bodies use locals, `if`, `while`, `for` over a collection, `break`, `continue`,
- * `return`, `throw`, `switch` with arrows, `try` with a resource and a `catch`, `instanceof`, `?:`
- * and class literals.
+ * their annotations and type parameters; a class may extend a Java class, a record or class have
+ * constructors that call `this(...)`, a record have methods and an enum fields and methods. A method
+ * may declare checked exceptions, which `@Throws` writes. Bodies use locals, `if`, `while`, `for` over
+ * a collection or counting up to a bound that does not change, `break`, `continue`, `return`, `throw`,
+ * `switch` with arrows, `try` with a resource and a `catch`, `instanceof`, `?:`, class literals,
+ * lambdas and method references.
  */
 final class JavaToAxolotl {
 
@@ -879,7 +886,12 @@ final class JavaToAxolotl {
     }
 
     private void block(PsiCodeBlock block, int depth) {
-        out.append("{\n");
+        block(block, depth, "{");
+    }
+
+    /** The block with what opens it: `{`, or `{ s ->` for a lambda. */
+    private void block(PsiCodeBlock block, int depth, String open) {
+        out.append(open).append("\n");
         for (PsiElement child = block.getFirstChild(); child != null; child = child.getNextSibling()) {
             if (child instanceof PsiStatement statement) {
                 statement(statement, depth + 1);
@@ -966,6 +978,7 @@ final class JavaToAxolotl {
                 block(body(loop.getBody()), depth);
                 out.append("\n");
             }
+            case PsiForStatement loop -> counting(loop, depth);
             case PsiThrowStatement thrown -> out.append(indent).append("throw ").append(expression(thrown.getException())).append("\n");
             case PsiSwitchStatement select -> out.append(indent).append(when(select)).append("\n");
             case PsiBreakStatement jump -> out.append(indent).append(jump(jump, jump.getLabelIdentifier(), "break"));
@@ -1196,6 +1209,7 @@ final class JavaToAxolotl {
             case null -> "";
             case PsiLiteralExpression literal -> literal(literal);
             case PsiParenthesizedExpression paren -> "(" + expression(paren.getExpression()) + ")";
+            case PsiMethodReferenceExpression reference -> methodReference(reference);
             case PsiReferenceExpression ref -> reference(ref);
             case PsiInstanceOfExpression test -> instanceOf(test, false);
             case PsiPrefixExpression not when not.getOperationSign().getText().equals("!")
@@ -1203,6 +1217,7 @@ final class JavaToAxolotl {
             case PsiConditionalExpression conditional -> "if (" + expression(conditional.getCondition()) + ") "
                     + expression(conditional.getThenExpression()) + " else " + expression(conditional.getElseExpression());
             case PsiSwitchExpression select -> when(select);
+            case PsiLambdaExpression lambda -> lambda(lambda);
             case PsiClassObjectAccessExpression literal -> classLiteral(literal.getOperand().getType());
             case PsiMethodCallExpression call when call.getMethodExpression().getText().equals("System.out.println") ->
                     "println" + arguments(call.getArgumentList());
@@ -1229,6 +1244,100 @@ final class JavaToAxolotl {
             case PsiPrefixExpression prefix when List.of("!", "-", "+").contains(prefix.getOperationSign().getText()) ->
                     prefix.getOperationSign().getText() + expression(prefix.getOperand());
             default -> throw new Unsupported("unsupported expression: " + expression.getText());
+        };
+    }
+
+    /**
+     * `(a, b) -> a + b` as `{ a, b -> a + b }`, `() -> run()` as `{ -> run() }`; a block that is not one expression keeps
+     * its lines. A parameter keeps its written type, `{ s: String -> ... }`.
+     */
+    private String lambda(PsiLambdaExpression lambda) {
+        PsiParameter[] parameters = lambda.getParameterList().getParameters();
+        boolean written = parameters.length > 0 && parameters[0].getTypeElement() != null && !parameters[0].getTypeElement().isInferredType();
+        List<String> names = new ArrayList<>();
+        for (PsiParameter parameter : parameters) {
+            names.add(name(parameter.getName()) + (written ? ": " + withNullable(type(parameter.getType()), nullable(parameter)) : ""));
+        }
+        String header = "{ " + (names.isEmpty() ? "->" : String.join(", ", names) + " ->");
+        PsiElement body = lambda.getBody();
+        if (body instanceof PsiExpression expression) {
+            return header + " " + expression(expression) + " }";
+        }
+        PsiCodeBlock block = (PsiCodeBlock) body;
+        PsiStatement[] statements = block.getStatements();
+        PsiElement only = statements.length == 1 ? statements[0] : null;
+        PsiExpression value = only instanceof PsiReturnStatement ret ? ret.getReturnValue()
+                : only instanceof PsiExpressionStatement expr && expr.getExpression() instanceof PsiMethodCallExpression call ? call : null;
+        if (value != null && PsiTreeUtil.findChildrenOfType(block, PsiComment.class).isEmpty()) {
+            return header + " " + expression(value) + " }";
+        }
+        int start = out.length();
+        int outer = depth;
+        block(block, depth, header);
+        depth = outer;
+        String text = out.substring(start);
+        out.setLength(start);
+        return text;
+    }
+
+    /** `String::length`, `System.out::println`; constructor references, `this::f` and `super::f` have no Axolotl form. */
+    private String methodReference(PsiMethodReferenceExpression reference) {
+        PsiExpression qualifier = reference.getQualifierExpression();
+        if (reference.isConstructor() || qualifier == null || qualifier instanceof PsiThisExpression
+                || qualifier instanceof PsiSuperExpression) {
+            throw new Unsupported("unsupported method reference: " + reference.getText());
+        }
+        String owner = qualifier instanceof PsiReferenceExpression ref && ref.resolve() instanceof PsiClass cls && cls.getQualifiedName() != null
+                ? className(cls) : expression(qualifier);
+        return owner + "::" + name(reference.getReferenceName());
+    }
+
+    /**
+     * `for (int i = 0; i < n; i++)` as `for (i in 0 until n)`, `<=` as `0..n`, when the bound is a literal, a constant or a
+     * name that the loop does not change: Axolotl reads the bound once, and Java each round. The variable is an `Int`.
+     */
+    private void counting(PsiForStatement loop, int depth) {
+        String form = "a loop `for (int i = a; i < n; i++)` with a bound that does not change";
+        if (!(loop.getInitialization() instanceof PsiDeclarationStatement declaration) || declaration.getDeclaredElements().length != 1
+                || !(declaration.getDeclaredElements()[0] instanceof PsiLocalVariable variable) || variable.getInitializer() == null
+                || !PsiTypes.intType().equals(variable.getType())) {
+            throw new Unsupported("a `for` loop needs " + form);
+        }
+        PsiExpression condition = PsiUtil.skipParenthesizedExprDown(loop.getCondition());
+        boolean ends = condition instanceof PsiBinaryExpression test && test.getLOperand() instanceof PsiReferenceExpression ref
+                && ref.isReferenceTo(variable) && List.of("<", "<=").contains(test.getOperationSign().getText());
+        PsiStatement update = loop.getUpdate();
+        boolean steps = update instanceof PsiExpressionStatement expr && expr.getExpression() instanceof PsiUnaryExpression step
+                && step.getOperationSign().getText().equals("++") && step.getOperand() instanceof PsiReferenceExpression ref
+                && ref.isReferenceTo(variable);
+        if (!ends || !steps || !(loop.getBody() instanceof PsiBlockStatement body)) {
+            throw new Unsupported("a `for` loop needs " + form);
+        }
+        PsiBinaryExpression test = (PsiBinaryExpression) condition;
+        PsiExpression bound = test.getROperand();
+        if (isReassigned(variable, body) || !PsiTypes.intType().equals(bound.getType()) || !isStable(bound, body)) {
+            throw new Unsupported("a `for` loop needs " + form);
+        }
+        out.append("    ".repeat(depth)).append("for (").append(name(variable.getName())).append(" in ")
+                .append(expression(variable.getInitializer())).append(test.getOperationSign().getText().equals("<") ? " until " : "..")
+                .append(expression(bound)).append(") ");
+        block(body.getCodeBlock(), depth);
+        out.append("\n");
+    }
+
+    /** Whether an expression has the same value in every round of a loop: a literal, a constant, or a name the loop does not change. */
+    private static boolean isStable(PsiExpression expression, PsiElement loop) {
+        PsiExpression e = PsiUtil.skipParenthesizedExprDown(expression);
+        return switch (e) {
+            case PsiLiteralExpression literal -> true;
+            case PsiReferenceExpression ref when ref.resolve() instanceof PsiField field ->
+                    field.hasModifierProperty(PsiModifier.FINAL) && (ref.getQualifierExpression() == null
+                            || ref.getQualifierExpression() instanceof PsiThisExpression || field.hasModifierProperty(PsiModifier.STATIC));
+            case PsiReferenceExpression ref when ref.resolve() instanceof PsiVariable variable ->
+                    ref.getQualifierExpression() == null && !isReassigned(variable, loop);
+            case PsiPolyadicExpression poly -> List.of("+", "-", "*").contains(poly.getTokenBeforeOperand(poly.getOperands()[1]).getText())
+                    && Arrays.stream(poly.getOperands()).allMatch(operand -> isStable(operand, loop));
+            case null, default -> false;
         };
     }
 
