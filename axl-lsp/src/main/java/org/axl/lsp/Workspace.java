@@ -84,6 +84,8 @@ final class Workspace {
     // Files that are not open with diagnostics published, by URI, with their module.
     private final Map<String, Module> publishedClosed = new HashMap<>();
     private final Map<Module, CachedModel> javaModels = new HashMap<>();
+    // The first segments of the packages of each module, which tell a name that starts a package from an unknown one.
+    private final Map<Module, Set<String>> packageRoots = new HashMap<>();
     private final JavaStubs javaStubs = new JavaStubs();
     // Files that are not open, by path, translated once for each text they have on disk.
     private final Map<Path, Document> closedDocuments = new HashMap<>();
@@ -156,6 +158,7 @@ final class Workspace {
         closedDocuments.clear();
         outdated.clear();
         javaModels.clear();
+        packageRoots.clear();
         compileErrors.keySet().retainAll(project.modules());
         List<String> stale = publishedClosed.entrySet().stream().filter(e -> !project.modules().contains(e.getValue()))
                 .map(Map.Entry::getKey).toList();
@@ -952,8 +955,24 @@ final class Workspace {
         if (!document.translation.hasErrors() && compiled != null) {
             all.addAll(movedTo(document, compiled));
         }
+        if (translatorDiagnostics && !document.translation.hasErrors()) {
+            all.addAll(unknownNames(document, compiled));
+        }
         // The translator may report the same problem twice, such as for both branches of one arm.
         return all.stream().map(d -> toLsp(document, d)).distinct().toList();
+    }
+
+    /**
+     * The names nothing declares, on the lines that are new since the last compilation: the lines it compiled are
+     * settled by javac's errors.
+     */
+    private List<AxlDiagnostic> unknownNames(Document document, Compiled compiled) {
+        Set<String> roots = new HashSet<>(packageRoots.computeIfAbsent(document.module, PackageRoots::of));
+        if (!document.packageName().isEmpty()) {
+            roots.add(document.packageName().split("\\.")[0]);
+        }
+        return UnknownNames.of(document, roots).stream()
+                .filter(d -> compiled == null || document.sameLineIn(compiled.version(), d.line() - 1) < 0).toList();
     }
 
     /** Errors of the compiled version on the lines that are unchanged in the current text, moved to them. */

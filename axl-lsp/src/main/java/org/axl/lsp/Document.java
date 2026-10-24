@@ -335,6 +335,11 @@ final class Document {
         return ast == null ? null : SamePackage.withAllImports(ast, options.siblings());
     }
 
+    /** The other .axl files of its module, parsed. */
+    List<SourceFile> siblings() {
+        return options.siblings();
+    }
+
     /** Whether the file has top-level values without a written type, which javac types from other files. */
     boolean infersValueTypes() {
         return ast != null && ast.decls().stream().anyMatch(d -> d instanceof Decl.Value value && value.type() == null);
