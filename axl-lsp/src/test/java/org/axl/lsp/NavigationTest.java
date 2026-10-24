@@ -208,6 +208,64 @@ class NavigationTest {
                 + "which may be a use of this member", refusalAt(uri, box, "val |length", "count"));
     }
 
+    @Test
+    void doesNotTakeTheWordsOfJavaCommentsForUses() throws Exception {
+        write("src/main/java/app/package-info.java", "/**\n * See Tasks.report: it prints the report with System.out.print.\n */\npackage app;\n");
+        write("src/main/java/app/Plain.java", "package app;\n\nclass Plain {\n    // Tasks.report is called elsewhere\n    String note = \"Tasks.report\";\n}\n");
+        workspace.open(List.of(project));
+        String tasks = """
+                package app
+
+                fn report(text: String) {
+                    println(text)
+                }
+
+                fn main() {
+                    report("x")
+                }
+                """;
+        String uri = open("Tasks.axl", tasks);
+        assertEquals("Cannot rename: `report` may be used by Java code in Plain.java, which rename does not change",
+                refusalAt(uri, tasks, "fn |report", "show"));
+        Files.delete(project.resolve("src/main/java/app/Plain.java"));
+        workspace.open(List.of(project));
+        uri = open("Tasks.axl", tasks);
+        assertEquals(List.of(placeOf("Tasks.axl", tasks, "fn |report") + "=show", placeOf("Tasks.axl", tasks, "    |report(\"x\")") + "=show")
+                .stream().sorted().toList(), renamedAt(uri, tasks, "fn |report", "show"));
+        write("src/main/java/app/Plain.java", "package app;\n\nclass Plain {\n    void go() { Tasks.report(\"y\"); }\n}\n");
+        workspace.open(List.of(project));
+        String reopened = open("Tasks.axl", tasks);
+        assertEquals("Cannot rename: `report` may be used by Java code in Plain.java, which rename does not change",
+                refusalAt(reopened, tasks, "fn |report", "show"));
+    }
+
+    private static final String STORE = """
+            package app
+
+            /** An item. */
+            data class Item(val name: String)
+
+            /** Stores an {@link Item}, see {@link Item#name} and {@link Store#add}; not the word Item in prose. */
+            class Store {
+                fn add(item: Item) {
+                }
+            }
+            """;
+
+    @Test
+    void renamesTheLinksOfDocCommentsAndLeavesOtherWords() throws Exception {
+        String uri = open("Store.axl", STORE);
+        assertEquals(List.of(placeOf("Store.axl", STORE, "class |Item"), placeOf("Store.axl", STORE, "{@link |Item}"),
+                        placeOf("Store.axl", STORE, "{@link |Item#name}"), placeOf("Store.axl", STORE, "item: |Item")).stream()
+                        .map(l -> l + "=Thing").sorted().toList(), renamedAt(uri, STORE, "class |Item", "Thing"));
+        assertEquals(List.of(placeOf("Store.axl", STORE, "val |name"), placeOf("Store.axl", STORE, "Item#|name")).stream()
+                .map(l -> l + "=title").sorted().toList(), renamedAt(uri, STORE, "val |name", "title"));
+        assertEquals(List.of(placeOf("Store.axl", STORE, "fn |add"), placeOf("Store.axl", STORE, "Store#|add")).stream()
+                .map(l -> l + "=put").sorted().toList(), renamedAt(uri, STORE, "fn |add", "put"));
+        assertEquals(List.of(placeOf("Store.axl", STORE, "val |name"), placeOf("Store.axl", STORE, "Item#|name")),
+                referencesAt(uri, STORE, "val |name"));
+    }
+
     private static final String DTO = """
             package app
 

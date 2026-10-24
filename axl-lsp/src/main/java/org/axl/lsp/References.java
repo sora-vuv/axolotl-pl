@@ -10,6 +10,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.lang.model.element.TypeElement;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
@@ -46,9 +48,12 @@ final class References {
 
     /**
      * How a use writes the name: as a name in scope, after a dot, as the wither of a data class field (`withRoom` for
-     * `room`), or as the label of an argument.
+     * `room`), as the label of an argument, or in a `{@link}` of a doc comment.
      */
-    enum Kind { NAME, MEMBER, WITHER, LABEL }
+    enum Kind { NAME, MEMBER, WITHER, LABEL, LINK }
+
+    // `{@link Type}`, `{@link Type#member}`; the arguments of a method in parentheses are left out.
+    private static final Pattern LINK = Pattern.compile("\\{@link(?:plain)?\\s+((?:\\w+\\.)*\\w+)?(?:#(\\w+))?");
 
     /**
      * The uses of declarations, and the places that may be uses that the server cannot tell: a member access, `x.left`,
@@ -61,10 +66,12 @@ final class References {
 
     private final Workspace workspace;
     private final Definitions definitions;
+    private final Declarations axl;
 
     References(Workspace workspace) {
         this.workspace = workspace;
         this.definitions = new Definitions(workspace);
+        this.axl = new Declarations(workspace);
     }
 
     /** The uses of what the name at a position declares or refers to, the declaration first when it is asked for. */
@@ -166,6 +173,9 @@ final class References {
             Document current = workspace.load(file);
             Document parsed = parsedVersion(current);
             for (Token token : parsed.tokens) {
+                if (token.getType() == AxolotlLexer.BLOCK_COMMENT) {
+                    links(current, parsed, token, name, declarations, result);
+                }
                 if (token.getType() != AxolotlLexer.IDENTIFIER || !token.getText().equals(name) && !token.getText().equals(wither)) {
                     continue;
                 }
@@ -190,6 +200,62 @@ final class References {
             }
         }
         return new Scan(result, unknown);
+    }
+
+    /**
+     * The `{@link}`s of a doc comment that name a declaration: `Type` or `Type#member` as written in the file. Other
+     * words of a comment are not uses, and neither are links that cannot be resolved here, such as `{@link #member}`.
+     */
+    private void links(Document current, Document parsed, Token comment, String name, Set<Place> declared, List<Use> out) {
+        if (parsed.ast == null || !comment.getText().startsWith("/**") || !comment.getText().contains("{@link")) {
+            return;
+        }
+        Matcher m = LINK.matcher(comment.getText());
+        while (m.find()) {
+            String type = m.group(1);
+            String member = m.group(2);
+            if (type != null && type.substring(type.lastIndexOf('.') + 1).equals(name)
+                    && declared.contains(typePlace(parsed, type))) {
+                link(current, parsed, comment, m.end(1) - name.length(), name, out);
+            }
+            if (type != null && name.equals(member) && declared.contains(memberPlace(parsed, type, name))) {
+                link(current, parsed, comment, m.start(2), name, out);
+            }
+        }
+    }
+
+    private void link(Document current, Document parsed, Token comment, int offset, String name, List<Use> out) {
+        String text = comment.getText();
+        int newlines = (int) text.substring(0, offset).chars().filter(c -> c == '\n').count();
+        int line = parsed.sameLineIn(current, comment.getLine() - 1 + newlines);
+        if (line < 0) {
+            return;
+        }
+        int lineStart = text.lastIndexOf('\n', offset - 1) + 1;
+        int column = text.codePointCount(lineStart, offset) + (newlines == 0 ? comment.getCharPositionInLine() : 0);
+        int start = current.utf16Column(line, column);
+        out.add(new Use(current, new Range(new Position(line, start), new Position(line, start + name.length())), Kind.LINK));
+    }
+
+    private Place typePlace(Document document, String type) {
+        TypeElement element = workspace.javaModel(document.module).resolveType(document.ast, type);
+        Declarations.TypeAt at = element == null ? null : axl.type(document.module, element.getQualifiedName().toString());
+        return at == null || at.decl() == null ? null : placeOf(at.document(), at.decl().namePos());
+    }
+
+    private Place memberPlace(Document document, String type, String name) {
+        TypeElement element = workspace.javaModel(document.module).resolveType(document.ast, type);
+        Declarations.Found found = element == null ? null
+                : axl.memberOf(document.module, element.getQualifiedName().toString(), name, () -> null);
+        return found == null ? null : placeOf(found.document(), found.pos());
+    }
+
+    /** The place of a position of a document in the current text of its file; null when its line was edited. */
+    private Place placeOf(Document declaring, Pos pos) {
+        Document current = workspace.load(declaring.path);
+        Position position = declaring.position(pos);
+        int line = declaring.sameLineIn(current, position.getLine());
+        return line < 0 ? null : new Place(current.path, line, position.getCharacter());
     }
 
     /** Whether a name is written after a dot, `x.left`, and not in an import. */
@@ -221,12 +287,9 @@ final class References {
             return result;
         }
         for (Member other : hierarchy(member)) {
-            Pos pos = memberPos(other.document(), other.type(), name);
-            Document current = workspace.load(other.document().path);
-            Position position = other.document().position(pos);
-            int line = other.document().sameLineIn(current, position.getLine());
-            if (line >= 0) {
-                result.add(new Place(current.path, line, position.getCharacter()));
+            Place place = placeOf(other.document(), memberPos(other.document(), other.type(), name));
+            if (place != null) {
+                result.add(place);
             }
         }
         return result;
@@ -325,11 +388,10 @@ final class References {
     /** The supertypes of a member's type that are not .axl types, such as a Java interface it implements. */
     List<TypeElement> javaSupertypes(Member member) {
         JavaModel java = workspace.javaModel(member.document().module);
-        Declarations declarations = new Declarations(workspace);
         List<TypeElement> result = new ArrayList<>();
         for (TypeRef supertype : supertypesOf(member.type())) {
             TypeElement element = java.resolveType(member.document().ast, supertype);
-            if (element != null && declarations.type(member.document().module, element.getQualifiedName().toString()) == null) {
+            if (element != null && axl.type(member.document().module, element.getQualifiedName().toString()) == null) {
                 result.add(element);
             }
         }

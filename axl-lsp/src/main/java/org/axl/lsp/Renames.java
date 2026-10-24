@@ -81,7 +81,8 @@ final class Renames {
         Map<String, List<TextEdit>> edits = new LinkedHashMap<>();
         for (References.Use use : uses) {
             String written = use.kind() == References.Kind.WITHER ? Decl.witherName(newName) : newName;
-            edits.computeIfAbsent(use.document().uri, u -> new ArrayList<>()).add(new TextEdit(use.range(), Keywords.quoted(written)));
+            String text = use.kind() == References.Kind.LINK ? written : Keywords.quoted(written);
+            edits.computeIfAbsent(use.document().uri, u -> new ArrayList<>()).add(new TextEdit(use.range(), text));
         }
         Path file = fileToRename(target);
         if (file == null) {
@@ -252,7 +253,8 @@ final class Renames {
         modules.addAll(workspace.modulesWith(target.document().path));
         modules.forEach(m -> files.addAll(JavaSources.of(m)));
         for (Path file : files) {
-            String text = workspace.text(file);
+            String source = workspace.text(file);
+            String text = source == null ? null : JavaSources.withoutComments(source);
             if (text != null && names.stream().anyMatch(n -> n.matcher(text).find()) && (owners.isEmpty() || owners.stream().anyMatch(o -> word(o).matcher(text).find()))) {
                 throw refused("`" + target.name() + "` may be used by Java code in " + file.getFileName()
                         + ", which rename does not change");

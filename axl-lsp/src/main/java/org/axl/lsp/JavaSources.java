@@ -36,6 +36,40 @@ final class JavaSources {
         return result;
     }
 
+    /** A Java source without its comments, which are not uses of a name; strings, text blocks and characters are kept. */
+    static String withoutComments(String source) {
+        StringBuilder code = new StringBuilder();
+        int i = 0;
+        while (i < source.length()) {
+            char c = source.charAt(i);
+            if (source.startsWith("//", i)) {
+                int end = source.indexOf('\n', i);
+                i = end < 0 ? source.length() : end;
+            } else if (source.startsWith("/*", i)) {
+                int end = source.indexOf("*/", i + 2);
+                i = end < 0 ? source.length() : end + 2;
+                code.append(' ');
+            } else if (source.startsWith("\"\"\"", i)) {
+                int end = source.indexOf("\"\"\"", i + 3);
+                int stop = end < 0 ? source.length() : end + 3;
+                code.append(source, i, stop);
+                i = stop;
+            } else if (c == '"' || c == '\'') {
+                int end = i + 1;
+                while (end < source.length() && source.charAt(end) != c && source.charAt(end) != '\n') {
+                    end += source.charAt(end) == '\\' ? 2 : 1;
+                }
+                int stop = Math.min(source.length(), end + 1);
+                code.append(source, i, stop);
+                i = stop;
+            } else {
+                code.append(c);
+                i++;
+            }
+        }
+        return code.toString();
+    }
+
     private static List<Path> javaFiles(Path root) {
         if (!Files.isDirectory(root)) {
             return List.of();
