@@ -26,6 +26,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -50,6 +51,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, ClassShape> shapes = new HashMap<>();
     private final Map<String, List<MethodShape>> methods = new HashMap<>();
     private final Map<String, List<Signature>> signatures = new HashMap<>();
+    private final Map<String, List<List<TypeTerm>>> lambdaParameters = new HashMap<>();
     private final Map<String, String> results = new HashMap<>();
     private final Map<String, String> validated = new HashMap<>();
     private final Map<String, List<String>> annotations = new HashMap<>();
@@ -103,6 +105,15 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             signatures.put(key, readSignatures(qualifiedName, name));
         }
         return signatures.get(key);
+    }
+
+    @Override
+    public synchronized List<List<TypeTerm>> lambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
+        String key = qualifiedName + "#" + name + "#" + arity + "#" + index + "#" + count;
+        if (!lambdaParameters.containsKey(key)) {
+            lambdaParameters.put(key, readLambdaParameters(qualifiedName, name, arity, index, count));
+        }
+        return lambdaParameters.get(key);
     }
 
     @Override
@@ -271,6 +282,98 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         } finally {
             release();
         }
+    }
+
+    private List<List<TypeTerm>> readLambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) {
+                return List.of();
+            }
+            boolean constructors = name.equals("<init>");
+            List<? extends Element> members = constructors ? type.getEnclosedElements() : elements.getAllMembers(type);
+            List<List<TypeTerm>> found = new ArrayList<>();
+            for (Element member : members) {
+                if (!(member instanceof ExecutableElement method) || !member.getModifiers().contains(Modifier.PUBLIC)
+                        || member.getModifiers().contains(Modifier.STATIC) || method.isVarArgs()
+                        || method.getParameters().size() != arity
+                        || (constructors ? member.getKind() != ElementKind.CONSTRUCTOR
+                                : member.getKind() != ElementKind.METHOD || !member.getSimpleName().contentEquals(name))) {
+                    continue;
+                }
+                ExecutableType seen = (ExecutableType) types.asMemberOf((DeclaredType) type.asType(), method);
+                List<TypeTerm> parameters = functionParameters(seen.getParameterTypes().get(index), type, count);
+                if (parameters != null) {
+                    found.add(parameters);
+                }
+            }
+            return found;
+        } catch (RuntimeException e) {
+            return List.of();
+        } finally {
+            release();
+        }
+    }
+
+    /** The parameters of the one abstract method of a functional interface, or null when the type is not one that has count. */
+    private List<TypeTerm> functionParameters(TypeMirror functional, TypeElement owner, int count) {
+        if (!(functional instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)
+                || !element.getKind().isInterface()) {
+            return null;
+        }
+        // `Predicate<? super T>` is the type of a lambda that takes a `T`.
+        TypeMirror[] arguments = declared.getTypeArguments().stream().map(a -> a instanceof WildcardType wildcard
+                ? wildcard.getSuperBound() != null ? wildcard.getSuperBound()
+                        : wildcard.getExtendsBound() != null ? wildcard.getExtendsBound()
+                        : elements.getTypeElement("java.lang.Object").asType()
+                : a).toArray(TypeMirror[]::new);
+        DeclaredType plain = types.getDeclaredType(element, arguments);
+        ExecutableElement function = null;
+        for (Element member : elements.getAllMembers(element)) {
+            if (member instanceof ExecutableElement method && method.getModifiers().contains(Modifier.ABSTRACT)
+                    && !method.getModifiers().contains(Modifier.STATIC) && !overridesObject(method)) {
+                if (function != null) {
+                    return null;
+                }
+                function = method;
+            }
+        }
+        if (function == null || function.getParameters().size() != count || !function.getTypeParameters().isEmpty()) {
+            return null;
+        }
+        ExecutableType seen = (ExecutableType) types.asMemberOf(plain, function);
+        return seen.getParameterTypes().stream().map(t -> term(t, owner)).toList();
+    }
+
+    /** `Comparator.equals(Object)` is abstract but not what a lambda implements. */
+    private boolean overridesObject(ExecutableElement method) {
+        TypeElement object = elements.getTypeElement("java.lang.Object");
+        for (Element member : object.getEnclosedElements()) {
+            if (member instanceof ExecutableElement own && own.getModifiers().contains(Modifier.PUBLIC)
+                    && own.getSimpleName().equals(method.getSimpleName())
+                    && own.getParameters().size() == method.getParameters().size()
+                    && (own.getParameters().isEmpty() || types.isSameType(own.getParameters().get(0).asType(),
+                            method.getParameters().get(0).asType()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private TypeTerm term(TypeMirror type, TypeElement owner) {
+        if (type instanceof WildcardType wildcard) {
+            TypeMirror bound = wildcard.getSuperBound() != null ? wildcard.getSuperBound() : wildcard.getExtendsBound();
+            return bound == null ? TypeTerm.UNKNOWN : term(bound, owner);
+        }
+        if (type instanceof TypeVariable variable) {
+            int position = owner.getTypeParameters().indexOf(variable.asElement());
+            return position < 0 ? TypeTerm.UNKNOWN : new TypeTerm("", position, List.of());
+        }
+        if (type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement element) {
+            return new TypeTerm(element.getQualifiedName().toString(), -1,
+                    declared.getTypeArguments().stream().map(a -> term(a, owner)).toList());
+        }
+        return TypeTerm.UNKNOWN;
     }
 
     private String readResult(String qualifiedName, String name, int arity) {
