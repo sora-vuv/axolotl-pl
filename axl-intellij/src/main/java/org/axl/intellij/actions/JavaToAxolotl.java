@@ -1381,13 +1381,14 @@ final class JavaToAxolotl {
         return classType(classType) + ".class";
     }
 
-    /** `Name<T>(...)` takes a simple name in Axolotl. */
+    /** `Name<T>(...)` takes a simple name in Axolotl; the `<>` of Java is left out, as Axolotl takes the type arguments without it. */
     private String constructorCall(PsiNewExpression created) {
         PsiJavaCodeReferenceElement reference = created.getClassReference();
         if (reference.isQualified() && reference.getTypeParameters().length > 0) {
             throw new Unsupported("a generic class needs an import: " + reference.getText());
         }
-        return reference.getText() + arguments(created.getArgumentList());
+        String name = reference.getText();
+        return (name.endsWith("<>") ? name.substring(0, name.length() - 2) : name) + arguments(created.getArgumentList());
     }
 
     /** Numbers in the forms Axolotl reads: no binary or octal, digits on both sides of the point. */

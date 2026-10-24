@@ -664,7 +664,7 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(axl, axl.contains("\nclass Box<T : Comparable<T>>(val value: T) {\n"));
         assertTrue(axl, axl.contains("    fn bigger(other: T) -> Boolean {\n        return value.compareTo(other) > 0\n    }\n"));
         assertTrue(axl, axl.contains("\nfn id<T>(x: T) -> T {\n    return x\n}\n"));
-        assertTrue(axl, axl.contains("\nfn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {\n    return Pair<>(p.second(), p.first())\n}\n"));
+        assertTrue(axl, axl.contains("\nfn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {\n    return Pair(p.second(), p.first())\n}\n"));
         assertFalse(axl, axl.contains("import util"));
         assertEquals("package util\n\ndata class Box<T>(val value: T)\n", convert("Box.java", "package util;\npublic record Box<T>(T value) {}\n"));
         assertTrue(convert("Plain.java", inClass("public static <T extends Object> T id(T x) { return x; }")).contains("fn id<T : Object>(x: T) -> T {"));
