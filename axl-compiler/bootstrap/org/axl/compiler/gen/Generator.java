@@ -228,6 +228,9 @@ import org.axl.compiler.check.Whens;
         em.line(0, "import axl.lang.*;");
         em.line(0, "import org.jspecify.annotations.*;");
         for (final var imp : file.imports()) {
+            if (imp.pos().line() == 0 && imp.kind() == Import.Kind.TYPE && java.util.Objects.equals(imp.name().substring(0, Math.max(imp.name().lastIndexOf("."), 0)), packageName)) {
+                continue;
+            }
             final var keyword = (imp.kind() == Import.Kind.TYPE ? "import " : "import static ");
             em.line(imp.pos().line(), keyword + imp.name() + ";");
         }

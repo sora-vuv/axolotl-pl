@@ -281,6 +281,10 @@ class Generator(
         em.line(0, "import axl.lang.*;")
         em.line(0, "import org.jspecify.annotations.*;")
         for (imp in file.imports) {
+            // The class of a file of the package, imported for the types written `Outer.Member`, needs no import in Java.
+            if (imp.pos.line == 0 && imp.kind == Import.Kind.TYPE && imp.name.substring(0, Math.max(imp.name.lastIndexOf("."), 0)) == packageName) {
+                continue
+            }
             val keyword = if (imp.kind == Import.Kind.TYPE) "import " else "import static "
             em.line(imp.pos.line, keyword + imp.name + ";")
         }

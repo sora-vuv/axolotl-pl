@@ -780,19 +780,30 @@ import org.axl.compiler.ast.TypeRef;
         return result;
     }
     private static Decl.@Nullable Interface interfaceNamed(SourceFile file, List<SourceFile> siblings, String name) {
+        final var qualified = (name.contains(".") ? qualifiedName(file, name) : null);
+        if (qualified != null) {
+            for (final var sibling : siblings) {
+                for (final var decl : sibling.decls()) {
+                    if (decl instanceof Decl.Interface decl$1 && samePackage(file, sibling) && javaName(sibling, decl$1).equals(qualified)) {
+                        return decl$1;
+                    }
+                }
+            }
+            return null;
+        }
         for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Interface decl$1 && decl$1.name().equals(name)) {
-                return decl$1;
+            if (decl instanceof Decl.Interface decl$2 && decl$2.name().equals(name)) {
+                return decl$2;
             }
         }
         Decl.@Nullable Interface found = null;
         for (final var sibling : siblings) {
             for (final var decl : sibling.decls()) {
-                if (decl instanceof Decl.Interface decl$2 && decl$2.name().equals(name) && samePackage(file, sibling)) {
+                if (decl instanceof Decl.Interface decl$3 && decl$3.name().equals(name) && samePackage(file, sibling)) {
                     if (found != null) {
                         return null;
                     }
-                    found = decl$2;
+                    found = decl$3;
                 }
             }
         }

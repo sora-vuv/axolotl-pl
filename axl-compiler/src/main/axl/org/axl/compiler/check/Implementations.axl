@@ -524,6 +524,18 @@ private fn interfaces(file: SourceFile, siblings: List<SourceFile>, supertypes: 
 }
 
 private fn interfaceNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Decl.Interface? {
+    // `Shapes.Shape` for the interface `Shape` of the file `Shapes.axl`.
+    val qualified = if (name.contains(".")) qualifiedName(file, name) else null
+    if (qualified != null) {
+        for (sibling in siblings) {
+            for (decl in sibling.decls) {
+                if (decl is Decl.Interface && samePackage(file, sibling) && javaName(sibling, decl) == qualified) {
+                    return decl
+                }
+            }
+        }
+        return null
+    }
     for (decl in file.decls) {
         if (decl is Decl.Interface && decl.name == name) {
             return decl

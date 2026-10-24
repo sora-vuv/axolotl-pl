@@ -2,6 +2,7 @@ package org.axl.compiler;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +23,8 @@ import org.axl.compiler.parse.AxolotlLexer;
  * the classes of its package: the types nested in the class of their file, its functions and its values. The file's own
  * declarations and its imports come first, and a type of the package hides one of java.lang, as in Java. A type or
  * value that two of those files declare needs an import that says which one is meant; functions of a name from several
- * files are overloads.
+ * files are overloads. The class of such a file is imported too where the file writes one of its types as
+ * `Outer.Member`, so that this type is known as the imported `Outer` of another package is.
  */
 public final class SamePackage {
 
@@ -63,21 +65,25 @@ public final class SamePackage {
     public static Result withImports(SourceFile file, List<SourceFile> siblings, String text) {
         Map<String, Token> named = new HashMap<>();
         Map<String, Token> called = new HashMap<>();
-        uses(text, named, called);
+        Map<String, Set<String>> qualified = new HashMap<>();
+        uses(text, named, called, qualified);
         // A function is called, a value read, a type either: `Circle(1.0)` creates one.
         return imported(file, siblings, (kind, name) -> kind == Import.Kind.FN ? called.containsKey(name)
                 : named.containsKey(name) || kind == Import.Kind.TYPE && called.containsKey(name),
-                name -> firstUse(named.get(name), called.get(name)));
+                name -> firstUse(named.get(name), called.get(name)), qualified);
     }
 
     /** The file with an import of each declaration of its package that it may name, used or not, as completion offers them. */
     public static SourceFile withAllImports(SourceFile file, List<SourceFile> siblings) {
-        return imported(file, siblings, (kind, name) -> true, null).file();
+        return imported(file, siblings, (kind, name) -> true, null, null).file();
     }
 
-    /** firstUse: where the file first names a declaration, for the error when several files declare it; null for no errors. */
+    /**
+     * firstUse: where the file first names a declaration, for the error when several files declare it; null for no errors.
+     * qualified: for each name the code uses on its own, the names it reads after it with `.`; null for all of them.
+     */
     private static Result imported(SourceFile file, List<SourceFile> siblings, BiPredicate<Import.Kind, String> used,
-                                   Function<String, Token> firstUse) {
+                                   Function<String, Token> firstUse, Map<String, Set<String>> qualified) {
         Map<String, List<Declared>> declared = new LinkedHashMap<>();
         for (SourceFile sibling : siblings) {
             if (!Objects.equals(packageOf(sibling), packageOf(file)) || sibling.className().equals(file.className())) {
@@ -112,12 +118,35 @@ public final class SamePackage {
                 }
             }
         }
+        importClasses(file, siblings, qualified, imports);
         if (imports.size() == file.imports().size() && diagnostics.isEmpty()) {
             return new Result(file, diagnostics);
         }
         SourceFile result = new SourceFile(file.path(), file.className(), file.packagePos(), file.packageName(), imports,
                 file.decls(), file.docs());
         return new Result(result, diagnostics);
+    }
+
+    /**
+     * The import of the class of each file of the package, among the siblings, whose types the code writes as
+     * `Outer.Member`: the first name of such a type is an imported one for everything that reads the type names.
+     */
+    private static void importClasses(SourceFile file, List<SourceFile> siblings, Map<String, Set<String>> qualified,
+                                      List<Import> imports) {
+        for (SourceFile sibling : siblings) {
+            String outer = sibling.className();
+            if (!Objects.equals(packageOf(sibling), packageOf(file)) || outer.equals(file.className())
+                    || hidden(file, Import.Kind.TYPE, outer)
+                    || imports.stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && i.simpleName().equals(outer))) {
+                continue;
+            }
+            Set<String> after = qualified == null ? null : qualified.getOrDefault(outer, Set.of());
+            if (sibling.decls().stream().anyMatch(d -> kind(d) == Import.Kind.TYPE && !d.isPrivate() && !d.name().equals(outer)
+                    && (after == null || after.contains(d.name())))) {
+                String packageName = packageOf(sibling);
+                imports.add(new Import(NOWHERE, Import.Kind.TYPE, packageName.isEmpty() ? outer : packageName + "." + outer));
+            }
+        }
     }
 
     /** Whether the file declares the name itself, imports one of that name or names a class the generated code needs. */
@@ -164,9 +193,10 @@ public final class SamePackage {
     /**
      * The names the code uses on their own, with where each is first written, as called with `(` and as named otherwise:
      * not a member after `.`, `?.` or `::`, nor a name being declared, which the keyword before it or the `:` of its type
-     * after it tells.
+     * after it tells. qualified gets, for each such name, the names that follow it after a `.`.
      */
-    private static void uses(String text, Map<String, Token> named, Map<String, Token> called) {
+    private static void uses(String text, Map<String, Token> named, Map<String, Token> called,
+                             Map<String, Set<String>> qualified) {
         AxolotlLexer lexer = new AxolotlLexer(CharStreams.fromString(text));
         lexer.removeErrorListeners();
         List<Token> code = new ArrayList<>();
@@ -181,6 +211,9 @@ public final class SamePackage {
             int after = i + 1 == code.size() ? Token.EOF : code.get(i + 1).getType();
             if (t.getType() == AxolotlLexer.IDENTIFIER && !NOT_USES.contains(before) && after != AxolotlLexer.COLON) {
                 (after == AxolotlLexer.LPAREN ? called : named).putIfAbsent(t.getText(), t);
+                if (after == AxolotlLexer.DOT && i + 2 < code.size() && code.get(i + 2).getType() == AxolotlLexer.IDENTIFIER) {
+                    qualified.computeIfAbsent(t.getText(), k -> new HashSet<>()).add(code.get(i + 2).getText());
+                }
             }
         }
     }

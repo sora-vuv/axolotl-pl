@@ -2447,8 +2447,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 }
             }
         }
+        final var written = Exhaustiveness.withoutOuter(named);
         for (final var decl : Exhaustiveness.declsOf(file, siblings)) {
-            if (decl instanceof Decl.EnumDecl decl$1 && !decl$1.constants().isEmpty() && namesAll(decl$1, named)) {
+            if (decl instanceof Decl.EnumDecl decl$1 && !decl$1.constants().isEmpty() && namesAll(decl$1, written)) {
                 return true;
             }
         }

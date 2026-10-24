@@ -18,7 +18,7 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.param(w, "w");
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
-        final var named = constantNames(w);
+        final var named = withoutOuter(constantNames(w));
         for (final var decl : declsOf(file, siblings)) {
             if (decl instanceof Decl.EnumDecl decl$1) {
                 final var prefix = decl$1.name() + ".";
@@ -230,6 +230,17 @@ import org.axl.compiler.ast.TypeRef;
             }
         }
         return names;
+    }
+    /** `Kind.ONE` for `Kinds.Kind.ONE` and `app.Kinds.Kind.ONE`: an enum of another file is named by the class of its file too. */
+    public static Set<String> withoutOuter(Set<String> names) {
+        Nulls.param(names, "names");
+        final var result = new HashSet<String>();
+        for (final var name : names) {
+            final var last = name.lastIndexOf('.');
+            final var before = (last < 0 ? Integer.valueOf(-1) : name.lastIndexOf('.', last - 1));
+            result.add((before < 0 ? name : name.substring(before + 1)));
+        }
+        return result;
     }
     private static String simpleName(String name) {
         return name.substring(name.lastIndexOf('.') + 1);

@@ -2496,8 +2496,9 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 }
             }
         }
+        val written = Exhaustiveness.withoutOuter(named)
         for (decl in Exhaustiveness.declsOf(file, siblings)) {
-            if (decl is Decl.EnumDecl && !decl.constants.isEmpty() && namesAll(decl, named)) {
+            if (decl is Decl.EnumDecl && !decl.constants.isEmpty() && namesAll(decl, written)) {
                 return true
             }
         }

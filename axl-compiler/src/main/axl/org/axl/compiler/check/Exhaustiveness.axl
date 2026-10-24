@@ -15,7 +15,7 @@ import org.axl.compiler.ast.TypeRef
 
 /** The constants of an enum of the package that the `when` names some of but not all, or null. */
 fn missingConstants(w: Expr.When, file: SourceFile, siblings: List<SourceFile>) -> String? {
-    val named = constantNames(w)
+    val named = withoutOuter(constantNames(w))
     for (decl in declsOf(file, siblings)) {
         if (decl is Decl.EnumDecl) {
             val prefix = decl.name + "."
@@ -204,6 +204,17 @@ private fn testedNames(w: Expr.When) -> Set<String> {
         }
     }
     return names
+}
+
+/** `Kind.ONE` for `Kinds.Kind.ONE` and `app.Kinds.Kind.ONE`: an enum of another file is named by the class of its file too. */
+fn withoutOuter(names: Set<String>) -> Set<String> {
+    val result = HashSet<String>()
+    for (name in names) {
+        val last = name.lastIndexOf('.')
+        val before = if (last < 0) -1 else name.lastIndexOf('.', last - 1)
+        result.add(if (before < 0) name else name.substring(before + 1))
+    }
+    return result
 }
 
 private fn simpleName(name: String) -> String = name.substring(name.lastIndexOf('.') + 1)
