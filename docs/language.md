@@ -223,18 +223,15 @@ work as in Java (`Int.class` is `Integer.class`, the class a Java API such as Ja
 and a to z, digits and `_`.
 
 `==` and `!=` compare values, as in Kotlin: `name == "exit"`, `a == b` on data classes and lists, `m.get("a") == 1`.
-Numbers, booleans and characters that cannot be null, enum constants and `null` are compared as Java's `==` does; any
-other value with `equals`, so a class's own `equals` is used and either side may be null. A plain number next to a
-`Long?`, `Float?` or `Double?` takes its type (`l == 3`). Floating point numbers compare as numbers whether or not they
-may be null: `NaN` is not equal to itself and `0.0` equals `-0.0` (inside collections and data classes `equals` decides,
-as in Kotlin). `===` and `!==` test whether two references are the same object,
-as in Kotlin, which sentinels need; they are an error on numbers, booleans and characters that cannot be null (write
-`==`). In `fn equals`, `this == other` would call `equals` again, so it is an error: write `this === other`. Values that can never be equal, such as a `String` and a number,
-and arrays, are errors. The results of Java methods have the receiver's type arguments, so `entry.getValue()` of a
-`Map.Entry<String, Int>` and `Optional.of(1000).get()` compare by value too. Where the compiler knows the type of neither
-side, as for a lambda parameter or a result whose receiver's type the code does not tell
-(`Collections.unmodifiableList(users).stream().anyMatch({ u -> u == v })`), `==` stays Java's and is reported: write the
-type, `{ u: String -> ... }` or `val n: Int = ...`.
+They call `equals`, null-safe, except on numbers, booleans and characters that cannot be null, enum constants and
+`null`, which Java's `==` compares already. Floating point numbers compare as numbers with or without `?` (`NaN` is not
+equal to itself), and a plain number next to a `Long?` or `Double?` takes its type (`l == 3`). `===` and `!==` test
+whether two references are the same object, which sentinels need; in `fn equals` write `this === other`, since
+`this == other` would call `equals` again.
+
+Values that can never be equal, such as a `String` and a number, or two arrays, are an error. So is `==` where the
+compiler knows the type of neither side, such as a lambda parameter whose receiver's type the code does not tell; write
+the type there, `{ u: String -> ... }`.
 
 A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
 gives them. `+` joins text, so a list on its left is an error, and `?:` binds looser than `+` (see
