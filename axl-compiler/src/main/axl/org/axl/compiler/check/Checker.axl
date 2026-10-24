@@ -501,10 +501,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn checkInitOrder() {
         for (problem in InitOrder.check(file)) {
             val value = problem.value
-            val position = if (problem.later == value.name) "by itself" else "later"
+            if (problem.later == value.name) {
+                error(value.namePos, ErrorCode.INIT_ORDER, readsItself(value.name))
+                continue
+            }
             error(value.namePos, ErrorCode.INIT_ORDER, "`" + value.name + "` is computed from `" + problem.later +
-                "`, which is declared " + position + "; top-level values are set in order, so declare `" +
-                problem.later + "` first")
+                "`, which is declared later; top-level values are set in order, so declare `" + problem.later + "` first")
         }
         for (problem in InitOrder.checkProperties(file)) {
             propertyProblem(problem.property, problem.later, problem.kept)
@@ -528,10 +530,18 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 later + "`, declared later; declare `" + later + "` first, since `" + kept.callee + "` may call it while it is created")
             return
         }
-        val position = if (later == property.name) "by itself" else "later"
+        if (later == property.name) {
+            error(property.namePos, ErrorCode.INIT_ORDER, readsItself(property.name))
+            return
+        }
         error(property.namePos, ErrorCode.INIT_ORDER, "`" + property.name + "` is computed from `" + later +
-            "`, which is declared " + position + "; properties are set in order, so declare `" + later + "` first")
+            "`, which is declared later; properties are set in order, so declare `" + later + "` first")
     }
+
+    /** A value that refers to itself, also in a lambda passed to a call, which the check takes to run at once. */
+    private fn readsItself(name: String) -> String = "`" + name + "` reads itself while its value is computed, also in a lambda " +
+        "passed to a call, which may run it at once; a value cannot refer to itself, so pass it to the code that needs it " +
+        "as a parameter, or keep the reference in a `var` of a class"
 
     private fn classDecl(c: Decl.ClassDecl) {
         currentClass = c

@@ -1,0 +1,20 @@
+package app
+
+import java.util.function.Supplier
+
+interface Node {
+    fn depth() -> Int
+}
+
+data class Leaf() : Node {
+    fn depth() -> Int = 0
+}
+
+fn defer(make: Supplier<Node>) -> Node = make.get()
+
+// The lambda is passed to a call, which may run it at once.
+val tree: Node = defer({ -> if (1 > 2) tree else Leaf() })
+
+class Holder {
+    val node: Node = defer({ -> node })
+}

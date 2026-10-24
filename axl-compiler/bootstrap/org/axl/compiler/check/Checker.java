@@ -412,11 +412,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void checkInitOrder() {
         for (final var problem : InitOrder.check(file)) {
             final var value = problem.value();
-            final var position = (problem.later().equals(value.name()) ? "by itself" : "later");
+            if (problem.later().equals(value.name())) {
+                error(value.namePos(), ErrorCode.INIT_ORDER, readsItself(value.name()));
+                continue;
+            }
             error(value.namePos(), ErrorCode.INIT_ORDER, "`" + value.name() + "` is computed from `" + problem.later() +
-                    "`, which is declared " +
-                    position +
-                    "; top-level values are set in order, so declare `" +
+                    "`, which is declared later; top-level values are set in order, so declare `" +
                     problem.later() +
                     "` first");
         }
@@ -451,13 +452,20 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "` may call it while it is created");
             return;
         }
-        final var position = (later.equals(property.name()) ? "by itself" : "later");
+        if (later.equals(property.name())) {
+            error(property.namePos(), ErrorCode.INIT_ORDER, readsItself(property.name()));
+            return;
+        }
         error(property.namePos(), ErrorCode.INIT_ORDER, "`" + property.name() + "` is computed from `" + later +
-                "`, which is declared " +
-                position +
-                "; properties are set in order, so declare `" +
+                "`, which is declared later; properties are set in order, so declare `" +
                 later +
                 "` first");
+    }
+    /** A value that refers to itself, also in a lambda passed to a call, which the check takes to run at once. */
+    private String readsItself(String name) {
+        return "`" + name + "` reads itself while its value is computed, also in a lambda " +
+                "passed to a call, which may run it at once; a value cannot refer to itself, so pass it to the code that needs it " +
+                "as a parameter, or keep the reference in a `var` of a class";
     }
     private void classDecl(Decl.ClassDecl c) {
         currentClass = c;
