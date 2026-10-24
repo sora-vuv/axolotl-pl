@@ -4225,9 +4225,19 @@ import org.axl.compiler.check.Whens;
         final var before = (stages.size() == 1 ? typeOf(pipe.source()) : pipeType(new Pipe(pipe.pos(), pipe.source(), stages.subList(0, stages.size() - 1))));
         return elementTypeOf(before);
     }
-    /** The parameter of a stage's lambda that takes the elements: `it` or its only one. */
-    private @Nullable String stageParam(Expr.Lambda l) {
-        return (analysis.implicitIt().contains(l) ? "it" : (l.params().size() == 1 ? l.params().getFirst().name() : null));
+    /** The parameters of a stage's lambda that are an element: its one parameter, or both of the comparator of `sorted`. */
+    private List<String> stageParams(Expr.Stage stage, Expr.Lambda l) {
+        if (analysis.implicitIt().contains(l)) {
+            return List.of("it");
+        }
+        final var comparator = stage.name().equals("sorted") && l.params().size() == 2;
+        return (l.params().size() == 1 || comparator ? l.params().stream().map(Nulls.nonNull(p -> p.name())).toList() : List.of());
+    }
+    private String withElements(List<String> names, @Nullable TypeRef element, Supplier<String> emit) {
+        if (names.isEmpty()) {
+            return emit.get();
+        }
+        return withElement(names.getFirst(), element, () -> withElements(names.subList(1, names.size()), element, emit));
     }
     /** A type of the build by the name a value's type has here: declared in this package or imported. */
     private @Nullable Decl buildType(String name) {
@@ -5437,7 +5447,7 @@ import org.axl.compiler.check.Whens;
             final var stageBody = stage.lambda();
             final var outerStage = valueStage;
             valueStage = !stage.name().equals("forEach") && !stage.name().equals("peek");
-            final var lambdaText = (stageBody == null ? "" : withElement(stageParam(stageBody), read, () -> lambdaCode(stageBody)));
+            final var lambdaText = (stageBody == null ? "" : withElements(stageParams(stage, stageBody), read, () -> lambdaCode(stageBody)));
             final var expressionBody = stageBody != null && javaExpression(stageBody) != null;
             valueStage = outerStage;
             if (stage.pos().line() > previousLine) {

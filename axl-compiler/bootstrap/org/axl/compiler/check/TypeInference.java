@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.axl.compiler.JavaClasses;
+import org.axl.compiler.JavaClasses.GenericResult;
+import org.axl.compiler.JavaClasses.TypeTerm;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
 import org.axl.compiler.ast.Import;
@@ -355,7 +357,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             return null;
         }
         final var own = (c.args().isEmpty() ? fieldOf(receiver, c.name()) : null);
-        final var type = Nulls.or(own, () -> Nulls.or(methodOf(receiver, c), () -> Nulls.or(jdkMethod(receiver, c), () -> classpathMethod(receiver.name(), c))));
+        final var type = Nulls.or(own, () -> Nulls.or(methodOf(receiver, c), () -> Nulls.or(jdkMethod(receiver, c), () -> classpathMethod(receiver.name(), receiver, c))));
         return (type == null || !c.safe() ? type : new TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()));
     }
     /** `options.columnWidth`: the written type of that field of a data class or class of the build. */
@@ -579,21 +581,94 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         if (VALUE_TYPES.contains(owner)) {
             return simple((owner.equals("Paths") ? "Path" : owner), pos);
         }
-        return classpathMethod(owner, c);
+        return classpathMethod(owner, null, c);
     }
     /**
      * `reader.read()`, `Byte.toUnsignedInt(b)`: a method of a class of the classpath whose overloads of that
      * arity agree on a primitive result, which cannot be null. Other results keep the nullness Java gives them.
+     * Where the result is a type of the class's type parameters, the receiver's type arguments give it:
+     * `entry.getValue()` of a `Map.Entry<String, Int>` is an `Int?`, and `Optional.of(1000)` an `Optional<Int>`.
      */
-    private @Nullable TypeRef classpathMethod(String owner, Expr.Call c) {
+    private @Nullable TypeRef classpathMethod(String owner, @Nullable TypeRef receiver, Expr.Call c) {
         final var known = classes;
         if (known == null || typeNamed(owner) != null) {
             return null;
         }
         final var library = Libraries.classNamed(file, known, owner);
-        final var result = (library == null ? null : known.result(library.name(), c.name(), c.args().size()));
-        final var type = (result == null ? null : PRIMITIVE_RESULTS.get(result));
-        return (type == null ? null : simple(type, c.pos()));
+        if (library == null) {
+            return null;
+        }
+        final var result = known.result(library.name(), c.name(), c.args().size());
+        final var primitive = (result == null ? null : PRIMITIVE_RESULTS.get(result));
+        if (primitive != null) {
+            return simple(primitive, c.pos());
+        }
+        if (receiver == null) {
+            return staticResult(known, library, c);
+        }
+        final var arguments = receiver.args();
+        if (arguments.isEmpty() || arguments.size() != library.shape().typeParameters().size()) {
+            return null;
+        }
+        return told(known.resultTerm(library.name(), c.name(), c.args().size()), arguments, c.pos());
+    }
+    /** `Optional.of(1000)`: the type parameters of the method that its arguments tell, as the parameters that are one of them say. */
+    private @Nullable TypeRef staticResult(JavaClasses known, Libraries.Library library, Expr.Call c) {
+        final var generic = known.staticResultTerm(library.name(), c.name(), c.args().size());
+        if (generic == null) {
+            return null;
+        }
+        final var bound = new ArrayList<TypeRef>();
+        final var $t1 = Nulls.bound(generic.typeParameters());
+        for (var n = Math.min(0, $t1); n < $t1; n++) {
+            bound.add(new TypeRef(c.pos(), TypeRef.ANY, List.of(), false, List.of()));
+        }
+        var i = 0;
+        while (i < c.args().size()) {
+            final var term = generic.parameters().get(i);
+            if (term.parameter() >= 0) {
+                final var type = nonNull(of(c.args().get(i)));
+                final var before = bound.get(term.parameter());
+                if (type == null || (!before.name().equals(TypeRef.ANY) && !sameType(before, type))) {
+                    return null;
+                }
+                bound.set(term.parameter(), type);
+            }
+            i += 1;
+        }
+        return told(generic.result(), bound, c.pos());
+    }
+    /**
+     * A result type of a call of Java in terms of type parameters, with the arguments for them; null when one is not known
+     * or the result does not mention a type parameter. A result that is a type parameter may be null, as Java does not say.
+     */
+    private @Nullable TypeRef told(TypeTerm term, List<TypeRef> arguments, Pos pos) {
+        final var type = (mentionsParameter(term) ? substituted(term, arguments, pos) : null);
+        return (type == null || term.parameter() < 0 ? type : new TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()));
+    }
+    private boolean mentionsParameter(TypeTerm term) {
+        return term.parameter() >= 0 || (Nulls.stream(term.arguments()).anyMatch(a -> mentionsParameter(a)));
+    }
+    private @Nullable TypeRef substituted(TypeTerm term, List<TypeRef> arguments, Pos pos) {
+        if (term.parameter() >= 0) {
+            if (term.parameter() >= arguments.size()) {
+                return null;
+            }
+            final var argument = arguments.get(term.parameter());
+            return (argument.name().equals(TypeRef.ANY) ? null : argument);
+        }
+        if (term.isUnknown()) {
+            return null;
+        }
+        final var args = new ArrayList<TypeRef>();
+        for (final var argument : term.arguments()) {
+            final var type = substituted(argument, arguments, pos);
+            if (type == null) {
+                return null;
+            }
+            args.add(type);
+        }
+        return new TypeRef(pos, term.name(), args, false, List.of());
     }
     /** `List.of(1, 2)` is a `List<Int>` when every element has that type. */
     private @Nullable TypeRef elementsOf(String owner, List<Expr> args, Pos pos) {

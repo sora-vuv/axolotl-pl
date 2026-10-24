@@ -1,0 +1,58 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.HashMap
+import java.util.Map
+import java.util.Optional
+import java.util.TreeMap
+
+// The methods of Java classes give the types of their signatures with the receiver's type arguments, so `==` compares the
+// values of `Int`s that an entry, an optional or a list gives, also where the code never writes their type.
+val defaults = Map.of("a", 1000, "b", 1000, "c", 5)
+
+fn main() {
+    val scores = TreeMap<String, Int>()
+    scores.put("ann", 1000)
+    scores.put("bob", 1000)
+    scores.put("cid", 5)
+
+    // the entries of a loop
+    var pairs = 0
+    for (e in scores.entrySet()) {
+        for (f in scores.entrySet()) {
+            if (e.getKey() != f.getKey() && e.getValue() == f.getValue()) {
+                pairs += 1
+            }
+        }
+    }
+    println(pairs)
+
+    // the parameters of a comparator, written or not
+    val ranked = ArrayList<Map.Entry<String, Int>>(scores.entrySet())
+    ranked.sort({ a, b -> if (a.getValue() == b.getValue()) b.getKey().compareTo(a.getKey()) else b.getValue() - a.getValue() })
+    println(ranked |> map { it.getKey() } |> join(","))
+    val written = scores.entrySet() |> sorted { a: Map.Entry<String, Int>, b: Map.Entry<String, Int> ->
+        return if (a.getValue() != b.getValue()) a.getValue() - b.getValue() else a.getKey().compareTo(b.getKey())
+    }
+    println(written |> map { it.getKey() } |> join(","))
+    val pipe = scores.entrySet() |> sorted { a, b -> if (a.getValue() == b.getValue()) a.getKey().compareTo(b.getKey()) else b.getValue() - a.getValue() }
+    println(pipe |> map { it.getKey() } |> join(","))
+
+    // a type argument that a static method takes from its arguments
+    val limit = 1000
+    println(Optional.of(1000).get() == Optional.of(limit + 0).get())
+    println(Optional.of(1000).get() == Optional.of(limit + 1).get())
+
+    // the elements of a list that Java gives
+    val list = Collections.singletonList(1000)
+    println(list.iterator().next() == list.get(0))
+
+    // a list is passed as the array that Map.ofEntries takes
+    val part: Map<String, Int> = Map.ofEntries(Collections.singletonList(Map.entry("c", 3)))
+    println(part)
+
+    // top-level values
+    println(defaults.get("a") == defaults.get("b"))
+    println(defaults.entrySet() |> filter { it.getValue() == 1000 } |> map { it.getKey() } |> sorted |> join(","))
+}

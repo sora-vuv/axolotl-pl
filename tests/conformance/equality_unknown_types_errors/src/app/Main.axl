@@ -1,17 +1,18 @@
 package app
 
+import java.util.Collections
 import java.util.List
 import java.util.Map
-import java.util.function.Supplier
 
 // The parameters of a lambda that a Java method takes have the types of the method's signature when the receiver's type is
-// known (see java_lambda_parameter_types). Where it is not, as for the result of `Supplier.get()`, the translator knows
-// the type of neither side and leaves `==` to Java, which Error Prone then reports.
-fn objects(users: Supplier<List<String>>) -> Boolean = users.get().stream().anyMatch({ u -> u == u.trim() })
+// known (see java_lambda_parameter_types). Where it is not, as for the result of `Collections.unmodifiableList(users)`, whose
+// type argument the call does not tell, the translator knows the type of neither side and leaves `==` to Java, which Error
+// Prone then reports.
+fn objects(users: List<String>) -> Boolean = Collections.unmodifiableList(users).stream().anyMatch({ u -> u == u.trim() })
 
-fn numbers(maps: Supplier<List<Map<String, Int>>>) -> Boolean = maps.get().stream().anyMatch({ m -> m.get("a") == m.get("b") })
+fn numbers(maps: List<Map<String, Int>>) -> Boolean = Collections.unmodifiableList(maps).stream().anyMatch({ m -> m.get("a") == m.get("b") })
 
-fn nullable(maps: Supplier<List<Map<String, Int>>>) -> Boolean = maps.get().stream().anyMatch({ m -> m.get("a") == 1 })
+fn nullable(maps: List<Map<String, Int>>) -> Boolean = Collections.unmodifiableList(maps).stream().anyMatch({ m -> m.get("a") == 1 })
 
 // Writing the type of a parameter is enough.
-fn typed(users: Supplier<List<String>>) -> Boolean = users.get().stream().anyMatch({ u: String -> u == u.trim() })
+fn typed(users: List<String>) -> Boolean = Collections.unmodifiableList(users).stream().anyMatch({ u: String -> u == u.trim() })

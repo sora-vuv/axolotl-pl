@@ -592,7 +592,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 types.add((k.vararg() && java.util.Objects.equals(p, k.params().getLast()) ? Decl.elementType(p) : p.type()));
             }
             final var earlier = taken.putIfAbsent(erasure(types, typeParams) + ((k.vararg() ? "[]" : "")), k.namePos().line());
-            if (earlier != null && earlier == 0 && types.isEmpty() && !data) {
+            if (earlier != null && java.util.Objects.equals(earlier, 0) && types.isEmpty() && !data) {
                 error(k.namePos(), ErrorCode.DUPLICATE_NAME, "`" + name + "` already has a constructor without " +
                         "parameters; to make it private or annotate it, write it after the class name: `class " +
                         name +
@@ -600,7 +600,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                         headerText(k) +
                         "constructor()`");
             } else if (earlier != null) {
-                final var other = (earlier != 0 ? "the one at line " + earlier :
+                final var other = (!java.util.Objects.equals(earlier, 0) ? "the one at line " + earlier :
                         (data ? "the canonical one, which takes all the fields" : "the one the class's parameters make"));
                 error(k.namePos(), ErrorCode.DUPLICATE_NAME, "Java cannot tell this constructor from " + other + ": the " +
                         "parameter types are the same once `?` and type arguments are left out; give it other parameters, or " +

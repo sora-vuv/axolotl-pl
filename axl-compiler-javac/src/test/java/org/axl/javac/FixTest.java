@@ -149,9 +149,9 @@ class FixTest {
         String main = """
                 package app
 
-                fn f(c: Color, m: java.util.function.Supplier<java.util.Map<String, String>>, xs: java.util.List<Item>) -> Int {
+                fn f(c: Color, m: java.util.Map<String, String>, xs: java.util.List<Item>) -> Int {
                     val red = c.equals(Color.RED)
-                    m.get().forEach({ k, v -> println(k.equals(v)) })
+                    java.util.Collections.unmodifiableMap(m).forEach({ k, v -> println(k.equals(v)) })
                     return xs.size() + xs.getFirst().size()
                 }
                 """;
@@ -161,6 +161,36 @@ class FixTest {
         assertEquals(List.of("EQUALS 4", "EQUALS 5", "READ 6"), result.refused().stream().map(r -> r.kind() + " " + r.line()).toList());
         assertTrue(result.refused().get(0).reason().startsWith("`==` would not compare by value there"), result.refused().get(0).reason());
         assertTrue(result.refused().get(2).reason().startsWith("it is not read as a field there"), result.refused().get(2).reason());
+    }
+
+    @Test
+    void rewritesTheComparisonOfTheResultsOfJavaMethodsWhoseTypeArgumentsTheReceiverTells(@TempDir Path tmp) throws Exception {
+        Fix.FileResult result = fix(tmp, """
+                package app
+
+                fn f(m: java.util.Map<String, Int>, o: java.util.Optional<Int>) -> Boolean {
+                    for (e in m.entrySet()) {
+                        for (g in m.entrySet()) {
+                            println(e.getValue().equals(g.getValue()))
+                        }
+                    }
+                    return java.util.Optional.of(1000).get().equals(o.get())
+                }
+                """).get(1);
+        assertEquals("""
+                package app
+
+                fn f(m: java.util.Map<String, Int>, o: java.util.Optional<Int>) -> Boolean {
+                    for (e in m.entrySet()) {
+                        for (g in m.entrySet()) {
+                            println(e.getValue() == g.getValue())
+                        }
+                    }
+                    return java.util.Optional.of(1000).get() == o.get()
+                }
+                """, result.text());
+        assertEquals(Map.of(Rewrites.Kind.EQUALS, 2), result.applied());
+        assertEquals(List.of(), result.refused());
     }
 
     @Test

@@ -4429,9 +4429,21 @@ class Generator(
         return elementTypeOf(before)
     }
 
-    /** The parameter of a stage's lambda that takes the elements: `it` or its only one. */
-    private fn stageParam(l: Expr.Lambda) -> String? =
-        if (analysis.implicitIt.contains(l)) "it" else if (l.params.size() == 1) l.params.getFirst().name else null
+    /** The parameters of a stage's lambda that are an element: its one parameter, or both of the comparator of `sorted`. */
+    private fn stageParams(stage: Expr.Stage, l: Expr.Lambda) -> List<String> {
+        if (analysis.implicitIt.contains(l)) {
+            return List.of("it")
+        }
+        val comparator = stage.name == "sorted" && l.params.size() == 2
+        return if (l.params.size() == 1 || comparator) l.params |> map { p -> p.name } else List.of()
+    }
+
+    private fn withElements(names: List<String>, element: TypeRef?, emit: Supplier<String>) -> String {
+        if (names.isEmpty()) {
+            return emit.get()
+        }
+        return withElement(names.getFirst(), element, { -> withElements(names.subList(1, names.size()), element, emit) })
+    }
 
     /** A type of the build by the name a value's type has here: declared in this package or imported. */
     private fn buildType(name: String) -> Decl? {
@@ -5685,7 +5697,7 @@ class Generator(
             val stageBody = stage.lambda
             val outerStage = valueStage
             valueStage = stage.name != "forEach" && stage.name != "peek"
-            val lambdaText = if (stageBody == null) "" else withElement(stageParam(stageBody), read, { -> lambdaCode(stageBody) })
+            val lambdaText = if (stageBody == null) "" else withElements(stageParams(stage, stageBody), read, { -> lambdaCode(stageBody) })
             val expressionBody = stageBody != null && javaExpression(stageBody) != null
             valueStage = outerStage
             if (stage.pos.line > previousLine) {
