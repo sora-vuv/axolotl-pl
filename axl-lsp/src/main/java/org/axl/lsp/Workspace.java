@@ -567,18 +567,28 @@ final class Workspace {
      * at pos.
      */
     List<String> argumentTypes(Document parsed, Document written, Token name, Pos pos) {
-        Function<Token, String> nameType = argument -> typeName(parsed, pos != null ? pos : Document.start(argument), argument.getText());
-        return written.argumentTypes(name, nameType, expression -> expressionType(parsed, written,
-                pos != null ? pos : Document.start(expression.getFirst()), expression, nameType));
+        Receivers.Typing typing = typing(parsed, written, pos);
+        return written.argumentTypes(name, typing.name(), typing.expression());
+    }
+
+    /** How the types of the arguments of a call are found; pos: where the names are looked up, or null for where each is written. */
+    Receivers.Typing typing(Document parsed, Document written, Pos pos) {
+        Function<Token, String> name = argument -> typeName(parsed, pos != null ? pos : Document.start(argument), argument.getText());
+        return new Receivers.Typing(name, expression -> expressionType(parsed, written,
+                pos != null ? pos : Document.start(expression.getFirst()), expression));
+    }
+
+    /** The names and calls before a dot, with the types of the arguments of the calls; see {@link Receivers#steps}. */
+    List<Receivers.Step> receiverSteps(Document parsed, Document written, Pos pos, Token dot) {
+        return Receivers.steps(written, dot, typing(parsed, written, pos));
     }
 
     /** The type of an argument of several tokens written in a document, as Axolotl writes it without type arguments; null if unknown. */
-    private String expressionType(Document parsed, Document written, Pos pos, List<Token> expression, Function<Token, String> nameType) {
+    private String expressionType(Document parsed, Document written, Pos pos, List<Token> expression) {
         if (parsed.ast == null) {
             return null;
         }
-        List<Receivers.Step> steps = Receivers.chain(written, expression, nameType,
-                tokens -> expressionType(parsed, written, pos, tokens, nameType));
+        List<Receivers.Step> steps = Receivers.chain(written, expression, typing(parsed, written, pos));
         JavaModel java = javaModel(parsed.module);
         return steps == null ? null : JavaModel.axlName(Receivers.typeOf(java, parsed.ast, pos, steps).type());
     }

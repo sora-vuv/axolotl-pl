@@ -97,8 +97,7 @@ final class Completions {
         }
         Token dot = memberDot(current, line, character);
         if (dot != null) {
-            List<Receivers.Step> receiver = Receivers.steps(current, dot,
-                    t -> parsed == null ? null : workspace.typeName(parsed, pos, t.getText()));
+            List<Receivers.Step> receiver = parsed == null ? null : workspace.receiverSteps(parsed, current, pos, dot);
             boolean methodReference = dot.getType() == AxolotlLexer.COLONCOLON;
             return complete(parsed == null || receiver == null ? List.of() : members(parsed, pos, receiver, methodReference));
         }

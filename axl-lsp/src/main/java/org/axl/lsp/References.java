@@ -270,8 +270,7 @@ final class References {
         if (document.ast == null) {
             return false;
         }
-        List<Receivers.Step> steps = Receivers.steps(document, document.previous(member),
-                t -> workspace.typeName(document, Document.start(t), t.getText()));
+        List<Receivers.Step> steps = workspace.receiverSteps(document, document, null, document.previous(member));
         return steps != null && !steps.isEmpty()
                 && Receivers.typeOf(workspace.javaModel(document.module), document.ast, Document.start(member), steps).type() != null;
     }

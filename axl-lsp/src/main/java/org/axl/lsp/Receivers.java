@@ -18,6 +18,12 @@ final class Receivers {
     /** A name or a call in a receiver; arguments as {@link Document#argumentTypes} gives them, null for a name. */
     record Step(String name, List<String> arguments) {}
 
+    /**
+     * How the types of the arguments in a receiver are found: of a name, and of an expression of several tokens; either
+     * gives null for a type not known. See {@link Document#argumentTypes}.
+     */
+    record Typing(Function<Token, String> name, Function<List<Token>, String> expression) {}
+
     /** statics: the receiver is a class, whose static members follow the dot. */
     record Receiver(TypeMirror type, boolean statics) {}
 
@@ -28,9 +34,9 @@ final class Receivers {
 
     /**
      * The names and calls before a dot or a `::`, first to last; null when it is another expression.
-     * nameType: the type of a name that is an argument, or null; see {@link Document#argumentTypes}.
+     * typing: the types of the arguments, see {@link Typing}.
      */
-    static List<Step> steps(Document document, Token dot, Function<Token, String> nameType) {
+    static List<Step> steps(Document document, Token dot, Typing typing) {
         List<Step> steps = new ArrayList<>();
         Token token = dot;
         while (token != null && (token.getType() == AxolotlLexer.DOT || token.getType() == AxolotlLexer.SAFE_DOT
@@ -47,7 +53,7 @@ final class Receivers {
             if (token != null && token.getType() == AxolotlLexer.RPAREN) {
                 Token open = openingParenthesis(document, token);
                 token = open == null ? null : document.previous(open);
-                arguments = token == null ? null : document.argumentTypes(token, nameType);
+                arguments = token == null ? null : document.argumentTypes(token, typing.name(), typing.expression());
                 if (arguments == null) {
                     return null;
                 }
@@ -68,10 +74,9 @@ final class Receivers {
 
     /**
      * The names and calls of an expression written as a receiver is, `book.id()` or `Err(BookNotFound(book.id()))`; null when
-     * it is another expression. nameType and expression: see {@link Document#argumentTypes}.
+     * it is another expression. typing: see {@link Typing}.
      */
-    static List<Step> chain(Document document, List<Token> expression, Function<Token, String> nameType,
-                            Function<List<Token>, String> expressionType) {
+    static List<Step> chain(Document document, List<Token> expression, Typing typing) {
         List<Step> steps = new ArrayList<>();
         int i = 0;
         while (i < expression.size()) {
@@ -81,7 +86,7 @@ final class Receivers {
             }
             List<String> arguments = null;
             if (i < expression.size() && expression.get(i).getType() == AxolotlLexer.LPAREN) {
-                arguments = document.argumentTypes(name, nameType, expressionType);
+                arguments = document.argumentTypes(name, typing.name(), typing.expression());
                 int depth = 0;
                 do {
                     int type = expression.get(i++).getType();

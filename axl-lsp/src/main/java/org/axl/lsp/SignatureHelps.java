@@ -215,7 +215,7 @@ final class SignatureHelps {
         Token dot = current.previous(name);
         JavaModel java = workspace.javaModel(parsed.module);
         if (dot != null && (dot.getType() == AxolotlLexer.DOT || dot.getType() == AxolotlLexer.SAFE_DOT)) {
-            List<Receivers.Step> steps = Receivers.steps(current, dot, t -> workspace.typeName(parsed, pos, t.getText()));
+            List<Receivers.Step> steps = workspace.receiverSteps(parsed, current, pos, dot);
             if (steps == null || steps.isEmpty()) {
                 return List.of();
             }
@@ -225,7 +225,7 @@ final class SignatureHelps {
                 return List.of();
             }
             TypeElement nested = receiver.statics() ? java.nestedType(owner, name.getText()) : null;
-            return nested != null ? javaConstructors(java, nested) : methods(parsed.module, java, owner, name.getText());
+            return nested != null ? javaConstructors(java, nested) : methods(parsed.module, java, receiver.type(), owner, name.getText());
         }
         List<Symbols.Symbol> visible = Symbols.visibleAt(parsed.withPackage(), pos).stream()
                 .filter(s -> s.name().equals(name.getText())).toList();
@@ -238,7 +238,7 @@ final class SignatureHelps {
         if (symbol != null && symbol.kind() == Symbols.Kind.IMPORTED_FUNCTION) {
             String imported = symbol.imported().name();
             TypeElement owner = java.type(imported.substring(0, imported.lastIndexOf('.')));
-            return owner == null ? List.of() : methods(parsed.module, java, owner, name.getText());
+            return owner == null ? List.of() : methods(parsed.module, java, owner.asType(), owner, name.getText());
         }
         if (symbol != null && symbol.kind() != Symbols.Kind.TYPE && symbol.kind() != Symbols.Kind.DECLARED_TYPE) {
             return List.of();
@@ -252,7 +252,7 @@ final class SignatureHelps {
     }
 
     /** The methods of a name of an .axl type as they are written, of other types as javac sees them. */
-    private List<Signature> methods(Module module, JavaModel java, TypeElement owner, String name) {
+    private List<Signature> methods(Module module, JavaModel java, TypeMirror receiver, TypeElement owner, String name) {
         Declarations.TypeAt axl = declarations.type(module, owner.getQualifiedName().toString());
         if (axl != null) {
             List<Decl.Function> declared = new ArrayList<>();
@@ -273,7 +273,8 @@ final class SignatureHelps {
                 return declared.stream().map(SignatureHelps::function).toList();
             }
         }
-        return java.methods(owner, name).stream().map(m -> javaSignature(m, m.getSimpleName().toString())).toList();
+        return java.methods(owner, name).stream().map(m -> javaSignature(m, m.getSimpleName().toString(),
+                java.asMember(receiver, m) instanceof ExecutableType type ? type : null)).toList();
     }
 
     private static List<Decl.Function> methodsOf(Decl type) {

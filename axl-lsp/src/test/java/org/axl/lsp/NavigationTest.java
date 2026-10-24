@@ -371,6 +371,35 @@ class NavigationTest {
         assertEquals("join(separator: String, vararg parts: String) -> String", activeSignature(CALLS, "join(\", \", |\"a\""));
     }
 
+    private static final String CHAIN = """
+            package app
+
+            fn check() {
+                Checks.assertThat(Checks.response()).hasStatus(200).isEqualTo(1)
+            }
+            """;
+
+    @Test
+    void typesTheReceiversOfChainsThroughOverloadsAndSupertypes() throws Exception {
+        write("src/main/java/app/Provider.java", "package app;\n\npublic interface Provider<A> {\n}\n");
+        write("src/main/java/app/Response.java", "package app;\n\npublic final class Response implements Provider<ResponseAssert> {\n}\n");
+        write("src/main/java/app/Assertion.java", "package app;\n\npublic class Assertion<SELF extends Assertion<SELF>> {\n"
+                + "    public SELF isEqualTo(Object expected) { return null; }\n}\n");
+        write("src/main/java/app/ResponseAssert.java", "package app;\n\npublic final class ResponseAssert extends Assertion<ResponseAssert> {\n"
+                + "    public ResponseAssert hasStatus(int status) { return this; }\n}\n");
+        write("src/main/java/app/Checks.java", "package app;\n\npublic final class Checks {\n"
+                + "    public static <T> Assertion<?> assertThat(T actual) { return null; }\n"
+                + "    public static <A> A assertThat(Provider<A> provider) { return null; }\n"
+                + "    public static Response response() { return null; }\n}\n");
+        workspace.open(List.of(project));
+        String uri = open("Chain.axl", CHAIN);
+        assertContains(hoverAt(uri, CHAIN, ".|hasStatus(200)"), "fn hasStatus(status: Int) -> ResponseAssert");
+        assertContains(hoverAt(uri, CHAIN, ".|isEqualTo(1)"), "fn isEqualTo(expected: Object) -> ResponseAssert");
+        int[] position = at(CHAIN, "isEqualTo(|1)");
+        SignatureHelp help = new SignatureHelps(workspace).help(uri, position[0], position[1]);
+        assertEquals("isEqualTo(expected: Object) -> ResponseAssert", help.getSignatures().get(help.getActiveSignature()).getLabel());
+    }
+
     private static final String BOTH = """
             package app
 

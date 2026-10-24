@@ -104,8 +104,7 @@ final class Hovers {
 
     /** A field, constant, method or nested type of a Java class after a dot, as Axolotl writes it, with the class that declares it. */
     private String javaMember(Document document, Token name, Supplier<List<String>> argumentTypes) {
-        List<Receivers.Step> steps = Receivers.steps(document, document.previous(name),
-                t -> workspace.typeName(document, Document.start(t), t.getText()));
+        List<Receivers.Step> steps = workspace.receiverSteps(document, document, null, document.previous(name));
         if (steps == null || steps.isEmpty()) {
             return null;
         }
