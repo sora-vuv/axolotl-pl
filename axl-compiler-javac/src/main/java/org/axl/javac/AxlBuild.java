@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import javax.tools.Diagnostic;
+import javax.tools.JavaFileObject;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
@@ -155,8 +157,19 @@ public final class AxlBuild {
         }
         JavaCompilation.Outcome outcome = JavaCompilation.compile(sources, classpath, processorPath, classesDir, javacOptions,
                 nullChecks, strictNull, trusted, options.allOpen(), checkJava ? List.of() : javaFiles);
+        List<AxlDiagnostic> reported = report(diagnostics, outcome.diagnostics(), generated, display, classpath);
+        return new Result(outcome.success() && reported.stream().noneMatch(AxlDiagnostic::isError), reported, generated);
+    }
+
+    /**
+     * The messages of a build: those of the translation and javac's, translated to the .axl files, without the repeats
+     * and the messages that another one explains better, sorted by position.
+     */
+    public static List<AxlDiagnostic> report(List<AxlDiagnostic> translation, List<Diagnostic<? extends JavaFileObject>> javac,
+                                             List<GeneratedSource> generated, Function<Path, String> display, List<Path> classpath) {
+        List<AxlDiagnostic> diagnostics = new ArrayList<>(translation);
         var translator = new DiagnosticTranslator(generated, display).classpath(classpath);
-        for (var d : outcome.diagnostics()) {
+        for (var d : javac) {
             AxlDiagnostic translated = translator.translate(d);
             if (translated != null && !repeated(diagnostics, translated)) {
                 diagnostics.add(translated);
@@ -180,9 +193,7 @@ public final class AxlBuild {
         diagnostics.removeIf(d -> d.column() == 1 && all.stream().anyMatch(other -> placedBetter(other, d)));
         diagnostics.removeIf(d -> Messages.followsFrom(d, all));
         Set<String> namedChecks = new HashSet<>();
-        List<AxlDiagnostic> reported = Messages.unknownTypesOnce(sorted(diagnostics)).stream()
-                .map(d -> translator.namingCheck(d, namedChecks)).toList();
-        return new Result(outcome.success() && reported.stream().noneMatch(AxlDiagnostic::isError), reported, generated);
+        return Messages.unknownTypesOnce(sorted(diagnostics)).stream().map(d -> translator.namingCheck(d, namedChecks)).toList();
     }
 
     private String read(Path axl) throws IOException {
