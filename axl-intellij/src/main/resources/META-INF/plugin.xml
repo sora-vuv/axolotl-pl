@@ -41,6 +41,7 @@
     <completion.contributor language="Axolotl"
                             implementationClass="org.axl.intellij.refactor.AxlCompletionContributor"/>
     <codeInsight.parameterInfo language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlParameterInfoHandler"/>
+    <lang.documentationProvider language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlDocumentationProvider"/>
     <typedHandler implementation="org.axl.intellij.refactor.AxlTypedHandler"/>
     <lang.findUsagesProvider language="Axolotl" implementationClass="org.axl.intellij.refactor.AxlFindUsagesProvider"/>
     <findUsagesHandlerFactory implementation="org.axl.intellij.refactor.AxlFindUsagesHandlerFactory"/>

@@ -220,12 +220,12 @@ public final class AxlParameterInfoHandler implements ParameterInfoHandler<PsiEl
         return token == AxlTokenTypes.of(AxolotlLexer.TRUE) || token == AxlTokenTypes.of(AxolotlLexer.FALSE) ? "Boolean" : null;
     }
 
-    private static Signature function(AxlFunction function) {
+    static Signature function(AxlFunction function) {
         return new Signature("fn " + function.getName() + AxlTypeParameter.text(function.typeParameters()), parameters(function.parameters()),
                 function.returnType() == null ? "" : " -> " + function.returnType().getText(), function.isVararg());
     }
 
-    private static List<String> parameters(List<AxlVariable> parameters) {
+    static List<String> parameters(List<AxlVariable> parameters) {
         return parameters.stream().map(p -> (p.isVararg() ? "vararg " : "") + p.getName() + ": " + (p.type() == null ? "?" : p.type().getText()))
                 .toList();
     }

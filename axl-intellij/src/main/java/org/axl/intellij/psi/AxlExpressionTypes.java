@@ -190,7 +190,7 @@ final class AxlExpressionTypes {
                 .inferTypeArguments(method.getTypeParameters(), declared, actual, LanguageLevel.HIGHEST);
     }
 
-    private static @Nullable PsiType variableType(PsiElement place, AxlVariable variable) {
+    static @Nullable PsiType variableType(PsiElement place, AxlVariable variable) {
         IElementType kind = variable.getNode().getElementType();
         if (kind == AxlElementTypes.ENUM_CONSTANT && variable.getParent() instanceof AxlTypeDeclaration declaration) {
             PsiClass cls = AxlResolver.asClass(declaration);
