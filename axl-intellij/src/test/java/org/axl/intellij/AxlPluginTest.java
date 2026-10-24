@@ -283,6 +283,64 @@ public class AxlPluginTest extends LightJavaCodeInsightFixtureTestCase {
         myFixture.checkHighlighting(false, false, false);
     }
 
+    public void testShowsTheWarningsTheCompilerGivesWhileParsing() {
+        myFixture.configureByText("Main.axl", """
+                package app
+
+                fn f(n: Int, name: String) {
+                    for (i in n downTo 0) {
+                        println(i)
+                    }
+                    for (j in 0 until n step 2) {
+                        println(j)
+                    }
+                    println("Hello $name")
+                    println("Hello $other")
+                    println("price $5 and $L")
+                }
+                """);
+        // downTo and step warn on their lines, and only $name, a value in scope, gets the string template warning.
+        assertEquals(List.of(
+                "WARNING 3 `downTo` is deprecated and will be removed",
+                "WARNING 6 `step` is deprecated and will be removed",
+                "WARNING 9 Axolotl has no string templates, so `$` stays in the text"), problems());
+    }
+
+    public void testShowsTheErrorForATrailingCommaOnOneLine() {
+        myFixture.configureByText("Main.axl", """
+                package app
+
+                fn g(a: Int, b: Int,) -> Int = a + b
+
+                fn f() {
+                    println(g(1, 2,))
+                }
+                """);
+        assertEquals(List.of("ERROR 2 a `,` after the last item is allowed only in a list written over several lines"), problems());
+        myFixture.configureByText("Main.axl", """
+                package app
+
+                fn g(a: Int, b: Int) -> Int = a + b
+
+                fn f() {
+                    println(g(
+                        1,
+                        2,
+                    ))
+                }
+                """);
+        assertEquals(List.of(), problems());
+    }
+
+    /** The warnings and errors shown, each with its severity, its line (from 0) and its message up to a semicolon. */
+    private List<String> problems() {
+        return myFixture.doHighlighting().stream()
+                .filter(h -> h.getSeverity() == HighlightSeverity.WARNING || h.getSeverity() == HighlightSeverity.ERROR)
+                .map(h -> h.getSeverity() + " " + myFixture.getDocument(myFixture.getFile()).getLineNumber(h.getStartOffset()) + " "
+                        + h.getDescription().split(";")[0])
+                .sorted().toList();
+    }
+
     public void testMarksErrorsAfterEmojiAtTheirColumn() {
         String text = "package app\n\nfn main() {\n    val s = \"\uD83D\uDE00\uD83D\uDE00\"; val y = 1; y = 2\n}\n";
         myFixture.configureByText("Main.axl", text);

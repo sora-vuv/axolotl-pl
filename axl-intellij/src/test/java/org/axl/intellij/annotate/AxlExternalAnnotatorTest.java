@@ -1,10 +1,14 @@
 package org.axl.intellij.annotate;
 
+import com.intellij.codeInsight.daemon.impl.AnnotationHolderImpl;
+import com.intellij.lang.annotation.Annotation;
+import com.intellij.lang.annotation.AnnotationSession;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PsiTestUtil;
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
+import org.axl.intellij.psi.AxlFile;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,6 +27,33 @@ public class AxlExternalAnnotatorTest extends LightJavaCodeInsightFixtureTestCas
         assertEquals(List.of("run 1"), AxlExternalAnnotator.output(first, runner));
         assertEquals(List.of("run 1"), AxlExternalAnnotator.output(second, runner));
         assertEquals(List.of("run 2"), AxlExternalAnnotator.output(changed, runner));
+    }
+
+    public void testLeavesOutWhatTheTranslatorShowsAlready() {
+        AxlFile file = (AxlFile) myFixture.configureByText("Main.axl", """
+                package app
+
+                fn f(n: Int, name: String) {
+                    for (i in n downTo 0) {
+                        println("Hello $name")
+                    }
+                }
+                """);
+        // `axl check` prints the warnings of the translator with the code of the message, and javac's errors.
+        String downTo = "`downTo` is deprecated and will be removed; count up and compute the value, so that `continue` keeps working: "
+                + "`for (j in 0..n) { val i = n - j; ... }` [AXL001]";
+        String template = "Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `\"value is \" + x` [AXL001]";
+        assertTrue(AxlExternalAnnotator.translatorProblems(file).contains("4:17:" + downTo.replace(" [AXL001]", "")));
+        var holder = new AnnotationHolderImpl(new AnnotationSession(file), false);
+        List<AxlExternalAnnotator.Problem> problems = List.of(
+                new AxlExternalAnnotator.Problem(4, 17, false, downTo),
+                new AxlExternalAnnotator.Problem(5, 17, false, template),
+                new AxlExternalAnnotator.Problem(5, 9, true, "incompatible types: String cannot be converted to int [AXL100]"),
+                new AxlExternalAnnotator.Problem(4, 9, false, downTo));
+        holder.runAnnotatorWithContext(file, (element, h) -> new AxlExternalAnnotator().apply(file, problems, h));
+        // A message at another place is another problem.
+        assertEquals(List.of("incompatible types: String cannot be converted to int [AXL100]", downTo),
+                holder.stream().map(Annotation::getMessage).toList());
     }
 
     public void testLeavesTheErrorsToTheLanguageServerOnlyWhileItRuns() {

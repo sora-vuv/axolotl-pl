@@ -23,13 +23,17 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.axl.compiler.AxlDiagnostic;
+import org.axl.compiler.Translator;
 import org.axl.intellij.java.BuildOptions;
 import org.axl.intellij.java.TranslationOptions;
 import org.axl.intellij.psi.AxlFile;
@@ -39,7 +43,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * javac, Error Prone and NullAway errors of the whole module, shown on the .axl lines. The check
- * runs `axl check` from the bundled tools, on the saved files, so results appear after a save.
+ * runs `axl check` from the bundled tools, on the saved files, so results appear after a save. Its output
+ * repeats the warnings of the translator, such as the one for `downTo`, which the plugin shows while typing; those are left out.
  */
 public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnnotator.Request, List<AxlExternalAnnotator.Problem>> {
 
@@ -141,14 +146,31 @@ public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnn
         }
     }
 
+    /**
+     * The warnings and errors that the plugin's own checks show while typing, which the check repeats: the translator's.
+     * Each is "line:column:message" without the code the check appends.
+     */
+    static Set<String> translatorProblems(AxlFile file) {
+        Set<String> keys = new HashSet<>();
+        for (AxlDiagnostic d : Translator.translate(file.sourcePath(), file.getName(), file.getText(), TranslationOptions.of(file)).diagnostics()) {
+            keys.add(key(d.line(), d.column(), d.message()));
+        }
+        return keys;
+    }
+
+    private static String key(int line, int column, String message) {
+        return line + ":" + column + ":" + message.replaceFirst(" \\[AXL\\d+]$", "");
+    }
+
     @Override
     public void apply(@NotNull PsiFile file, List<Problem> problems, @NotNull AnnotationHolder holder) {
         Document document = FileDocumentManager.getInstance().getDocument(file.getVirtualFile());
         if (document == null || problems == null) {
             return;
         }
+        Set<String> shown = file instanceof AxlFile axl ? translatorProblems(axl) : Set.of();
         for (Problem problem : problems) {
-            if (problem.line() < 1 || problem.line() > document.getLineCount()) {
+            if (problem.line() < 1 || problem.line() > document.getLineCount() || shown.contains(key(problem.line(), problem.column(), problem.message()))) {
                 continue;
             }
             int lineEnd = document.getLineEndOffset(problem.line() - 1);
