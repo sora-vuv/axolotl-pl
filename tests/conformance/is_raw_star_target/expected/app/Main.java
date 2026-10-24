@@ -17,14 +17,14 @@ import java.util.function.Function;
             return new Box<>(item);
         }
     }
-    public static @Nullable Class<?> asClass(Object o) {
+    public static @Nullable Class<? extends @Nullable Object> asClass(Object o) {
         Nulls.param(o, "o");
         if (o instanceof Class<?> o$1) {
             return o$1;
         }
         return null;
     }
-    public static @Nullable Class<?> asStarClass(Object o) {
+    public static @Nullable Class<? extends @Nullable Object> asStarClass(Object o) {
         Nulls.param(o, "o");
         if (o instanceof Class<?> o$1) {
             return o$1;
@@ -34,19 +34,19 @@ import java.util.function.Function;
     public static String describe(Object o) {
         Nulls.param(o, "o");
         if (o instanceof Box<?> o$1) {
-            final Box<?> box = o$1;
+            final Box<? extends @Nullable Object> box = o$1;
             return "box of " + box.item();
         }
         if (o instanceof Map.Entry<?, ?> o$2) {
-            final Map.Entry<?, ?> entry = o$2;
+            final Map.Entry<? extends @Nullable Object, ? extends @Nullable Object> entry = o$2;
             return "entry " + String.valueOf(entry.getKey());
         }
         if (o instanceof java.util.Map<?, ?> o$3) {
-            final Map<?, ?> map = o$3;
+            final Map<? extends @Nullable Object, ? extends @Nullable Object> map = o$3;
             return "map of " + map.size();
         }
         if (o instanceof Function<?, ?> o$4) {
-            final Function<?, ?> f = o$4;
+            final Function<? extends @Nullable Object, ? extends @Nullable Object> f = o$4;
             return "function " + f.equals(o$4);
         }
         return "other";

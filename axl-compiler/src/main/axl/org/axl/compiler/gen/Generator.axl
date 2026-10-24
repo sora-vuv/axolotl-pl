@@ -6027,6 +6027,7 @@ class Generator(
 
 fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: Options,
             valueTypes: Map<String, String>, propertyTypes: Map<String, TypeRef>) -> GeneratedUnit {
+    closedParams.set(closedTypeParams(file, options.siblings))
     val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
     return GeneratedUnit(sourcePath, file.packageName ?: "", file.className, generator.em.text(),
@@ -6040,6 +6041,7 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
  */
 fn probe(file: SourceFile, analysis: Analysis, options: Options, valueTypes: Map<String, String>,
          probed: Set<String>) -> GeneratedUnit {
+    closedParams.set(closedTypeParams(file, options.siblings))
     val generator = Generator(file, analysis, options, valueTypes, Map.of(), probed)
     generator.emitFile()
     val name = file.className + ".axl"
@@ -6056,9 +6058,34 @@ fn javaType(type: TypeRef) -> String = typeText(type, false)
 /** Primitive names become wrappers inside generics and when nullable. */
 private fn boxedType(type: TypeRef) -> String = typeText(type, true)
 
+/**
+ * For each type of the build with type parameters, whether each has a bound that is not null: `Box<*>` of
+ * `class Box<T : Object>` stays Java's `Box<?>`, since `? extends @Nullable Object` is no argument for it.
+ * Per thread, set while a file is translated.
+ */
+private val closedParams: ThreadLocal<Map<String, List<Boolean>>> = ThreadLocal<Map<String, List<Boolean>>>()
+
+private fn closedTypeParams(file: SourceFile, siblings: List<SourceFile>) -> Map<String, List<Boolean>> {
+    val result = HashMap<String, List<Boolean>>()
+    val files = ArrayList<SourceFile>(siblings)
+    files.add(file)
+    for (f in files) {
+        for (decl in f.decls) {
+            val params = if (isTypeDecl(decl)) typeParamsOf(decl) else List.of()
+            if (!params.isEmpty()) {
+                result.put(decl.name, params |> map { p -> isClosed(p.bound) })
+            }
+        }
+    }
+    return result
+}
+
+private fn isClosed(bound: TypeRef?) -> Boolean = bound != null && !bound.nullable
+
+/** `*` is any type argument, nullable ones too, as Java's `?` is not where the code is null-marked. */
 private fn typeText(type: TypeRef, generic: Boolean) -> String {
     if (type.name == TypeRef.ANY) {
-        return "?"
+        return "? extends @Nullable Object"
     }
     val array = ARRAY_NAMES.get(type.name)
     if (array != null) {
@@ -6070,7 +6097,12 @@ private fn typeText(type: TypeRef, generic: Boolean) -> String {
         name = if (generic || type.nullable) BOXED_NAMES.getOrDefault(type.name, primitive) else primitive
     }
     if (!type.args.isEmpty()) {
-        val args = type.args |> map { t -> typeText(t, true) }
+        val closed = (closedParams.get() ?: Map.of()).get(plainName(type.name))
+        val args = ArrayList<String>()
+        for (t in type.args) {
+            val stays = closed != null && args.size() < closed.size() && closed.get(args.size())
+            args.add(if (t.name == TypeRef.ANY && stays) "?" else typeText(t, true))
+        }
         name += "<" + String.join(", ", args) + ">"
     }
     val prefix = annotations(type.annotations) + (if (type.nullable) "@Nullable " else "")

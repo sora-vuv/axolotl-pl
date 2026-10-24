@@ -1,0 +1,4 @@
+package app
+
+// `T : Object` keeps `Closed<*>` Java's `Closed<?>`: its value is never null.
+data class Closed<T : Object>(val value: T)

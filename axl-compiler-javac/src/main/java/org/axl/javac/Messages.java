@@ -125,6 +125,9 @@ final class Messages {
     private static final Pattern CLASS_DECLARATION = Pattern.compile("\\bclass (\\w+)");
     private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_$][\\w$]*$");
     private static final Pattern QUALIFIED_TYPE = Pattern.compile("\\b(?:java\\.lang|axl\\.lang)\\.([A-Z]\\w*)");
+    // `*` is written `? extends @Nullable Object` in the Java the translator makes.
+    private static final Pattern ANY_TYPE = Pattern.compile(
+            "(?:capture#\\d+ of )?\\? extends (?:java\\.lang\\.)?@(?:org\\.jspecify\\.annotations\\.)?Nullable (?:java\\.lang\\.)?Object\\b");
     private static final Pattern NULLABLE_TYPE = Pattern.compile("@(?:org\\.jspecify\\.annotations\\.)?Nullable ([\\w.]+(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)");
     // Axolotl names only these; `short` and `byte` keep Java's names, since `Short` would mean the boxed class.
     private static final Pattern PRIMITIVE = Pattern.compile("\\b(int|long|boolean|float|double|char|Integer)\\b");
@@ -2894,7 +2897,7 @@ final class Messages {
         // `o is List` binds `o$1` as a `List<?>`: Java keeps no type arguments to test.
         // A target without type arguments, such as `String`, is a plain mismatch.
         if (found.contains("capture#") && PATTERN_VARIABLE.matcher(rest).lookingAt()) {
-            String star = axlType(found.replaceAll("capture#\\d+ of \\?", "*"));
+            String star = axlType(found).replaceAll("capture#\\d+ of \\?", "*");
             return expected.contains("<")
                     ? RawTypes.uncheckedMessage(star.substring(0, star.indexOf('<')), star, axlType(expected).replaceFirst("\\?$", ""))
                     : "type mismatch: expected `" + axlType(expected) + "`, found `" + star + "`";
@@ -3222,7 +3225,7 @@ final class Messages {
         if (isIntersection(javaType)) {
             return "Object";
         }
-        String type = NULLABLE_TYPE.matcher(javaType.strip()).replaceAll("$1?");
+        String type = NULLABLE_TYPE.matcher(ANY_TYPE.matcher(javaType.strip()).replaceAll("*")).replaceAll("$1?");
         type = simpleNames(QUALIFIED_TYPE.matcher(type).replaceAll("$1"));
         type = BUFFER.matcher(type).replaceAll(m -> m.group(1).equals("byte") ? "ByteArray" : "CharArray");
         return PRIMITIVE.matcher(type).replaceAll(m -> switch (m.group(1)) {

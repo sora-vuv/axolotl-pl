@@ -5879,6 +5879,7 @@ import org.axl.compiler.check.Whens;
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
         Nulls.param(propertyTypes, "propertyTypes");
+        closedParams.set(closedTypeParams(file, options.siblings()));
         final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
         return new GeneratedUnit(sourcePath, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
@@ -5896,6 +5897,7 @@ import org.axl.compiler.check.Whens;
         Nulls.param(options, "options");
         Nulls.param(valueTypes, "valueTypes");
         Nulls.param(probed, "probed");
+        closedParams.set(closedTypeParams(file, options.siblings()));
         final var generator = new Generator(file, analysis, options, valueTypes, Map.of(), probed);
         generator.emitFile();
         final var name = file.className() + ".axl";
@@ -5914,9 +5916,33 @@ import org.axl.compiler.check.Whens;
     private static String boxedType(TypeRef type) {
         return typeText(type, true);
     }
+    /**
+     * For each type of the build with type parameters, whether each has a bound that is not null: `Box<*>` of
+     * `class Box<T : Object>` stays Java's `Box<?>`, since `? extends @Nullable Object` is no argument for it.
+     * Per thread, set while a file is translated.
+     */
+    private static final ThreadLocal<Map<String, List<Boolean>>> closedParams = new ThreadLocal<Map<String, List<Boolean>>>();
+    private static Map<String, List<Boolean>> closedTypeParams(SourceFile file, List<SourceFile> siblings) {
+        final var result = new HashMap<String, List<Boolean>>();
+        final var files = new ArrayList<SourceFile>(siblings);
+        files.add(file);
+        for (final var f : files) {
+            for (final var decl : f.decls()) {
+                final List<Decl.TypeParam> params = (isTypeDecl(decl) ? typeParamsOf(decl) : List.of());
+                if (!params.isEmpty()) {
+                    result.put(decl.name(), params.stream().map(Nulls.nonNull(p -> isClosed(p.bound()))).toList());
+                }
+            }
+        }
+        return result;
+    }
+    private static boolean isClosed(@Nullable TypeRef bound) {
+        return bound != null && !bound.nullable();
+    }
+    /** `*` is any type argument, nullable ones too, as Java's `?` is not where the code is null-marked. */
     private static String typeText(TypeRef type, boolean generic) {
         if (type.name().equals(TypeRef.ANY)) {
-            return "?";
+            return "? extends @Nullable Object";
         }
         final var array = ARRAY_NAMES.get(type.name());
         if (array != null) {
@@ -5928,7 +5954,12 @@ import org.axl.compiler.check.Whens;
             name = (generic || type.nullable() ? BOXED_NAMES.getOrDefault(type.name(), primitive) : primitive);
         }
         if (!type.args().isEmpty()) {
-            final var args = type.args().stream().map(Nulls.asGiven(t -> typeText(t, true))).toList();
+            final var closed = Nulls.<Map<String, List<Boolean>>>or(closedParams.get(), () -> Map.of()).get(plainName(type.name()));
+            final var args = new ArrayList<String>();
+            for (final var t : type.args()) {
+                final var stays = closed != null && args.size() < closed.size() && closed.get(args.size());
+                args.add((t.name().equals(TypeRef.ANY) && stays ? "?" : typeText(t, true)));
+            }
             name += "<" + String.join(", ", args) + ">";
         }
         final var prefix = annotations(type.annotations()) + ((type.nullable() ? "@Nullable " : ""));

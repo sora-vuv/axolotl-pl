@@ -1,0 +1,23 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+
+// `*` is any type argument, `Object?` included.
+fn size(map: Map<String, *>) -> Int = map.size()
+
+fn describe(map: Map<String, *>) -> String {
+    val parts = ArrayList<String>()
+    for (entry in map.entrySet()) {
+        val value = entry.getValue()
+        parts.add(entry.getKey() + "=" + (if (value == null) "none" else value.toString()))
+    }
+    return String.join(",", parts)
+}
+
+fn count(items: List<*>) -> Int = items.size()
+
+fn kinds(type: Class<*>) -> String = type.getSimpleName()
+
+fn closedValue(c: Closed<*>) -> String = c.value.toString()
