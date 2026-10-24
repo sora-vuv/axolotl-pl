@@ -1,0 +1,11 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.List
+
+fn first(p: Path) -> String {
+    return Files.readAllLines(p).get(0)
+}
+
+fn lengths(paths: List<Path>) -> List<Int> = paths |> map { p -> Files.readString(p).length() }

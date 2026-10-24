@@ -1675,7 +1675,7 @@ final class Messages {
             }
             if (unknown.group(1).equals("method") && resultMember && symbol.equals(name + "()")) {
                 String filtered = filteredSide(location, name, axlText);
-                return filtered != null ? filtered : resultSide(location, name, axlText);
+                return filtered != null ? filtered : resultSide(location, name, axlText, javaLines, javaLine);
             }
             if (unknown.group(1).equals("method") && location.contains("axl.lang.Result") && RESULT_CHAINS.contains(name)) {
                 return memberOwner(location) + " has no method `" + withoutLambdas(symbol) + "`" + resultChain(name, axlText);
@@ -1785,8 +1785,11 @@ final class Messages {
         if (unreported.find(0)) {
             String throwsIt = CALL_THROWS + axlType(unreported.group(1)) + "`";
             // Inside `attempt` the call is already wrapped; javac only gives up on it because the call returns nothing.
-            return Attempt.in(text) != null ? throwsIt + "; `attempt` catches it only around a call that returns a value"
-                    : throwsIt + NOT_PASSED_ON;
+            if (Attempt.in(text) != null) {
+                return throwsIt + "; `attempt` catches it only around a call that returns a value";
+            }
+            return throwsIt + NOT_PASSED_ON + (functionCanDeclare(javaLines, javaLine, javaColumn)
+                    ? ", or annotate the function with `@Throws(" + axlType(unreported.group(1)) + ".class)` to declare it" : "");
         }
         Matcher thrownTypes = INCOMPATIBLE_THROWN.matcher(message);
         if (thrownTypes.find()) {
@@ -2485,10 +2488,16 @@ final class Messages {
         return location.startsWith("variable ") && ofType > 0 ? location.substring("variable ".length(), ofType) : null;
     }
 
-    /** `r.value()` on a `Result` that no `is Ok` test has narrowed: javac sees only the sealed interface. */
-    private static String resultSide(String location, String side, String axlText) {
+    /**
+     * `r.value()` on a `Result` that no `is Ok` test has narrowed: javac sees only the sealed interface. `try` is offered
+     * only in a function that returns a `Result`, which it returns the error from; elsewhere `orElseThrow()` gives the value
+     * or throws the error, and in a test `assertTrue(r is Ok)` is replaced by `assertInstanceOf(Ok.class, r)`.
+     */
+    private static String resultSide(String location, String side, String axlText, String[] javaLines, int javaLine) {
+        String returnType = enclosingReturnType(javaLines, javaLine);
         String receiver = variableName(location);
         boolean value = side.equals("value");
+        boolean tries = returnType != null && returnType.startsWith("Result<");
         String problem = memberOwner(location) + " may be an `" + (value ? "Err" : "Ok") + "`, so it has no `" + side + "()` yet; ";
         String other = value ? "Err" : "Ok";
         if (receiver != null && Pattern.compile("\\b" + Pattern.quote(receiver) + " is " + other + "\\s*\\|\\|").matcher(axlText).find()) {
@@ -2497,10 +2506,27 @@ final class Messages {
                     + (value ? "Ok" : "Err") + " || ...`, which does";
         }
         if (receiver == null) {
-            return problem + "test it with `is " + (value ? "Ok" : "Err") + "` first" + (value ? ", or write `try` before it" : "");
+            return problem + "test it with `is " + (value ? "Ok" : "Err") + "` first"
+                    + (value ? tries ? ", or write `try` before it" : ", or call `orElseThrow()` on it" : "");
         }
-        return problem + "test it first: `if (" + receiver + " is " + (value ? "Ok" : "Err") + ") { ... " + receiver + "." + side
-                + "() }`" + (value ? ", or write `try " + receiver + "`" : "");
+        String test = "test it first: `if (" + receiver + " is " + (value ? "Ok" : "Err") + ") { ... " + receiver + "." + side + "() }`";
+        if (!value) {
+            return problem + test;
+        }
+        if (tries) {
+            return problem + test + ", or write `try " + receiver + "`";
+        }
+        Pattern assertion = Pattern.compile("\\bassertTrue\\(\\s*" + Pattern.quote(receiver) + " instanceof (?:axl\\.lang\\.)?Ok\\b");
+        // Only JUnit's `assertTrue` is known to have `assertInstanceOf` beside it.
+        boolean junit = Stream.of(javaLines).anyMatch(l -> l.startsWith("import static org.junit.jupiter.api.Assertions.assert")
+                || l.equals("import org.junit.jupiter.api.Assertions;"));
+        boolean asserted = false;
+        for (int j = Math.min(javaLine, javaLines.length) - 1; j >= 0 && !asserted && !METHOD.matcher(javaLines[j].strip()).find(); j--) {
+            asserted = junit && assertion.matcher(javaLines[j]).find();
+        }
+        return problem + (asserted ? "`assertTrue(" + receiver + " is Ok)` does not narrow it; replace it with "
+                + "`assertInstanceOf(Ok.class, " + receiver + ")` and read the value with `" + receiver + ".orElseThrow()`, or " + test
+                : test + ", or read the value with `" + receiver + ".orElseThrow()`");
     }
 
     /**
@@ -3268,6 +3294,34 @@ final class Messages {
             }
         }
         return "";
+    }
+
+    /**
+     * Whether the code at a place is in the body of a function or method that `@Throws` can annotate: not in a lambda, nor in
+     * the value of a property, and not in a method that overrides one, which Java does not let throw more than the method it
+     * overrides.
+     */
+    private static boolean functionCanDeclare(String[] javaLines, int javaLine, long javaColumn) {
+        if (EnclosingLambda.interfaceAt(javaLines, javaLine, javaColumn) != null) {
+            return false;
+        }
+        int header = Math.min(javaLine, javaLines.length) - 1;
+        while (header >= 0 && !METHOD.matcher(javaLines[header].strip()).find()) {
+            header--;
+        }
+        if (header < 0 || javaLines[header].strip().startsWith("@Override") || header > 0 && javaLines[header - 1].strip().startsWith("@Override")) {
+            return false;
+        }
+        // The body of the method is still open at the place: a field or a static block after the method is not in it.
+        int depth = 0;
+        for (int line = header; line < Math.min(javaLine, javaLines.length); line++) {
+            String text = STRING_LITERAL.matcher(javaLines[line]).replaceAll(m -> " ".repeat(m.group().length()));
+            int end = line == javaLine - 1 && javaColumn > 0 ? (int) Math.min(javaColumn - 1, text.length()) : text.length();
+            for (int i = 0; i < end; i++) {
+                depth += text.charAt(i) == '{' ? 1 : text.charAt(i) == '}' ? -1 : 0;
+            }
+        }
+        return depth > 0;
     }
 
     private static String enclosingReturnType(String[] javaLines, int javaLine) {

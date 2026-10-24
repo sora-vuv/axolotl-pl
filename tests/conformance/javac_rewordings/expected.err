@@ -41,10 +41,12 @@ AXL100 app/OneLineReturn.axl:3:10: error: `g` has no result type, so it cannot r
 AXL100 app/PrimitiveArgument.axl:6:18: error: a type argument cannot be `int`; write `Int`, as in `List<Int>`
 AXL100 app/PropertyText.axl:11:20: error: `Int` is a primitive value and has no members; for its text, write `String.valueOf(c.hits)`
 AXL100 app/PropertyText.axl:13:32: error: `Int` is a primitive value and has no members; for its text, write `String.valueOf(e.code())`
-AXL100 app/ResultValue.axl:7:15: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it first: `if (r is Ok) { ... r.value() }`, or write `try r`
+AXL100 app/ResultAsserted.axl:10:15: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; `assertTrue(r is Ok)` does not narrow it; replace it with `assertInstanceOf(Ok.class, r)` and read the value with `r.orElseThrow()`, or test it first: `if (r is Ok) { ... r.value() }`
+AXL100 app/ResultValue.axl:7:15: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it first: `if (r is Ok) { ... r.value() }`, or read the value with `r.orElseThrow()`
 AXL100 app/ResultValue.axl:8:15: error: `r` of type `Result<Int, String>` may be an `Ok`, so it has no `error()` yet; test it first: `if (r is Err) { ... r.error() }`
-AXL100 app/ResultValue.axl:9:24: error: `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it with `is Ok` first, or write `try` before it
+AXL100 app/ResultValue.axl:9:24: error: `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it with `is Ok` first, or call `orElseThrow()` on it
 AXL100 app/ResultValue.axl:10:24: error: `Result<Int, String>` has no method `andThen({ ... })`; a `Result` chains the next step with `flatMap`: `parse("5").flatMap({ n -> positive(n) })`
+AXL100 app/ResultValueInResult.axl:7:17: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it first: `if (r is Ok) { ... r.value() }`, or write `try r`
 AXL100 app/ReturnFromMain.axl:5:5: error: `main` has no result type, so it cannot return a value; to end the program with an exit code, call `System.exit(code)`
 AXL100 app/ReturnWithoutType.axl:4:5: error: `f` has no result type, so it cannot return a value; add one after `->`, as in `fn f(...) -> Int`
 AXL100 app/SelfReference.axl:4:9: error: `x` is used in its own value; a line that ends with an operator goes on to the next line
@@ -53,6 +55,8 @@ AXL100 app/StaticContext.axl:9:17: error: `get()` belongs to each `Box`, not to 
 AXL100 app/StaticContext.axl:10:17: error: `v` belongs to each `Box`, not to the class; use it on a value, such as `box.v`
 AXL100 app/StaticContext.axl:11:13: error: `this` can only be used inside a class
 AXL100 app/ThrowChecked.axl:4:5: error: `Exception` is a checked exception and cannot be thrown here; throw a `RuntimeException`, such as `IllegalStateException`, or return an `Err`
+AXL100 app/ThrowsFunction.axl:8:18: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`, or annotate the function with `@Throws(IOException.class)` to declare it
+AXL100 app/ThrowsFunction.axl:11:72: error: this call can throw `IOException`, but the method of the interface that the lambda implements does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`
 AXL100 app/UnaryOperators.axl:5:13: error: `!` cannot be applied to `Int`
 AXL100 app/UnaryOperators.axl:6:13: error: `-` cannot be applied to `String`
 AXL100 app/VoidAttempt.axl:4:18: error: `attempt` around a call that returns nothing is a statement, not a value; write it on a line of its own: `attempt Thread.sleep(1L) else e -> ...`

@@ -173,7 +173,7 @@ public final class AxlBuild {
                 && e.message().startsWith(Messages.RESOURCE_THROWS) && e.file().equals(d.file()) && e.line() == d.line()));
         // Without the `else` that the message about the resource asks for, the calls of the block that throw are reported
         // too, but that `else` handles them.
-        diagnostics.removeIf(d -> d.message().startsWith(Messages.CALL_THROWS) && d.message().endsWith(Messages.NOT_PASSED_ON)
+        diagnostics.removeIf(d -> d.message().startsWith(Messages.CALL_THROWS) && d.message().contains(Messages.NOT_PASSED_ON)
                 && errors.stream().anyMatch(e -> (e.message().startsWith(Messages.CLOSE_THROWS)
                 || e.message().startsWith(Messages.RESOURCE_THROWS)) && e.file().equals(d.file()) && inUseBlock(generated, e, d)));
         List<AxlDiagnostic> all = List.copyOf(diagnostics);
