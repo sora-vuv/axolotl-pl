@@ -132,6 +132,8 @@ final class Messages {
     private static final Pattern UNREPORTED_CLOSE = Pattern.compile("^unreported exception ([\\w.$]+); must be caught or declared "
             + "to be thrown; exception thrown from implicit call to close\\(\\) on resource variable '([\\w$]+)'$");
     private static final Pattern CLASS_DECLARATION = Pattern.compile("\\bclass (\\w+)");
+    // The type of a file that is an interface, an enumeration or a record has no `class` before its name.
+    private static final Pattern FILE_TYPE_DECLARATION = Pattern.compile("\\b(?:class|interface|enum|record) (\\w+)");
     private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_$][\\w$]*$");
     private static final Pattern QUALIFIED_TYPE = Pattern.compile("\\b(?:java\\.lang|axl\\.lang)\\.([A-Z]\\w*)");
     // `*` is written `? extends @Nullable Object` in the Java the translator makes.
@@ -219,7 +221,8 @@ final class Messages {
     private static final Pattern UNKNOWN_USE = Pattern.compile("^unknown (?:function|name|type) `(\\w+)");
     private static final String UNKNOWN_TYPE = "unknown type `";
     private static final Pattern OBJECT_MISMATCH = Pattern.compile("^type mismatch: expected `[^`]+`, found `Object`");
-    private static final Pattern OBJECT_MEMBER = Pattern.compile("^`\\w+` of type `Object` has no (?:method|field) ");
+    private static final Pattern OBJECT_MEMBER = Pattern.compile("^`[\\w.]+(?:\\(\\))?` of type `Object` has no (?:method|field) ");
+    private static final Pattern NO_FIELD_OF = Pattern.compile("^`[^`]+` has no field `(\\w+)`");
     private static final String UNKNOWN_NAME = "unknown name `";
     private static final String ADD_IMPORT = "`; add `import ";
     // The build adds where a type of another file is declared, to an unknown type and to an unknown name alike.
@@ -452,6 +455,13 @@ final class Messages {
         boolean missingImport = cause.message().startsWith(UNKNOWN_NAME) && cause.message().contains(ADD_IMPORT);
         if (missingImport && cause.line() <= effect.line()
                 && (OBJECT_MEMBER.matcher(effect.message()).find() || OBJECT_MISMATCH.matcher(effect.message()).find())) {
+            return true;
+        }
+        // Java reads `List.copyOf(xs)` of a class that is not imported as a variable too, and reports that name a second time.
+        Matcher noField = NO_FIELD_OF.matcher(effect.message());
+        if (noField.find() && cause.line() == effect.line() && cause.column() == effect.column()
+                && (cause.message().startsWith(UNKNOWN_TYPE + noField.group(1) + "`")
+                || cause.message().startsWith(UNKNOWN_NAME + noField.group(1) + "`"))) {
             return true;
         }
         // A pipe stage whose lambda gives no value leaves Java without the type of its parameter.
@@ -1735,6 +1745,7 @@ final class Messages {
             String name = symbol.contains("(") ? symbol.substring(0, symbol.indexOf('(')) : symbol;
             boolean alone = !text.contains("." + name);
             boolean inThisFile = location.equals("class " + generatedClass(javaLines))
+                    || location.equals("interface " + generatedClass(javaLines)) || location.equals("enum " + generatedClass(javaLines))
                     || alone && location.startsWith("class ") && nestedTypes(javaLines).contains(location.substring("class ".length()));
             if (symbol.equals("stream()") && text.contains(".stream().")) {
                 int ofType = location.indexOf(" of type ");
@@ -3374,7 +3385,7 @@ final class Messages {
             if (l.startsWith("package ")) {
                 pkg = l.substring("package ".length(), l.length() - 1) + ".";
             }
-            Matcher cls = CLASS_DECLARATION.matcher(l);
+            Matcher cls = FILE_TYPE_DECLARATION.matcher(l);
             if (cls.find()) {
                 return pkg + cls.group(1);
             }

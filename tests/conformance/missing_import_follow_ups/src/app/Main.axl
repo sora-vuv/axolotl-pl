@@ -1,0 +1,11 @@
+package app
+
+fn main() {
+    for (text in List.of("a", "b")) {
+        val r = parse(text)
+        println(when (r) {
+            is Ok -> r.value.area()
+            is Err -> 0.0
+        })
+    }
+}
