@@ -36,6 +36,7 @@ final class Messages {
     private static final Pattern IMPORTED_CLASS = Pattern.compile("^import ([\\w.]+);$");
     private static final Pattern STATIC_IMPORT = Pattern.compile("^import static ([\\w.]+)\\.\\w+;$");
     private static final Pattern CONSTRAINTS = Pattern.compile("incompatible equality constraints (.+)$");
+    private static final Pattern TEMPORARY = Pattern.compile("\\$t\\d+");
     private static final Pattern TRY_CHECK = Pattern.compile("^if \\((\\$t\\d+)\\.isErr\\(\\)\\) return Attempts\\.propagate\\(\\1\\);$");
     private static final Pattern NO_IS_ERR = Pattern.compile("^cannot find symbol; symbol: method isErr\\(\\); location: variable \\$t\\d+ of type (.+)$");
     private static final Pattern MAP_RESULT_ELEMENT = Pattern.compile(
@@ -3191,7 +3192,12 @@ final class Messages {
             return null;
         }
         String problem = construct.equals("try") ? "`try` needs a `Result`" : "the lambda of `mapResult` must return a `Result`";
-        return new Translated(ErrorCode.TRY_NOT_RESULT, problem + ", found `" + axlType(found) + "`");
+        Matcher temporary = TEMPORARY.matcher(text);
+        boolean ofPipe = temporary.find() && Arrays.stream(javaLines, Math.max(0, javaLine - 4), Math.min(javaLines.length, javaLine))
+                .anyMatch(l -> l.strip().matches("final var " + Pattern.quote(temporary.group()) + " = \\(\\$p\\d+\\);"));
+        String hint = construct.equals("try") && ofPipe
+                ? "; `|> mapResult { }` already returns the first `Err` from the function, so write it without `try`" : "";
+        return new Translated(ErrorCode.TRY_NOT_RESULT, problem + ", found `" + axlType(found) + "`" + hint);
     }
 
     /** The type of the value whose `isErr()` the check of `try` calls, when it is not a `Result`. */

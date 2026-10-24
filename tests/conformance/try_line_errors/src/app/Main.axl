@@ -20,6 +20,11 @@ fn notResult(s: String) -> Result<Int, String> {
     return Ok(a.length() + b.size())
 }
 
+fn tryMapResult(xs: List<String>) -> Result<Int, String> {
+    val all = try (xs |> mapResult { p(it) })
+    return Ok(all.size())
+}
+
 fn mapResults(xs: List<String>) -> Result<Int, String> {
     val a = xs |> mapResult { pe(it) }
     val b: List<String> = xs |> mapResult { p(it) }
