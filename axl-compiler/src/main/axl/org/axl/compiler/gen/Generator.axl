@@ -156,7 +156,8 @@ class Generator(
     val arrayArguments: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
     // Those of them whose element class has type parameters, which a raw `new Map.Entry[0]` would lose.
     val genericArrayArguments: Set<Expr> = Collections.newSetFromMap(IdentityHashMap<Expr, Boolean>())
-    // The `vararg` parameters of the function or constructor being emitted, with the list each read of one stands for.
+    // The `vararg` parameters of the function or constructor being emitted, with the list each read of one stands for, and
+    // the parameters that are Java's `char`, with the `Character` each read stands for.
     val varargReads: HashMap<String, String> = HashMap<String, String>()
     // `attempt f() else e -> continue` at the end of a loop's body, whose `continue` Java would call redundant.
     val lastContinues: Set<Stmt> = Collections.newSetFromMap(IdentityHashMap<Stmt, Boolean>())
@@ -1421,7 +1422,8 @@ class Generator(
         val checks = !f.isPrivate && (isStatic || !inPrivateType)
         val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
         for (name in chars) {
-            em.line(f.pos.line, "Character " + name + " = " + name + "$;")
+            em.line(f.pos.line, "Character " + name + "$ = " + name + ";")
+            varargReads.put(name, name + "$")
         }
         if (checks) {
             val checked = f.params |> filter { p -> isChecked(memberType(p), boxed.contains(p.name), variables) && !own.contains(p.name) && !chars.contains(p.name) } |>
@@ -6084,7 +6086,7 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
 
 /**
  * javaTypes: the Java types of parameters of a method that overrides one of a Java class, which are not the types written;
- * the body reads a `char` as `Character`: `char c$` and the body's `Character c = c$;`.
+ * the body reads a `char` as `Character`: `char c` and the body's `Character c$ = c;`.
  */
 private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set<String>, varargName: String?,
                       javaTypes: Map<String, String>) -> String {
@@ -6098,8 +6100,7 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
         val forced = javaTypes.get(p.name)
         val type = (if (forced != null) forced else if (boxed.contains(p.name)) boxedType(written) else javaType(written)) +
             (if (values) "..." else "")
-        val named = if (varargName != null && values) varargName else if ("char".equals(forced)) p.name + "$" else p.name
-        val code = annotations(p.annotations) + type + " " + named
+        val code = annotations(p.annotations) + type + " " + (if (varargName != null && values) varargName else p.name)
         if (p.pos.line > previous) {
             sb.append(if (i > 0) "," else "").append(Emitter.continued(p.pos.line, code))
             previous = p.pos.line

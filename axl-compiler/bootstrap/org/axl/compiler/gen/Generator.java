@@ -1356,7 +1356,8 @@ import org.axl.compiler.check.Whens;
         final var checks = !f.isPrivate() && (isStatic || !inPrivateType);
         final Set<String> own = (checks ? ownChecks(f, (isStatic ? List.of() : currentMethods)) : Set.of());
         for (final var name : chars) {
-            em.line(f.pos().line(), "Character " + name + " = " + name + "$;");
+            em.line(f.pos().line(), "Character " + name + "$ = " + name + ";");
+            varargReads.put(name, name + "$");
         }
         if (checks) {
             final var checked = Nulls.stream(f.params()).filter(p -> isChecked(memberType(p), boxed.contains(p.name()), variables) && !own.contains(p.name()) && !chars.contains(p.name()))
@@ -5930,7 +5931,7 @@ import org.axl.compiler.check.Whens;
     }
     /**
      * javaTypes: the Java types of parameters of a method that overrides one of a Java class, which are not the types written;
-     * the body reads a `char` as `Character`: `char c$` and the body's `Character c = c$;`.
+     * the body reads a `char` as `Character`: `char c` and the body's `Character c$ = c;`.
      */
     private static String parameters(List<Expr.Param> params, int declarationLine, Set<String> boxed, @Nullable String varargName,
             Map<String, String> javaTypes) {
@@ -5944,8 +5945,7 @@ import org.axl.compiler.check.Whens;
             final var forced = javaTypes.get(p.name());
             final var type = ((forced != null ? forced : (boxed.contains(p.name()) ? boxedType(written) : javaType(written)))) +
                     ((values ? "..." : ""));
-            final var named = (varargName != null && values ? varargName : Nulls.box(("char".equals(forced) ? p.name() + "$" : p.name())));
-            final var code = annotations(p.annotations()) + type + " " + named;
+            final var code = annotations(p.annotations()) + type + " " + ((varargName != null && values ? varargName : Nulls.box(p.name())));
             if (p.pos().line() > previous) {
                 sb.append((i > 0 ? "," : "")).append(Emitter.continued(p.pos().line(), code));
                 previous = p.pos().line();

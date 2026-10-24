@@ -3,6 +3,7 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.util.function.Supplier;
 
 @NullMarked public final class Main {
     private Main() {}
@@ -32,12 +33,13 @@ import java.io.Writer;
                 throw Attempts.passOn($ex1);
             }
         }
-        @Override public Appendable append(char c$) {
-            Character c = c$;
+        @Override public Appendable append(char c) {
+            Character c$ = c;
             try {
                 Attempts.mayThrow(java.io.IOException.class);
-                lastChar = c;
-                delegate.append(c);
+                lastChar = c$;
+                final Supplier<Character> again = () -> c$;
+                delegate.append(again.get());
                 return this;
             } catch (java.io.IOException $ex1) {
                 throw Attempts.passOn($ex1);
@@ -79,11 +81,11 @@ import java.io.Writer;
                 throw Attempts.passOn($ex1);
             }
         }
-        @Override public Writer append(char c$) {
-            Character c = c$;
+        @Override public Writer append(char c) {
+            Character c$ = c;
             try {
                 Attempts.mayThrow(java.io.IOException.class);
-                out.append(Character.toUpperCase(c));
+                out.append(Character.toUpperCase(c$));
                 return this;
             } catch (java.io.IOException $ex1) {
                 throw Attempts.passOn($ex1);
