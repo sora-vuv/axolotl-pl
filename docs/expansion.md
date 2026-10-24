@@ -33,7 +33,7 @@ always gives byte-for-byte the same output.
 | `a!!` | `java.util.Objects.requireNonNull(a)` |
 | `String.class`, `Int.class` | `String.class`, `Integer.class` |
 | `@Test fn f()`, `@Marker(x = 1, tags = { "a" }) class C` | the same annotation before the Java declaration |
-| `Class<*>` | `Class<?>` |
+| `Class<*>` | `Class<? extends @Nullable Object>` (`Class<?>` where the type parameter has a non-null bound) |
 | `a?.m(x)` | `Nulls.map(a, $n1 -> $n1.m(x))`; the lambda covers the rest of the chain |
 | `f(a?.m())` | `final var $t1 = Nulls.map(a, $n1 -> $n1.m()); f($t1)`; where no statement can go, `f(Nulls.typed(Nulls.map(...)).value())` |
 | `a?.m()` as a statement | `final var $n1 = a; if ($n1 != null) { $n1.m(); }` |

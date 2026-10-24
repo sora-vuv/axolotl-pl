@@ -136,7 +136,8 @@ The last parameter may take any number of values, `vararg` (see [Varargs and spr
 `Int`, `Long`, `Boolean`, `Float`, `Double` are Java's primitives; inside generics and when nullable they are
 the wrapper classes. Text in double quotes is a `String`. Every other name is a Java type: `String`, `List<Int>`,
 `java.util.Map<String, Int>`. `T?` allows `null`; `T` does not (see [Null safety](#null-safety)). `Class<*>` and
-`List<*>` are Java's `Class<?>` and `List<?>`: a type argument that is not known.
+`List<*>` take any type argument, null included; a value read through `*` is `Object?`, unless the type parameter has
+a non-null bound (`T : Object`).
 
 ### Numbers and characters
 
@@ -190,7 +191,7 @@ such as a call on it or a parameter of type `Object`, need a check or `T : Objec
 
 The functions of a file whose type has parameters are static and cannot use them; they take their own. Axolotl has no
 bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of numbers is `List<Number>`, or generic,
-`fn sum<T : Number>(xs: List<T>)`; a type argument that is not known is `*`, Java's `?`.
+`fn sum<T : Number>(xs: List<T>)`; a type argument that is not known is `*`.
 
 ## Statements and loops
 
@@ -218,7 +219,8 @@ are names elsewhere.
 Calls, member access, `+ - * / %`, comparisons, `== !=`, `&& || !`, string concatenation with `+` (there are no
 string templates, text blocks or bit operators; a `$` in a string is text, and only `$name` of a value in scope
 gets a warning), lambdas, method references `String::length` and class literals `String.class`
-work as in Java (`Int.class` is `Integer.class`, the class a Java API such as Jackson wants). A call of a capitalized name creates an object: `StringBuilder("x")`,
+work as in Java (`Int.class` is `Integer.class`, the class a Java API such as Jackson wants). A call of a capitalized name creates an object, unless the class or a supertype has a method of that name and no
+type has it (`this.Name(...)` always calls the method): `StringBuilder("x")`,
 `ArrayList<String>()`, also when it is qualified by a package: `java.sql.Timestamp(1L)`. Names use the letters A to Z
 and a to z, digits and `_`.
 
@@ -921,11 +923,15 @@ Only the last parameter can be `vararg`; class parameters, data class fields and
 takes values one by one with `constructor(vararg names: String) = this(names)`. `vararg xs: Int` is Java's `int...`,
 and `vararg xs: String?` takes null values. For `*`, the method must be known: the receiver's type is written, it
 is created by a constructor, or it is the result of a function with a written result type or of a Java method whose
-overloads agree on it.
+overloads agree on it, and a method the class inherits from a Java type may be called bare or as `this.f(*xs)`.
+Overloads may differ in the element type of the `vararg` (`String`, `Int`, `Long`), as Java's `String...`,
+`Integer...` and `Long...` do. A Java caller that passes a null array, `f((String[]) null)`, passes no values; a null
+element of a `vararg` that is not `T?` fails on entry.
 
 ### Arrays and buffers
 
-Axolotl has lists, not arrays. Where a Java method takes an array of objects, pass a list:
+Axolotl has lists, not arrays. Where a Java method takes an array of objects, pass a list (where overloads take
+arrays of different classes, the one of the list's element type is chosen):
 `CompletableFuture.allOf(futures)`, `Map.ofEntries(entries)` and `Path.of("a", parts)` get an array of the list, which
 keeps its type arguments; a `List.of(...)` written in the call works too, and `List.of(Dot(1), Box(2))` of classes of
 the build that share one interface is a list of that interface.
