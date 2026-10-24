@@ -1146,8 +1146,11 @@ final class Habits {
                     + ".charAt(" + index + ")`";
         }
         if (set != null && buffer != null) {
+            // `ByteBuffer.put(int, byte)` does not take an `Int`, which a literal such as `0x30` is.
+            String[] parts = kind.equals("ByteArray") ? elementParts(tokens, i) : null;
+            String put = parts == null ? set : parts[0] + ", Integer.valueOf(" + parts[1] + ").byteValue()";
             return "Axolotl has no `[]` indexing, and `" + before + "` is a `" + kind + "`; to change an element, write `" + buffer
-                    + ".wrap(" + before + ").put(" + set + ")`, with `import java.nio." + buffer + "`, which writes through to the array";
+                    + ".wrap(" + before + ").put(" + put + ")`, with `import java.nio." + buffer + "`, which writes through to the array";
         }
         if (afterValue && buffer != null) {
             return "Axolotl has no `[]` indexing, and `" + before + "` is a `" + kind + "`; read an element with `" + buffer + ".wrap("
@@ -1196,6 +1199,12 @@ final class Habits {
 
     /** `i, v` of `xs[i] = v`, where the `[` is at open, or null when the element is not assigned. */
     private static String elementAssignment(List<Token> tokens, int open) {
+        String[] parts = elementParts(tokens, open);
+        return parts == null ? null : parts[0] + ", " + parts[1];
+    }
+
+    /** The index and the value of the assignment to `xs[i]` that starts at the `[`, or null. */
+    private static String[] elementParts(List<Token> tokens, int open) {
         int close = open;
         while (type(tokens, close) != Token.EOF && !text(tokens, close).equals("]")) {
             close++;
@@ -1206,8 +1215,8 @@ final class Habits {
                 || tokens.get(value).getLine() != tokens.get(assign).getLine()) {
             return null;
         }
-        return source(tokens, SourceParser.nextCode(tokens, open), SourceParser.previousCode(tokens, close)) + ", "
-                + source(tokens, value, lineEnd(tokens, value));
+        return new String[] {source(tokens, SourceParser.nextCode(tokens, open), SourceParser.previousCode(tokens, close)),
+                source(tokens, value, lineEnd(tokens, value))};
     }
 
     /**
