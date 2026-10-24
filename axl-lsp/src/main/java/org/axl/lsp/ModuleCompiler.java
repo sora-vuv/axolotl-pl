@@ -51,8 +51,14 @@ final class ModuleCompiler {
      */
     synchronized Map<String, List<AxlDiagnostic>> compile(Module module, List<Document> documents, Map<String, GeneratedUnit> standIns)
             throws IOException {
+        return compile(module, documents, standIns, true);
+    }
+
+    /** translatorMessages: false when the client shows the translator's messages itself, so that only javac's are returned. */
+    synchronized Map<String, List<AxlDiagnostic>> compile(Module module, List<Document> documents, Map<String, GeneratedUnit> standIns,
+                                                          boolean translatorMessages) throws IOException {
         try {
-            return compileIn(module, documents, standIns);
+            return compileIn(module, documents, standIns, translatorMessages);
         } finally {
             if (closed) {
                 // The compilation outlived the server and wrote the directory again.
@@ -61,15 +67,16 @@ final class ModuleCompiler {
         }
     }
 
-    private Map<String, List<AxlDiagnostic>> compileIn(Module module, List<Document> documents,
-                                                      Map<String, GeneratedUnit> standIns) throws IOException {
+    private Map<String, List<AxlDiagnostic>> compileIn(Module module, List<Document> documents, Map<String, GeneratedUnit> standIns,
+                                                      boolean translatorMessages) throws IOException {
         Path generatedDir = clean(work.resolve("gen"));
         Path classes = clean(work.resolve("classes"));
         List<GeneratedSource> generated = new ArrayList<>();
         Map<String, List<AxlDiagnostic>> result = new HashMap<>();
         Map<String, List<Document>> byClass = new LinkedHashMap<>();
-        List<AxlDiagnostic> own = new ArrayList<>();
-        Map<String, GeneratedUnit> built = translate(module, documents, generatedDir, own);
+        List<AxlDiagnostic> translated = new ArrayList<>();
+        Map<String, GeneratedUnit> built = translate(module, documents, generatedDir, translated);
+        List<AxlDiagnostic> own = translatorMessages ? translated : List.of();
         for (Document document : documents) {
             result.put(document.uri, new ArrayList<>());
             GeneratedUnit unit = unitOf(document, built, standIns);
@@ -92,7 +99,7 @@ final class ModuleCompiler {
             GeneratedUnit unit = unitOf(document, built, standIns);
             generated.add(new GeneratedSource(unit, unit.writeTo(generatedDir), document.uri, document.lines));
         }
-        own.forEach(d -> result.get(d.file()).add(d));
+        own.stream().filter(d -> result.containsKey(d.file())).forEach(d -> result.get(d.file()).add(d));
         List<Path> sources = new ArrayList<>(JavaSources.of(module));
         sources.forEach(java -> result.put(uri(java), new ArrayList<>()));
         generated.forEach(g -> sources.add(g.javaFile()));

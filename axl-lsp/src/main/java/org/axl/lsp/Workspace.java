@@ -380,7 +380,7 @@ final class Workspace {
         }
         for (Module module : modulesSeeing(document)) {
             List<Document> moduleDocuments = documentsOf(module);
-            compiled(module, moduleDocuments, compiler.compile(module, moduleDocuments, standIns(moduleDocuments)));
+            compiled(module, moduleDocuments, compiler.compile(module, moduleDocuments, standIns(moduleDocuments), translatorDiagnostics));
         }
     }
 
@@ -431,6 +431,7 @@ final class Workspace {
         List<Document> moduleDocuments = documentsOf(module);
         Map<String, GeneratedUnit> standIns = standIns(moduleDocuments);
         int request = compileRequests.merge(module, 1, Integer::sum);
+        boolean translatorMessages = translatorDiagnostics;
         compiles.execute(() -> {
             if (compileRequests.get(module) != request) {
                 return;
@@ -438,7 +439,7 @@ final class Workspace {
             Progress progress = Progress.begin(client, progressSupported, "Axolotl: compiling " + name(module),
                     "translating and checking the module");
             try {
-                Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns);
+                Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns, translatorMessages);
                 submit(() -> {
                     compiled(module, moduleDocuments, errors);
                     return null;

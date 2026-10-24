@@ -103,6 +103,21 @@ class BuildParityTest {
         assertFalse(shown.stream().anyMatch(d -> d.contains("may overflow")), shown.toString());
     }
 
+    @Test
+    void leavesTheMessagesOfTheTranslatorToAClientThatShowsThem() throws Exception {
+        Path odd = Files.createDirectories(project.resolve("src/main/axl/other")).resolve("Odd.axl");
+        Files.writeString(odd, "package shelf.app\n\nfn odd() -> Int = 1\n");
+
+        Set<String> all = saveSeeder();
+        assertTrue(all.stream().anyMatch(d -> d.startsWith("Odd.axl:1:warning")), all.toString());
+
+        workspace.publishTranslatorDiagnostics(false);
+        Set<String> javacOnly = saveSeeder();
+
+        assertFalse(javacOnly.stream().anyMatch(d -> d.startsWith("Odd.axl")), javacOnly.toString());
+        assertTrue(javacOnly.stream().anyMatch(d -> d.startsWith("Seeder.axl:15:error")), javacOnly.toString());
+    }
+
     private Set<String> saveSeeder() throws Exception {
         return save(project.resolve("src/main/axl/shelf/app/Seeder.axl"));
     }
