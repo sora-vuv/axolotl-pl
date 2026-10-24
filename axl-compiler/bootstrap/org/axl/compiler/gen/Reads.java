@@ -348,7 +348,7 @@ import org.axl.compiler.check.TypeInference;
     private static Map<String, TypeRef> ownerTypesOf(Decl d, SourceFile file, List<SourceFile> siblings) {
         final var types = new HashMap<String, TypeRef>();
         if (d instanceof Decl.ClassDecl d$1) {
-            types.putAll(TypeInference.propertyTypes(file, siblings, d$1));
+            types.putAll(TypeInference.propertyTypes(file, siblings, d$1, null));
         } else if (d instanceof Decl.DataClass d$2) {
             for (final var f : d$2.fields()) {
                 final var type = f.type();

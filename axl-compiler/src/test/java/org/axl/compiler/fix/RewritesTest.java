@@ -28,6 +28,15 @@ class RewritesTest {
     }
 
     @Test
+    void dropsTheDiamondOfANewObject() {
+        assertEquals("    return Box(a)", rewrite("    return Box<>(a)"));
+        assertEquals("    return Pair(Box(a), java.util.ArrayList())", rewrite("    return Pair<>(Box<>(a), java.util.ArrayList<>())"));
+        assertEquals("    return Box<String>(a)", rewrite("    return Box<String>(a)"));
+        assertEquals("    return Box<>(a) {}", rewrite("    return Box<>(a) {}"));
+        assertEquals(1, find("    return Box<>(a)").size());
+    }
+
+    @Test
     void rewritesAnEqualsCall() {
         assertEquals("    return a == b", rewrite("    return a.equals(b)"));
         assertEquals("    val same = a == \"x\"", rewrite("    val same = a.equals(\"x\")"));

@@ -98,6 +98,32 @@ class FixTest {
     }
 
     @Test
+    void dropsTheDiamondWhereTheClassHasTypeParameters(@TempDir Path tmp) throws Exception {
+        Fix.FileResult result = fix(tmp, Set.of(1), "Data.axl", DATA + "\ndata class Box<T>(val value: T)\n", "Main.axl", """
+                package app
+
+                import java.util.ArrayList
+                import java.util.List
+
+                fn names() -> List<String> = ArrayList<>()
+
+                fn wrap(s: String) -> Box<String> = Box<>(s)
+                """).get(1);
+        assertEquals("""
+                package app
+
+                import java.util.ArrayList
+                import java.util.List
+
+                fn names() -> List<String> = ArrayList()
+
+                fn wrap(s: String) -> Box<String> = Box(s)
+                """, result.text());
+        assertEquals(Map.of(Rewrites.Kind.DIAMOND, 2), result.applied());
+        assertNull(result.failure());
+    }
+
+    @Test
     void readsComponentsOfJavaRecordsAsFields(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Point.java"), "package app;\npublic record Point(int x, String label) {\n    public int twice() { return 2 * x; }\n}\n");

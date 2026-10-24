@@ -631,7 +631,7 @@ import org.axl.compiler.check.Whens;
         currentClass = classDecl;
         inOpenClass = Frameworks.isOpen(file, classDecl, options.classes(), options.allOpen());
         currentMethods = classDecl.methods();
-        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl), classDecl), classDecl.name(),
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings(), classDecl, options.classes()), classDecl), classDecl.name(),
                 classDecl.typeParams());
         inPrivateType = classDecl.isPrivate();
         nullableVariables = nullableVariablesOf(classDecl.typeParams(), Set.of());
@@ -741,7 +741,7 @@ import org.axl.compiler.check.Whens;
             return type;
         }
         final var init = p.init();
-        final @Nullable TypeRef inferred = (init == null ? null : TypeInference.propertyTypes(file, options.siblings(), currentClass).get(p.name()));
+        final @Nullable TypeRef inferred = (init == null ? null : TypeInference.propertyTypes(file, options.siblings(), currentClass, options.classes()).get(p.name()));
         final var key = Nulls.<String>or(Nulls.map(currentClass, $n1 -> $n1.name()), () -> "") + "." + p.name();
         final var probedType = (probed.contains(key) ? new TypeRef(p.pos(), "Object", List.of(), true, List.of()) : null);
         final var found = Nulls.or(Nulls.<@Nullable TypeRef>or(inferred, () -> propertyTypes.get(key)), () -> probedType);
@@ -3155,7 +3155,9 @@ import org.axl.compiler.check.Whens;
                 new Expr.Call(call.pos(), new Name(call.pos(), "this"), call.name(), call.args(), call.safe(), call.spread(), call.labels()) : call);
         final var target = c.target();
         if (target != null && isPath(target) && isTypeName(c.name())) {
-            return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
+            final var path = Expr.pathName(target);
+            final var generic = (path == null ? "" : diamond(path + "." + c.name()));
+            return "new " + exprIn(target, inLambda) + "." + c.name() + generic + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
         }
         if (target != null) {
             typeJavaLambdas(c);
@@ -4519,6 +4521,10 @@ import org.axl.compiler.check.Whens;
         final var arity = typeParameterCount(tested.name());
         return (arity == 0 ? type : type + "<" + String.join(", ", Collections.nCopies(arity, "?")) + ">");
     }
+    /** `Box(x)` creates a `Box<>(x)` when the class has type parameters, whose arguments Java takes from the arguments or the type it is stored as. */
+    private String diamond(String name) {
+        return (typeParameterCount(name) > 0 ? "<>" : "");
+    }
     /** The type parameters of a class of the build or the classpath; 0 for one this translator does not know. */
     private int typeParameterCount(String name) {
         final var decl = declaredType(name);
@@ -4642,7 +4648,7 @@ import org.axl.compiler.check.Whens;
                 return fieldTypes(decl$1.members());
             }
             case Decl.ClassDecl decl$2 -> {
-                return TypeInference.propertyTypes(file, options.siblings(), decl$2);
+                return TypeInference.propertyTypes(file, options.siblings(), decl$2, options.classes());
             }
             case Decl.DataClass decl$3 -> {
                 return fieldTypes(decl$3.fields());
@@ -4733,7 +4739,7 @@ import org.axl.compiler.check.Whens;
             return "Nulls.toChar(" + args + ")";
         }
         if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && !callsMethod(c.name())) {
-            return "new " + c.name() + "(" + args + ")";
+            return "new " + c.name() + diamond(c.name()) + "(" + args + ")";
         }
         if (callsHiddenFunction(c)) {
             return file.className() + "." + c.name() + "(" + args + ")";
@@ -4820,7 +4826,7 @@ import org.axl.compiler.check.Whens;
         }
         final var step = steps.get(created);
         final var args = argsCode(Nulls.<List<Expr>>or(step.args(), () -> List.of()), inLambda, step.line());
-        final var prefix = "new " + path + "." + step.name() + "(" + args + ")";
+        final var prefix = "new " + path + "." + step.name() + diamond(path + "." + step.name()) + "(" + args + ")";
         return chainFrom(prefix, steps, created + 1, inLambda, startLine(chain.base()));
     }
     /**

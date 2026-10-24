@@ -1,8 +1,0 @@
-package app
-
-import java.util.Collections
-import java.util.HashMap
-import java.util.Map
-
-// In a generic function `HashMap<String, Int>` does not fit; its own type parameters or `<>` do.
-fn frozen<K, V>(m: Map<K, V>) -> Map<K, V> = Collections.unmodifiableMap(HashMap(m))

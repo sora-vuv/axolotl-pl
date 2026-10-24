@@ -123,7 +123,7 @@ public final class Verification {
             switch (tested.get(site).kind()) {
                 case READ -> reads.computeIfAbsent(tested.get(site).name(), k -> new ArrayList<>()).add(site);
                 case EQUALS, OBJECTS -> comparisons.add(site);
-                case COUNT, IDENTITY -> refinable = false;
+                case COUNT, IDENTITY, DIAMOND -> refinable = false;
             }
         }
         List<List<Integer>> failing = new ArrayList<>();
@@ -188,6 +188,7 @@ public final class Verification {
         return switch (kind) {
             case READ -> "it is not read as a field there";
             case COUNT -> "it shares its lines with a rewrite that changes the code the compiler generates";
+            case DIAMOND -> "the compiler does not know that the class has type parameters, so the object would be created without them";
             default -> "`==` would not give the same comparison there, or another rewrite on its lines changes the code the "
                     + "compiler generates";
         };

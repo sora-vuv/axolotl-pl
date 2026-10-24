@@ -1,0 +1,14 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+
+data class Box<T>(val value: T)
+
+fn main() {
+    val xs: List<String> = ArrayList<>()
+    xs.add("a")
+    println(xs)
+    println(Box<>(1))
+    println(Box<String>("typed"))
+}

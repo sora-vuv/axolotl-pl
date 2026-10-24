@@ -32,6 +32,9 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     var classes: JavaClasses? = null
 
+    /** The classes of the classpath that tell whether a class created by its name, `ArrayList()`, has type parameters. */
+    var creations: JavaClasses? = null
+
     /** How many operators deep the expression being typed is. */
     private var operators: Int = 0
 
@@ -187,9 +190,24 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return importedCall(c)
         }
         if (Character.isUpperCase(c.name.charAt(0)) && c.name != "Ok" && c.name != "Err") {
-            return simple(c.name, c.pos)
+            // `Box(x)` is `Box<>(x)`, whose type arguments javac tells.
+            return if (hasTypeParameters(c.name)) null else simple(c.name, c.pos)
         }
         return null
+    }
+
+    /** Whether the class of the build or the classpath that the name stands for has type parameters. */
+    private fn hasTypeParameters(name: String) -> Boolean {
+        val decl = typeNamed(name)
+        if (decl is Decl.DataClass) {
+            return !decl.typeParams.isEmpty()
+        }
+        if (decl is Decl.ClassDecl) {
+            return !decl.typeParams.isEmpty()
+        }
+        val available = creations ?: classes
+        val library = if (decl != null || available == null) null else Libraries.classNamed(file, available, name)
+        return library != null && !library.shape.typeParameters().isEmpty()
     }
 
     /**
@@ -745,7 +763,13 @@ private val comparisons: List<String> = List.of("==", "!=", "===", "!==", "<", "
 
 /** Infers every untyped top-level value it can; the result maps value names to types. */
 fn inferAll(file: SourceFile, known: Map<String, TypeRef>) {
+    inferAll(file, known, null)
+}
+
+/** As above, with the classes of the classpath, which tell whether `ArrayList()` creates a generic class. */
+fn inferAll(file: SourceFile, known: Map<String, TypeRef>, classes: JavaClasses?) {
     val inference = TypeInference(file, known, List.of())
+    inference.creations = classes
     for (decl in file.decls) {
         if (decl is Decl.Value && decl.type == null) {
             val type = inference.value(decl)
@@ -767,7 +791,10 @@ fn typeOf(file: SourceFile, siblings: List<SourceFile>, expr: Expr) -> TypeRef? 
  * The parameters and properties of a class with their types, written or told by their values, which
  * may read the parameters and the properties set before them: `val upper = label.toUpperCase()`.
  */
-fn propertyTypes(file: SourceFile, siblings: List<SourceFile>, c: Decl.ClassDecl?) -> Map<String, TypeRef> {
+fn propertyTypes(file: SourceFile, siblings: List<SourceFile>, c: Decl.ClassDecl?) -> Map<String, TypeRef> =
+    propertyTypes(file, siblings, c, null)
+
+fn propertyTypes(file: SourceFile, siblings: List<SourceFile>, c: Decl.ClassDecl?, classes: JavaClasses?) -> Map<String, TypeRef> {
     val result = HashMap<String, TypeRef>()
     if (c == null) {
         return result
@@ -780,6 +807,7 @@ fn propertyTypes(file: SourceFile, siblings: List<SourceFile>, c: Decl.ClassDecl
     }
     val inference = TypeInference(file, result, siblings)
     inference.methods = c.methods
+    inference.creations = classes
     for (p in c.properties) {
         val init = p.init
         val type = p.type ?: (if (init == null) null else inference.of(init))

@@ -326,7 +326,7 @@ class Reads {
 private fn ownerTypesOf(d: Decl, file: SourceFile, siblings: List<SourceFile>) -> Map<String, TypeRef> {
     val types = HashMap<String, TypeRef>()
     if (d is Decl.ClassDecl) {
-        types.putAll(TypeInference.propertyTypes(file, siblings, d))
+        types.putAll(TypeInference.propertyTypes(file, siblings, d, null))
     } else if (d is Decl.DataClass) {
         for (f in d.fields) {
             val type = f.type

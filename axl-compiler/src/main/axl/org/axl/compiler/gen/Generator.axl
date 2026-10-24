@@ -670,7 +670,7 @@ class Generator(
         currentClass = classDecl
         inOpenClass = Frameworks.isOpen(file, classDecl, options.classes, options.allOpen())
         currentMethods = classDecl.methods
-        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings, classDecl), classDecl), classDecl.name,
+        memberTypes = withThis(withProbed(TypeInference.propertyTypes(file, options.siblings, classDecl, options.classes), classDecl), classDecl.name,
             classDecl.typeParams)
         inPrivateType = classDecl.isPrivate
         nullableVariables = nullableVariablesOf(classDecl.typeParams, Set.of())
@@ -790,7 +790,7 @@ class Generator(
         // The checker accepted the property, so its value tells the type: `val items = ArrayList<String>()`, or the
         // compiler does: `val pattern = Pattern.compile(regex)`. A probe takes any value until it knows.
         val init = p.init
-        val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings, currentClass).get(p.name)
+        val inferred: TypeRef? = if (init == null) null else TypeInference.propertyTypes(file, options.siblings, currentClass, options.classes).get(p.name)
         val key = (currentClass?.name ?: "") + "." + p.name
         val probedType = if (probed.contains(key)) TypeRef(p.pos, "Object", List.of(), true, List.of()) else null
         val found = inferred ?: (propertyTypes.get(key) ?: probedType)
@@ -3279,7 +3279,9 @@ class Generator(
         val target = c.target
         // `java.sql.Timestamp(1L)` and `Shapes.Circle(1.0)` create objects of a class named by its path.
         if (target != null && isPath(target) && isTypeName(c.name)) {
-            return "new " + exprIn(target, inLambda) + "." + c.name + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
+            val path = Expr.pathName(target)
+            val generic = if (path == null) "" else diamond(path + "." + c.name)
+            return "new " + exprIn(target, inLambda) + "." + c.name + generic + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
         }
         if (target != null) {
             typeJavaLambdas(c)
@@ -4716,6 +4718,9 @@ class Generator(
         return if (arity == 0) type else type + "<" + String.join(", ", Collections.nCopies(arity, "?")) + ">"
     }
 
+    /** `Box(x)` creates a `Box<>(x)` when the class has type parameters, whose arguments Java takes from the arguments or the type it is stored as. */
+    private fn diamond(name: String) -> String = if (typeParameterCount(name) > 0) "<>" else ""
+
     /** The type parameters of a class of the build or the classpath; 0 for one this translator does not know. */
     private fn typeParameterCount(name: String) -> Int {
         val decl = declaredType(name)
@@ -4842,7 +4847,7 @@ class Generator(
 
     private fn memberTypesOf(decl: Decl) -> Map<String, TypeRef> = when (decl) {
         is Decl.Interface -> fieldTypes(decl.members)
-        is Decl.ClassDecl -> TypeInference.propertyTypes(file, options.siblings, decl)
+        is Decl.ClassDecl -> TypeInference.propertyTypes(file, options.siblings, decl, options.classes)
         is Decl.DataClass -> fieldTypes(decl.fields)
         is Decl.EnumDecl -> fieldTypes(decl.fields)
         else -> Map.of()
@@ -4913,7 +4918,7 @@ class Generator(
             return "Nulls.toChar(" + args + ")"
         }
         if (Character.isUpperCase(c.name.charAt(0)) && !declaredFunctions.contains(c.name) && !callsMethod(c.name)) {
-            return "new " + c.name + "(" + args + ")"
+            return "new " + c.name + diamond(c.name) + "(" + args + ")"
         }
         if (callsHiddenFunction(c)) {
             return file.className + "." + c.name + "(" + args + ")"
@@ -5005,7 +5010,7 @@ class Generator(
         }
         val step = steps.get(created)
         val args = argsCode(step.args ?: List.of(), inLambda, step.line)
-        val prefix = "new " + path + "." + step.name + "(" + args + ")"
+        val prefix = "new " + path + "." + step.name + diamond(path + "." + step.name) + "(" + args + ")"
         return chainFrom(prefix, steps, created + 1, inLambda, startLine(chain.base))
     }
 

@@ -927,7 +927,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (written != null) {
             return written
         }
-        return TypeInference.propertyTypes(file, siblings, currentClass).get(p.name)
+        return TypeInference.propertyTypes(file, siblings, currentClass, classes).get(p.name)
     }
 
     /** `<T>` and `<K : Comparable<K>>`: names of types, distinct and new in this file. */
@@ -1305,7 +1305,9 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         val kind = if (stmt.mutable) Kind.MUTABLE_LOCAL else Kind.LOCAL
         if (type == null) {
-            val told = TypeInference(file, knownTypes(true), siblings).of(init)
+            val inference = TypeInference(file, knownTypes(true), siblings)
+            inference.creations = classes
+            val told = inference.of(init)
             if (told != null) {
                 inferred.put(stmt.namePos, told)
             }
@@ -1944,6 +1946,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             return bound
         }
         val inference = TypeInference(file, knownTypes(true), siblings)
+        inference.creations = classes
         var i = 0
         while (i < args.size() && i < k.params.size()) {
             val param = k.params.get(i).type

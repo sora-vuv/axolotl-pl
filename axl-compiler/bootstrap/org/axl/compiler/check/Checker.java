@@ -826,7 +826,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (written != null) {
             return written;
         }
-        return TypeInference.propertyTypes(file, siblings, currentClass).get(p.name());
+        return TypeInference.propertyTypes(file, siblings, currentClass, classes).get(p.name());
     }
     /** `<T>` and `<K : Comparable<K>>`: names of types, distinct and new in this file. */
     private void typeParams(Decl decl) {
@@ -1222,7 +1222,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var kind = (stmt.mutable() ? Kind.MUTABLE_LOCAL : Kind.LOCAL);
         if (type == null) {
-            final var told = new TypeInference(file, knownTypes(true), siblings).of(init);
+            final var inference = new TypeInference(file, knownTypes(true), siblings);
+            inference.creations = classes;
+            final var told = inference.of(init);
             if (told != null) {
                 inferred.put(stmt.namePos(), told);
             }
@@ -1866,6 +1868,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return bound;
         }
         final var inference = new TypeInference(file, knownTypes(true), siblings);
+        inference.creations = classes;
         var i = 0;
         while (i < args.size() && i < k.params().size()) {
             final var param = k.params().get(i).type();

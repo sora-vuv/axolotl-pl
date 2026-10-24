@@ -171,7 +171,7 @@ public final class Translator {
                                                Map<String, AxlDiagnostic> reasons, List<AxlDiagnostic> diagnostics,
                                                String displayPath, String text) {
         Map<String, TypeRef> inferred = new HashMap<>();
-        TypeInference.inferAll(file, inferred);
+        TypeInference.inferAll(file, inferred, options.classes());
         inferred.forEach((name, type) -> valueTypes.put(name, Generator.javaType(type)));
         Set<String> unknown = new LinkedHashSet<>();
         for (Decl decl : file.decls()) {
@@ -179,7 +179,7 @@ public final class Translator {
                 unknown.add(value.name());
             }
             if (decl instanceof Decl.ClassDecl c) {
-                Map<String, TypeRef> known = TypeInference.propertyTypes(file, options.siblings(), c);
+                Map<String, TypeRef> known = TypeInference.propertyTypes(file, options.siblings(), c, options.classes());
                 for (Decl.Property p : c.properties()) {
                     if (p.type() == null && p.init() != null && !known.containsKey(p.name())) {
                         unknown.add(c.name() + "." + p.name());

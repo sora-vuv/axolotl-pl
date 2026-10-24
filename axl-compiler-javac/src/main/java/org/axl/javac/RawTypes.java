@@ -29,7 +29,7 @@ import javax.tools.Diagnostic;
 
 /**
  * A generic class created or written without type arguments, `ArrayList()` or `val xs: ArrayList`,
- * or created as `ArrayList<>()` with no type to take them from, lets values of any type in, and so
+ * or created as `ArrayList()` with no type to take them from, lets values of any type in, and so
  * does `o` after `o is List` stored as a `List<String>`. This runs in the javac plugin, so builds that
  * pass no lint options see it too.
  */
@@ -71,8 +71,8 @@ final class RawTypes implements TaskListener {
         if (!creation) {
             return needs;
         }
-        return withArguments ? needs + "; a new object written `" + type + "<>(...)` takes them from its arguments or the type "
-                + "it is stored as" : needs + "; a new object written `" + type + "<>()` takes them from the type it is stored as";
+        return withArguments ? needs + "; a new object written `" + type + "(...)` takes them from its arguments or the type "
+                + "it is stored as" : needs + "; a new object written `" + type + "()` takes them from the type it is stored as";
     }
 
     /** `String, Int` for a type with two parameters. */
@@ -111,7 +111,7 @@ final class RawTypes implements TaskListener {
             return super.visitNewClass(creation, unused);
         }
 
-        /** `val xs = ArrayList<>()`: with no type to take them from, the type arguments become `Object`. */
+        /** `val xs = ArrayList()`: with no type to take them from, the type arguments become `Object`. */
         private void checkDiamond(NewClassTree creation) {
             if (!(creation.getIdentifier() instanceof ParameterizedTypeTree diamond) || !diamond.getTypeArguments().isEmpty()
                     || !(trees.getTypeMirror(getCurrentPath()) instanceof DeclaredType type)
@@ -120,8 +120,9 @@ final class RawTypes implements TaskListener {
             }
             String name = type.asElement().getSimpleName().toString();
             String example = name + "<" + example(type.getTypeArguments().size()) + ">";
-            String message = PREFIX + "`" + name + "<>()` takes its type arguments from the type it is stored as, and "
-                    + "here there is none, so any value could go in; write `" + example + "()`";
+            String message = PREFIX + "`" + name + "()` takes its type arguments from the type it is stored as, and "
+                    + "here there is none, so any value could go in; write the type arguments, `" + example
+                    + "()`, or the type of the `val`, `val v: " + example + " = " + name + "()`";
             found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, creation, unit));
         }
 

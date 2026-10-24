@@ -28,7 +28,8 @@ public final class Rewrites {
         OBJECTS("`Objects.equals(a, b)` to `a == b`", "Objects.equals"),
         READ("`p.x()` to `p.x`", "field reads"),
         COUNT("a counting `for` with `downTo` or `step` to the loop the warning shows", "counting loops"),
-        IDENTITY("`this == other` in `fn equals` to `this === other`", "identity comparisons");
+        IDENTITY("`this == other` in `fn equals` to `this === other`", "identity comparisons"),
+        DIAMOND("`Box<>(x)` to `Box(x)`", "diamonds");
 
         private final String shown;
         private final String label;
@@ -178,7 +179,8 @@ public final class Rewrites {
      * found by the next run, with the outer rewritten.
      */
     private static boolean nested(Site a, Site b) {
-        return a.kind() != Kind.READ && b.kind() != Kind.READ && (a.kind() == Kind.COUNT) == (b.kind() == Kind.COUNT)
+        return a.kind() != Kind.READ && b.kind() != Kind.READ && a.kind() != Kind.DIAMOND && b.kind() != Kind.DIAMOND
+                && (a.kind() == Kind.COUNT) == (b.kind() == Kind.COUNT)
                 && a.start() < b.end() && b.start() < a.end();
     }
 
@@ -208,10 +210,23 @@ public final class Rewrites {
             readSites(postfix);
         } else if (node instanceof AxolotlParser.CountStatementContext count) {
             countSite(count);
+        } else if (node instanceof AxolotlParser.GenericConstructorContext creation) {
+            diamondSite(creation);
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             walk(node.getChild(i));
         }
+    }
+
+    // ---- Box<>(x) to Box(x)
+
+    private void diamondSite(AxolotlParser.GenericConstructorContext creation) {
+        AxolotlParser.TypeArgsContext arguments = creation.typeArgs();
+        if (!arguments.type().isEmpty() || creation.LBRACE() != null || !source(arguments).equals("<>")) {
+            return;
+        }
+        sites.add(site(Kind.DIAMOND, "", arguments.getStart(), creation, end(arguments.getStop()), 0,
+                List.of(new Edit(start(arguments), end(arguments), ""))));
     }
 
     // ---- this == other to this === other

@@ -304,6 +304,21 @@ public final class SourceParser {
         }
     }
 
+    /** `Box<>(x)` is `Box(x)`: a class with type parameters takes them from the arguments or from where the object goes. */
+    private static void diamonds(String path, ParseTree node, List<AxlDiagnostic> diagnostics) {
+        if (node instanceof AxolotlParser.GenericConstructorContext creation && creation.typeArgs().type().isEmpty()
+                && creation.LBRACE() == null) {
+            Token open = creation.typeArgs().getStart();
+            String name = creation.qualifiedName().getText();
+            diagnostics.add(AxlDiagnostic.warning(path, open.getLine(), open.getCharPositionInLine() + 1, ErrorCode.SYNTAX,
+                    "`<>` is deprecated and will be removed in 0.5; write `" + name + "(...)`, which takes the type arguments "
+                            + "from its arguments or the type it is stored as; `axl fix` removes it"));
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            diamonds(path, node.getChild(i), diagnostics);
+        }
+    }
+
     /** The text of a rule on one line, as written. */
     private static String source(CommonTokenStream tokens, ParserRuleContext rule) {
         return tokens.getText(rule).replaceAll("\\s+", " ").strip();
@@ -1128,6 +1143,7 @@ public final class SourceParser {
         }
         signedLines(path, tree, diagnostics);
         countingWords(path, tokens, tree, diagnostics);
+        diamonds(path, tree, diagnostics);
         for (Token token : tokens.getTokens()) {
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().startsWith("`")) {
                 ((WritableToken) token).setText(token.getText().substring(1, token.getText().length() - 1));

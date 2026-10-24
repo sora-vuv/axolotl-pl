@@ -33,6 +33,8 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     public List<Decl.Function> methods;
     /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     public @Nullable JavaClasses classes;
+    /** The classes of the classpath that tell whether a class created by its name, `ArrayList()`, has type parameters. */
+    public @Nullable JavaClasses creations;
     /** How many operators deep the expression being typed is. */
     private int operators;
     public TypeInference(SourceFile file, Map<String, TypeRef> known, List<SourceFile> siblings) {
@@ -45,6 +47,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         this.inProgress = new HashSet<String>();
         this.methods = List.of();
         this.classes = null;
+        this.creations = null;
         this.operators = 0;
     }
     public @Nullable TypeRef value(Decl.Value value) {
@@ -226,9 +229,22 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             return importedCall(c);
         }
         if (Character.isUpperCase(c.name().charAt(0)) && !c.name().equals("Ok") && !c.name().equals("Err")) {
-            return simple(c.name(), c.pos());
+            return (hasTypeParameters(c.name()) ? null : simple(c.name(), c.pos()));
         }
         return null;
+    }
+    /** Whether the class of the build or the classpath that the name stands for has type parameters. */
+    private boolean hasTypeParameters(String name) {
+        final var decl = typeNamed(name);
+        if (decl instanceof Decl.DataClass decl$1) {
+            return !decl$1.typeParams().isEmpty();
+        }
+        if (decl instanceof Decl.ClassDecl decl$2) {
+            return !decl$2.typeParams().isEmpty();
+        }
+        final var available = Nulls.or(creations, () -> classes);
+        final var library = (decl != null || available == null ? null : Libraries.classNamed(file, available, name));
+        return library != null && !library.shape().typeParameters().isEmpty();
     }
     /**
      * `view(id)` of `import fn app.Views.view`, or of a file of the package, which the file imports too: what the
@@ -764,7 +780,14 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     public static void inferAll(SourceFile file, Map<String, TypeRef> known) {
         Nulls.param(file, "file");
         Nulls.param(known, "known");
+        inferAll(file, known, null);
+    }
+    /** As above, with the classes of the classpath, which tell whether `ArrayList()` creates a generic class. */
+    public static void inferAll(SourceFile file, Map<String, TypeRef> known, @Nullable JavaClasses classes) {
+        Nulls.param(file, "file");
+        Nulls.param(known, "known");
         final var inference = new TypeInference(file, known, List.of());
+        inference.creations = classes;
         for (final var decl : file.decls()) {
             if (decl instanceof Decl.Value decl$1 && decl$1.type() == null) {
                 final var type = inference.value(decl$1);
@@ -794,6 +817,11 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     public static Map<String, TypeRef> propertyTypes(SourceFile file, List<SourceFile> siblings, Decl.@Nullable ClassDecl c) {
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
+        return propertyTypes(file, siblings, c, null);
+    }
+    public static Map<String, TypeRef> propertyTypes(SourceFile file, List<SourceFile> siblings, Decl.@Nullable ClassDecl c, @Nullable JavaClasses classes) {
+        Nulls.param(file, "file");
+        Nulls.param(siblings, "siblings");
         final var result = new HashMap<String, TypeRef>();
         if (c == null) {
             return result;
@@ -806,6 +834,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         final var inference = new TypeInference(file, result, siblings);
         inference.methods = c.methods();
+        inference.creations = classes;
         for (final var p : c.properties()) {
             final var init = p.init();
             final var type = Nulls.or(p.type(), () -> ((init == null ? null : inference.of(init))));
