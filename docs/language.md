@@ -74,7 +74,7 @@ private fn log(text: String) {    // no result type: void
 }
 
 val greeting = "hi"               // top-level value
-val limit: Int = 10               // with a written type
+val retries: Int = 10             // with a written type
 ```
 
 `Parse.axl` becomes `@NullMarked public final class Parse`. Top-level declarations are public
@@ -161,7 +161,15 @@ interface Repository<K, V> {
     fn find(key: K) -> V?
 }
 
-fn largest<T : Comparable<T>>(xs: List<T>) -> T? { ... }
+fn largest<T : Comparable<T>>(xs: List<T>) -> T? {
+    var best: T? = null
+    for (x in xs) {
+        if (best == null || x.compareTo(best) > 0) {
+            best = x
+        }
+    }
+    return best
+}
 ```
 
 An object of a generic class is created with its arguments, `Pair<String, Int>("age", 41)`, or with `Pair<>(...)`

@@ -217,9 +217,12 @@ tasks.test {
 }
 ```
 
+The functions under test, `total` and `parse`, are in another file of the package `shop`:
+
 ```axl
 package shop
 
+import java.util.List
 import org.junit.jupiter.api.Test
 import fn org.assertj.core.api.Assertions.assertThat
 
