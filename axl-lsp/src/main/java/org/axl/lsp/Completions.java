@@ -49,7 +49,8 @@ final class Completions {
     private static final String PACKAGE = "2";
     private static final String MODULE = "3";
     private static final String BUILTIN = "4";
-    private static final String LIBRARY = "5";
+    private static final String JAVA = "5";
+    private static final String LIBRARY = "6";
 
     private final Workspace workspace;
 
@@ -197,7 +198,8 @@ final class Completions {
             String owner = java.packageOf(type);
             boolean visible = owner.equals("java.lang") || owner.equals("axl.lang") || owner.equals(pkg);
             if (!taken.contains(name)) {
-                String rank = visible ? BUILTIN : sources.contains(type.getQualifiedName().toString()) ? MODULE : LIBRARY;
+                String qualified = type.getQualifiedName().toString();
+                String rank = visible ? BUILTIN : sources.contains(qualified) ? MODULE : qualified.startsWith("java.") ? JAVA : LIBRARY;
                 items.add(classItem(type, rank, visible ? null : importEdit(current, type.getQualifiedName().toString())));
                 declared.add(name);
             }
