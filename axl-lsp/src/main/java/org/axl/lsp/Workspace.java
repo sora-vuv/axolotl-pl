@@ -96,6 +96,8 @@ final class Workspace {
     private ModuleCompiler compiler;
     // Off for a client that shows the translator's diagnostics itself, as the IntelliJ plugin does.
     private boolean translatorDiagnostics = true;
+    // Whether the client shows the progress of work that takes long, see Progress.
+    private boolean progressSupported;
     private volatile boolean shutDown;
 
     private static Thread thread(Runnable work, String name) {
@@ -167,6 +169,10 @@ final class Workspace {
         translatorDiagnostics = enabled;
     }
 
+    void reportProgress(boolean supported) {
+        progressSupported = supported;
+    }
+
     /**
      * Not interrupted: javac interrupted while reading ct.sym closes it for every later compilation
      * in the JVM. The threads are daemons and end with it. The work waiting is dropped, and the work
@@ -235,10 +241,31 @@ final class Workspace {
     }
 
     private void update(String uri, String text, SourceParser.Result parse) {
-        Document document = new Document(uri, text, project, this::draftsOf, this::siblingsOf, parse);
+        SourceParser.Result syntax = parse != null ? parse : Document.parse(uri, text);
+        publishEarly(uri, text, syntax);
+        Document document = new Document(uri, text, project, this::draftsOf, this::siblingsOf, syntax);
         open.put(uri, document);
         rememberParsed(document);
         publish(document);
+    }
+
+    /**
+     * The first document of a module is translated after the whole module is, which takes seconds in a large one. Its syntax
+     * errors and the translator's checks are published before, as the translation without the types javac tells finds them.
+     */
+    private void publishEarly(String uri, String text, SourceParser.Result syntax) {
+        if (client == null || !translatorDiagnostics) {
+            return;
+        }
+        SourceFile file = syntax.file();
+        Module module = project.moduleOf(Path.of(URI.create(uri)), file != null && file.packageName() != null ? file.packageName() : "");
+        if (drafts.containsKey(module)) {
+            return;
+        }
+        // A text with syntax errors is not translated further, so it needs none of the other files.
+        Document early = Document.early(uri, text, project, syntax.diagnostics().isEmpty() ? this::siblingsOf : (m, own) -> List.of(), syntax);
+        client.publishDiagnostics(new PublishDiagnosticsParams(uri,
+                early.earlyDiagnostics().stream().map(d -> toLsp(early, d)).distinct().toList()));
     }
 
     private void rememberParsed(Document document) {
@@ -405,6 +432,8 @@ final class Workspace {
             if (compileRequests.get(module) != request) {
                 return;
             }
+            Progress progress = Progress.begin(client, progressSupported, "Axolotl: compiling " + name(module),
+                    "translating and checking the module");
             try {
                 Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns);
                 submit(() -> {
@@ -413,6 +442,8 @@ final class Workspace {
                 });
             } catch (IOException | RuntimeException e) {
                 logFailure("Compiling " + module.root(), e);
+            } finally {
+                progress.end();
             }
         });
     }
@@ -592,16 +623,23 @@ final class Workspace {
         // Registered before the translation, which may take long, so that closing meanwhile deletes it.
         drafts.put(module, dir);
         boolean written = false;
+        Progress progress = Progress.begin(client, progressSupported, "Axolotl: reading " + name(module), "translating the module");
         try {
             writeDrafts(module, dir);
             written = true;
         } finally {
+            progress.end();
             if (!written || shutDown) {
                 drafts.remove(module);
                 deleteQuietly(dir);
             }
         }
         return dir;
+    }
+
+    /** What a module is called to the user: the name of its directory. */
+    private static String name(Module module) {
+        return module.root().getFileName() == null ? module.root().toString() : module.root().getFileName().toString();
     }
 
     private void writeDrafts(Module module, Path dir) {
