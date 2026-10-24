@@ -29,6 +29,29 @@ final class Labels {
                 && (previous.getType() == AxolotlLexer.LPAREN || previous.getType() == AxolotlLexer.COMMA) && callOf(document, token) != null;
     }
 
+    /** Whether a name is an element an annotation sets, `max` in `@Size(max = 1)`, which no declaration of the project is. */
+    static boolean isAnnotationElement(Document document, Token token) {
+        Token next = document.next(token);
+        Token previous = document.previous(token);
+        if (token.getType() != AxolotlLexer.IDENTIFIER || next == null || next.getType() != AxolotlLexer.ASSIGN || previous == null
+                || previous.getType() != AxolotlLexer.LPAREN && previous.getType() != AxolotlLexer.COMMA) {
+            return false;
+        }
+        int depth = 0;
+        for (Token t = previous; t != null; t = document.previous(t)) {
+            int type = t.getType();
+            if (type == AxolotlLexer.RPAREN || type == AxolotlLexer.RBRACE) {
+                depth++;
+            } else if (type == AxolotlLexer.LBRACE && depth-- == 0) {
+                return false;
+            } else if (type == AxolotlLexer.LPAREN && depth-- == 0) {
+                Token name = document.previous(t);
+                return name != null && name.getType() == AxolotlLexer.IDENTIFIER && SignatureHelps.annotation(document, name);
+            }
+        }
+        return false;
+    }
+
     /** The call whose argument a label starts, or null. */
     static SignatureHelps.Call callOf(Document document, Token label) {
         int line = label.getLine() - 1;

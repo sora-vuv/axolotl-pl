@@ -207,4 +207,37 @@ class NavigationTest {
         assertEquals("Cannot rename: `length` is also written at Other.axl:3 after a value whose type is not known, "
                 + "which may be a use of this member", refusalAt(uri, box, "val |length", "count"));
     }
+
+    private static final String DTO = """
+            package app
+
+            data class Dto(
+                @SuppressWarnings("unused") @Deprecated val title: String?,
+                @Deprecated val born: Int?,
+                @SuppressWarnings(value = "x") val value: String
+            )
+
+            fn show(d: Dto) -> String = d.title ?: "-"
+
+            fn age(d: Dto) -> Int = d.born ?: 0
+
+            fn value(d: Dto) -> String = d.value
+            """;
+
+    @Test
+    void findsGoesToAndRenamesAnnotatedDataClassProperties() throws Exception {
+        String uri = open("Dto.axl", DTO);
+        List<String> title = List.of(placeOf("Dto.axl", DTO, "val |title"), placeOf("Dto.axl", DTO, "d.|title"));
+        assertEquals(title, referencesAt(uri, DTO, "val |title"));
+        assertEquals(title, referencesAt(uri, DTO, "d.|title"));
+        assertEquals(List.of(placeOf("Dto.axl", DTO, "val |title")), definitionsAt(uri, DTO, "d.|title"));
+        assertEquals(List.of(placeOf("Dto.axl", DTO, "val |born")), definitionsAt(uri, DTO, "d.|born"));
+        assertEquals(title.stream().map(l -> l + "=name").sorted().toList(), renamedAt(uri, DTO, "val |title", "name"));
+        assertEquals(List.of(placeOf("Dto.axl", DTO, "val |born") + "=year", placeOf("Dto.axl", DTO, "d.|born") + "=year").stream()
+                .sorted().toList(), renamedAt(uri, DTO, "d.|born", "year"));
+        assertContains(hoverAt(uri, DTO, "val |title"), "val title: String?");
+        assertEquals(List.of(placeOf("Dto.axl", DTO, "val |value")), definitionsAt(uri, DTO, "d.|value"));
+        assertEquals(List.of(placeOf("Dto.axl", DTO, "val |value"), placeOf("Dto.axl", DTO, "d.|value")),
+                referencesAt(uri, DTO, "val |value"));
+    }
 }

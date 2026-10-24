@@ -54,6 +54,9 @@ final class Definitions {
         if (Labels.isLabel(document, token)) {
             return Labels.declaration(workspace, this, current, document, token);
         }
+        if (Labels.isAnnotationElement(document, token)) {
+            return List.of();
+        }
         String name = token.getText();
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);
         Token previous = document.previous(token);
@@ -94,11 +97,16 @@ final class Definitions {
         };
     }
 
-    /** A field of a data class is positioned at its `val`; its name follows. Other symbols are positioned at their names. */
+    /**
+     * A field of a data class is positioned at its annotations or its `val`, a parameter at its annotations or `vararg`; its
+     * name follows. Other symbols are positioned at their names.
+     */
     private static Pos namePos(Document document, Symbols.Symbol symbol) {
         int index = document.firstTokenFrom(symbol.pos());
-        boolean atVal = index < document.tokens.size() && document.tokens.get(index).getType() == AxolotlLexer.VAL;
-        return atVal ? document.nameAfter(symbol.pos(), symbol.name()) : symbol.pos();
+        Token first = index < document.tokens.size() ? document.tokens.get(index) : null;
+        boolean before = first != null && (first.getType() == AxolotlLexer.VAL || first.getType() == AxolotlLexer.AT
+                || first.getType() == AxolotlLexer.IDENTIFIER && !first.getText().equals(symbol.name()));
+        return before ? document.nameAfter(symbol.pos(), symbol.name()) : symbol.pos();
     }
 
     /** A member of a Java class after a dot: of the type of what stands before the dot, or inherited by it. */

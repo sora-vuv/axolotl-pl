@@ -172,7 +172,7 @@ final class SignatureHelps {
     }
 
     /** Whether a name is that of an annotation: `@Size(` or `@jakarta.validation.constraints.Size(`. */
-    private static boolean annotation(Document document, Token name) {
+    static boolean annotation(Document document, Token name) {
         Token before = document.previous(name);
         while (before != null && before.getType() == AxolotlLexer.DOT && document.previous(before) != null
                 && document.previous(before).getType() == AxolotlLexer.IDENTIFIER) {

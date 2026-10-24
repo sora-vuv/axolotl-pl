@@ -61,6 +61,9 @@ final class Hovers {
         if (Labels.isLabel(document, token)) {
             return Labels.parameterText(new SignatureHelps(workspace), document, token);
         }
+        if (Labels.isAnnotationElement(document, token)) {
+            return null;
+        }
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);
         if (isMember(document, token)) {
             Declarations.Found member = declarations.member(document, token, argumentTypes);

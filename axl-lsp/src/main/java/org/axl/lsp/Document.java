@@ -388,16 +388,50 @@ final class Document {
     }
 
     /**
-     * Where a name first appears from a position on, such as the name of a data class field after
-     * its `val`; the position itself when it does not.
+     * Where a name first appears from a position on, such as the name of a data class field after its `val`, past the
+     * annotations of the declaration, whose arguments may spell the name too: `@Size(max = 1) val max`; the position itself
+     * when it does not.
      */
     Pos nameAfter(Pos from, String name) {
-        for (Token token : tokens.subList(firstTokenFrom(from), tokens.size())) {
-            if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().equals(name)) {
+        List<? extends Token> tokens = this.tokens;
+        for (int i = firstTokenFrom(from); i < tokens.size(); i++) {
+            Token token = tokens.get(i);
+            if (token.getChannel() != Token.DEFAULT_CHANNEL) {
+                continue;
+            }
+            if (token.getType() == AxolotlLexer.AT) {
+                i = afterAnnotation(i) - 1;
+            } else if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().equals(name)) {
                 return start(token);
             }
         }
         return from;
+    }
+
+    /** The index of the first token after the annotation that starts at a `@`: its name, then its arguments in parentheses. */
+    private int afterAnnotation(int at) {
+        int i = codeFrom(at + 1);
+        while (i < tokens.size() && (tokens.get(i).getType() == AxolotlLexer.IDENTIFIER || tokens.get(i).getType() == AxolotlLexer.DOT)) {
+            i = codeFrom(i + 1);
+        }
+        if (i < tokens.size() && tokens.get(i).getType() == AxolotlLexer.LPAREN) {
+            int depth = 0;
+            do {
+                int type = tokens.get(i).getType();
+                depth += type == AxolotlLexer.LPAREN ? 1 : type == AxolotlLexer.RPAREN ? -1 : 0;
+                i = codeFrom(i + 1);
+            } while (depth > 0 && i < tokens.size());
+        }
+        return i;
+    }
+
+    /** The index of the first default-channel token at or after an index; the number of tokens if none. */
+    private int codeFrom(int index) {
+        int i = index;
+        while (i < tokens.size() && tokens.get(i).getChannel() != Token.DEFAULT_CHANNEL) {
+            i++;
+        }
+        return i;
     }
 
     /** The positions of the constants of an enum, whose names the AST keeps without them, from the tokens after its brace. */
