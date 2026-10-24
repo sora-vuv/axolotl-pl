@@ -148,6 +148,26 @@ class UnknownNamesTest {
     }
 
     @Test
+    void leavesTheMembersOfTheTypesThatImplementAnInterfaceToItsMethods() throws Exception {
+        Files.writeString(project.resolve("src/main/axl/app/Circle.axl"),
+                "package app\n\ndata class Circle(val radius: Double) : Shape\n");
+        assertEquals(List.of("11:28 unknown name `radus`; did you mean `radius`?"), unknown("""
+                package app
+
+                sealed interface Shape {
+                    fn area() -> Double {
+                        if (this is Circle) {
+                            return radius * radius
+                        }
+                        return 0.0
+                    }
+
+                    fn wrong() -> Double = radus
+                }
+                """));
+    }
+
+    @Test
     void leavesTheMembersOfJavaSupertypesAndUppercaseNamesAlone() throws Exception {
         assertEquals(List.of(), unknown("""
                 package app

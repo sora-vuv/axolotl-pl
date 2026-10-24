@@ -113,10 +113,13 @@ final class UnknownNames {
                 }
                 data.constructors().forEach(this::constructor);
             });
-            case Decl.Interface iface -> typeBody(iface.supertypes(), false, () -> {
-                iface.members().forEach(m -> declared.add(m.name()));
-                iface.methods().forEach(this::declaration);
-            });
+            case Decl.Interface iface -> {
+                typeBody(iface.supertypes(), false, () -> {
+                    iface.members().forEach(m -> declared.add(m.name()));
+                    iface.methods().forEach(this::declaration);
+                });
+                implementers(iface);
+            }
             case Decl.ClassDecl type -> typeBody(type.supertypes(), type.superArgs() != null, () -> {
                 type.parameters().forEach(this::property);
                 type.properties().forEach(this::property);
@@ -133,6 +136,57 @@ final class UnknownNames {
                 enumeration.methods().forEach(this::declaration);
             });
         }
+    }
+
+    /**
+     * In a method of an interface, `this is Circle` and `when (this)` make the members of the types that implement it readable
+     * by their names, whichever file declares them: they count as declared, matching the types by their simple name.
+     */
+    private void implementers(Decl.Interface iface) {
+        List<SourceFile> files = new ArrayList<>(siblings);
+        files.add(file);
+        for (SourceFile source : files) {
+            for (Decl decl : source.decls()) {
+                if (decl != iface && supertypesOf(decl).stream().anyMatch(t -> t.name().substring(t.name().lastIndexOf('.') + 1).equals(iface.name()))) {
+                    declared.addAll(ownMembers(decl));
+                }
+            }
+        }
+    }
+
+    private static List<TypeRef> supertypesOf(Decl decl) {
+        return switch (decl) {
+            case Decl.DataClass data -> data.supertypes();
+            case Decl.ClassDecl type -> type.supertypes();
+            case Decl.EnumDecl enumeration -> enumeration.supertypes();
+            case Decl.Interface sub -> sub.supertypes();
+            default -> List.of();
+        };
+    }
+
+    private static Set<String> ownMembers(Decl decl) {
+        Set<String> names = new HashSet<>();
+        switch (decl) {
+            case Decl.DataClass data -> {
+                data.fields().forEach(f -> names.add(f.name()));
+                data.methods().forEach(m -> names.add(m.name()));
+            }
+            case Decl.ClassDecl type -> {
+                type.parameters().forEach(p -> names.add(p.name()));
+                type.properties().forEach(p -> names.add(p.name()));
+                type.methods().forEach(m -> names.add(m.name()));
+            }
+            case Decl.EnumDecl enumeration -> {
+                enumeration.fields().forEach(f -> names.add(f.name()));
+                enumeration.methods().forEach(m -> names.add(m.name()));
+            }
+            case Decl.Interface sub -> {
+                sub.members().forEach(m -> names.add(m.name()));
+                sub.methods().forEach(m -> names.add(m.name()));
+            }
+            default -> { }
+        }
+        return names;
     }
 
     /** javaSuper: the first supertype is a Java class. The body sees the members of supertypes that are all declared in .axl files. */
