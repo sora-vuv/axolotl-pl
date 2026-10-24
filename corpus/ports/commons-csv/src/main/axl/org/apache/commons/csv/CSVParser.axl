@@ -158,10 +158,10 @@ fn parse(inputStream: InputStream, charset: Charset?, format: CSVFormat?) -> CSV
 private fn parseOpened(inputStream: InputStream, charset: Charset?, format: CSVFormat?) -> CSVParser {
     val r: Result<CSVParser, Exception> = attempt parse(inputStream, charset, format) else e -> e
     if (r is Err) {
-        IOUtils.closeQuietlySuppress(inputStream, r.error())
-        throw Checked.sneaky(r.error())
+        IOUtils.closeQuietlySuppress(inputStream, r.error)
+        throw Checked.sneaky(r.error)
     }
-    return r.value()
+    return r.value
 }
 
 // Creates and returns a parser for the given Path, which the caller MUST close.

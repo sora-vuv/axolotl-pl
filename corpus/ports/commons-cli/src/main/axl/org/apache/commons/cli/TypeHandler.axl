@@ -77,9 +77,9 @@ fn createURL(string: String?) -> URL = createValue(string, URL.class)
 fn createValue<T : Object>(string: String?, clazz: Class<T>) -> T {
     val result = convert(string, clazz)
     if (result is Err) {
-        throw JavaArrays.sneakyThrow(result.error())
+        throw JavaArrays.sneakyThrow(result.error)
     }
-    return result.value()
+    return result.value
 }
 
 /** Creates the {@code Object} of type {@code obj} with the value of {@code string}. */
@@ -97,9 +97,9 @@ private fn convert<T : Object>(string: String?, clazz: Class<T>) -> Result<T, Pa
 private fn createValueUnchecked<T : Object>(string: String?, clazz: Class<T>) -> T {
     val result = convert(string, clazz)
     if (result is Err) {
-        throw IllegalArgumentException(result.error())
+        throw IllegalArgumentException(result.error)
     }
-    return result.value()
+    return result.value
 }
 
 /** Gets the default TypeHandler. */

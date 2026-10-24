@@ -22,7 +22,7 @@ class ClientIdInterceptor(private val serverName: String) : ServerInterceptor {
             return ServerCall.Listener<ReqT>() {}
         }
         val context = Context.current().withValue(CLIENT, client)
-        return Contexts.interceptCall(context, ServedByCall<>(call, serverName), headers, next)
+        return Contexts.interceptCall(context, ServedByCall(call, serverName), headers, next)
     }
 }
 

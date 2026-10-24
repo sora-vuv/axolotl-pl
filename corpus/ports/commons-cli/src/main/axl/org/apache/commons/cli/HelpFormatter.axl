@@ -461,7 +461,7 @@ class HelpFormatter(
         // initialize the string buffer
         val buff = StringBuilder(getSyntaxPrefix()).append(app).append(Char.SP)
         // create a list for processed option groups
-        val processedGroups: Collection<OptionGroup> = ArrayList<>()
+        val processedGroups: Collection<OptionGroup> = ArrayList()
         val optList = ArrayList<Option>(options.getOptions())
         val comparator = getOptionComparator()
         if (comparator != null) {

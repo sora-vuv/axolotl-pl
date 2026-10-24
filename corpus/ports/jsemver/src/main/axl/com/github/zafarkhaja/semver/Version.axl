@@ -408,7 +408,7 @@ fn tryParse(version: String, strictly: Boolean) -> Optional<Version> {
     if (result is Err) {
         return Optional.empty()
     }
-    return Optional.of(result.value())
+    return Optional.of(result.value)
 }
 
 fn isValid(version: String) -> Boolean = isValid(version, true)

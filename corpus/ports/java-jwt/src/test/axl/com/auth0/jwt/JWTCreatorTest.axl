@@ -754,7 +754,7 @@ class JWTCreatorTest {
         val objClaim = HashMap<String, Object?>()
         objClaim.put("nestedObjKey", null)
         objClaim.put("objListKey", objListKey)
-        objClaim.put("objObjKey", HashMap<>(objClaim))
+        objClaim.put("objObjKey", HashMap(objClaim))
 
 
         val payload = HashMap<String, Object?>()
@@ -840,7 +840,7 @@ class JWTCreatorTest {
     fn shouldPreserveInsertionOrder() {
         val taxonomyJson = "{\"class\": \"mammalia\", \"order\": \"carnivora\", \"family\": \"canidae\", \"genus\": \"vulpes\"}"
         val taxonomyClaims = Arrays.asList("class", "order", "family", "genus")
-        val headerInsertionOrder = ArrayList<>(taxonomyClaims)
+        val headerInsertionOrder = ArrayList(taxonomyClaims)
         val header = LinkedHashMap<String, Object?>()
         for (i in 0 until 10) {
             val key = "h" + i
@@ -848,7 +848,7 @@ class JWTCreatorTest {
             headerInsertionOrder.add(key)
         }
 
-        val payloadInsertionOrder = ArrayList<>(taxonomyClaims)
+        val payloadInsertionOrder = ArrayList(taxonomyClaims)
         var builder = JWTCreator.init()
                 .withHeader(taxonomyJson)
                 .withHeader(header)

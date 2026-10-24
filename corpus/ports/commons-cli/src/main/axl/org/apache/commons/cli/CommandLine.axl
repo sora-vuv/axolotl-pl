@@ -128,10 +128,10 @@ class CommandLine(private val args: List<String>, private val options: List<Opti
     fn getOptionObject(optionName: String?) -> Object? {
         val result = parsedValue(resolveOption(optionName), null)
         if (result is Err) {
-            System.err.println("Exception found converting " + String.valueOf(optionName) + " to desired type: " + String.valueOf(result.error().getMessage()))
+            System.err.println("Exception found converting " + String.valueOf(optionName) + " to desired type: " + String.valueOf(result.error.getMessage()))
             return null
         }
-        return result.value()
+        return result.value
     }
 
     /** Gets the map of values associated to the option. */

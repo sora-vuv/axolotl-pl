@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /** Sends `x-client-id` with every call. */
 class ClientIdHeader(private val clientId: String) : ClientInterceptor {
     fn interceptCall<ReqT, RespT>(method: MethodDescriptor<ReqT, RespT>, callOptions: CallOptions, next: Channel) -> ClientCall<ReqT, RespT> =
-        HeaderCall<>(next.newCall(method, callOptions), clientId)
+        HeaderCall(next.newCall(method, callOptions), clientId)
 }
 
 class HeaderCall<ReqT, RespT>(private val call: ClientCall<ReqT, RespT>, private val clientId: String)
