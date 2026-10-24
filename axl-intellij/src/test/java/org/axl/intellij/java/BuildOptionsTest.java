@@ -88,7 +88,7 @@ public class BuildOptionsTest extends LightJavaCodeInsightFixtureTestCase {
 
     /** Puts the jar of src/testLibrary on the module's classpath for the test. */
     private void addLibrary() {
-        Path jar = Path.of(System.getProperty("axl.testLibrary"));
+        Path jar = TestLibrary.jar();
         PsiTestUtil.addLibrary(getTestRootDisposable(), getModule(), "lib", jar.getParent() + "/", jar.getFileName().toString());
     }
 
