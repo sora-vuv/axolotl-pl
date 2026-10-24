@@ -25,12 +25,15 @@ tasks.javadoc {
 }
 
 val conformanceDir = rootProject.layout.projectDirectory.dir("tests/conformance")
+val docsDir = rootProject.layout.projectDirectory.dir("docs")
 
 tasks.test {
     @Suppress("UNCHECKED_CAST")
     jvmArgs(rootProject.extra["errorProneJvmArgs"] as List<String>)
     inputs.dir(conformanceDir).withPropertyName("conformance").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(docsDir).withPropertyName("docs").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("axl.conformance", conformanceDir.asFile.absolutePath)
+    systemProperty("axl.docs", docsDir.asFile.absolutePath)
     systemProperty("axl.updateGolden", providers.gradleProperty("updateGolden").getOrElse("false"))
 }
 

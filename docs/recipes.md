@@ -23,6 +23,7 @@ fn main() {
 
 `attempt` turns the exception into an `Err`; test it and leave early:
 
+<!-- axl: with argv: List<String> -->
 ```axl
 val read = attempt Files.readAllLines(Path.of(argv.get(0))) else e -> "cannot read " + argv.get(0)
 if (read is Err) {
@@ -36,6 +37,7 @@ val lines = read.value()
 
 A function that returns a `Result` keeps the reason; `map` changes the value of an `Ok`:
 
+<!-- axl: with lines: List<String> -->
 ```axl
 data class Sale(val product: String, val amount: Int)
 
@@ -61,6 +63,7 @@ for (line in lines) {
 
 ## Group, count and sum
 
+<!-- axl: with sales: List<Sale> -->
 ```axl
 val counts = HashMap<String, Int>()
 for (s in sales) {
@@ -78,6 +81,7 @@ A lambda argument of a method goes inside the parentheses, `xs.removeIf({ ... })
 An `Int` fits a `Long` variable as it is, but inside a generic type the value is boxed, and Java does not turn an
 `Integer` into a `Long`. Convert it:
 
+<!-- axl: with sales: List<Sale> -->
 ```axl
 val totals = HashMap<String, Long>()
 for (s in sales) {
@@ -87,6 +91,7 @@ for (s in sales) {
 
 ## Go over a map, join strings
 
+<!-- axl: with totals: HashMap<String, Long>, counts: HashMap<String, Int> -->
 ```axl
 for (entry in totals.entrySet()) {
     println(entry.getKey() + ": " + entry.getValue())
@@ -99,6 +104,7 @@ println(counts.keySet() |> join(", "))
 `readValue` gives null for the JSON `null`, so strict null mode asks for a decision. `!!` inside the `attempt` turns
 that null into an `Err` with the other failures; `TypeReference<...>() {}` keeps the element type:
 
+<!-- axl: skip (needs Jackson) -->
 ```axl
 data class Post(val id: Int, val title: String)
 
@@ -110,6 +116,7 @@ fn posts(mapper: ObjectMapper, text: String) -> Result<List<Post>, String> {
 In the tree model, `path` never gives null (a missing field is a missing node, and its `asText()` is `""`), while
 `get` does:
 
+<!-- axl: skip (needs Jackson) -->
 ```axl
 val root = attempt mapper.readTree(text)!! else e -> throw IllegalArgumentException(e)
 println(root.path("user").path("name").asText())
@@ -190,6 +197,7 @@ often forgets. A `Callable` lambda, `executor.submit({ -> fetch(url) })`, may th
 one handles them with `attempt`. `Future.get()` throws two checked exceptions, so its handler takes both and tells
 them apart:
 
+<!-- axl: with future: Future<Int> -->
 ```axl
 fn describe(e: Exception) -> String {
     if (e is ExecutionException) {
@@ -219,6 +227,7 @@ tasks.test {
 
 The functions under test, `total` and `parse`, are in another file of the package `shop`:
 
+<!-- axl: skip (needs AssertJ) -->
 ```axl
 package shop
 

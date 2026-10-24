@@ -308,6 +308,7 @@ A method reference is checked like the lambda it stands for: `xs.forEach(Main::p
 A value returned by Java code without JSpecify (or `@NonNull`/`@Nullable`) annotations is treated as `T?` (strict
 null mode, the default), unless strict mode trusts it (see below):
 
+<!-- axl: error AXL104 -->
 ```axl
 val name = Legacy.userName()                // unannotated Java
 println(name.length())              // AXL104: `name` may be null
@@ -798,6 +799,7 @@ fn copy(from: String, to: String) {
 
 `|>` feeds a collection through Java stream operations:
 
+<!-- axl: with numbers: List<Int>, names: List<String> -->
 ```axl
 val evens = numbers |> filter { it % 2 == 0 } |> map { it * 10 }
 val firstThree = names |> sorted |> distinct |> limit(3)

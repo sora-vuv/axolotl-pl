@@ -81,6 +81,7 @@ NullAway and ran it. Open the generated file: it is plain Java you could have wr
 
 Change `greet` so that it forgets the null check:
 
+<!-- axl: error AXL102 -->
 ```axl
 fn greet(name: String?) -> String = "Hello, " + name.trim()
 ```
@@ -103,6 +104,7 @@ trusts them, as NullAway does.
 
 Add a file `src/main/axl/app/Ports.axl`:
 
+<!-- axl: file app/Ports.axl -->
 ```axl
 package app
 
