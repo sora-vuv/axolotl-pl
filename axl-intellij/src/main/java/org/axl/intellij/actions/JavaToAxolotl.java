@@ -367,14 +367,14 @@ final class JavaToAxolotl {
     /**
      * An enum with constants, maybe with fields: `enum Planet(val mass: Double) { EARTH(5.97e24) }`.
      * Its one constructor sets each field from the parameter of the same name, and the constants
-     * give the arguments. Methods, nested types and constants with bodies have no Axolotl form.
+     * give the arguments. Its interfaces follow a colon and its methods the constants. Static methods,
+     * nested types and constants with bodies have no Axolotl form.
      */
     private void enumeration(PsiClass type) {
         // The methods written in the source: `getMethods()` adds `values()` and `valueOf()` to every enum.
         List<PsiMethod> written = PsiTreeUtil.getChildrenOfTypeAsList(type, PsiMethod.class);
-        if (type.getImplementsListTypes().length > 0 || type.getInnerClasses().length > 0
-                || written.stream().anyMatch(m -> !m.isConstructor())) {
-            throw new Unsupported("enums with methods or nested types have no Axolotl form");
+        if (type.getInnerClasses().length > 0 || written.stream().anyMatch(m -> !m.isConstructor() && m.hasModifierProperty(PsiModifier.STATIC))) {
+            throw new Unsupported("enums with static methods or nested types have no Axolotl form");
         }
         List<PsiField> fields = constructorFields(type, "an enum");
         for (PsiField field : type.getFields()) {
@@ -411,7 +411,17 @@ final class JavaToAxolotl {
             out.append(fields.stream().map(f -> annotations(f, " ") + "val " + name(f.getName()) + ": " + type(f, type))
                     .collect(Collectors.joining(", ", "(", ")")));
         }
-        out.append(" { ").append(String.join(", ", constants)).append(" }\n");
+        out.append(supertypes(type.getImplementsListTypes()));
+        List<PsiMethod> methods = written.stream().filter(m -> !m.isConstructor()).toList();
+        if (methods.isEmpty()) {
+            out.append(" { ").append(String.join(", ", constants)).append(" }\n");
+            return;
+        }
+        out.append(" {\n    ").append(String.join(", ", constants)).append(";\n");
+        for (PsiMethod method : methods) {
+            function(method, 1);
+        }
+        out.append("}\n");
     }
 
     /**
@@ -930,6 +940,10 @@ final class JavaToAxolotl {
                     .append(ret.getReturnValue() == null ? "" : " " + expression(ret.getReturnValue())).append("\n");
             case PsiExpressionStatement expr when expr.getExpression() instanceof PsiAssignmentExpression assignment ->
                     out.append(indent).append(assignment(assignment)).append("\n");
+            case PsiExpressionStatement expr when expr.getExpression() instanceof PsiUnaryExpression step
+                    && List.of("++", "--").contains(step.getOperationSign().getText()) ->
+                    out.append(indent).append(expression(step.getOperand())).append(step.getOperationSign().getText().equals("++") ? " += 1" : " -= 1")
+                            .append("\n");
             case PsiExpressionStatement expr when expr.getExpression() instanceof PsiMethodCallExpression ->
                     out.append(indent).append(expression(expr.getExpression())).append("\n");
             case PsiIfStatement ifStatement -> {

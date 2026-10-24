@@ -745,9 +745,69 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
                 "package util;\npublic enum Light {\n    ON(true), OFF(false);\n    public final boolean on;\n    Light(boolean on) { this.on = on; }\n}\n"));
     }
 
+    public void testConvertsEnumsWithMethodsAndInterfaces() {
+        assertEquals("""
+                package util
+
+                enum Format(val text: String) : Runnable {
+                    COMMA(","), TAB("\t");
+
+                    @Override
+                    fn run() {
+                        println(text)
+                    }
+
+                    private fn twice() -> String {
+                        return text + text
+                    }
+                }
+                """, convert("Format.java", """
+                package util;
+
+                public enum Format implements Runnable {
+                    COMMA(","), TAB("\t");
+
+                    public final String text;
+
+                    Format(String text) {
+                        this.text = text;
+                    }
+
+                    @Override
+                    public void run() {
+                        System.out.println(text);
+                    }
+
+                    private String twice() {
+                        return text + text;
+                    }
+                }
+                """));
+        assertEquals("package util\n\nenum Light : Runnable {\n    ON, OFF;\n\n    fn run() {\n    }\n}\n", convert("Light.java",
+                "package util;\npublic enum Light implements Runnable {\n    ON, OFF;\n    public void run() { }\n}\n"));
+    }
+
+    public void testConvertsIncrementAndDecrementStatements() {
+        String axl = convert("Steps.java", inClass("""
+                public static int f(int n) {
+                    int i = 0;
+                    int j = n;
+                    i++;
+                    --j;
+                    return i + j;
+                }"""));
+        assertTrue(axl, axl.contains("    var i: Int = 0\n    var j: Int = n\n    i += 1\n    j -= 1\n"));
+        String ticks = convert("Ticks.java", "package util;\npublic class Ticks {\n    private int count = 0;\n    public void tick() {\n"
+                + "        count++;\n        this.count--;\n    }\n}\n");
+        assertTrue(ticks, ticks.contains("    fn tick() {\n        count += 1\n        count -= 1\n    }\n"));
+        assertRefused("Index.java", inClass("public static int f(int[] xs, int i) { xs[i]++; return i; }"));
+        assertRefused("Value.java", inClass("public static int f(int i) { return i++; }"));
+    }
+
     public void testRefusesEnumsWithoutAOneToOneForm() {
-        assertRefused("Method.java", "package util;\npublic enum Method {\n    A(1);\n    public final int v;\n    Method(int v) { this.v = v; }\n"
-                + "    int twice() { return v * 2; }\n}\n");
+        assertRefused("Static.java", "package util;\npublic enum Static {\n    A(1);\n    public final int v;\n    Static(int v) { this.v = v; }\n"
+                + "    static int twice() { return 2; }\n}\n");
+        assertRefused("Nested.java", "package util;\npublic enum Nested {\n    A;\n    public static class Inner {}\n}\n");
         assertRefused("Two.java", "package util;\npublic enum Two {\n    A(1), B;\n    public final int v;\n    Two(int v) { this.v = v; }\n"
                 + "    Two() { this.v = 0; }\n}\n");
         assertRefused("Mutable.java", "package util;\npublic enum Mutable {\n    A(1);\n    public int v;\n    Mutable(int v) { this.v = v; }\n}\n");
