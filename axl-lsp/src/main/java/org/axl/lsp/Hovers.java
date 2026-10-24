@@ -268,7 +268,14 @@ final class Hovers {
             case VALUE -> "val " + symbol.name() + ": " + type(document, symbol);
             case IMPORTED_FUNCTION -> "import fn " + symbol.imported().name();
             case IMPORTED_VALUE -> "import val " + symbol.imported().name();
-            case TYPE -> "import " + symbol.imported().name();
+            case TYPE -> {
+                // A class of the package is imported for its members written `Outer.Member`; show the class.
+                String name = symbol.imported().name();
+                String pkg = document.ast.packageName() == null ? "" : document.ast.packageName();
+                String sibling = name.equals(pkg.isEmpty() ? symbol.name() : pkg + "." + symbol.name())
+                        ? siblingClass(document, symbol.name()) : null;
+                yield sibling != null ? sibling : "import " + name;
+            }
             case DECLARED_TYPE -> declaration(Symbols.topLevel(document.ast, symbol.name(), () -> null));
             case PARAMETER, LOCAL, VARIABLE -> {
                 Decl.Function fn = symbol.function();
