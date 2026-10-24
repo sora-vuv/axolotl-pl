@@ -262,6 +262,182 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of("LOW", "MID", "HIGH"), second.shape("lib.Level").constants());
     }
 
+    public void testReadsTheParametersOfLambdasAsJavacDoes() {
+        addStreamTypes();
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        JavaClasses.TypeTerm element = new JavaClasses.TypeTerm("", 0, List.of());
+        JavaClasses.TypeTerm unknown = JavaClasses.TypeTerm.UNKNOWN;
+        // Pred<? super T>, a type parameter of the class
+        assertEquals(List.of(List.of(element)), classes.lambdaParameters("par.Stream", "anyMatch", 1, 0, 1));
+        // declared by Base<E>, seen through Stream<T>
+        assertEquals(List.of(List.of(element)), classes.lambdaParameters("par.Stream", "filter", 1, 0, 1));
+        // a type parameter of the method is not known, one of the class is
+        assertEquals(List.of(List.of(element, unknown)), classes.lambdaParameters("par.Stream", "thenCombine", 2, 1, 2));
+        assertEquals(List.of(List.of(element)), classes.lambdaParameters("par.Stream", "map", 1, 0, 1));
+        // Order<? super T> has an abstract equals, which is not what a lambda implements
+        assertEquals(List.of(List.of(element, element)), classes.lambdaParameters("par.Stream", "sort", 1, 0, 2));
+        // the constructors, and an index that is not a lambda
+        assertEquals(List.of(List.of(element, element)), classes.lambdaParameters("par.Stream", "<init>", 1, 0, 2));
+        assertEquals(List.of(List.of(element)), classes.lambdaParameters("par.Stream", "<init>", 2, 1, 1));
+        assertEquals(List.of(), classes.lambdaParameters("par.Stream", "<init>", 2, 0, 1));
+        // a class of the signature, a wildcard without a bound, a raw interface
+        assertEquals(List.of(List.of(new JavaClasses.TypeTerm("java.util.List", -1, List.of(element)))),
+                classes.lambdaParameters("par.Stream", "nested", 1, 0, 1));
+        JavaClasses.TypeTerm object = new JavaClasses.TypeTerm("java.lang.Object", -1, List.of());
+        assertEquals(List.of(List.of(object)), classes.lambdaParameters("par.Stream", "unbounded", 1, 0, 1));
+        assertEquals(List.of(List.of(object)), classes.lambdaParameters("par.Stream", "raw", 1, 0, 1));
+        // primitive parameters, no functional interface of that many parameters, static methods, varargs, other classes
+        assertEquals(List.of(List.of(unknown)), classes.lambdaParameters("par.Stream", "primitive", 1, 0, 1));
+        assertEquals(List.of(), classes.lambdaParameters("par.Stream", "each", 1, 0, 1));
+        assertEquals(List.of(), classes.lambdaParameters("par.Stream", "anyMatch", 1, 0, 2));
+        assertEquals(List.of(), classes.lambdaParameters("par.Stream", "fixed", 1, 0, 1));
+        assertEquals(List.of(), classes.lambdaParameters("par.Stream", "many", 1, 0, 1));
+        assertEquals(List.of(), classes.lambdaParameters("par.NoSuchClass", "anyMatch", 1, 0, 1));
+        // both methods of that name and arity, and a library read from class files
+        assertEquals(List.of(List.of(element)), classes.lambdaParameters("par.Stream", "run", 1, 0, 1));
+        addLibrary();
+        JavaClasses library = PsiJavaClasses.of(file);
+        assertEquals(List.of(List.of(element)), library.lambdaParameters("lib.Chain", "anyMatch", 1, 0, 1));
+        assertEquals(List.of(List.of(element)), library.lambdaParameters("lib.Chain", "filter", 1, 0, 1));
+        assertEquals(List.of(List.of(element, unknown)), library.lambdaParameters("lib.Chain", "combine", 2, 1, 2));
+        assertEquals(List.of(List.of(element)), library.lambdaParameters("lib.Chain", "<init>", 1, 0, 1));
+    }
+
+    public void testReadsOverridableMethodsWithTheirResultsAndWildcards() {
+        addStreamTypes();
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        List<JavaClasses.OverridableMethod> methods = classes.overridable("par.Stream");
+        assertEquals(new JavaClasses.OverridableMethod("hook", List.of("java.util.List", "java.util.Map", "java.util.List", "java.util.List"),
+                List.of(false, false, false, false), "void", List.of(List.of("extends java.lang.Number"), List.of("", "super"), List.of("?"), List.of("extends"))),
+                method(methods, "hook"));
+        assertEquals(new JavaClasses.OverridableMethod("thenCombine", List.of("par.Stream", "par.Merge"), List.of(false, false), "java.lang.Object",
+                List.of(List.of(), List.of("super", "super", "extends"))), method(methods, "thenCombine"));
+        assertEquals("par.Stream", method(methods, "map").result());
+        assertEquals("int[]", method(methods, "ints").result());
+        assertEquals("java.lang.String[]", method(methods, "names").result());
+        assertEquals("java.lang.Number", method(methods, "number").result());
+        assertEquals("java.lang.Comparable", method(methods, "largest").result());
+        assertEquals("par.Stream.Entry", method(methods, "entry").result());
+        assertEquals("java.lang.Object", method(methods, "get").result());
+        assertEquals("void", method(methods, "old").result());
+        // a method that has the erased parameters of another one is no override of it
+        assertNotNull(method(methods, "filter"));
+        assertNotNull(method(methods, "anyMatch"));
+        assertEquals(List.of("par.Fn", "int"), methods.stream().filter(m -> m.name().equals("run") && m.parameters().size() == 2)
+                .findFirst().orElseThrow().parameters());
+        // a final method is not overridable and hides what it overrides: Enum.compareTo, a record's equals
+        assertNull(method(methods, "sealed"));
+        myFixture.addClass("package par; public enum Level { LOW }");
+        myFixture.addClass("package par; public record Dot(int x) {}");
+        assertEquals(List.of("toString"), PsiJavaClasses.of(file).overridable("par.Level").stream().map(JavaClasses.OverridableMethod::name).toList());
+        assertEquals(List.of("x"), PsiJavaClasses.of(file).overridable("par.Dot").stream().map(JavaClasses.OverridableMethod::name).toList());
+    }
+
+    public void testReadsTheMethodsAClassHasAsJavacDoes() {
+        addStreamTypes();
+        myFixture.addClass("package par; public interface Make { static Make none() { return null; } void run(); }");
+        myFixture.addClass("package par; public abstract class Made implements Make { public void run() {} }");
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        // a class without constructors has the default one, public like the class
+        assertEquals(List.of(new JavaClasses.Signature(List.of(), false)), classes.signatures("par.Base", "<init>"));
+        assertEquals(List.of(), classes.signatures("par.Make", "<init>"));
+        // the static methods of an interface are not inherited, and what is overridden counts once
+        assertEquals(List.of(new JavaClasses.Signature(List.of(), false, true)), classes.signatures("par.Made", "run"));
+        assertEquals(List.of(), classes.signatures("par.Made", "none"));
+        assertEquals(List.of(new JavaClasses.Signature(List.of(), false, false)), classes.signatures("par.Make", "none"));
+        assertEquals(List.of(new JavaClasses.Signature(List.of("par.Pred"), false, true)), classes.signatures("par.Stream", "filter"));
+        assertEquals(List.of(new JavaClasses.Signature(List.of("par.Pred[]"), true, true)), classes.signatures("par.Stream", "many"));
+    }
+
+    private static JavaClasses.OverridableMethod method(List<JavaClasses.OverridableMethod> methods, String name) {
+        return methods.stream().filter(m -> m.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /** Functional interfaces and a class that takes them, as a stream class of a library does. */
+    private void addStreamTypes() {
+        myFixture.addClass("package par; public interface Pred<T> { boolean test(T value); }");
+        myFixture.addClass("package par; public interface Fn<T, R> { R apply(T value); }");
+        myFixture.addClass("package par; public interface Merge<A, B, C> { C merge(A first, B second); }");
+        myFixture.addClass("package par; public interface Order<T> { int compare(T a, T b); boolean equals(Object other); }");
+        myFixture.addClass("package par; public interface Two { void a(); void b(); }");
+        myFixture.addClass("package par; public interface Ints { boolean test(int value); }");
+        myFixture.addClass("package par; public interface Sink<T> extends Pred<T> {}");
+        myFixture.addClass("""
+                package par;
+
+                public class Base<E> {
+                    public void filter(Pred<? super E> test) {}
+
+                    public E first() { return null; }
+
+                    protected int[] ints() { return null; }
+
+                    public <X extends Comparable<X>> X largest(java.util.List<X> xs) { return null; }
+
+                    public void run(Fn<E, E> step) {}
+
+                    public void run(Fn<E, E> step, int times) {}
+
+                    public final void sealed() {}
+                }
+                """);
+        myFixture.addClass("""
+                package par;
+
+                import java.util.List;
+                import java.util.Map;
+
+                public class Stream<T> extends Base<T> {
+                    public Stream(Order<? super T> order) {}
+
+                    public Stream(Order<? super T> order, Fn<T, String> naming) {}
+
+                    public boolean anyMatch(Pred<? super T> test) { return false; }
+
+                    public <R> Stream<R> map(Fn<? super T, ? extends R> mapping) { return null; }
+
+                    public <U, V> V thenCombine(Stream<U> other, Merge<? super T, ? super U, ? extends V> merge) { return null; }
+
+                    public void sort(Order<? super T> order) {}
+
+                    public void each(Two both) {}
+
+                    public static boolean fixed(Pred<String> test) { return false; }
+
+                    public void many(Pred<String>... tests) {}
+
+                    public void raw(Pred test) {}
+
+                    public void primitive(Ints test) {}
+
+                    public void sink(Sink<? extends T> sink) {}
+
+                    public void nested(Fn<List<? super T>, T[]> mapping) {}
+
+                    public void unbounded(Pred<?> test) {}
+
+                    public T get() { return null; }
+
+                    public String[] names() { return null; }
+
+                    public <Z extends Number> Z number() { return null; }
+
+                    public void run(Fn<T, T> step) {}
+
+                    protected void hook(List<? extends Number> numbers, Map<String, ? super T> sink, List<?> any, List<? extends T> own) {}
+
+                    public static class Entry {}
+
+                    public Entry entry() { return null; }
+
+                    @Deprecated public void old() {}
+                }
+                """);
+    }
+
     public void testReadsTheJdkOutsideAModule() {
         AxlFile file = (AxlFile) PsiFileFactory.getInstance(getProject()).createFileFromText("Main.axl", AxlFileType.INSTANCE, "package app\n");
         assertSame(ReflectedClasses.JDK, PsiJavaClasses.of(file));

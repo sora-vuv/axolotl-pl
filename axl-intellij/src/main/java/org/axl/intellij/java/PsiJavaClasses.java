@@ -19,6 +19,7 @@ import com.intellij.psi.PsiArrayInitializerMemberValue;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassType;
+import com.intellij.psi.LambdaUtil;
 import com.intellij.psi.PsiElementFinder;
 import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiField;
@@ -26,6 +27,7 @@ import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiParameter;
+import com.intellij.psi.PsiPrimitiveType;
 import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.PsiSubstitutor;
@@ -33,6 +35,7 @@ import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.PsiTypeParameterListOwner;
 import com.intellij.psi.PsiTypes;
+import com.intellij.psi.PsiWildcardType;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.util.CachedValue;
 import com.intellij.psi.util.CachedValueProvider;
@@ -41,6 +44,7 @@ import com.intellij.psi.util.InheritanceUtil;
 import com.intellij.psi.util.MethodSignatureUtil;
 import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.TypeConversionUtil;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -74,6 +78,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private final Map<String, Optional<ClassShape>> shapes = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<MethodShape>>> methods = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<Signature>>> signatures = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<List<TypeTerm>>>> lambdaParameters = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> results = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> validated = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<String>>> annotations = new ConcurrentHashMap<>();
@@ -114,6 +119,12 @@ public final class PsiJavaClasses implements JavaClasses {
     public List<Signature> signatures(String qualifiedName, String name) {
         return answer(signatures, qualifiedName + "#" + name, qualifiedName, cls -> signaturesOf(cls, name),
                 jdk -> jdk.signatures(qualifiedName, name));
+    }
+
+    @Override
+    public List<List<TypeTerm>> lambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
+        return answer(lambdaParameters, qualifiedName + "#" + name + "#" + arity + "#" + index + "#" + count, qualifiedName,
+                cls -> lambdaParametersOf(cls, name, arity, index, count), jdk -> jdk.lambdaParameters(qualifiedName, name, arity, index, count));
     }
 
     @Override
@@ -271,16 +282,97 @@ public final class PsiJavaClasses implements JavaClasses {
 
     private static List<Signature> signaturesOf(PsiClass cls, String name) {
         boolean constructors = name.equals("<init>");
-        PsiMethod[] candidates = constructors ? cls.getConstructors() : cls.getAllMethods();
         List<Signature> found = new ArrayList<>();
-        for (PsiMethod method : candidates) {
-            if (method.hasModifierProperty(PsiModifier.PUBLIC) && (constructors || method.getName().equals(name) && !method.isConstructor())) {
+        // A class without a constructor has the default one, public like the class.
+        if (constructors && cls.getConstructors().length == 0 && !cls.isInterface() && !cls.isEnum() && cls.hasModifierProperty(PsiModifier.PUBLIC)) {
+            found.add(new Signature(List.of(), false, false));
+        }
+        for (PsiMethod method : constructors ? Arrays.asList(cls.getConstructors()) : members(cls, name)) {
+            if (method.hasModifierProperty(PsiModifier.PUBLIC)) {
                 List<String> parameters = Arrays.stream(method.getParameterList().getParameters())
                         .map(p -> erased(p.getType(), method)).toList();
                 found.add(new Signature(parameters, method.isVarArgs(), !constructors && PsiTypes.voidType().equals(method.getReturnType())));
             }
         }
         return found;
+    }
+
+    /**
+     * The parameter types of the functional interface at that position of the public instance methods of that name, as javac
+     * reads them: seen from the class, with the type arguments of the interface that are wildcards read as their bounds.
+     */
+    private static List<List<TypeTerm>> lambdaParametersOf(PsiClass cls, String name, int arity, int index, int count) {
+        boolean constructors = name.equals("<init>");
+        List<List<TypeTerm>> found = new ArrayList<>();
+        for (PsiMethod method : constructors ? Arrays.asList(cls.getConstructors()) : members(cls, name)) {
+            PsiClass owner = method.getContainingClass();
+            if (!method.hasModifierProperty(PsiModifier.PUBLIC) || method.hasModifierProperty(PsiModifier.STATIC) || method.isVarArgs()
+                    || method.getParameterList().getParametersCount() != arity || index < 0 || index >= arity || owner == null) {
+                continue;
+            }
+            PsiSubstitutor seen = owner == cls ? PsiSubstitutor.EMPTY : TypeConversionUtil.getMaybeSuperClassSubstitutor(owner, cls, PsiSubstitutor.EMPTY);
+            if (seen == null) {
+                continue;
+            }
+            List<TypeTerm> parameters = functionParameters(seen.substitute(method.getParameterList().getParameters()[index].getType()), cls, count);
+            if (parameters != null) {
+                found.add(parameters);
+            }
+        }
+        return found;
+    }
+
+    /** The parameters of the one abstract method of a functional interface, or null when the type is not one that has count. */
+    private static @Nullable List<TypeTerm> functionParameters(PsiType functional, PsiClass owner, int count) {
+        PsiClass element = functional instanceof PsiClassType classType ? classType.resolve() : null;
+        if (element == null || !element.isInterface()) {
+            return null;
+        }
+        PsiMethod function = LambdaUtil.getFunctionalInterfaceMethod(element);
+        PsiClass declaring = function == null ? null : function.getContainingClass();
+        if (declaring == null || function.getParameterList().getParametersCount() != count || function.hasTypeParameters()) {
+            return null;
+        }
+        // `Predicate<? super T>` is the type of a lambda that takes a `T`.
+        PsiType[] written = ((PsiClassType) functional).getParameters();
+        PsiTypeParameter[] parameters = element.getTypeParameters();
+        boolean raw = written.length != parameters.length;
+        PsiSubstitutor substitutor = PsiSubstitutor.EMPTY;
+        for (int i = 0; i < parameters.length && !raw; i++) {
+            substitutor = substitutor.put(parameters[i], written[i] instanceof PsiWildcardType wildcard ? wildcardBound(wildcard, element) : written[i]);
+        }
+        PsiSubstitutor seen = TypeConversionUtil.getMaybeSuperClassSubstitutor(declaring, element, substitutor);
+        if (seen == null) {
+            return null;
+        }
+        List<TypeTerm> terms = new ArrayList<>();
+        for (PsiParameter parameter : function.getParameterList().getParameters()) {
+            terms.add(term(raw ? TypeConversionUtil.erasure(parameter.getType(), seen) : seen.substitute(parameter.getType()), owner));
+        }
+        return terms;
+    }
+
+    private static PsiType wildcardBound(PsiWildcardType wildcard, PsiClass place) {
+        return wildcard.getBound() != null ? wildcard.getBound() : PsiType.getJavaLangObject(place.getManager(), place.getResolveScope());
+    }
+
+    /** A type in terms of the type parameters of the class, see {@link TypeTerm}. */
+    private static TypeTerm term(@Nullable PsiType type, PsiClass owner) {
+        if (type instanceof PsiWildcardType wildcard) {
+            return wildcard.getBound() == null ? TypeTerm.UNKNOWN : term(wildcard.getBound(), owner);
+        }
+        if (!(type instanceof PsiClassType classType)) {
+            return TypeTerm.UNKNOWN;
+        }
+        PsiClass cls = classType.resolve();
+        if (cls instanceof PsiTypeParameter parameter) {
+            boolean ofOwner = parameter.getOwner() != null && owner.getManager().areElementsEquivalent(parameter.getOwner(), owner);
+            return ofOwner ? new TypeTerm("", parameter.getIndex(), List.of()) : TypeTerm.UNKNOWN;
+        }
+        if (cls == null || cls.getQualifiedName() == null) {
+            return TypeTerm.UNKNOWN;
+        }
+        return new TypeTerm(cls.getQualifiedName(), -1, Arrays.stream(classType.getParameters()).map(a -> term(a, owner)).toList());
     }
 
     /** As javac reads it: the one result type of the public methods that may take that many arguments. */
@@ -401,25 +493,34 @@ public final class PsiJavaClasses implements JavaClasses {
     /** The public and protected instance methods a subclass can override, without those of `Object` and those overridden. */
     private static List<OverridableMethod> overridableOf(PsiClass cls) {
         List<PsiMethod> all = Arrays.stream(cls.getAllMethods())
-                .filter(m -> !m.isConstructor() && !m.hasModifierProperty(PsiModifier.STATIC) && !m.hasModifierProperty(PsiModifier.FINAL)
+                .filter(m -> !m.isConstructor() && !m.hasModifierProperty(PsiModifier.STATIC)
                         && (m.hasModifierProperty(PsiModifier.PUBLIC) || m.hasModifierProperty(PsiModifier.PROTECTED))
                         && m.getContainingClass() != null
-                        && !CommonClassNames.JAVA_LANG_OBJECT.equals(m.getContainingClass().getQualifiedName()))
+                        && !CommonClassNames.JAVA_LANG_OBJECT.equals(m.getContainingClass().getQualifiedName()) && !(cls.isRecord() && isRecordMethod(m)))
                 .toList();
         List<OverridableMethod> result = new ArrayList<>();
         for (PsiMethod method : all) {
-            if (all.stream().anyMatch(o -> o != method && overrides(o, method))) {
+            // A final method is not overridable, but it hides the method it overrides.
+            if (method.hasModifierProperty(PsiModifier.FINAL) || all.stream().anyMatch(o -> o != method && overrides(o, method))) {
                 continue;
             }
             PsiParameter[] parameters = method.getParameterList().getParameters();
             var found = new OverridableMethod(method.getName(),
                     Arrays.stream(parameters).map(p -> erased(p.getType(), method)).toList(),
-                    Arrays.stream(parameters).map(p -> !(p.getType() instanceof PsiArrayType) && isTypeVariable(p.getType(), method)).toList());
+                    Arrays.stream(parameters).map(p -> !(p.getType() instanceof PsiArrayType) && isTypeVariable(p.getType(), method)).toList(),
+                    method.getReturnType() == null ? "" : erasedName(TypeConversionUtil.erasure(method.getReturnType())),
+                    Arrays.stream(parameters).map(p -> wildcards(p.getType(), method)).toList());
             if (!result.contains(found)) {
                 result.add(found);
             }
         }
         return result;
+    }
+
+    /** The abstract `equals`, `hashCode` and `toString` of `Record`, which every record implements as final methods. */
+    private static boolean isRecordMethod(PsiMethod method) {
+        return method.getContainingClass() != null && "java.lang.Record".equals(method.getContainingClass().getQualifiedName())
+                && Set.of("equals", "hashCode", "toString").contains(method.getName());
     }
 
     private static boolean sameNamed(List<PsiClass> classes, PsiClass cls) {
@@ -445,7 +546,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private static boolean overrides(PsiMethod method, PsiMethod other) {
         PsiClass owner = method.getContainingClass();
         PsiClass otherOwner = other.getContainingClass();
-        return owner != null && otherOwner != null && owner.isInheritor(otherOwner, true)
+        return owner != null && otherOwner != null && method.getName().equals(other.getName()) && owner.isInheritor(otherOwner, true)
                 && (MethodSignatureUtil.areErasedParametersEqual(method.getSignature(PsiSubstitutor.EMPTY),
                         other.getSignature(PsiSubstitutor.EMPTY)) ||Arrays.asList(method.findSuperMethods(otherOwner)).contains(other));
     }
@@ -487,6 +588,60 @@ public final class PsiJavaClasses implements JavaClasses {
             return qualifiedName(classType);
         }
         return type.getCanonicalText();
+    }
+
+    /** The erased type as javac names it: `int`, `void`, `java.util.Map.Entry`, `java.lang.String[]`. */
+    private static String erasedName(PsiType type) {
+        if (type instanceof PsiArrayType array) {
+            return erasedName(array.getComponentType()) + "[]";
+        }
+        return type instanceof PsiClassType classType ? qualifiedName(classType) : type.getCanonicalText();
+    }
+
+    /** The type arguments of a parameter as OverridableMethod gives its wildcards; empty when none is one. */
+    private static List<String> wildcards(PsiType type, PsiMethod method) {
+        if (!(type instanceof PsiClassType classType) || Arrays.stream(classType.getParameters()).noneMatch(a -> a instanceof PsiWildcardType)) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (PsiType argument : classType.getParameters()) {
+            if (!(argument instanceof PsiWildcardType wildcard)) {
+                result.add("");
+            } else if (wildcard.isSuper()) {
+                result.add(("super " + canonical(wildcard.getBound(), method)).strip());
+            } else if (wildcard.getBound() == null) {
+                result.add("?");
+            } else {
+                result.add(("extends " + canonical(wildcard.getBound(), method)).strip());
+            }
+        }
+        return result;
+    }
+
+    /** The type as Java source names it, `java.util.List<java.lang.String>`; empty when it has a type variable. */
+    private static String canonical(PsiType type, PsiMethod method) {
+        return switch (type) {
+            case PsiArrayType array -> {
+                String component = canonical(array.getComponentType(), method);
+                yield component.isEmpty() ? "" : component + "[]";
+            }
+            case PsiClassType classType when isTypeVariable(classType, method) -> "";
+            case PsiClassType classType -> {
+                List<String> arguments = Arrays.stream(classType.getParameters()).map(a -> canonical(a, method)).toList();
+                String raw = qualifiedName(classType);
+                yield arguments.contains("") ? "" : arguments.isEmpty() ? raw : raw + "<" + String.join(", ", arguments) + ">";
+            }
+            case PsiWildcardType wildcard when wildcard.isSuper() -> {
+                String bound = canonical(wildcard.getBound(), method);
+                yield bound.isEmpty() ? "" : "? super " + bound;
+            }
+            case PsiWildcardType wildcard -> {
+                String bound = wildcard.getBound() == null ? "?" : canonical(wildcard.getBound(), method);
+                yield bound.equals("?") ? bound : bound.isEmpty() ? "" : "? extends " + bound;
+            }
+            case PsiPrimitiveType primitive -> primitive.getCanonicalText();
+            default -> "";
+        };
     }
 
     private static String qualifiedName(PsiClassType type) {
