@@ -215,7 +215,7 @@ private fn implementation(resolver: Resolver, c: Decl, methods: List<Decl.Functi
         val declaredParam = method.params.get(i).type
         val requiredParam: TypeRef? = if (declaredParam == null) null else substitute(declaredParam, iface.typeParams, implemented.args)
         // A parameter may accept more than required, `String?` for `String`, but not less.
-        if (givenParam != null && requiredParam != null && !fits(requiredParam, givenParam)) {
+        if (givenParam != null && requiredParam != null && !parameterFits(resolver, requiredParam, givenParam, iface)) {
             problems.add(Mismatch(own.params.get(i).pos, "the parameter `" + own.params.get(i).name + "` is `" +
                 text(givenParam) + "` here, but the interface `" + iface.name + "` requires `" + signature(method) + "`"))
         }
@@ -372,6 +372,9 @@ data class Located(val file: SourceFile, val decl: Decl)
 
 /** The data class, class or interface of the build a type name means in the file: its own, its package's or an imported one. */
 fn typeNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Located? = located(file, siblings, name, false)
+
+/** As typeNamed, an enum too. */
+fn typeOrEnumNamed(file: SourceFile, siblings: List<SourceFile>, name: String) -> Located? = located(file, siblings, name, true)
 
 /** As typeNamed, an enum too when withEnums. */
 private fn located(file: SourceFile, siblings: List<SourceFile>, name: String, withEnums: Boolean) -> Located? {
@@ -576,15 +579,53 @@ private fn resultFits(resolver: Resolver, given: TypeRef, required: TypeRef, ifa
     if ((given.nullable && !required.nullable) || PRIMITIVES.contains(given.name) || given.name == required.name) {
         return false
     }
-    val file = resolver.file
-    val siblings = resolver.siblings
-    var home = file
-    for (candidate in siblings) {
+    return reaches(resolver, given, resolver.file, required, homeOf(resolver, iface), 0)
+}
+
+/** The file of the build that declares the interface, or the file being checked. */
+private fn homeOf(resolver: Resolver, iface: Decl.Interface) -> SourceFile {
+    var home = resolver.file
+    for (candidate in resolver.siblings) {
         if (candidate.decls.contains(iface)) {
             home = candidate
         }
     }
-    return reaches(resolver, given, file, required, home, 0)
+    return home
+}
+
+/**
+ * Whether a parameter the class writes takes what the interface's method requires, each type read in its own file:
+ * `Chains.Node` is the `Node` that `Chains.axl` writes.
+ */
+private fn parameterFits(resolver: Resolver, wanted: TypeRef, taken: TypeRef, iface: Decl.Interface) -> Boolean {
+    if (fits(wanted, taken)) {
+        return true
+    }
+    if (wanted.nullable && !taken.nullable) {
+        return false
+    }
+    return sameType(resolver, wanted, homeOf(resolver, iface), taken)
+}
+
+private fn sameType(resolver: Resolver, a: TypeRef, aFile: SourceFile, b: TypeRef) -> Boolean {
+    if (a.args.size() != b.args.size()) {
+        return false
+    }
+    if (a.name != b.name) {
+        val first = located(aFile, resolver.siblings, a.name, true)
+        val second = located(resolver.file, resolver.siblings, b.name, true)
+        if (first == null || second == null || first.decl != second.decl) {
+            return false
+        }
+    }
+    var i = 0
+    while (i < a.args.size()) {
+        if (a.args.get(i).nullable != b.args.get(i).nullable || !sameType(resolver, a.args.get(i), aFile, b.args.get(i))) {
+            return false
+        }
+        i += 1
+    }
+    return true
 }
 
 /** Whether the type is the required one or has it among the supertypes it inherits, where each is read in its own file. */

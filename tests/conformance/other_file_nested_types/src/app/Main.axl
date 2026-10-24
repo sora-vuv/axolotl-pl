@@ -35,6 +35,14 @@ class Tag(val chain: Chains.Chain) : Chains.Named {
     val label: String = chain.name
 }
 
+// A parameter written `Chains.Node` is the `Node` that Walker requires.
+class Counting : Chains.Walker {
+    fn walk(n: Chains.Node) -> Int = sum(n)
+    fn twice(n: Chains.Node) -> Int = super.twice(n) + 1
+}
+
+fn equal(a: Chains.Chain, b: Chains.Chain, k: Chains.Kind) -> Boolean = a == b && k == Chains.Kind.ONE
+
 fn main() {
     val c = Chains.Chain(List.of("a", "b"), "n")
     println(count(c))
@@ -45,6 +53,9 @@ fn main() {
     println(kind(Chains.Kind.ONE))
     println(narrow(c) + " " + narrow(3))
     println(label(Tag(c)))
+    println(Chains.Link(next = null, weight = 7).weight)
+    println(Counting().twice(Chains.Branch(Chains.Leaf(1), Chains.Leaf(2))))
+    println(equal(c, Chains.Chain(List.of("a", "b"), "n"), Chains.Kind.ONE))
     val xs: List<Chains.Chain> = List.of(c)
     for (x in xs) {
         println(x.steps.size())

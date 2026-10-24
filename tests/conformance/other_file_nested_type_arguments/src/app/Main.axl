@@ -1,0 +1,9 @@
+package app
+
+fn size(c: Chains.Chain) -> Int = c.size
+
+fn make() -> Chains.Leaf = Chains.Leaf(value = 1, extra = 2)
+
+fn main() {
+    println(size(Chains.make()))
+}

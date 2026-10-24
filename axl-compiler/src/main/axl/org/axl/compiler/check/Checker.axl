@@ -1902,6 +1902,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (target == null) {
             return functionExists(c.name) || Implementations.typeNamed(file, siblings, c.name) != null
         }
+        val created = if (c.safe || !Character.isUpperCase(c.name.charAt(0))) null else writtenPath(target)
+        if (created != null && Implementations.typeNamed(file, siblings, created + "." + c.name) != null) {
+            return true
+        }
         return target is Expr.Name && valueTypeOfBuild(target) != null
     }
 
@@ -2131,6 +2135,51 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             (e.name == "of" || e.name == "copyOf")
     }
 
+    /** The constructors of a data class or class of the build that take that many values. */
+    private fn constructors(found: Implementations.Located?, arity: Int) -> List<Callee> {
+        val type = found?.decl
+        if (found != null && type is Decl.DataClass) {
+            val names = type.typeParams |> map { p -> p.name }
+            val result = ArrayList<Callee>()
+            if (type.fields.size() == arity) {
+                result.add(Callee(type.fields, false, names, found.file))
+            }
+            for (k in type.constructors) {
+                if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
+                    result.add(Callee(k.params, k.vararg, names, found.file))
+                }
+            }
+            return result
+        }
+        if (found == null || type !is Decl.ClassDecl) {
+            return List.of()
+        }
+        val names = type.typeParams |> map { p -> p.name }
+        val result = ArrayList<Callee>()
+        if (type.parameters.size() == arity) {
+            result.add(Callee(type.parameters |> map { p -> Expr.Param(p.namePos, p.name, p.type, List.of()) }, false, names,
+                found.file))
+        }
+        for (k in type.constructors) {
+            if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
+                result.add(Callee(k.params, k.vararg, names, found.file))
+            }
+        }
+        return result
+    }
+
+    /** `Shapes` or `app.Shapes` as written before a `.`, when no variable has its first name; null for any other expression. */
+    private fn writtenPath(e: Expr) -> String? {
+        if (e is Expr.Name) {
+            return if (scope.lookup(e.name) == null) e.name else null
+        }
+        if (e is Expr.Member && !e.safe) {
+            val before = writtenPath(e.target)
+            return if (before == null) null else before + "." + e.name
+        }
+        return null
+    }
+
     /**
      * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
      * known. A value's methods are those of its written type's class, also generic or of another package; a call's are
@@ -2140,36 +2189,13 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val arity = c.args.size()
         val target = c.target
         if (target == null && Character.isUpperCase(c.name.charAt(0)) && !functionExists(c.name)) {
-            val found = Implementations.typeNamed(file, siblings, c.name)
-            val type = found?.decl
-            if (found != null && type is Decl.DataClass) {
-                val names = type.typeParams |> map { p -> p.name }
-                val result = ArrayList<Callee>()
-                if (type.fields.size() == arity) {
-                    result.add(Callee(type.fields, false, names, found.file))
-                }
-                for (k in type.constructors) {
-                    if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
-                        result.add(Callee(k.params, k.vararg, names, found.file))
-                    }
-                }
-                return result
-            }
-            if (found == null || type !is Decl.ClassDecl) {
-                return List.of()
-            }
-            val names = type.typeParams |> map { p -> p.name }
-            val result = ArrayList<Callee>()
-            if (type.parameters.size() == arity) {
-                result.add(Callee(type.parameters |> map { p -> Expr.Param(p.namePos, p.name, p.type, List.of()) }, false, names,
-                    found.file))
-            }
-            for (k in type.constructors) {
-                if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
-                    result.add(Callee(k.params, k.vararg, names, found.file))
-                }
-            }
-            return result
+            return constructors(Implementations.typeNamed(file, siblings, c.name), arity)
+        }
+        val created = if (target == null || c.safe || !Character.isUpperCase(c.name.charAt(0))) null else writtenPath(target)
+        val nested = if (created == null) null else Implementations.typeNamed(file, siblings, created + "." + c.name)
+        if (nested != null) {
+            // `Shapes.Circle(r = 1.0)`: a type of another file, named by the class of its file.
+            return constructors(nested, arity)
         }
         val symbol = if (target is Expr.Name && !c.safe) scope.lookup(target.name) else null
         val written = symbol?.type

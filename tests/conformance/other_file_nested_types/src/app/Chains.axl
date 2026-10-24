@@ -18,4 +18,9 @@ interface Named {
 
 enum Kind { ONE, TWO }
 
+interface Walker {
+    fn walk(n: Node) -> Int
+    fn twice(n: Node) -> Int = walk(n) * 2
+}
+
 fn make() -> Chain = Chain(List.of("a"), "c")

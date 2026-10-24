@@ -118,10 +118,14 @@ class Equality(val file: SourceFile, val siblings: List<SourceFile>, val classes
         return library != null && !library.shape.constants.isEmpty()
     }
 
-    /** The type of the build that the name stands for, or null for a qualified name and for a type of the classpath. */
+    /** The type of the build that the name stands for, or null for a type of the classpath. */
     private fn declared(name: String) -> Decl? {
-        if (name.contains(".") || variables.contains(name)) {
+        if (variables.contains(name)) {
             return null
+        }
+        // `Shapes.Circle`: a type of another file, named by the class of its file.
+        if (name.contains(".")) {
+            return Implementations.typeOrEnumNamed(file, siblings, name)?.decl
         }
         for (decl in file.decls) {
             if (isTypeDecl(decl) && decl.name == name) {

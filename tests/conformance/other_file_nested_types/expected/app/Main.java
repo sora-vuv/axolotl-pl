@@ -67,6 +67,22 @@ import java.util.Map;
         }
         @Override public String label() { return label; }
     }
+    public static final class Counting implements Chains.Walker {
+        @Override public int walk(Chains.Node n) {
+            Nulls.param(n, "n");
+            return sum(n);
+        }
+        @Override public int twice(Chains.Node n) {
+            Nulls.param(n, "n");
+            return Chains.Walker.super.twice(n) + 1;
+        }
+    }
+    public static boolean equal(Chains.Chain a, Chains.Chain b, Chains.Kind k) {
+        Nulls.param(a, "a");
+        Nulls.param(b, "b");
+        Nulls.param(k, "k");
+        return a.equals(b) && k == Chains.Kind.ONE;
+    }
     public static void main(String[] args) {
         final var c = new Chains.Chain(List.of("a", "b"), "n");
         System.out.println(count(c));
@@ -77,6 +93,9 @@ import java.util.Map;
         System.out.println(kind(Chains.Kind.ONE));
         System.out.println(narrow(c) + " " + narrow(3));
         System.out.println(label(new Tag(c)));
+        System.out.println(new Chains.Link(null, 7).weight);
+        System.out.println(new Counting().twice(new Chains.Branch(new Chains.Leaf(1), new Chains.Leaf(2))));
+        System.out.println(equal(c, new Chains.Chain(List.of("a", "b"), "n"), Chains.Kind.ONE));
         final List<Chains.Chain> xs = List.of(c);
         for (final var x : xs) {
             System.out.println(x.steps().size());

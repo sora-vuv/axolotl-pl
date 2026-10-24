@@ -1865,6 +1865,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (target == null) {
             return functionExists(c.name()) || Implementations.typeNamed(file, siblings, c.name()) != null;
         }
+        final var created = (c.safe() || !Character.isUpperCase(c.name().charAt(0)) ? null : writtenPath(target));
+        if (created != null && Implementations.typeNamed(file, siblings, created + "." + c.name()) != null) {
+            return true;
+        }
         return target instanceof Expr.Name target$1 && valueTypeOfBuild(target$1) != null;
     }
     /** Whether the class the code tells a call runs a method or constructor of, the class created or the class or written type of the receiver, is Java. */
@@ -2088,6 +2092,49 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return e instanceof Expr.Call e$4 && target instanceof Expr.Name target$5 && (target$5.name().equals("List") || target$5.name().equals("Set")) &&
                 (e$4.name().equals("of") || e$4.name().equals("copyOf"));
     }
+    /** The constructors of a data class or class of the build that take that many values. */
+    private List<Callee> constructors(Implementations.@Nullable Located found, int arity) {
+        final var type = Nulls.map(found, $n1 -> $n1.decl());
+        if (found != null && type instanceof Decl.DataClass type$1) {
+            final var names = type$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
+            final var result = new ArrayList<Callee>();
+            if (type$1.fields().size() == arity) {
+                result.add(new Callee(type$1.fields(), false, names, found.file()));
+            }
+            for (final var k : type$1.constructors()) {
+                if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
+                    result.add(new Callee(k.params(), k.vararg(), names, found.file()));
+                }
+            }
+            return result;
+        }
+        if (found == null || !(type instanceof Decl.ClassDecl type$2)) {
+            return List.of();
+        }
+        final var names = type$2.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
+        final var result = new ArrayList<Callee>();
+        if (type$2.parameters().size() == arity) {
+            result.add(new Callee(type$2.parameters().stream().map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
+                    found.file()));
+        }
+        for (final var k : type$2.constructors()) {
+            if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
+                result.add(new Callee(k.params(), k.vararg(), names, found.file()));
+            }
+        }
+        return result;
+    }
+    /** `Shapes` or `app.Shapes` as written before a `.`, when no variable has its first name; null for any other expression. */
+    private @Nullable String writtenPath(Expr e) {
+        if (e instanceof Expr.Name e$1) {
+            return (scope.lookup(e$1.name()) == null ? e$1.name() : null);
+        }
+        if (e instanceof Expr.Member e$2 && !e$2.safe()) {
+            final var before = writtenPath(e$2.target());
+            return (before == null ? null : before + "." + e$2.name());
+        }
+        return null;
+    }
     /**
      * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
      * known. A value's methods are those of its written type's class, also generic or of another package; a call's are
@@ -2097,54 +2144,30 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var arity = c.args().size();
         final var target = c.target();
         if (target == null && Character.isUpperCase(c.name().charAt(0)) && !functionExists(c.name())) {
-            final var found = Implementations.typeNamed(file, siblings, c.name());
-            final var type = Nulls.map(found, $n1 -> $n1.decl());
-            if (found != null && type instanceof Decl.DataClass type$1) {
-                final var names = type$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
-                final var result = new ArrayList<Callee>();
-                if (type$1.fields().size() == arity) {
-                    result.add(new Callee(type$1.fields(), false, names, found.file()));
-                }
-                for (final var k : type$1.constructors()) {
-                    if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                        result.add(new Callee(k.params(), k.vararg(), names, found.file()));
-                    }
-                }
-                return result;
-            }
-            if (found == null || !(type instanceof Decl.ClassDecl type$2)) {
-                return List.of();
-            }
-            final var names = type$2.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
-            final var result = new ArrayList<Callee>();
-            if (type$2.parameters().size() == arity) {
-                result.add(new Callee(type$2.parameters().stream().map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
-                        found.file()));
-            }
-            for (final var k : type$2.constructors()) {
-                if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                    result.add(new Callee(k.params(), k.vararg(), names, found.file()));
-                }
-            }
-            return result;
+            return constructors(Implementations.typeNamed(file, siblings, c.name()), arity);
         }
-        final var symbol = (target instanceof Expr.Name target$3 && !c.safe() ? scope.lookup(target$3.name()) : null);
-        final var written = Nulls.map(symbol, $n2 -> $n2.type());
-        final var typeName = (symbol != null ? Nulls.box(Nulls.or(Nulls.map(written, $n3 -> $n3.name()), () -> createdTypes.get(symbol.pos()))) :
-                Nulls.box((target instanceof Expr.Call target$4 && !c.safe() ? resultClass(target$4) : null)));
+        final var created = (target == null || c.safe() || !Character.isUpperCase(c.name().charAt(0)) ? null : writtenPath(target));
+        final var nested = (created == null ? null : Implementations.typeNamed(file, siblings, created + "." + c.name()));
+        if (nested != null) {
+            return constructors(nested, arity);
+        }
+        final var symbol = (target instanceof Expr.Name target$1 && !c.safe() ? scope.lookup(target$1.name()) : null);
+        final var written = Nulls.map(symbol, $n1 -> $n1.type());
+        final var typeName = (symbol != null ? Nulls.box(Nulls.or(Nulls.map(written, $n2 -> $n2.name()), () -> createdTypes.get(symbol.pos()))) :
+                Nulls.box((target instanceof Expr.Call target$2 && !c.safe() ? resultClass(target$2) : null)));
         final var found = (typeName == null ? null : Implementations.typeNamed(file, siblings, typeName));
-        final var type = Nulls.map(found, $n4 -> $n4.decl());
+        final var type = Nulls.map(found, $n3 -> $n3.decl());
         final @Nullable List<Decl.Function> methods = switch (type) {
-            case Decl.ClassDecl type$5 -> type$5.methods();
-            case Decl.DataClass type$6 -> type$6.methods();
-            case Decl.Interface type$7 -> type$7.methods();
+            case Decl.ClassDecl type$3 -> type$3.methods();
+            case Decl.DataClass type$4 -> type$4.methods();
+            case Decl.Interface type$5 -> type$5.methods();
             case null, default -> null;
         };
         if (found != null && methods != null) {
             final var outer = typeParamsOf(found.decl());
             final var result = new ArrayList<Callee>(functionsNamed(methods, c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file()))).toList());
-            if (type instanceof Decl.DataClass type$8 && arity == 1) {
-                for (final var field : type$8.fields()) {
+            if (type instanceof Decl.DataClass type$6 && arity == 1) {
+                for (final var field : type$6.fields()) {
                     if (java.util.Objects.equals(Decl.witherName(field.name()), c.name())) {
                         result.add(new Callee(List.of(field), false, outer, found.file()));
                     }

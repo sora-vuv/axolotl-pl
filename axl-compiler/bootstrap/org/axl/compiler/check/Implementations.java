@@ -344,7 +344,7 @@ import org.axl.compiler.ast.TypeRef;
             final var givenParam = own.params().get(i).type();
             final var declaredParam = method.params().get(i).type();
             final @Nullable TypeRef requiredParam = (declaredParam == null ? null : substitute(declaredParam, iface.typeParams(), implemented.args()));
-            if (givenParam != null && requiredParam != null && !fits(requiredParam, givenParam)) {
+            if (givenParam != null && requiredParam != null && !parameterFits(resolver, requiredParam, givenParam, iface)) {
                 problems.add(new Mismatch(own.params().get(i).pos(), "the parameter `" + own.params().get(i).name() + "` is `" +
                         text(givenParam) +
                         "` here, but the interface `" +
@@ -598,6 +598,13 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.param(name, "name");
         return located(file, siblings, name, false);
     }
+    /** As typeNamed, an enum too. */
+    public static @Nullable Located typeOrEnumNamed(SourceFile file, List<SourceFile> siblings, String name) {
+        Nulls.param(file, "file");
+        Nulls.param(siblings, "siblings");
+        Nulls.param(name, "name");
+        return located(file, siblings, name, true);
+    }
     /** As typeNamed, an enum too when withEnums. */
     private static @Nullable Located located(SourceFile file, List<SourceFile> siblings, String name, boolean withEnums) {
         final var qualified = qualifiedName(file, name);
@@ -828,15 +835,50 @@ import org.axl.compiler.ast.TypeRef;
         if ((given.nullable() && !required.nullable()) || PRIMITIVES.contains(given.name()) || given.name().equals(required.name())) {
             return false;
         }
-        final var file = resolver.file();
-        final var siblings = resolver.siblings();
-        var home = file;
-        for (final var candidate : siblings) {
+        return reaches(resolver, given, resolver.file(), required, homeOf(resolver, iface), 0);
+    }
+    /** The file of the build that declares the interface, or the file being checked. */
+    private static SourceFile homeOf(Resolver resolver, Decl.Interface iface) {
+        var home = resolver.file();
+        for (final var candidate : resolver.siblings()) {
             if (candidate.decls().contains(iface)) {
                 home = candidate;
             }
         }
-        return reaches(resolver, given, file, required, home, 0);
+        return home;
+    }
+    /**
+     * Whether a parameter the class writes takes what the interface's method requires, each type read in its own file:
+     * `Chains.Node` is the `Node` that `Chains.axl` writes.
+     */
+    private static boolean parameterFits(Resolver resolver, TypeRef wanted, TypeRef taken, Decl.Interface iface) {
+        if (fits(wanted, taken)) {
+            return true;
+        }
+        if (wanted.nullable() && !taken.nullable()) {
+            return false;
+        }
+        return sameType(resolver, wanted, homeOf(resolver, iface), taken);
+    }
+    private static boolean sameType(Resolver resolver, TypeRef a, SourceFile aFile, TypeRef b) {
+        if (a.args().size() != b.args().size()) {
+            return false;
+        }
+        if (!a.name().equals(b.name())) {
+            final var first = located(aFile, resolver.siblings(), a.name(), true);
+            final var second = located(resolver.file(), resolver.siblings(), b.name(), true);
+            if (first == null || second == null || !first.decl().equals(second.decl())) {
+                return false;
+            }
+        }
+        var i = 0;
+        while (i < a.args().size()) {
+            if (a.args().get(i).nullable() != b.args().get(i).nullable() || !sameType(resolver, a.args().get(i), aFile, b.args().get(i))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
     }
     /** Whether the type is the required one or has it among the supertypes it inherits, where each is read in its own file. */
     private static boolean reaches(Resolver resolver, TypeRef given, SourceFile givenFile, TypeRef required, SourceFile requiredFile, int depth) {

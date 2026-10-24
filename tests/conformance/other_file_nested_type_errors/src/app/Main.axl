@@ -1,0 +1,11 @@
+package app
+
+fn sum(n: Chains.Node) -> Int = when (n) {
+    is Chains.Leaf -> 1
+}
+
+fn name(k: Chains.Kind) -> String = when (k) {
+    Chains.Kind.ONE -> "one"
+}
+
+fn same(a: Chains.Chain, b: Chains.Leaf) -> Boolean = a == b

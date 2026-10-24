@@ -132,10 +132,13 @@ import org.axl.compiler.ast.TypeRef;
         final var library = Libraries.classNamed(file, known, name);
         return library != null && !library.shape().constants().isEmpty();
     }
-    /** The type of the build that the name stands for, or null for a qualified name and for a type of the classpath. */
+    /** The type of the build that the name stands for, or null for a type of the classpath. */
     private @Nullable Decl declared(String name) {
-        if (name.contains(".") || variables.contains(name)) {
+        if (variables.contains(name)) {
             return null;
+        }
+        if (name.contains(".")) {
+            return Nulls.map(Implementations.typeOrEnumNamed(file, siblings, name), $n1 -> $n1.decl());
         }
         for (final var decl : file.decls()) {
             if (isTypeDecl(decl) && java.util.Objects.equals(decl.name(), name)) {

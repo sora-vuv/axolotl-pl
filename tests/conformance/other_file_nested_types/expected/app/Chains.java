@@ -82,6 +82,13 @@ import java.util.List;
         String label();
     }
     public enum Kind { ONE, TWO }
+    public interface Walker {
+        int walk(Node n);
+        default int twice(Node n) {
+            Nulls.param(n, "n");
+            return walk(n) * 2;
+        }
+    }
     public static Chain make() {
         return new Chain(List.of("a"), "c");
     }
