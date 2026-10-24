@@ -446,13 +446,47 @@ final class JavaModel {
     private TypeMirror inferred(SourceFile file, ExecutableElement method, List<String> arguments, TypeMirror result) {
         Map<Element, TypeMirror> found = new HashMap<>();
         for (int i = 0; i < arguments.size(); i++) {
-            TypeMirror parameter = parameterAt(method, i);
-            TypeElement argument = arguments.get(i) == null ? null : resolveType(file, PRIMITIVES.getOrDefault(arguments.get(i), arguments.get(i)));
-            if (parameter instanceof TypeVariable variable && method.getTypeParameters().contains(variable.asElement()) && argument != null) {
-                found.putIfAbsent(variable.asElement(), argument.asType());
+            TypeMirror argument = arguments.get(i) == null ? null : typeOf(file, new TypeRef(new Pos(0, 0), arguments.get(i), List.of(), false, List.of()));
+            if (argument != null) {
+                unify(parameterAt(method, i), argument, method, found);
             }
         }
         return substitute(result, found);
+    }
+
+    /**
+     * Finds the type arguments of a method that a parameter and the type of its argument tell: `T` for `T` and a `Person`,
+     * `A` for `AssertProvider<A>` and a class that implements `AssertProvider<PersonAssert>`.
+     */
+    private void unify(TypeMirror parameter, TypeMirror argument, ExecutableElement method, Map<Element, TypeMirror> found) {
+        if (parameter instanceof TypeVariable variable && method.getTypeParameters().contains(variable.asElement())) {
+            found.putIfAbsent(variable.asElement(), argument);
+        } else if (parameter instanceof DeclaredType declared && !declared.getTypeArguments().isEmpty() && argument instanceof DeclaredType given) {
+            DeclaredType as = asSuper(given, (TypeElement) declared.asElement());
+            if (as != null && as.getTypeArguments().size() == declared.getTypeArguments().size()) {
+                for (int i = 0; i < as.getTypeArguments().size(); i++) {
+                    unify(declared.getTypeArguments().get(i), as.getTypeArguments().get(i), method, found);
+                }
+            }
+        } else if (parameter instanceof WildcardType wildcard && wildcard.getExtendsBound() != null) {
+            unify(wildcard.getExtendsBound(), argument, method, found);
+        } else if (parameter instanceof ArrayType array && argument instanceof ArrayType given) {
+            unify(array.getComponentType(), given.getComponentType(), method, found);
+        }
+    }
+
+    /** The supertype of a type that is a use of a class, with the type arguments it has there; null if it is none. */
+    private DeclaredType asSuper(DeclaredType type, TypeElement target) {
+        if (type.asElement().equals(target)) {
+            return type;
+        }
+        for (TypeMirror parent : types.directSupertypes(type)) {
+            DeclaredType found = parent instanceof DeclaredType declared ? asSuper(declared, target) : null;
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private TypeMirror substitute(TypeMirror type, Map<Element, TypeMirror> found) {
@@ -476,7 +510,7 @@ final class JavaModel {
 
     /** Like {@link #member(TypeElement, String, List)}; file: the file whose names the arguments' types are, which lets a type fit a supertype. */
     Element member(SourceFile file, TypeElement type, String name, List<String> arguments) {
-        ExecutableElement best = null;
+        List<ExecutableElement> best = new ArrayList<>();
         int bestScore = Integer.MIN_VALUE;
         for (Element member : elements.getAllMembers(type)) {
             if (!member.getSimpleName().contentEquals(name)) {
@@ -489,12 +523,26 @@ final class JavaModel {
                     && takes(method, arguments.size())) {
                 int score = fit(file, method, arguments);
                 if (score > bestScore) {
-                    best = method;
+                    best.clear();
                     bestScore = score;
+                }
+                if (score == bestScore) {
+                    best.add(method);
                 }
             }
         }
-        return best;
+        return best.stream().reduce(null, (a, b) -> a == null || moreSpecific(b, a) && !moreSpecific(a, b) ? b : a);
+    }
+
+    /** Whether the parameters of a method all fit the parameters of another, as Java chooses among overloads that fit alike. */
+    private boolean moreSpecific(ExecutableElement method, ExecutableElement other) {
+        int count = Math.min(method.getParameters().size(), other.getParameters().size());
+        for (int i = 0; i < count; i++) {
+            if (!types.isSubtype(types.erasure(parameterAt(method, i)), types.erasure(parameterAt(other, i)))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether a method takes a number of arguments: as many as it has parameters, or for a varargs method all but the last. */
