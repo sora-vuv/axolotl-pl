@@ -3,6 +3,7 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -32,6 +33,7 @@ import org.axl.compiler.ast.Expr.Unary;
 import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.check.Equality.Operand;
 import org.axl.compiler.check.Implementations.Overridable;
 import org.axl.compiler.check.Implementations.RequiredMethod;
 import org.axl.compiler.ast.Stmt;
@@ -745,7 +747,9 @@ import org.axl.compiler.check.Whens;
         final var access = (classDecl.privateConstructor() ? "private " : "public ");
         em.line(line, annotations(classDecl.constructorAnnotations()) + access + classDecl.name() + "(" +
                 String.join(", ", params) +
-                ") {");
+                ")" +
+                throwsClause(declaredThrows(classDecl.constructorAnnotations())) +
+                " {");
         em.indent();
         final var unchecked = new LinkedHashSet<String>();
         final var superArgs = classDecl.superArgs();
@@ -794,7 +798,9 @@ import org.axl.compiler.check.Whens;
             emitDoc(k.pos(), List.of());
             em.line(start, annotations(k.annotations()) + ((safe ? "@SafeVarargs " : "")) + visibility + name + "(" +
                     parameters(k.params(), start, Set.of(), (rest == null ? null : rest.name())) +
-                    ") {");
+                    ")" +
+                    throwsClause(declaredThrows(k.annotations())) +
+                    " {");
             em.indent();
             resetCounters();
             localTypes.clear();
@@ -1166,7 +1172,9 @@ import org.axl.compiler.check.Whens;
                         method.name() +
                         "(" +
                         parameters(method.params(), method.pos().line(), Set.of(), rest) +
-                        ");");
+                        ")" +
+                        throwsClause(declaredThrows(method.annotations())) +
+                        ";");
             }
         }
         emitDefaultMethods(iface);
@@ -1401,15 +1409,59 @@ import org.axl.compiler.check.Whens;
         if (Frameworks.isTestMethod(file, f.annotations())) {
             return " throws Exception";
         }
+        final var declared = declaredThrows(f.annotations());
         if (!f.isPrivate()) {
             final var allowed = Nulls.map(options.references().get(Nulls.or(file.packageName(), () -> "")), $n1 -> $n1.get(f.name()));
             if (allowed != null && !overrides && !inInterface && (f.exprBody() != null || f.body() != null)) {
                 referred.put(f.name(), allowed);
             }
-            return "";
+            return throwsClause(declared);
         }
         final var thrown = referenceThrows.get(f.name());
-        return (thrown == null ? "" : " throws " + String.join(", ", thrown));
+        final var all = new LinkedHashSet<String>(declared);
+        if (thrown != null) {
+            all.addAll(thrown);
+        }
+        return throwsClause(all);
+    }
+    private String throwsClause(Collection<String> names) {
+        return (names.isEmpty() ? "" : " throws " + String.join(", ", names));
+    }
+    /**
+     * The classes of `@Throws(IOException.class)` or `@Throws({ IOException.class, SQLException.class })`, which the Java
+     * signature declares so that Java callers can catch them. The annotation stays in the Java, where javac checks its classes.
+     */
+    private List<String> declaredThrows(List<Decl.Annotation> annotations) {
+        final var result = new ArrayList<String>();
+        for (final var a : annotations) {
+            if (isThrowsAnnotation(a)) {
+                for (final var arg : a.args()) {
+                    collectThrown(arg, result);
+                }
+            }
+        }
+        return result;
+    }
+    private void collectThrown(Decl.AnnotationArg arg, List<String> out) {
+        final var value = arg.value();
+        if (value instanceof Expr.ClassLiteral value$1) {
+            final var name = Expr.pathName(value$1.target());
+            final var thrown = (name == null ? null : javaType(new TypeRef(value$1.pos(), name, List.of(), false, List.of())));
+            if (thrown != null && !out.contains(thrown)) {
+                out.add(thrown);
+            }
+        }
+        for (final var element : arg.elements()) {
+            collectThrown(element, out);
+        }
+    }
+    /** `axl.lang.Throws`, unless the file has a `Throws` of its own. */
+    private boolean isThrowsAnnotation(Decl.Annotation a) {
+        if (java.util.Objects.equals(a.name(), "axl.lang.Throws")) {
+            return true;
+        }
+        return java.util.Objects.equals(a.name(), "Throws") && (Nulls.stream(file.imports()).noneMatch(i -> i.kind() == Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), "Throws"))) &&
+                (Nulls.stream(file.decls()).noneMatch(d -> java.util.Objects.equals(d.name(), "Throws")));
     }
     /**
      * The body goes into a `try` whose `catch` throws those exceptions on undeclared, as Axolotl code does: the method declares
@@ -1632,7 +1684,7 @@ import org.axl.compiler.check.Whens;
      */
     private @Nullable List<Decl.Function> functionsCalled(@Nullable String owner, String name, int arity, List<Decl.Function> methods) {
         if (owner == null) {
-            final var own = methods.stream().filter(m -> java.util.Objects.equals(m.name(), name) && m.params().size() == arity).toList();
+            final var own = methods.stream().filter(m -> java.util.Objects.equals(m.name(), name) && Decl.takes(m, arity)).toList();
             if (!own.isEmpty()) {
                 return own;
             }
@@ -1674,7 +1726,7 @@ import org.axl.compiler.check.Whens;
         final var own = source.className().equals(file.className()) && samePackage(source);
         final var result = new ArrayList<Decl.Function>();
         for (final var decl : source.decls()) {
-            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(name) && decl$1.params().size() == arity && (own || !decl$1.isPrivate())) {
+            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(name) && Decl.takes(decl$1, arity) && (own || !decl$1.isPrivate())) {
                 result.add(decl$1);
             }
         }
@@ -3347,9 +3399,6 @@ import org.axl.compiler.check.Whens;
         if (!java.util.Objects.equals(b.op(), "==") && !java.util.Objects.equals(b.op(), "!=")) {
             return false;
         }
-        if (inEquals && (isName(b.left(), "this") || isName(b.right(), "this"))) {
-            return false;
-        }
         final var equality = equality();
         final var left = equality.operand(b.left(), comparedType(b.left()));
         return equality.byValue(left, equality.operand(b.right(), comparedType(b.right())));
@@ -3388,7 +3437,25 @@ import org.axl.compiler.check.Whens;
             final var same = joined("Nulls.same(" + left, ", ", right, startLine(b.left()), startLine(b.right())) + ")";
             return (java.util.Objects.equals(b.op(), "==") ? same : "!" + same);
         }
+        if (java.util.Objects.equals(b.op(), "===") || java.util.Objects.equals(b.op(), "!==")) {
+            return identity(b, left, right);
+        }
         return joined(left, " " + b.op() + " ", right, startLine(b.left()), startLine(b.right()));
+    }
+    /**
+     * `a === b` is Java's `==` on references. A call keeps Error Prone's ReferenceEquality, which reports `==` on values that
+     * have an `equals` even through a cast, from reporting what is meant; it does not report an enum constant, nor
+     * `this == other` in `equals`.
+     */
+    private String identity(Expr.Binary b, String left, String right) {
+        final var equality = equality();
+        final var enumeration = equality.operand(b.left(), comparedType(b.left())) == Operand.ENUM ||
+                equality.operand(b.right(), comparedType(b.right())) == Operand.ENUM;
+        if (enumeration || (inEquals && (isName(b.left(), "this") || isName(b.right(), "this")))) {
+            return joined(left, (java.util.Objects.equals(b.op(), "===") ? " == " : " != "), right, startLine(b.left()), startLine(b.right()));
+        }
+        final var same = joined("Nulls.identical(" + left, ", ", right, startLine(b.left()), startLine(b.right())) + ")";
+        return (java.util.Objects.equals(b.op(), "===") ? same : "!" + same);
     }
     /**
      * `try a() == try b()`, `(a ?: f()) == (b ?: g())` or `a!! == b!!` without a primitive type for either

@@ -38,6 +38,11 @@ public class AxlLexerTest extends BasePlatformTestCase {
         assertHighlightingMatchesFreshLexing();
     }
 
+    public void testLexesIdentityComparisonsAsSingleTokens() {
+        List<String> tokens = lex("a === b !== c == d != e");
+        assertTrue(tokens.toString(), tokens.containsAll(List.of("IDENTICAL[2,5)", "NOT_IDENTICAL[8,11)", "EQ[14,16)", "NEQ[19,21)")));
+    }
+
     public void testTellsDocCommentsFromBlockComments() {
         List<String> tokens = lex("/** Doc. */\n/* Plain. */\n/**/\nfn `when`() = 1\n");
         assertTrue(tokens.toString(), tokens.containsAll(List.of("DOC_COMMENT[0,11)", "BLOCK_COMMENT[12,24)", "BLOCK_COMMENT[25,29)",

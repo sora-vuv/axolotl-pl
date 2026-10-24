@@ -92,8 +92,6 @@ final class Habits {
     private static String symbol(List<Token> tokens, int i) {
         int next = type(tokens, SourceParser.nextCode(tokens, i));
         return switch (tokens.get(i).getType()) {
-            case AxolotlLexer.EQ, AxolotlLexer.NEQ -> followedBy(tokens, i, AxolotlLexer.ASSIGN)
-                    ? "Axolotl has no `===` or `!==`; `==` and `!=` compare values" : null;
             case AxolotlLexer.STAR -> followedBy(tokens, i, AxolotlLexer.STAR) && type(tokens, i - 1) != AxolotlLexer.DOT
                     ? "Axolotl has no `**`; use `Math.pow(a, b)`" : null;
             case AxolotlLexer.COMMA -> endsListOnItsLine(tokens, i) ? "a `,` after the last item is allowed only in a list written "
@@ -1030,10 +1028,21 @@ final class Habits {
         return null;
     }
 
-    /** `Item[].class` or `Array<Item>.class`, as Java reads a JSON array: the list that Axolotl has instead needs a type token. */
+    /**
+     * `Item[].class` or `Array<Item>.class`: a class has the class of its arrays, `Item.class.arrayType()`. To read a JSON array
+     * as Java does, the list that Axolotl has instead needs a type token.
+     */
     private static String arrayClassLiteral(String written, String element) {
-        return "Axolotl has no arrays, so no `" + written + ".class`; to read a JSON array, ask for a list with a type token, "
-                + "such as Jackson's `TypeReference<List<" + element + ">>() {}`";
+        String name = element.contains("<") ? element.substring(0, element.indexOf('<')) : element;
+        String arrays = switch (name) {
+            case "byte", "Byte" -> "`ByteArray.class`";
+            case "char", "Character" -> "`CharArray.class`";
+            case "Int", "Long", "Short", "Float", "Double", "Boolean", "int", "long", "short", "float", "double", "boolean" -> null;
+            default -> "`" + name + ".class.arrayType()`";
+        };
+        return "Axolotl has no array types, so no `" + written + ".class`; " + (arrays == null ? "" : "the class of the arrays is "
+                + arrays + "; ") + "to read a JSON array, ask for a list with a type token, such as Jackson's `TypeReference<List<"
+                + element + ">>() {}`";
     }
 
     /** `List<Item>.class`, at its `.`: a class literal names a class, which has no type arguments. */
@@ -1254,7 +1263,7 @@ final class Habits {
         return switch (javaName) {
             case "int" -> "Int";
             case "char" -> "Character";
-            case "long", "float", "double", "boolean" -> Character.toUpperCase(javaName.charAt(0)) + javaName.substring(1);
+            case "long", "float", "double", "boolean", "byte", "short" -> Character.toUpperCase(javaName.charAt(0)) + javaName.substring(1);
             default -> javaName;
         };
     }

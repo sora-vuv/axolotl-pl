@@ -656,7 +656,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private static boolean isType(Decl d) {
         return d instanceof Decl.DataClass d$1 || d instanceof Decl.ClassDecl d$2 || d instanceof Decl.Interface d$3 || d instanceof Decl.EnumDecl d$4;
     }
-    private static final List<String> comparisons = List.of("==", "!=", "<", "<=", ">", ">=", "&&", "||");
+    private static final List<String> comparisons = List.of("==", "!=", "===", "!==", "<", "<=", ">", ">=", "&&", "||");
     /** Infers every untyped top-level value it can; the result maps value names to types. */
     public static void inferAll(SourceFile file, Map<String, TypeRef> known) {
         Nulls.param(file, "file");

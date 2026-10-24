@@ -1121,9 +1121,9 @@ final class JavaToAxolotl {
                     if (!OPERATORS.contains(operator)) {
                         throw new Unsupported("unsupported operator: " + operator);
                     }
+                    // Axolotl's `==` compares values, so Java's identity is `===`.
                     if ((operator.equals("==") || operator.equals("!=")) && isObject(previous) && isObject(operand)) {
-                        throw new Unsupported("`" + operator + "` on objects compares identity in Java and values in Axolotl; "
-                                + "write `equals` where equal values are meant");
+                        operator = operator + "=";
                     }
                     previous = operand;
                     sb.append(" ").append(operator).append(" ").append(expression(operand));

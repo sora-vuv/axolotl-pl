@@ -31,8 +31,8 @@ final class AxlKeywords {
             AxlTokenTypes.LPAREN, of(AxolotlLexer.COMMA), of(AxolotlLexer.ARROW), of(AxolotlLexer.RETURN),
             of(AxolotlLexer.THROW), of(AxolotlLexer.PLUS), of(AxolotlLexer.MINUS), of(AxolotlLexer.STAR),
             of(AxolotlLexer.SLASH), of(AxolotlLexer.PERCENT), of(AxolotlLexer.ANDAND), of(AxolotlLexer.OROR),
-            of(AxolotlLexer.EQ), of(AxolotlLexer.NEQ), of(AxolotlLexer.LT), of(AxolotlLexer.LE), of(AxolotlLexer.GT),
-            of(AxolotlLexer.GE), of(AxolotlLexer.ELVIS), of(AxolotlLexer.BANG), of(AxolotlLexer.BANGBANG),
+            of(AxolotlLexer.EQ), of(AxolotlLexer.NEQ), of(AxolotlLexer.IDENTICAL), of(AxolotlLexer.NOT_IDENTICAL),
+            of(AxolotlLexer.LT), of(AxolotlLexer.LE), of(AxolotlLexer.GT), of(AxolotlLexer.GE), of(AxolotlLexer.ELVIS), of(AxolotlLexer.BANG), of(AxolotlLexer.BANGBANG),
             of(AxolotlLexer.ELSE), of(AxolotlLexer.TRY)));
 
     private AxlKeywords() {}

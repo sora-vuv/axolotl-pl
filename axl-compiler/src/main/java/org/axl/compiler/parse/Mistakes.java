@@ -23,8 +23,9 @@ final class Mistakes {
     }
 
     private static final Set<Integer> BINARY_OPERATORS = Set.of(AxolotlLexer.PLUS, AxolotlLexer.MINUS, AxolotlLexer.STAR,
-            AxolotlLexer.SLASH, AxolotlLexer.PERCENT, AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.LE, AxolotlLexer.GE,
-            AxolotlLexer.LT, AxolotlLexer.GT, AxolotlLexer.ANDAND, AxolotlLexer.OROR);
+            AxolotlLexer.SLASH, AxolotlLexer.PERCENT, AxolotlLexer.EQ, AxolotlLexer.NEQ, AxolotlLexer.IDENTICAL,
+            AxolotlLexer.NOT_IDENTICAL, AxolotlLexer.LE, AxolotlLexer.GE, AxolotlLexer.LT, AxolotlLexer.GT, AxolotlLexer.ANDAND,
+            AxolotlLexer.OROR);
 
     private static final Set<String> PRIMITIVES = Set.of("int", "long", "float", "double", "boolean", "char");
 

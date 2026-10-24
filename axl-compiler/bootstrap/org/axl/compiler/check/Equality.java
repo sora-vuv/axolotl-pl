@@ -62,6 +62,12 @@ import org.axl.compiler.ast.TypeRef;
         final var name = canonical(type.name());
         return !isBasic(name) && !isArray(name);
     }
+    /** Whether `===` has nothing to test: one side is a number, a boolean or a character that cannot be null. */
+    public boolean hasNoIdentity(Expr left, @Nullable TypeRef leftWritten, Expr right, @Nullable TypeRef rightWritten) {
+        Nulls.param(left, "left");
+        Nulls.param(right, "right");
+        return operand(left, leftWritten) == Operand.PRIMITIVE || operand(right, rightWritten) == Operand.PRIMITIVE;
+    }
     /**
      * Why two values can never be equal, or null: types that are different and final (a `String` and an `Int`, a `Long?` and
      * an `Int`, two data classes), and arrays, whose `equals` is Java's `==`. Types the compiler does not know, interfaces

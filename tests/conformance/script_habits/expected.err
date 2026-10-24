@@ -33,7 +33,6 @@ AXL001 app/SelfParameter.axl:4:12: error: a function of a class takes no `self`;
 AXL001 app/Shift.axl:3:25: error: Axolotl has no bit operators such as `&`, `|`, `^`, `~`, `<<` and `>>`; for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in the project and call it; to double a value, multiply: `n * 2`, `Math.multiplyExact(n, 2)` to catch an overflow, or `Math.round(Math.pow(2.0, n))` for `1L << n`
 AXL001 app/ShiftRight.axl:3:25: error: Axolotl has no bit operators such as `&`, `|`, `^`, `~`, `<<` and `>>`; for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in the project and call it
 AXL001 app/ShlWord.axl:3:25: error: Axolotl has no bit operators such as `&`, `|`, `^`, `~`, `<<` and `>>`; for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in the project and call it; to double a value, multiply: `n * 2`, `Math.multiplyExact(n, 2)` to catch an overflow, or `Math.round(Math.pow(2.0, n))` for `1L << n`
-AXL001 app/StrictEquals.axl:3:37: error: Axolotl has no `===` or `!==`; `==` and `!=` compare values
 AXL001 app/TypeAlias.axl:3:1: error: Axolotl has no type aliases; write the type itself
 AXL001 app/Typeof.axl:3:30: error: Axolotl tests types with `is`: `if (x is String) { ... }`
 AXL001 app/UnionType.axl:3:16: error: a parameter has one type; Axolotl has no union types, so take a common interface or `Object`

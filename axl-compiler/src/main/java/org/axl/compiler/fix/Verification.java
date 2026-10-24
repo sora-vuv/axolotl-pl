@@ -125,7 +125,7 @@ public final class Verification {
             switch (tested.get(site).kind()) {
                 case READ -> reads.computeIfAbsent(tested.get(site).name(), k -> new ArrayList<>()).add(site);
                 case EQUALS, OBJECTS -> comparisons.add(site);
-                case COUNT -> refinable = false;
+                case COUNT, IDENTITY -> refinable = false;
             }
         }
         List<List<Integer>> failing = new ArrayList<>();

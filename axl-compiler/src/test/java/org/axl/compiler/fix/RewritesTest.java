@@ -247,6 +247,37 @@ class RewritesTest {
     }
 
     @Test
+    void writesThreeSignsForThisInEquals() {
+        String text = """
+                package app
+
+                class V(val n: Int) {
+                    fn equals(other: Object?) -> Boolean {
+                        if (this == other || other != this) {
+                            return true
+                        }
+                        return other is V && n == other.n && !(this != other)
+                    }
+
+                    fn same(that: V) -> Boolean = this == that
+                }
+
+                fn equals(a: V) -> Boolean = a == a
+                """;
+        List<Rewrites.Site> sites = Rewrites.findIdentity(text);
+        assertEquals(3, sites.size());
+        assertEquals(text.replace("this == other", "this === other").replace("other != this", "other !== this")
+                .replace("!(this != other)", "!(this !== other)"), Rewrites.apply(text, sites));
+    }
+
+    @Test
+    void leavesComparisonsOfThisAloneOutsideEquals() {
+        String text = "package app\n\nclass V(val n: Int) {\n    fn same(that: V) -> Boolean = this == that\n"
+                + "    fn equals(a: Int, b: V) -> Boolean = this == b\n}\n";
+        assertEquals(List.of(), Rewrites.findIdentity(text));
+    }
+
+    @Test
     void worksOnTextWithCharactersBeyondTheBasicPlane() {
         String text = wrap("    val smile = \"😀\"\n    return a.equals(b)");
         assertEquals(text.replace("a.equals(b)", "a == b"), Rewrites.apply(text, Rewrites.find(text, NAMES)));

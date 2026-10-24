@@ -45,9 +45,13 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
                 + "static int compute() { return B; }"));
     }
 
-    public void testRefusesComparisonsOfObjectsByIdentity() {
-        assertRefused("Strings.java", inClass("public static boolean f(String a, String b) { return a == b; }"));
-        assertRefused("Boxes.java", inClass("public static boolean f(Integer a, Integer b) { return a != b; }"));
+    public void testWritesComparisonsOfObjectsByIdentityWithThreeSigns() {
+        String strings = convert("Strings.java", inClass("public static boolean f(String a, String b) { return a == b; }"));
+        assertTrue(strings, strings.contains("return a === b"));
+        String boxes = convert("Boxes.java", inClass("public static boolean f(Integer a, Integer b) { return a != b; }"));
+        assertTrue(boxes, boxes.contains("return a !== b"));
+        String mixed = convert("Mixed.java", inClass("public static boolean f(Integer a, int b, String c) { return a == b && c == null; }"));
+        assertTrue(mixed, mixed.contains("return a == b && c == null"));
         assertRefused("Arrays.java", inClass("public static boolean f(int[] a, int[] b) { return a == b; }"));
     }
 

@@ -176,7 +176,7 @@ class Version private constructor(
     }
 
     fn equals(other: Object?) -> Boolean {
-        if (this == other) {
+        if (this === other) {
             return true
         }
         if (other !is Version) {

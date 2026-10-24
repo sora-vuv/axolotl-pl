@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.antlr.v4.runtime.tree.TerminalNode;
 import org.axl.compiler.LargeStack;
 import org.axl.compiler.parse.AxolotlParser;
 import org.axl.compiler.parse.CountingRewrite;
@@ -26,7 +27,8 @@ public final class Rewrites {
         EQUALS("`a.equals(b)` to `a == b`", "equals"),
         OBJECTS("`Objects.equals(a, b)` to `a == b`", "Objects.equals"),
         READ("`p.x()` to `p.x`", "field reads"),
-        COUNT("a counting `for` with `downTo` or `step` to the loop the warning shows", "counting loops");
+        COUNT("a counting `for` with `downTo` or `step` to the loop the warning shows", "counting loops"),
+        IDENTITY("`this == other` in `fn equals` to `this === other`", "identity comparisons");
 
         private final String shown;
         private final String label;
@@ -95,6 +97,21 @@ public final class Rewrites {
             return null;
         }, () -> null);
         return withoutConflicts(finder.sites);
+    }
+
+    /**
+     * The comparisons `this == x`, `x == this` and their `!=` in a function `equals` of one parameter, which the language reads
+     * as identity only when written `===`. They are found from the syntax alone, and are always rewritten: the code did not
+     * compile, or meant identity.
+     */
+    public static List<Site> findIdentity(String text) {
+        SourceParser.Syntax syntax = SourceParser.syntax(text);
+        Rewrites finder = new Rewrites(text, syntax, Set.of());
+        LargeStack.call(() -> {
+            finder.walkEquals(syntax.tree(), false);
+            return null;
+        }, () -> null);
+        return finder.sites;
     }
 
     /** The text with the edits of the sites; the sites must not conflict, as those of {@link #find} do not. */
@@ -181,6 +198,36 @@ public final class Rewrites {
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             walk(node.getChild(i));
+        }
+    }
+
+    // ---- this == other to this === other
+
+    private void walkEquals(ParseTree node, boolean inEquals) {
+        boolean inside = inEquals || node instanceof AxolotlParser.FunctionDeclContext function
+                && function.identifier().getText().equals("equals") && function.param().size() == 1;
+        if (inside && node instanceof AxolotlParser.EqualityContext equality) {
+            identitySites(equality);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            walkEquals(node.getChild(i), inside);
+        }
+    }
+
+    private void identitySites(AxolotlParser.EqualityContext equality) {
+        List<AxolotlParser.ComparisonContext> operands = equality.comparison();
+        List<Token> operators = new ArrayList<>();
+        for (int i = 1; i < equality.getChildCount(); i += 2) {
+            operators.add(((TerminalNode) equality.getChild(i)).getSymbol());
+        }
+        for (int i = 0; i < operators.size(); i++) {
+            Token operator = operators.get(i);
+            boolean leftThis = i == 0 && operands.get(0).getText().equals("this");
+            if ((operator.getType() == AxolotlParser.EQ || operator.getType() == AxolotlParser.NEQ)
+                    && (leftThis || operands.get(i + 1).getText().equals("this"))) {
+                sites.add(site(Kind.IDENTITY, "", operator, equality, end(operator), 0,
+                        List.of(new Edit(end(operator) - 1, end(operator), operator.getText().substring(1) + "="))));
+            }
         }
     }
 

@@ -152,6 +152,19 @@ class FormatterTest {
     }
 
     @Test
+    void spacesIdentityComparisons() {
+        formats("""
+                package app
+
+                fn f(a: String, b: String) -> Boolean = a===b&&a!==b||a==b
+                """, """
+                package app
+
+                fn f(a: String, b: String) -> Boolean = a === b && a !== b || a == b
+                """);
+    }
+
+    @Test
     void writesSpreadListsWithoutSpace() {
         formats("""
                 package app

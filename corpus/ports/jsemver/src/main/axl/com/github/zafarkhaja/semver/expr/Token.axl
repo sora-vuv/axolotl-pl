@@ -38,7 +38,7 @@ class Token(val type: Type, private val lexemeOrNull: String?, val position: Int
     val lexeme: String = lexemeOrNull ?: ""
 
     fn equals(other: Object?) -> Boolean {
-        if (this == other) {
+        if (this === other) {
             return true
         }
         if (other !is Token) {

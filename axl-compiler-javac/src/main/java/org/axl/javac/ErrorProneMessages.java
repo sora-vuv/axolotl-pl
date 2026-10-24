@@ -212,7 +212,8 @@ final class ErrorProneMessages {
                 yield CLASS_TYPE + (type.find() ? "use `" + type.group(1) + "` instead" : "use an interface, such as `List`");
             }
             case "ReturnAtTheEndOfVoidFunction" -> "the `return` at the end of this function is unnecessary";
-            case "VoidUsed" -> VOID_IS_NULL + ", so it holds nothing to use; remove it, or write `null` if that is meant";
+            case "VoidUsed" -> VOID_IS_NULL + ", so it holds nothing to use; write `null` in its place, or remove it (a parameter "
+                    + "of type `Void?` stays when a type argument of the supertype fixes it, so pass `null` on)";
             case "DereferenceWithNullBranch" -> "this value is null in some case, so it has no members to read; " + VOID_IS_NULL;
             case "StreamResourceLeak" -> streamLeak(text);
             default -> identityOrToString(message, text);

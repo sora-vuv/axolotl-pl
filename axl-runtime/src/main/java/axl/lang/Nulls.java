@@ -243,6 +243,8 @@ import org.jspecify.annotations.Nullable;
         }
         return a instanceof Boolean || a instanceof Character ? a.equals(b) : a == b;
     }
+    // `a === b`: Java's `==` on references, which Error Prone's ReferenceEquality reports in the generated code of the caller.
+    public static boolean identical(@Nullable Object a, @Nullable Object b) { return a == b; }
     private static boolean isFloating(Number n) { return n instanceof Double || n instanceof Float; }
     // `c ? a : b` with an Integer `a` and a Long `b` unboxes both; converting `a` first keeps a null.
     @Contract("!null -> !null")

@@ -2076,7 +2076,7 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < args.size(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
                 if (param != null) {
-                    checkTypeArgumentValue(args.get(i), param, written, type, owner, takes);
+                    checkTypeArgumentValue(args.get(i), param, written, type, owner, takes, isVisitorAccept(method));
                 }
             }
         }
@@ -2089,7 +2089,12 @@ final class NullChecker implements TaskListener {
             }
             DeclaredType owner = asSuper(typeOf(receiver), type);
             Map<Element, Shape> written = writtenBindings(type, owner, receiverBindings(receiver, field));
-            checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds");
+            checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds", false);
+        }
+
+        /** `accept(visitor, p)` of `TypeMirror`, `Element` and the like, which Java code calls with `null` for a `Void` visitor. */
+        private boolean isVisitorAccept(ExecutableElement method) {
+            return method.getSimpleName().contentEquals("accept") && method.getParameters().size() == 2;
         }
 
         /**
@@ -2098,11 +2103,15 @@ final class NullChecker implements TaskListener {
          * takes anything.
          */
         private void checkTypeArgumentValue(ExpressionTree value, TypeMirror type, Map<Element, Shape> written,
-                                            TypeElement declaring, DeclaredType owner, String takes) {
+                                            TypeElement declaring, DeclaredType owner, String takes, boolean visitor) {
             Shape wanted = openWildcards(type, shapeOf(type, written));
             if (type instanceof TypeVariable variable && !nullableAnnotated(variable) && !wanted.nullable()) {
+                // `null` has no `?.` or `!!`; a visitor of Java code, whose `Void` has no `?` to add, has `visit(x)`.
+                String fix = unwrap(value).getKind() != Tree.Kind.NULL_LITERAL ? "add `?` to the type argument or " + FIX
+                        : visitor ? "add `?` to the `Void` of the visitor's supertype, or call `visitor.visit(x)`, which passes null itself"
+                        : "add `?` to the type argument";
                 report(value, origin(value), false, describe(value) + ", but " + takes
-                        + " a type argument written without `?` here; add `?` to the type argument or " + FIX);
+                        + " a type argument written without `?` here; " + fix);
             }
             TypeMirror seen = type instanceof TypeVariable variable ? writtenType(declaring, owner, variable) : type;
             if (!(unwrap(value) instanceof LambdaExpressionTree) && !(unwrap(value) instanceof MemberReferenceTree)
@@ -3515,13 +3524,13 @@ final class NullChecker implements TaskListener {
         return null;
     }
 
-    /** The shape of a value of the type seen as its supertype that the target class declares. */
+    /**
+     * The shape of a value of the type seen as its supertype that the target class declares. The supertypes are read from the
+     * declarations, not from {@code Types.directSupertypes}, which leaves out the `?` of a type argument written in an
+     * {@code extends} clause, as in {@code class V : SimpleTypeVisitor8<String, Void?>()}.
+     */
     private Shape shapeAs(Shape shape, TypeMirror type, TypeElement target) {
         if (!(type instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)) {
-            return Shape.NONE;
-        }
-        DeclaredType generic = asSuper(element.asType(), target);
-        if (generic == null) {
             return Shape.NONE;
         }
         Map<Element, Shape> bindings = new HashMap<>();
@@ -3529,7 +3538,36 @@ final class NullChecker implements TaskListener {
         for (int i = 0; i < params.size(); i++) {
             bindings.put(params.get(i), shape.arg(i));
         }
-        return new Shape(shape.nullable(), shapeOf(generic, bindings).args());
+        Shape found = shapeUp(element, bindings, target, new HashSet<>());
+        return found == null ? Shape.NONE : new Shape(shape.nullable(), found.args());
+    }
+
+    /** The type arguments of the target as the element declares them, with the shapes of its type variables; null if it is no supertype. */
+    private Shape shapeUp(TypeElement element, Map<Element, Shape> bindings, TypeElement target, Set<Element> visited) {
+        if (element.equals(target)) {
+            return new Shape(false, element.getTypeParameters().stream().map(v -> bindings.getOrDefault(v, Shape.NONE)).toList());
+        }
+        if (!visited.add(element)) {
+            return null;
+        }
+        List<TypeMirror> parents = new ArrayList<>(element.getInterfaces());
+        parents.addFirst(element.getSuperclass());
+        for (TypeMirror parent : parents) {
+            if (!(parent instanceof DeclaredType declaredParent) || !(declaredParent.asElement() instanceof TypeElement above)) {
+                continue;
+            }
+            Map<Element, Shape> next = new HashMap<>();
+            List<? extends TypeParameterElement> aboveParams = above.getTypeParameters();
+            List<? extends TypeMirror> given = declaredParent.getTypeArguments();
+            for (int i = 0; i < aboveParams.size() && i < given.size(); i++) {
+                next.put(aboveParams.get(i), shapeOf(given.get(i), bindings));
+            }
+            Shape found = shapeUp(above, next, target, visited);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     /** The shape of a type, with the given shapes for its type variables. */

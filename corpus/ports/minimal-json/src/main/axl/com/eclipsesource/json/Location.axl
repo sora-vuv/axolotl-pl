@@ -8,7 +8,7 @@ class Location(val offset: Int, val line: Int, val column: Int) {
     fn hashCode() -> Int = offset
 
     fn equals(obj: Object?) -> Boolean {
-        if (this == obj) {
+        if (this === obj) {
             return true
         }
         if (obj == null || getClass() != obj.getClass()) {

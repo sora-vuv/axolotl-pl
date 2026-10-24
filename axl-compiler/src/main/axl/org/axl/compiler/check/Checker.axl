@@ -34,6 +34,7 @@ val RETURN_TRY: String =
     "`return try e` makes no sense: `try` unwraps the value, but the function returns `Result`; write `return e`"
 val TRY_NEEDS_RESULT: String = "`try` can only be used in a function that returns `Result`"
 
+private val TEMPLATE_NAME: Pattern = Pattern.compile("(?<!\\\\)\\$([A-Za-z_]\\w*)")
 private val STAGES_WITH_LAMBDA: Set<String> = Set.of("filter", "map", "flatMap", "peek", "mapResult", "forEach",
     "anyMatch", "allMatch", "noneMatch", "groupBy")
 private val STAGES_WITH_ARGUMENT: Set<String> = Set.of("limit", "skip")
@@ -1197,16 +1198,45 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
     private fn equality(e: Expr.Binary) {
-        if (e.op != "==" && e.op != "!=") {
+        val identity = e.op == "===" || e.op == "!=="
+        if (e.op != "==" && e.op != "!=" && !identity) {
+            return
+        }
+        if (!identity && comparesThisInEquals(e)) {
+            val same = if (e.op == "==") "===" else "!=="
+            error(e.pos, ErrorCode.SYNTAX, "in `fn equals`, `" + e.op + "` on `this` would call `equals` again; write `" + same +
+                "` to test whether it is the same object")
             return
         }
         val inference = TypeInference(file, knownTypes(true), siblings)
         inference.classes = classes
         val equality = Equality(file, siblings, classes, openTypeParams)
+        if (identity) {
+            if (equality.hasNoIdentity(e.left, inference.of(e.left), e.right, inference.of(e.right))) {
+                val plain = e.op.substring(0, 2)
+                error(e.pos, ErrorCode.SYNTAX, "`" + e.op + "` tests whether two references are the same object, which a number, " +
+                    "a boolean or a character is not; write `" + plain + "`")
+            }
+            return
+        }
         val problem = equality.problem(e.op, e.left, inference.of(e.left), e.right, inference.of(e.right))
         if (problem != null) {
             error(e.pos, ErrorCode.SYNTAX, problem)
         }
+    }
+
+    /** `this == other` or `other == this` in a function `equals(o)`. */
+    private fn comparesThisInEquals(e: Expr.Binary) -> Boolean {
+        val f = current
+        if (f == null || f.name != "equals" || f.params.size() != 1) {
+            return false
+        }
+        return isThis(e.left) || isThis(e.right)
+    }
+
+    private fn isThis(e: Expr) -> Boolean {
+        val inner = unparenthesized(e)
+        return inner is Expr.Name && inner.name == "this"
     }
 
     private fn local(stmt: Stmt.Local) {
@@ -1602,7 +1632,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn expr(e: Expr) {
         when (e) {
-            is Expr.Literal -> { }
+            is Expr.Literal -> template(e)
             is Expr.Name -> name(e)
             is Expr.Member -> {
                 if (e.safe) {
@@ -1677,6 +1707,33 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (item in list) {
             expr(item)
         }
+    }
+
+    /**
+     * Kotlin's `"Hello, $name"` where `name` is a value here. Other text with a `$` is meant as it is: the formats of
+     * JavaPoet and shell text, `"package $L;"`, `"$1"`.
+     */
+    private fn template(e: Expr.Literal) {
+        if (!e.text.startsWith("\"")) {
+            return
+        }
+        val words = TEMPLATE_NAME.matcher(e.text)
+        while (words.find()) {
+            if (isValue(words.group(1)!!)) {
+                diagnostics.add(AxlDiagnostic.warning(file.path, e.pos.line, e.pos.column, ErrorCode.SYNTAX,
+                    "Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `\"value is \" + x`"))
+                return
+            }
+        }
+    }
+
+    /** Whether the name is a local, a parameter, a field or a top-level `val` here. */
+    private fn isValue(name: String) -> Boolean {
+        val symbol = scope.lookup(name)
+        if (symbol == null || symbol.kind == Kind.IMPORTED) {
+            return false
+        }
+        return symbol.kind != Kind.TOP_LEVEL || (file.decls |> anyMatch { d -> d is Decl.Value && d.name == name })
     }
 
     private fn name(e: Expr.Name) {

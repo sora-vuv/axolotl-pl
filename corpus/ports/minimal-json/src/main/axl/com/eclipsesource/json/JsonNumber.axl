@@ -26,7 +26,7 @@ class JsonNumber(private val text: String) : NumberValue() {
     fn hashCode() -> Int = string.hashCode()
 
     fn equals(object: Object?) -> Boolean {
-        if (this == object) {
+        if (this === object) {
             return true
         }
         if (object == null || getClass() != object.getClass()) {

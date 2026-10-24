@@ -2,6 +2,7 @@ package org.axl.compiler.gen
 
 import java.math.BigInteger
 import java.util.ArrayList
+import java.util.Collection
 import java.util.Collections
 import java.util.HashMap
 import java.util.HashSet
@@ -31,6 +32,7 @@ import org.axl.compiler.ast.Expr.Unary
 import org.axl.compiler.ast.Import
 import org.axl.compiler.ast.Pos
 import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.check.Equality.Operand
 import org.axl.compiler.check.Implementations.Overridable
 import org.axl.compiler.check.Implementations.RequiredMethod
 import org.axl.compiler.ast.Stmt
@@ -195,7 +197,7 @@ class Generator(
     var nullableVariables: Set<String> = Set.of()
     // Those of the function being emitted, with the class's.
     var functionVariables: Set<String> = Set.of()
-    // Whether the function being emitted is an `equals`, where `this == other` tests identity, as it would never end otherwise.
+    // Whether the function being emitted is an `equals`, where `this === other` stays Java's `==`, which Error Prone accepts there.
     var inEquals: Boolean = false
     // Whether frameworks may subclass the class whose methods are being emitted, see Frameworks.
     var inOpenClass: Boolean = false
@@ -793,7 +795,7 @@ class Generator(
         }
         val access = if (classDecl.privateConstructor) "private " else "public "
         em.line(line, annotations(classDecl.constructorAnnotations) + access + classDecl.name + "(" +
-            String.join(", ", params) + ") {")
+            String.join(", ", params) + ")" + throwsClause(declaredThrows(classDecl.constructorAnnotations)) + " {")
         em.indent()
         val unchecked = LinkedHashSet<String>()
         val superArgs = classDecl.superArgs
@@ -843,7 +845,8 @@ class Generator(
             val safe = rest != null && !reifiable(Decl.elementType(rest), typeParams)
             emitDoc(k.pos, List.of())
             em.line(start, annotations(k.annotations) + (if (safe) "@SafeVarargs " else "") + visibility + name + "(" +
-                parameters(k.params, start, Set.of(), if (rest == null) null else rest.name) + ") {")
+                parameters(k.params, start, Set.of(), if (rest == null) null else rest.name) + ")" +
+                throwsClause(declaredThrows(k.annotations)) + " {")
             em.indent()
             resetCounters()
             localTypes.clear()
@@ -1230,7 +1233,8 @@ class Generator(
                 val rest = if (method.vararg) method.params.getLast().name else null
                 emitDoc(method.pos, List.of())
                 em.line(method.pos.line, annotations(method.annotations) + typeParams(method.typeParams) + resultType + " " +
-                    method.name + "(" + parameters(method.params, method.pos.line, Set.of(), rest) + ");")
+                    method.name + "(" + parameters(method.params, method.pos.line, Set.of(), rest) + ")" +
+                    throwsClause(declaredThrows(method.annotations)) + ";")
             }
         }
         emitDefaultMethods(iface)
@@ -1472,15 +1476,61 @@ class Generator(
         if (Frameworks.isTestMethod(file, f.annotations)) {
             return " throws Exception"
         }
+        val declared = declaredThrows(f.annotations)
         if (!f.isPrivate) {
             val allowed = options.references().get(file.packageName ?: "")?.get(f.name)
             if (allowed != null && !overrides && !inInterface && (f.exprBody != null || f.body != null)) {
                 referred.put(f.name, allowed)
             }
-            return ""
+            return throwsClause(declared)
         }
         val thrown = referenceThrows.get(f.name)
-        return if (thrown == null) "" else " throws " + String.join(", ", thrown)
+        val all = LinkedHashSet<String>(declared)
+        if (thrown != null) {
+            all.addAll(thrown)
+        }
+        return throwsClause(all)
+    }
+
+    private fn throwsClause(names: Collection<String>) -> String = if (names.isEmpty()) "" else " throws " + String.join(", ", names)
+
+    /**
+     * The classes of `@Throws(IOException.class)` or `@Throws({ IOException.class, SQLException.class })`, which the Java
+     * signature declares so that Java callers can catch them. The annotation stays in the Java, where javac checks its classes.
+     */
+    private fn declaredThrows(annotations: List<Decl.Annotation>) -> List<String> {
+        val result = ArrayList<String>()
+        for (a in annotations) {
+            if (isThrowsAnnotation(a)) {
+                for (arg in a.args) {
+                    collectThrown(arg, result)
+                }
+            }
+        }
+        return result
+    }
+
+    private fn collectThrown(arg: Decl.AnnotationArg, out: List<String>) {
+        val value = arg.value
+        if (value is Expr.ClassLiteral) {
+            val name = Expr.pathName(value.target)
+            val thrown = if (name == null) null else javaType(TypeRef(value.pos, name, List.of(), false, List.of()))
+            if (thrown != null && !out.contains(thrown)) {
+                out.add(thrown)
+            }
+        }
+        for (element in arg.elements) {
+            collectThrown(element, out)
+        }
+    }
+
+    /** `axl.lang.Throws`, unless the file has a `Throws` of its own. */
+    private fn isThrowsAnnotation(a: Decl.Annotation) -> Boolean {
+        if (a.name == "axl.lang.Throws") {
+            return true
+        }
+        return a.name == "Throws" && (file.imports |> noneMatch { i -> i.kind == Import.Kind.TYPE && i.simpleName() == "Throws" }) &&
+            (file.decls |> noneMatch { d -> d.name == "Throws" })
     }
 
     /**
@@ -1720,7 +1770,7 @@ class Generator(
      */
     private fn functionsCalled(owner: String?, name: String, arity: Int, methods: List<Decl.Function>) -> List<Decl.Function>? {
         if (owner == null) {
-            val own = methods |> filter { m -> m.name == name && m.params.size() == arity }
+            val own = methods |> filter { m -> m.name == name && Decl.takes(m, arity) }
             if (!own.isEmpty()) {
                 return own
             }
@@ -1765,7 +1815,7 @@ class Generator(
         val own = source.className.equals(file.className) && samePackage(source)
         val result = ArrayList<Decl.Function>()
         for (decl in source.decls) {
-            if (decl is Decl.Function && decl.name.equals(name) && decl.params.size() == arity && (own || !decl.isPrivate)) {
+            if (decl is Decl.Function && decl.name.equals(name) && Decl.takes(decl, arity) && (own || !decl.isPrivate)) {
                 result.add(decl)
             }
         }
@@ -3486,9 +3536,6 @@ class Generator(
         if (b.op != "==" && b.op != "!=") {
             return false
         }
-        if (inEquals && (isName(b.left, "this") || isName(b.right, "this"))) {
-            return false
-        }
         val equality = equality()
         val left = equality.operand(b.left, comparedType(b.left))
         return equality.byValue(left, equality.operand(b.right, comparedType(b.right)))
@@ -3530,7 +3577,26 @@ class Generator(
             val same = joined("Nulls.same(" + left, ", ", right, startLine(b.left), startLine(b.right)) + ")"
             return if (b.op == "==") same else "!" + same
         }
+        if (b.op == "===" || b.op == "!==") {
+            return identity(b, left, right)
+        }
         return joined(left, " " + b.op + " ", right, startLine(b.left), startLine(b.right))
+    }
+
+    /**
+     * `a === b` is Java's `==` on references. A call keeps Error Prone's ReferenceEquality, which reports `==` on values that
+     * have an `equals` even through a cast, from reporting what is meant; it does not report an enum constant, nor
+     * `this == other` in `equals`.
+     */
+    private fn identity(b: Expr.Binary, left: String, right: String) -> String {
+        val equality = equality()
+        val enumeration = equality.operand(b.left, comparedType(b.left)) == Operand.ENUM ||
+            equality.operand(b.right, comparedType(b.right)) == Operand.ENUM
+        if (enumeration || (inEquals && (isName(b.left, "this") || isName(b.right, "this")))) {
+            return joined(left, if (b.op == "===") " == " else " != ", right, startLine(b.left), startLine(b.right))
+        }
+        val same = joined("Nulls.identical(" + left, ", ", right, startLine(b.left), startLine(b.right)) + ")"
+        return if (b.op == "===") same else "!" + same
     }
 
     /**

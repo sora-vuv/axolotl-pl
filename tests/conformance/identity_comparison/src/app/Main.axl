@@ -1,0 +1,44 @@
+package app
+
+// `===` and `!==` are Java's `==` and `!=` on references; `==` compares values.
+private val NO_PACKAGE: String = String()
+
+fn isUnset(packageName: String) -> Boolean = packageName === NO_PACKAGE
+
+enum Level { LOW, HIGH }
+
+data class Point(val x: Int, val y: Int)
+
+class Name(val text: String) {
+    fn equals(other: Object?) -> Boolean {
+        if (this === other) {
+            return true
+        }
+        return other is Name && text == other.text
+    }
+
+    fn hashCode() -> Int = text.hashCode()
+
+    fn sameAs(that: Name) -> Boolean = that === this
+}
+
+fn main() {
+    println(isUnset(""))
+    println(isUnset(NO_PACKAGE))
+    val a = Name("a")
+    val b = Name("a")
+    println(a === a)
+    println(a === b)
+    println(a !== b)
+    println(a == b)
+    println(a.sameAs(b))
+    val p = Point(1, 2)
+    val q = Point(1, 2)
+    println(p === q)
+    println(p == q)
+    val n: String? = null
+    println(n === null)
+    println(n !== null)
+    println(Level.LOW === Level.LOW)
+    println(Level.LOW !== Level.HIGH)
+}

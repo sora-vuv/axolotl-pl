@@ -326,7 +326,7 @@ conjunction
     ;
 
 equality
-    : comparison ((EQ | NEQ) comparison)*
+    : comparison ((EQ | NEQ | IDENTICAL | NOT_IDENTICAL) comparison)*
     ;
 
 comparison
@@ -505,6 +505,8 @@ LPAREN         : '(';
 RPAREN         : ')';
 LBRACE         : '{';
 RBRACE         : '}';
+IDENTICAL      : '===';
+NOT_IDENTICAL  : '!==';
 EQ             : '==';
 NEQ            : '!=';
 LE             : '<=';
