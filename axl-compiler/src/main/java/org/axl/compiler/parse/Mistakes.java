@@ -355,6 +355,10 @@ final class Mistakes {
             return next.getCharPositionInLine() > 0
                     ? new Placed(next, "missing `{` at the end of line " + previous.getLine(), true) : null;
         }
+        // A line of a parameter list that ends in `,` is complete; the parameter after it may be the one that lacks `val`.
+        if (previous.getType() == AxolotlLexer.COMMA && enclosingParen(tokens, previous) != null) {
+            return null;
+        }
         Token declared = first.getType() == AxolotlLexer.PRIVATE ? SourceParser.nextToken(tokens, first) : first;
         boolean declaration = declared.getType() == AxolotlLexer.VAR || declared.getType() == AxolotlLexer.VAL;
         if (!declaration || lineHas(tokens, first.getLine(), AxolotlLexer.ASSIGN) || !lineHas(tokens, first.getLine(), AxolotlLexer.COLON)) {
