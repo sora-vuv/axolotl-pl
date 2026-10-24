@@ -5,3 +5,5 @@ AXL001 app/Main.axl:9:26: error: labels are for Axolotl declarations only, and `
 AXL001 app/Main.axl:10:22: error: labels are for Axolotl declarations only, and `max` is a Java method; leave out `a =`
 AXL001 app/Main.axl:11:31: error: labels are for Axolotl declarations only, and `ArrayList` is a Java constructor; leave out `initialCapacity =`
 AXL001 app/Main.axl:12:28: error: labels are for Axolotl declarations only, and `valueOf` is a Java method; leave out `value =`
+AXL001 app/Main.axl:13:16: error: labels are for Axolotl declarations only, and `Ok` takes its value without one; leave out `value =`
+AXL001 app/Main.axl:14:17: error: labels are for Axolotl declarations only, and `Err` takes its error without one; leave out `error =`

@@ -1788,6 +1788,14 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     " =`");
             return;
         }
+        if (c.target() == null && (c.name().equals("Ok") || c.name().equals("Err"))) {
+            error(first.pos(), ErrorCode.SYNTAX, "labels are for Axolotl declarations only, and `" + c.name() + "` takes its " +
+                    ((c.name().equals("Ok") ? "value" : "error")) +
+                    " without one; leave out `" +
+                    first.name() +
+                    " =`");
+            return;
+        }
         error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
                 "cannot be checked; give the value it is called on a type, or leave out the labels");
     }
