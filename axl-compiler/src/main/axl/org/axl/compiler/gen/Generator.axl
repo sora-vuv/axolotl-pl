@@ -3740,15 +3740,24 @@ class Generator(
 
     /** `Character` has no primitive in Axolotl, so two of them are compared by value, as unwrapped numbers are. */
     private fn bothCharacters(b: Expr.Binary) -> Boolean {
-        val left = typeOf(b.left)
-        val right = typeOf(b.right)
+        val left = receiverType(b.left)
+        val right = receiverType(b.right)
         return left != null && right != null && left.name == "Character" && right.name == "Character"
     }
 
     private fn isUnwrapped(e: Expr) -> Boolean {
         val inner = withoutParens(e)
         return inner is Expr.Try || inner is Expr.Elvis || inner is Expr.NotNull
-            || (inner is Expr.Name && boxedLocals.contains(inner.name))
+            || (inner is Expr.Name && (boxedLocals.contains(inner.name) || isBoxedElement(inner.name)))
+    }
+
+    /**
+     * The variable of a loop over a collection, a parameter of a pipe stage's lambda and a lambda parameter written with a
+     * number type: Java holds them as boxes, which `==` would compare as objects.
+     */
+    private fn isBoxedElement(name: String) -> Boolean {
+        val element = elementTypes.get(name)
+        return element != null && !element.nullable && PRIMITIVE_NAMES.containsKey(element.name)
     }
 
     /** `xs.get(0)` on a `List<Int>`: a method whose result is a type variable gives the box, `Integer`, in Java. */

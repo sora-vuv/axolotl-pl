@@ -3615,14 +3615,22 @@ import org.axl.compiler.check.Whens;
     }
     /** `Character` has no primitive in Axolotl, so two of them are compared by value, as unwrapped numbers are. */
     private boolean bothCharacters(Expr.Binary b) {
-        final var left = typeOf(b.left());
-        final var right = typeOf(b.right());
+        final var left = receiverType(b.left());
+        final var right = receiverType(b.right());
         return left != null && right != null && left.name().equals("Character") && right.name().equals("Character");
     }
     private boolean isUnwrapped(Expr e) {
         final var inner = withoutParens(e);
         return inner instanceof Expr.Try inner$1 || inner instanceof Expr.Elvis inner$2 || inner instanceof Expr.NotNull inner$3 ||
-                (inner instanceof Expr.Name inner$4 && boxedLocals.contains(inner$4.name()));
+                (inner instanceof Expr.Name inner$4 && (boxedLocals.contains(inner$4.name()) || isBoxedElement(inner$4.name())));
+    }
+    /**
+     * The variable of a loop over a collection, a parameter of a pipe stage's lambda and a lambda parameter written with a
+     * number type: Java holds them as boxes, which `==` would compare as objects.
+     */
+    private boolean isBoxedElement(String name) {
+        final var element = elementTypes.get(name);
+        return element != null && !element.nullable() && PRIMITIVE_NAMES.containsKey(element.name());
     }
     /** `xs.get(0)` on a `List<Int>`: a method whose result is a type variable gives the box, `Integer`, in Java. */
     private boolean isBoxedResult(Expr e) {

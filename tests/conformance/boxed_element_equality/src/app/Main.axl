@@ -1,0 +1,49 @@
+package app
+
+import java.util.List
+import java.util.function.BiPredicate
+import java.util.function.Predicate
+
+// Elements of a collection and typed lambda parameters are boxes in Java: `==` on two of them calls `equals`.
+fn common(xs: List<Int>, ys: List<Int>) -> Boolean {
+    for (a in xs) {
+        for (b in ys) {
+            if (a == b) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+fn differing(xs: List<Long>, ys: List<Long>) -> Int {
+    var n = 0
+    for (a in xs) {
+        for (b in ys) {
+            if (a != b) {
+                n += 1
+            }
+        }
+    }
+    return n
+}
+
+fn inPipe(xs: List<Int>, ys: List<Int>) -> Long =
+    xs |> filter { x -> ys |> anyMatch { y -> x == y } } |> count
+
+fn same() -> BiPredicate<Int, Int> = { a: Int, b: Int -> a == b }
+
+fn sameCharacters() -> BiPredicate<Character, Character> = { a: Character, b: Character -> a == b }
+
+fn equalTo(c: Character) -> Predicate<Character> = { x: Character -> x == c }
+
+fn main() {
+    println(common(List.of(1000, 2000), List.of(3000, 2000)))
+    println(common(List.of(1000), List.of(2000)))
+    println(differing(List.of(5000L, 6000L), List.of(5000L)))
+    println(inPipe(List.of(300, 400, 500), List.of(400, 500, 600)))
+    println(same().test(1000, 1000))
+    println(sameCharacters().test('я', 'я'))
+    println(equalTo('я').test('я'))
+    println(equalTo('я').test('ю'))
+}
