@@ -443,6 +443,12 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             }
             return (java.util.Objects.equals(name, "charAt") ? simple("Character", pos) : null);
         }
+        if (owner.equals("Stream") && STREAM_KEEPS.contains(name)) {
+            return (receiver.args().size() == 1 ? nonNull(receiver) : null);
+        }
+        if (owner.equals("Optional") && java.util.Objects.equals(name, "filter")) {
+            return (receiver.args().size() == 1 ? nonNull(receiver) : null);
+        }
         if (COLLECTIONS.contains(owner)) {
             if (java.util.Objects.equals(name, "stream") && arity == 0) {
                 return (receiver.args().size() == 1 ? new TypeRef(pos, STREAM, receiver.args(), false, List.of()) : null);
@@ -644,6 +650,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private static final Set<String> STRING_BOOLEANS = Set.of("isEmpty", "isBlank", "startsWith", "endsWith", "contains", "equalsIgnoreCase",
             "matches", "contentEquals");
     private static final Set<String> COLLECTIONS = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Collection");
+    private static final Set<String> STREAM_KEEPS = Set.of("filter", "sorted", "distinct", "limit", "skip", "peek", "takeWhile", "dropWhile");
     private static final Set<String> MAPS = Set.of("Map", "HashMap", "LinkedHashMap", "TreeMap", "ConcurrentHashMap");
     private static final Set<String> MATH_DOUBLES = Set.of("sqrt", "pow", "floor", "ceil", "random", "log", "log10", "exp", "sin", "cos", "tan",
             "atan2", "hypot", "cbrt", "rint", "toRadians", "toDegrees");

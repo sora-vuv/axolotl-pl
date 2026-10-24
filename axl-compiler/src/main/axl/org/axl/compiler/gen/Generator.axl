@@ -18,6 +18,7 @@ import java.util.function.Supplier
 import org.axl.compiler.GeneratedUnit
 import org.axl.compiler.JavaClasses.ClassShape
 import org.axl.compiler.JavaClasses.Signature
+import org.axl.compiler.JavaClasses.TypeTerm
 import org.axl.compiler.JavaTypes
 import org.axl.compiler.LineMap
 import org.axl.compiler.Options
@@ -265,6 +266,9 @@ class Generator(
     var readsCopies: Boolean = false
     // The values of the `if`s that end branches of a `when`, `if (c) { a } else { b }`, with what the `when` does with them.
     val ifTails: IdentityHashMap<Stmt, WhenForm> = IdentityHashMap<Stmt, WhenForm>()
+    // The types that the signatures of Java methods give the parameters of the lambdas passed to them, where the parameter
+    // is not written with a type: for each parameter, null where they do not say (see typeJavaLambdas).
+    val javaLambdaTypes: IdentityHashMap<Expr.Lambda, List<TypeRef?>> = IdentityHashMap<Expr.Lambda, List<TypeRef?>>()
 
     fn emitFile() {
         val packageName = file.packageName ?: ""
@@ -3176,7 +3180,10 @@ class Generator(
         is Expr.Name -> nameCode(e, inLambda)
         is Expr.Member -> chainCode(deconstructed(flattened(e)), inLambda)
         is Expr.Call -> callExpr(e, inLambda)
-        is Expr.GenericNew -> genericNew(e, argsCode(e.args, inLambda, e.pos.line))
+        is Expr.GenericNew -> {
+            typeConstructorLambdas(e)
+            genericNew(e, argsCode(e.args, inLambda, e.pos.line))
+        }
         is Expr.MethodRef -> heldQualifier(e.target, e.name, exprIn(e.target, inLambda)) + "::" + e.name
         is Expr.ClassLiteral -> classLiteral(e)
         is Expr.NotNull -> "java.util.Objects.requireNonNull(" + exprIn(e.target, inLambda) + ")"
@@ -3250,6 +3257,7 @@ class Generator(
             return "new " + exprIn(target, inLambda) + "." + c.name + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
         }
         if (target != null) {
+            typeJavaLambdas(c)
             val chain = deconstructed(flattened(c))
             val stored = storedType
             if (stored != null && isResultType(stored) && c == storedValue) {
@@ -4894,12 +4902,148 @@ class Generator(
         for (name in hidden) {
             localTypes.put(name, null)
         }
-        val code = withTypedParams(l.params, { -> lambdaCodeIn(l) })
+        val code = withJavaTypes(l, { -> withTypedParams(l.params, { -> lambdaCodeIn(l) }) })
         for (name in hidden) {
             localTypes.remove(name)
         }
         lambdaDepth -= 1
         return code
+    }
+
+    /** Runs emit with the types that a Java method gives the parameters of a lambda known. */
+    private fn withJavaTypes(l: Expr.Lambda, emit: Supplier<String>) -> String {
+        val types = javaLambdaTypes.get(l)
+        if (types == null) {
+            return emit.get()
+        }
+        val names = if (analysis.implicitIt.contains(l)) List.of("it") else l.params |> map { p -> p.name }
+        return withJavaType(names, types, 0, emit)
+    }
+
+    private fn withJavaType(names: List<String>, types: List<TypeRef?>, index: Int, emit: Supplier<String>) -> String {
+        if (index == names.size()) {
+            return emit.get()
+        }
+        return withElement(names.get(index), types.get(index), { -> withJavaType(names, types, index + 1, emit) })
+    }
+
+    /**
+     * The lambdas without written parameter types in the calls of a chain get the types of the parameters of the functional
+     * interface that the Java method expects, with the type arguments of the receiver: `users.stream().anyMatch({ u -> ... })`
+     * takes a `User`. The receiver is a value whose type the code tells, and the methods are those of that name and number
+     * of arguments that take a functional interface of that many parameters there; when they disagree, or the type argument
+     * is not known, the parameter stays untyped. The types are nullable: Java does not say whether a value is null.
+     */
+    private fn typeJavaLambdas(e: Expr) {
+        if (e is Expr.Call) {
+            val target = e.target
+            if (target != null) {
+                typeCallLambdas(e.name, e.args, target)
+                typeJavaLambdas(target)
+            }
+        } else if (e is Expr.Member) {
+            typeJavaLambdas(e.target)
+        }
+    }
+
+    /** `TreeMap<String, Int>({ a, b -> ... })`: the type arguments are written. */
+    private fn typeConstructorLambdas(g: Expr.GenericNew) {
+        if (!g.typeArgs.isEmpty()) {
+            typeLambdasOf("<init>", g.args, TypeRef(g.pos, g.type, g.typeArgs, false, List.of()))
+        }
+    }
+
+    private fn typeCallLambdas(name: String, args: List<Expr>, target: Expr) {
+        if (isStaticName(target) || !(args |> anyMatch { a -> isUntypedLambda(withoutParens(a)) })) {
+            return
+        }
+        val receiver = receiverType(target)
+        if (receiver != null) {
+            typeLambdasOf(name, args, receiver)
+        }
+    }
+
+    private fn isUntypedLambda(a: Expr) -> Boolean = a is Expr.Lambda && !javaLambdaTypes.containsKey(a) &&
+        (analysis.implicitIt.contains(a) || (a.params |> anyMatch { p -> p.type == null }))
+
+    private fn typeLambdasOf(name: String, args: List<Expr>, receiver: TypeRef) {
+        if (receiver.args.isEmpty() || buildType(receiver.name) != null) {
+            return
+        }
+        val library = Libraries.classNamed(file, options.classes(), receiver.name)
+        if (library == null) {
+            return
+        }
+        var index = 0
+        while (index < args.size()) {
+            val lambda = withoutParens(args.get(index))
+            if (lambda is Expr.Lambda && isUntypedLambda(lambda)) {
+                val count = if (analysis.implicitIt.contains(lambda)) 1 else lambda.params.size()
+                val functions = options.classes().lambdaParameters(library.name, name, args.size(), index, count)
+                if (!functions.isEmpty()) {
+                    javaLambdaTypes.put(lambda, parameterTypes(lambda, functions, receiver, count))
+                }
+            }
+            index += 1
+        }
+    }
+
+    /** The type of each parameter that every method agrees on, in the receiver's type arguments; null for one that is written. */
+    private fn parameterTypes(lambda: Expr.Lambda, functions: List<List<TypeTerm>>, receiver: TypeRef, count: Int) -> List<TypeRef?> {
+        val result = ArrayList<TypeRef?>()
+        var i = 0
+        while (i < count) {
+            val written = !analysis.implicitIt.contains(lambda) && lambda.params.get(i).type != null
+            var agreed: TypeRef? = null
+            var first = true
+            for (function in functions) {
+                val type = if (written) null else termType(function.get(i), receiver)
+                if (first) {
+                    agreed = type
+                } else if (agreed != null && (type == null || !sameRef(agreed, type))) {
+                    agreed = null
+                }
+                first = false
+            }
+            result.add(agreed)
+            i += 1
+        }
+        return result
+    }
+
+    /** The type that a parameter of the function has, nullable; a type parameter of the class is a type argument of the receiver. */
+    private fn termType(term: TypeTerm, receiver: TypeRef) -> TypeRef? {
+        val type = termArgument(term, receiver)
+        return if (type == null || type.name.equals(TypeRef.ANY)) null else TypeRef(type.pos, type.name, type.args, true, type.annotations)
+    }
+
+    private fn termArgument(term: TypeTerm, receiver: TypeRef) -> TypeRef? {
+        if (term.parameter >= 0) {
+            return if (term.parameter < receiver.args.size()) receiver.args.get(term.parameter) else null
+        }
+        val any = TypeRef(receiver.pos, TypeRef.ANY, List.of(), false, List.of())
+        if (term.isUnknown()) {
+            return any
+        }
+        val args = ArrayList<TypeRef>()
+        for (argument in term.arguments) {
+            args.add(termArgument(argument, receiver) ?: any)
+        }
+        return TypeRef(receiver.pos, term.name, args, false, List.of())
+    }
+
+    private fn sameRef(a: TypeRef, b: TypeRef) -> Boolean {
+        if (!a.name.equals(b.name) || a.nullable != b.nullable || a.args.size() != b.args.size()) {
+            return false
+        }
+        var i = 0
+        while (i < a.args.size()) {
+            if (!sameRef(a.args.get(i), b.args.get(i))) {
+                return false
+            }
+            i += 1
+        }
+        return true
     }
 
     /** Runs emit with the written types of a lambda's parameters known. */
@@ -5147,6 +5291,7 @@ class Generator(
             passArraysToConstructor(c)
             return Lifted(callCode(c, codes(operands(line, c.args))), false)
         }
+        typeJavaLambdas(c)
         return chainLifted(line, deconstructed(flattened(c)))
     }
 

@@ -19,6 +19,7 @@ import java.util.function.Supplier;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.JavaClasses.ClassShape;
 import org.axl.compiler.JavaClasses.Signature;
+import org.axl.compiler.JavaClasses.TypeTerm;
 import org.axl.compiler.JavaTypes;
 import org.axl.compiler.LineMap;
 import org.axl.compiler.Options;
@@ -136,6 +137,7 @@ import org.axl.compiler.check.Whens;
     public boolean valueStage;
     public boolean readsCopies;
     public final IdentityHashMap<Stmt, WhenForm> ifTails;
+    public final IdentityHashMap<Expr.Lambda, List<@Nullable TypeRef>> javaLambdaTypes;
     public Generator(SourceFile file, Analysis analysis, Options options, Map<String, String> valueTypes, Map<String, TypeRef> propertyTypes, Set<String> probed) {
         Nulls.param(file, "file");
         Nulls.param(analysis, "analysis");
@@ -213,6 +215,7 @@ import org.axl.compiler.check.Whens;
         this.valueStage = false;
         this.readsCopies = false;
         this.ifTails = new IdentityHashMap<Stmt, WhenForm>();
+        this.javaLambdaTypes = new IdentityHashMap<Expr.Lambda, List<@Nullable TypeRef>>();
     }
     public void emitFile() {
         final var packageName = Nulls.or(file.packageName(), () -> "");
@@ -3036,6 +3039,7 @@ import org.axl.compiler.check.Whens;
                 return callExpr(e$4, inLambda);
             }
             case Expr.GenericNew e$5 -> {
+                typeConstructorLambdas(e$5);
                 return genericNew(e$5, argsCode(e$5.args(), inLambda, e$5.pos().line()));
             }
             case Expr.MethodRef e$6 -> {
@@ -3132,6 +3136,7 @@ import org.axl.compiler.check.Whens;
             return "new " + exprIn(target, inLambda) + "." + c.name() + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
         }
         if (target != null) {
+            typeJavaLambdas(c);
             final var chain = deconstructed(flattened(c));
             final var stored = storedType;
             if (stored != null && isResultType(stored) && c.equals(storedValue)) {
@@ -4657,12 +4662,139 @@ import org.axl.compiler.check.Whens;
         for (final var name : hidden) {
             localTypes.put(name, null);
         }
-        final var code = withTypedParams(l.params(), () -> lambdaCodeIn(l));
+        final var code = withJavaTypes(l, () -> withTypedParams(l.params(), () -> lambdaCodeIn(l)));
         for (final var name : hidden) {
             localTypes.remove(name);
         }
         lambdaDepth -= 1;
         return code;
+    }
+    /** Runs emit with the types that a Java method gives the parameters of a lambda known. */
+    private String withJavaTypes(Expr.Lambda l, Supplier<String> emit) {
+        final var types = javaLambdaTypes.get(l);
+        if (types == null) {
+            return emit.get();
+        }
+        final var names = (analysis.implicitIt().contains(l) ? List.of("it") : Nulls.stream(l.params()).map(Nulls.nonNull(p -> p.name())).toList());
+        return withJavaType(names, types, 0, emit);
+    }
+    private String withJavaType(List<String> names, List<@Nullable TypeRef> types, int index, Supplier<String> emit) {
+        if (index == names.size()) {
+            return emit.get();
+        }
+        return withElement(names.get(index), types.get(index), () -> withJavaType(names, types, index + 1, emit));
+    }
+    /**
+     * The lambdas without written parameter types in the calls of a chain get the types of the parameters of the functional
+     * interface that the Java method expects, with the type arguments of the receiver: `users.stream().anyMatch({ u -> ... })`
+     * takes a `User`. The receiver is a value whose type the code tells, and the methods are those of that name and number
+     * of arguments that take a functional interface of that many parameters there; when they disagree, or the type argument
+     * is not known, the parameter stays untyped. The types are nullable: Java does not say whether a value is null.
+     */
+    private void typeJavaLambdas(Expr e) {
+        if (e instanceof Expr.Call e$1) {
+            final var target = e$1.target();
+            if (target != null) {
+                typeCallLambdas(e$1.name(), e$1.args(), target);
+                typeJavaLambdas(target);
+            }
+        } else if (e instanceof Expr.Member e$2) {
+            typeJavaLambdas(e$2.target());
+        }
+    }
+    /** `TreeMap<String, Int>({ a, b -> ... })`: the type arguments are written. */
+    private void typeConstructorLambdas(Expr.GenericNew g) {
+        if (!g.typeArgs().isEmpty()) {
+            typeLambdasOf("<init>", g.args(), new TypeRef(g.pos(), g.type(), g.typeArgs(), false, List.of()));
+        }
+    }
+    private void typeCallLambdas(String name, List<Expr> args, Expr target) {
+        if (isStaticName(target) || !(args.stream().anyMatch(a -> isUntypedLambda(withoutParens(a))))) {
+            return;
+        }
+        final var receiver = receiverType(target);
+        if (receiver != null) {
+            typeLambdasOf(name, args, receiver);
+        }
+    }
+    private boolean isUntypedLambda(Expr a) {
+        return a instanceof Expr.Lambda a$1 && !javaLambdaTypes.containsKey(a$1) &&
+                (analysis.implicitIt().contains(a$1) || (Nulls.stream(a$1.params()).anyMatch(p -> p.type() == null)));
+    }
+    private void typeLambdasOf(String name, List<Expr> args, TypeRef receiver) {
+        if (receiver.args().isEmpty() || buildType(receiver.name()) != null) {
+            return;
+        }
+        final var library = Libraries.classNamed(file, options.classes(), receiver.name());
+        if (library == null) {
+            return;
+        }
+        var index = 0;
+        while (index < args.size()) {
+            final var lambda = withoutParens(args.get(index));
+            if (lambda instanceof Expr.Lambda lambda$1 && isUntypedLambda(lambda$1)) {
+                final var count = (analysis.implicitIt().contains(lambda$1) ? Integer.valueOf(1) : lambda$1.params().size());
+                final var functions = options.classes().lambdaParameters(library.name(), name, args.size(), index, count);
+                if (!functions.isEmpty()) {
+                    javaLambdaTypes.put(lambda$1, parameterTypes(lambda$1, functions, receiver, count));
+                }
+            }
+            index += 1;
+        }
+    }
+    /** The type of each parameter that every method agrees on, in the receiver's type arguments; null for one that is written. */
+    private List<@Nullable TypeRef> parameterTypes(Expr.Lambda lambda, List<List<TypeTerm>> functions, TypeRef receiver, int count) {
+        final var result = new ArrayList<@Nullable TypeRef>();
+        var i = 0;
+        while (i < count) {
+            final var written = !analysis.implicitIt().contains(lambda) && lambda.params().get(i).type() != null;
+            @Nullable TypeRef agreed = null;
+            var first = true;
+            for (final var function : functions) {
+                final var type = (written ? null : termType(function.get(i), receiver));
+                if (first) {
+                    agreed = type;
+                } else if (agreed != null && (type == null || !sameRef(agreed, type))) {
+                    agreed = null;
+                }
+                first = false;
+            }
+            result.add(agreed);
+            i += 1;
+        }
+        return result;
+    }
+    /** The type that a parameter of the function has, nullable; a type parameter of the class is a type argument of the receiver. */
+    private @Nullable TypeRef termType(TypeTerm term, TypeRef receiver) {
+        final var type = termArgument(term, receiver);
+        return (type == null || type.name().equals(TypeRef.ANY) ? null : new TypeRef(type.pos(), type.name(), type.args(), true, type.annotations()));
+    }
+    private @Nullable TypeRef termArgument(TypeTerm term, TypeRef receiver) {
+        if (term.parameter() >= 0) {
+            return (term.parameter() < receiver.args().size() ? receiver.args().get(term.parameter()) : null);
+        }
+        final var any = new TypeRef(receiver.pos(), TypeRef.ANY, List.of(), false, List.of());
+        if (term.isUnknown()) {
+            return any;
+        }
+        final var args = new ArrayList<TypeRef>();
+        for (final var argument : term.arguments()) {
+            args.add(Nulls.<TypeRef>or(termArgument(argument, receiver), () -> any));
+        }
+        return new TypeRef(receiver.pos(), term.name(), args, false, List.of());
+    }
+    private boolean sameRef(TypeRef a, TypeRef b) {
+        if (!a.name().equals(b.name()) || a.nullable() != b.nullable() || a.args().size() != b.args().size()) {
+            return false;
+        }
+        var i = 0;
+        while (i < a.args().size()) {
+            if (!sameRef(a.args().get(i), b.args().get(i))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
     }
     /** Runs emit with the written types of a lambda's parameters known. */
     private String withTypedParams(List<Expr.Param> params, Supplier<String> emit) {
@@ -4919,6 +5051,7 @@ import org.axl.compiler.check.Whens;
             passArraysToConstructor(c);
             return new Lifted(callCode(c, codes(operands(line, c.args()))), false);
         }
+        typeJavaLambdas(c);
         return chainLifted(line, deconstructed(flattened(c)));
     }
     /** A `var` local, which no call can change, unlike a property of a class. */

@@ -1,0 +1,60 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+import java.util.Optional
+import java.util.TreeMap
+import java.util.concurrent.CompletableFuture
+
+data class Person(val name: String, val city: String)
+
+// The parameters of a lambda that a Java method takes have the types its signature gives them with the receiver's type
+// arguments, so `==` compares values there even when the code does not tell the type of either side.
+fn person(name: String, city: String) -> Person = Person(name.toUpperCase(), city.toUpperCase())
+
+fn main() {
+    val people: List<Person> = ArrayList<Person>()
+    people.add(person("ann", "oslo"))
+    people.add(person("bob", "oslo"))
+    people.add(person("cid", "rome"))
+    people.add(person("ann", "oslo"))
+
+    // Predicate<? super T> of Stream<T>, also after a filter
+    println(people.stream().anyMatch({ a -> people.stream().anyMatch({ b -> a.name != b.name && a.city == b.city }) }))
+    println(people.stream().filter({ a -> a.city == "ROME" }).anyMatch({ a -> a.name == person("cid", "x").name }))
+    println(people.stream().anyMatch({ it.name == it.city }))
+
+    // BiConsumer<? super K, ? super V> of Map<K, V>
+    val owners: Map<String, String> = TreeMap<String, String>()
+    owners.put("ANN", "ANN".toLowerCase().toUpperCase())
+    owners.put("BOB", "ROME")
+    owners.forEach({ k, v -> println(k + " " + (k == v)) })
+    val counts: Map<String, Long> = TreeMap<String, Long>()
+    counts.put("a", 3L)
+    counts.put("b", 4L)
+    val limit: Long? = 3L
+    counts.forEach({ k, v -> println(k + " " + (v == limit)) })
+
+    // Predicate<? super E> of Collection<E>
+    val other = person("bob", "x")
+    people.removeIf({ p -> p.name == other.name })
+    println(people.size())
+
+    // Comparator<? super E> of List<E>
+    people.sort({ a, b -> if (a.city == b.city) a.name.compareTo(b.name) else b.city.compareTo(a.city) })
+    println(people |> map { it.name } |> join(","))
+
+    // Function<? super T, ...> of Optional<T> and CompletableFuture<T>
+    val first: Optional<Person> = people.stream().findFirst()
+    println(first.filter({ p -> p.city == person("x", "rome").city }).isPresent())
+    val future: CompletableFuture<Person> = CompletableFuture.completedFuture(people.get(0))
+    println(future.thenApply({ p -> p.name == person("cid", "x").name }).getNow(false))
+
+    // Comparator<? super K> of the constructor
+    val reversed = TreeMap<String, Int>({ a, b -> if (a == b) 0 else b!!.compareTo(a!!) })
+    reversed.put("x".toUpperCase(), 1)
+    reversed.put("y".toUpperCase(), 2)
+    reversed.put("x".toUpperCase(), 3)
+    println(reversed)
+}

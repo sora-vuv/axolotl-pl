@@ -420,6 +420,12 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             }
             return if (name == "charAt") simple("Character", pos) else null
         }
+        if (owner == "Stream" && STREAM_KEEPS.contains(name)) {
+            return if (receiver.args.size() == 1) nonNull(receiver) else null
+        }
+        if (owner == "Optional" && name == "filter") {
+            return if (receiver.args.size() == 1) nonNull(receiver) else null
+        }
         if (COLLECTIONS.contains(owner)) {
             if (name == "stream" && arity == 0) {
                 return if (receiver.args.size() == 1) TypeRef(pos, STREAM, receiver.args, false, List.of()) else null
@@ -617,6 +623,8 @@ private val STRING_INTS: Set<String> = Set.of("length", "indexOf", "lastIndexOf"
 private val STRING_BOOLEANS: Set<String> = Set.of("isEmpty", "isBlank", "startsWith", "endsWith", "contains", "equalsIgnoreCase",
     "matches", "contentEquals")
 private val COLLECTIONS: Set<String> = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet", "TreeSet", "Collection")
+// The methods of a stream that give a stream of the same elements.
+private val STREAM_KEEPS: Set<String> = Set.of("filter", "sorted", "distinct", "limit", "skip", "peek", "takeWhile", "dropWhile")
 private val MAPS: Set<String> = Set.of("Map", "HashMap", "LinkedHashMap", "TreeMap", "ConcurrentHashMap")
 private val MATH_DOUBLES: Set<String> = Set.of("sqrt", "pow", "floor", "ceil", "random", "log", "log10", "exp", "sin", "cos", "tan",
     "atan2", "hypot", "cbrt", "rint", "toRadians", "toDegrees")
