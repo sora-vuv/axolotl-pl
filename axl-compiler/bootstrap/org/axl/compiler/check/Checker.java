@@ -64,6 +64,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public final Set<Expr.Lambda> resultLambdas;
     public boolean lambdaResult;
     public Expr.@Nullable Lambda currentLambda;
+    public final IdentityHashMap<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes;
     public final Set<Expr.Lambda> tryLambdas;
     public boolean inAttempt;
     public int safeTailDepth;
@@ -118,6 +119,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.resultLambdas = Collections.newSetFromMap(new IdentityHashMap<Expr.Lambda, Boolean>());
         this.lambdaResult = false;
         this.currentLambda = null;
+        this.lambdaTypes = new IdentityHashMap<Expr.Lambda, List<@Nullable TypeRef>>();
         this.tryLambdas = Collections.newSetFromMap(new IdentityHashMap<Expr.Lambda, Boolean>());
         this.inAttempt = false;
         this.safeTailDepth = 0;
@@ -515,7 +517,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         for (final var p : c.properties()) {
             final var init = p.init();
             if (init != null) {
-                expectResult(init, propertyType(p), file);
+                expectLambda(init, propertyType(p), file);
                 expr(init);
             }
         }
@@ -977,7 +979,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private void topLevelValue(Decl.Value value) {
         final var init = value.init();
-        expectResult(init, value.type(), file);
+        expectLambda(init, value.type(), file);
         if (init instanceof Expr.Try init$1) {
             error(init$1.pos(), ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, TRY_NEEDS_RESULT);
             expr(init$1.inner());
@@ -1007,7 +1009,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         current = null;
     }
     private void expressionBody(Decl.Function f, Expr body) {
-        expectResult(body, f.returnType(), file);
+        expectLambda(body, f.returnType(), file);
         final var inner = unparenthesized(body);
         if (inner instanceof Expr.When inner$1) {
             whenResults.put(inner$1, f.returnType() != null);
@@ -1207,7 +1209,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         declaredType = stmt.type();
         final var value = stmt.init();
-        expectResult(value, stmt.type(), file);
+        expectLambda(value, stmt.type(), file);
         if (value instanceof Expr.Try value$3) {
             statementTry(value$3);
         } else {
@@ -1331,7 +1333,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         if (lambdaDepth == 0) {
             final var $t1 = Nulls.map(current, $n1 -> $n1.returnType());
-            expectResult(value, $t1, file);
+            expectLambda(value, $t1, file);
         }
         if (!(value instanceof Expr.Try value$2)) {
             expr(value);
@@ -1776,7 +1778,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (safeTail) {
             safeTailDepth = safeTailDepth + 1;
         }
-        markResultLambdas(e);
+        typeLambdaArguments(e);
         exprs(e.args());
         if (safeTail) {
             safeTailDepth = safeTailDepth - 1;
@@ -1791,31 +1793,215 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         checkLabels(e);
     }
-    /** A lambda argument whose parameter is a function type that gives a `Result`, in each function the call may run. */
-    private void markResultLambdas(Expr.Call c) {
+    /**
+     * The lambda arguments of a call, told by the function, method or constructor of the build that it runs: the types of
+     * their parameters, and whether they give a `Result`. The type arguments of the value the method is called on put
+     * the types of its type parameters in, those of the other arguments the function's own.
+     */
+    private void typeLambdaArguments(Expr.Call c) {
         if (c.args().stream().noneMatch(a -> unparenthesized(a) instanceof Expr.Lambda)) {
             return;
         }
-        final var callees = callees(c);
+        typeLambdaArguments(c.args(), callees(c));
+    }
+    private void typeLambdaArguments(List<Expr> args, List<Callee> callees) {
+        if (callees.isEmpty()) {
+            return;
+        }
+        final var unified = callees.stream().map(Nulls.asGiven(k -> unify(k, args))).toList();
         var i = 0;
-        while (i < c.args().size() && !callees.isEmpty()) {
-            final var lambda = unparenthesized(c.args().get(i));
-            final var index = i;
-            if (lambda instanceof Expr.Lambda lambda$1 && (callees.stream().allMatch(k -> givesResult(k, index)))) {
-                resultLambdas.add(lambda$1);
+        while (i < args.size()) {
+            final var lambda = unparenthesized(args.get(i));
+            if (lambda instanceof Expr.Lambda lambda$1) {
+                final var index = i;
+                if (callees.stream().allMatch(k -> givesResultAt(k, index))) {
+                    resultLambdas.add(lambda$1);
+                }
+                final var parameters = callees.stream().map(Nulls.asGiven(k -> lambdaParametersOf(k, index, unified.get(callees.indexOf(k))))).toList();
+                final var first = parameters.getFirst();
+                if (first != null && (Nulls.stream(parameters).allMatch(p -> p != null && sameTypes(p, first)))) {
+                    typeLambda(lambda$1, first);
+                }
             }
             i += 1;
         }
     }
-    private boolean givesResult(Callee k, int index) {
-        final var type = (index < k.params().size() && !(k.vararg() && index == k.params().size() - 1) ? k.params().get(index).type() : null);
-        return type != null && !k.typeParams().contains(type.name()) && lambdaGivesResult(type, k.file());
+    private boolean givesResultAt(Callee k, int index) {
+        final var type = functionTypeOf(k, index);
+        return type != null && lambdaGivesResult(type, k.file());
     }
-    /** Remembers the lambda that stands for a value of that type as one that returns a `Result`, when the type says so. */
-    private void expectResult(Expr value, @Nullable TypeRef type, SourceFile from) {
+    private @Nullable TypeRef functionTypeOf(Callee k, int index) {
+        final var written = (index < k.params().size() && !(k.vararg() && index == k.params().size() - 1) ? k.params().get(index).type() : null);
+        return (written == null || k.typeParams().contains(written.name()) ? null : written);
+    }
+    /** The parameter types of the lambda that goes to the parameter at that index, null where they are not known. */
+    private @Nullable List<@Nullable TypeRef> lambdaParametersOf(Callee k, int index, Map<String, TypeRef> bound) {
+        final var written = functionTypeOf(k, index);
+        if (written == null) {
+            return null;
+        }
+        final var free = new HashSet<String>(k.typeParams());
+        free.removeAll(bound.keySet());
+        return lambdaParameterTypes(substituted(written, bound), k.file(), free);
+    }
+    /** Remembers the types for a lambda whose parameters are not written; the checker of lambdas drops what does not fit. */
+    private void typeLambda(Expr.Lambda lambda, List<@Nullable TypeRef> types) {
+        if (lambda.params().isEmpty() || lambda.params().size() == types.size()) {
+            var i = 0;
+            final var shown = new ArrayList<@Nullable TypeRef>();
+            while (i < types.size()) {
+                final var written = i < lambda.params().size() && lambda.params().get(i).type() != null;
+                shown.add((written ? null : types.get(i)));
+                i += 1;
+            }
+            if (shown.stream().anyMatch(t -> t != null)) {
+                lambdaTypes.put(lambda, shown);
+            }
+        }
+    }
+    /** The type arguments that the callee's type parameters have by the values of the call that are not lambdas. */
+    private Map<String, TypeRef> unify(Callee k, List<Expr> args) {
+        final var bound = new HashMap<String, TypeRef>(k.bindings());
+        if (k.typeParams().isEmpty() || k.vararg()) {
+            return bound;
+        }
+        final var inference = new TypeInference(file, knownTypes(true), siblings);
+        var i = 0;
+        while (i < args.size() && i < k.params().size()) {
+            final var param = k.params().get(i).type();
+            final var arg = unparenthesized(args.get(i));
+            if (param != null && !(arg instanceof Expr.Lambda arg$1)) {
+                final var told = inference.of(arg);
+                if (told != null) {
+                    bind(param, told, k.typeParams(), bound);
+                }
+            }
+            i += 1;
+        }
+        return bound;
+    }
+    private void bind(TypeRef param, TypeRef arg, List<String> free, Map<String, TypeRef> into) {
+        if (param.args().isEmpty() && free.contains(param.name())) {
+            if (!into.containsKey(param.name()) && !arg.name().equals(TypeRef.ANY)) {
+                into.put(param.name(), new TypeRef(arg.pos(), arg.name(), arg.args(), arg.nullable() || param.nullable(), arg.annotations()));
+            }
+            return;
+        }
+        if (param.name().equals(arg.name()) && param.args().size() == arg.args().size()) {
+            var i = 0;
+            while (i < param.args().size()) {
+                bind(param.args().get(i), arg.args().get(i), free, into);
+                i += 1;
+            }
+        }
+    }
+    /** The type with the type parameters that have a type argument replaced by it. */
+    private TypeRef substituted(TypeRef type, Map<String, TypeRef> bound) {
+        final var argument = (type.args().isEmpty() ? bound.get(type.name()) : null);
+        if (argument != null) {
+            return new TypeRef(type.pos(), argument.name(), argument.args(), argument.nullable() || type.nullable(), type.annotations());
+        }
+        return new TypeRef(type.pos(), type.name(), type.args().stream().map(Nulls.nonNull(a -> substituted(a, bound))).toList(), type.nullable(), type.annotations());
+    }
+    private boolean mentions(TypeRef type, Set<String> names) {
+        return names.contains(type.name()) || type.name().equals(TypeRef.ANY) || (type.args().stream().anyMatch(a -> mentions(a, names)));
+    }
+    private boolean sameTypes(List<@Nullable TypeRef> a, List<@Nullable TypeRef> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        var i = 0;
+        while (i < a.size()) {
+            final var left = a.get(i);
+            final var right = b.get(i);
+            if ((left == null) != (right == null) || (left != null && right != null && !sameType(left, right))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+    private boolean sameType(TypeRef a, TypeRef b) {
+        if (!a.name().equals(b.name()) || a.nullable() != b.nullable() || a.args().size() != b.args().size()) {
+            return false;
+        }
+        var i = 0;
+        while (i < a.args().size()) {
+            if (!sameType(a.args().get(i), b.args().get(i))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+    /**
+     * The types a lambda gets for its parameters from the function type it stands for: the type arguments of a Java
+     * `Predicate`, `Function` and the like, the parameters of the one method without a body of an interface of the build.
+     * A parameter whose type has a type parameter that is not known, or `*`, is null; null altogether for any other type.
+     */
+    private @Nullable List<@Nullable TypeRef> lambdaParameterTypes(TypeRef type, SourceFile from, Set<String> unknown) {
+        final var positions = PARAMETER_ARGUMENTS.get(type.name().substring(type.name().lastIndexOf('.') + 1));
+        if (positions == null) {
+            return interfaceParameters(type, from, unknown);
+        }
+        final var result = new ArrayList<@Nullable TypeRef>();
+        for (final var position : positions) {
+            if (position >= type.args().size()) {
+                return null;
+            }
+            result.add(known(type.args().get(position), unknown));
+        }
+        return result;
+    }
+    /** The parameters of the one method without a body of an interface of the build, with its type arguments put in. */
+    private @Nullable List<@Nullable TypeRef> interfaceParameters(TypeRef type, SourceFile from, Set<String> unknown) {
+        final var decl = Nulls.map(Implementations.typeNamed(from, siblings, type.name()), $n1 -> $n1.decl());
+        if (!(decl instanceof Decl.Interface decl$1) || !decl$1.members().isEmpty()) {
+            return null;
+        }
+        final var required = decl$1.methods().stream().filter(m -> m.exprBody() == null && m.body() == null).toList();
+        if (required.size() != 1 || required.getFirst().vararg()) {
+            return null;
+        }
+        final var names = decl$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
+        final var bound = new HashMap<String, TypeRef>();
+        final var open = new HashSet<String>(unknown);
+        var i = 0;
+        while (i < names.size()) {
+            if (i < type.args().size()) {
+                bound.put(names.get(i), type.args().get(i));
+            } else {
+                open.add(names.get(i));
+            }
+            i += 1;
+        }
+        final var result = new ArrayList<@Nullable TypeRef>();
+        for (final var param : required.getFirst().params()) {
+            final var written = param.type();
+            result.add((written == null ? null : known(substituted(written, bound), open)));
+        }
+        return result;
+    }
+    private @Nullable TypeRef known(TypeRef type, Set<String> unknown) {
+        return (mentions(type, unknown) ? null : type);
+    }
+    /** The lambda that stands for a value of that type gets its parameters' types and its kind of result from it. */
+    private void expectLambda(Expr value, @Nullable TypeRef type, SourceFile from) {
         final var lambda = unparenthesized(value);
-        if (lambda instanceof Expr.Lambda lambda$1 && type != null && lambdaGivesResult(type, from)) {
+        if (!(lambda instanceof Expr.Lambda lambda$1) || type == null) {
+            return;
+        }
+        if (lambdaGivesResult(type, from)) {
             resultLambdas.add(lambda$1);
+        }
+        final var unknown = new HashSet<String>(enclosingTypeParams);
+        final var f = current;
+        if (f != null) {
+            unknown.addAll(f.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList());
+        }
+        final var parameters = lambdaParameterTypes(type, from, unknown);
+        if (parameters != null) {
+            typeLambda(lambda$1, parameters);
         }
     }
     /**
@@ -2190,11 +2376,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var names = type$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
             final var result = new ArrayList<Callee>();
             if (type$1.fields().size() == arity) {
-                result.add(new Callee(type$1.fields(), false, names, found.file()));
+                result.add(new Callee(type$1.fields(), false, names, found.file(), Map.of()));
             }
             for (final var k : type$1.constructors()) {
                 if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                    result.add(new Callee(k.params(), k.vararg(), names, found.file()));
+                    result.add(new Callee(k.params(), k.vararg(), names, found.file(), Map.of()));
                 }
             }
             return result;
@@ -2206,11 +2392,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var result = new ArrayList<Callee>();
         if (type$2.parameters().size() == arity) {
             result.add(new Callee(type$2.parameters().stream().map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
-                    found.file()));
+                    found.file(), Map.of()));
         }
         for (final var k : type$2.constructors()) {
             if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                result.add(new Callee(k.params(), k.vararg(), names, found.file()));
+                result.add(new Callee(k.params(), k.vararg(), names, found.file(), Map.of()));
             }
         }
         return result;
@@ -2256,17 +2442,33 @@ import static org.axl.compiler.check.Implementations.erasedName;
         };
         if (found != null && methods != null) {
             final var outer = typeParamsOf(found.decl());
-            final var result = new ArrayList<Callee>(functionsNamed(methods, c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file()))).toList());
+            final var bound = receiverBindings(outer, written);
+            final var result = new ArrayList<Callee>(functionsNamed(methods, c).stream().map(Nulls.nonNull(f ->
+                    new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file(), bound))).toList());
             if (type instanceof Decl.DataClass type$6 && arity == 1) {
                 for (final var field : type$6.fields()) {
                     if (java.util.Objects.equals(Decl.witherName(field.name()), c.name())) {
-                        result.add(new Callee(List.of(field), false, outer, found.file()));
+                        result.add(new Callee(List.of(field), false, outer, found.file(), bound));
                     }
                 }
             }
             return result;
         }
-        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f)))).toList();
+        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f), Map.of()))).toList();
+    }
+    /** The type arguments of a value's written type, by the type parameters of its class. */
+    private Map<String, TypeRef> receiverBindings(List<String> names, @Nullable TypeRef receiver) {
+        final var result = new HashMap<String, TypeRef>();
+        if (receiver != null && receiver.args().size() == names.size()) {
+            var i = 0;
+            while (i < names.size()) {
+                if (!receiver.args().get(i).name().equals(TypeRef.ANY)) {
+                    result.put(names.get(i), receiver.args().get(i));
+                }
+                i += 1;
+            }
+        }
+        return result;
     }
     /** The type parameters a function's parameters may name: its own and its type's. */
     private List<String> typeParamNames(Decl.Function f, List<String> outer) {
@@ -3003,6 +3205,12 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     call +
                     "`");
         }
+        if (e.args().stream().anyMatch(a -> unparenthesized(a) instanceof Expr.Lambda)) {
+            final var built = constructors(Implementations.typeNamed(file, siblings, e.type()), e.args().size());
+            final var named = new TypeRef(e.pos(), e.type(), e.typeArgs(), false, List.of());
+            typeLambdaArguments(e.args(), built.stream().map(Nulls.nonNull(k ->
+                    new Callee(k.params(), k.vararg(), k.typeParams(), k.file(), receiverBindings(k.typeParams(), named)))).toList());
+        }
         exprs(e.args());
         newLabels(e);
     }
@@ -3069,13 +3277,26 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private static final Map<String, Integer> RESULT_ARGUMENT = Map.ofEntries(Map.entry("Function", 1), Map.entry("BiFunction", 2),
             Map.entry("Supplier", 0), Map.entry("Callable", 0), Map.entry("UnaryOperator", 0), Map.entry("BinaryOperator", 0),
             Map.entry("IntFunction", 0), Map.entry("LongFunction", 0), Map.entry("DoubleFunction", 0));
+    private static final Map<String, List<Integer>> PARAMETER_ARGUMENTS = Map.ofEntries(Map.entry("Predicate", List.of(0)),
+            Map.entry("Function", List.of(0)), Map.entry("Consumer", List.of(0)), Map.entry("UnaryOperator", List.of(0)),
+            Map.entry("ToIntFunction", List.of(0)), Map.entry("ToLongFunction", List.of(0)), Map.entry("ToDoubleFunction", List.of(0)),
+            Map.entry("BiFunction", List.of(0, 1)), Map.entry("BiConsumer", List.of(0, 1)), Map.entry("BiPredicate", List.of(0, 1)),
+            Map.entry("ToIntBiFunction", List.of(0, 1)), Map.entry("ToLongBiFunction", List.of(0, 1)),
+            Map.entry("ToDoubleBiFunction", List.of(0, 1)), Map.entry("BinaryOperator", List.of(0, 0)),
+            Map.entry("Comparator", List.of(0, 0)));
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
             "TreeSet", "Collection");
     /**
      * The parameters of a function or constructor of the build that a call may run, with the type parameters of it and of its
      * type, and the file that declares it, whose imports tell what the types of the parameters are.
+     * @param bindings What the type of the value a method is called on gives its type's type parameters: `T` is `Int` for a `Parser<Int>`.
      */
-    @SuppressWarnings("EffectivelyPrivate") private record Callee(List<Expr.Param> params, boolean vararg, List<String> typeParams, SourceFile file) {}
+    @SuppressWarnings("EffectivelyPrivate") private record Callee(
+            List<Expr.Param> params,
+            boolean vararg,
+            List<String> typeParams,
+            SourceFile file,
+            Map<String, TypeRef> bindings) {}
     /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
     @SuppressWarnings("EffectivelyPrivate") private record LabelTarget(List<String> names, boolean vararg) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
@@ -3145,7 +3366,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         checker.run();
         diagnostics.addAll(checker.diagnostics);
         return new Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas);
+                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas, checker.lambdaTypes);
     }
     private static boolean isNullConstant(Expr.Cond c) {
         final var constant = c.constant();

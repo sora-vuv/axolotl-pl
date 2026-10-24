@@ -1,0 +1,11 @@
+package app
+
+import java.util.function.Predicate
+
+fn anyOf<T>(test: Predicate<T>) -> Boolean = true
+
+fn run(c: Character) -> Boolean = anyOf({ x -> x == c })
+
+fn main() {
+    println(run('a'))
+}

@@ -1,5 +1,6 @@
 package org.axl.compiler.check
 
+import java.util.List
 import java.util.Map
 import java.util.Set
 import org.axl.compiler.ast.Expr
@@ -20,6 +21,8 @@ import org.axl.compiler.ast.TypeRef
  * spreads: the lists after `*` in calls, with the type of the `vararg` parameter's values: a primitive such as `Int`, the
  * qualified class whose array the method takes, or an empty string where Java infers it.
  * tryLambdas: lambdas that return a `Result` and have a `try` in them, which returns the `Err` from the lambda.
+ * lambdaTypes: the types of the parameters of lambdas, by position, that the Axolotl function, method or constructor they
+ * are passed to, or the type they are stored as, tells; null for a parameter that is written or not known.
  */
 data class Analysis(
     val mutableRefs: Set<Expr.Name>,
@@ -30,5 +33,6 @@ data class Analysis(
     val mapResultTypes: Map<Expr.Stage, TypeRef>,
     val superOwners: Map<Expr.Name, String>,
     val spreads: Map<Expr, String>,
-    val tryLambdas: Set<Expr.Lambda>
+    val tryLambdas: Set<Expr.Lambda>,
+    val lambdaTypes: Map<Expr.Lambda, List<TypeRef?>>
 )

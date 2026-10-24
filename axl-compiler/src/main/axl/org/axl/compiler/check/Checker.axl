@@ -122,6 +122,15 @@ private val RESULT_ARGUMENT: Map<String, Int> = Map.ofEntries(Map.entry("Functio
     Map.entry("Supplier", 0), Map.entry("Callable", 0), Map.entry("UnaryOperator", 0), Map.entry("BinaryOperator", 0),
     Map.entry("IntFunction", 0), Map.entry("LongFunction", 0), Map.entry("DoubleFunction", 0))
 
+// The type arguments of the Java interfaces that are the types of the parameters of their method.
+private val PARAMETER_ARGUMENTS: Map<String, List<Int>> = Map.ofEntries(Map.entry("Predicate", List.of(0)),
+    Map.entry("Function", List.of(0)), Map.entry("Consumer", List.of(0)), Map.entry("UnaryOperator", List.of(0)),
+    Map.entry("ToIntFunction", List.of(0)), Map.entry("ToLongFunction", List.of(0)), Map.entry("ToDoubleFunction", List.of(0)),
+    Map.entry("BiFunction", List.of(0, 1)), Map.entry("BiConsumer", List.of(0, 1)), Map.entry("BiPredicate", List.of(0, 1)),
+    Map.entry("ToIntBiFunction", List.of(0, 1)), Map.entry("ToLongBiFunction", List.of(0, 1)),
+    Map.entry("ToDoubleBiFunction", List.of(0, 1)), Map.entry("BinaryOperator", List.of(0, 0)),
+    Map.entry("Comparator", List.of(0, 0)))
+
 private val COLLECTION_TYPES: Set<String> = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
     "TreeSet", "Collection")
 
@@ -129,7 +138,14 @@ private val COLLECTION_TYPES: Set<String> = Set.of("List", "ArrayList", "LinkedL
  * The parameters of a function or constructor of the build that a call may run, with the type parameters of it and of its
  * type, and the file that declares it, whose imports tell what the types of the parameters are.
  */
-private data class Callee(val params: List<Expr.Param>, val vararg: Boolean, val typeParams: List<String>, val file: SourceFile)
+private data class Callee(
+    val params: List<Expr.Param>,
+    val vararg: Boolean,
+    val typeParams: List<String>,
+    val file: SourceFile,
+    /** What the type of the value a method is called on gives its type's type parameters: `T` is `Int` for a `Parser<Int>`. */
+    val bindings: Map<String, TypeRef>
+)
 
 /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
 private data class LabelTarget(val names: List<String>, val vararg: Boolean)
@@ -203,6 +219,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     // Whether the innermost lambda is one of them.
     var lambdaResult: Boolean = false
     var currentLambda: Expr.Lambda? = null
+    // The types of the parameters of lambdas that the function they are passed to or the type they are stored as tells.
+    val lambdaTypes: IdentityHashMap<Expr.Lambda, List<TypeRef?>> = IdentityHashMap<Expr.Lambda, List<TypeRef?>>()
     val tryLambdas: Set<Expr.Lambda> = Collections.newSetFromMap(IdentityHashMap<Expr.Lambda, Boolean>())
     // Whether the innermost of the lambdas is the body or handler of an `attempt`, not a lambda written as one.
     var inAttempt: Boolean = false
@@ -598,7 +616,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         for (p in c.properties) {
             val init = p.init
             if (init != null) {
-                expectResult(init, propertyType(p), file)
+                expectLambda(init, propertyType(p), file)
                 expr(init)
             }
         }
@@ -1058,7 +1076,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn topLevelValue(value: Decl.Value) {
         val init = value.init
-        expectResult(init, value.type, file)
+        expectLambda(init, value.type, file)
         if (init is Expr.Try) {
             error(init.pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, TRY_NEEDS_RESULT)
             expr(init.inner)
@@ -1090,7 +1108,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn expressionBody(f: Decl.Function, body: Expr) {
-        expectResult(body, f.returnType, file)
+        expectLambda(body, f.returnType, file)
         val inner = unparenthesized(body)
         if (inner is Expr.When) {
             whenResults.put(inner, f.returnType != null)
@@ -1274,7 +1292,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         declaredType = stmt.type
         val value = stmt.init
-        expectResult(value, stmt.type, file)
+        expectLambda(value, stmt.type, file)
         if (value is Expr.Try) {
             statementTry(value)
         } else {
@@ -1403,7 +1421,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             whenResults.put(inner, true)
         }
         if (lambdaDepth == 0) {
-            expectResult(value, current?.returnType, file)
+            expectLambda(value, current?.returnType, file)
         }
         if (value !is Expr.Try) {
             expr(value)
@@ -1830,7 +1848,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (safeTail) {
             safeTailDepth = safeTailDepth + 1
         }
-        markResultLambdas(e)
+        typeLambdaArguments(e)
         exprs(e.args)
         if (safeTail) {
             safeTailDepth = safeTailDepth - 1
@@ -1846,33 +1864,228 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         checkLabels(e)
     }
 
-    /** A lambda argument whose parameter is a function type that gives a `Result`, in each function the call may run. */
-    private fn markResultLambdas(c: Expr.Call) {
+    /**
+     * The lambda arguments of a call, told by the function, method or constructor of the build that it runs: the types of
+     * their parameters, and whether they give a `Result`. The type arguments of the value the method is called on put
+     * the types of its type parameters in, those of the other arguments the function's own.
+     */
+    private fn typeLambdaArguments(c: Expr.Call) {
         if (c.args |> noneMatch { a -> unparenthesized(a) is Expr.Lambda }) {
             return
         }
-        val callees = callees(c)
+        typeLambdaArguments(c.args, callees(c))
+    }
+
+    private fn typeLambdaArguments(args: List<Expr>, callees: List<Callee>) {
+        if (callees.isEmpty()) {
+            return
+        }
+        // What each callee's type parameters are, by the values that are not lambdas.
+        val unified = callees |> map { k -> unify(k, args) }
         var i = 0
-        while (i < c.args.size() && !callees.isEmpty()) {
-            val lambda = unparenthesized(c.args.get(i))
-            val index = i
-            if (lambda is Expr.Lambda && (callees |> allMatch { k -> givesResult(k, index) })) {
-                resultLambdas.add(lambda)
+        while (i < args.size()) {
+            val lambda = unparenthesized(args.get(i))
+            if (lambda is Expr.Lambda) {
+                val index = i
+                if (callees |> allMatch { k -> givesResultAt(k, index) }) {
+                    resultLambdas.add(lambda)
+                }
+                val parameters = callees |> map { k -> lambdaParametersOf(k, index, unified.get(callees.indexOf(k))) }
+                val first = parameters.getFirst()
+                if (first != null && (parameters |> allMatch { p -> p != null && sameTypes(p, first) })) {
+                    typeLambda(lambda, first)
+                }
             }
             i += 1
         }
     }
 
-    private fn givesResult(k: Callee, index: Int) -> Boolean {
-        val type = if (index < k.params.size() && !(k.vararg && index == k.params.size() - 1)) k.params.get(index).type else null
-        return type != null && !k.typeParams.contains(type.name) && lambdaGivesResult(type, k.file)
+    private fn givesResultAt(k: Callee, index: Int) -> Boolean {
+        val type = functionTypeOf(k, index)
+        return type != null && lambdaGivesResult(type, k.file)
     }
 
-    /** Remembers the lambda that stands for a value of that type as one that returns a `Result`, when the type says so. */
-    private fn expectResult(value: Expr, type: TypeRef?, from: SourceFile) {
+    private fn functionTypeOf(k: Callee, index: Int) -> TypeRef? {
+        val written = if (index < k.params.size() && !(k.vararg && index == k.params.size() - 1)) k.params.get(index).type else null
+        return if (written == null || k.typeParams.contains(written.name)) null else written
+    }
+
+    /** The parameter types of the lambda that goes to the parameter at that index, null where they are not known. */
+    private fn lambdaParametersOf(k: Callee, index: Int, bound: Map<String, TypeRef>) -> List<TypeRef?>? {
+        val written = functionTypeOf(k, index)
+        if (written == null) {
+            return null
+        }
+        val free = HashSet<String>(k.typeParams)
+        free.removeAll(bound.keySet())
+        return lambdaParameterTypes(substituted(written, bound), k.file, free)
+    }
+
+    /** Remembers the types for a lambda whose parameters are not written; the checker of lambdas drops what does not fit. */
+    private fn typeLambda(lambda: Expr.Lambda, types: List<TypeRef?>) {
+        if (lambda.params.isEmpty() || lambda.params.size() == types.size()) {
+            var i = 0
+            val shown = ArrayList<TypeRef?>()
+            while (i < types.size()) {
+                val written = i < lambda.params.size() && lambda.params.get(i).type != null
+                shown.add(if (written) null else types.get(i))
+                i += 1
+            }
+            if (shown |> anyMatch { t -> t != null }) {
+                lambdaTypes.put(lambda, shown)
+            }
+        }
+    }
+
+    /** The type arguments that the callee's type parameters have by the values of the call that are not lambdas. */
+    private fn unify(k: Callee, args: List<Expr>) -> Map<String, TypeRef> {
+        val bound = HashMap<String, TypeRef>(k.bindings)
+        if (k.typeParams.isEmpty() || k.vararg) {
+            return bound
+        }
+        val inference = TypeInference(file, knownTypes(true), siblings)
+        var i = 0
+        while (i < args.size() && i < k.params.size()) {
+            val param = k.params.get(i).type
+            val arg = unparenthesized(args.get(i))
+            if (param != null && arg !is Expr.Lambda) {
+                val told = inference.of(arg)
+                if (told != null) {
+                    bind(param, told, k.typeParams, bound)
+                }
+            }
+            i += 1
+        }
+        return bound
+    }
+
+    private fn bind(param: TypeRef, arg: TypeRef, free: List<String>, into: Map<String, TypeRef>) {
+        if (param.args.isEmpty() && free.contains(param.name)) {
+            if (!into.containsKey(param.name) && arg.name != TypeRef.ANY) {
+                into.put(param.name, TypeRef(arg.pos, arg.name, arg.args, arg.nullable || param.nullable, arg.annotations))
+            }
+            return
+        }
+        if (param.name == arg.name && param.args.size() == arg.args.size()) {
+            var i = 0
+            while (i < param.args.size()) {
+                bind(param.args.get(i), arg.args.get(i), free, into)
+                i += 1
+            }
+        }
+    }
+
+    /** The type with the type parameters that have a type argument replaced by it. */
+    private fn substituted(type: TypeRef, bound: Map<String, TypeRef>) -> TypeRef {
+        val argument = if (type.args.isEmpty()) bound.get(type.name) else null
+        if (argument != null) {
+            return TypeRef(type.pos, argument.name, argument.args, argument.nullable || type.nullable, type.annotations)
+        }
+        return TypeRef(type.pos, type.name, type.args |> map { a -> substituted(a, bound) }, type.nullable, type.annotations)
+    }
+
+    private fn mentions(type: TypeRef, names: Set<String>) -> Boolean =
+        names.contains(type.name) || type.name == TypeRef.ANY || (type.args |> anyMatch { a -> mentions(a, names) })
+
+    private fn sameTypes(a: List<TypeRef?>, b: List<TypeRef?>) -> Boolean {
+        if (a.size() != b.size()) {
+            return false
+        }
+        var i = 0
+        while (i < a.size()) {
+            val left = a.get(i)
+            val right = b.get(i)
+            if ((left == null) != (right == null) || (left != null && right != null && !sameType(left, right))) {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    private fn sameType(a: TypeRef, b: TypeRef) -> Boolean {
+        if (a.name != b.name || a.nullable != b.nullable || a.args.size() != b.args.size()) {
+            return false
+        }
+        var i = 0
+        while (i < a.args.size()) {
+            if (!sameType(a.args.get(i), b.args.get(i))) {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    /**
+     * The types a lambda gets for its parameters from the function type it stands for: the type arguments of a Java
+     * `Predicate`, `Function` and the like, the parameters of the one method without a body of an interface of the build.
+     * A parameter whose type has a type parameter that is not known, or `*`, is null; null altogether for any other type.
+     */
+    private fn lambdaParameterTypes(type: TypeRef, from: SourceFile, unknown: Set<String>) -> List<TypeRef?>? {
+        val positions = PARAMETER_ARGUMENTS.get(type.name.substring(type.name.lastIndexOf('.') + 1))
+        if (positions == null) {
+            return interfaceParameters(type, from, unknown)
+        }
+        val result = ArrayList<TypeRef?>()
+        for (position in positions) {
+            if (position >= type.args.size()) {
+                return null
+            }
+            result.add(known(type.args.get(position), unknown))
+        }
+        return result
+    }
+
+    /** The parameters of the one method without a body of an interface of the build, with its type arguments put in. */
+    private fn interfaceParameters(type: TypeRef, from: SourceFile, unknown: Set<String>) -> List<TypeRef?>? {
+        val decl = Implementations.typeNamed(from, siblings, type.name)?.decl
+        if (decl !is Decl.Interface || !decl.members.isEmpty()) {
+            return null
+        }
+        val required = decl.methods |> filter { m -> m.exprBody == null && m.body == null }
+        if (required.size() != 1 || required.getFirst().vararg) {
+            return null
+        }
+        val names = decl.typeParams |> map { p -> p.name }
+        val bound = HashMap<String, TypeRef>()
+        val open = HashSet<String>(unknown)
+        var i = 0
+        while (i < names.size()) {
+            if (i < type.args.size()) {
+                bound.put(names.get(i), type.args.get(i))
+            } else {
+                open.add(names.get(i))
+            }
+            i += 1
+        }
+        val result = ArrayList<TypeRef?>()
+        for (param in required.getFirst().params) {
+            val written = param.type
+            result.add(if (written == null) null else known(substituted(written, bound), open))
+        }
+        return result
+    }
+
+    private fn known(type: TypeRef, unknown: Set<String>) -> TypeRef? = if (mentions(type, unknown)) null else type
+
+    /** The lambda that stands for a value of that type gets its parameters' types and its kind of result from it. */
+    private fn expectLambda(value: Expr, type: TypeRef?, from: SourceFile) {
         val lambda = unparenthesized(value)
-        if (lambda is Expr.Lambda && type != null && lambdaGivesResult(type, from)) {
+        if (lambda !is Expr.Lambda || type == null) {
+            return
+        }
+        if (lambdaGivesResult(type, from)) {
             resultLambdas.add(lambda)
+        }
+        val unknown = HashSet<String>(enclosingTypeParams)
+        val f = current
+        if (f != null) {
+            unknown.addAll(f.typeParams |> map { p -> p.name })
+        }
+        val parameters = lambdaParameterTypes(type, from, unknown)
+        if (parameters != null) {
+            typeLambda(lambda, parameters)
         }
     }
 
@@ -2242,11 +2455,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val names = type.typeParams |> map { p -> p.name }
             val result = ArrayList<Callee>()
             if (type.fields.size() == arity) {
-                result.add(Callee(type.fields, false, names, found.file))
+                result.add(Callee(type.fields, false, names, found.file, Map.of()))
             }
             for (k in type.constructors) {
                 if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
-                    result.add(Callee(k.params, k.vararg, names, found.file))
+                    result.add(Callee(k.params, k.vararg, names, found.file, Map.of()))
                 }
             }
             return result
@@ -2258,11 +2471,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val result = ArrayList<Callee>()
         if (type.parameters.size() == arity) {
             result.add(Callee(type.parameters |> map { p -> Expr.Param(p.namePos, p.name, p.type, List.of()) }, false, names,
-                found.file))
+                found.file, Map.of()))
         }
         for (k in type.constructors) {
             if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
-                result.add(Callee(k.params, k.vararg, names, found.file))
+                result.add(Callee(k.params, k.vararg, names, found.file, Map.of()))
             }
         }
         return result
@@ -2311,17 +2524,34 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         if (found != null && methods != null) {
             val outer = typeParamsOf(found.decl)
-            val result = ArrayList<Callee>(functionsNamed(methods, c) |> map { f -> Callee(f.params, f.vararg, typeParamNames(f, outer), found.file) })
+            val bound = receiverBindings(outer, written)
+            val result = ArrayList<Callee>(functionsNamed(methods, c) |> map { f ->
+                Callee(f.params, f.vararg, typeParamNames(f, outer), found.file, bound) })
             if (type is Decl.DataClass && arity == 1) {
                 for (field in type.fields) {
                     if (Decl.witherName(field.name) == c.name) {
-                        result.add(Callee(List.of(field), false, outer, found.file))
+                        result.add(Callee(List.of(field), false, outer, found.file, bound))
                     }
                 }
             }
             return result
         }
-        return calledFunctions(c) |> map { f -> Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f)) }
+        return calledFunctions(c) |> map { f -> Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), Map.of()) }
+    }
+
+    /** The type arguments of a value's written type, by the type parameters of its class. */
+    private fn receiverBindings(names: List<String>, receiver: TypeRef?) -> Map<String, TypeRef> {
+        val result = HashMap<String, TypeRef>()
+        if (receiver != null && receiver.args.size() == names.size()) {
+            var i = 0
+            while (i < names.size()) {
+                if (receiver.args.get(i).name != TypeRef.ANY) {
+                    result.put(names.get(i), receiver.args.get(i))
+                }
+                i += 1
+            }
+        }
+        return result
     }
 
     /** The type parameters a function's parameters may name: its own and its type's. */
@@ -3080,6 +3310,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 "type arguments on calls; remove `<" + arguments + ">` and give the type to the value instead: `val v: " + simple +
                 (if (generic) "<" + arguments + ">" else "") + " = " + call + "`")
         }
+        if (e.args |> anyMatch { a -> unparenthesized(a) is Expr.Lambda }) {
+            val built = constructors(Implementations.typeNamed(file, siblings, e.type), e.args.size())
+            val named = TypeRef(e.pos, e.type, e.typeArgs, false, List.of())
+            typeLambdaArguments(e.args, built |> map { k ->
+                Callee(k.params, k.vararg, k.typeParams, k.file, receiverBindings(k.typeParams, named)) })
+        }
         exprs(e.args)
         newLabels(e)
     }
@@ -3094,7 +3330,7 @@ fn check(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, dia
     checker.run()
     diagnostics.addAll(checker.diagnostics)
     return Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas)
+        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas, checker.lambdaTypes)
 }
 
 private fn isNullConstant(c: Expr.Cond) -> Boolean {

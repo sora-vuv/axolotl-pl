@@ -5130,12 +5130,12 @@ class Generator(
 
     /** Runs emit with the types that a Java method gives the parameters of a lambda known. */
     private fn withJavaTypes(l: Expr.Lambda, emit: Supplier<String>) -> String {
-        val types = javaLambdaTypes.get(l)
+        val types = javaLambdaTypes.get(l) ?: analysis.lambdaTypes.get(l)
         if (types == null) {
             return emit.get()
         }
         val names = if (analysis.implicitIt.contains(l)) List.of("it") else l.params |> map { p -> p.name }
-        return withJavaType(names, types, 0, emit)
+        return if (names.size() == types.size()) withJavaType(names, types, 0, emit) else emit.get()
     }
 
     private fn withJavaType(names: List<String>, types: List<TypeRef?>, index: Int, emit: Supplier<String>) -> String {

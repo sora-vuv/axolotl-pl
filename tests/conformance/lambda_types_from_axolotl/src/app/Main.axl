@@ -1,0 +1,67 @@
+package app
+
+import java.util.List
+import java.util.function.BiFunction
+import java.util.function.Function
+import java.util.function.Predicate
+
+data class Token(val text: String, val line: Int)
+
+data class Pair<A, B>(val first: A, val second: B)
+
+interface Parser<T> {
+    fn parse(input: String, pos: Int) -> T?
+
+    fn map<U>(f: Function<T, U>) -> Parser<U> = { input, pos ->
+        val v = parse(input, pos)
+        return if (v == null) null else f.apply(v)
+    }
+
+    fn keep(test: Predicate<T>) -> Parser<T> = { input, pos ->
+        val v = parse(input, pos)
+        return if (v != null && test.test(v)) v else null
+    }
+}
+
+interface Matcher {
+    fn matches(c: Character, other: Character) -> Boolean
+}
+
+fn satisfy(test: Predicate<Character>) -> Boolean = test.test('a')
+
+fn ch(c: Character) -> Boolean = satisfy({ x -> x == c })
+
+fn same(m: Matcher) -> Boolean = m.matches('a', 'a')
+
+fn both(f: BiFunction<Character, Character, Boolean>) -> Boolean = f.apply('b', 'b')
+
+fn mapAll<T, U>(xs: List<T>, f: Function<T, U>) -> List<U> = xs |> map { x -> f.apply(x) }
+
+fn digits() -> Parser<Int> = { input, pos -> if (pos < input.length() && input.charAt(pos) == '7') 7 else null }
+
+class Lexer(val keep: Predicate<Token>) {
+    fn accepts(t: Token) -> Boolean = keep.test(t)
+}
+
+val limit: Predicate<Token> = { t -> t.line < 10 }
+
+fn main() {
+    println(ch('a'))
+    println(ch('b'))
+    println(same({ a, b -> a == b }))
+    println(both({ a, b -> a == b }))
+    println(satisfy({ x -> x == Character('a') }))
+    val tokens = List.of(Token("a", 1), Token("b", 2))
+    println(mapAll(tokens, { t -> t.text + t.line }))
+    println(mapAll(tokens, { t -> t.line == 1 }))
+    val p = digits().map({ n -> n + 1 })
+    println(p.parse("7", 0))
+    println(digits().keep({ n -> n == 7 }).parse("7", 0))
+    val lexer = Lexer({ t -> t.text == "a" })
+    println(lexer.accepts(Token("a", 1)))
+    println(lexer.accepts(Token("b", 1)))
+    println(limit.test(Token("c", 12)))
+    val pair: Function<Pair<String, Int>, Boolean> = { q -> q.first == "x" }
+    println(pair.apply(Pair<>("x", 1)))
+    println(mapAll(tokens, { it.line }))
+}

@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:7:50: error: the compiler does not know the types of both sides, so `==` would compare the objects themselves, not their values; write the type of one side, as in `{ u: String -> ... }` or `val name: String = ...`

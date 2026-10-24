@@ -1,6 +1,7 @@
 package org.axl.compiler.check;
 import axl.lang.*;
 import org.jspecify.annotations.*;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.axl.compiler.ast.Expr;
@@ -21,6 +22,8 @@ import org.axl.compiler.ast.TypeRef;
  * spreads: the lists after `*` in calls, with the type of the `vararg` parameter's values: a primitive such as `Int`, the
  * qualified class whose array the method takes, or an empty string where Java infers it.
  * tryLambdas: lambdas that return a `Result` and have a `try` in them, which returns the `Err` from the lambda.
+ * lambdaTypes: the types of the parameters of lambdas, by position, that the Axolotl function, method or constructor they
+ * are passed to, or the type they are stored as, tells; null for a parameter that is written or not known.
  */
 @NullMarked public record Analysis(
         Set<Expr.Name> mutableRefs,
@@ -31,7 +34,8 @@ import org.axl.compiler.ast.TypeRef;
         Map<Expr.Stage, TypeRef> mapResultTypes,
         Map<Expr.Name, String> superOwners,
         Map<Expr, String> spreads,
-        Set<Expr.Lambda> tryLambdas) {
+        Set<Expr.Lambda> tryLambdas,
+        Map<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes) {
     /** Creates the record, checking the values of its fields. */
     public Analysis {
         Nulls.elements(mutableRefs, "mutableRefs");
@@ -43,6 +47,7 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.entries(superOwners, "superOwners", true, true);
         Nulls.entries(spreads, "spreads", true, true);
         Nulls.elements(tryLambdas, "tryLambdas");
+        Nulls.entries(lambdaTypes, "lambdaTypes", true, true);
     }
     /**
      * Returns a copy with {@code mutableRefs} set to the given value.
@@ -51,7 +56,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withMutableRefs(Set<Expr.Name> mutableRefs) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code implicitIt} set to the given value.
@@ -60,7 +65,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withImplicitIt(Set<Expr.Lambda> implicitIt) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code stableNames} set to the given value.
@@ -69,7 +74,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withStableNames(Set<Expr.Name> stableNames) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code staticNames} set to the given value.
@@ -78,7 +83,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withStaticNames(Set<Expr.Name> staticNames) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code fieldNames} set to the given value.
@@ -87,7 +92,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withFieldNames(Set<Expr.Name> fieldNames) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code mapResultTypes} set to the given value.
@@ -96,7 +101,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withMapResultTypes(Map<Expr.Stage, TypeRef> mapResultTypes) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code superOwners} set to the given value.
@@ -105,7 +110,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withSuperOwners(Map<Expr.Name, String> superOwners) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code spreads} set to the given value.
@@ -114,7 +119,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withSpreads(Map<Expr, String> spreads) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
     /**
      * Returns a copy with {@code tryLambdas} set to the given value.
@@ -123,6 +128,15 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withTryLambdas(Set<Expr.Lambda> tryLambdas) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+    }
+    /**
+     * Returns a copy with {@code lambdaTypes} set to the given value.
+     *
+     * @param lambdaTypes the new value
+     * @return the copy
+     */
+    public Analysis withLambdaTypes(Map<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
     }
 }

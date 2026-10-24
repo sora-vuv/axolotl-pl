@@ -4929,12 +4929,12 @@ import org.axl.compiler.check.Whens;
     }
     /** Runs emit with the types that a Java method gives the parameters of a lambda known. */
     private String withJavaTypes(Expr.Lambda l, Supplier<String> emit) {
-        final var types = javaLambdaTypes.get(l);
+        final var types = Nulls.or(javaLambdaTypes.get(l), () -> analysis.lambdaTypes().get(l));
         if (types == null) {
             return emit.get();
         }
         final var names = (analysis.implicitIt().contains(l) ? List.of("it") : l.params().stream().map(Nulls.nonNull(p -> p.name())).toList());
-        return withJavaType(names, types, 0, emit);
+        return (names.size() == types.size() ? withJavaType(names, types, 0, emit) : emit.get());
     }
     private String withJavaType(List<String> names, List<@Nullable TypeRef> types, int index, Supplier<String> emit) {
         if (index == names.size()) {
