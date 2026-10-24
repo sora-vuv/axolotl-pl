@@ -237,7 +237,8 @@ final class PsiPlatformValues {
 
     private static boolean argumentMatcher(PsiMember member) {
         PsiClass owner = member.getContainingClass();
-        return owner != null && owner.getQualifiedName() != null && JavaNullness.argumentMatcher(owner.getQualifiedName());
+        return owner != null && owner.getQualifiedName() != null && member.getName() != null
+                && JavaNullness.argumentMatcher(owner.getQualifiedName(), member.getName());
     }
 
     private static boolean named(Collection<String> names, PsiMember member) {

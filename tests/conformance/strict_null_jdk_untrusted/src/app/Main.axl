@@ -1,6 +1,9 @@
 package app
 
 import java.nio.file.Path
+import java.security.Key
+import java.security.KeyPair
+import java.security.PublicKey
 import java.util.ArrayDeque
 import java.util.Map
 import java.util.regex.Pattern
@@ -17,3 +20,8 @@ fn main() {
     println(matcher.group(1).length())
     println(String.class.getAnnotation(Deprecated.class).toString())
 }
+
+// So do a key's encoding, which a key without one lacks, and the parts of a key pair, which the pair may not have.
+fn encoded(key: Key) -> ByteArray = key.getEncoded()
+
+fn publicPart(pair: KeyPair) -> PublicKey = pair.getPublic()
