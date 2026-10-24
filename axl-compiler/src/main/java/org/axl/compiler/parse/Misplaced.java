@@ -69,6 +69,13 @@ final class Misplaced {
             return new Placed(at, "the `{` at line " + brace.getLine() + " is not closed; add `}` before this `"
                     + at.getText() + "`", true);
         }
+        Token following = SourceParser.nextToken(tokens, at);
+        boolean lambdaParameter = at.getType() == AxolotlLexer.FN
+                && Set.of(AxolotlLexer.LBRACE, AxolotlLexer.COMMA).contains(previous.getType())
+                && Set.of(AxolotlLexer.ARROW, AxolotlLexer.COMMA).contains(type(following));
+        if (lambdaParameter) {
+            return new Placed(at, "`fn` is a keyword and cannot name a lambda parameter; choose another name, such as `f`", true);
+        }
         boolean inInterface = brace != null && lineHas(tokens, brace.getLine(), AxolotlLexer.INTERFACE);
         if (at.getType() == AxolotlLexer.FN && brace != null && !inInterface) {
             return new Placed(at, "functions cannot be nested; declare `" + Mistakes.text(SourceParser.nextToken(tokens, at))
