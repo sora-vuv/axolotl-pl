@@ -4440,9 +4440,12 @@ class Generator(
             return own
         }
         var qualified = name
+        // `Decl.ClassDecl` for `import org.axl.compiler.ast.Decl`: the first name is the one imported.
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
         for (i in file.imports) {
-            if (i.kind == Import.Kind.TYPE && i.simpleName() == name) {
-                qualified = i.name
+            if (i.kind == Import.Kind.TYPE && i.simpleName() == head) {
+                qualified = i.name + name.substring(head.length())
             }
         }
         for (sibling in options.siblings()) {

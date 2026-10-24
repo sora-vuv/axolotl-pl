@@ -358,7 +358,7 @@ import org.axl.compiler.check.Libraries;
             if (Character.isUpperCase(call.name().charAt(0))) {
                 return call.name();
             }
-            final var imported = Nulls.first(Nulls.stream(file.imports()).filter(i -> i.kind() == Import.Kind.FN && i.simpleName().equals(call.name())).iterator());
+            final var imported = Nulls.first(file.imports().stream().filter(i -> i.kind() == Import.Kind.FN && i.simpleName().equals(call.name())).iterator());
             return (imported == null ? null : imported.name().substring(0, imported.name().lastIndexOf(".")));
         }
         if (!(target instanceof Expr.Name target$1)) {
@@ -384,7 +384,7 @@ import org.axl.compiler.check.Libraries;
     private @Nullable Integer arityOf(String name) {
         final var counts = new HashSet<Integer>();
         for (final var f : targets) {
-            if (java.util.Objects.equals(f.name(), name)) {
+            if (f.name().equals(name)) {
                 counts.add(f.params().size());
             }
         }

@@ -245,8 +245,11 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return type
         }
         val name = type.name
-        val qualified = if (name.contains(".")) null else qualifiedIn(name, owner)
-        val imported = qualified != null && (file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name.equals(qualified) })
+        // `Expr.Param` of a file that imports `Expr`: the first name is the one that stands for a type.
+        val head = if (name.contains(".")) name.substring(0, name.indexOf(".")) else name
+        val qualifiedHead = qualifiedIn(head, owner)
+        val qualified = if (qualifiedHead == null) null else qualifiedHead + name.substring(head.length())
+        val imported = qualifiedHead != null && (file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name.equals(qualifiedHead) })
         val written = if (qualified == null || imported) name else qualified
         return TypeRef(type.pos, written, type.args |> map { a -> asWrittenHere(a, owner) }, type.nullable, type.annotations)
     }
@@ -262,6 +265,15 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         }
         val files = ArrayList<SourceFile>(siblings)
         files.add(file)
+        // The type that a file is named for is not nested in anything: `Pos` of `Pos.axl`. In another package it needs one.
+        val named = if (sameName(file.packageName, owner.packageName)) null
+            else files |> filter { s -> sameName(s.packageName, owner.packageName) && s.className == name &&
+            (s.decls |> anyMatch { d -> isType(d) && d.name == name && (s.path.equals(owner.path) || !d.isPrivate) }) } |> first
+        if (named != null) {
+            val namedPackage = named.packageName
+            return if (!named.path.equals(owner.path) && named.path.equals(file.path)) null
+                else (if (namedPackage == null) "" else namedPackage + ".") + name
+        }
         val declaring = if (nestsType(owner, name, true)) owner
             else files |> filter { s -> !s.path.equals(owner.path) && sameName(s.packageName, owner.packageName) &&
                 nestsType(s, name, false) } |> first
@@ -284,7 +296,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             return file
         }
         for (sibling in siblings) {
-            if (samePackage(sibling) && sibling.decls.contains(decl)) {
+            if (sibling.decls.contains(decl)) {
                 return sibling
             }
         }
@@ -387,7 +399,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
                 }
             }
         }
-        return null
+        return Implementations.typeNamed(file, siblings, name)?.decl
     }
 
     /** A few methods of the types every program uses, typed as javac types them. */

@@ -123,6 +123,12 @@ private fn supertypesOf(decl: Decl) -> List<TypeRef> = when (decl) {
 /** The name with its package, as written or as an import gives it; null for a name of the file's own package. */
 private fn qualifiedName(file: SourceFile, name: String) -> String? {
     if (name.contains(".")) {
+        val head = name.substring(0, name.indexOf("."))
+        for (imp in file.imports) {
+            if (imp.kind == Import.Kind.TYPE && imp.simpleName() == head) {
+                return imp.name + name.substring(head.length())
+            }
+        }
         return name
     }
     for (imp in file.imports) {

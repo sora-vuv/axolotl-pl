@@ -84,7 +84,7 @@ import org.axl.compiler.ast.SourceFile;
         final var wanted = new HashSet<String>(OPEN_ANNOTATIONS);
         wanted.addAll(MICRONAUT_OPEN_ANNOTATIONS);
         wanted.addAll(extra);
-        return carries(file, c.annotations(), classes, wanted) || (Nulls.stream(c.methods()).anyMatch(m -> carries(file, m.annotations(), classes, wanted))) ||
+        return carries(file, c.annotations(), classes, wanted) || (c.methods().stream().anyMatch(m -> carries(file, m.annotations(), classes, wanted))) ||
                 validatedBean(file, c, classes) ||
                 extra.contains(canonicalName(file, c));
     }
@@ -98,7 +98,7 @@ import org.axl.compiler.ast.SourceFile;
         }
         final var bean = carries(file, c.annotations(), classes, MICRONAUT_BEANS) ||
                 carries(file, c.constructorAnnotations(), classes, Set.of("jakarta.inject.Inject"));
-        return bean && (Nulls.stream(c.methods()).anyMatch(m -> !m.isPrivate() && (carries(file, m.annotations(), classes, VALIDATING) ||
+        return bean && (c.methods().stream().anyMatch(m -> !m.isPrivate() && (carries(file, m.annotations(), classes, VALIDATING) ||
                 (Nulls.stream(m.params()).anyMatch(p -> carries(file, p.annotations(), classes, VALIDATING))))));
     }
     /** `app.Main.Prices`, or `app.Prices` in a file that is that class. */

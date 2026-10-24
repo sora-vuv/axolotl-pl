@@ -17,7 +17,7 @@ import org.axl.compiler.ast.Expr;
     public static boolean isNumber(Expr expr) {
         Nulls.param(expr, "expr");
         final var digit = expr instanceof Expr.Literal expr$1 && Character.isDigit(expr$1.text().charAt(0));
-        final var negative = expr instanceof Expr.Unary expr$2 && java.util.Objects.equals(expr$2.op(), "-") && expr$2.operand() instanceof Expr.Literal;
+        final var negative = expr instanceof Expr.Unary expr$2 && expr$2.op().equals("-") && expr$2.operand() instanceof Expr.Literal;
         return digit || negative;
     }
     public static boolean needed(Expr expr) {
@@ -28,7 +28,7 @@ import org.axl.compiler.ast.Expr;
             }
             case Expr.Pipe expr$2 -> {
                 return needed(expr$2.source()) || expr$2.stages().stream().anyMatch(stage ->
-                        java.util.Objects.equals(stage.name(), "mapResult") || stage.args().stream().anyMatch(it -> needed(it)));
+                        stage.name().equals("mapResult") || stage.args().stream().anyMatch(it -> needed(it)));
             }
             case Expr.Member expr$3 -> {
                 return needed(expr$3.target());
