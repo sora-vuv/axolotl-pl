@@ -135,7 +135,7 @@ class Options : java.io.Serializable {
     fn getOptions() -> Collection<Option> = Collections.unmodifiableCollection(helpOptions())
 
     /** Gets the required options. */
-    fn getRequiredOptions() -> List<*> = Collections.unmodifiableList(requiredOpts)
+    fn getRequiredOptions() -> List<Object> = Collections.unmodifiableList(requiredOpts)
 
     /** Tests whether the named {@link Option} is a member of this {@link Options}. */
     fn hasLongOption(opt: String?) -> Boolean = longOpts.containsKey(Util.stripLeadingHyphens(opt))
