@@ -278,6 +278,29 @@ class NavigationTest {
                 referencesAt(uri, STORE, "val |name"));
     }
 
+    private static final String BOTH = """
+            package app
+
+            class Gate {
+                var open: Int = 0
+
+                fn open(extra: Int) -> Int = open + extra
+            }
+
+            fn use(g: Gate) -> Int = g.open + g.open(2)
+            """;
+
+    @Test
+    void tellsAPropertyFromAMethodOfTheSameNameByTheCall() throws Exception {
+        String uri = open("Gate.axl", BOTH);
+        assertEquals(List.of(placeOf("Gate.axl", BOTH, "var |open"), placeOf("Gate.axl", BOTH, "-> Int = |open + extra"),
+                placeOf("Gate.axl", BOTH, "g.|open +")), referencesAt(uri, BOTH, "var |open"));
+        assertEquals(List.of(placeOf("Gate.axl", BOTH, "fn |open"), placeOf("Gate.axl", BOTH, "g.|open(2)")),
+                referencesAt(uri, BOTH, "fn |open"));
+        assertEquals(List.of(placeOf("Gate.axl", BOTH, "var |open")), definitionsAt(uri, BOTH, "g.|open +"));
+        assertEquals(List.of(placeOf("Gate.axl", BOTH, "fn |open")), definitionsAt(uri, BOTH, "g.|open(2)"));
+    }
+
     private static final String SHELF = """
             package app
 

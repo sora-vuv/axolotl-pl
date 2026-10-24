@@ -178,6 +178,13 @@ final class Declarations {
     }
 
     private static Found classMember(Document document, Decl.ClassDecl classDecl, String name, Supplier<List<String>> argumentTypes) {
+        Found method = method(document, classDecl.methods(), name, argumentTypes);
+        boolean hidden = method != null && method.text().startsWith("private ");
+        Found called = hidden ? new Found(method.document(), method.pos(), method.text(), classDecl) : method;
+        // A property and a method of a class may share a name: a call tells which one is meant.
+        if (called != null && argumentTypes.get() != null) {
+            return called;
+        }
         for (Decl.Property property : classDecl.parameters()) {
             if (property.name().equals(name)) {
                 return property(document, property, classDecl);
@@ -188,9 +195,7 @@ final class Declarations {
                 return property(document, property, classDecl);
             }
         }
-        Found method = method(document, classDecl.methods(), name, argumentTypes);
-        boolean hidden = method != null && method.text().startsWith("private ");
-        return hidden ? new Found(method.document(), method.pos(), method.text(), classDecl) : method;
+        return called;
     }
 
     private static Found method(Document document, List<Decl.Function> all, String name, Supplier<List<String>> argumentTypes) {

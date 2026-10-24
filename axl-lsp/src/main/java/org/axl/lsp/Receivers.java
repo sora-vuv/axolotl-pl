@@ -110,7 +110,7 @@ final class Receivers {
         if (first.name().equals(STRING)) {
             return new Receiver(java.type("java.lang.String").asType(), false);
         }
-        Symbols.Symbol symbol = Symbols.lookup(ast, pos, first.name());
+        Symbols.Symbol symbol = Symbols.lookup(ast, pos, first.name(), first::arguments);
         if (symbol != null && symbol.kind() != Symbols.Kind.TYPE && symbol.kind() != Symbols.Kind.DECLARED_TYPE) {
             boolean value = symbol.kind() == Symbols.Kind.VALUE || symbol.kind() == Symbols.Kind.IMPORTED_VALUE;
             boolean member = first.arguments() != null || value && symbol.type() == null;

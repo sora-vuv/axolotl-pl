@@ -196,6 +196,11 @@ final class Symbols {
         if (declared != null) {
             return declared;
         }
+        if (found.stream().anyMatch(s -> s.kind() == Kind.FUNCTION) && found.stream().anyMatch(s -> s.kind() != Kind.FUNCTION)) {
+            // A property and a method of a class may share a name: a call tells which one is meant.
+            boolean called = argumentTypes.get() != null;
+            found = found.stream().filter(s -> (s.kind() == Kind.FUNCTION) == called).toList();
+        }
         Symbol last = found.getLast();
         List<Decl.Function> functions = found.stream().filter(s -> s.kind() == Kind.FUNCTION).map(Symbol::function).toList();
         if (last.kind() != Kind.FUNCTION || functions.size() < 2) {

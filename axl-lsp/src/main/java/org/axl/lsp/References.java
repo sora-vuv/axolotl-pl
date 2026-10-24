@@ -286,8 +286,15 @@ final class References {
         if (member == null) {
             return result;
         }
-        for (Member other : hierarchy(member)) {
-            Place place = placeOf(other.document(), memberPos(other.document(), other.type(), name));
+        Token declared = tokenAt(target);
+        Token after = declared == null ? null : parsedVersion(workspace.load(target.file())).next(declared);
+        boolean method = after != null && (after.getType() == AxolotlLexer.LPAREN || after.getType() == AxolotlLexer.LT);
+        List<Member> hierarchy = hierarchy(member);
+        for (Member other : hierarchy.subList(1, hierarchy.size())) {
+            // A method may be required of a type whose field makes it: `fn name()` and `val name`.
+            Pos same = memberPos(other.document(), other.type(), name, method);
+            Pos pos = same != null ? same : memberPos(other.document(), other.type(), name);
+            Place place = pos == null ? null : placeOf(other.document(), pos);
             if (place != null) {
                 result.add(place);
             }
@@ -424,6 +431,22 @@ final class References {
         return positions.isEmpty() ? null : positions.getFirst();
     }
 
+    /** Where a type declares a method of a name, or a field, value, property or constant of it. */
+    static Pos memberPos(Document document, Decl type, String name, boolean method) {
+        List<Pos> methods = methods(type).stream().filter(m -> m.name().equals(name)).map(Decl.Function::namePos).toList();
+        return memberPositions(document, type, name).stream().filter(p -> methods.contains(p) == method).findFirst().orElse(null);
+    }
+
+    private static List<Decl.Function> methods(Decl type) {
+        return switch (type) {
+            case Decl.DataClass data -> data.methods();
+            case Decl.Interface iface -> iface.methods();
+            case Decl.ClassDecl classDecl -> classDecl.methods();
+            case Decl.EnumDecl enumeration -> enumeration.methods();
+            default -> List.of();
+        };
+    }
+
     /** The positions of the names of the members of a name that a type declares: fields, values, properties, constants and methods. */
     static List<Pos> memberPositions(Document document, Decl type, String name) {
         List<Pos> result = new ArrayList<>();
@@ -445,14 +468,7 @@ final class References {
                 result.add(constants.get(index));
             }
         }
-        List<Decl.Function> methods = switch (type) {
-            case Decl.DataClass data -> data.methods();
-            case Decl.Interface iface -> iface.methods();
-            case Decl.ClassDecl classDecl -> classDecl.methods();
-            case Decl.EnumDecl enumeration -> enumeration.methods();
-            default -> List.of();
-        };
-        methods.stream().filter(m -> m.name().equals(name)).forEach(m -> result.add(m.namePos()));
+        methods(type).stream().filter(m -> m.name().equals(name)).forEach(m -> result.add(m.namePos()));
         return result;
     }
 }
