@@ -23,7 +23,7 @@ What it rewrites:
 |---|---|---|
 | `a.equals(b)`, `!a.equals(b)` | `a == b`, `a != b` | where `==` compares values for those types |
 | `Objects.equals(a, b)` | `a == b` | as above |
-| `p.x()` | `p.x` | a data class field or an interface `val` that the compiler reads as a field there |
+| `p.x()` | `p.x` | a data class field or an interface `val` that the compiler reads as a field there, and `value` and `error` of `Ok` and `Err` in every module |
 | `for (i in a downTo b step s)` | the counting loop the warning shows | with a counter name the file does not use |
 | `this == other` in `fn equals` | `this === other` | always: `==` there is an error |
 
@@ -37,9 +37,9 @@ comment inside is left alone.
 A file whose `equals` compares `this` with `==` does not compile, so that rewrite is made without the check of the
 Java; a file that still has errors afterwards is left unchanged.
 
-What stays, and is listed with its reason (`--explain` also lists calls of a method named like a field):
+What stays is listed with its reason in the terms of the code (`--explain` also lists calls of a method named like a field):
 
-- a comparison where the compiler knows the type of neither side (such as lambda parameters over Java collections),
+- a comparison where the compiler knows the type of neither side (such as the result of `Collections.unmodifiableList(xs)`),
   with an enum constant, with `null`, or of floating point numbers, where `==` would not be `equals`;
 - `p.x()` where `x` is a method, or where the compiler does not read `p.x` as the field.
 

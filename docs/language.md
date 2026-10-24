@@ -230,10 +230,11 @@ may be null: `NaN` is not equal to itself and `0.0` equals `-0.0` (inside collec
 as in Kotlin). `===` and `!==` test whether two references are the same object,
 as in Kotlin, which sentinels need; they are an error on numbers, booleans and characters that cannot be null (write
 `==`). In `fn equals`, `this == other` would call `equals` again, so it is an error: write `this === other`. Values that can never be equal, such as a `String` and a number,
-and arrays, are errors. Where the compiler knows the type of neither side, as for the result of a generic Java call
-kept in a `val` without a type, or the parameter of a lambda whose receiver's type the code does not tell
-(`supplier.get().stream().anyMatch({ u -> u == v })`), `==` stays Java's and is reported: write the type,
-`{ u: String -> ... }` or `val n: Int = entry.getValue()`.
+and arrays, are errors. The results of Java methods have the receiver's type arguments, so `entry.getValue()` of a
+`Map.Entry<String, Int>` and `Optional.of(1000).get()` compare by value too. Where the compiler knows the type of neither
+side, as for a lambda parameter or a result whose receiver's type the code does not tell
+(`Collections.unmodifiableList(users).stream().anyMatch({ u -> u == v })`), `==` stays Java's and is reported: write the
+type, `{ u: String -> ... }` or `val n: Int = ...`.
 
 A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
 gives them. `+` joins text, so a list on its left is an error, and `?:` binds looser than `+` (see
