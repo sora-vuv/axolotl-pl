@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:11:69: warning: `&&` goes before `||`; add parentheses to show which you mean, as in `a || (b && c)` (Error Prone check OperatorPrecedence; @SuppressWarnings("OperatorPrecedence") turns it off)

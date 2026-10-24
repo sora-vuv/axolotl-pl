@@ -4,8 +4,10 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.TypeVariable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -665,6 +667,11 @@ final class Messages {
         if (message.equals("annotation values must be of the form 'name=value'") && THROWS_LIST.matcher(javaText).find()) {
             return true;
         }
+        // Error Prone also warns about `a || b ? x : y` with a Boolean value, which the generated code has for an `if`
+        // of Booleans; the source mixes the two operators only where one level of parentheses holds both.
+        if (message.startsWith("[OperatorPrecedence]") && !mixesConditions(javaText)) {
+            return true;
+        }
         // The error about the overloads of `Nulls.sum` says it for a pipe's `sum`.
         if (message.startsWith("incompatible types: invalid method reference") && message.contains("found for plus(")
                 && javaText.contains(".reduce(Nulls::plus), 0)")) {
@@ -681,6 +688,35 @@ final class Messages {
         Pattern template = Pattern.compile("\\$(?:" + name + "\\b|\\{[^}]*\\b" + name + "\\b)");
         boolean inTemplate = STRING_LITERAL.matcher(axlSource).results().anyMatch(m -> template.matcher(m.group()).find());
         return loopVariable || inTemplate || ignored(message);
+    }
+
+    /** Whether a line has `&&` and `||` within one level of parentheses, as in `a || b && c`. */
+    private static boolean mixesConditions(String javaText) {
+        Deque<boolean[]> outer = new ArrayDeque<>();
+        boolean[] level = new boolean[2];
+        for (int i = 0; i < javaText.length(); i++) {
+            char c = javaText.charAt(i);
+            if (c == '"' || c == '\'') {
+                for (i++; i < javaText.length() && javaText.charAt(i) != c; i++) {
+                    i += javaText.charAt(i) == '\\' ? 1 : 0;
+                }
+            } else if (c == '(') {
+                outer.push(level);
+                level = new boolean[2];
+            } else if (c == ')') {
+                level = outer.isEmpty() ? new boolean[2] : outer.pop();
+            } else if (c == ',' || c == '?' || c == ':') {
+                level[0] = false;
+                level[1] = false;
+            } else if ((c == '&' || c == '|') && i + 1 < javaText.length() && javaText.charAt(i + 1) == c) {
+                level[c == '&' ? 0 : 1] = true;
+                i++;
+            }
+            if (level[0] && level[1]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
