@@ -684,7 +684,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         typeParams.addAll(iface.typeParams());
         final var erased = new ArrayList<String>();
         for (final var p : m.params()) {
-            final var type = p.type();
+            final var type = (m.vararg() && p.equals(m.params().getLast()) ? Decl.elementType(p) : p.type());
             erased.add((type == null ? "?" : Implementations.erasedName(type, typeParams, false)));
         }
         return String.join(",", erased) + ((m.vararg() ? "[]" : ""));

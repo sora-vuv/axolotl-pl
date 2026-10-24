@@ -760,10 +760,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         typeParams.addAll(iface.typeParams)
         val erased = ArrayList<String>()
         for (p in m.params) {
-            val type = p.type
+            val type = if (m.vararg && p == m.params.getLast()) Decl.elementType(p) else p.type
             erased.add(if (type == null) "?" else Implementations.erasedName(type, typeParams, false))
         }
-        // A `vararg` is an array in Java, which a `List` next to it is not.
+        // A `vararg` is an array of its element type in Java, which a `List` next to it is not.
         return String.join(",", erased) + (if (m.vararg) "[]" else "")
     }
 

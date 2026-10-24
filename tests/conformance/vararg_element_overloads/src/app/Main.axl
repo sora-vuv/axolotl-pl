@@ -1,0 +1,21 @@
+package app
+
+// Java sees `String[]`, `Integer[]` and `Long[]`, so overloads that differ in the element type of a `vararg` are apart.
+interface Claims {
+    fn claim(name: String, vararg items: String?) -> String
+    fn claim(name: String, vararg items: Int?) -> String
+    fn claim(name: String, vararg items: Long?) -> String
+}
+
+class Plain : Claims {
+    fn claim(name: String, vararg items: String?) -> String = name + " strings " + items.size()
+    fn claim(name: String, vararg items: Int?) -> String = name + " ints " + items.size()
+    fn claim(name: String, vararg items: Long?) -> String = name + " longs " + items.size()
+}
+
+fn main() {
+    val claims: Claims = Plain()
+    println(claims.claim("a", "x", "y"))
+    println(claims.claim("b", 1, 2, 3))
+    println(claims.claim("c", 1L))
+}
