@@ -92,6 +92,8 @@ imported: a type as `import app.Shapes.Circle`, a function with `import fn` and 
 function is called through its file, `Parse.number("42")`. A file whose name is a type it declares, such as
 `Counter.axl` declaring `class Counter`, is that type, and its other declarations are its static members:
 `Counter.start("c")`. Every other type is nested in the class of its file (`Shapes.axl` makes `Shapes.Circle`).
+Such a type can also be written with its file's class, `fn area(c: Shapes.Circle)`: it is the same type as
+`Circle`, in the package and through imports.
 
 A `private` declaration stays in its file and is not part of the Java API. In the file of an interface, the public
 types and functions are members of the interface and the private types are kept beside it, since an interface's members

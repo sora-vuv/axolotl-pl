@@ -23,7 +23,7 @@ What it rewrites:
 |---|---|---|
 | `a.equals(b)`, `!a.equals(b)` | `a == b`, `a != b` | where `==` compares values for those types |
 | `Objects.equals(a, b)` | `a == b` | as above |
-| `p.x()` | `p.x` | a data class field or an interface `val` that the compiler reads as a field there, and `value` and `error` of `Ok` and `Err` in every module |
+| `p.x()` | `p.x` | a data class field, an interface `val` or a component of a Java record of the module's sources or of a class its files import, that the compiler reads as a field there, and `value` and `error` of `Ok` and `Err` in every module |
 | `for (i in a downTo b step s)` | the counting loop the warning shows | with a counter name the file does not use |
 | `this == other` in `fn equals` | `this === other` | always: `==` there is an error |
 
@@ -41,7 +41,8 @@ What stays is listed with its reason in the terms of the code (`--explain` also 
 
 - a comparison where the compiler knows the type of neither side (such as the result of `Collections.unmodifiableList(xs)`),
   with an enum constant, with `null`, or of floating point numbers, where `==` would not be `equals`;
-- `p.x()` where `x` is a method, or where the compiler does not read `p.x` as the field.
+- `p.x()` where `x` is a method, or where the compiler does not read `p.x` as the field;
+- `p.x()` of a record from a jar that no file imports.
 
 Rewrites can make others possible, so `axl fix` repeats until nothing changes. It prints a line per changed file with
 the count of each rewrite, and exits with 1 when a file is left unchanged because of errors or a failed check (or,
