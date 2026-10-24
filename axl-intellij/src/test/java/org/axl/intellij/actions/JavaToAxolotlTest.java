@@ -32,8 +32,7 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertRefused("Prim.java", inClass("public static Class<?> f() { return int.class; }"));
         assertRefused("Wrapped.java", inClass("@SuppressWarnings(value = {\"a\"}) @java.lang.annotation.Target("
                 + "@java.lang.annotation.Documented) public static int f() { return 1; }"));
-        assertRefused("Read.java", inClass("public static String read(java.nio.file.Path p) throws java.io.IOException "
-                + "{ return java.nio.file.Files.readString(p); }"));
+        assertRefused("Generic.java", inClass("public static <E extends Exception> void f(Runnable r) throws E { r.run(); }"));
     }
 
     public void testRefusesWhatTheTranslatorRejects() {
@@ -370,6 +369,58 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertRefused("Plain.java", "package util;\npublic class Plain {\n    String s;\n}\n");
     }
 
+    public void testConvertsThrowsToThrowsAnnotations() {
+        String axl = convert("Files.java", """
+                package util;
+
+                import java.io.IOException;
+                
+                public class Files {
+                    public static String read(java.nio.file.Path p) throws IOException {
+                        return java.nio.file.Files.readString(p);
+                    }
+
+                    public void both() throws IOException, InterruptedException {
+                        System.out.println("x");
+                    }
+
+                    @Deprecated
+                    public void mixed() throws IOException, IllegalStateException {
+                        System.out.println("x");
+                    }
+
+                    public static void main(String[] args) throws Exception {
+                        System.out.println("x");
+                    }
+                }
+                """);
+        assertTrue(axl, axl.contains("import java.io.IOException\n"));
+        assertTrue(axl, axl.contains("\n@Throws(IOException.class)\nfn read(p: Path) -> String {\n"));
+        assertTrue(axl, axl.contains("    @Throws({ IOException.class, InterruptedException.class })\n    fn both() {\n"));
+        assertTrue(axl, axl.contains("    @Deprecated\n    @Throws(IOException.class)\n    fn mixed() {\n"));
+        assertTrue(axl, axl.contains("\n@Throws(Exception.class)\nfn main() {\n"));
+        String sink = convert("Sink.java", """
+                package util;
+
+                public interface Sink {
+                    void put(String text) throws java.io.IOException;
+
+                    String name() throws java.io.IOException;
+
+                    int size();
+
+                    default void twice(String text) throws java.io.IOException {
+                        put(text);
+                        put(text);
+                    }
+                }
+                """);
+        assertTrue(sink, sink.contains("    @Throws(IOException.class) fn put(text: String)\n"));
+        assertTrue(sink, sink.contains("    @Throws(IOException.class) fn name() -> String\n"));
+        assertTrue(sink, sink.contains("    val size: Int\n"));
+        assertTrue(sink, sink.contains("    @Throws(IOException.class)\n    fn twice(text: String) {\n"));
+    }
+
     public void testDropsTheThrowsOfTestMethods() {
         myFixture.addFileToProject("org/junit/jupiter/api/Test.java", "package org.junit.jupiter.api;\npublic @interface Test {}\n");
         String axl = convert("ReadTest.java", """
@@ -383,13 +434,13 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
                 }
                 """);
         assertTrue(axl, axl.contains("    @Test\n    fn reads() {\n"));
-        assertRefused("Helper.java", "package util;\npublic class Helper {\n    void sleep() throws Exception {\n"
+        String helper = convert("Helper.java", "package util;\npublic class Helper {\n    public void sleep() throws Exception {\n"
                 + "        Thread.sleep(1L);\n    }\n}\n");
+        assertTrue(helper, helper.contains("    @Throws(Exception.class)\n    fn sleep() {\n"));
     }
 
     public void testRefusesInterfacesWithMethodsThatHaveNoAxolotlForm() {
         assertRefused("Static.java", "package util;\npublic interface Static {\n    static int one() { return 1; }\n}\n");
-        assertRefused("Checked.java", "package util;\npublic interface Checked {\n    void close() throws java.io.IOException;\n}\n");
         assertRefused("Constant.java", "package util;\npublic interface Constant {\n    int LIMIT = 3;\n    int f();\n}\n");
         assertRefused("Nested.java", "package util;\npublic interface Nested {\n    class Inner {}\n}\n");
         assertTrue(JavaToAxolotl.isConvertible(configure("Fine.java",
@@ -773,6 +824,131 @@ public class JavaToAxolotlTest extends LightJavaCodeInsightFixtureTestCase {
         assertRefused("Later.java", "package util;\npublic class Later extends Thread {\n    public final int n;\n"
                 + "    public Later(int n) { this.n = n; super(); }\n}\n");
         assertRefused("Work.java", "package util;\npublic class Work extends Thread {\n    public Work(String n) { super(n); System.out.println(n); }\n}\n");
+    }
+
+    public void testConvertsConstructorsThatCallThisToConstructors() {
+        myFixture.addFileToProject("org/jspecify/annotations/Nullable.java",
+                "package org.jspecify.annotations;\n@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)\n"
+                        + "public @interface Nullable {}\n");
+        assertEquals("""
+                package util
+
+                data class Policy(val attempts: Int, val timeoutMillis: Long) {
+                    constructor(attempts: Int) = this(attempts, 0L)
+
+                    @Deprecated
+                    private constructor() = this(1)
+
+                    constructor(vararg names: String) = this(names.size(), 2L)
+
+                    fn total() -> Long {
+                        return attempts * timeoutMillis
+                    }
+                }
+                """, convert("Policy.java", """
+                package util;
+
+                public record Policy(int attempts, long timeoutMillis) {
+                    public Policy(int attempts) {
+                        this(attempts, 0L);
+                    }
+
+                    @Deprecated
+                    private Policy() {
+                        this(1);
+                    }
+
+                    public Policy(String... names) {
+                        this(names.length, 2L);
+                    }
+
+                    public long total() {
+                        return attempts * timeoutMillis;
+                    }
+                }
+                """));
+        assertEquals("""
+                package util
+
+                class Opt(val opt: String?, val longOpt: String?, val hasArg: Boolean) {
+                    private var seen: Int = 0
+
+                    constructor(opt: String?, longOpt: String?) = this(opt, longOpt, false)
+
+                    @Deprecated
+                    constructor(opt: String?) = this(opt, null, false)
+
+                    fn mark() {
+                        seen = 1
+                    }
+                }
+                """, convert("Opt.java", """
+                package util;
+
+                import org.jspecify.annotations.Nullable;
+
+                public class Opt {
+                    public final @Nullable String opt;
+                    public final @Nullable String longOpt;
+                    public final boolean hasArg;
+                    int seen = 0;
+
+                    public Opt(@Nullable String opt, @Nullable String longOpt, boolean hasArg) {
+                        this.opt = opt;
+                        this.longOpt = longOpt;
+                        this.hasArg = hasArg;
+                    }
+
+                    public Opt(@Nullable String opt, @Nullable String longOpt) {
+                        this(opt, longOpt, false);
+                    }
+
+                    @Deprecated
+                    public Opt(@Nullable String opt) {
+                        this(opt, null, false);
+                    }
+
+                    public void mark() {
+                        seen = 1;
+                    }
+                }
+                """));
+        assertRefused("Body.java", "package util;\npublic record Body(int a) {\n    public Body() {\n        this(1);\n"
+                + "        System.out.println(a);\n    }\n}\n");
+        assertRefused("Canonical.java", "package util;\npublic record Canonical(int a) {\n    public Canonical(int a) {\n"
+                + "        this.a = a;\n    }\n}\n");
+        assertRefused("Cycle.java", "package util;\npublic class Cycle {\n    public Cycle() {\n        this(1);\n    }\n"
+                + "    public Cycle(int a) {\n        this();\n    }\n}\n");
+        assertRefused("Mixed.java", "package util;\npublic class Mixed {\n    public final int a;\n    public Mixed(int a) {\n"
+                + "        this.a = a;\n    }\n    public Mixed(int a, int b) {\n        this.a = a + b;\n    }\n}\n");
+    }
+
+    public void testWritesTheModifiersOfThePrimaryConstructor() {
+        String axl = convert("Parser.java", """
+                package util;
+
+                import java.io.IOException;
+
+                public class Parser {
+                    public final boolean partial;
+
+                    @Deprecated
+                    private Parser(boolean partial) throws IOException {
+                        this.partial = partial;
+                    }
+
+                    public static Parser strict() throws IOException {
+                        return new Parser(false);
+                    }
+                }
+                """);
+        assertTrue(axl, axl.contains("class Parser @Deprecated @Throws(IOException.class) private constructor(val partial: Boolean) {\n"));
+        String builder = convert("Builder.java", "package util;\npublic class Builder {\n    @Deprecated\n    public Builder() {\n    }\n"
+                + "    public void run() {\n    }\n}\n");
+        assertTrue(builder, builder.contains("class Builder @Deprecated constructor() {\n"));
+        String hidden = convert("Hidden.java", "package util;\npublic class Hidden {\n    private Hidden() {\n    }\n"
+                + "    public static Hidden make() {\n        return new Hidden();\n    }\n    public void run() {\n    }\n}\n");
+        assertTrue(hidden, hidden.contains("class Hidden private constructor() {\n"));
     }
 
     public void testConvertsRecordsWithMethodsToDataClassesWithABody() {

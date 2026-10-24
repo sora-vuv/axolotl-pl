@@ -322,15 +322,21 @@ final class JavaToAxolotl {
         return type.getExtendsList() != null && type.getExtendsList().getReferencedTypes().length > 0;
     }
 
-    /** A record is a data class; the methods of its body, written in the source, become the methods of the data class. */
+    /**
+     * A record is a data class; the methods of its body, written in the source, become the methods of the data class,
+     * and its constructors that only call `this(...)` the constructors of its body.
+     */
     private void record(PsiClass type) {
         if (!PsiTreeUtil.getChildrenOfAnyType(type, PsiField.class, PsiClass.class).isEmpty()) {
             throw new Unsupported("records with fields or nested types have no Axolotl form");
         }
         List<PsiMethod> methods = PsiTreeUtil.getChildrenOfTypeAsList(type, PsiMethod.class);
         for (PsiMethod method : methods) {
-            if (method.isConstructor() || method.hasModifierProperty(PsiModifier.STATIC)) {
-                throw new Unsupported("records with constructors or static methods have no Axolotl form");
+            if (method.hasModifierProperty(PsiModifier.STATIC)) {
+                throw new Unsupported("records with static methods have no Axolotl form");
+            }
+            if (method.isConstructor() && delegation(method) == null) {
+                throw new Unsupported("a constructor of a record only calls `this(...)` in Axolotl");
             }
         }
         out.append("data class ").append(name(type.getName())).append(typeParameters(type)).append("(");
@@ -347,7 +353,11 @@ final class JavaToAxolotl {
         out.append(" {\n");
         int body = out.length();
         for (PsiMethod method : methods) {
-            function(method, 1);
+            if (method.isConstructor()) {
+                delegatingConstructor(method, 1);
+            } else {
+                function(method, 1);
+            }
         }
         // Each method starts with a blank line; the first follows the brace directly.
         out.deleteCharAt(body);
@@ -428,14 +438,13 @@ final class JavaToAxolotl {
                 function(method, 1);
                 continue;
             }
-            if (Arrays.stream(method.getThrowsList().getReferencedTypes()).anyMatch(t -> !ExceptionUtil.isUncheckedException(t))) {
-                throw new Unsupported("functions cannot throw checked exceptions; return a Result instead");
-            }
             leadingComments(method, "    ");
-            // A method that takes nothing and gives a result is read as a value, which a property or such a method satisfies.
+            String thrown = throwsAnnotation(method);
+            // A method that takes nothing and gives a result is read as a value, which a property or such a method satisfies;
+            // a value cannot carry `@Throws`.
             boolean value = method.getParameterList().isEmpty() && !PsiTypes.voidType().equals(method.getReturnType())
-                    && !method.hasTypeParameters();
-            out.append("    ").append(annotations(method, " "));
+                    && !method.hasTypeParameters() && thrown.isEmpty();
+            out.append("    ").append(annotations(method, " ")).append(thrown.isEmpty() ? "" : thrown + " ");
             if (value) {
                 out.append("val ").append(name(method.getName())).append(": ")
                         .append(withNullable(type(method.getReturnType()), nullable(method))).append("\n");
@@ -453,19 +462,25 @@ final class JavaToAxolotl {
      */
     private void classDeclaration(PsiClass type) {
         List<PsiField> parameters = constructorFields(type, "a class");
+        PsiMethod primary = primaryConstructor(type);
+        String thrown = primary == null ? "" : throwsAnnotation(primary);
+        String modifiers = primary == null ? "" : annotations(primary, " ") + (thrown.isEmpty() ? "" : thrown + " ") + visibility(primary);
         out.append("class ").append(name(type.getName())).append(typeParameters(type));
+        if (!modifiers.isEmpty()) {
+            out.append(" ").append(modifiers).append("constructor");
+        }
         for (int i = 0; i < parameters.size(); i++) {
             PsiField field = parameters.get(i);
             if (field.hasModifierProperty(PsiModifier.PRIVATE)) {
                 throw new Unsupported("the fields a constructor sets are public in Axolotl: " + field.getName());
             }
             // The field and the constructor parameter are one declaration in Axolotl, which takes both their annotations.
-            PsiParameter parameter = type.getConstructors()[0].getParameterList().getParameters()[i];
+            PsiParameter parameter = primary.getParameterList().getParameters()[i];
             out.append(i == 0 ? "(" : ", ").append(annotations(field, " ")).append(annotations(parameter, " "))
                     .append(field.hasModifierProperty(PsiModifier.FINAL) ? "val " : "var ")
                     .append(name(field.getName())).append(": ").append(type(field, type));
         }
-        out.append(parameters.isEmpty() ? "" : ")").append(supertypes(type)).append(" {\n");
+        out.append(parameters.isEmpty() ? (modifiers.isEmpty() ? "" : "()") : ")").append(supertypes(type)).append(" {\n");
         for (PsiField field : type.getFields()) {
             if (field.hasModifierProperty(PsiModifier.STATIC)) {
                 if (type.getContainingClass() != null) {
@@ -473,6 +488,11 @@ final class JavaToAxolotl {
                 }
             } else if (!parameters.contains(field)) {
                 property(field, type);
+            }
+        }
+        for (PsiMethod constructor : type.getConstructors()) {
+            if (delegation(constructor) != null) {
+                delegatingConstructor(constructor, 1);
             }
         }
         for (PsiMethod method : type.getMethods()) {
@@ -487,6 +507,25 @@ final class JavaToAxolotl {
     }
 
     /**
+     * A constructor that passes its values on, `constructor(a: Int) = this(a, 0)`; it has no other statement. In a class or
+     * a data class, at depth 1.
+     */
+    private void delegatingConstructor(PsiMethod constructor, int depth) {
+        String indent = "    ".repeat(depth);
+        out.append("\n");
+        leadingComments(constructor, indent);
+        PsiTreeUtil.findChildrenOfType(constructor, PsiComment.class).forEach(this::keep);
+        out.append(indent).append(annotations(constructor, "\n" + indent));
+        String thrown = throwsAnnotation(constructor);
+        out.append(thrown.isEmpty() ? "" : thrown + "\n" + indent).append(visibility(constructor)).append("constructor(");
+        PsiParameter[] params = constructor.getParameterList().getParameters();
+        for (int i = 0; i < params.length; i++) {
+            out.append(i == 0 ? "" : ", ").append(parameter(params[i]));
+        }
+        out.append(") = this").append(arguments(delegation(constructor).getArgumentList())).append("\n");
+    }
+
+    /**
      * `: Thread(name), Runnable`: the Java class a class extends, with the arguments of the `super(...)`
      * call of its constructor, and the interfaces it implements.
      */
@@ -494,8 +533,8 @@ final class JavaToAxolotl {
         List<String> names = new ArrayList<>();
         PsiClassType[] extended = type.getExtendsListTypes();
         if (extended.length > 0) {
-            PsiMethod[] constructors = type.getConstructors();
-            PsiMethodCallExpression call = constructors.length == 0 ? null : superCall(constructors[0]);
+            PsiMethod primary = primaryConstructor(type);
+            PsiMethodCallExpression call = primary == null ? null : superCall(primary);
             names.add(classType(extended[0]) + (call == null ? "()" : arguments(call.getArgumentList())));
         }
         Arrays.stream(type.getImplementsListTypes()).map(this::classType).forEach(names::add);
@@ -514,20 +553,65 @@ final class JavaToAxolotl {
                 && call.getMethodExpression().textMatches("super") ? call : null;
     }
 
+    /** A constructor that only passes its values on: `this(...)` and nothing else; its call, or null. */
+    private static PsiMethodCallExpression delegation(PsiMethod constructor) {
+        PsiStatement[] statements = constructor.getBody() == null ? PsiStatement.EMPTY_ARRAY : constructor.getBody().getStatements();
+        return statements.length == 1 && statements[0] instanceof PsiExpressionStatement expr
+                && expr.getExpression() instanceof PsiMethodCallExpression call && call.getMethodExpression().textMatches("this") ? call : null;
+    }
+
+    /** The constructor whose parameters are the class's, or null for a class without one. */
+    private static PsiMethod primaryConstructor(PsiClass type) {
+        return Arrays.stream(type.getConstructors()).filter(c -> delegation(c) == null).findFirst().orElse(null);
+    }
+
+    /**
+     * `@Throws(IOException.class)` for the checked exceptions a method or constructor declares, `@Throws({ A.class, B.class })`
+     * for several; empty when it declares none. A JUnit test method declares none in Axolotl.
+     */
+    private String throwsAnnotation(PsiMethod method) {
+        if (isTestMethod(method)) {
+            return "";
+        }
+        List<String> classes = new ArrayList<>();
+        for (PsiClassType thrown : method.getThrowsList().getReferencedTypes()) {
+            if (ExceptionUtil.isUncheckedException(thrown)) {
+                continue;
+            }
+            if (thrown.resolve() instanceof PsiTypeParameter) {
+                throw new Unsupported("a type parameter in a throws clause has no Axolotl form: " + thrown.getPresentableText());
+            }
+            if (!(thrown.resolve() instanceof PsiClass exception)) {
+                throw new Unsupported("unknown type: " + thrown.getPresentableText());
+            }
+            classes.add(className(exception) + ".class");
+        }
+        return classes.isEmpty() ? "" : classes.size() == 1 ? "@Throws(" + classes.getFirst() + ")"
+                : "@Throws({ " + String.join(", ", classes) + " })";
+    }
+
+    private static boolean isTestMethod(PsiMethod method) {
+        return Arrays.stream(method.getModifierList().getAnnotations()).anyMatch(a -> TEST_METHODS.contains(a.getQualifiedName()));
+    }
+
     /**
      * The fields the constructor sets from its parameters, in the order of the parameters; a
      * `super(...)` call may come first. kind: what has the constructor, for the message.
      */
     private List<PsiField> constructorFields(PsiClass type, String kind) {
         PsiMethod[] constructors = type.getConstructors();
-        if (constructors.length > 1 || constructors.length == 1 && constructors[0].getBody() == null) {
+        List<PsiMethod> primary = Arrays.stream(constructors).filter(c -> delegation(c) == null).toList();
+        // Only a class has constructors that call `this(...)`; one of its constructors makes its parameters.
+        boolean delegating = primary.size() < constructors.length;
+        if (primary.size() > 1 || delegating && (primary.isEmpty() || !kind.equals("a class"))
+                || primary.size() == 1 && primary.getFirst().getBody() == null) {
             throw new Unsupported(kind + " has one constructor in Axolotl");
         }
         List<PsiField> fields = new ArrayList<>();
-        if (constructors.length == 0) {
+        if (primary.isEmpty()) {
             return fields;
         }
-        PsiMethod constructor = constructors[0];
+        PsiMethod constructor = primary.getFirst();
         Map<PsiParameter, PsiField> set = new HashMap<>();
         PsiStatement[] statements = constructor.getBody().getStatements();
         for (int i = superCall(constructor) == null ? 0 : 1; i < statements.length; i++) {
@@ -650,11 +734,8 @@ final class JavaToAxolotl {
         if (method.getBody() == null) {
             throw new Unsupported("abstract and native methods have no Axolotl form");
         }
-        PsiClassType[] thrown = method.getThrowsList().getReferencedTypes();
-        boolean test = Arrays.stream(method.getModifierList().getAnnotations()).anyMatch(a -> TEST_METHODS.contains(a.getQualifiedName()));
-        if (!test && Arrays.stream(thrown).anyMatch(t -> !ExceptionUtil.isUncheckedException(t))) {
-            throw new Unsupported("functions cannot throw checked exceptions; return a Result instead");
-        }
+        boolean test = isTestMethod(method);
+        String thrown = throwsAnnotation(method);
         boolean main = method.getName().equals("main") && method.getParameterList().getParametersCount() == 1
                 && method.getParameterList().getParameters()[0].getType().getCanonicalText().equals("java.lang.String[]");
         if (main && isUsed(method.getParameterList().getParameters()[0], method.getBody())) {
@@ -666,7 +747,8 @@ final class JavaToAxolotl {
         // A method that overrides one of a Java class stays public, whatever Java allowed it: Axolotl overrides by name.
         // So does a test method, which JUnit does not run when it is private.
         String visibility = method.findSuperMethods().length > 0 || test ? "" : visibility(method);
-        out.append(indent).append(annotations(method, "\n" + indent)).append(visibility).append("fn ")
+        out.append(indent).append(annotations(method, "\n" + indent)).append(thrown.isEmpty() ? "" : thrown + "\n" + indent)
+                .append(visibility).append("fn ")
                 .append(name(method.getName())).append(typeParameters(method)).append("(");
         if (!main) {
             PsiParameter[] params = method.getParameterList().getParameters();
