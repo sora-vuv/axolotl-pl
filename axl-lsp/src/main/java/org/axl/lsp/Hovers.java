@@ -17,6 +17,7 @@ import org.antlr.v4.runtime.Token;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
+import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.parse.AxolotlLexer;
@@ -67,6 +68,10 @@ final class Hovers {
      * class of the package; null if none.
      */
     private String axl(Document document, Token token) {
+        Import imported = document.ast.imports().stream().filter(i -> i.pos().line() == token.getLine()).findFirst().orElse(null);
+        if (imported != null) {
+            return importSegment(document, imported, token);
+        }
         if (Labels.isLabel(document, token)) {
             return Labels.parameterText(new SignatureHelps(workspace), document, token);
         }
@@ -100,6 +105,42 @@ final class Hovers {
         }
         String sibling = siblingClass(document, token.getText());
         return sibling != null ? sibling : javaType(document, token.getText());
+    }
+
+    /** A segment of an import: the class, function or value it ends with, or a class of the path; nothing for a package. */
+    private String importSegment(Document document, Import imported, Token token) {
+        String line = document.lines.get(token.getLine() - 1);
+        int start = line.indexOf(imported.name());
+        int end = document.utf16Column(token.getLine() - 1, token.getCharPositionInLine() + token.getStopIndex() - token.getStartIndex() + 1);
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        String path = line.substring(start, end);
+        boolean last = path.equals(imported.name());
+        if (last && imported.kind() != Import.Kind.TYPE) {
+            String owner = imported.name().substring(0, imported.name().lastIndexOf('.'));
+            Declarations.Found member = declarations.memberOf(document.module, owner, imported.simpleName(), () -> null);
+            return member != null ? member.text() : importedJavaMember(document, imported, owner);
+        }
+        Declarations.TypeAt type = declarations.type(document.module, path);
+        if (type != null) {
+            return type.decl() != null ? declaration(type.decl()) : "class " + path.substring(path.lastIndexOf('.') + 1);
+        }
+        TypeElement java = workspace.javaModel(document.module).type(path);
+        return java == null ? null : typeText(java);
+    }
+
+    /** The methods of a name, or the field, that an import takes from a Java class, a few of the overloads. */
+    private String importedJavaMember(Document document, Import imported, String owner) {
+        JavaModel java = workspace.javaModel(document.module);
+        TypeElement type = java.type(owner);
+        String name = imported.simpleName();
+        List<Element> members = type == null ? List.of() : java.members(type, true, document.packageName()).stream()
+                .filter(m -> m.getSimpleName().contentEquals(name)).limit(3).toList();
+        if (members.isEmpty()) {
+            return "import " + (imported.kind() == Import.Kind.FN ? "fn " : "val ") + imported.name();
+        }
+        return members.stream().map(m -> javaMemberText(java, type.asType(), m)).collect(Collectors.joining("\n")) + "\n// " + owner;
     }
 
     /** A field, constant, method or nested type of a Java class after a dot, as Axolotl writes it, with the class that declares it. */

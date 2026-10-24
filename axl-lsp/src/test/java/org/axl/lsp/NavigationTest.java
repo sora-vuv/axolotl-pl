@@ -508,6 +508,27 @@ class NavigationTest {
         assertEquals("2getClass", object.getSortText());
     }
 
+    @Test
+    void hoversTheSegmentsOfAnImport() throws Exception {
+        open("Expr.axl", EXPR);
+        String text = """
+                package other
+
+                import app.Expr.Binary
+                import java.util.HashMap
+                import fn java.util.Objects.hashCode
+
+                fn use(b: Binary) -> Int = hashCode(b)
+                """;
+        String uri = write("src/main/axl/other/Use.axl", text);
+        workspace.update(uri, text);
+        assertContains(hoverAt(uri, text, "import app.|Expr.Binary"), "sealed interface Expr");
+        assertContains(hoverAt(uri, text, "import app.Expr.|Binary"), "data class Binary(val left: Expr");
+        assertContains(hoverAt(uri, text, "java.util.|HashMap"), "class HashMap<K, V>\n// java.util.HashMap");
+        assertContains(hoverAt(uri, text, "Objects.|hashCode"), "hashCode(");
+        assertTrue(!hoverAt(uri, text, "import |app.Expr").contains("```axl"));
+    }
+
     private static final String DTO = """
             package app
 
