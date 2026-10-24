@@ -26,6 +26,7 @@ What it rewrites:
 | `p.x()` | `p.x` | a data class field, an interface `val` or a component of a Java record of the module's sources or of a class its files import, that the compiler reads as a field there, and `value` and `error` of `Ok` and `Err` in every module |
 | `for (i in a downTo b step s)` | the counting loop the warning shows | with a counter name the file does not use |
 | `this == other` in `fn equals` | `this === other` | always: `==` there is an error |
+| `Box<>(x)` | `Box(x)` | where the Java stays the same; not for an anonymous `Foo<>() {}` |
 
 Like the [formatter](fmt.md), `axl fix` checks every file. It translates the module with the rewrites and compares the
 Java with what the code generated before: the Java must be the same, or differ only where `==` calls `equals` another

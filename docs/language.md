@@ -178,8 +178,9 @@ fn largest<T : Comparable<T>>(xs: List<T>) -> T? {
 }
 ```
 
-An object of a generic class is created with its arguments, `Pair<String, Int>("age", 41)`, or with `Pair<>(...)`
-where the type it is stored as tells them. `T : Object` takes every type without null, and `T : Comparable<T>` the
+An object of a generic class is created with its arguments, `Pair("age", 41)`, or with the type it is stored as,
+`val xs: List<String> = ArrayList()`; where nothing tells the type arguments, as in `val xs = ArrayList()`, write them,
+`ArrayList<String>()`. `Pair<>(...)` still works but is deprecated and goes in 0.5; `axl fix` rewrites it. `T : Object` takes every type without null, and `T : Comparable<T>` the
 types with an order; a type argument outside the bound, `Sorted<Object>`, is an error.
 
 `T` on its own stands for any type, nullable ones included, so `Pair<String, Int?>` is allowed and a `T` value may
@@ -237,8 +238,8 @@ Values that can never be equal, such as a `String` and a number, or two arrays, 
 compiler knows the type of neither side, such as a lambda parameter whose receiver's type the code does not tell; write
 the type there, `{ u: String -> ... }`.
 
-A generic class needs its type arguments, `ArrayList<String>()`, or `ArrayList<>(xs)` where the type it is stored as
-gives them. `+` joins text, so a list on its left is an error, and `?:` binds looser than `+` (see
+A generic class takes its type arguments from its arguments or the type it is stored as, `ArrayList(xs)`, or needs them
+written, `ArrayList<String>()`. `+` joins text, so a list on its left is an error, and `?:` binds looser than `+` (see
 [Null safety](#null-safety)).
 
 ## Lambdas
@@ -251,7 +252,17 @@ functional interface there, with the type arguments of the receiver when the cod
 `users.stream().anyMatch({ u -> u.name == "x" })`, `map.forEach({ k, v -> ... })`. A static method that infers the type,
 `Comparator.comparing({ p -> p.city() })`, still needs `{ p: Person -> ... }` or a method reference. A lambda can be the
 value of an Axolotl interface with one abstract method too: `val digit: Parser<Int> = { input, pos -> ... }` for
-`interface Parser<T> { fn parse(input: String, pos: Int) -> T? }`.
+`interface Parser<T> { fn parse(input: String, pos: Int) -> T? }`. A lambda passed to a function, method or constructor
+written in Axolotl, or stored where a type says it, takes its parameter types from there as well: `fn satisfy(test:
+Predicate<Character>)` types `x` in `satisfy({ x -> x == c })` as a `Character`, and so do `Function<T, U>` with the type
+arguments of the receiver or of the other arguments and an interface with one method without a body. A type parameter
+that nothing tells leaves the parameter untyped. `_` names a parameter that the body does not read,
+`groups.forEach({ _, v -> println(v) })`; a lambda may have several, and reading `_` is an error.
+
+`try` in a lambda returns the `Err` from the lambda. It is allowed where the lambda's own result is a `Result`, as the
+type it is passed to in Axolotl code or stored as tells: `val f: Function<Int, Result<Int, String>> = { n -> val h = try
+half(n); return half(h) }`. In other lambdas, and in those passed to Java methods, use a function that returns `Result`
+or `|> mapResult`.
 
 A lambda cannot use a `var` that changes, also not inside a `?:`, `?.` or `attempt` in it; copy the `var` to a `val`
 first. Where Java cannot tell a parameter's type, as in `Comparator.comparing({ p -> p.city() }).thenComparing(...)`,
@@ -306,7 +317,7 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 over it may be null, `sorted` needs elements that are not null, and `|> first` gives `null` for a
 null element as for an empty pipe. `add` on an `ArrayList<String>` does not accept null, and
 `addAll`, `Collections.addAll` and `ArrayList<String>(xs)` do not take elements that may be null. This
-follows nested type arguments (`Map<String, List<String?>>`), copies such as `ArrayList<>(xs)` and
+follows nested type arguments (`Map<String, List<String?>>`), copies such as `ArrayList(xs)` and
 `collect(Collectors.toList())`, and fields of Java generic classes. `xs |> filter { it != null }`
 drops the `?`: its value fits a `List<String>`. `val xs = rows |> map { it.get("a") }` is a
 `List<String?>` when `get` may give null.
@@ -629,7 +640,8 @@ fn size(n: Int) -> String = when (n) {
 ```
 
 It becomes a Java `switch`. The subject of `is` branches is narrowed in each branch (`when (val e = f())`
-names a subject that is not already a name). A branch is an expression or, after `->`, a block whose last
+names a subject that is not already a name). `this` is narrowed too: in `when (this) { is Circle -> radius }` or
+`if (this is Circle) { return radius * radius }` the members of `Circle` are read by name. A branch is an expression or, after `->`, a block whose last
 expression is the value. In a `when` statement a branch may also be a single statement without braces: `break`,
 `continue`, `return` or `return value`, or an assignment (`2 -> continue`, `else -> n += x`). Branches with `is` must
 cover a sealed interface or end with `else`; a
@@ -833,7 +845,7 @@ numbers |> forEach { println(it) }
 | `sum` | Ends the pipe with the sum of `Int`, `Long` or `Double` elements, 0 for none: `orders \|> map { it.total } \|> sum`. |
 
 Without an ending stage the result is a `List` that cannot be changed, Java's `Stream.toList()`: `add` on it throws
-`UnsupportedOperationException`. Copy it to change it: `val xs: ArrayList<Int> = ArrayList<>(numbers |> map { it * 2 })`.
+`UnsupportedOperationException`. Copy it to change it: `val xs: ArrayList<Int> = ArrayList(numbers |> map { it * 2 })`.
 Other stream operations, such as `max` or `reduce`, are called on `xs.stream()` as in Java.
 
 `filter { it is Circle }` keeps the circles and the elements after it are `Circle`s: `shapes |> filter { it is

@@ -194,7 +194,7 @@ The protobuf Gradle plugin and Axolotl's work together without configuration: `g
 - A streaming method returns a class that implements `StreamObserver<T>`; an interceptor is a generic method,
   `fn interceptCall<ReqT, RespT>(...)`; `ServerCall.Listener<ReqT>() {}` refuses a call, and a forwarding call is a
   generic class, `class Audited<A, B>(call: ServerCall<A, B>) : SimpleForwardingServerCall<A, B>(call)`, created with
-  `Audited<>(call)`.
+  `Audited(call)`.
 - Errors of a call are handled with `attempt ... else e: StatusRuntimeException -> ...`.
 - Strict null mode knows grpc-java and protobuf-java-util (see
   [the null-safety reference](null-safety.md#what-strict-mode-trusts)); no `trustedPackages` are needed.

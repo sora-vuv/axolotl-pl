@@ -16,7 +16,8 @@ about five minutes of reading:
 |---|---|---|
 | `this == other` in `fn equals` | `this === other` | yes, `==` there is an error now |
 | `a.equals(b)`, `!a.equals(b)`, `Objects.equals(a, b)` | `a == b`, `a != b` | no, both still compile |
-| `p.x()` for a data class field or an interface `val` | `p.x` | no, both still compile |
+| `p.x()` for a data class field, an interface `val` or a Java record component | `p.x` | no, both still compile |
+| `Box<>(x)`, `ArrayList<>()` | `Box(x)`, `ArrayList()` | no, a warning until 0.5 |
 | `for (i in a downTo b step s)` | the counting loop the warning shows | no, a warning until it is removed |
 
 Everything below is by hand.
