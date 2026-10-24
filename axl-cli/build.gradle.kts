@@ -79,6 +79,51 @@ val compileTranslation = tasks.register<JavaCompile>("compileTranslation") {
     destinationDirectory = layout.buildDirectory.dir("bootstrap-classes")
 }
 
+// The compiler's Axolotl and Java sources, side by side as one source directory, as a build with Java source roots reads them.
+val compilerSources = tasks.register<Sync>("compilerSources") {
+    description = "Puts the sources of the compiler, Axolotl and Java, in one directory."
+    val compiler = project(":axl-compiler")
+    from(compiler.layout.projectDirectory.dir("src/main/axl"))
+    from(compiler.layout.projectDirectory.dir("src/main/java"))
+    from(compiler.tasks.named("generateGrammarSource")) {
+        include("**/*.java")
+        eachFile { path = "org/axl/compiler/parse/$name" }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("compiler-sources"))
+}
+
+// Translates and compiles the compiler's sources with its Java as source and without any class of it on the classpath, as
+// a project of other files that name each other's types would be: every type written `Outer.Member` must be known from the
+// sources alone.
+val compileCompilerSources = tasks.register<JavaExec>("compileCompilerSources") {
+    description = "Builds the compiler from its sources alone, with this build of the compiler."
+    val sources = compilerSources.map { it.destinationDir }
+    val output = layout.buildDirectory.dir("compiler-sources-build")
+    val compilerClasspath = sourceSets.main.get().runtimeClasspath
+    val libraries: FileCollection = files(project(":axl-compiler").configurations["compileClasspath"])
+    inputs.dir(sources)
+    inputs.files(compilerClasspath)
+    inputs.files(libraries)
+    outputs.dir(output)
+    classpath = compilerClasspath
+    mainClass = "org.axl.cli.Main"
+    @Suppress("UNCHECKED_CAST")
+    jvmArgs(rootProject.extra["errorProneJvmArgs"] as List<String>)
+    argumentProviders.add(CommandLineArgumentProvider {
+        val root = output.get().asFile
+        root.deleteRecursively()
+        listOf(
+            "build", sources.get().path,
+            "-s", root.resolve("java").path,
+            "-d", root.resolve("classes").path,
+            "--no-smap",
+            "--no-daemon",
+            "-cp", libraries.filter { it.exists() }.asPath,
+        )
+    })
+}
+
 tasks.register<Sync>("updateBootstrap") {
     description = "Replaces axl-compiler/bootstrap with the translation of the compiler's Axolotl sources."
     dependsOn(compileTranslation)
@@ -107,7 +152,7 @@ val verifyBootstrap = tasks.register("verifyBootstrap") {
 }
 
 tasks.check {
-    dependsOn(verifyBootstrap)
+    dependsOn(verifyBootstrap, compileCompilerSources)
 }
 
 // What `axl setup` copies into the local Maven repository: the libraries and both build plugins.
