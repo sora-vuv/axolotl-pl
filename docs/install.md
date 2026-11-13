@@ -31,6 +31,12 @@ run `sudo pkgutil --forget org.axl.cli`; after the tarball delete `~/.local/shar
 
 ## From source
 
+The unpacked CLI uses `JAVA_HOME`, or Java on `PATH` when it is unset. Use a complete
+JDK 21 or newer: a runtime-only installation can expose javac's module yet lack
+`lib/ct.sym`, which makes `--release 21` unavailable. If compilation reports
+that it cannot configure javac, check its reason and point `JAVA_HOME` at the full
+JDK. The native installers carry their own runtime and compiler symbols.
+
 With JDK 21, build Axolotl once and install it into the local Maven repository:
 
 ```

@@ -120,7 +120,7 @@ public final class JavaCompilation {
                                   List<String> allOpen, List<Path> unchecked, boolean testCode) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
-            throw new IllegalStateException("no Java compiler available: run with a JDK, not a JRE");
+            return configurationFailure("no Java compiler available: run with a complete JDK 21 or newer (check JAVA_HOME)");
         }
         var collector = new DiagnosticCollector<JavaFileObject>();
         try (StandardJavaFileManager files = compiler.getStandardFileManager(collector, Locale.ROOT, StandardCharsets.UTF_8)) {
@@ -155,7 +155,15 @@ public final class JavaCompilation {
             }
             options.addAll(extraOptions);
             var units = files.getJavaFileObjectsFromPaths(sources);
-            JavacTask task = (JavacTask) compiler.getTask(null, files, collector, options, null, units);
+            JavacTask task;
+            try {
+                task = (JavacTask) compiler.getTask(null, files, collector, options, null, units);
+            } catch (IllegalArgumentException e) {
+                // getTask rejects invalid options before there is a task to report their diagnostics.
+                // A JRE can expose javac but lack ct.sym, making even --release 21 unavailable.
+                return configurationFailure("cannot configure javac: " + e.getMessage()
+                        + "; check compiler options and run with a complete JDK 21 or newer (JAVA_HOME)");
+            }
             // javac recurses once per nesting level too.
             boolean success = LargeStack.call(task::call, () -> false);
             // The file manager reports a source that is not UTF-8 as an error, but the task still succeeds.
@@ -164,6 +172,23 @@ public final class JavaCompilation {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static Outcome configurationFailure(String message) {
+        return new Outcome(false, List.of(new ConfigurationDiagnostic(message)));
+    }
+
+    /** A configuration error has no source position and follows the ordinary diagnostic/reporting path. */
+    private record ConfigurationDiagnostic(String message) implements Diagnostic<JavaFileObject> {
+        @Override public Kind getKind() { return Kind.ERROR; }
+        @Override public JavaFileObject getSource() { return null; }
+        @Override public long getPosition() { return NOPOS; }
+        @Override public long getStartPosition() { return NOPOS; }
+        @Override public long getEndPosition() { return NOPOS; }
+        @Override public long getLineNumber() { return NOPOS; }
+        @Override public long getColumnNumber() { return NOPOS; }
+        @Override public String getCode() { return "axl.compiler.configuration"; }
+        @Override public String getMessage(Locale locale) { return message; }
     }
 
     /** A pattern for -XepExcludedPaths that matches these files. */

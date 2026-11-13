@@ -18,12 +18,17 @@ message that names the missing options.
 ## Can I turn NullAway off?
 
 Yes: `axl { nullAway = false }` in Gradle, no Error Prone configuration in Maven, `--no-null-checks`
-on the command line. Axolotl still compiles, but `T?` is then only documentation.
+on the command line. These skip Error Prone and NullAway. Axolotl's own checks of nullable
+generic values, lambda boundaries and strict Java interop remain active; `T?` still affects
+checking and generated Java. Strict null mode has a separate `--no-strict-null` opt-out;
+see [Null safety](null-safety.md).
 
 ## Does NullAway check values that come from Java libraries?
 
-Only when the library is annotated. NullAway trusts unannotated code, so `System.getenv("X").length()`
-compiles. Strict null mode makes Axolotl treat values from unannotated Java as nullable instead; see
+NullAway trusts unannotated code. Axolotl adds its own checks: strict null mode, enabled by
+default, treats values from untrusted Java libraries as nullable. JDK methods documented to
+return null, such as `System.getenv`, are nullable even with strict null mode off. Use a null
+check, `?.` or `?:` before dereferencing them; see
 [the language](language.md#java-code-without-nullness-annotations).
 
 ## NullAway says a field may be null after I checked it

@@ -78,3 +78,24 @@ including nested parentheses and comments. It changes only the comparison
 operator; comparisons of members such as `(this.n)` are left alone. Regression
 coverage checks both syntactic recognition and the CLI sequence of dry run,
 rewrite, compilation and an unchanged second dry run.
+
+## Round 66: compiler availability and the native application image
+
+An external Java 21 runtime exposed javac but lacked `lib/ct.sym`. Compiling with
+`--release 21` threw an uncaught configuration exception. The compiler now returns
+an ordinary error diagnostic for unavailable javac or invalid compiler options,
+with the original reason and guidance about the full JDK and `JAVA_HOME`.
+The exception conversion is limited to task creation; failures inside compiler
+plugins and annotation processors are not reclassified as configuration errors.
+
+The real incomplete runtime now reports one error and exits with status 1, without
+a stack trace. A separate JVM limited to `java.base,java.compiler` confirmed the
+no-javac branch. Regression tests cover an unsupported release and an invalid
+option, including translation of the diagnostic into the build report.
+
+The standard Linux application image built successfully with
+`./gradlew :axl-cli:appImage`. Its bundled runtime includes `ct.sym`; the native
+launcher compiled and ran both a small probe and the retained
+`tests/conformance/hello/src/app/Main.axl` case with the expected output.
+This checks the local Linux app image, not installation of the Debian, macOS or
+Windows packages.
