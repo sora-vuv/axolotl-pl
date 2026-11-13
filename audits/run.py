@@ -14,6 +14,7 @@ import subprocess
 import zlib
 from route_checks import verify_routes
 from http_checks import verify_http
+from jdbc_checks import verify_jdbc
 
 
 def main():
@@ -23,8 +24,12 @@ def main():
     parser.add_argument('--cli-home', type=Path, required=True, help='Installed axl directory with bin/ and lib/')
     parser.add_argument('--jdk', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True, help='New directory for fixtures and logs')
+    parser.add_argument('--jdbc-jar', type=Path, help='Optional H2 2.4.240 jar to include the JDBC ledger audit')
     args = parser.parse_args()
     cli, jdk = args.cli_home.resolve(), args.jdk.resolve()
+    jdbc = args.jdbc_jar.resolve() if args.jdbc_jar is not None else None
+    if jdbc is not None and not jdbc.is_file():
+        parser.error('--jdbc-jar must name an existing H2 jar')
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=False)
     source = Path(__file__).resolve().parent
@@ -41,13 +46,18 @@ def main():
         return p.stdout
 
     case_results = {}
-    for name, main_class in [('sensors', 'SensorReport'), ('gzip', 'GzipCheck'), ('routes', 'Routes'), ('http', 'Counters')]:
+    applications = [('sensors', 'SensorReport'), ('gzip', 'GzipCheck'), ('routes', 'Routes'), ('http', 'Counters')]
+    if jdbc is not None:
+        applications.append(('jdbc', 'Ledger'))
+    for name, main_class in applications:
         root = output/name
         root.mkdir()
         data = root/'data'
         data.mkdir()
         execute([launcher, '--no-daemon', 'build', source/name/'src', '-d', root/'classes', '-s', root/'generated'], root/'build.log')
         cp = os.pathsep.join((str(root/'classes'), str(cli/'lib'/'*')))
+        if name == 'jdbc':
+            cp += os.pathsep + str(jdbc)
         count = 0
 
         def run(*paths):
@@ -112,11 +122,14 @@ def main():
         elif name == 'routes':
             case_results[name] = verify_routes(run, data)
             print('PASS routes: ' + json.dumps(case_results[name]))
-        else:
+        elif name == 'http':
             argv = [java, '-cp', cp, 'audit.' + main_class]
             commands.append(argv)
             case_results[name] = verify_http(argv, root)
             print('PASS http: ' + json.dumps(case_results[name]))
+        else:
+            case_results[name] = verify_jdbc(run, data)
+            print('PASS jdbc: ' + json.dumps(case_results[name]))
     def hashes(paths):
         return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(paths)}
 
@@ -128,6 +141,7 @@ def main():
         'application_source_sha256': hashes(source.glob('*/src/audit/*.axl')),
         'cli_jar_sha256': hashes((cli/'lib').glob('*.jar')),
         'compiled_class_sha256': hashes(output.glob('*/classes/**/*.class')),
+        'jdbc_driver_sha256': hashes([jdbc]) if jdbc is not None else {},
     }
     (output/'evidence.json').write_text(json.dumps(evidence, indent=2) + '\n')
 

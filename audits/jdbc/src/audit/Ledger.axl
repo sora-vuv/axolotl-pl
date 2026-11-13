@@ -1,0 +1,99 @@
+package audit
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.SQLException
+import java.sql.Types
+import java.util.List
+
+@Throws(SQLException.class)
+fn setup(db: Connection) {
+    use (val sql = db.createStatement()) {
+        sql.executeUpdate("create table account (name varchar(32) primary key, cents bigint not null check(cents >= 0), memo varchar(100))")
+    }
+    db.setAutoCommit(false)
+}
+
+@Throws(SQLException.class)
+fn insert(db: Connection, name: String, cents: Long, memo: String?) -> String {
+    use (val sql = db.prepareStatement("insert into account (name, cents, memo) values (?, ?, ?)")) {
+        sql.setString(1, name)
+        sql.setLong(2, cents)
+        if (memo == null) { sql.setNull(3, Types.VARCHAR) } else { sql.setString(3, memo) }
+        sql.executeUpdate()
+    }
+    db.commit()
+    return "inserted"
+}
+
+@Throws(SQLException.class)
+fn transfer(db: Connection, from: String, to: String, cents: Long) -> String {
+    if (cents <= 0L) { return "invalid amount" }
+    use (val debit = db.prepareStatement("update account set cents = cents - ? where name = ? and cents >= ?")) {
+        debit.setLong(1, cents)
+        debit.setString(2, from)
+        debit.setLong(3, cents)
+        if (debit.executeUpdate() != 1) { db.rollback(); return "insufficient" }
+    }
+    use (val credit = db.prepareStatement("update account set cents = cents + ? where name = ?")) {
+        credit.setLong(1, cents)
+        credit.setString(2, to)
+        if (credit.executeUpdate() != 1) { db.rollback(); return "missing recipient" }
+    }
+    db.commit()
+    return "transferred"
+}
+
+@Throws(SQLException.class)
+fn balance(db: Connection, name: String) -> String {
+    use (val sql = db.prepareStatement("select cents, memo from account where name = ?")) {
+        sql.setString(1, name)
+        use (val rows = sql.executeQuery()) {
+            if (!rows.next()) { return "missing" }
+            val memo = rows.getString("memo")
+            return rows.getLong("cents") + "|" + (memo ?: "<null>")
+        }
+    }
+}
+
+fn sqlError(e: SQLException) -> String {
+    val state = e.getSQLState() ?: "unknown"
+    if (state.startsWith("23")) { return "integrity" }
+    return if (state == "22003") "numeric range" else "sql: " + state
+}
+
+fn command(db: Connection, line: String) -> Result<String, String> {
+    val fields = List.of(line.split("\\|", -1))
+    val kind = fields.getFirst()
+    if (kind == "INSERT" && fields.size() == 4) {
+        val cents = try attempt Long.parseLong(fields.get(2)) else "invalid number"
+        val memo = if (fields.get(3) == "<null>") null else fields.get(3)
+        return attempt insert(db, fields.get(1), cents, memo) else e: SQLException -> sqlError(e)
+    }
+    if (kind == "MOVE" && fields.size() == 4) {
+        val cents = try attempt Long.parseLong(fields.get(3)) else "invalid number"
+        return attempt transfer(db, fields.get(1), fields.get(2), cents) else e: SQLException -> sqlError(e)
+    }
+    if (kind == "BALANCE" && fields.size() == 2) {
+        return attempt balance(db, fields.get(1)) else e: SQLException -> sqlError(e)
+    }
+    return Err("invalid command")
+}
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.size() != 1) { println("usage: Ledger <commands.txt>"); return }
+    val lines = attempt Files.readAllLines(Path.of(argv.getFirst())) else e -> throw IllegalArgumentException(e)
+    use (val db = DriverManager.getConnection("jdbc:h2:mem:ledger")) {
+        attempt setup(db) else e -> throw IllegalStateException(e)
+        for (line in lines) {
+            val result = command(db, line)
+            if (result is Err) {
+                attempt db.rollback() else e -> throw IllegalStateException(e)
+                println("error: " + result.error)
+            } else { println(result.value) }
+        }
+    } else e -> throw IllegalStateException(e)
+}

@@ -169,3 +169,26 @@ The runner retains server logs, all responses, source/class/jar hashes and JDK
 identity, with bounded startup/request/shutdown waits and cleanup after failure.
 This audit checks selected HTTP and concurrency behavior, not throughput, TLS,
 authentication, persistence or deployment readiness.
+
+## Round 71: JDBC transactions and documented non-null factories
+
+A ledger application using standard JDBC exposed false positives in strict mode:
+the compiler treated a successfully created connection, statement and query
+result as potentially null. The Java 21 contracts return an object or throw.
+Strict mode now trusts exactly `DriverManager.getConnection(url)`,
+`Connection.createStatement()`, `Connection.prepareStatement(sql)` and
+`PreparedStatement.executeQuery()`. A conformance case keeps rejecting unchecked
+column strings, `Statement.getResultSet()` and connection warnings.
+
+The retained audit runs against H2 2.4.240 in memory, without disabling checks.
+An independent Python integer model predicts all 640 commands, including 300
+seeded transfers and 317 balance queries. It checks SQL NULL, empty and Unicode
+memos, duplicate-key and negative-balance constraints, invalid amounts, missing
+accounts, self-transfers, values above 32 bits and the signed 64-bit limit.
+A missing recipient and a credit overflow both occur after the debit statement;
+the following balance queries verify that rollback preserved the original funds.
+
+All five applications pass when the optional driver is supplied. The runner
+retains the JDBC fixture, expected/actual output and driver hash. The JDBC audit
+does not establish concurrency isolation, savepoint behavior, pooling or behavior
+of other database drivers.

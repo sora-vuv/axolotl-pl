@@ -1,0 +1,3 @@
+AXL102 app/Main.axl:23:55: error: the result of `getString(1)` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:26:60: error: the result of `getResultSet()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:29:57: error: the result of `getWarnings()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`

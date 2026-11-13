@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68 and 70. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70 and 71. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -38,6 +38,26 @@ commands, source/class/jar hashes and JDK identity remain in the output director
 A failed assertion or subprocess
 stops the audit with a nonzero exit code. The expected text uses Unix newlines;
 the application audit has been validated on Linux, not Windows.
+
+## Optional JDBC transactions (round 71)
+
+Add the H2 2.4.240 jar to replay the ledger audit alongside the four applications:
+
+```sh
+python3 audits/run.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl --jdbc-jar /path/to/h2-2.4.240.jar \
+  --output-dir build/audits/applications-with-jdbc
+```
+
+The runner does not download the driver. The ledger uses standard JDBC with an
+in-memory H2 database. A Python integer model predicts 640 commands, including
+300 seeded transfers and 317 balance queries. Cases cover SQL NULL, empty and
+Unicode memos, duplicate keys, negative balances, invalid amounts, missing
+recipients, self-transfers and rollback after a debit when the credit fails.
+Balances above 32 bits and credit overflow at the signed 64-bit limit are checked.
+The fixture, expected output, actual output and driver hash are retained.
+This checks one driver and sequential transactions, not concurrent isolation,
+savepoints, database failover or connection pooling.
 
 ## Replacing a runtime beneath a precompiled client (round 64)
 

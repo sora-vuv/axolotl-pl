@@ -167,6 +167,9 @@ public final class JavaNullness {
             "java.util.Deque.descendingIterator/0", "java.util.Properties.propertyNames/0",
             "java.util.Properties.stringPropertyNames/0", "java.nio.charset.CharsetEncoder.encode/1",
             "java.nio.charset.CharsetDecoder.decode/1", "java.sql.ResultSet.getMetaData/0",
+            // These JDBC factories return an object or throw; column values and getResultSet still need checks.
+            "java.sql.DriverManager.getConnection/1", "java.sql.Connection.createStatement/0",
+            "java.sql.Connection.prepareStatement/1", "java.sql.PreparedStatement.executeQuery/0",
             "java.lang.annotation.Annotation.annotationType/0", "java.util.concurrent.ThreadLocalRandom.current/0",
             "java.net.URI.toURL/0", "java.net.URL.openStream/0",
             // The thread a builder makes, started or not, and its factory.
