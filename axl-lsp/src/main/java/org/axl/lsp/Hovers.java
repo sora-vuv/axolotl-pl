@@ -25,7 +25,7 @@ import org.eclipse.lsp4j.Hover;
 import org.eclipse.lsp4j.MarkupContent;
 import org.eclipse.lsp4j.MarkupKind;
 
-/** The declaration or inferred type of a name, and the Java generated from the line. */
+/** The declaration or inferred type, its source documentation, and the Java generated from the line. */
 final class Hovers {
 
     private static final int MAX_JAVA_LINES = 20;
@@ -33,10 +33,12 @@ final class Hovers {
 
     private final Workspace workspace;
     private final Declarations declarations;
+    private final SourceDocs docs;
 
     Hovers(Workspace workspace) {
         this.workspace = workspace;
         this.declarations = new Declarations(workspace);
+        this.docs = new SourceDocs(workspace);
     }
 
     /** While the text does not parse, an earlier version answers for the lines that are unchanged. */
@@ -55,6 +57,10 @@ final class Hovers {
         String axl = token != null && token.getType() == AxolotlLexer.IDENTIFIER ? axl(document, token) : null;
         if (axl != null) {
             parts.add("```axl\n" + axl + "\n```");
+            String documentation = docs.at(document, line, character);
+            if (!documentation.isEmpty()) {
+                parts.add(documentation);
+            }
         }
         String java = generatedJava(document.translation.unit(), line + 1);
         if (!java.isEmpty()) {

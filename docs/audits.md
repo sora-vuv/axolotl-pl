@@ -223,3 +223,23 @@ completed without warnings; all 264 generated HTML files were free of
 type arguments as escaped code. Self-hosting remained a fixpoint. SHA-256 hashes
 of all 271 compiler class files were identical before and after the comment
 changes.
+
+## Round 74: source documentation in language-server hovers
+
+A protocol regression confirmed that hovering an imported Axolotl function
+showed its import and generated Java, without the function's doc comment.
+Hovers now include the source documentation of the declaration selected by
+go-to-definition. Types, fields and methods in another file are included;
+function parameters and fields can use an owner's `@param` description.
+
+Four protocol regressions check imported functions, an annotated type with field
+and method comments, field/parameter descriptions from `@param`, unsaved edits
+and a local that shadows a documented function. Five formatting regressions
+cover balanced code braces, HTML text inside code, backtick identifiers, literal
+Markdown characters, labelled method references with spaces, continued block
+tags and unfinished/unsupported inline tags. The parameter case includes a
+Java annotation on a line inside a multiline `{@code ...}` example, so it must
+not be mistaken for a block tag.
+
+This reads comments from Axolotl source files and formats common Javadoc tags.
+It does not retrieve Java dependency documentation or expand inherited comments.

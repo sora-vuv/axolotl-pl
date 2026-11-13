@@ -928,6 +928,8 @@ generic data class with a doc comment, each type parameter the comment leaves ou
 nothing missing in the generated members.
 
 Use `{@code List<String>}` or `{@code a && b}` for inline code so `<` and `&` are escaped in the generated HTML.
+The [language server](lsp.md#source-documentation-in-hovers) also shows source doc comments in hovers, including
+parameter descriptions and declarations imported from other Axolotl files.
 
 ### Varargs and spread
 

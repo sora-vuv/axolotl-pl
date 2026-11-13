@@ -271,6 +271,102 @@ class LanguageServerTest {
     }
 
     @Test
+    void hoverShowsDocumentationOfImportedFunction() throws Exception {
+        Files.writeString(project.resolve("src/main/axl/util/Parse.axl"), PARSE.replace("fn parse", """
+                /**
+                 * Parses decimal text with {@code Integer.parseInt}.
+                 * @param s the digits
+                 * @return the parsed value
+                 */
+                fn parse"""));
+        open(MAIN);
+        diagnosticsWhere(d -> true);
+        String hover = server.getTextDocumentService().hover(new HoverParams(new TextDocumentIdentifier(uri()),
+                new Position(6, 18))).get(30, TimeUnit.SECONDS).getContents().getRight().getValue();
+        assertTrue(hover.contains("Parses decimal text with `Integer.parseInt`."), hover);
+        assertTrue(hover.contains("**Parameter** `s` — the digits"), hover);
+        assertTrue(hover.contains("**Returns** — the parsed value"), hover);
+    }
+
+    @Test
+    void hoverShowsDocumentationOfTypeFieldAndMethodInAnotherFile() throws Exception {
+        Files.writeString(project.resolve("src/main/axl/util/Box.axl"), """
+                package util
+                /**
+                 * Holds a display label.
+                 * @param count the display count
+                 */
+                @Deprecated
+                data class Box(
+                    /** The visible text. */
+                    val label: String,
+                    val count: Int
+                ) {
+                    /** Counts characters using {@code label.length()}. */
+                    fn width() -> Int = label.length()
+                }
+                """);
+        open("""
+                package app
+                import util.Box
+                fn main() {
+                    val box = Box("ok", 1)
+                    println(box.label)
+                    println(box.width())
+                    println(box.count)
+                }
+                """);
+        diagnosticsWhere(d -> true);
+        assertTrue(hover(3, 15).contains("Holds a display label."));
+        assertTrue(hover(4, 18).contains("The visible text."));
+        assertTrue(hover(5, 18).contains("Counts characters using `label.length()`."));
+        assertTrue(hover(6, 18).contains("the display count"));
+    }
+
+    @Test
+    void hoverShowsParamTagAtFunctionParameterUse() throws Exception {
+        String text = """
+                package app
+                /**
+                 * Adds one.
+                 * @param value the input number; Java example: {@code
+                 * @Deprecated int value = 1;
+                 * }
+                 */
+                fn next(value: Int) -> Int = value + 1
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        int line = text.lines().toList().size() - 1;
+        String found = hover(line, text.lines().toList().get(line).lastIndexOf("value") + 1);
+        assertTrue(found.contains("the input number"), found);
+        assertTrue(found.contains("`@Deprecated int value = 1;`"), found);
+    }
+
+    @Test
+    void hoverUpdatesSourceDocsAndDoesNotAttachThemToShadowingLocal() throws Exception {
+        String text = """
+                package app
+                /** Original description. */
+                fn text() -> String = "ok"
+                fn main() {
+                    println(text())
+                    val text = "local"
+                    println(text.length())
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertTrue(hover(4, 13).contains("Original description."));
+        change(text.replace("Original description", "Updated description"));
+        String updated = hover(4, 13);
+        assertTrue(updated.contains("Updated description."), updated);
+        assertFalse(updated.contains("Original description."), updated);
+        String local = hover(6, 13);
+        assertFalse(local.contains("Updated description."), local);
+    }
+
+    @Test
     void hoverShowsInferredTypeAndGeneratedJava() throws Exception {
         open(MAIN);
         diagnosticsWhere(List::isEmpty);
@@ -440,6 +536,11 @@ class LanguageServerTest {
     private List<CompletionItem> complete(int line, int character) throws Exception {
         return server.getTextDocumentService().completion(new CompletionParams(new TextDocumentIdentifier(uri()),
                 new Position(line, character))).get(30, TimeUnit.SECONDS).getLeft();
+    }
+
+    private String hover(int line, int character) throws Exception {
+        return server.getTextDocumentService().hover(new HoverParams(new TextDocumentIdentifier(uri()),
+                new Position(line, character))).get(30, TimeUnit.SECONDS).getContents().getRight().getValue();
     }
 
     private Location definition(int line, int character) throws Exception {

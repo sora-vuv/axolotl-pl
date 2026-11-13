@@ -21,6 +21,21 @@ platform's LSP support. Start it with the Error Prone JVM options (`axl-lsp` fro
 | Outline | The functions, values and types of a file; below a type its fields (an enum's too), enum constants, properties and methods (a data class body's too), each with the range of its text. |
 | Command `axl.showGeneratedJava` | Returns the Java translation of a document. |
 
+## Source documentation in hovers
+
+Hover shows the resolved Axolotl declaration's doc comment between its signature
+and generated Java, including declarations imported from another source file.
+Function parameters and class/data-class fields can show their owner's `@param`
+description; a field's own doc comment takes precedence. Unsaved comment edits
+are reflected in the hover.
+
+Inline `{@code ...}`, `{@literal ...}`, `{@link ...}` and `{@linkplain ...}` are
+formatted for Markdown, including braces and backtick identifiers in code.
+References show their label or member name. Common block tags such as `@param`,
+`@return`, `@throws` and `@deprecated` show their descriptions. Documentation is
+read from Axolotl sources; this does not load documentation from Java dependency
+jars or expand `{@inheritDoc}`.
+
 ## Modules and classpath
 
 The server looks for module descriptions in the workspace:
