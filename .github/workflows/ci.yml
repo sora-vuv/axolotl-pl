@@ -54,6 +54,8 @@ jobs:
         with:
           cache-provider: basic
       - run: .github/scripts/check-versions.sh
+      - name: Check edit-loop measurement harness
+        run: python3 -m unittest discover -s benchmarks -p 'test_edit_loop.py'
 
   vsix:
     runs-on: ubuntu-latest

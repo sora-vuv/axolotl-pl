@@ -142,11 +142,56 @@ because hoisting `a` from deeper inside an expression could change the evaluatio
 
 ## Compile time after an edit
 
+### Current Commons CLI measurement
+
+Round 62 measured a standalone copy of the current Commons CLI port's main sources: 8 Axolotl files and 33 Java
+files, with the normal strict checks, Error Prone, NullAway, parameter checks and SMAP enabled. Temurin 21.0.13,
+Gradle 9.8.1, 4 shared cores; four warm samples per case. The configuration cache was reused; the build cache was
+disabled so that a clean build compiled the sources. Wall time includes the Gradle client.
+
+| Case | Wall median | `generateAxl` median | `compileJava` median |
+|---|---|---|---|
+| Clean | 3.095 s | 0.330 s | 1.897 s |
+| Unchanged | 0.928 s | UP-TO-DATE | UP-TO-DATE |
+| Body edit | 2.710 s | 0.263 s | 1.567 s |
+| Declaration edit | 2.356 s | 0.232 s | 1.212 s |
+
+The edit cases ran in separate groups, and worker warming and shared-machine drift remain visible. The smaller
+declaration number does not establish that declaration edits are faster. The source mix differs from the older
+round 43 measurements below.
+
+Each edit retranslates the 8 Axolotl files in the package. Only `Option.java` changes bytes, while javac rewrites
+34 class files, of which only `Option.class` changes bytes. An unchanged build correctly skips both tasks.
+
+An experimental check of only the changed generated `Option.java` kept Error Prone, NullAway and all Axolotl
+strict checks enabled, with identical generated Java. Three warm samples per normal/scoped/normal block gave
+`compileJava` medians of 1.823/0.711/1.423 s and wall medians of 2.928/2.081/2.307 s. The conservative comparison
+with the later normal block saves about 0.71 s in the compiler and a noisier 0.23 s overall. An injected nullable
+dereference in the changed file was still rejected. This is an upper bound that already knows the changed file
+and pays no cost to validate reuse; it is not a production optimization.
+
+A reusable checker cache remains deferred. Besides preserving source declarations, it would need to certify
+which sources were actually checked and account for custom checkers, annotation processors, dependencies,
+compiler options, failures and Gradle cache restoration. The measured overall gain does not yet justify that
+correctness and maintenance burden.
+
+The normal four-case measurement is reproducible with `benchmarks/edit_loop.py`:
+
+```sh
+python3 benchmarks/edit_loop.py --repetitions 4 --warmups 2
+```
+
+It copies the port into a separate project and keeps raw logs, task profiles, input/runtime metadata and
+content-versus-mtime differences under `benchmarks/build`. See `benchmarks/README.md` in the checkout for the
+output format and launcher options.
+
+### Historical round 43 measurements
+
 Measured in round 43 on a 4-core machine with warm Gradle and `axl` daemons, an idle machine before each run, and
 medians of 5 to 6 edits (noise about 0.15 s). A body edit changes a literal in a method body; a signature edit adds a
 public function.
 
-### Where the time goes
+#### Where the time goes
 
 The recompile set of one edit, warm JVM:
 
@@ -160,7 +205,7 @@ Error Prone's checks take 57 to 73% of a compile and NullAway 7 to 9%, so the tw
 fifths of a recompile; the Axolotl checks take 6 to 16%, javac itself the rest. Gradle recompiles the changed class
 and the classes that use it, not every class.
 
-### Gradle, `./gradlew` wall time in seconds, before and after round 43
+#### Gradle, `./gradlew` wall time in seconds, before and after round 43
 
 | Project and task | Clean | No change | Body edit | Signature edit |
 |---|---|---|---|---|
@@ -172,7 +217,7 @@ and the classes that use it, not every class.
 A body edit in the main sources no longer translates the test files again (bookshelf: 10 test files before, 3
 after), which saves more the larger the test suite, and in a multi-module build every downstream module.
 
-### `axl build`, wall time in seconds, before and after round 43
+#### `axl build`, wall time in seconds, before and after round 43
 
 | Project | Clean (cold daemon) | No change | Body edit | Signature edit |
 |---|---|---|---|---|
