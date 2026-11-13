@@ -927,6 +927,8 @@ record's Javadoc, so a comment before a field is enough. Text is carried as writ
 generic data class with a doc comment, each type parameter the comment leaves out, so `javadoc -Xdoclint:all` finds
 nothing missing in the generated members.
 
+Use `{@code List<String>}` or `{@code a && b}` for inline code so `<` and `&` are escaped in the generated HTML.
+
 ### Varargs and spread
 
 The last parameter of a function, method or constructor may take any number of values: `fn join(separator: String,

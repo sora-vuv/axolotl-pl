@@ -36,3 +36,9 @@ first a version of the Java that still accepts the old sources, then the new sou
 
 A file whose name is the name of a type it declares (`Expr.axl` with `sealed interface Expr`) is that
 type, so the Java code keeps using `org.axl.compiler.ast.Expr`, and its other declarations are members.
+
+The compiler module's `check` also runs Javadoc with HTML and syntax validation.
+Write inline examples in doc comments with `{@code ...}` so generic types and
+operators survive as text in the generated API documentation. These checks do
+not require documentation for every generated member. Keep the bootstrap's
+comments in sync through `updateBootstrap`, as with other source changes.

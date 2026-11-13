@@ -98,7 +98,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         return if (name == null) null else TypeRef(e.pos, "Class", List.of(simple(name, e.pos)), false, List.of())
     }
 
-    /** The value type of a `Result<T, E>`. */
+    /** The value type of a {@code Result<T, E>}. */
     private fn okType(result: TypeRef?) -> TypeRef? {
         if (result == null || !(result.name == "Result" || result.name == "axl.lang.Result") || result.args.size() != 2) {
             return null
@@ -268,7 +268,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     /**
      * A type written in another file of the build, with the names that file imports or declares inside its own
      * class written out where this file does not import them, so that the Java of this file can name it:
-     * `java.util.List<String>` for `List<String>`.
+     * {@code java.util.List<String>} for {@code List<String>}.
      */
     private fn asWrittenHere(type: TypeRef, owner: SourceFile) -> TypeRef {
         if (owner.path == file.path) {
@@ -594,10 +594,10 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     }
 
     /**
-     * `reader.read()`, `Byte.toUnsignedInt(b)`: a method of a class of the classpath whose overloads of that
+     * {@code reader.read()}, {@code Byte.toUnsignedInt(b)}: a method of a class of the classpath whose overloads of that
      * arity agree on a primitive result, which cannot be null. Other results keep the nullness Java gives them.
      * Where the result is a type of the class's type parameters, the receiver's type arguments give it:
-     * `entry.getValue()` of a `Map.Entry<String, Int>` is an `Int?`, and `Optional.of(1000)` an `Optional<Int>`.
+     * {@code entry.getValue()} of a {@code Map.Entry<String, Int>} is an {@code Int?}, and {@code Optional.of(1000)} an {@code Optional<Int>}.
      */
     private fn classpathMethod(owner: String, receiver: TypeRef?, c: Expr.Call) -> TypeRef? {
         val known = classes
@@ -684,7 +684,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         return TypeRef(pos, term.name, args, false, List.of())
     }
 
-    /** `List.of(1, 2)` is a `List<Int>` when every element has that type. */
+    /** {@code List.of(1, 2)} is a {@code List<Int>} when every element has that type. */
     private fn elementsOf(owner: String, args: List<Expr>, pos: Pos) -> TypeRef? {
         var element: TypeRef? = null
         for (arg in args) {
@@ -842,7 +842,7 @@ private fn nonNull(type: TypeRef?) -> TypeRef? =
 
 private fn simple(name: String, pos: Pos) -> TypeRef = TypeRef(pos, name, ArrayList<TypeRef>(), false, List.of())
 
-/** `attempt X else Y` is a `Result<T, E>` when the types of `X` and `Y` are known. */
+/** {@code attempt X else Y} is a {@code Result<T, E>} when the types of {@code X} and {@code Y} are known. */
 private fn resultOf(value: TypeRef?, error: TypeRef?, pos: Pos) -> TypeRef? {
     if (value == null || error == null) {
         return null

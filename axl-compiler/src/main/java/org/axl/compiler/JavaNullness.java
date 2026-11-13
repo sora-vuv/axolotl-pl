@@ -584,7 +584,7 @@ public final class JavaNullness {
         return CALLED_WITH_VALUES.contains(functionalInterface);
     }
 
-    /** `Properties.propertyNames`, whose `Enumeration<?>` gives no null, although `?` says nothing of its elements. */
+    /** {@code Properties.propertyNames}, whose {@code Enumeration<?>} gives no null, although {@code ?} says nothing of its elements. */
     public static boolean neverNullElements(List<String> hierarchy, String name, int arity) {
         return listed(NEVER_NULL_ELEMENTS, hierarchy, name + "/" + arity);
     }
@@ -594,7 +594,7 @@ public final class JavaNullness {
         return listed(MODELED_NULLABLE, hierarchy, name + "/" + arity);
     }
 
-    /** `poll` of a `Queue<String>` returns null when the queue is empty, although `String` has no `?`. */
+    /** {@code poll} of a {@code Queue<String>} returns null when the queue is empty, although {@code String} has no {@code ?}. */
     public static boolean nullByContract(List<String> hierarchy, String name, int arity) {
         return listed(NULL_BY_CONTRACT, hierarchy, name + "/" + arity);
     }

@@ -144,7 +144,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         final var name = Expr.pathName(e.target());
         return (name == null ? null : new TypeRef(e.pos(), "Class", List.of(simple(name, e.pos())), false, List.of()));
     }
-    /** The value type of a `Result<T, E>`. */
+    /** The value type of a {@code Result<T, E>}. */
     private @Nullable TypeRef okType(@Nullable TypeRef result) {
         if (result == null || !(result.name().equals("Result") || result.name().equals("axl.lang.Result")) || result.args().size() != 2) {
             return null;
@@ -298,7 +298,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     /**
      * A type written in another file of the build, with the names that file imports or declares inside its own
      * class written out where this file does not import them, so that the Java of this file can name it:
-     * `java.util.List<String>` for `List<String>`.
+     * {@code java.util.List<String>} for {@code List<String>}.
      */
     private TypeRef asWrittenHere(TypeRef type, SourceFile owner) {
         if (owner.path().equals(file.path())) {
@@ -609,10 +609,10 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         return classpathMethod(owner, null, c);
     }
     /**
-     * `reader.read()`, `Byte.toUnsignedInt(b)`: a method of a class of the classpath whose overloads of that
+     * {@code reader.read()}, {@code Byte.toUnsignedInt(b)}: a method of a class of the classpath whose overloads of that
      * arity agree on a primitive result, which cannot be null. Other results keep the nullness Java gives them.
      * Where the result is a type of the class's type parameters, the receiver's type arguments give it:
-     * `entry.getValue()` of a `Map.Entry<String, Int>` is an `Int?`, and `Optional.of(1000)` an `Optional<Int>`.
+     * {@code entry.getValue()} of a {@code Map.Entry<String, Int>} is an {@code Int?}, and {@code Optional.of(1000)} an {@code Optional<Int>}.
      */
     private @Nullable TypeRef classpathMethod(String owner, @Nullable TypeRef receiver, Expr.Call c) {
         final var known = classes;
@@ -695,7 +695,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         return new TypeRef(pos, term.name(), args, false, List.of());
     }
-    /** `List.of(1, 2)` is a `List<Int>` when every element has that type. */
+    /** {@code List.of(1, 2)} is a {@code List<Int>} when every element has that type. */
     private @Nullable TypeRef elementsOf(String owner, List<Expr> args, Pos pos) {
         @Nullable TypeRef element = null;
         for (final var arg : args) {
@@ -868,7 +868,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     private static TypeRef simple(String name, Pos pos) {
         return new TypeRef(pos, name, new ArrayList<TypeRef>(), false, List.of());
     }
-    /** `attempt X else Y` is a `Result<T, E>` when the types of `X` and `Y` are known. */
+    /** {@code attempt X else Y} is a {@code Result<T, E>} when the types of {@code X} and {@code Y} are known. */
     private static @Nullable TypeRef resultOf(@Nullable TypeRef value, @Nullable TypeRef error, Pos pos) {
         if (value == null || error == null) {
             return null;

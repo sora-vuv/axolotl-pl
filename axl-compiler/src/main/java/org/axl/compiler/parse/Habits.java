@@ -122,7 +122,7 @@ final class Habits {
         };
     }
 
-    /** Whether the file declares or imports a type of the name, such as `data class None<T>(...)` or `app.Options.None`. */
+    /** Whether the file declares or imports a type of the name, such as {@code data class None<T>(...)} or {@code app.Options.None}. */
     private static boolean declaresType(List<Token> tokens, String name) {
         for (int i = 1; i < tokens.size(); i++) {
             if (!tokens.get(i).getText().equals(name)) {
@@ -220,7 +220,7 @@ final class Habits {
                 + variable + " : " + bound + ">` with `" + withArgument(tokens, i, boundEnd, variable) + "`; `*` stands for any type";
     }
 
-    /** The last token of the type that starts at the token at start: `Map<String, Int>`, `java.util.List`. */
+    /** The last token of the type that starts at the token at start: {@code Map<String, Int>}, {@code java.util.List}. */
     private static int typeEnd(List<Token> tokens, int start) {
         int end = start;
         int depth = 0;
@@ -516,7 +516,7 @@ final class Habits {
         return -1;
     }
 
-    /** Kotlin's `a and b`: `&&` for booleans, but a bit operation when a side is a number. */
+    /** Kotlin's {@code a and b}: {@code &&} for booleans, but a bit operation when a side is a number. */
     private static String andOr(List<Token> tokens, int i, int next) {
         int previous = type(tokens, SourceParser.previousCode(tokens, i));
         boolean number = previous == AxolotlLexer.INT_LITERAL || next == AxolotlLexer.INT_LITERAL;
@@ -952,7 +952,7 @@ final class Habits {
         return false;
     }
 
-    /** Java's `for (int i = 0; i < n; i++)` and `for (String s : xs)`. */
+    /** Java's {@code for (int i = 0; i < n; i++)} and {@code for (String s : xs)}. */
     private static String javaFor(List<Token> tokens, int i) {
         int open = SourceParser.nextCode(tokens, i);
         if (type(tokens, open) != AxolotlLexer.LPAREN) {
@@ -1035,7 +1035,7 @@ final class Habits {
     }
 
     /**
-     * `Item[].class` or `Array<Item>.class`: a class has the class of its arrays, `Item.class.arrayType()`. To read a JSON array
+     * {@code Item[].class} or {@code Array<Item>.class}: a class has the class of its arrays, {@code Item.class.arrayType()}. To read a JSON array
      * as Java does, the list that Axolotl has instead needs a type token.
      */
     private static String arrayClassLiteral(String written, String element) {
@@ -1051,7 +1051,7 @@ final class Habits {
                 + element + ">>() {}`";
     }
 
-    /** `List<Item>.class`, at its `.`: a class literal names a class, which has no type arguments. */
+    /** {@code List<Item>.class}, at its {@code .}: a class literal names a class, which has no type arguments. */
     private static String genericClassLiteral(List<Token> tokens, int dot) {
         int depth = 0;
         int open = dot - 1;

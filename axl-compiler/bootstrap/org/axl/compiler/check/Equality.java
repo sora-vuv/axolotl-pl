@@ -47,7 +47,7 @@ import org.axl.compiler.ast.TypeRef;
     }
     /**
      * Whether one side is a boxed number, boolean or character that may be null and the other the same type that cannot be:
-     * `counts.get(key) == 3` compares like `a != null && a == 3` and boxes nothing, which `equals` would.
+     * {@code counts.get(key) == 3} compares like {@code a != null && a == 3} and boxes nothing, which {@code equals} would.
      */
     public boolean comparesUnboxed(Expr left, @Nullable TypeRef leftWritten, Expr right, @Nullable TypeRef rightWritten) {
         Nulls.param(left, "left");

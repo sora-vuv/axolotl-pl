@@ -265,7 +265,7 @@ fn requiredValues(file: SourceFile, siblings: List<SourceFile>, supertypes: List
     return values
 }
 
-/** `T` of `interface Repository<T>` is `User` in `class Users : Repository<User>`. */
+/** {@code T} of {@code interface Repository<T>} is {@code User} in {@code class Users : Repository<User>}. */
 fn substitute(type: TypeRef, params: List<Decl.TypeParam>, args: List<TypeRef>) -> TypeRef {
     if (params.isEmpty() || params.size() != args.size()) {
         return type
@@ -332,9 +332,9 @@ private fn isTypeVariable(names: List<String>, type: TypeRef?) -> Boolean =
     type != null && type.args.isEmpty() && names.contains(type.name)
 
 /**
- * The fields of a data class that give a method whose result is a type variable, `val key: Int` for `fn key() -> K`
- * of `Keyed<Int>`. A record's accessor returns the type of its field and Java allows no second `key()`, so the
- * field is an `Integer` in Java.
+ * The fields of a data class that give a method whose result is a type variable, {@code val key: Int} for {@code fn key() -> K}
+ * of {@code Keyed<Int>}. A record's accessor returns the type of its field and Java allows no second {@code key()}, so the
+ * field is an {@code Integer} in Java.
  */
 fn boxedFields(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, dataClass: Decl.DataClass) -> Set<String> {
     val result = HashSet<String>()
@@ -353,8 +353,8 @@ private val PRIMITIVES: Set<String> = Set.of("Int", "Long", "Boolean", "Float", 
 
 /**
  * Whether Java gives the box of the result of the method of a type of the build: one that implements a method
- * whose result is a type variable, `e.key()` on `data class Entry(val key: Int) : Keyed<Int>`, or one an interface
- * declares so, `k.key()` on a `Keyed<Int>`.
+ * whose result is a type variable, {@code e.key()} on {@code data class Entry(val key: Int) : Keyed<Int>}, or one an interface
+ * declares so, {@code k.key()} on a {@code Keyed<Int>}.
  */
 fn boxedResult(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, type: TypeRef, method: String, arity: Int) -> Boolean {
     val found = typeNamed(file, siblings, type.name)
@@ -749,7 +749,7 @@ private fn withMethods(given: Map<String, Given>, methods: List<Decl.Function>) 
     return given
 }
 
-/** A type as it is written, `Map<String, Int?>`. */
+/** A type as it is written, {@code Map<String, Int?>}. */
 fn text(type: TypeRef) -> String {
     val args = type.args |> map { a -> text(a) }
     val written = if (args.isEmpty()) type.name else type.name + "<" + String.join(", ", args) + ">"

@@ -411,7 +411,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return values;
     }
-    /** `T` of `interface Repository<T>` is `User` in `class Users : Repository<User>`. */
+    /** {@code T} of {@code interface Repository<T>} is {@code User} in {@code class Users : Repository<User>}. */
     public static TypeRef substitute(TypeRef type, List<Decl.TypeParam> params, List<TypeRef> args) {
         Nulls.param(type, "type");
         Nulls.param(params, "params");
@@ -524,9 +524,9 @@ import org.axl.compiler.ast.TypeRef;
         return type != null && type.args().isEmpty() && names.contains(type.name());
     }
     /**
-     * The fields of a data class that give a method whose result is a type variable, `val key: Int` for `fn key() -> K`
-     * of `Keyed<Int>`. A record's accessor returns the type of its field and Java allows no second `key()`, so the
-     * field is an `Integer` in Java.
+     * The fields of a data class that give a method whose result is a type variable, {@code val key: Int} for {@code fn key() -> K}
+     * of {@code Keyed<Int>}. A record's accessor returns the type of its field and Java allows no second {@code key()}, so the
+     * field is an {@code Integer} in Java.
      */
     public static Set<String> boxedFields(SourceFile file, List<SourceFile> siblings, JavaClasses classes, Decl.DataClass dataClass) {
         Nulls.param(file, "file");
@@ -547,8 +547,8 @@ import org.axl.compiler.ast.TypeRef;
     private static final Set<String> PRIMITIVES = Set.of("Int", "Long", "Boolean", "Float", "Double");
     /**
      * Whether Java gives the box of the result of the method of a type of the build: one that implements a method
-     * whose result is a type variable, `e.key()` on `data class Entry(val key: Int) : Keyed<Int>`, or one an interface
-     * declares so, `k.key()` on a `Keyed<Int>`.
+     * whose result is a type variable, {@code e.key()} on {@code data class Entry(val key: Int) : Keyed<Int>}, or one an interface
+     * declares so, {@code k.key()} on a {@code Keyed<Int>}.
      */
     public static boolean boxedResult(SourceFile file, List<SourceFile> siblings, JavaClasses classes, TypeRef type, String method, int arity) {
         Nulls.param(file, "file");
@@ -1001,7 +1001,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return given;
     }
-    /** A type as it is written, `Map<String, Int?>`. */
+    /** A type as it is written, {@code Map<String, Int?>}. */
     public static String text(TypeRef type) {
         Nulls.param(type, "type");
         final var args = type.args().stream().map(Nulls.asGiven(a -> text(a))).toList();

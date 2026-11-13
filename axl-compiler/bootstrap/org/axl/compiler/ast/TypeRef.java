@@ -3,7 +3,7 @@ import axl.lang.*;
 import org.jspecify.annotations.*;
 import java.util.List;
 
-/** `annotations` are those of a type argument, as in `List<@NotBlank String>`, which Java calls type-use annotations. */
+/** {@code annotations} are those of a type argument, as in {@code List<@NotBlank String>}, which Java calls type-use annotations. */
 @NullMarked public record TypeRef(Pos pos, String name, List<TypeRef> args, boolean nullable, List<Decl.Annotation> annotations) {
     /** Creates the record, checking the values of its fields. */
     public TypeRef {

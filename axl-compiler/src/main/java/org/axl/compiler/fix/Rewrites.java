@@ -392,8 +392,8 @@ public final class Rewrites {
     }
 
     /**
-     * Whether the expression can stand where an operand of `==` is: not a pipe, `?:`, `||`, `&&`, comparison, `is`, or a
-     * `try`, `attempt`, `throw`, lambda, `when` or `if`, which `==` would read differently.
+     * Whether the expression can stand where an operand of {@code ==} is: not a pipe, {@code ?:}, {@code ||}, {@code &&}, comparison, {@code is}, or a
+     * {@code try}, {@code attempt}, {@code throw}, lambda, {@code when} or {@code if}, which {@code ==} would read differently.
      */
     private static boolean tight(AxolotlParser.ExpressionContext e) {
         if (!e.PIPE().isEmpty() || e.ELVIS() != null || e.disjunction().conjunction().size() > 1) {

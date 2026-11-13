@@ -267,8 +267,8 @@ import java.util.List;
         }
     }
     /**
-     * `Name<T>(args)` or `Name<>(args)`. anonymous: `TypeReference<List<Book>>() {}`, an anonymous subclass without members,
-     * which keeps its type arguments at run time for Jackson's `TypeReference` and Spring's `ParameterizedTypeReference`.
+     * {@code Name<T>(args)} or {@code Name<>(args)}. anonymous: {@code TypeReference<List<Book>>() {}}, an anonymous subclass without members,
+     * which keeps its type arguments at run time for Jackson's {@code TypeReference} and Spring's {@code ParameterizedTypeReference}.
      */
     public record GenericNew(
             Pos pos,

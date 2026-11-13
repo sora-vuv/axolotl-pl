@@ -36,7 +36,7 @@ subprojects {
         }
         plugins.withType<JavaPlugin> {
             extensions.configure<JavaPluginExtension> { withJavadocJar() }
-            // Much of the compiler's Java is translated from Axolotl; only the runtime, which users read, is checked strictly.
+            // Modules opt into stricter checks; generated APIs need not document every member.
             tasks.withType<Javadoc>().configureEach {
                 (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:none", "-quiet")
             }

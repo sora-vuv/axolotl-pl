@@ -143,7 +143,7 @@ private data class Callee(
     val vararg: Boolean,
     val typeParams: List<String>,
     val file: SourceFile,
-    /** What the type of the value a method is called on gives its type's type parameters: `T` is `Int` for a `Parser<Int>`. */
+    /** What the type of the value a method is called on gives its type's type parameters: {@code T} is {@code Int} for a {@code Parser<Int>}. */
     val bindings: Map<String, TypeRef>
 )
 
@@ -921,7 +921,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn declaresType(name: String) -> Boolean = file.decls |> anyMatch { d -> isTypeDecl(d) && d.name == name }
 
-    /** The written type of a property, or the one its value tells: `val items = ArrayList<String>()`. */
+    /** The written type of a property, or the one its value tells: {@code val items = ArrayList<String>()}. */
     private fn propertyType(p: Decl.Property) -> TypeRef? {
         val written = p.type
         if (written != null) {
@@ -930,7 +930,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return TypeInference.propertyTypes(file, siblings, currentClass, classes).get(p.name)
     }
 
-    /** `<T>` and `<K : Comparable<K>>`: names of types, distinct and new in this file. */
+    /** {@code <T>} and {@code <K : Comparable<K>>}: names of types, distinct and new in this file. */
     private fn typeParams(decl: Decl) {
         val params: List<Decl.TypeParam> = when (decl) {
             is Decl.DataClass -> decl.typeParams
@@ -2159,7 +2159,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             "cannot be checked; give the value it is called on a type, or leave out the labels")
     }
 
-    /** The labels of `Box<String>(value = x)`, as those of the call of a constructor. */
+    /** The labels of {@code Box<String>(value = x)}, as those of the call of a constructor. */
     private fn newLabels(e: Expr.GenericNew) {
         checkLabels(Expr.Call(e.pos, null, e.type, e.args, false, false, e.labels))
     }
@@ -2296,8 +2296,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     /**
-     * The class Java creates the array of a list after `*` of, written out for a class without type parameters: inferred
-     * from the list, `List<Circle>` would give a `Circle[]` where the method takes `Shape...`, which Java takes as one value.
+     * The class Java creates the array of a list after {@code *} of, written out for a class without type parameters: inferred
+     * from the list, {@code List<Circle>} would give a {@code Circle[]} where the method takes {@code Shape...}, which Java takes as one value.
      */
     private fn witness(className: String?) -> String {
         val shape = if (className == null || !className.contains(".")) null else classes.shape(className)
@@ -2704,7 +2704,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
-    /** Java would give such a value a type like `Object & Serializable`, which no Axolotl type names. */
+    /** Java would give such a value a type like {@code Object & Serializable}, which no Axolotl type names. */
     private fn checkBranchTypes(pos: Pos, construct: String, branches: List<Expr>) {
         val types = LinkedHashSet<String>()
         for (b in branches) {
@@ -3200,7 +3200,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return known != null && VALIDATION_NOT_NULL.contains(known)
     }
 
-    /** A type as written, `Map<String, Int>`, without its `?`. */
+    /** A type as written, {@code Map<String, Int>}, without its {@code ?}. */
     private fn typeSource(type: TypeRef) -> String {
         if (type.args.isEmpty()) {
             return type.name
@@ -3208,7 +3208,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return type.name + "<" + String.join(", ", type.args |> map { a -> typeSource(a) + (if (a.nullable) "?" else "") }) + ">"
     }
 
-    /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */
+    /** {@code List<@NotBlank String>}; {@code List<@Nullable String>} is {@code List<String?>}. */
     private fn typeArgAnnotations(type: TypeRef) {
         for (arg in type.args) {
             annotations(arg.annotations)
@@ -3295,8 +3295,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     /**
-     * `HttpRequest.GET<Object>("/items")` reads as the constructor of a nested class `GET`, which javac would call an
-     * unknown type; a static method of that name is what Java's `HttpRequest.<Object>GET(...)` calls.
+     * {@code HttpRequest.GET<Object>("/items")} reads as the constructor of a nested class {@code GET}, which javac would call an
+     * unknown type; a static method of that name is what Java's {@code HttpRequest.<Object>GET(...)} calls.
      */
     private fn genericNew(e: Expr.GenericNew) {
         val dot = e.type.lastIndexOf(".")

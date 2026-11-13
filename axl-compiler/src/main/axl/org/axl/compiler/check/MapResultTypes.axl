@@ -39,7 +39,7 @@ fn elementType(stage: Expr.Stage, file: SourceFile, methods: List<Decl.Function>
     return null
 }
 
-/** `map { parse(it) }` with `fn parse(s: String) -> Result<Int, String>` of the file: the `Result` it gives each element. */
+/** {@code map { parse(it) }} with {@code fn parse(s: String) -> Result<Int, String>} of the file: the {@code Result} it gives each element. */
 fn mappedResult(stage: Expr.Stage, file: SourceFile, methods: List<Decl.Function>) -> TypeRef? {
     val call = calledFunction(stage)
     if (call == null) {

@@ -158,8 +158,8 @@ final class Mistakes {
             AxolotlLexer.INT_LITERAL, AxolotlLexer.FLOAT_LITERAL, AxolotlLexer.STRING_LITERAL, AxolotlLexer.CHAR_LITERAL);
 
     /**
-     * Java's `(String) o` and `(Function<String, T>) f`, where the parser gives up at the value after the
-     * `)` or inside the type arguments. A call such as `f(String) o` is not a cast.
+     * Java's {@code (String) o} and {@code (Function<String, T>) f}, where the parser gives up at the value after the
+     * {@code )} or inside the type arguments. A call such as {@code f(String) o} is not a cast.
      */
     private static Placed javaCast(CommonTokenStream tokens, Token at, Token previous) {
         Token open = previous.getType() == AxolotlLexer.RPAREN ? matchingOpen(tokens, previous) : enclosingParen(tokens, at);
@@ -240,9 +240,9 @@ final class Mistakes {
     }
 
     /**
-     * `reader.readValues<Entry>(json)` and `Collections.singletonList<String>("a")`, which parse as two comparisons, `reader.readValues <
+     * {@code reader.readValues<Entry>(json)} and {@code Collections.singletonList<String>("a")}, which parse as two comparisons, `reader.readValues <
      * Entry > (json)`, whose operands the checker would report as an unknown field and name. Without arguments, as in
-     * `Collections.emptyList<String>()`, the parser stops at the `)` and identifier() explains it.
+     * {@code Collections.emptyList<String>()}, the parser stops at the {@code )} and identifier() explains it.
      */
     static Placed typeArgumentComparison(CommonTokenStream tokens, AxolotlParser.ComparisonContext comparison) {
         var operands = comparison.isCheck();
@@ -281,10 +281,10 @@ final class Mistakes {
     }
 
     /**
-     * `mutableListOf<String>()`, `ArrayList<int>()` and `Function.identity<String>()`, which the parser
+     * {@code mutableListOf<String>()}, {@code ArrayList<int>()} and {@code Function.identity<String>()}, which the parser
      * reads as comparisons; first is the start of the chain that ends in the name. A call takes type
      * arguments only when it creates an object of a generic class. whole: the call is the whole value,
-     * which its example then stores in the name of the `val`.
+     * which its example then stores in the name of the {@code val}.
      */
     private static String typeArgumentCall(CommonTokenStream tokens, Token first, Token name, Token open, boolean whole) {
         StringBuilder arguments = new StringBuilder();
@@ -572,7 +572,7 @@ final class Mistakes {
         return next.getType() == Token.EOF || next.getLine() > at.getLine();
     }
 
-    /** The rest of the line from the token, spaced as in `var s: List<String>?`. */
+    /** The rest of the line from the token, spaced as in {@code var s: List<String>?}. */
     private static String lineText(CommonTokenStream tokens, Token first) {
         StringBuilder text = new StringBuilder(first.getText());
         Token previous = first;
@@ -607,7 +607,7 @@ final class Mistakes {
         return null;
     }
 
-    /** `fn <T> first(...)`, as Kotlin and Java write it. */
+    /** {@code fn <T> first(...)}, as Kotlin and Java write it. */
     private static String typeParameters(CommonTokenStream tokens, Token previous) {
         return previous.getType() == AxolotlLexer.FN
                 ? "the type parameters go after the name of the function: `fn first<T>(xs: List<T>) -> T?`" : null;
@@ -755,7 +755,7 @@ final class Mistakes {
                 + name.getText() + "(" + passed + ")`";
     }
 
-    /** The `<` that opens the type parameters closed by the `>`. */
+    /** The {@code <} that opens the type parameters closed by the {@code >}. */
     private static Token matchingLess(CommonTokenStream tokens, Token greater) {
         int depth = 0;
         for (Token t = greater; t != null; t = before(tokens, t)) {
@@ -848,7 +848,7 @@ final class Mistakes {
         return "missing " + separator + " before `" + at.getText() + "`";
     }
 
-    /** The `<` of `x is List<String>`, given its `>`, or null. */
+    /** The {@code <} of {@code x is List<String>}, given its {@code >}, or null. */
     private static Token typeArgumentsOfIs(CommonTokenStream tokens, Token close) {
         int depth = 0;
         for (Token t = close; t != null && t.getLine() == close.getLine(); t = before(tokens, t)) {
@@ -911,8 +911,8 @@ final class Mistakes {
     }
 
     /**
-     * `TypeReference<List<Book>>() { ... }` with members: the anonymous subclass that a type token is has none. brace is
-     * the `{` after the call; null when it does not follow a call with type arguments on its line.
+     * {@code TypeReference<List<Book>>() { ... }} with members: the anonymous subclass that a type token is has none. brace is
+     * the {@code {} after the call; null when it does not follow a call with type arguments on its line.
      */
     static String anonymousBody(CommonTokenStream tokens, Token brace) {
         Token close = brace == null ? null : SourceParser.previousToken(tokens, brace);

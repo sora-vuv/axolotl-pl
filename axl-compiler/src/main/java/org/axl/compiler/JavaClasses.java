@@ -104,8 +104,8 @@ public interface JavaClasses {
 
     /**
      * The public methods of that name, static or not and also inherited, or the public constructors for
-     * `<init>`; empty when the class cannot be read. The translator passes a list where Java takes an array,
-     * and writes a lambda whose body is a `?.` call of a method without a result as a statement.
+     * {@code <init>}; empty when the class cannot be read. The translator passes a list where Java takes an array,
+     * and writes a lambda whose body is a {@code ?.} call of a method without a result as a statement.
      */
     default List<Signature> signatures(String qualifiedName, String name) {
         return List.of();
@@ -113,12 +113,12 @@ public interface JavaClasses {
 
     /**
      * The types of the parameters that a lambda with {@code count} parameters gets as argument number {@code index} of the
-     * public instance methods of that name that take {@code arity} arguments (the public constructors for `<init>`), one list
+     * public instance methods of that name that take {@code arity} arguments (the public constructors for {@code <init>}), one list
      * per such method: the parameter types of the functional interface there, in terms of the type parameters of the class,
      * with the type arguments the class's supertypes give them. Empty when the class cannot be read or no method has a
      * functional interface with that many parameters there. The translator gives the parameters of a lambda the types that
-     * follow from the receiver's type arguments, as `Predicate<? super T>` makes the parameter of
-     * {@code users.stream().anyMatch({ u -> ... })} a `User`.
+     * follow from the receiver's type arguments, as {@code Predicate<? super T>} makes the parameter of
+     * {@code users.stream().anyMatch({ u -> ... })} a {@code User}.
      */
     default List<List<TypeTerm>> lambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
         return List.of();

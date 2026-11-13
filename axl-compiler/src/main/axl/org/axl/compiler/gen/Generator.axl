@@ -399,7 +399,7 @@ class Generator(
      */
     private fn emitDoc(pos: Pos, fields: List<Expr.Param>) = emitDoc(pos, fields, List.of())
 
-    /** typeParams: those of a data class, which get the `@param <T>` that Javadoc asks for where the comment has none. */
+    /** typeParams: those of a data class, which get the {@code @param <T>} that Javadoc asks for where the comment has none. */
     private fn emitDoc(pos: Pos, fields: List<Expr.Param>, typeParams: List<Decl.TypeParam>) {
         val lines = ArrayList<String>()
         val doc = file.docs.get(pos)
@@ -1361,7 +1361,7 @@ class Generator(
         em.line(line, joined(head, " = ", fieldValue(declared, value.init, { -> expr(value.init) }), line, startLine(value.init)) + ";")
     }
 
-    /** The value of a top-level `val` or a class property, which a pipe stored as a `List<String?>` keeps nulls in. */
+    /** The value of a top-level {@code val} or a class property, which a pipe stored as a {@code List<String?>} keeps nulls in. */
     private fn fieldValue(declared: TypeRef?, init: Expr, code: Supplier<String>) -> String {
         storedType = declared
         storedValue = withoutParens(init)
@@ -1629,7 +1629,7 @@ class Generator(
         return "Nulls.varargs(" + array + ", \"" + p.name + "\")"
     }
 
-    /** The type of the list of a `vararg` parameter, `List<String>` where the file imports the interface. */
+    /** The type of the list of a {@code vararg} parameter, {@code List<String>} where the file imports the interface. */
     private fn listType(p: Expr.Param) -> String {
         val type = memberType(p)
         val imported = file.imports |> anyMatch { i -> i.kind == Import.Kind.TYPE && i.name == type.name }
@@ -1649,7 +1649,7 @@ class Generator(
         return (element.args |> allMatch { a -> a.name == TypeRef.ANY }) && !variables.contains(element.name)
     }
 
-    /** `T` and `U : T?` may be null; `T : Comparable<T>` is not, as Java's null-marked `T extends Comparable<T>`. */
+    /** {@code T} and {@code U : T?} may be null; {@code T : Comparable<T>} is not, as Java's null-marked {@code T extends Comparable<T>}. */
     private fn nullableVariablesOf(typeParams: List<Decl.TypeParam>, outer: Set<String>) -> Set<String> {
         val result = HashSet<String>(outer)
         for (p in typeParams) {
@@ -1764,10 +1764,10 @@ class Generator(
     }
 
     /**
-     * Whether a call validates its first argument, of the type given: the parameter there takes null, `T?` or a Java
-     * parameter that says nothing of null, and the result is that type without `?`, the type of the argument, as
-     * `fn nonNull<T : Object>(value: T?, name: String) -> T`. A function that only reads the value, as `println(p)` or
-     * `log(p)`, gives nothing or another type.
+     * Whether a call validates its first argument, of the type given: the parameter there takes null, {@code T?} or a Java
+     * parameter that says nothing of null, and the result is that type without {@code ?}, the type of the argument, as
+     * {@code fn nonNull<T : Object>(value: T?, name: String) -> T}. A function that only reads the value, as {@code println(p)} or
+     * {@code log(p)}, gives nothing or another type.
      */
     private fn validates(call: Expr.Call, type: TypeRef?, methods: List<Decl.Function>) -> Boolean {
         val target = call.target
@@ -2121,7 +2121,7 @@ class Generator(
     }
 
     /**
-     * `if (s != null && try ok(s)) {...} else {...}`, or `||`: nested ifs keep what the left side
+     * {@code if (s != null && try ok(s)) {...} else {...}}, or {@code ||}: nested ifs keep what the left side
      * checks known where it holds, which a boolean temporary would hide from NullAway. The branch
      * taken inside them leaves a loop that runs once, so that the other one is written only once.
      */
@@ -2213,8 +2213,8 @@ class Generator(
     }
 
     /**
-     * `if (o is None) { return }` on an `Option<T>` of the build with the two implementations `Some` and
-     * `None`: afterwards `o` is a `Some`, which a cast tells Java, with the type arguments the subject gives.
+     * {@code if (o is None) { return }} on an {@code Option<T>} of the build with the two implementations {@code Some} and
+     * {@code None}: afterwards {@code o} is a {@code Some}, which a cast tells Java, with the type arguments the subject gives.
      */
     private fn otherImplementation(tested: TypeRef, subject: TypeRef?) -> TypeRef? {
         if (subject == null) {
@@ -2934,8 +2934,8 @@ class Generator(
     }
 
     /**
-     * `xs |> map { parse(it) }` is a `List<Result<Int, String>>` when the stages tell the element type,
-     * so that a `filter { it is Ok }` of the list keeps the type arguments.
+     * {@code xs |> map { parse(it) }} is a {@code List<Result<Int, String>>} when the stages tell the element type,
+     * so that a {@code filter { it is Ok }} of the list keeps the type arguments.
      */
     private fn pipeType(pipe: Expr.Pipe) -> TypeRef? {
         var element = elementTypeOf(typeOf(pipe.source))
@@ -2990,7 +2990,7 @@ class Generator(
         return result
     }
 
-    /** `m.get(k)` on a local `Map<K, V>` is a `V?`: the usual left side of `?: List.of()`. */
+    /** {@code m.get(k)} on a local {@code Map<K, V>} is a {@code V?}: the usual left side of {@code ?: List.of()}. */
     private fn mapGet(e: Expr) -> TypeRef? {
         if (e !is Expr.Call || e.name != "get" || e.args.size() != 1 || e.safe) {
             return null
@@ -3078,8 +3078,8 @@ class Generator(
     }
 
     /**
-     * `Nulls.<String>or(...)`: NullAway infers the type of nested fallbacks again at every level, which
-     * takes exponential time, and infers `requireNonNull` in a fallback as nullable.
+     * {@code Nulls.<String>or(...)}: NullAway infers the type of nested fallbacks again at every level, which
+     * takes exponential time, and infers {@code requireNonNull} in a fallback as nullable.
      */
     private fn elvisWitness(leftType: TypeRef?, right: Expr, target: TypeRef?) -> String {
         val rightType = typeOf(right)
@@ -3191,7 +3191,7 @@ class Generator(
         return null
     }
 
-    /** `<@Nullable Integer>` for a nullable type: NullAway would take `T` from the target, as not null. */
+    /** {@code <@Nullable Integer>} for a nullable type: NullAway would take {@code T} from the target, as not null. */
     private fn nullableWitness(type: TypeRef?) -> String {
         if (type == null || !type.nullable || !type.args.isEmpty() || type.name.contains(".")) {
             return ""
@@ -3406,7 +3406,7 @@ class Generator(
     }
 
     /**
-     * `List.of(Dot(1), Box(2))`: Java gives the list the type `List<Record & Shape>`, which no `List<Shape>`
+     * {@code List.of(Dot(1), Box(2))}: Java gives the list the type {@code List<Record & Shape>}, which no {@code List<Shape>}
      * takes. The one interface of the build that elements of different types share names the type of the
      * elements instead.
      */
@@ -3519,7 +3519,7 @@ class Generator(
             || (type != null && !type.nullable && COLLECTION_NAMES.contains(type.name.substring(type.name.lastIndexOf('.') + 1)))
     }
 
-    /** `List.of(...)`, `ArrayList<T>(...)` or a pipe without an ending stage: a collection whatever its elements are. */
+    /** {@code List.of(...)}, {@code ArrayList<T>(...)} or a pipe without an ending stage: a collection whatever its elements are. */
     private fn isCollectionValue(e: Expr) -> Boolean {
         if (e is Expr.GenericNew) {
             return COLLECTION_NAMES.contains(e.type.substring(e.type.lastIndexOf('.') + 1))
@@ -3702,9 +3702,9 @@ class Generator(
         List.of(widened(b.left, comparedType(b.right)), widened(b.right, comparedType(b.left)))
 
     /**
-     * `a.equals(b)` when `a` is not null, otherwise `Objects.equals(a, b)`; `Nulls.equal(a, b)` for a boxed value against a
+     * {@code a.equals(b)} when {@code a} is not null, otherwise {@code Objects.equals(a, b)}; {@code Nulls.equal(a, b)} for a boxed value against a
      * number, boolean or character of its type. Two floating point numbers compare as numbers
-     * whether or not they may be null, as `<` does: `NaN` is not equal to itself and `0.0` equals `-0.0`.
+     * whether or not they may be null, as {@code <} does: {@code NaN} is not equal to itself and {@code 0.0} equals {@code -0.0}.
      */
     private fn valueEquality(b: Expr.Binary, left: String, right: String) -> String {
         val leftType = comparedType(b.left)
@@ -3882,7 +3882,7 @@ class Generator(
         return element != null && !element.nullable && PRIMITIVE_NAMES.containsKey(element.name)
     }
 
-    /** `xs.get(0)` on a `List<Int>`: a method whose result is a type variable gives the box, `Integer`, in Java. */
+    /** {@code xs.get(0)} on a {@code List<Int>}: a method whose result is a type variable gives the box, {@code Integer}, in Java. */
     private fn isBoxedResult(e: Expr) -> Boolean {
         val inner = withoutParens(e)
         if (inner !is Expr.Call || inner.safe) {
@@ -3931,8 +3931,8 @@ class Generator(
     }
 
     /**
-     * `try a() == try b()` compares what Attempts.unwrap and Nulls.or give, which are boxed: a cast to
-     * the primitive compares the numbers, not the objects. So does `xs.get(0) == xs.get(1)` on a `List<Int>`.
+     * {@code try a() == try b()} compares what Attempts.unwrap and Nulls.or give, which are boxed: a cast to
+     * the primitive compares the numbers, not the objects. So does {@code xs.get(0) == xs.get(1)} on a {@code List<Int>}.
      */
     private fn compared(b: Expr.Binary, operand: Expr, other: Expr, code: String) -> String {
         if (b.op != "==" && b.op != "!=") {
@@ -3947,8 +3947,8 @@ class Generator(
     }
 
     /**
-     * `s != null && try check(s)` moved into statements leaves a temporary, which tells NullAway nothing
-     * about `s`; repeating the null tests after it does, and they hold whenever the temporary does.
+     * {@code s != null && try check(s)} moved into statements leaves a temporary, which tells NullAway nothing
+     * about {@code s}; repeating the null tests after it does, and they hold whenever the temporary does.
      */
     private fn withNullTests(code: String, condition: Expr) -> String {
         val tests = ArrayList<String>()
@@ -4775,7 +4775,7 @@ class Generator(
     }
 
     /**
-     * A test that narrows nothing asks only for the case: `Ok<?, ?>` names none of the types of the
+     * A test that narrows nothing asks only for the case: {@code Ok<?, ?>} names none of the types of the
      * subject, which may come from another file and are not imported here.
      */
     private fn caseType(tested: TypeRef, subject: TypeRef?) -> String {
@@ -4794,8 +4794,8 @@ class Generator(
     }
 
     /**
-     * A type test names a wrapper for a primitive, and `is Ok` on a `Result<Int, String>` keeps its
-     * type arguments, which Java would otherwise lose: `Ok<Integer, String>`.
+     * A type test names a wrapper for a primitive, and {@code is Ok} on a {@code Result<Int, String>} keeps its
+     * type arguments, which Java would otherwise lose: {@code Ok<Integer, String>}.
      */
     private fn testedType(tested: TypeRef, subject: TypeRef?) -> String {
         val name = tested.name
@@ -4813,8 +4813,8 @@ class Generator(
     }
 
     /**
-     * The type of a pattern variable: `is Class` that the subject tells no type arguments for binds a
-     * `Class<?>`, since a raw one would make every call it is passed to an unchecked one.
+     * The type of a pattern variable: {@code is Class} that the subject tells no type arguments for binds a
+     * {@code Class<?>}, since a raw one would make every call it is passed to an unchecked one.
      */
     private fn patternType(tested: TypeRef, type: String) -> String {
         if (!tested.args.isEmpty() || type.contains("<")) {
@@ -4824,7 +4824,7 @@ class Generator(
         return if (arity == 0) type else type + "<" + String.join(", ", Collections.nCopies(arity, "?")) + ">"
     }
 
-    /** `Box(x)` creates a `Box<>(x)` when the class has type parameters, whose arguments Java takes from the arguments or the type it is stored as. */
+    /** {@code Box(x)} creates a {@code Box<>(x)} when the class has type parameters, whose arguments Java takes from the arguments or the type it is stored as. */
     private fn diamond(name: String) -> String = if (typeParameterCount(name) > 0) "<>" else ""
 
     /** The type parameters of a class of the build or the classpath; 0 for one this translator does not know. */
@@ -4838,7 +4838,7 @@ class Generator(
     }
 
     /**
-     * `is Some` on an `Option<String>`, where `data class Some<T>(...) : Option<T>` is declared in this
+     * {@code is Some} on an {@code Option<String>}, where {@code data class Some<T>(...) : Option<T>} is declared in this
      * file or comes from the classpath: the type arguments of the test are the ones of the subject that
      * its supertype passes on. Without them Java would read the fields of the match as Objects.
      */
@@ -4924,7 +4924,7 @@ class Generator(
         return Map.of()
     }
 
-    /** What the left side of `a && b` or `a || b` narrows in `b`. */
+    /** What the left side of {@code a && b} or {@code a || b} narrows in {@code b}. */
     private fn rightNarrowing(b: Expr.Binary) -> Map<String, String> {
         if (b.op == "&&") {
             return whenTrue(b.left)
@@ -5121,9 +5121,9 @@ class Generator(
     }
 
     /**
-     * `found.map({ Ok(it) }).orElse(Err(e))` stored as a `Result<T, E>`: Java gives `map` the type of the lambda's value,
-     * `Ok<T, Object>`, which the `Err` does not fit, so `map` gets the written type as its type argument, as an `if` with
-     * `Ok` and `Err` branches takes its type from where it goes.
+     * {@code found.map({ Ok(it) }).orElse(Err(e))} stored as a {@code Result<T, E>}: Java gives {@code map} the type of the lambda's value,
+     * {@code Ok<T, Object>}, which the {@code Err} does not fit, so {@code map} gets the written type as its type argument, as an {@code if} with
+     * {@code Ok} and {@code Err} branches takes its type from where it goes.
      */
     private fn typeResultMapping(chain: Chains.Chain, stored: TypeRef) {
         val steps = chain.steps
@@ -5275,7 +5275,7 @@ class Generator(
         }
     }
 
-    /** `TreeMap<String, Int>({ a, b -> ... })`: the type arguments are written. */
+    /** {@code TreeMap<String, Int>({ a, b -> ... })}: the type arguments are written. */
     private fn typeConstructorLambdas(g: Expr.GenericNew) {
         if (!g.typeArgs.isEmpty()) {
             typeLambdasOf("<init>", g.args, TypeRef(g.pos, g.type, g.typeArgs, false, List.of()))
@@ -5702,8 +5702,8 @@ class Generator(
     }
 
     /**
-     * `Ok(x)`, `ArrayList<>()` and `List.of(...)` get their type arguments from where they are passed;
-     * in a temporary they would get `Object`. Factories like these are kept where they stand, which
+     * {@code Ok(x)}, {@code ArrayList<>()} and {@code List.of(...)} get their type arguments from where they are passed;
+     * in a temporary they would get {@code Object}. Factories like these are kept where they stand, which
      * would change the order of calls with side effects.
      */
     private fn takesTypeFromTarget(e: Expr) -> Boolean {
@@ -5801,7 +5801,7 @@ class Generator(
         else -> false
     }
 
-    /** `a && try b` evaluates `b` and its `try` only when `a` holds. */
+    /** {@code a && try b} evaluates {@code b} and its {@code try} only when {@code a} holds. */
     private fn shortCircuit(line: Int, b: Expr.Binary) -> Lifted {
         val left = lifted(line, b.left).code
         val temp = newTemp()
@@ -6224,14 +6224,14 @@ class Generator(
     /** `Files.lines(p) |> filter { ... }` goes on with the stream itself. */
     private fn isStream(type: TypeRef?) -> Boolean = type != null && STREAMS.contains(type.name)
 
-    /** The element type of a `List<T>` or another collection with one type argument. */
+    /** The element type of a {@code List<T>} or another collection with one type argument. */
     private fn elementTypeOf(type: TypeRef?) -> TypeRef? =
         if (type == null || type.nullable || type.args.size() != 1 || MAP_TYPES.contains(type.name)) null else type.args.getFirst()
 
     /**
-     * `filter { it is Circle }` keeps only circles, so the elements become `Circle`s, which the next
-     * stages and the list that is built can use as such. `Ok`, `Err` and a generic data class take
-     * the type arguments the elements give, `Ok<Integer, String>` for a `List<Result<Int, String>>`.
+     * {@code filter { it is Circle }} keeps only circles, so the elements become {@code Circle}s, which the next
+     * stages and the list that is built can use as such. {@code Ok}, {@code Err} and a generic data class take
+     * the type arguments the elements give, {@code Ok<Integer, String>} for a {@code List<Result<Int, String>>}.
      */
     private fn keptType(stage: Expr.Stage, element: TypeRef?, targetElement: TypeRef?) -> String? {
         val lambda = stage.lambda
@@ -6363,8 +6363,8 @@ fn javaType(type: TypeRef) -> String = typeText(type, false)
 private fn boxedType(type: TypeRef) -> String = typeText(type, true)
 
 /**
- * For each type of the build with type parameters, whether each has a bound that is not null: `Box<*>` of
- * `class Box<T : Object>` stays Java's `Box<?>`, since `? extends @Nullable Object` is no argument for it.
+ * For each type of the build with type parameters, whether each has a bound that is not null: {@code Box<*>} of
+ * {@code class Box<T : Object>} stays Java's {@code Box<?>}, since {@code ? extends @Nullable Object} is no argument for it.
  * Per thread, set while a file is translated.
  */
 private val closedParams: ThreadLocal<Map<String, List<Boolean>>> = ThreadLocal<Map<String, List<Boolean>>>()
@@ -6477,7 +6477,7 @@ private fn constantOf(condition: Expr.Cond) -> Expr.Literal {
     return constant
 }
 
-/** The condition under which a statement `c && f()`, `c || f()` or `a ?: f()` runs its right side, or null. */
+/** The condition under which a statement {@code c && f()}, {@code c || f()} or {@code a ?: f()} runs its right side, or null. */
 private fn runsWhen(statement: Expr) -> Expr? {
     if (statement is Expr.Binary && statement.op == "&&") {
         return statement.left
@@ -6580,7 +6580,7 @@ private fn parameters(params: List<Expr.Param>, declarationLine: Int, boxed: Set
 
 /**
  * The types Java writes for the parameters of a method that overrides one of a Java class, where they differ from the
- * ones Axolotl writes: `char` for a `Character`, and `List<? extends X>` for a `List<X>` or `List<*>`, with which
+ * ones Axolotl writes: {@code char} for a {@code Character}, and {@code List<? extends X>} for a {@code List<X>} or {@code List<*>}, with which
  * Java's method has the wildcard.
  */
 private fn overriddenTypes(f: Decl.Function, inherited: JavaMethod) -> Map<String, String> {
@@ -6632,7 +6632,7 @@ private fn wildcardArgs(args: List<TypeRef>, bounds: List<String>) -> List<TypeR
     return result
 }
 
-/** `<T extends @Nullable Object, K extends Comparable<K>>` before a result type, or nothing. */
+/** {@code <T extends @Nullable Object, K extends Comparable<K>>} before a result type, or nothing. */
 private fn typeParams(params: List<Decl.TypeParam>) -> String {
     val list = typeParamList(params)
     return if (list.isEmpty()) "" else list + " "
@@ -6720,7 +6720,7 @@ private fn nameBinding(name: String?, variable: String) -> Map<String, String> {
     return Map.of(name, variable)
 }
 
-/** The condition of `a && b` or `a || b` whose right side needs statements, or null. */
+/** The condition of {@code a && b} or {@code a || b} whose right side needs statements, or null. */
 private fn shortCircuitWithLift(condition: Expr) -> Expr.Binary? {
     if (condition is Expr.Binary && (condition.op == "&&" || condition.op == "||") && Lifts.needed(condition.right)) {
         return condition
@@ -6809,9 +6809,9 @@ private fn armsLeave(e: Expr, inWrapper: Boolean) -> Boolean {
 }
 
 /**
- * An `if` with a lifted `try` on the right of `&&` or `||` becomes a `do { ... } while (false)` unless it
- * is a plain `&&` without `else` or an `||` whose body leaves; see ifStatement. A captured `var` in the
- * condition keeps it a plain `if`, in which case the loop gets a label it does not need.
+ * An {@code if} with a lifted {@code try} on the right of {@code &&} or {@code ||} becomes a {@code do { ... } while (false)} unless it
+ * is a plain {@code &&} without {@code else} or an {@code ||} whose body leaves; see ifStatement. A captured {@code var} in the
+ * condition keeps it a plain {@code if}, in which case the loop gets a label it does not need.
  */
 private fn becomesWrapper(ifStmt: Stmt.If) -> Boolean {
     val split = shortCircuitWithLift(ifStmt.condition)

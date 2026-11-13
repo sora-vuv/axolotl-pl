@@ -35,7 +35,7 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
-    /** `map { parse(it) }` with `fn parse(s: String) -> Result<Int, String>` of the file: the `Result` it gives each element. */
+    /** {@code map { parse(it) }} with {@code fn parse(s: String) -> Result<Int, String>} of the file: the {@code Result} it gives each element. */
     public static @Nullable TypeRef mappedResult(Expr.Stage stage, SourceFile file, List<Decl.Function> methods) {
         Nulls.param(stage, "stage");
         Nulls.param(file, "file");

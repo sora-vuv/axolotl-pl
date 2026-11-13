@@ -304,7 +304,7 @@ public final class SourceParser {
         }
     }
 
-    /** `Box<>(x)` is `Box(x)`: a class with type parameters takes them from the arguments or from where the object goes. */
+    /** {@code Box<>(x)} is {@code Box(x)}: a class with type parameters takes them from the arguments or from where the object goes. */
     private static void diamonds(String path, ParseTree node, List<AxlDiagnostic> diagnostics) {
         if (node instanceof AxolotlParser.GenericConstructorContext creation && creation.typeArgs().type().isEmpty()
                 && creation.LBRACE() == null) {
@@ -324,7 +324,7 @@ public final class SourceParser {
         return tokens.getText(rule).replaceAll("\\s+", " ").strip();
     }
 
-    /** `reader.readValues<Entry>(json)`, Java's `reader.<Entry>readValues(json)`, which parses as comparisons. */
+    /** {@code reader.readValues<Entry>(json)}, Java's {@code reader.<Entry>readValues(json)}, which parses as comparisons. */
     private static void typeArgumentCalls(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
         Mistakes.Placed found = node instanceof AxolotlParser.ComparisonContext comparison
                 ? Mistakes.typeArgumentComparison(tokens, comparison) : null;

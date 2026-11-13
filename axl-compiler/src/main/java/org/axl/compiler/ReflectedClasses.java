@@ -299,7 +299,7 @@ public final class ReflectedClasses implements JavaClasses {
         return result;
     }
 
-    /** The type as Java source names it, `java.util.List<java.lang.String>`; empty when it has a type variable. */
+    /** The type as Java source names it, {@code java.util.List<java.lang.String>}; empty when it has a type variable. */
     private static String canonical(Type type) {
         if (type instanceof Class<?> c) {
             return c.getCanonicalName() == null ? "" : c.getCanonicalName();

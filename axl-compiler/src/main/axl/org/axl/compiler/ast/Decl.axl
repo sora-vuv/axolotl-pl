@@ -23,7 +23,7 @@ data class AnnotationArg(val name: String?, val value: Expr?, val elements: List
 
 /**
  * Exactly one of exprBody and body is set, except for a method an interface requires, which has neither; returnType is null for void.
- * vararg: the last parameter is `vararg ids: String`, Java's `String... ids`, whose type here is the `List<String>` the body reads.
+ * vararg: the last parameter is {@code vararg ids: String}, Java's {@code String... ids}, whose type here is the {@code List<String>} the body reads.
  */
 data class Function(
     val pos: Pos,
@@ -39,7 +39,7 @@ data class Function(
     val vararg: Boolean
 ) : Decl
 
-/** `T` or `T : Comparable<T>`: a type the declaration works with, whatever it is. */
+/** {@code T} or {@code T : Comparable<T>}: a type the declaration works with, whatever it is. */
 data class TypeParam(val pos: Pos, val name: String, val bound: TypeRef?)
 
 data class Value(
@@ -165,5 +165,5 @@ fn takes(f: Function, arity: Int) -> Boolean = f.params.size() == arity || (f.va
 /** `withRoom` for the field `room`: the method of every data class that returns a copy with that field changed. */
 fn witherName(field: String) -> String = "with" + Character.toUpperCase(field.charAt(0)) + field.substring(1)
 
-/** The type of the values a `vararg` parameter takes: `String` of the `List<String>` it is in the body. */
+/** The type of the values a {@code vararg} parameter takes: {@code String} of the {@code List<String>} it is in the body. */
 fn elementType(vararg: Expr.Param) -> TypeRef = vararg.type!!.args.getFirst()

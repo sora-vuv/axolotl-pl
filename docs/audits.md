@@ -207,3 +207,19 @@ Completion is requested after typing an incomplete `selected.` line, rather
 than only on a complete file. All four cases already worked; this round retains
 their protocol regressions without changing the server implementation.
 It checks language-server behavior, not the UI of a particular editor.
+
+## Round 73: compiler API documentation markup
+
+The full build emitted 26 Javadoc warnings from compiler comments whose generic
+types and operators were written with Markdown backticks. Generated HTML
+contained `invalid-tag` spans, and angle-bracketed type arguments could be
+interpreted as HTML tags. Eighty-five source doc comments now use standard
+`{@code ...}` markup, with the bootstrap regenerated from the Axolotl sources.
+
+The compiler module's `check` now includes Javadoc with HTML and syntax
+validation. It does not require comments on every generated member. Javadoc
+completed without warnings; all 264 generated HTML files were free of
+`invalid-tag` spans, and the generic constructor examples retained their full
+type arguments as escaped code. Self-hosting remained a fixpoint. SHA-256 hashes
+of all 271 compiler class files were identical before and after the comment
+changes.

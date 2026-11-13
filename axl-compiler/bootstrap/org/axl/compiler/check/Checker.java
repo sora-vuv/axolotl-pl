@@ -820,7 +820,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private boolean declaresType(String name) {
         return file.decls().stream().anyMatch(d -> isTypeDecl(d) && java.util.Objects.equals(d.name(), name));
     }
-    /** The written type of a property, or the one its value tells: `val items = ArrayList<String>()`. */
+    /** The written type of a property, or the one its value tells: {@code val items = ArrayList<String>()}. */
     private @Nullable TypeRef propertyType(Decl.Property p) {
         final var written = p.type();
         if (written != null) {
@@ -828,7 +828,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         return TypeInference.propertyTypes(file, siblings, currentClass, classes).get(p.name());
     }
-    /** `<T>` and `<K : Comparable<K>>`: names of types, distinct and new in this file. */
+    /** {@code <T>} and {@code <K : Comparable<K>>}: names of types, distinct and new in this file. */
     private void typeParams(Decl decl) {
         final List<Decl.TypeParam> params = switch (decl) {
             case Decl.DataClass decl$1 -> decl$1.typeParams();
@@ -2079,7 +2079,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         error(first.pos(), ErrorCode.SYNTAX, "which function `" + c.name() + "(...)` calls is not known here, so its labels " +
                 "cannot be checked; give the value it is called on a type, or leave out the labels");
     }
-    /** The labels of `Box<String>(value = x)`, as those of the call of a constructor. */
+    /** The labels of {@code Box<String>(value = x)}, as those of the call of a constructor. */
     private void newLabels(Expr.GenericNew e) {
         checkLabels(new Expr.Call(e.pos(), null, e.type(), e.args(), false, false, e.labels()));
     }
@@ -2223,8 +2223,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return (found != null ? Implementations.javaName(found.file(), found.decl()) : Nulls.map(Libraries.classNamed(declaring, classes, name), $n1 -> $n1.name()));
     }
     /**
-     * The class Java creates the array of a list after `*` of, written out for a class without type parameters: inferred
-     * from the list, `List<Circle>` would give a `Circle[]` where the method takes `Shape...`, which Java takes as one value.
+     * The class Java creates the array of a list after {@code *} of, written out for a class without type parameters: inferred
+     * from the list, {@code List<Circle>} would give a {@code Circle[]} where the method takes {@code Shape...}, which Java takes as one value.
      */
     private String witness(@Nullable String className) {
         final var shape = (className == null || !className.contains(".") ? null : classes.shape(className));
@@ -2623,7 +2623,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             allowedThrows.add(otherwise$4);
         }
     }
-    /** Java would give such a value a type like `Object & Serializable`, which no Axolotl type names. */
+    /** Java would give such a value a type like {@code Object & Serializable}, which no Axolotl type names. */
     private void checkBranchTypes(Pos pos, String construct, List<Expr> branches) {
         final var types = new LinkedHashSet<String>();
         for (final var b : branches) {
@@ -3097,14 +3097,14 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var known = qualified;
         return known != null && VALIDATION_NOT_NULL.contains(known);
     }
-    /** A type as written, `Map<String, Int>`, without its `?`. */
+    /** A type as written, {@code Map<String, Int>}, without its {@code ?}. */
     private String typeSource(TypeRef type) {
         if (type.args().isEmpty()) {
             return type.name();
         }
         return type.name() + "<" + String.join(", ", type.args().stream().map(Nulls.nonNull(a -> typeSource(a) + ((a.nullable() ? "?" : "")))).toList()) + ">";
     }
-    /** `List<@NotBlank String>`; `List<@Nullable String>` is `List<String?>`. */
+    /** {@code List<@NotBlank String>}; {@code List<@Nullable String>} is {@code List<String?>}. */
     private void typeArgAnnotations(TypeRef type) {
         for (final var arg : type.args()) {
             annotations(arg.annotations());
@@ -3184,8 +3184,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     /**
-     * `HttpRequest.GET<Object>("/items")` reads as the constructor of a nested class `GET`, which javac would call an
-     * unknown type; a static method of that name is what Java's `HttpRequest.<Object>GET(...)` calls.
+     * {@code HttpRequest.GET<Object>("/items")} reads as the constructor of a nested class {@code GET}, which javac would call an
+     * unknown type; a static method of that name is what Java's {@code HttpRequest.<Object>GET(...)} calls.
      */
     private void genericNew(Expr.GenericNew e) {
         final var dot = e.type().lastIndexOf(".");
@@ -3292,7 +3292,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     /**
      * The parameters of a function or constructor of the build that a call may run, with the type parameters of it and of its
      * type, and the file that declares it, whose imports tell what the types of the parameters are.
-     * @param bindings What the type of the value a method is called on gives its type's type parameters: `T` is `Int` for a `Parser<Int>`.
+     * @param bindings What the type of the value a method is called on gives its type's type parameters: {@code T} is {@code Int} for a {@code Parser<Int>}.
      */
     @SuppressWarnings("EffectivelyPrivate") private record Callee(
             List<Expr.Param> params,

@@ -241,8 +241,8 @@ public final class Translator {
             "double", "Double", "float", "Float", "Integer", "Int");
 
     /**
-     * The type javac gives a probed property, as Axolotl writes it: `java.util.List<Int>`. Null for what it cannot write,
-     * such as an array, a wildcard or a `short`.
+     * The type javac gives a probed property, as Axolotl writes it: {@code java.util.List<Int>}. Null for what it cannot write,
+     * such as an array, a wildcard or a {@code short}.
      */
     static TypeRef typeRef(String java, Pos pos) {
         String text = java.strip();

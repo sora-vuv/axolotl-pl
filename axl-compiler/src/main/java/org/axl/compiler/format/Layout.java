@@ -462,14 +462,14 @@ final class Layout {
                 || parent instanceof AxolotlParser.GenericConstructorContext || parent instanceof AxolotlParser.PipeStageContext;
     }
 
-    /** `class A : B` and `<T : Comparable<T>>` against `x: Int`. */
+    /** {@code class A : B} and {@code <T : Comparable<T>>} against {@code x: Int}. */
     private static boolean spacedColon(ParserRuleContext parent) {
         return parent instanceof AxolotlParser.TypeParamContext || parent instanceof AxolotlParser.ClassDeclContext
                 || parent instanceof AxolotlParser.DataClassDeclContext || parent instanceof AxolotlParser.InterfaceDeclContext
                 || parent instanceof AxolotlParser.EnumDeclContext;
     }
 
-    /** `<`, `>` or `,` of type arguments or type parameters, not a comparison or a list of values. */
+    /** {@code <}, {@code >} or {@code ,} of type arguments or type parameters, not a comparison or a list of values. */
     private boolean inType(Token t) {
         ParserRuleContext parent = parents.get(t.getTokenIndex());
         return parent instanceof AxolotlParser.TypeArgsContext || parent instanceof AxolotlParser.TypeParamsContext

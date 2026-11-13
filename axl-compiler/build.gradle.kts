@@ -41,6 +41,15 @@ tasks.jar {
     manifest.attributes("Automatic-Module-Name" to "org.axl.compiler")
 }
 
+tasks.javadoc {
+    // Check markup and inline tags without requiring documentation for every generated member.
+    (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:html,syntax", "-quiet")
+}
+
+tasks.check {
+    dependsOn(tasks.javadoc)
+}
+
 publishing {
     publications {
         create<MavenPublication>("maven") {

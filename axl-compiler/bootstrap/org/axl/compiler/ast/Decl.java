@@ -82,7 +82,7 @@ import java.util.List;
     }
     /**
      * Exactly one of exprBody and body is set, except for a method an interface requires, which has neither; returnType is null for void.
-     * vararg: the last parameter is `vararg ids: String`, Java's `String... ids`, whose type here is the `List<String>` the body reads.
+     * vararg: the last parameter is {@code vararg ids: String}, Java's {@code String... ids}, whose type here is the {@code List<String>} the body reads.
      */
     public record Function(
             Pos pos,
@@ -205,7 +205,7 @@ import java.util.List;
             return new Function(pos, namePos, isPrivate, name, params, returnType, exprBody, body, annotations, typeParams, vararg);
         }
     }
-    /** `T` or `T : Comparable<T>`: a type the declaration works with, whatever it is. */
+    /** {@code T} or {@code T : Comparable<T>}: a type the declaration works with, whatever it is. */
     public record TypeParam(Pos pos, String name, @Nullable TypeRef bound) {
         /** Creates the record, checking the values of its fields. */
         public TypeParam {
@@ -1082,7 +1082,7 @@ import java.util.List;
         Nulls.param(field, "field");
         return "with" + Character.toUpperCase(field.charAt(0)) + field.substring(1);
     }
-    /** The type of the values a `vararg` parameter takes: `String` of the `List<String>` it is in the body. */
+    /** The type of the values a {@code vararg} parameter takes: {@code String} of the {@code List<String>} it is in the body. */
     public static TypeRef elementType(Expr.Param vararg) {
         Nulls.param(vararg, "vararg");
         return java.util.Objects.requireNonNull(vararg.type()).args().getFirst();
