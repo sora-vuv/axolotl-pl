@@ -16,6 +16,32 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void inferredFactorySupertypeKeepsNullableElementsWithoutNullAway(@TempDir Path tmp) throws Exception {
+        for (boolean checked : List.of(false, true)) {
+            Path work = tmp.resolve(Boolean.toString(checked));
+            Path src = Files.createDirectories(work.resolve("src/app"));
+            String result = checked ? "val value = items.getFirst()\n    return if (value == null) 0 else value.length()"
+                    : "return items.getFirst().length()";
+            Files.writeString(src.resolve("Main.axl"), """
+                    package app
+                    import java.util.ArrayList
+                    import java.util.List
+                    fn length(xs: ArrayList<String?>?) -> Int {
+                        val items = xs ?: List.of()
+                        """ + result + "\n}\n");
+            AxlBuild.Result build = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                    .nullChecks(false).run();
+            if (checked) {
+                assertTrue(build.success(), build.diagnostics().toString());
+            } else {
+                assertFalse(build.success());
+                assertTrue(build.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals("AXL102")),
+                        build.diagnostics().toString());
+            }
+        }
+    }
+
+    @Test
     void keepsElvisElementNullnessWithoutNullAway(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"ArrayList<String?>?", "List<String>", "List.of()"},

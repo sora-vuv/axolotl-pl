@@ -3086,7 +3086,7 @@ class Generator(
         // `m.get(k) ?: List.of()`: the fallback's type arguments come from the left side, which javac would not see.
         if (rightType == null && leftType != null && !leftType.args.isEmpty() && leftType.name != "*") {
             // A written result type may be wider: ArrayList<T>? ?: List.of() stored as List<T>.
-            val type = target ?: leftType
+            val type = target ?: elvisFactoryType(leftType, right) ?: leftType
             return "<" + boxedType(TypeRef(type.pos, type.name, type.args, false, type.annotations)) + ">"
         }
         if (rightType == null || !rightType.args.isEmpty() || leftType == null || rightType.name != leftType.name) {
@@ -3097,6 +3097,98 @@ class Generator(
             return if (nestedValues > 0) nullableWitness(rightType) else ""
         }
         return "<" + boxedType(rightType) + ">"
+    }
+
+    /** The left value seen as the class an otherwise untyped generic factory returns. */
+    private fn elvisFactoryType(left: TypeRef, fallback: Expr) -> TypeRef? {
+        val call = withoutParens(fallback)
+        if (call !is Expr.Call || call.safe || call.spread) {
+            return null
+        }
+        val target = call.target
+        var owner: String? = null
+        if (target != null) {
+            var root = target
+            while (true) {
+                val part = root
+                if (part !is Expr.Member) { break }
+                root = part.target
+            }
+            val base = root
+            if (base !is Expr.Name || analysis.stableNames.contains(base) || analysis.mutableRefs.contains(base) ||
+                    analysis.fieldNames.contains(base) || (file.imports |> anyMatch { i -> i.kind == Import.Kind.VAL && i.simpleName() == base.name })) {
+                return null
+            }
+            val path = Expr.pathName(target)
+            if (path == null) { return null }
+            if (target is Expr.Name) {
+                if (!isStaticName(target)) { return null }
+            } else {
+                // A class prefix may select a static field instead of a nested type of the same name.
+                // Only a package-qualified top-level type is unambiguous without reading the member symbol.
+                var end = path.indexOf('.')
+                while (end >= 0) {
+                    val prefix = path.substring(0, end)
+                    if (buildType(prefix) != null || Libraries.classNamed(file, options.classes, prefix) != null) {
+                        return null
+                    }
+                    end = path.indexOf('.', end + 1)
+                }
+            }
+            owner = path
+        }
+        if (owner == null) {
+            val imports = file.imports |> filter { i -> i.kind == Import.Kind.FN && i.simpleName() == call.name }
+            if (imports.isEmpty() || (imports |> anyMatch { i -> i.name.lastIndexOf(".") < 1 })) { return null }
+            val owners = imports |> map { i -> i.name.substring(0, i.name.lastIndexOf(".")) } |> distinct
+            if (owners.size() != 1) { return null }
+        }
+        val functions = functionsCalled(owner, call.name, call.args.size(), currentMethods)
+        if (functions != null) {
+            return null
+        }
+        val javaOwner = owner ?: importedOwner(call.name)
+        val library = if (javaOwner == null) null else Libraries.classNamed(file, options.classes, javaOwner)
+        if (library == null) {
+            return null
+        }
+        // The varargs overloads make JavaClasses.result conservative even for List.of() with no elements.
+        val empty = call.name == "of" && call.args.isEmpty() &&
+            (library.name == "java.util.List" || library.name == "java.util.Set" || library.name == "java.util.Map" ||
+                library.name == "java.util.stream.Stream")
+        val result = if (empty) library.name else options.classes.result(library.name, call.name, call.args.size())
+        return if (result == null) null else factorySupertype(left, result)
+    }
+
+    /** Follow only fully mapped type variables; an unknown or raw parent keeps the existing inference. */
+    private fn factorySupertype(left: TypeRef, target: String) -> TypeRef? {
+        val pending = ArrayList<TypeRef>()
+        val visited = HashSet<String>()
+        pending.add(left)
+        var next = 0
+        while (next < pending.size()) {
+            val type = pending.get(next)
+            next += 1
+            val library = Libraries.classNamed(file, options.classes, type.name)
+            if (library == null || !visited.add(library.name) || library.shape.typeParameters.size() != type.args.size()) {
+                continue
+            }
+            if (library.name == target) {
+                return type
+            }
+            for (parent in library.shape.supertypes) {
+                val args = ArrayList<TypeRef>()
+                for (parameter in parent.arguments) {
+                    val index = library.shape.typeParameters.indexOf(parameter)
+                    if (index < 0) { break }
+                    args.add(type.args.get(index))
+                }
+                if (args.size() == parent.arguments.size()) {
+                    pending.add(TypeRef(type.pos, parent.name, args, false, List.of()))
+                }
+            }
+        }
+        return null
     }
 
     /** `<@Nullable Integer>` for a nullable type: NullAway would take `T` from the target, as not null. */

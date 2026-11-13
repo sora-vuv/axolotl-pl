@@ -33,6 +33,7 @@ always gives byte-for-byte the same output.
 | `val x: String? = null` | `final @Nullable String x = null;` |
 | `a ?: b` | `Nulls.or(a, () -> b)` |
 | `val xs: List<T> = maybeArrayList ?: List.of()` | `final List<T> xs = Nulls.<List<T>>or(maybeArrayList, () -> List.of());` (the written common type also applies to field initializers and returns) |
+| `maybeArrayList ?: List.of()` without a written result type | `Nulls.<java.util.List<T>>or(maybeArrayList, () -> List.of())` when the factory's result is a known supertype; inherited type arguments, including nullable elements, are preserved. This also works in assignments and arguments. |
 | `a ?: 0` (a number) | `Nulls.or(a, 0)`; after `?.`: `final var $t1 = Nulls.map(...); Nulls.or($t1, 0)` |
 | `a!!` | `java.util.Objects.requireNonNull(a)` |
 | `String.class`, `Int.class` | `String.class`, `Integer.class` |

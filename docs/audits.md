@@ -125,3 +125,23 @@ for nullable elements of lists, list subtypes and nested `Optional<List<...>>`.
 The own checker follows both alternatives as their common supertype, so an
 explicit Java type argument cannot erase their nullness.
 The portable runner in `audits/` replays all three retained application audits.
+
+## Round 69: generic fallbacks outside typed initializers
+
+The same `ArrayList<String>? ?: List.of()` still failed when assigned to an
+existing `List<String>` variable, stored in a property, or passed to a function
+accepting `List<String>`. Without a root initializer or return type, the generator
+forced the factory to produce an `ArrayList`.
+
+The generator now follows fully mapped Java generic supertypes to the known
+factory result. The conformance case checks assignments, properties, arguments,
+inferred locals, imported and package-qualified factories, transitive collection
+inheritance, reordered map parameters and data-class access. Nullable elements
+remain nullable, with a separate regression checking rejection and guarded
+acceptance even when NullAway is disabled.
+
+This is limited inference for otherwise untyped factory fallbacks. Source
+functions, ambiguous imported owners, raw or unmapped inheritance and member
+targets that could denote a field retain the previous behavior. Regressions
+include both a local named `List` and a Java static field sharing a name with a
+nested class; neither may be mistaken for a collection factory type.

@@ -2937,7 +2937,7 @@ import org.axl.compiler.check.Whens;
     private String elvisWitness(@Nullable TypeRef leftType, Expr right, @Nullable TypeRef target) {
         final var rightType = typeOf(right);
         if (rightType == null && leftType != null && !leftType.args().isEmpty() && !leftType.name().equals("*")) {
-            final var type = Nulls.or(target, () -> leftType);
+            final var type = Nulls.or(target, () -> Nulls.or(elvisFactoryType(leftType, right), () -> leftType));
             return "<" + boxedType(new TypeRef(type.pos(), type.name(), type.args(), false, type.annotations())) + ">";
         }
         if (rightType == null || !rightType.args().isEmpty() || leftType == null || !rightType.name().equals(leftType.name())) {
@@ -2947,6 +2947,106 @@ import org.axl.compiler.check.Whens;
             return (nestedValues > 0 ? nullableWitness(rightType) : "");
         }
         return "<" + boxedType(rightType) + ">";
+    }
+    /** The left value seen as the class an otherwise untyped generic factory returns. */
+    private @Nullable TypeRef elvisFactoryType(TypeRef left, Expr fallback) {
+        final var call = withoutParens(fallback);
+        if (!(call instanceof Expr.Call call$1) || call$1.safe() || call$1.spread()) {
+            return null;
+        }
+        final var target = call$1.target();
+        @Nullable String owner = null;
+        if (target != null) {
+            var root = target;
+            while (true) {
+                final var part = root;
+                if (!(part instanceof Expr.Member part$2)) {
+                    break;
+                }
+                root = part$2.target();
+            }
+            final var base = root;
+            if (!(base instanceof Expr.Name base$3) || analysis.stableNames().contains(base$3) || analysis.mutableRefs().contains(base$3) ||
+                    analysis.fieldNames().contains(base$3) ||
+                    (file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.VAL && java.util.Objects.equals(i.simpleName(), base$3.name())))) {
+                return null;
+            }
+            final var path = Expr.pathName(target);
+            if (path == null) {
+                return null;
+            }
+            if (target instanceof Expr.Name target$4) {
+                if (!isStaticName(target$4)) {
+                    return null;
+                }
+            } else {
+                var end = path.indexOf('.');
+                while (end >= 0) {
+                    final var prefix = path.substring(0, end);
+                    if (buildType(prefix) != null || Libraries.classNamed(file, options.classes(), prefix) != null) {
+                        return null;
+                    }
+                    end = path.indexOf('.', end + 1);
+                }
+            }
+            owner = path;
+        }
+        if (owner == null) {
+            final var imports = file.imports().stream().filter(i -> i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), call$1.name())).toList();
+            if (imports.isEmpty() || (imports.stream().anyMatch(i -> i.name().lastIndexOf(".") < 1))) {
+                return null;
+            }
+            final var owners = imports.stream().map(Nulls.asGiven(i -> i.name().substring(0, i.name().lastIndexOf(".")))).distinct().toList();
+            if (owners.size() != 1) {
+                return null;
+            }
+        }
+        final var functions = functionsCalled(owner, call$1.name(), call$1.args().size(), currentMethods);
+        if (functions != null) {
+            return null;
+        }
+        final var javaOwner = Nulls.or(owner, () -> importedOwner(call$1.name()));
+        final var library = (javaOwner == null ? null : Libraries.classNamed(file, options.classes(), javaOwner));
+        if (library == null) {
+            return null;
+        }
+        final var empty = call$1.name().equals("of") && call$1.args().isEmpty() &&
+                (java.util.Objects.equals(library.name(), "java.util.List") || java.util.Objects.equals(library.name(), "java.util.Set") || java.util.Objects.equals(library.name(), "java.util.Map") ||
+                java.util.Objects.equals(library.name(), "java.util.stream.Stream"));
+        final var result = (empty ? library.name() : options.classes().result(library.name(), call$1.name(), call$1.args().size()));
+        return (result == null ? null : factorySupertype(left, result));
+    }
+    /** Follow only fully mapped type variables; an unknown or raw parent keeps the existing inference. */
+    private @Nullable TypeRef factorySupertype(TypeRef left, String target) {
+        final var pending = new ArrayList<TypeRef>();
+        final var visited = new HashSet<String>();
+        pending.add(left);
+        var next = 0;
+        while (next < pending.size()) {
+            final var type = pending.get(next);
+            next += 1;
+            final var library = Libraries.classNamed(file, options.classes(), type.name());
+            if (library == null || !visited.add(library.name()) || library.shape().typeParameters().size() != type.args().size()) {
+                continue;
+            }
+            if (java.util.Objects.equals(library.name(), target)) {
+                return type;
+            }
+            for (final var parent : library.shape().supertypes()) {
+                final var args = new ArrayList<TypeRef>();
+                for (final var parameter : parent.arguments()) {
+                    final var index = library.shape().typeParameters().indexOf(parameter);
+                    if (index < 0) {
+                        break;
+                    }
+                    args.add(type.args().get(index));
+                }
+                if (args.size() == parent.arguments().size()) {
+                    pending.add(new TypeRef(type.pos(), parent.name(), args, false, List.of()));
+                }
+            }
+        }
+        return null;
     }
     /** `<@Nullable Integer>` for a nullable type: NullAway would take `T` from the target, as not null. */
     private String nullableWitness(@Nullable TypeRef type) {

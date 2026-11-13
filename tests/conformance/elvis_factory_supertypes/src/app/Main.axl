@@ -1,0 +1,87 @@
+package app
+import java.util.ArrayList
+import java.util.List
+import fn java.util.Collections.emptyList
+
+fn assigned(values: ArrayList<String>?) -> List<String> {
+    var selected: List<String> = List.of()
+    selected = values ?: List.of()
+    return selected
+}
+
+class Bucket {
+    var items: List<String> = List.of()
+    fn update(values: ArrayList<String>?) { items = values ?: List.of() }
+}
+
+fn take(values: List<String>) -> Int = values.size()
+fn called(values: ArrayList<String>?) -> Int = take(values ?: List.of())
+
+class CustomFactory {
+    fn of<T>() -> ArrayList<T> = ArrayList<T>()
+}
+
+data class Label(val text: String)
+fn labels(values: ArrayList<Label>?) -> String {
+    val common = values ?: List.of()
+    return if (common.isEmpty()) "none" else common.getFirst().text
+}
+
+fn empty<T>() -> List<T> = List.of()
+
+fn swapped(values: Flipped<Int, String>?) -> Int {
+    val map = values ?: java.util.Map.of()
+    return map.get("key") ?: -1
+}
+
+fn main() {
+    val values = ArrayList<String>()
+    values.add("present")
+    println(assigned(values))
+    println(assigned(null))
+    val bucket = Bucket()
+    bucket.update(values)
+    println(bucket.items)
+    bucket.update(null)
+    println(bucket.items)
+    println(called(values))
+    println(called(null))
+    val inferred = values ?: List.of()
+    println(inferred.getFirst().length())
+    val absent: ArrayList<String>? = null
+    val fromOwn = absent ?: empty()
+    println(fromOwn.size())
+    val fromImported = absent ?: emptyList()
+    println(fromImported.size())
+    val qualified = values ?: java.util.List.of()
+    println(qualified.getFirst().length())
+    val set = java.util.LinkedHashSet<String>()
+    set.add("ab")
+    val commonSet = set ?: java.util.Set.of()
+    println(commonSet.iterator().next().length())
+    val map = java.util.LinkedHashMap<Int, String>()
+    map.put(1, "mapped")
+    val commonMap = map ?: java.util.Map.of()
+    println((commonMap.get(1) ?: "").length())
+    val flipped = Flipped<Int, String>()
+    flipped.put("key", 7)
+    println(swapped(flipped))
+    println(swapped(null))
+    val listed: List<String>? = values
+    val fromSubtype = listed ?: ArrayFactory.of()
+    println(fromSubtype.getFirst().length())
+    val List = CustomFactory()
+    val shadowed = values ?: List.of()
+    shadowed.ensureCapacity(32)
+    println(shadowed.getFirst().length())
+    val records = ArrayList<Label>()
+    records.add(Label("record"))
+    println(labels(records))
+    println(labels(null))
+    val throughField = values ?: Mixed.Factory.of()
+    throughField.ensureCapacity(4)
+    println(throughField.getFirst().length())
+    val missingThroughField = absent ?: Mixed.Factory.of()
+    missingThroughField.ensureCapacity(4)
+    println(missingThroughField.size())
+}
