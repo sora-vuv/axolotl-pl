@@ -35,6 +35,8 @@ References show their label or member name. Common block tags such as `@param`,
 `@return`, `@throws` and `@deprecated` show their descriptions. Documentation is
 read from Axolotl sources; this does not load documentation from Java dependency
 jars or expand `{@inheritDoc}`.
+Unicode escape examples and backslash runs are preserved as authored, including
+inside inline code; an explicitly written HTML entity remains distinct.
 
 ## Modules and classpath
 

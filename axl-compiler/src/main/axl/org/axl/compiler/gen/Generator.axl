@@ -426,12 +426,12 @@ class Generator(
             return
         }
         if (lines.size() == 1) {
-            em.line(pos.line, "/** " + lines.getFirst() + " */")
+            em.line(pos.line, "/** " + javaDocText(lines.getFirst()) + " */")
             return
         }
         em.line(pos.line, "/**")
         for (line in lines) {
-            em.line(pos.line, if (line.isEmpty()) " *" else " * " + line)
+            em.line(pos.line, if (line.isEmpty()) " *" else " * " + javaDocText(line))
         }
         em.line(pos.line, " */")
     }
@@ -439,7 +439,24 @@ class Generator(
     /** The doc comment of a declaration on one line, for an enum constant among the others. */
     private fn inlineDoc(pos: Pos) -> String {
         val doc = file.docs.get(pos)
-        return if (doc == null) "" else "/** " + String.join(" ", doc.lines().toList()) + " */ "
+        return if (doc == null) "" else "/** " + javaDocText(String.join(" ", doc.lines().toList())) + " */ "
+    }
+
+    /** Encode complete backslash runs before u; Java's Unicode translation is not recursive. */
+    private fn javaDocText(text: String) -> String {
+        var next = text.indexOf("\\u")
+        if (next < 0) { return text }
+        val out = StringBuilder()
+        var from = 0
+        while (next >= 0) {
+            var start = next
+            while (start > from && text.charAt(start - 1) == '\\') { start -= 1 }
+            out.append(text, from, start)
+            out.append("\\u005c".repeat(next - start + 1)).append('u')
+            from = next + 2
+            next = text.indexOf("\\u", from)
+        }
+        return out.append(text, from, text.length()).toString()
     }
 
     private fn resetCounters() {

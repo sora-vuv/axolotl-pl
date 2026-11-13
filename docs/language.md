@@ -930,6 +930,8 @@ nothing missing in the generated members.
 Use `{@code List<String>}` or `{@code a && b}` for inline code so `<` and `&` are escaped in the generated HTML.
 The [language server](lsp.md#source-documentation-in-hovers) also shows source doc comments in hovers, including
 parameter descriptions and declarations imported from other Axolotl files.
+Unicode escape spellings such as `\u0041` and backslash runs in doc comments remain literal text. The Java generator
+protects them from Java's Unicode preprocessing while preserving their appearance in Javadoc, including inside `{@code ...}`.
 
 ### Varargs and spread
 

@@ -193,7 +193,7 @@ public final class SourceParser {
 
     /**
      * The doc comments by the position of the token after each, where the declaration they document starts: their text
-     * without the delimiters and the `*` that starts a line. Java reads a backslash before `u` as an escape, also in a comment.
+     * without the delimiters and the `*` that starts a line. Backend-specific escaping is left to the generator.
      */
     private static Map<Pos, String> docComments(List<Token> tokens) {
         Map<Pos, String> docs = new HashMap<>();
@@ -203,7 +203,7 @@ public final class SourceParser {
                 doc = token.getText().startsWith("/**") && !token.getText().equals("/**/") ? docText(token.getText()) : null;
             } else if (token.getChannel() == Token.DEFAULT_CHANNEL) {
                 if (doc != null && !doc.isEmpty()) {
-                    docs.put(new Pos(token.getLine(), token.getCharPositionInLine() + 1), doc.replace("\\u", "&#92;u"));
+                    docs.put(new Pos(token.getLine(), token.getCharPositionInLine() + 1), doc);
                 }
                 doc = null;
             }

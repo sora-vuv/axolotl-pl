@@ -374,19 +374,39 @@ import org.axl.compiler.check.Whens;
             return;
         }
         if (lines.size() == 1) {
-            em.line(pos.line(), "/** " + lines.getFirst() + " */");
+            em.line(pos.line(), "/** " + javaDocText(lines.getFirst()) + " */");
             return;
         }
         em.line(pos.line(), "/**");
         for (final var line : lines) {
-            em.line(pos.line(), (line.isEmpty() ? " *" : " * " + line));
+            em.line(pos.line(), (line.isEmpty() ? " *" : " * " + javaDocText(line)));
         }
         em.line(pos.line(), " */");
     }
     /** The doc comment of a declaration on one line, for an enum constant among the others. */
     private String inlineDoc(Pos pos) {
         final var doc = file.docs().get(pos);
-        return (doc == null ? "" : "/** " + String.join(" ", doc.lines().toList()) + " */ ");
+        return (doc == null ? "" : "/** " + javaDocText(String.join(" ", doc.lines().toList())) + " */ ");
+    }
+    /** Encode complete backslash runs before u; Java's Unicode translation is not recursive. */
+    private String javaDocText(String text) {
+        var next = text.indexOf("\\u");
+        if (next < 0) {
+            return text;
+        }
+        final var out = new StringBuilder();
+        var from = 0;
+        while (next >= 0) {
+            var start = next;
+            while (start > from && text.charAt(start - 1) == '\\') {
+                start -= 1;
+            }
+            out.append(text, from, start);
+            out.append("\\u005c".repeat(next - start + 1)).append('u');
+            from = next + 2;
+            next = text.indexOf("\\u", from);
+        }
+        return out.append(text, from, text.length()).toString();
     }
     private void resetCounters() {
         tempCount = 0;

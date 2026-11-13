@@ -271,6 +271,17 @@ class LanguageServerTest {
     }
 
     @Test
+    void hoverKeepsUnicodeEscapeExamplesDistinctFromHtmlEntities() throws Exception {
+        String slash = String.valueOf((char) 92);
+        String text = "package app\n/** Examples {@code " + slash + "u0041}, {@code " + slash.repeat(2)
+                + "u000a}, and {@code &#92;u0041}. */\nfn sample() -> Int = 1\nfn main() { println(sample()) }\n";
+        open(text);
+        diagnosticsWhere(d -> true);
+        String found = hover(3, 22);
+        assertTrue(found.contains("Examples `" + slash + "u0041`, `" + slash.repeat(2) + "u000a`, and `&#92;u0041`."), found);
+    }
+
+    @Test
     void hoverShowsDocumentationOfImportedFunction() throws Exception {
         Files.writeString(project.resolve("src/main/axl/util/Parse.axl"), PARSE.replace("fn parse", """
                 /**

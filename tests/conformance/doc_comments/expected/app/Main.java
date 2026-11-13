@@ -88,7 +88,7 @@ import java.util.List;
             return "hello " + name();
         }
     }
-    /** Counts from a start, see C:&#92;users for nothing. */
+    /** Counts from a start, see C:\u005cusers for nothing. */
     public static final class Counter implements Named {
         /** The start. */
         public final int start;

@@ -243,3 +243,23 @@ not be mistaken for a block tag.
 
 This reads comments from Axolotl source files and formats common Javadoc tags.
 It does not retrieve Java dependency documentation or expand inherited comments.
+
+## Round 75: literal Unicode spellings in source documentation
+
+A protocol regression found that an inline-code example containing a backslash
+followed by `u0041` appeared as an HTML entity in a hover. The parser had encoded
+comments for Java before exposing them as source metadata, which also made
+Javadoc display the entity literally inside code tags.
+
+Parsed `SourceFile.docs` now retains the original comment text after stripping
+the comment delimiters and leading stars. Java-specific protection happens in
+the generator: complete backslash runs before `u` are encoded using Java's
+non-recursive Unicode translation. Both ordinary doc emission and inline enum
+comments use this protection.
+
+A new conformance case compiles and runs comments containing one to four
+backslashes, repeated `u` characters, a Windows-style path, newline and
+comment-terminator escape spellings. A Javadoc integration test checks the
+resulting HTML for functions, record types/fields and enum constants. A protocol
+test distinguishes the literal escape examples from an explicitly authored HTML
+entity. The bootstrap was regenerated and its fixpoint verified.
