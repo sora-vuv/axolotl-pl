@@ -24,6 +24,12 @@ tag to reproduce a published version. The compatibility policy applies to publis
 
 ## Making a release
 
+Before changing the version, run the retained application and legacy runtime
+replacement checks in `audits/README.md` alongside the normal full check and
+application corpus. Record which historical baseline was used; a source commit
+does not establish the identity of a published artifact. The latest results and
+coverage limits are in [Development audits](audits.md).
+
 1. A release commit sets the new version everywhere `check-versions.sh` looks, renames `## Unreleased` to
    `## X.Y.Z (date)` and adds `.github/release/vX.Y.Z.md`, the notes the release page shows.
 2. Once CI is green on that commit, the tag `vX.Y.Z` on it starts `.github/workflows/release.yml`, which checks

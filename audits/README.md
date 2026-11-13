@@ -1,0 +1,60 @@
+# Reproducible application and runtime audits
+
+These are focused development audits, separate from the full Gradle check and
+application corpus. They retain the applications and verification code behind
+rounds 60, 61 and 64. Results and limits are summarized in
+[the audit record](../docs/audits.md).
+
+Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
+checkout being tested. No extra Python packages are required. All output paths
+below are relative to the repository root; each must be a **new directory**.
+The scripts refuse to overwrite existing evidence. They do not edit repository
+sources, fetch Git history, publish artifacts or turn off compiler checks.
+
+## Sensor statistics and concurrent gzip checks (rounds 60–61)
+
+```sh
+./gradlew :axl-cli:installDist
+python3 audits/run.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl --output-dir build/audits/applications
+```
+
+The script builds both retained Axolotl applications with normal strict checks,
+generates deterministic fixtures, and runs their compiled classes. Sensor
+statistics are compared with Python's independent statistics implementation;
+gzip length/CRC32 are compared with `zlib`. Logs, generated Java, fixtures and
+commands, source/class/jar hashes and JDK identity remain in the output directory.
+A failed assertion or subprocess
+stops the audit with a nonzero exit code. The expected text uses Unix newlines;
+the application audit has been validated on Linux, not Windows.
+
+## Replacing a runtime beneath a precompiled client (round 64)
+
+```sh
+./gradlew :axl-runtime:jar
+python3 audits/runtime-compat/verify.py --repo . --jdk "$JAVA_HOME" \
+  --jspecify /path/to/jspecify-1.0.1.jar \
+  --runtime axl-runtime/build/libs/axl-runtime-0.3.0.jar \
+  --output-dir build/audits/runtime-compat
+```
+
+Use the actual current runtime version in the jar path after a version bump.
+JSpecify is the ordinary runtime dependency already resolved by Gradle, usually
+under `~/.gradle/caches/modules-2/files-2.1/org.jspecify/jspecify/`.
+The Git object `e8a8454ae951fb5b17f5260004eaf1e3ae1a55ed` must exist locally
+(a shallow clone may lack it). This is the **release-preparation source commit**
+for 0.3.0, not a verified published tag or artifact.
+
+The harness extracts that commit's runtime sources, compiles them, compiles the
+legacy Java client against only those classes and JSpecify, and runs the same
+client bytecode against each runtime. The current execution excludes old runtime
+classes; the client checks every top-level runtime class's actual CodeSource.
+Client hashes and output must stay identical. The harness also compares public
+member names, descriptors and static status using `javap` for all old classes.
+It retains logs, source/class hashes, classpaths and jar metadata in
+`evidence.json`. It has no dependency on the old compiler or a network service.
+
+This is a linkage and selected-behavior check, not a complete ABI verifier or
+proof of every historical compiler output. Generic/annotation metadata,
+reflection, serialization, module resolution and Java/Kotlin source compatibility
+need separate checks. Deprecated Result delegates remain until at least 0.5.

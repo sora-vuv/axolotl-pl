@@ -1,0 +1,59 @@
+# Development audits
+
+The applications and verification scripts for these rounds are retained in
+[`audits/`](https://github.com/succubus-uwu/axolotl/tree/main/audits), with commands
+in its README. A round may end with evidence that no language change is needed;
+it does not necessarily have a separate implementation commit.
+
+## Round 60: sensor CSV statistics
+
+An 81-line application reads and validates sensor/value CSV, groups interleaved
+readings and reports counts, means, medians and least-squares slopes. Six
+deterministic series (145 readings) matched Python statistics at the printed
+three-decimal precision. Empty input, invalid numbers, empty numeric fields,
+nonfinite values, missing files and usage were checked. The retained runner also
+checks a malformed field count and verifies that no output series is missing.
+
+The application uses `DoubleBuffer` and `Arrays.sort` for primitive storage,
+without adapters or suppressed null checks. No actionable compiler/runtime defect
+was found, and this workload did not justify adding numeric array types or
+indexing syntax. It was not a numerical performance benchmark.
+
+## Round 61: concurrent gzip checksums
+
+An 89-line application combines virtual threads, typed
+`Callable<Result<Checksum, String>>`, `CompletableFuture.allOf`, byte streaming,
+nested resource management and ordered error aggregation.
+
+Text, empty and 262,145-byte binary payloads matched Python's CRC32 and byte
+counts. Non-gzip, corrupt CRC, truncated and missing files produced the expected
+errors. Five mixed batches and a 64-task batch retained argument order, including
+duplicates; every successful task reported execution on a virtual thread.
+No actionable defect or need for new syntax/runtime helpers was found.
+
+Both application audits used ordinary strict null checks. Their original rounds
+did not change repository files; the sources and portable runner were retained
+in round 64.
+
+## Round 64: legacy runtime linkage
+
+The baseline is commit `e8a8454ae951fb5b17f5260004eaf1e3ae1a55ed`,
+“Prepare the 0.3.0 release”, rather than a verified published release artifact.
+A Java invoice reader and helper probes were compiled against its runtime alone,
+then executed unchanged with the current runtime from checkout
+`5e6dd623fd1c508db52575ccb3543bc4a2f5f38d` on JDK 21.
+
+Both executions passed 84 assertions and produced identical output. Coverage
+includes legacy Result attempt/orThrow overloads, unwrap/error propagation,
+ordinary Result operations, restored interrupt flags, selected null helpers and
+legacy identity behavior. Client bytecode hashes stayed unchanged. No observed
+old public member descriptor was missing among the 14 old runtime classes,
+including nested helper types. The current runtime jar's SHA-256 was
+`2d2a46796d4679e0b10f2cae582ca52d111d00dbadf16ee81ea090e2554726d6`.
+
+This establishes selected linkage and behavior for the historical source API.
+It does not establish published artifact identity, exhaustive generated-code
+compatibility, metadata/reflection/serialization behavior or source compatibility.
+The supplementary `javap` comparison is not a complete formal ABI check.
+No runtime fix was justified; deprecated Result delegates still stay until at
+least 0.5 as documented in [Upgrading](upgrading.md).

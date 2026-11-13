@@ -44,6 +44,7 @@ nav:
       - Line map format: axlmap.md
       - Performance: perf.md
       - Decisions: decisions.md
+      - Development audits: audits.md
       - Versions and releases: releasing.md
       - The compiler in Axolotl: self-hosting.md
       - IntelliJ debugger check: intellij-debug-check.md
