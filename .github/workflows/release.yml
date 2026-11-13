@@ -82,6 +82,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: guides
+          retention-days: 5
           if-no-files-found: error
           path: build/release-guides/axolotl-${{ steps.guides.outputs.version }}-*.pdf
       - uses: gradle/actions/setup-gradle@v6
@@ -91,6 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: packages
+          retention-days: 5
           path: |
             axl-cli/build/distributions/axl-*.zip
             editors/vscode/axolotl-*.vsix

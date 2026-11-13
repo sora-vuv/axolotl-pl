@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push validates the current branch state; stop spending runner time on its predecessor.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     strategy:
@@ -39,6 +44,7 @@ jobs:
         if: failure()
         with:
           name: test-reports-${{ matrix.os }}
+          retention-days: 5
           path: '**/build/reports/tests/'
 
   # A version bumped in some files and not in others fails here rather than when a release is cut.
@@ -84,6 +90,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: axolotl-vsix
+          retention-days: 5
           path: editors/vscode/axolotl-*.vsix
 
   intellij:
@@ -103,6 +110,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: axolotl-intellij
+          retention-days: 5
           path: axl-intellij/build/distributions/*.zip
 
   docs:

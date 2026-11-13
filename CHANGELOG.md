@@ -384,6 +384,7 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- CI cancels superseded runs for the same event and ref. Editor packages, failed-test reports and temporary files transferred between release jobs explicitly expire after five days, matching installer artifacts, instead of accumulating under GitHub's default 90-day retention. Published release assets are unaffected. Existing artifacts keep their original expiration; the release guide explains how to distinguish quota failures from build/test failures.
 - The in-process compiler reports unavailable javac and invalid compiler configuration as ordinary error diagnostics instead of stack traces. A missing `ct.sym` in a runtime-only Java installation now points to the full JDK and `JAVA_HOME`. Installation guidance and the FAQ clarify this requirement and the null checks that remain when NullAway is disabled.
 - `axl fix` migrates parenthesized `this` comparisons inside `equals`, such as `(this) == other` and `other != ((this))`, to `===` and `!==` while preserving parentheses and comments. These previously stayed unchanged with AXL001 even though the compiler required the identity comparison.
 - Reproducible development audits retain the sensor-statistics and concurrent gzip applications from rounds 60–61, and round 64's legacy runtime replacement check. The legacy client runs unchanged against the current runtime; selected behavior and old public member descriptors are checked without claiming exhaustive ABI compatibility.

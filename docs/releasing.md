@@ -50,3 +50,19 @@ python3 installers/guides/make.py 0.4.0 --output-dir build/release-guides
 
 The libraries and plugins are not yet published to Maven Central or the Gradle Plugin Portal; the installers and the
 zip carry them, and `axl setup` puts them into the local Maven repository.
+
+## CI artifacts
+
+CI cancels an older run when a newer push targets the same event and ref. Checks
+of other branches and pull requests keep their own runs.
+
+CI editor packages, failed-test reports, installer artifacts and files transferred
+between release jobs are temporary and retained for five days. Published release assets are kept separately on the release
+page. An upload failure caused by GitHub Actions storage quota does not establish a
+build or test failure; inspect the job's earlier steps and logs. It still prevents
+the workflow from completing successfully, and a release that transfers files
+between jobs through artifacts needs available storage.
+
+Changing the retention of future uploads does not shorten the expiration of
+existing artifacts. The GitHub Actions storage quota must have room before those
+uploads can succeed.
