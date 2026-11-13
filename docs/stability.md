@@ -5,8 +5,9 @@ change will reach you.
 
 ## What is stable
 
-These parts have been used by every program of the audits, by the compiler itself and by ports of real Java
-libraries, and they will not change in a way that breaks code that compiles today:
+These core constructs have been used by the compiler, application audits and ports of real Java libraries.
+Their roles and Java interoperability are the foundation of the language. Before 1.0, a minor release can still
+require source or Java API changes, as the compatibility policy below describes:
 
 - Files, packages and imports, including `import fn` and `import val`.
 - `val`, `var`, functions with block and expression bodies, type parameters with bounds, lambdas and `it`.
@@ -26,7 +27,12 @@ libraries, and they will not change in a way that breaks code that compiles toda
 ## What may still change before 1.0
 
 - New constructs may be added. They are added only when a real program needed them, and they do not change the
-  meaning of code that compiles today.
+  meaning of existing constructs unless an announced minor-release change requires it.
+- A minor release can change source compatibility, default checking rules or the Java API when correctness or
+  Java interoperability requires it. The changelog and an upgrade guide describe the change and its migration.
+  For example, [0.4](upgrading.md) makes strict null mode the default and makes identity comparisons explicit.
+- Patch releases preserve the specified language and API of their minor release. A compiler bug fix can reject
+  code that was accepted contrary to those rules; such changes are called out in the changelog.
 - The wording of messages and hints changes often; tools should read the error code, not the text.
 - Code that compiles today with a warning may become an error when the warning marks a real bug.
 - The Java the compiler writes inside a method body, the helper methods of `Nulls` and `Attempts` that it calls and the names of
@@ -39,10 +45,13 @@ libraries, and they will not change in a way that breaks code that compiles toda
   its version.
 - A construct that is going away first gives a warning that names its replacement, for at least one minor version,
   and `axl fix` makes the rewrite where it can.
+- Correctness fixes that reject previously accepted code are documented explicitly, including fixes that cannot
+  safely keep accepting it for a deprecation period.
 - A change in the Java seen from Java code (a signature, a runtime class) is called out in the changelog as such.
 
 ## What 1.0 will mean
 
-1.0 freezes the language: after it, code that compiles keeps compiling with the same meaning in every 1.x release.
+1.0 freezes the specified language and public API: correct code keeps compiling with the same meaning in every
+1.x release. Compiler bug fixes remain possible.
 It comes when ports of new real libraries stop needing changes to the language, the release workflow publishes the
 artifacts, and the language has users besides its authors.

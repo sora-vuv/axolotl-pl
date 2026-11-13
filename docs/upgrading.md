@@ -38,6 +38,7 @@ value is used without a check.
 | `System.getenv`, `Throwable.getMessage`, `BufferedReader.readLine` and the other JDK methods documented to return null are nullable in both modes now | `?:` or a null check, below |
 | A lambda passed to untrusted Java gets parameters that may be null; a method reference passed there must accept null | write the parameter type, `{ s: String -> ... }`, which checks it on entry, or use `?.` and `?:` |
 | A nullable value in a string `+` | parentheses, below |
+| A value read through `*`, such as an element of `List<*>`, is now `Object?` | Check for null before using it, or keep `?` when copying the collection: `List<Object?>` |
 
 <!-- axl: error AXL102 -->
 ```axl
@@ -59,6 +60,19 @@ fn greet(name: String?) -> String = "Hello, " + (name ?: "stranger")
 To keep the old behavior for a project that moves over in steps, turn strict mode off: `axl build --no-strict-null`,
 `axl { strictNull = false }` in Gradle, `-Daxl.strictNull=false` in Maven or `"strictNull": false` in `axl.json`. Generated
 Java does not change either way.
+
+### Wildcard element types
+
+`*` includes nullable type arguments, even when it is written in Axolotl. A `List<*>` can hold a `List<String?>`,
+so copying it into `List<Object>` would promise too much. Keep the nullable element type:
+
+```axl
+fn copyUnknown(values: List<*>) -> List<Object?> = ArrayList<Object?>(values)
+```
+
+Check or replace null before using an element where a non-null value is needed. For a generic type with a
+non-null bound, such as `class Box<T : Object>`, `Box<*>` keeps the non-null bound. This wildcard rule also
+applies with strict null mode disabled.
 
 ### Equality
 

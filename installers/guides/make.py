@@ -1,12 +1,12 @@
 """Builds the installation and command line guides, one PDF per system and language.
 
-    python3 installers/guides/make.py [version]
+    python3 installers/guides/make.py [version] [--output-dir directory]
 
-Writes docs/guides/axolotl-<version>-<system>-<language>.pdf. Needs reportlab and the Liberation and DejaVu fonts.
+Defaults to the project version and docs/guides. Needs requirements.txt and Liberation/DejaVu fonts.
 """
 
+import argparse
 import re
-import sys
 from pathlib import Path
 
 from reportlab.lib import colors
@@ -28,11 +28,26 @@ NOTE_BACKGROUND = colors.HexColor("#fdf3e7")
 MUTED = colors.HexColor("#6b6461")
 
 
+def font_files(root=FONTS):
+    faces = ("Regular", "Bold", "Italic", "BoldItalic")
+    for name in ("liberation2", "liberation"):
+        directory = root / name
+        if all((directory / f"LiberationSans-{face}.ttf").is_file() for face in faces):
+            break
+    else:
+        raise FileNotFoundError(f"Liberation Sans fonts missing under {root}/liberation2 or liberation; install fonts-liberation")
+    mono = root / "dejavu/DejaVuSansMono.ttf"
+    if not mono.is_file():
+        raise FileNotFoundError(f"DejaVu Sans Mono font missing at {mono}; install fonts-dejavu-core")
+    return directory, mono
+
+
 def register_fonts():
+    directory, mono = font_files()
     for face, file in (("Sans", "Regular"), ("Sans-Bold", "Bold"), ("Sans-Italic", "Italic"),
                        ("Sans-BoldItalic", "BoldItalic")):
-        pdfmetrics.registerFont(TTFont(face, FONTS / "liberation" / f"LiberationSans-{file}.ttf"))
-    pdfmetrics.registerFont(TTFont("Mono", FONTS / "dejavu" / "DejaVuSansMono.ttf"))
+        pdfmetrics.registerFont(TTFont(face, directory / f"LiberationSans-{file}.ttf"))
+    pdfmetrics.registerFont(TTFont("Mono", mono))
     pdfmetrics.registerFontFamily("Sans", normal="Sans", bold="Sans-Bold", italic="Sans-Italic",
                                   boldItalic="Sans-BoldItalic")
 
@@ -173,14 +188,30 @@ def build(version, system, language, out_dir):
     return path
 
 
+def project_version(root):
+    match = re.search(r'^\s*version\s*=\s*"([^"\n]+)"', (root / "build.gradle.kts").read_text(), re.MULTILINE)
+    if not match:
+        raise ValueError("cannot read the project version from build.gradle.kts")
+    return match[1]
+
+
 def main():
-    version = sys.argv[1] if len(sys.argv) > 1 else "0.3.0"
-    register_fonts()
-    out_dir = Path(__file__).resolve().parents[2] / "docs" / "guides"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for system in ("windows", "macos", "linux"):
-        for language in ("en", "ru"):
-            print(build(version, system, language, out_dir))
+    root = Path(__file__).resolve().parents[2]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("version", nargs="?", help="guide version (default: project version)")
+    parser.add_argument("--output-dir", type=Path, default=root / "docs/guides", help="PDF destination (default: docs/guides)")
+    args = parser.parse_args()
+    try:
+        version = args.version or project_version(root)
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version):
+            raise ValueError("version must be a numeric X.Y.Z, optionally with a prerelease suffix")
+        register_fonts()
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        for system in ("windows", "macos", "linux"):
+            for language in ("en", "ru"):
+                print(build(version, system, language, args.output_dir))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"guides: {error}\n")
 
 
 if __name__ == "__main__":

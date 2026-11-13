@@ -4,6 +4,7 @@
 # repeats it outside Gradle, the release notes for the tag exist, the tag is new or names the
 # commit being checked, and the POMs use the library versions of gradle/libs.versions.toml.
 # Without a tag, it only checks that the files agree with the version of the Gradle build.
+# Requires Python 3 for the package-lock JSON, in addition to Gradle and the usual shell tools.
 set -e
 
 gradle_version=$(./gradlew -q properties --property version | tr -d '\r' | sed -n 's/^version: //p')
@@ -34,12 +35,25 @@ for pom in axl-maven-plugin/src/it/*/pom.xml; do
     check "$pom" "$(sed -n 's#.*<axl.version>\(.*\)</axl.version>.*#\1#p' "$pom")"
 done
 check editors/vscode/package.json "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' editors/vscode/package.json)"
-check editors/vscode/package-lock.json "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' editors/vscode/package-lock.json)"
+lock_versions=$(python3 - <<'PYTHON'
+import json
+import sys
+try:
+    with open("editors/vscode/package-lock.json", encoding="utf-8") as source:
+        lock = json.load(source)
+    print(lock["version"])
+    print(lock["packages"][""]["version"])
+except (OSError, ValueError, KeyError, TypeError) as error:
+    sys.exit("cannot read package-lock versions: " + str(error))
+PYTHON
+)
+check "editors/vscode/package-lock.json (root)" "$(printf '%s\n' "$lock_versions" | sed -n '1p')"
+check 'editors/vscode/package-lock.json (packages[""])' "$(printf '%s\n' "$lock_versions" | sed -n '2p')"
 
 # Every version that a file names next to an Axolotl artifact.
 named_versions() {
-    grep -ohE 'org\.axl\.lang"\) version "[^"]+"|archetypeVersion=[^ ]+|axolotl-[0-9][^ /]*\.vsix|axl-intellij-[0-9][^ /]*\.zip|<axl\.version>[^<]+' "$1" |
-        sed -E 's/.*version "([^"]+)"/\1/; s/archetypeVersion=//; s/axolotl-(.*)\.vsix/\1/; s/axl-intellij-(.*)\.zip/\1/; s/<axl\.version>//'
+    grep -ohE 'org\.axl\.lang"\) version "[^"]+"|archetypeVersion=[^ ]+|axolotl-[0-9][^ /]*\.vsix|axl-intellij-[0-9][^ /]*\.zip|<axl\.version>[^<]+|axl-runtime/[0-9][^ /]*|axl-runtime-[0-9][^ /]*\.jar' "$1" |
+        sed -E 's/.*version "([^"]+)"/\1/; s/archetypeVersion=//; s/axolotl-(.*)\.vsix/\1/; s/axl-intellij-(.*)\.zip/\1/; s/<axl\.version>//; s#axl-runtime/##; s#axl-runtime-(.*)\.jar#\1#'
 }
 for file in README.md docs/*.md editors/vscode/README.md samples/maven-app/pom.xml samples/multi-module-gradle/build.gradle.kts; do
     for version in $(named_versions "$file"); do

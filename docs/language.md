@@ -941,7 +941,8 @@ and `vararg xs: String?` takes null values. For `*`, the method must be known: t
 is created by a constructor, or it is the result of a function with a written result type or of a Java method whose
 overloads agree on it, and a method the class inherits from a Java type may be called bare or as `this.f(*xs)`.
 Overloads may differ in the element type of the `vararg` (`String`, `Int`, `Long`), as Java's `String...`,
-`Integer...` and `Long...` do. A Java caller that passes a null array, `f((String[]) null)`, passes no values; a null
+`int...` and `long...` do; `Int?` and `Long?` use `Integer...` and `Long...`. A Java caller that passes a null array,
+`f((String[]) null)`, passes no values; a null
 element of a `vararg` that is not `T?` fails on entry.
 
 ### Arrays and buffers

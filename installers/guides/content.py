@@ -293,8 +293,8 @@ def commands(t, p):
                "Считает значения из Java-кода без аннотаций null-безопасности не равными null, как NullAway; по "
                "умолчанию они могут быть null, пока их не проверят.")],
             ["`--no-null-checks`", "run, check, build",
-             t("Skips Error Prone and NullAway: faster, but nulls are not checked.",
-               "Отключает Error Prone и NullAway: быстрее, но null не проверяется.")],
+             t("Skips Error Prone and NullAway; Axolotl's own checks, including strict null checks, still run.",
+               "Пропускает Error Prone и NullAway; собственные проверки Axolotl, включая строгую проверку null, продолжают работать.")],
             ["`--inline-elvis`", "run, check, build",
              t("Expands `?:` at statement level without a lambda.", "Раскрывает `?:` в операторах без лямбды.")],
             ["`--no-param-checks`", "run, check, build",
