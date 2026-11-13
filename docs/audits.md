@@ -192,3 +192,18 @@ All five applications pass when the optional driver is supplied. The runner
 retains the JDBC fixture, expected/actual output and driver hash. The JDBC audit
 does not establish concurrency isolation, savepoint behavior, pooling or behavior
 of other database drivers.
+
+## Round 72: inferred collection types in the language server
+
+Four regressions exercise hover and completion through the language-server
+protocol after the generic fallback change. An inferred
+`ArrayList<String>? ?: List.of()` displays `List<String>` and does not offer
+`ensureCapacity`; nullable elements remain `List<String?>`. A local object named
+`List` retains `ArrayList<String>` and its methods. A Java class
+`Flipped<A, B> extends HashMap<B, A>` combined with `Map.of()` displays
+`Map<String, Int>` for `Flipped<Int, String>`, without offering `HashMap.clone`.
+
+Completion is requested after typing an incomplete `selected.` line, rather
+than only on a complete file. All four cases already worked; this round retains
+their protocol regressions without changing the server implementation.
+It checks language-server behavior, not the UI of a particular editor.

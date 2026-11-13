@@ -1,6 +1,7 @@
 package org.axl.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -278,6 +279,71 @@ class LanguageServerTest {
         assertTrue(hover.contains("val n: Int"), hover);
         assertTrue(hover.contains("final var $t1 = parse(s);"), hover);
         assertTrue(hover.contains("final var n = Attempts.unwrap($t1);"), hover);
+    }
+
+    @Test
+    void hoverAndCompletionUseElvisFactorySupertype() throws Exception {
+        elvisCollection("String", false);
+    }
+
+    @Test
+    void hoverKeepsNullableElementsOfElvisFactorySupertype() throws Exception {
+        elvisCollection("String?", false);
+    }
+
+    @Test
+    void hoverAndCompletionKeepClassWhenFactoryNameIsShadowed() throws Exception {
+        elvisCollection("String", true);
+    }
+
+    private void elvisCollection(String element, boolean shadowed) throws Exception {
+        String text = """
+                package app
+                import java.util.ArrayList
+                import java.util.List
+
+                class Factory { fn of<T>() -> ArrayList<T> = ArrayList<T>() }
+
+                fn choose(values: ArrayList<%s>?) {
+                    val %s = Factory()
+                    val selected = values ?: List.of()
+                    println(selected.size())
+                }
+                """.formatted(element, shadowed ? "List" : "factory");
+        open(text);
+        diagnosticsWhere(d -> true);
+        String hover = server.getTextDocumentService().hover(new HoverParams(new TextDocumentIdentifier(uri()),
+                new Position(8, 12))).get(30, TimeUnit.SECONDS).getContents().getRight().getValue();
+        String expected = "val selected: " + (shadowed ? "ArrayList" : "List") + "<" + element + ">";
+        assertTrue(hover.lines().anyMatch(expected::equals), hover);
+        change(text.replace("println(selected.size())", "selected.\n    println(selected.size())"));
+        List<String> members = complete(9, 13).stream().map(CompletionItem::getInsertText).toList();
+        assertTrue(members.containsAll(List.of("getFirst", "isEmpty")), members.toString());
+        assertEquals(shadowed, members.contains("ensureCapacity"), members.toString());
+    }
+
+    @Test
+    void hoverAndCompletionMapInheritedElvisTypeArguments() throws Exception {
+        Files.writeString(project.resolve("src/main/java/app/Flipped.java"), """
+                package app;
+                public final class Flipped<A, B> extends java.util.HashMap<B, A> {}
+                """);
+        String text = """
+                package app
+                fn choose(values: Flipped<Int, String>?) {
+                    val selected = values ?: java.util.Map.of()
+                    println(selected.size())
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        String hover = server.getTextDocumentService().hover(new HoverParams(new TextDocumentIdentifier(uri()),
+                new Position(2, 12))).get(30, TimeUnit.SECONDS).getContents().getRight().getValue();
+        assertTrue(hover.lines().anyMatch("val selected: Map<String, Int>"::equals), hover);
+        change(text.replace("println(selected.size())", "selected.\n    println(selected.size())"));
+        List<String> members = complete(3, 13).stream().map(CompletionItem::getInsertText).toList();
+        assertTrue(members.containsAll(List.of("get", "entrySet")), members.toString());
+        assertFalse(members.contains("clone"), members.toString());
     }
 
     @Test
