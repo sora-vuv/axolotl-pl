@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64 and 68. Results and limits are summarized in
+rounds 60, 61, 64, 68 and 70. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -11,7 +11,7 @@ below are relative to the repository root; each must be a **new directory**.
 The scripts refuse to overwrite existing evidence. They do not edit repository
 sources, fetch Git history, publish artifacts or turn off compiler checks.
 
-## Statistics, gzip checks and shortest paths (rounds 60–61, 68)
+## Statistics, gzip, shortest paths and HTTP (rounds 60–61, 68, 70)
 
 ```sh
 ./gradlew :axl-cli:installDist
@@ -19,13 +19,21 @@ python3 audits/run.py --jdk "$JAVA_HOME" \
   --cli-home axl-cli/build/install/axl --output-dir build/audits/applications
 ```
 
-The script builds all three retained Axolotl applications with normal strict checks,
+The script builds all four retained Axolotl applications with normal strict checks,
 generates deterministic fixtures, and runs their compiled classes. Sensor
 statistics are compared with Python's independent statistics implementation;
 gzip length/CRC32 are compared with `zlib`. Route distances use an independent
 Bellman–Ford oracle with unbounded Python integers: 52 deterministic graphs,
 101 source queries and 3,782 node distances, including zero-weight edges,
-cycles, disconnected nodes, duplicate edges and totals beyond 32 bits. Logs, generated Java, fixtures and
+cycles, disconnected nodes, duplicate edges and totals beyond 32 bits.
+The HTTP counter service binds an ephemeral port on `127.0.0.1` and uses JDK
+virtual threads. An independent Python HTTP client checks 340 responses,
+including 160 racing increments of one counter and the independent lifecycles
+of 32 keys. It checks status, UTF-8 bodies, content length, method restrictions,
+virtual-thread headers and clean shutdown. It contacts only the local service;
+startup, requests and shutdown have timeouts, and a failed audit stops its server.
+This is an HTTP correctness audit, not a throughput or production-hardening test.
+Logs, generated Java, fixtures and
 commands, source/class/jar hashes and JDK identity remain in the output directory.
 A failed assertion or subprocess
 stops the audit with a nonzero exit code. The expected text uses Unix newlines;

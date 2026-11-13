@@ -13,6 +13,7 @@ import statistics
 import subprocess
 import zlib
 from route_checks import verify_routes
+from http_checks import verify_http
 
 
 def main():
@@ -40,7 +41,7 @@ def main():
         return p.stdout
 
     case_results = {}
-    for name, main_class in [('sensors', 'SensorReport'), ('gzip', 'GzipCheck'), ('routes', 'Routes')]:
+    for name, main_class in [('sensors', 'SensorReport'), ('gzip', 'GzipCheck'), ('routes', 'Routes'), ('http', 'Counters')]:
         root = output/name
         root.mkdir()
         data = root/'data'
@@ -108,9 +109,14 @@ def main():
                 assert run(*(data/file for file in mixed)) == expected_batch
             assert run(*(data/file for file in mixed * 8)) == expected_batch * 8
             print('PASS gzip: seven file cases/usage; five mixed batches; 64 virtual-thread tasks')
-        else:
+        elif name == 'routes':
             case_results[name] = verify_routes(run, data)
             print('PASS routes: ' + json.dumps(case_results[name]))
+        else:
+            argv = [java, '-cp', cp, 'audit.' + main_class]
+            commands.append(argv)
+            case_results[name] = verify_http(argv, root)
+            print('PASS http: ' + json.dumps(case_results[name]))
     def hashes(paths):
         return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(paths)}
 

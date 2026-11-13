@@ -145,3 +145,27 @@ functions, ambiguous imported owners, raw or unmapped inheritance and member
 targets that could denote a field retain the previous behavior. Regressions
 include both a local named `List` and a Java static field sharing a name with a
 nested class; neither may be mistaken for a collection factory type.
+
+## Round 70: a concurrent HTTP counter service
+
+The retained service uses the JDK HTTP server, virtual-thread executor,
+`ConcurrentHashMap` and `AtomicLong`, with Axolotl lambdas and checked resource
+handling. It binds an ephemeral IPv4 loopback port, reports that port and stops
+when its standard input receives a line. No framework or external server is needed.
+
+An independent Python HTTP client checks 340 responses. A batch of 160 racing
+increments must return exactly the numbers 1 through 160 once each, including
+racing creation of the counter. Thirty-two independent keys undergo creation,
+increment, read, deletion and a missing read. Other cases cover invalid/encoded
+keys, the key-length boundary, unknown paths, query strings and disallowed
+methods. Every response checks the status, body, content type, content length
+and execution on a virtual thread; disallowed methods also check `Allow`.
+The process must then stop normally without stderr output.
+
+The compiler correctly required a null check on `URI.getPath()` and handling of
+the exception from closing the input reader. After those application corrections,
+the service compiled with normal strict checks; no language change was needed.
+The runner retains server logs, all responses, source/class/jar hashes and JDK
+identity, with bounded startup/request/shutdown waits and cleanup after failure.
+This audit checks selected HTTP and concurrency behavior, not throughput, TLS,
+authentication, persistence or deployment readiness.
