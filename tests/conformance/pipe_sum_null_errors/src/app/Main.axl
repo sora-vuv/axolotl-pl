@@ -1,0 +1,12 @@
+package app
+
+import java.util.List
+import legacy.Legacy
+
+fn nullable(xs: List<Int?>) -> Int = xs |> map { it } |> sum
+
+fn nullableInput(xs: List<Int?>) -> Int = xs |> map { it + 1 } |> sum
+
+fn untrusted(xs: List<Int>) -> Int = xs |> map { Legacy.number(it) } |> sum
+
+fn chainedNull(xs: List<Int?>) -> Int = xs |> map { it } |> map { it + 1 } |> sum

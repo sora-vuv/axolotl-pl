@@ -57,9 +57,12 @@ public class IdiomsBenchmark {
             counts.put("key" + i, random.nextInt(6));
         }
         if (org.axl.bench.handwritten.Idioms.sumDoubled(ints) != org.axl.bench.generated.Idioms.sumDoubled(ints)
+                || org.axl.bench.handwritten.Idioms.sumDoubled(ints) != sumBoxedBefore()
+                || chainJava() != chainAxolotl() || chainJava() != chainBoxedBefore()
                 || org.axl.bench.handwritten.Idioms.sumDoubles(doubles) != org.axl.bench.generated.Idioms.sumDoubles(doubles)
                 || !org.axl.bench.handwritten.Idioms.parseSum(numbers).equals(org.axl.bench.generated.Idioms.parseSum(numbers))
                 || org.axl.bench.handwritten.Idioms.firstBig(rows) != org.axl.bench.generated.Idioms.firstBig(rows)
+                || org.axl.bench.handwritten.Idioms.firstBig(rows) != firstBoxedTerminal()
                 || org.axl.bench.handwritten.Idioms.countThrees(counts, keys) != org.axl.bench.generated.Idioms.countThrees(counts, keys)) {
             throw new IllegalStateException("the two sides disagree");
         }
@@ -73,6 +76,27 @@ public class IdiomsBenchmark {
     @Benchmark
     public int sumAxolotl() {
         return org.axl.bench.generated.Idioms.sumDoubled(ints);
+    }
+
+    /** The previous generated form, kept to measure the cost of boxed map results. */
+    @Benchmark
+    public int sumBoxedBefore() {
+        return ints.stream().map(axl.lang.Nulls.asGiven(x -> x * 2)).mapToInt(Integer::intValue).sum();
+    }
+
+    @Benchmark
+    public int chainJava() {
+        return ints.stream().mapToInt(x -> x * 2).map(x -> x + 1).sum();
+    }
+
+    @Benchmark
+    public int chainAxolotl() {
+        return org.axl.bench.generated.Idioms.sumChained(ints);
+    }
+
+    @Benchmark
+    public int chainBoxedBefore() {
+        return ints.stream().map(axl.lang.Nulls.asGiven(x -> x * 2)).mapToInt(x -> x + 1).sum();
     }
 
     @Benchmark
@@ -113,5 +137,16 @@ public class IdiomsBenchmark {
     @Benchmark
     public int firstAxolotl() {
         return org.axl.bench.generated.Idioms.firstBig(rows);
+    }
+
+    /** An experimental null-preserving terminal; not emitted by the compiler. */
+    @Benchmark
+    public int firstBoxedTerminal() {
+        int total = 0;
+        for (List<Integer> row : rows) {
+            total += row.stream().filter(it -> it > 3).map(axl.lang.Nulls::inferred)
+                    .findFirst().map(axl.lang.Nulls.Inferred::value).orElse(0);
+        }
+        return total;
     }
 }

@@ -32,6 +32,89 @@ class TranslatorTest {
     }
 
     @Test
+    void primitiveSumFusionKeepsReferenceStagesBeforeTheFinalMap() {
+        Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                import java.util.List
+
+                fn total(xs: List<Int>) -> Int = xs
+                    |> filter { it > 0 }
+                    |> distinct
+                    |> map { it + 1 }
+                    |> sum
+
+                fn reference(xs: List<Int>) -> Int = xs |> map { it * 2 } |> distinct |> sum
+                """);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertTrue(java.contains(".map(Nulls.asGiven(it -> it * 2))"), java);
+        assertTrue(java.contains(".filter(it -> it > 0)"), java);
+        assertTrue(java.contains(".distinct()"), java);
+        assertTrue(java.contains(".mapToInt(it -> it + 1)"), java);
+        assertTrue(java.contains(".distinct().mapToInt(Integer::intValue).sum()"), java);
+        List<String> lines = java.lines().toList();
+        assertEquals(7, result.unit().lineMap().axlLine(lines.indexOf("                .mapToInt(it -> it + 1)") + 1));
+        assertEquals(8, result.unit().lineMap().axlLine(lines.indexOf("                .sum();") + 1));
+    }
+
+    @Test
+    void nullableSumMapperStaysAReferenceStream() {
+        Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                import java.util.List
+
+                fn total(xs: List<Int?>) -> Int = xs |> map { it } |> sum
+                """);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertTrue(java.contains(".map(Nulls.asGiven(it -> it))"), java);
+        assertFalse(java.contains(".mapToInt(it ->"), java);
+    }
+
+    @Test
+    void primitiveSumUsesTheInferredResultOfEarlierMaps() {
+        Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                import java.util.List
+
+                fn total(xs: List<Int>) -> Long = xs |> map { it * 2 } |> filter { it > 0 }
+                    |> map { it + 1 } |> map { it * 1000000000L } |> sum
+                """);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertTrue(java.contains(".map(Nulls.asGiven(it -> it * 2))"), java);
+        assertTrue(java.contains(".mapToLong(it -> it * 1000000000L).sum()"), java);
+    }
+
+    @Test
+    void arithmeticMapTailStaysOnPrimitivesAndWidensBetweenStages() {
+        Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                import java.util.List
+
+                fn total(xs: List<Int>) -> Double = xs |> map { it * 2 } |> map { it + 1 }
+                    |> map { it * 3L } |> map { it * 0.5 } |> sum
+                """);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertTrue(java.contains(".mapToInt(it -> it * 2).map(it -> it + 1)"), java);
+        assertTrue(java.contains(".mapToLong(it -> it * 3L).mapToDouble(it -> it * 0.5)"), java);
+        assertFalse(java.contains(".map(Nulls.asGiven"), java);
+    }
+
+    @Test
+    void objectOperationsKeepThePrecedingMapperBoxed() {
+        Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                import java.util.List
+
+                fn total(xs: List<Int>) -> Int = xs |> map { it * 2 } |> map { it.intValue() + 1 } |> sum
+                """);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        assertTrue(result.unit().javaSource().contains(".map(Nulls.asGiven(it -> it * 2))"), result.unit().javaSource());
+    }
+
+    @Test
     void lineMapPointsTryExpansionAtItsLine() {
         GeneratedUnit unit = Translator.translate("util/Parse.axl", "Parse.axl", PARSE).unit();
         List<String> java = unit.javaSource().lines().toList();

@@ -5,6 +5,8 @@ import java.util.Map
 
 fn sumDoubled(xs: List<Int>) -> Int = xs |> map { it * 2 } |> sum
 
+fn sumChained(xs: List<Int>) -> Int = xs |> map { it * 2 } |> map { it + 1 } |> sum
+
 fn sumDoubles(xs: List<Double>) -> Double = xs |> sum
 
 fn countThrees(counts: Map<String, Int>, keys: List<String>) -> Int {

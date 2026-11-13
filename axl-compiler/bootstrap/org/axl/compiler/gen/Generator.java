@@ -5708,6 +5708,7 @@ import org.axl.compiler.check.Whens;
         var index = 0;
         var element = elementTypeOf(sourceType);
         @Nullable TypeRef mapped = null;
+        @Nullable String primitiveMapping = null;
         var read = element;
         for (final var stage : stages) {
             final var stageBody = stage.lambda();
@@ -5728,15 +5729,28 @@ import org.axl.compiler.check.Whens;
             final var written = (mapsLater || (stage.name().equals("map") && (readLater || !whole)) ? null : elementTypeOf(target));
             final var $c1 = mapped;
             final var shown = (stage.name().equals("sum") ? Nulls.<@Nullable TypeRef>or(element, () -> $c1) : element);
-            appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), shown, written);
+            final var $c2 = read;
+            final var $c3 = mapped;
+            final var mapType = (stage.name().equals("map") ? Nulls.<@Nullable TypeRef>or(analysis.mapResultTypes().get(stage), () -> mappedType(stage, single, Nulls.<@Nullable TypeRef>or($c2, () -> $c3))) : null);
+            final var primitiveMap = (!expressionBody || mapType == null || mapType.nullable() ||
+                    !primitiveMapTail(later, mapType) ?
+                    null :
+                    PRIMITIVE_MAPS.get(mapType.name()));
+            if (stage.name().equals("sum") && primitiveMapping != null) {
+                sb.append((shown != null && shown.name().equals("Double") ? ".reduce(Nulls::plus).orElse(0.0)" : ".sum()"));
+            } else if (primitiveMap != null) {
+                sb.append('.').append((java.util.Objects.equals(primitiveMapping, primitiveMap) ? "map" : primitiveMap)).append('(').append(lambdaText).append(')');
+            } else {
+                appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), shown, written);
+            }
+            primitiveMapping = primitiveMap;
             if (MAPPING_STAGES.contains(stage.name())) {
                 element = analysis.mapResultTypes().get(stage);
-                final var $c2 = read;
-                mapped = Nulls.or(element, () -> mappedType(stage, single, $c2));
+                mapped = Nulls.or(element, () -> mapType);
                 read = element;
             } else {
-                final var $c3 = read;
-                read = Nulls.or(keptElement(stage, element, written), () -> $c3);
+                final var $c4 = read;
+                read = Nulls.or(keptElement(stage, element, written), () -> $c4);
             }
             index += 1;
             if (Checker.TERMINAL_STAGES.contains(stage.name())) {
@@ -5744,6 +5758,59 @@ import org.axl.compiler.check.Whens;
             }
         }
         return (terminal ? sb.toString() : sb.append(".toList()").toString());
+    }
+    /** Whether later stages can read primitive numbers without changing object operations on their parameters. */
+    private boolean primitiveMapTail(List<Expr.Stage> stages, TypeRef input) {
+        var read = input;
+        for (final var stage : stages) {
+            if (stage.name().equals("sum")) {
+                return true;
+            }
+            final var lambda = stage.lambda();
+            final var body = (lambda == null ? null : lambdaExpression(lambda.body()));
+            if (!stage.name().equals("map") || lambda == null || body == null ||
+                    (Nulls.stream(lambda.params()).anyMatch(it -> it.type() != null)) ||
+                    !primitiveArithmetic(body)) {
+                return false;
+            }
+            final var $c1 = read;
+            final var mapped = Nulls.or(analysis.mapResultTypes().get(stage), () -> mappedType(stage, body, $c1));
+            if (mapped == null || mapped.nullable() || !PRIMITIVE_MAPS.containsKey(mapped.name())) {
+                return false;
+            }
+            read = mapped;
+        }
+        return false;
+    }
+    private boolean primitiveArithmetic(Expr expr) {
+        final var pending = new ArrayList<Expr>();
+        pending.add(expr);
+        while (!pending.isEmpty()) {
+            final var value = withoutParens(pending.removeLast());
+            switch (value) {
+                case Expr.Name value$1 -> {
+                }
+                case Expr.Literal value$2 -> {
+                }
+                case Expr.Unary value$3 -> {
+                    if (!value$3.op().equals("+") && !value$3.op().equals("-")) {
+                        return false;
+                    }
+                    pending.add(value$3.operand());
+                }
+                case Expr.Binary value$4 -> {
+                    if (!PIPE_ARITHMETIC.contains(value$4.op())) {
+                        return false;
+                    }
+                    pending.add(value$4.left());
+                    pending.add(value$4.right());
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
     /**
      * What a `map` stage wraps its lambda in. `Nulls.nonNull` makes NullAway reject a lambda that may give null,
@@ -5979,6 +6046,9 @@ import org.axl.compiler.check.Whens;
     private static final Map<String, String> PRIMITIVE_SUMS = Map.of(
             "Int", ".mapToInt(Integer::intValue).sum()", "Integer", ".mapToInt(Integer::intValue).sum()",
             "Long", ".mapToLong(Long::longValue).sum()", "Double", ".mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)");
+    private static final Map<String, String> PRIMITIVE_MAPS = Map.of(
+            "Int", "mapToInt", "Integer", "mapToInt", "Long", "mapToLong", "Double", "mapToDouble");
+    private static final Set<String> PIPE_ARITHMETIC = Set.of("+", "-", "*", "/", "%");
     /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
     public static final String PRIVATE_TYPES = "$Private";
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");

@@ -31,8 +31,9 @@ Five programs are written twice in `benchmarks/`: idiomatically in Axolotl (`src
 same algorithm on the same input, and the benchmark checks that their results are equal. Run them with
 `./gradlew :benchmarks:jmh -PjmhInclude=ProgramsBenchmark` (`-PjmhArgs="-f 1 -wi 3 -i 3"` for a short run).
 
-OpenJDK 21, 4 shared cores; 3 forks, 5 warmup and 5 measurement iterations of 1 s; microseconds per operation, error
-about 5 %, up to 10 % on the noisiest rows. "Before" is the compiler before round 58.
+The following tables record round 58, before the direct primitive mapping described below. OpenJDK 21, 4 shared
+cores; 3 forks, 5 warmup and 5 measurement iterations of 1 s; microseconds per operation, error about 5 %, up to 10 %
+on the noisiest rows. "Before" is the compiler before round 58.
 
 | Program | Java | Axolotl before | Axolotl | Gap |
 |---|---|---|---|---|
@@ -54,6 +55,75 @@ Single constructs (`IdiomsBenchmark`):
 
 Loops, `when`, `try`, `use`, `?:` and `?.`, `late`, data classes and counting loops generate the Java a developer
 writes; the parameter checks of data class constructors showed no cost in binary-trees.
+
+## Mapping directly to a primitive sum
+
+`xs |> map { it * 2 } |> sum` now generates `xs.stream().mapToInt(it -> it * 2).sum()` instead of
+`.map(Nulls.asGiven(it -> it * 2)).mapToInt(Integer::intValue).sum()`. A `map` immediately before `sum` uses
+`mapToInt`, `mapToLong` or `mapToDouble` when its single expression has a known non-null numeric type. Unknown or
+nullable results and block lambdas keep the reference stream. No mapper moves across another stage.
+`Double` still reduces left to right without an identity, preserving a lone `-0.0` and returning `0.0` when empty.
+The inferred result type is followed through earlier `map` stages too. Adjacent arithmetic mappers stay on
+primitives: `xs |> map { it * 2 } |> map { it + 1 } |> sum` generates
+`xs.stream().mapToInt(it -> it * 2).map(it -> it + 1).sum()`. A change of numeric type uses `mapToLong` or
+`mapToDouble` between stages. A later mapper that calls a method on its parameter, uses a written parameter type,
+or contains more than arithmetic keeps the preceding stage on a reference stream. Other intervening stages
+also keep the reference stream.
+
+The benchmark keeps the previous generated form as `sumBoxedBefore` and checks all three results against each
+other. Temurin 21.0.13, Linux x86_64, 4 shared cores, JMH 1.37; 2 forks, 3 warmup and 5 measurement iterations of
+1 s, one thread, 100,000 `Int` elements outside the integer cache:
+
+| Form | Time, microseconds/op (99.9% interval) | Allocated bytes/op (99.9% interval) |
+|---|---|---|
+| Previous generated Java, `sumBoxedBefore` | 753 ± 139 | 1,600,306 ± 28 |
+| Axolotl, `sumAxolotl` | 531 ± 198 | 205 ± 26 |
+| Hand-written Java, `sumJava` | 663 ± 91 | 211 ± 29 |
+
+The intermediate boxes disappear: allocation is at the hand-written Java level. Timing is noisy on this shared
+machine and the intervals overlap, so these measurements do not establish a stable percentage speedup.
+Reproduce with:
+
+```sh
+./gradlew :benchmarks:jmh '-PjmhInclude=IdiomsBenchmark.sum(Java|Axolotl|BoxedBefore)$' \
+  '-PjmhArgs=-f 2 -wi 3 -i 5 -w 1s -r 1s -prof gc'
+```
+
+For two adjacent arithmetic maps, `xs |> map { it * 2 } |> map { it + 1 } |> sum`, the same run settings and
+input size give:
+
+| Form | Time, microseconds/op (99.9% interval) | Allocated bytes/op (99.9% interval) |
+|---|---|---|
+| Previously boxed first mapper, `chainBoxedBefore` | 728 ± 112 | 1,600,316 ± 15 |
+| Primitive Axolotl chain, `chainAxolotl` | 689 ± 70 | 298 ± 13 |
+| Hand-written primitive Java chain, `chainJava` | 716 ± 73 | 300 ± 16 |
+
+Both mappers now run without per-element boxing. The timing intervals overlap here too. Reproduce with the same
+command and `-PjmhInclude=IdiomsBenchmark.chain(Java|Axolotl|BoxedBefore)$`.
+
+## A null-preserving `first` experiment
+
+Replacing `Nulls.first(stream.iterator())` with
+`stream.map(Nulls::inferred).findFirst().map(Nulls.Inferred::value).orElse(null)` preserves a null first element
+in a box, avoiding the iterator adapter. It is kept as `firstBoxedTerminal` in the benchmarks, not in the generator.
+With the same machine and JDK as above, 2 forks, 5 warmup and 5 measurement iterations of 1 s, 1,000 lists of six
+elements, `filter { it > 3 }` and `first`:
+
+| Form | Time, microseconds/op (99.9% interval) | Allocated bytes/op |
+|---|---|---|
+| Current Axolotl, `firstAxolotl` | 66.5 ± 4.4 | 408,000 |
+| Boxed terminal experiment, `firstBoxedTerminal` | 87.9 ± 8.4 | 319,617 |
+| Java `findFirst`, `firstJava` | 45.1 ± 4.6 | 207,872 |
+
+The boxed terminal allocates less but runs slower, so it was not adopted. Java's bare `findFirst` throws on a null
+first element and does not implement Axolotl's semantics. A terminal replacement would also need to preserve the
+evaluation of `sorted`, `flatMap` and parallel streams, which an iterator and `findFirst` may traverse differently.
+Reproduce with:
+
+```sh
+./gradlew :benchmarks:jmh '-PjmhInclude=IdiomsBenchmark.first(Java|Axolotl|BoxedTerminal)$' \
+  '-PjmhArgs=-f 2 -wi 5 -i 5 -w 1s -r 1s -prof gc'
+```
 
 ## `--inline-elvis`
 

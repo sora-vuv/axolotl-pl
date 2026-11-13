@@ -64,6 +64,9 @@ private val BOXED_NAMES: Map<String, String> = Map.of("Int", "Integer", "Long", 
 private val PRIMITIVE_SUMS: Map<String, String> = Map.of(
     "Int", ".mapToInt(Integer::intValue).sum()", "Integer", ".mapToInt(Integer::intValue).sum()",
     "Long", ".mapToLong(Long::longValue).sum()", "Double", ".mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)")
+private val PRIMITIVE_MAPS: Map<String, String> = Map.of(
+    "Int", "mapToInt", "Integer", "mapToInt", "Long", "mapToLong", "Double", "mapToDouble")
+private val PIPE_ARITHMETIC: Set<String> = Set.of("+", "-", "*", "/", "%")
 // The buffers that Java's input and output read into and write from.
 /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
 val PRIVATE_TYPES: String = "$Private"
@@ -5918,6 +5921,7 @@ class Generator(
         var element = elementTypeOf(sourceType)
         // The type the last `map` lambda gives, when its one expression tells it; what a `sum` reads when `element` does not.
         var mapped: TypeRef? = null
+        var primitiveMapping: String? = null
         // The type the lambdas read the elements as, which a `filter { it is Circle }` narrows.
         var read = element
         for (stage in stages) {
@@ -5940,10 +5944,23 @@ class Generator(
             val readLater = later |> anyMatch { s -> !ORDER_STAGES.contains(s.name) }
             val written = if (mapsLater || (stage.name == "map" && (readLater || !whole))) null else elementTypeOf(target)
             val shown = if (stage.name == "sum") element ?: mapped else element
-            appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), shown, written)
+            val mapType = if (stage.name == "map") analysis.mapResultTypes.get(stage) ?: mappedType(stage, single, read ?: mapped) else null
+            // Keep an arithmetic tail of maps on primitives until sum. A later lambda that uses an
+            // element as an object, or any other stage, keeps the reference stream before it.
+            val primitiveMap = if (!expressionBody || mapType == null || mapType.nullable ||
+                !primitiveMapTail(later, mapType)) null
+                else PRIMITIVE_MAPS.get(mapType.name)
+            if (stage.name == "sum" && primitiveMapping != null) {
+                sb.append(if (shown != null && shown.name == "Double") ".reduce(Nulls::plus).orElse(0.0)" else ".sum()")
+            } else if (primitiveMap != null) {
+                sb.append('.').append(if (primitiveMapping == primitiveMap) "map" else primitiveMap).append('(').append(lambdaText).append(')')
+            } else {
+                appendStage(sb, stage, lambdaText, arg, mapWrapper(stage, next, later, expressionBody, target, whole, local), shown, written)
+            }
+            primitiveMapping = primitiveMap
             if (MAPPING_STAGES.contains(stage.name)) {
                 element = analysis.mapResultTypes.get(stage)
-                mapped = element ?: mappedType(stage, single, read)
+                mapped = element ?: mapType
                 read = element
             } else {
                 read = keptElement(stage, element, written) ?: read
@@ -5954,6 +5971,54 @@ class Generator(
             }
         }
         return if (terminal) sb.toString() else sb.append(".toList()").toString()
+    }
+
+    /** Whether later stages can read primitive numbers without changing object operations on their parameters. */
+    private fn primitiveMapTail(stages: List<Expr.Stage>, input: TypeRef) -> Boolean {
+        var read = input
+        for (stage in stages) {
+            if (stage.name == "sum") {
+                return true
+            }
+            val lambda = stage.lambda
+            val body = if (lambda == null) null else lambdaExpression(lambda.body)
+            if (stage.name != "map" || lambda == null || body == null ||
+                (lambda.params |> anyMatch { it.type != null }) || !primitiveArithmetic(body)) {
+                return false
+            }
+            val mapped = analysis.mapResultTypes.get(stage) ?: mappedType(stage, body, read)
+            if (mapped == null || mapped.nullable || !PRIMITIVE_MAPS.containsKey(mapped.name)) {
+                return false
+            }
+            read = mapped
+        }
+        return false
+    }
+
+    private fn primitiveArithmetic(expr: Expr) -> Boolean {
+        val pending = ArrayList<Expr>()
+        pending.add(expr)
+        while (!pending.isEmpty()) {
+            val value = withoutParens(pending.removeLast())
+            when (value) {
+                is Expr.Name, is Expr.Literal -> {}
+                is Expr.Unary -> {
+                    if (value.op != "+" && value.op != "-") {
+                        return false
+                    }
+                    pending.add(value.operand)
+                }
+                is Expr.Binary -> {
+                    if (!PIPE_ARITHMETIC.contains(value.op)) {
+                        return false
+                    }
+                    pending.add(value.left)
+                    pending.add(value.right)
+                }
+                else -> return false
+            }
+        }
+        return true
     }
 
     /**
