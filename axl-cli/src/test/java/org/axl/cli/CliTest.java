@@ -187,6 +187,29 @@ class CliTest {
     }
 
     @Test
+    void fixMigratesAParenthesizedIdentityCheckInEquals(@TempDir Path tmp) throws Exception {
+        String text = """
+                package app
+                class Key(val id: Int) {
+                    fn equals(other: Object?) -> Boolean {
+                        if (((this /* same object */)) == other) { return true }
+                        return other is Key && id == other.id
+                    }
+                    fn hashCode() -> Int = id
+                }
+                """;
+        Path file = Files.writeString(tmp.resolve("Key.axl"), text);
+        assertEquals(1, axl("fix", "--check", file.toString()), err.toString());
+        assertEquals(text, Files.readString(file));
+        assertEquals(0, axl("fix", file.toString()), err.toString());
+        assertEquals(text.replace(")) == other", ")) === other"), Files.readString(file));
+        assertEquals(0, axl("check", tmp.toString()), err.toString());
+        out.reset();
+        assertEquals(0, axl("fix", "--check", file.toString()), err.toString());
+        assertEquals("", out.toString());
+    }
+
+    @Test
     void fmtLeavesFilesWithSyntaxErrorsAndReportsThem(@TempDir Path tmp) throws Exception {
         Path broken = Files.writeString(tmp.resolve("Broken.axl"), "package app\nfn f( {\n");
         assertEquals(1, axl("fmt", broken.toString()));

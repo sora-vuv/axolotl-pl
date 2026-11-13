@@ -287,6 +287,27 @@ class RewritesTest {
     }
 
     @Test
+    void recognizesParenthesizedThisWithoutChangingItsCommentsOrOtherExpressions() {
+        String text = """
+                package app
+                class V(val n: Int) {
+                    fn equals(other: Object?) -> Boolean {
+                        if (((this /* same object */)) == other) { return true }
+                        if (other != (
+                            this // still this
+                        )) { return false }
+                        return (this.n) == 1 || (this.hashCode()) == 1
+                    }
+                    fn hashCode() -> Int = n
+                }
+                """;
+        List<Rewrites.Site> sites = Rewrites.findIdentity(text);
+        assertEquals(2, sites.size());
+        assertEquals(text.replace(")) == other", ")) === other").replace("other != (", "other !== ("),
+                Rewrites.apply(text, sites));
+    }
+
+    @Test
     void worksOnTextWithCharactersBeyondTheBasicPlane() {
         String text = wrap("    val smile = \"😀\"\n    return a.equals(b)");
         assertEquals(text.replace("a.equals(b)", "a == b"), Rewrites.apply(text, Rewrites.find(text, NAMES)));

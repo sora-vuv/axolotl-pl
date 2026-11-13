@@ -250,11 +250,27 @@ public final class Rewrites {
         }
         for (int i = 0; i < operators.size(); i++) {
             Token operator = operators.get(i);
-            boolean leftThis = i == 0 && operands.get(0).getText().equals("this");
+            boolean leftThis = i == 0 && isThis(operands.get(0));
             if ((operator.getType() == AxolotlParser.EQ || operator.getType() == AxolotlParser.NEQ)
-                    && (leftThis || operands.get(i + 1).getText().equals("this"))) {
+                    && (leftThis || isThis(operands.get(i + 1)))) {
                 sites.add(site(Kind.IDENTITY, "", operator, equality, end(operator), 0,
                         List.of(new Edit(end(operator) - 1, end(operator), operator.getText().substring(1) + "="))));
+            }
+        }
+    }
+
+    /** Follow only grammar wrappers and parentheses; member calls and operators are not `this`. */
+    private static boolean isThis(ParseTree node) {
+        while (true) {
+            if (node instanceof AxolotlParser.NamePrimaryContext name) {
+                return name.identifier().getText().equals("this");
+            }
+            if (node instanceof AxolotlParser.ParenPrimaryContext paren) {
+                node = paren.expression();
+            } else if (node.getChildCount() == 1) {
+                node = node.getChild(0);
+            } else {
+                return false;
             }
         }
     }

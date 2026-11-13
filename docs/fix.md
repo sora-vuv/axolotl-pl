@@ -37,6 +37,8 @@ comment inside is left alone.
 
 A file whose `equals` compares `this` with `==` does not compile, so that rewrite is made without the check of the
 Java; a file that still has errors afterwards is left unchanged.
+This also covers `this` in parentheses on either side, such as `(this) == other` or `other != ((this))`;
+the parentheses and any comments inside them stay in place.
 
 What stays is listed with its reason in the terms of the code (`--explain` also lists calls of a method named like a field):
 

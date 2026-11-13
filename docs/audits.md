@@ -57,3 +57,24 @@ compatibility, metadata/reflection/serialization behavior or source compatibilit
 The supplementary `javap` comparison is not a complete formal ABI check.
 No runtime fix was justified; deprecated Result delegates still stay until at
 least 0.5 as documented in [Upgrading](upgrading.md).
+
+## Round 65: source migration and parenthesized identity checks
+
+The two-module Gradle sample was extracted unchanged from the same 0.3.0
+release-preparation commit used above. The current plugin and runtime were
+resolved exclusively from this checkout's local test repository for Axolotl
+coordinates; external dependencies still used the sample's normal repositories.
+All ten historical project files were retained. The build, all four Java tests
+of the Axolotl core, and the application run succeeded with normal strict checks.
+The application printed `Ok[value=hello-axolotl]` and `error: missing title`.
+`axl fix --check` succeeded for both modules without changing source hashes.
+This checks that sample's migration, not every 0.3.0 project or a published
+artifact's identity.
+
+A separate migration probe found that `axl fix` missed `(this) == other` in
+`equals`: the compiler reported AXL001 and the fixer left the file unchanged.
+The fixer now follows parentheses around `this` on either side of `==` or `!=`,
+including nested parentheses and comments. It changes only the comparison
+operator; comparisons of members such as `(this.n)` are left alone. Regression
+coverage checks both syntactic recognition and the CLI sequence of dry run,
+rewrite, compilation and an unchanged second dry run.
