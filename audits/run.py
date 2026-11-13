@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and verify the round 60/61 applications with an installed CLI and JDK 21."""
+"""Build and verify the retained applications with an installed CLI and JDK 21."""
 import argparse
 import csv
 import gzip
@@ -12,6 +12,7 @@ import random
 import statistics
 import subprocess
 import zlib
+from route_checks import verify_routes
 
 
 def main():
@@ -38,7 +39,8 @@ def main():
         assert p.returncode == 0, f'{argv}: see {log}'
         return p.stdout
 
-    for name, main_class in [('sensors', 'SensorReport'), ('gzip', 'GzipCheck')]:
+    case_results = {}
+    for name, main_class in [('sensors', 'SensorReport'), ('gzip', 'GzipCheck'), ('routes', 'Routes')]:
         root = output/name
         root.mkdir()
         data = root/'data'
@@ -80,7 +82,7 @@ def main():
                 for key, expected in [('mean', statistics.mean(values)), ('median', statistics.median(values)), ('slope', slope)]:
                     assert abs(float(row[key])-expected) <= 0.00051, (row, key, expected)
             print('PASS sensors: errors/usage; six series, 145 readings match Python statistics')
-        else:
+        elif name == 'gzip':
             rng = random.Random(61)
             payloads = {'small.gz': b'hello gzip\n', 'empty.gz': b'', 'binary.gz': rng.randbytes(262145)}
             for file, payload in payloads.items():
@@ -106,12 +108,16 @@ def main():
                 assert run(*(data/file for file in mixed)) == expected_batch
             assert run(*(data/file for file in mixed * 8)) == expected_batch * 8
             print('PASS gzip: seven file cases/usage; five mixed batches; 64 virtual-thread tasks')
+        else:
+            case_results[name] = verify_routes(run, data)
+            print('PASS routes: ' + json.dumps(case_results[name]))
     def hashes(paths):
         return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(paths)}
 
     execute([java, '-version'], output/'java-version.log')
     evidence = {
         'commands': commands,
+        'case_results': case_results,
         'jdk': (output/'java-version.log').read_text(),
         'application_source_sha256': hashes(source.glob('*/src/audit/*.axl')),
         'cli_jar_sha256': hashes((cli/'lib').glob('*.jar')),

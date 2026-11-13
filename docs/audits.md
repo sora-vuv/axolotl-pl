@@ -99,3 +99,29 @@ launcher compiled and ran both a small probe and the retained
 `tests/conformance/hello/src/app/Main.axl` case with the expected output.
 This checks the local Linux app image, not installation of the Debian, macOS or
 Windows packages.
+
+## Round 68: shortest paths and a generic fallback
+
+The retained routes application parses directed weighted graphs and runs Dijkstra
+using JDK maps and a priority queue of data-class visits. An independent Python
+Bellman–Ford oracle checked 52 deterministic graphs, 101 source queries and 3,782
+node distances. Cases include zero-weight edges, cycles, duplicate edges,
+disconnected nodes, stale priority-queue entries and path totals above 32 bits.
+Fourteen malformed-input, missing-file, invalid-source and usage cases were also
+checked. This is a correctness audit, not a performance benchmark.
+
+It exposed a compiler defect in a typed initializer:
+`val outgoing: List<Edge> = map.get(node) ?: List.of()` failed when the map's
+values were `ArrayList<Edge>`. The generator forced the fallback to return an
+`ArrayList<Edge>` instead of the written `List<Edge>`. It now uses the written
+common type for a root `?:` in local/field initializers and returns. Without a
+written target it retains the existing inference behavior.
+
+Conformance coverage checks generated Java and output, nullable elements, a
+nullable result, map hits/misses, lazy fallback invocation and nested pipelines
+on either side of `?:`. An incompatible nullable-element source is still rejected.
+Additional regressions turn NullAway off and check both rejection and acceptance
+for nullable elements of lists, list subtypes and nested `Optional<List<...>>`.
+The own checker follows both alternatives as their common supertype, so an
+explicit Java type argument cannot erase their nullness.
+The portable runner in `audits/` replays all three retained application audits.

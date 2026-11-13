@@ -2874,22 +2874,23 @@ import org.axl.compiler.check.Whens;
      * A number on the right is passed as is, so that Java widens it to the type on the left. After
      * `?.` only when the left side is a temporary: Java could not infer the type of its Nulls.map.
      */
-    private String elvisCode(Expr.Elvis elvis, String left) {
+    private String elvisCode(Expr.Elvis elvis, String left, @Nullable TypeRef target) {
         final var right = elvis.right();
         final var leftType = typeOf(elvis.left());
         final var isNumber = Lifts.isNumber(right);
         final var number = isNumber && widens(right, leftType) && (!Chains.hasSafeStep(elvis.left()) || left.matches("\\$t\\d+"));
         final @Nullable String narrow = (isNumber ? NARROW_NUMBERS.get(nameOf(leftType)) : null);
         final var fallback = (number ? expr(right) : lambdaFallback(right, narrow));
-        final var witness = (number || narrow != null ? "" : elvisWitness(leftType, right));
+        final var witness = (number || narrow != null ? "" : elvisWitness(leftType, right, target));
         return joined("Nulls." + witness + "or(" + left, ", ", fallback, startLine(elvis.left()), startLine(right)) + ")";
     }
     private String leftAssociatedCode(Expr.Elvis e, boolean inLambda) {
+        final var target = (e.equals(storedValue) ? storedType : null);
         final var chain = leftAssociated(e);
         nestedValues += 1;
         final var left = exprIn(chain.left(), inLambda);
         nestedValues -= 1;
-        return elvisCode(chain, left);
+        return elvisCode(chain, left, target);
     }
     /**
      * `a ?: b ?: f()` as `(a ?: b) ?: f()`, which gives the same value. When only the last fallback has
@@ -2933,10 +2934,11 @@ import org.axl.compiler.check.Whens;
      * `Nulls.<String>or(...)`: NullAway infers the type of nested fallbacks again at every level, which
      * takes exponential time, and infers `requireNonNull` in a fallback as nullable.
      */
-    private String elvisWitness(@Nullable TypeRef leftType, Expr right) {
+    private String elvisWitness(@Nullable TypeRef leftType, Expr right, @Nullable TypeRef target) {
         final var rightType = typeOf(right);
         if (rightType == null && leftType != null && !leftType.args().isEmpty() && !leftType.name().equals("*")) {
-            return "<" + boxedType(new TypeRef(leftType.pos(), leftType.name(), leftType.args(), false, leftType.annotations())) + ">";
+            final var type = Nulls.or(target, () -> leftType);
+            return "<" + boxedType(new TypeRef(type.pos(), type.name(), type.args(), false, type.annotations())) + ">";
         }
         if (rightType == null || !rightType.args().isEmpty() || leftType == null || !rightType.name().equals(leftType.name())) {
             return "";
@@ -5309,15 +5311,16 @@ import org.axl.compiler.check.Whens;
         return new Lifted(comparison(b, left, compared(b, b.right(), b.left(), ops.get(1).code())), false);
     }
     private Lifted liftedElvis(int line, Expr.Elvis el) {
+        final var target = (el.equals(storedValue) ? storedType : null);
         if (Lifts.needed(el.right())) {
             return elvisChain(line, el, null);
         }
         if (Lifts.numberAfterSafeCall(el) && !Lifts.needed(el.left())) {
             final var temp = newTemp();
             em.line(line, "final var " + temp + " = " + expr(el.left()) + ";");
-            return new Lifted(elvisCode(el, temp), false);
+            return new Lifted(elvisCode(el, temp, target), false);
         }
-        return new Lifted(elvisCode(el, lifted(line, el.left()).code()), false);
+        return new Lifted(elvisCode(el, lifted(line, el.left()).code(), target), false);
     }
     private Lifted liftedParen(int line, Expr.Paren p) {
         final var inner = lifted(line, p.inner());

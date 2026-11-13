@@ -3017,23 +3017,24 @@ class Generator(
      * A number on the right is passed as is, so that Java widens it to the type on the left. After
      * `?.` only when the left side is a temporary: Java could not infer the type of its Nulls.map.
      */
-    private fn elvisCode(elvis: Expr.Elvis, left: String) -> String {
+    private fn elvisCode(elvis: Expr.Elvis, left: String, target: TypeRef?) -> String {
         val right = elvis.right
         val leftType = typeOf(elvis.left)
         val isNumber = Lifts.isNumber(right)
         val number = isNumber && widens(right, leftType) && (!Chains.hasSafeStep(elvis.left) || left.matches("\\$t\\d+"))
         val narrow: String? = if (isNumber) NARROW_NUMBERS.get(nameOf(leftType)) else null
         val fallback = if (number) expr(right) else lambdaFallback(right, narrow)
-        val witness = if (number || narrow != null) "" else elvisWitness(leftType, right)
+        val witness = if (number || narrow != null) "" else elvisWitness(leftType, right, target)
         return joined("Nulls." + witness + "or(" + left, ", ", fallback, startLine(elvis.left), startLine(right)) + ")"
     }
 
     private fn leftAssociatedCode(e: Expr.Elvis, inLambda: Boolean) -> String {
+        val target = if (e == storedValue) storedType else null
         val chain = leftAssociated(e)
         nestedValues += 1
         val left = exprIn(chain.left, inLambda)
         nestedValues -= 1
-        return elvisCode(chain, left)
+        return elvisCode(chain, left, target)
     }
 
     /**
@@ -3080,11 +3081,13 @@ class Generator(
      * `Nulls.<String>or(...)`: NullAway infers the type of nested fallbacks again at every level, which
      * takes exponential time, and infers `requireNonNull` in a fallback as nullable.
      */
-    private fn elvisWitness(leftType: TypeRef?, right: Expr) -> String {
+    private fn elvisWitness(leftType: TypeRef?, right: Expr, target: TypeRef?) -> String {
         val rightType = typeOf(right)
         // `m.get(k) ?: List.of()`: the fallback's type arguments come from the left side, which javac would not see.
         if (rightType == null && leftType != null && !leftType.args.isEmpty() && leftType.name != "*") {
-            return "<" + boxedType(TypeRef(leftType.pos, leftType.name, leftType.args, false, leftType.annotations)) + ">"
+            // A written result type may be wider: ArrayList<T>? ?: List.of() stored as List<T>.
+            val type = target ?: leftType
+            return "<" + boxedType(TypeRef(type.pos, type.name, type.args, false, type.annotations)) + ">"
         }
         if (rightType == null || !rightType.args.isEmpty() || leftType == null || rightType.name != leftType.name) {
             return ""
@@ -5514,15 +5517,16 @@ class Generator(
     }
 
     private fn liftedElvis(line: Int, el: Expr.Elvis) -> Lifted {
+        val target = if (el == storedValue) storedType else null
         if (Lifts.needed(el.right)) {
             return elvisChain(line, el, null)
         }
         if (Lifts.numberAfterSafeCall(el) && !Lifts.needed(el.left)) {
             val temp = newTemp()
             em.line(line, "final var " + temp + " = " + expr(el.left) + ";")
-            return Lifted(elvisCode(el, temp), false)
+            return Lifted(elvisCode(el, temp, target), false)
         }
-        return Lifted(elvisCode(el, lifted(line, el.left).code), false)
+        return Lifted(elvisCode(el, lifted(line, el.left).code, target), false)
     }
 
     private fn liftedParen(line: Int, p: Expr.Paren) -> Lifted {

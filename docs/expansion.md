@@ -32,6 +32,7 @@ always gives byte-for-byte the same output.
 | `a != b` | `!` before any of the above, or `a != b` where it is Java's |
 | `val x: String? = null` | `final @Nullable String x = null;` |
 | `a ?: b` | `Nulls.or(a, () -> b)` |
+| `val xs: List<T> = maybeArrayList ?: List.of()` | `final List<T> xs = Nulls.<List<T>>or(maybeArrayList, () -> List.of());` (the written common type also applies to field initializers and returns) |
 | `a ?: 0` (a number) | `Nulls.or(a, 0)`; after `?.`: `final var $t1 = Nulls.map(...); Nulls.or($t1, 0)` |
 | `a!!` | `java.util.Objects.requireNonNull(a)` |
 | `String.class`, `Int.class` | `String.class`, `Integer.class` |

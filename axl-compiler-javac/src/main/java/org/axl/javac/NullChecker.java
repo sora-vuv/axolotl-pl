@@ -2857,6 +2857,18 @@ final class NullChecker implements TaskListener {
             if (isRequireNonNull(method) && !args.isEmpty()) {
                 return shape(args.getFirst()).nonNull();
             }
+            if (method.getSimpleName().contentEquals("or") && isRuntime(method) && args.size() == 2
+                    && typeOf(call) instanceof DeclaredType resultType && !resultType.getTypeArguments().isEmpty()
+                    && resultType.asElement() instanceof TypeElement resultClass) {
+                // A generated type witness chooses the common Java type, not the nullness of its elements.
+                // Follow both alternatives as that type, including ArrayList<T> seen as List<T>.
+                Shape left = shapeAs(shape(args.getFirst()), typeOf(args.getFirst()), resultClass).nonNull();
+                ExpressionTree right = elvisFallback(call);
+                if (right == null && !(unwrap(args.get(1)) instanceof LambdaExpressionTree)) {
+                    right = args.get(1);
+                }
+                return right == null ? left : left.or(shapeAs(shape(right), typeOf(right), resultClass));
+            }
             if (receiver != null && isStream(receiver) && method.getSimpleName().contentEquals("collect")
                     && args.size() == 1 && collectsElements(args.getFirst())) {
                 return new Shape(false, List.of(shape(receiver).arg(0)));

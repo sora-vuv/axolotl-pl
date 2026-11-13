@@ -1,6 +1,7 @@
 package org.axl.javac;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +14,37 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class AxlBuildTest {
+
+    @Test
+    void keepsElvisElementNullnessWithoutNullAway(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"ArrayList<String?>?", "List<String>", "List.of()"},
+                new String[] {"List<String?>?", "List<String>", "List.of()"},
+                new String[] {"Optional<List<String?>>?", "Optional<List<String>>", "Optional.empty()"});
+        for (int i = 0; i < cases.size(); i++) {
+            String[] test = cases.get(i);
+            for (boolean allowed : List.of(false, true)) {
+                Path work = tmp.resolve(i + "-" + allowed);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                String target = allowed ? test[1].replace("String", "String?") : test[1];
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import java.util.ArrayList
+                        import java.util.List
+                        import java.util.Optional
+                        """ + "fn choose(xs: " + test[0] + ") -> " + target + " = xs ?: " + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(false).run();
+                if (allowed) {
+                    assertTrue(result.success(), result.diagnostics().toString());
+                } else {
+                    assertFalse(result.success(), test[0] + " must not lose its nullable elements");
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type argument")),
+                            result.diagnostics().toString());
+                }
+            }
+        }
+    }
 
     @Test
     void wordsWarningsInAxolotlTerms(@TempDir Path tmp) throws Exception {
