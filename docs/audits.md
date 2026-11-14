@@ -657,3 +657,48 @@ Gradle/Maven integrations and five library ports. All eight retained application
 passed with the installed CLI, and the strict MkDocs build passed. The runtime
 fixture matches ten output lines. A Java consumer also confirms the retained
 method-reference alias defect with a NullPointerException for the next round.
+
+## Round 87: structural nullability of method references
+
+The retained boundary probe allowed `holder::read` to expose a borrowed
+`List<String>` as `Supplier<List<String?>>`. A Java consumer inserted null through
+that supplier and then observed a NullPointerException through the original
+non-null list. Unbound and generic identity references had the same gap; a
+reference accepting `List<String>` could also receive nullable elements.
+
+Reference checks now compare nested parameter and result qualifiers, retaining
+receiver bindings and inferring method variables from descriptor inputs. Explicit
+bounds constrain those variables. Fresh generic factories and constructors keep
+available output inference; repeated variables in invariant output positions
+must agree. Vararg references check every expanded input. Binary parameter and result
+annotations use the classfile annotation reader. References passed to
+generic callback factories contribute their result qualifiers and inference
+markers, preserving fresh/borrowed and already-nullable distinctions.
+
+The new 33-case matrix runs 66 builds in both NullAway modes. The retained
+binary API matrix grows to 18 cases/36 builds, giving 314 focused builds across
+the seven callback/Result matrices. They cover bound/unbound/static references, generic identity,
+nullable input/output, invariant aliases, bounds, wildcard results, fresh
+factories/constructors, callback factories, expanded varargs and receiver type
+arguments. JSpecify jar controls exercise annotated callback contexts and
+referenced binary methods. A runtime fixture exercises valid references and
+nullable containers. Nullable scalar identity and nullable generic constructor
+references still encounter existing NullAway errors in the default mode; their
+controls record that limitation while testing our checks separately with
+NullAway disabled. The binary API also exposes an existing NullAway refusal of a
+generic JDK factory reference; an equivalent lambda supplies a working control. Polymorphic identity references now pass in both modes.
+
+A separate probe retains the next strict-Java boundary: an unannotated jar can
+still expose a null root or null list elements through a method reference typed
+as `Supplier<String>` or `Supplier<List<String>>`. A Java consumer confirms both
+leaks. This round checks declared structural qualifiers; platform-origin
+propagation through references remains a follow-up target.
+
+
+Validation: the final full local `check` passed (111 tasks, 7m45s), including
+746 conformance cases, all 40 AxlBuild tests, 274 LSP tests, bootstrap/fixpoint
+verification, Gradle/Maven integrations and five library ports. All eight
+retained applications passed with the final installed CLI; the strict MkDocs
+build passed. The runtime fixture matches eight output lines. Ten separate CLI
+replays reject the three original alias references with AXL102 and accept the
+fresh factory/constructor controls in both NullAway modes.

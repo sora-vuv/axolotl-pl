@@ -1474,18 +1474,26 @@ final class NullChecker implements TaskListener {
          * what it would return. Reports the first problem.
          */
         private void checkReference(MemberReferenceTree reference, ExecutableElement method) {
-            TypeMirror target = trees.getTypeMirror(getCurrentPath());
+            TypeMirror target = targetType(getCurrentPath());
+            if (target == null) { target = trees.getTypeMirror(getCurrentPath()); }
             if (!(target instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement iface)
                     || functionalMethod(iface) == null) {
                 return;
             }
             ExecutableElement sam = functionalMethod(iface);
+            ReferenceTypes referenceTypes = referenceTypes(reference, method);
             List<Origin> given = referenceArguments(declared, sam);
             List<? extends TypeMirror> passed = ((ExecutableType) types.asMemberOf(declared, sam)).getParameterTypes();
             boolean unbound = method.getKind() == ElementKind.METHOD && !method.getModifiers().contains(Modifier.STATIC)
                     && isTypeName(reference.getQualifierExpression());
             for (int i = 0; i < given.size(); i++) {
                 int index = unbound ? i - 1 : i;
+                if (index >= 0 && referenceTypes != null) {
+                    TypeMirror parameter = referenceParameter(method, index, passed.subList(unbound ? 1 : 0, passed.size()));
+                    if (parameter != null && (shapeOf(parameter, referenceTypes.bindings()).nullable()
+                            || parameter instanceof TypeVariable variable && nullableBound(variable))
+                            && rejectedCount(reference, method) <= index) { continue; }
+                }
                 boolean wrong = unbound && i == 0 ? checkReferenceReceiver(reference, given.get(i), passed.get(i), isNullMarked(iface))
                         : index < method.getParameters().size()
                         && checkReferenceParameter(reference, method, index, given.get(i), isNullMarked(iface));
@@ -1498,11 +1506,147 @@ final class NullChecker implements TaskListener {
             if (returned.getKind() == TypeKind.VOID || returned.getKind().isPrimitive()
                     || !absent && !PlatformValues.isNullable(method, method.getReturnType())
                     || resultMayBeNull(getCurrentPath(), iface, sam, returned)) {
+                checkReferenceStructure(reference, method, referenceTypes);
                 return;
             }
             report(reference, absent ? Origin.ABSENT : Origin.DECLARED, isNullMarked(iface), "`" + reference + "` may return null, but `"
                     + iface.getSimpleName() + "." + sam.getSimpleName() + "` returns `" + typeName(returned)
                     + "` here; use a lambda with `?:`");
+        }
+
+        /** The referenced declaration and the functional descriptor share inferred variables. */
+        private record ReferenceTypes(TypeMirror layout, Shape result, Shape inferred,
+                                      Map<Element, Shape> bindings, Map<Element, TypeMirror> layouts,
+                                      Set<Element> variables, ExecutableType descriptor) {}
+
+        private TypeMirror referenceParameter(ExecutableElement method, int index, List<? extends TypeMirror> inputs) {
+            if (method.getParameters().isEmpty()) { return null; }
+            int last = method.getParameters().size() - 1;
+            if (index > last && !method.isVarArgs()) { return null; }
+            int slot = Math.min(index, last);
+            TypeMirror parameter = trees.getPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
+                    : method.getParameters().get(slot).asType();
+            if (method.isVarArgs() && index >= last && parameter instanceof ArrayType array
+                    && (index >= inputs.size() || inputs.get(index).getKind() != TypeKind.ARRAY)) {
+                return array.getComponentType();
+            }
+            return parameter;
+        }
+
+        private ReferenceTypes referenceTypes(MemberReferenceTree reference, ExecutableElement method) {
+            TreePath path = TreePath.getPath(unit, reference);
+            TypeMirror context = path == null ? null : targetType(path);
+            TypeMirror target = context != null ? context : typeOf(reference);
+            if (!(target instanceof DeclaredType functional) || !(functional.asElement() instanceof TypeElement iface)
+                    || functionalMethod(iface) == null) { return null; }
+            ExecutableType descriptor = (ExecutableType) types.asMemberOf(functional, functionalMethod(iface));
+            boolean constructor = method.getKind() == ElementKind.CONSTRUCTOR;
+            boolean unbound = !constructor && !method.getModifiers().contains(Modifier.STATIC)
+                    && isTypeName(reference.getQualifierExpression());
+            TypeElement owner = (TypeElement) method.getEnclosingElement();
+            Set<Element> variables = new HashSet<>(method.getTypeParameters());
+            Map<Element, Shape> bound = new HashMap<>();
+            Map<Element, Shape> inferred = new HashMap<>();
+            Map<Element, TypeMirror> layouts = new HashMap<>();
+            if (constructor && reference.getQualifierExpression() instanceof IdentifierTree) {
+                variables.addAll(owner.getTypeParameters());
+            } else if (!method.getModifiers().contains(Modifier.STATIC)) {
+                TypeMirror receiver = unbound && !descriptor.getParameterTypes().isEmpty()
+                        ? descriptor.getParameterTypes().getFirst() : typeOf(reference.getQualifierExpression());
+                Shape receiverShape = unbound ? shapeOf(receiver, Map.of()) : shape(reference.getQualifierExpression());
+                bound.putAll(typeBindings(owner, shapeAs(receiverShape, receiver, owner)));
+                inferred.putAll(typeBindings(owner, Shape.NONE));
+                inferredLayouts(owner.asType(), receiver, new HashSet<>(owner.getTypeParameters()), layouts);
+            }
+            TypeMirror returned = constructor ? owner.asType() : trees.getPath(method) == null
+                    ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            inferredLayouts(returned, descriptor.getReturnType(), variables, layouts);
+            List<? extends TypeMirror> inputs = descriptor.getParameterTypes();
+            for (int i = unbound ? 1 : 0; i < inputs.size(); i++) {
+                TypeMirror parameter = referenceParameter(method, i - (unbound ? 1 : 0), inputs.subList(unbound ? 1 : 0, inputs.size()));
+                if (parameter == null) { continue; }
+                Map<Element, Shape> matched = new HashMap<>();
+                bind(parameter, shapeOf(inputs.get(i), Map.of()), inputs.get(i), matched);
+                matched.forEach((variable, value) -> { if (variables.contains(variable)) { bound.merge(variable, value, Shape::or); } });
+                bindInferredParts(parameter, Shape.NONE, true, variables, inferred);
+                inferredLayouts(parameter, inputs.get(i), variables, layouts);
+            }
+            for (Element variable : variables) {
+                Map<Element, Shape> limits = new HashMap<>(inferred);
+                limits.remove(variable);
+                Shape allowed = inferredDefault((TypeParameterElement) variable, variables, layouts, limits, new HashSet<>());
+                inferred.merge(variable, allowed, Shape::and);
+                if (!bound.containsKey(variable)) {
+                    TypeMirror upper = ((TypeVariable) variable.asType()).getUpperBound();
+                    bound.put(variable, shapeOf(upper, bound).nonNull());
+                }
+            }
+            if (context != null) {
+                Map<Element, Shape> constrained = new HashMap<>();
+                bindInferredParts(returned, shapeOf(descriptor.getReturnType(), Map.of()), true, variables, constrained);
+                constrained.forEach((variable, parts) -> inferred.merge(variable, parts, Shape::and));
+            }
+            TypeMirror layout = returned instanceof TypeVariable variable
+                    ? layouts.getOrDefault(variable.asElement(), declaredBound(returned)) : returned;
+            return new ReferenceTypes(layout, declaredShape(method, returned, bound), shapeOf(returned, inferred),
+                    bound, layouts, variables, descriptor);
+        }
+
+        private void checkReferenceStructure(MemberReferenceTree reference, ExecutableElement method, ReferenceTypes view) {
+            if (view == null) { return; }
+            boolean unbound = method.getKind() == ElementKind.METHOD && !method.getModifiers().contains(Modifier.STATIC)
+                    && isTypeName(reference.getQualifierExpression());
+            List<? extends TypeMirror> inputs = view.descriptor().getParameterTypes();
+            for (int i = unbound ? 1 : 0; i < inputs.size(); i++) {
+                TypeMirror parameter = referenceParameter(method, i - (unbound ? 1 : 0), inputs.subList(unbound ? 1 : 0, inputs.size()));
+                if (parameter == null) { continue; }
+                Shape actual = shapeOf(inputs.get(i), Map.of());
+                Shape wanted = shapeOf(parameter, view.bindings());
+                if (parameter instanceof DeclaredType type && type.asElement() instanceof TypeElement owner) {
+                    actual = shapeAs(actual, inputs.get(i), owner);
+                }
+                if (actual.nullable() && !wanted.nullable()
+                        || actual.losesQuestionMark(openWildcards(parameter, wanted))
+                        || actual.lacksQuestionMark(nullableRequirements(parameter, wanted), true)) {
+                    referenceMismatch(reference); return;
+                }
+            }
+            for (Element element : view.variables()) {
+                TypeParameterElement variable = (TypeParameterElement) element;
+                Shape actual = view.bindings().getOrDefault(variable, Shape.NONE);
+                for (TypeMirror bound : variable.getBounds()) {
+                    Shape wanted = shapeOf(bound, view.bindings());
+                    boolean nullable = wanted.nullable() || !isNullMarked(variable.getEnclosingElement()) && !nonNullAnnotated(bound);
+                    Shape seen = actual;
+                    if (bound instanceof DeclaredType type && type.asElement() instanceof TypeElement owner) {
+                        seen = shapeAs(actual, view.layouts().getOrDefault(variable, declaredBound(variable.asType())), owner);
+                    }
+                    if (actual.nullable() && !nullable || seen.losesQuestionMark(openWildcards(bound, wanted))
+                            || seen.lacksQuestionMark(nullableRequirements(bound, wanted), true)) {
+                        referenceMismatch(reference); return;
+                    }
+                }
+            }
+            TypeMirror result = lambdaResultType(TreePath.getPath(unit, reference));
+            if (result == null) { return; }
+            if (result.getKind() == TypeKind.VOID || result.getKind().isPrimitive()) { return; }
+            Shape actual = view.result();
+            Shape inferred = view.inferred();
+            if (result instanceof DeclaredType type && type.asElement() instanceof TypeElement owner) {
+                actual = shapeAs(actual, view.layout(), owner);
+                inferred = shapeAs(inferred, view.layout(), owner);
+            }
+            Shape wanted = shapeOf(result, Map.of());
+            if (actual.nullable() && !wanted.nullable()
+                    || actual.losesQuestionMark(openWildcards(result, wanted))
+                    || actual.lacksQuestionMark(nullableRequirements(result, wanted).fixedParts(inferred), true)) {
+                referenceMismatch(reference);
+            }
+        }
+
+        private void referenceMismatch(MemberReferenceTree reference) {
+            report(reference, Origin.HIDDEN, false, "the method reference changes type-argument nullability; "
+                    + "keep the parameter and result nullability or use a lambda that constructs the declared type");
         }
 
         /** Why each value a method reference is called with may be null, as for the parameters of a lambda. */
@@ -2130,6 +2274,20 @@ final class NullChecker implements TaskListener {
             }
             if (inner instanceof LambdaExpressionTree lambda) {
                 return inferredLambdaParts(lambda, target, depth + 1);
+            }
+            if (inner instanceof MemberReferenceTree reference && element(reference) instanceof ExecutableElement method
+                    && typeOf(reference) instanceof DeclaredType functional
+                    && functional.asElement() instanceof TypeElement iface && functionalMethod(iface) != null) {
+                ReferenceTypes view = referenceTypes(reference, method);
+                if (view == null) { return Shape.NONE; }
+                ExecutableType template = (ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface));
+                Map<Element, Shape> inferred = new HashMap<>();
+                Set<Element> variables = new HashSet<>(iface.getTypeParameters());
+                for (TypeMirror input : template.getParameterTypes()) {
+                    bindInferredParts(input, Shape.NONE, false, variables, inferred);
+                }
+                bindInferredParts(template.getReturnType(), view.inferred(), true, variables, inferred);
+                return shapeAs(shapeOf(iface.asType(), inferred), iface.asType(), target);
             }
             Element candidate = inner instanceof IdentifierTree ? element(inner) : null;
             TreePath parameter = candidate instanceof VariableElement ? trees.getPath(candidate) : null;
@@ -3429,7 +3587,13 @@ final class NullChecker implements TaskListener {
                     if (withLambdas && lambda.getBody() instanceof ExpressionTree body) {
                         bindResult(method, param, body, bound);
                     }
-                } else if (!(arg instanceof MemberReferenceTree)) {
+                } else if (arg instanceof MemberReferenceTree reference) {
+                    if (withLambdas && element(reference) instanceof ExecutableElement referenced) {
+                        ReferenceTypes view = referenceTypes(reference, referenced);
+                        TypeMirror result = functionResult(param);
+                        if (view != null && result != null) { bind(result, view.result(), view.layout(), bound); }
+                    }
+                } else {
                     bind(param, valueShape(arg), typeOf(arg), bound);
                 }
             }

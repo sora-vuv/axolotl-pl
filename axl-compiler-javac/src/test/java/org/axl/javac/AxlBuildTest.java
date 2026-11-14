@@ -19,6 +19,160 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void methodReferencesKeepStructuralNullability(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"repeated_result_variable", "AXL102", """
+                        fn value() -> Supplier<Function<String?, String>> = Function::identity
+                        """},
+                new String[] {"matching_repeated_result_variable", "ok", """
+                        fn value() -> Supplier<Function<String?, String?>> = Function::identity
+                        """},
+                new String[] {"bounded_factory", "AXL102", """
+                        fn singleton<T : Object>(value: T) -> List<T> = Collections.singletonList(value)
+                        fn value() -> Function<String, List<String?>> = Main::singleton
+                        """},
+                new String[] {"bound_result", "AXL102", """
+                        class Holder(val values: List<String>) { fn read() -> List<String> = values }
+                        fn value(holder: Holder) -> Supplier<List<String?>> = holder::read
+                        """},
+                new String[] {"unbound_result", "AXL102", """
+                        class Holder(val values: List<String>) { fn read() -> List<String> = values }
+                        fn value() -> Function<Holder, List<String?>> = Holder::read
+                        """},
+                new String[] {"fixed_result", "AXL102", """
+                        fn fixed() -> List<String> = ArrayList<String>()
+                        fn value() -> Supplier<List<String?>> = Main::fixed
+                        """},
+                new String[] {"generic_result", "AXL102", """
+                        fn identity<T>(values: List<T>) -> List<T> = values
+                        fn value() -> Function<List<String>, List<String?>> = Main::identity
+                        """},
+                new String[] {"nullable_input", "AXL102", """
+                        fn length(values: List<String>) -> Int = values.getFirst().length()
+                        fn value() -> ToIntFunction<List<String?>> = Main::length
+                        """},
+                new String[] {"invariant_input", "AXL102", """
+                        fn add(values: List<String?>) -> Int { values.add(null); return values.size() }
+                        fn value() -> ToIntFunction<List<String>> = Main::add
+                        """},
+                new String[] {"generic_input", "ok", """
+                        fn size<T>(values: List<T>) -> Int = values.size()
+                        fn value() -> ToIntFunction<List<String?>> = Main::size
+                        """},
+                new String[] {"bounded_input", "AXL102", """
+                        fn size<T : Object>(values: List<T>) -> Int = values.size()
+                        fn value() -> ToIntFunction<List<String?>> = Main::size
+                        """},
+                new String[] {"nested_bound_input", "AXL102", """
+                        fn size<T : List<String?>>(values: List<T>) -> Int = values.size()
+                        fn value() -> ToIntFunction<List<List<String>>> = Main::size
+                        """},
+                new String[] {"matching_bound_input", "ok", """
+                        fn size<T : List<String?>>(values: List<T>) -> Int = values.size()
+                        fn value() -> ToIntFunction<List<List<String?>>> = Main::size
+                        """},
+                new String[] {"nullable_result", "ok", """
+                        class Holder(val values: List<String?>) { fn read() -> List<String?> = values }
+                        fn value(holder: Holder) -> Supplier<List<String?>?> = holder::read
+                        """},
+                new String[] {"lost_result", "AXL102", """
+                        class Holder(val values: List<String?>) { fn read() -> List<String?> = values }
+                        fn value(holder: Holder) -> Supplier<List<String>> = holder::read
+                        """},
+                new String[] {"wildcard_result", "ok", """
+                        class Holder(val values: List<String>) { fn read() -> List<String> = values }
+                        fn value(holder: Holder) -> Supplier<List<*>?> = holder::read
+                        """},
+                new String[] {"factory", "ok", """
+                        fn value() -> Supplier<List<List<String?>>> = Collections::emptyList
+                        """},
+                new String[] {"scalar_factory", "ok", """
+                        fn value() -> Function<String, List<String?>> = Collections::singletonList
+                        """},
+                new String[] {"nullable_scalar_factory", "ok", """
+                        fn value() -> Function<String?, List<String?>> = Collections::singletonList
+                        """},
+                new String[] {"constructor", "ok", """
+                        fn value() -> Supplier<List<String?>> = ArrayList::new
+                        """},
+                new String[] {"nullable_constructor", "ok", """
+                        class Box<T>(val value: T)
+                        fn value() -> Function<String?, Box<String?>> = Box::new
+                        """},
+                new String[] {"bounded_constructor", "AXL102", """
+                        class Box<T : Object>(val value: T)
+                        fn value() -> Function<String?, Box<String?>> = Box::new
+                        """},
+                new String[] {"root_identity", "ok", """
+                        fn identity<T>(value: T) -> T = value
+                        fn value() -> Function<String?, String?> = Main::identity
+                        """},
+                new String[] {"lost_root_identity", "AXL102", """
+                        fn identity<T>(value: T) -> T = value
+                        fn value() -> Function<String?, String> = Main::identity
+                        """},
+                new String[] {"polymorphic_identity", "ok", """
+                        fn identity<T>(value: T) -> T = value
+                        fn value<U>() -> Function<U, U> = Main::identity
+                        """},
+                new String[] {"factory_callback", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> = { -> from(Collections::emptyList) }
+                        """},
+                new String[] {"matching_callback", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        class Holder(val values: List<String?>) { fn read() -> List<String?> = values }
+                        fn value(holder: Holder) -> Supplier<List<String?>> = { -> from(holder::read) }
+                        """},
+                new String[] {"borrowed_callback", "AXL102", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        class Holder(val values: List<String>) { fn read() -> List<String> = values }
+                        fn value(holder: Holder) -> Supplier<List<String?>> = { -> from(holder::read) }
+                        """},
+                new String[] {"varargs", "ok", """
+                        fn size<T>(vararg values: T) -> Int = values.size()
+                        fn value() -> ToIntFunction<String?> = Main::size
+                        """},
+                new String[] {"varargs_extra", "AXL102", """
+                        fn size(vararg values: String) -> Int = values.size()
+                        fn value() -> ToIntBiFunction<String, String?> = Main::size
+                        """},
+                new String[] {"varargs_nullable", "ok", """
+                        fn size(vararg values: String?) -> Int = values.size()
+                        fn value() -> ToIntBiFunction<String?, String?> = Main::size
+                        """},
+                new String[] {"receiver_binding", "AXL102", """
+                        class Holder<T>(val values: List<T>) { fn read() -> List<T> = values }
+                        fn value(holder: Holder<String>) -> Supplier<List<String?>> = holder::read
+                        """},
+                new String[] {"receiver_nullable_binding", "ok", """
+                        class Holder<T>(val values: List<T>) { fn read() -> List<T> = values }
+                        fn value(holder: Holder<String?>) -> Supplier<List<String?>> = holder::read
+                        """});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\nimport java.util.Collections\nimport java.util.List\nimport java.util.ArrayList\nimport java.util.function.Function\nimport java.util.function.Supplier\nimport java.util.function.ToIntFunction\nimport java.util.function.ToIntBiFunction\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                // NullAway still rejects these nullable generic references before our checker runs.
+                if (nullAway && List.of("nullable_constructor", "root_identity").contains(test[0])) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().name().equals("JAVAC")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1]) || nullAway && d.code().name().equals("JAVAC"))),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void genericCallbacksKeepContextInferenceForFreshResults(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"supplier", "ok", """
@@ -178,11 +332,19 @@ class AxlBuildTest {
                 package app;
                 import java.util.List;
                 import java.util.function.Function;
+                import java.util.function.Supplier;
+                import java.util.function.ToIntFunction;
                 import org.jspecify.annotations.NullMarked;
                 import org.jspecify.annotations.Nullable;
                 @NullMarked public final class CallbackApi {
                     public CallbackApi(Function<Exception, @Nullable List<@Nullable String>> callback) { }
                     public int size() { return 1; }
+                    public static List<String> fixed() { return List.of("text"); }
+                    public static List<@Nullable String> nullable() { return new java.util.ArrayList<>(); }
+                    public static int accepting(List<@Nullable String> values) { values.add(null); return values.size(); }
+                    public static int rejecting(List<String> values) { return values.getFirst().length(); }
+                    public static int supply(Supplier<List<@Nullable String>> callback) { return callback.get().size(); }
+                    public static int input(ToIntFunction<List<@Nullable String>> callback) { return callback.applyAsInt(nullable()); }
                     public static int take(Function<Exception, @Nullable List<@Nullable String>> callback) { return 1; }
                     public static int covariant(Function<? super Exception, ? extends @Nullable List<@Nullable String>> callback) { return 1; }
                     public static class Outer {
@@ -207,6 +369,12 @@ class AxlBuildTest {
             }
         }
         List<String[]> cases = List.of(
+                new String[] {"reference_fixed", "AXL102", "CallbackApi.supply(CallbackApi::fixed)"},
+                new String[] {"reference_nullable", "ok", "CallbackApi.supply(CallbackApi::nullable)"},
+                new String[] {"reference_factory", "ok", "CallbackApi.supply(Collections::emptyList)"},
+                new String[] {"reference_factory_lambda", "ok", "CallbackApi.supply({ -> Collections.emptyList() })"},
+                new String[] {"reference_rejecting", "AXL102", "CallbackApi.input(CallbackApi::rejecting)"},
+                new String[] {"reference_accepting", "ok", "CallbackApi.input(CallbackApi::accepting)"},
                 new String[] {"constructor_alias", "AXL102", "CallbackApi({ _ -> values }).size()"},
                 new String[] {"constructor_fresh", "ok", "CallbackApi({ _ -> Collections.singletonList(\"text\") }).size()"},
                 new String[] {"nested_alias", "AXL102", "CallbackApi.nested({ _ -> values })"},
@@ -229,11 +397,16 @@ class AxlBuildTest {
                         + "fn value(values: " + valueType + ") -> Int = " + test[2] + "\n");
                 AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
                         .classpath(List.of(library)).nullChecks(nullAway).run();
-                if (test[1].equals("ok")) {
+                // NullAway does not infer this JDK factory reference's nullable output at a binary API call.
+                if (nullAway && test[0].equals("reference_factory")) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().name().equals("JAVAC")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
                     assertTrue(result.success(), test[0] + ": " + result.diagnostics());
                 } else {
                     assertFalse(result.success(), test[0]);
-                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1]) || nullAway && test[0].startsWith("reference_") && d.code().name().equals("JAVAC"))),
                             test[0] + ": " + result.diagnostics());
                 }
             }

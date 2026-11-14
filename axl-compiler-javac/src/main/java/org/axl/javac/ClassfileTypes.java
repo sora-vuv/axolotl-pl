@@ -16,12 +16,19 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Types;
 
-/** javac 21 retains binary parameter type annotations on the method, but can omit them from its parameter mirrors. */
+/** javac 21 retains binary type annotations on the method, but can omit them from its type mirrors. */
 final class ClassfileTypes {
     private ClassfileTypes() {}
 
     static TypeMirror parameter(ExecutableElement method, int index, Types types) {
-        TypeMirror parameter = method.getParameters().get(index).asType();
+        return methodType(method, method.getParameters().get(index).asType(), TargetType.METHOD_FORMAL_PARAMETER, index, types);
+    }
+
+    static TypeMirror returned(ExecutableElement method, Types types) {
+        return methodType(method, method.getReturnType(), TargetType.METHOD_RETURN, -1, types);
+    }
+
+    private static TypeMirror methodType(ExecutableElement method, TypeMirror parameter, TargetType target, int index, Types types) {
         boolean available = ModuleLayer.boot().findModule("jdk.compiler")
                 .map(module -> module.isExported("com.sun.tools.javac.code", ClassfileTypes.class.getModule())
                         && module.isExported("com.sun.tools.javac.util", ClassfileTypes.class.getModule())).orElse(false);
@@ -29,7 +36,7 @@ final class ClassfileTypes {
             return parameter;
         }
         for (Attribute.TypeCompound annotation : symbol.getRawTypeAttributes()) {
-            if (annotation.position.type == TargetType.METHOD_FORMAL_PARAMETER && annotation.position.parameter_index == index) {
+            if (annotation.position.type == target && (target != TargetType.METHOD_FORMAL_PARAMETER || annotation.position.parameter_index == index)) {
                 parameter = annotated(parameter, new ArrayList<>(annotation.position.location), annotation, types);
             }
         }
