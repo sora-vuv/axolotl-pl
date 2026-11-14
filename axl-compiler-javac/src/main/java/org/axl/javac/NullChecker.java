@@ -1417,7 +1417,7 @@ final class NullChecker implements TaskListener {
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
             if (method.getEnclosingElement() instanceof TypeElement owner) { variables.addAll(owner.getTypeParameters()); }
             for (int i = 0; i < arguments.size(); i++) {
-                TypeMirror parameter = elementParameterType(method, i, arguments);
+                TypeMirror parameter = restoredElementParameterType(method, i, arguments);
                 if (!(parameter instanceof DeclaredType formal) || !(formal.asElement() instanceof TypeElement iface)
                         || !elements.isFunctionalInterface(iface)) { continue; }
                 ExecutableType sam = (ExecutableType) types.asMemberOf(formal, functionalMethod(iface));
@@ -3211,9 +3211,10 @@ final class NullChecker implements TaskListener {
             Map<Element, Shape> open = openTypeVariables(method);
             for (int i = 0; i < Math.min(checkedCount, args.size()); i++) {
                 VariableElement param = params.get(i);
-                checkValue(args.get(i), param.asType(), param, true, "the parameter `" + param.getSimpleName() + "` does not accept null");
+                TypeMirror type = restoredFixedParameterType(method, i);
+                checkValue(args.get(i), type, param, true, "the parameter `" + param.getSimpleName() + "` does not accept null");
                 // javac infers `Arrays.asList("a", null)` from the parameter, which drops the `?` NullAway would see.
-                checkTypeArguments(args.get(i), param.asType(), open, "the parameter `" + param.getSimpleName() + "`");
+                checkTypeArguments(args.get(i), type, open, "the parameter `" + param.getSimpleName() + "`");
             }
         }
 
@@ -3258,6 +3259,7 @@ final class NullChecker implements TaskListener {
         private void checkTypeArgumentParameters(Map<Element, Shape> bindings, DeclaredType owner, ExecutableElement method,
                                                  List<? extends ExpressionTree> args) {
             if (!(method.getEnclosingElement() instanceof TypeElement type) || isNullMarked(type)
+                    || isNullMarked(method) && method.getParameters().stream().noneMatch(p -> deferredFunctionalParameter(p.asType()))
                     || isOneOf(method, NULL_ARGUMENT_ALLOWED) || method.getParameters().isEmpty()) {
                 return;
             }
@@ -3379,6 +3381,44 @@ final class NullChecker implements TaskListener {
             boolean element = method.isVarArgs() && index >= method.getParameters().size() - 1
                     && type instanceof ArrayType && !(typeOf(args.get(index)) instanceof ArrayType);
             return element ? ((ArrayType) type).getComponentType() : type;
+        }
+
+        private boolean containsFunctionalType(TypeMirror type) {
+            if (type instanceof ArrayType array) { return containsFunctionalType(array.getComponentType()); }
+            if (type instanceof WildcardType wildcard) {
+                return containsFunctionalType(wildcard.getExtendsBound()) || containsFunctionalType(wildcard.getSuperBound());
+            }
+            return type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement iface
+                    && (elements.isFunctionalInterface(iface) || declared.getTypeArguments().stream().anyMatch(this::containsFunctionalType));
+        }
+
+        private boolean deferredFunctionalParameter(TypeMirror type) {
+            if (type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement iface
+                    && elements.isFunctionalInterface(iface)) { return openFunctionalInput(type, Map.of()); }
+            return containsFunctionalType(type);
+        }
+
+        private TypeMirror restoredFixedParameterType(ExecutableElement method, int slot) {
+            TypeMirror raw = method.getParameters().get(slot).asType();
+            if (trees.getPath(method) != null) { return raw; }
+            TypeMirror restored = ClassfileTypes.parameter(method, slot, types);
+            // Unsupported functional containers/bounds must not lose an existing rejection.
+            return deferredFunctionalParameter(restored) ? raw : restored;
+        }
+
+        /** Preserve binary input annotations without changing the general call-inference path. */
+        private TypeMirror restoredElementParameterType(ExecutableElement method, int index, List<? extends ExpressionTree> args) {
+            if (trees.getPath(method) != null || method.getParameters().isEmpty()
+                    || index >= method.getParameters().size() && !method.isVarArgs()) {
+                return elementParameterType(method, index, args);
+            }
+            int slot = Math.min(index, method.getParameters().size() - 1);
+            TypeMirror type = ClassfileTypes.parameter(method, slot, types);
+            if (method.isVarArgs() && index >= method.getParameters().size() - 1
+                    && type instanceof ArrayType array && !(typeOf(args.get(index)) instanceof ArrayType)) {
+                type = array.getComponentType();
+            }
+            return deferredFunctionalParameter(type) ? elementParameterType(method, index, args) : type;
         }
 
         /** `"abc".concat(x)`, `TreeMap.get(x)` and `List.of("a").contains(x)` throw on null. */
@@ -3576,7 +3616,7 @@ final class NullChecker implements TaskListener {
         private void checkValue(ExpressionTree value, TypeMirror type, Element declaration, boolean nullAwayChecks, String why) {
             if (type.getKind().isPrimitive()) {
                 checkUnboxing(value, nullAwayChecks);
-            } else if (type.getKind() != TypeKind.VOID && !PlatformValues.isNullable(declaration, type) && !openTypeVariable(type)) {
+            } else if (type.getKind() != TypeKind.VOID && !PlatformValues.isNullable(declaration, type) && (!openTypeVariable(type) || nonNullAnnotated(type))) {
                 reportValue(value, value, nullAwayChecks, ", but " + why);
             }
         }

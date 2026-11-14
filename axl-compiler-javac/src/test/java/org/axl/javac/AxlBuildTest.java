@@ -19,6 +19,115 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void binaryParameterContractsKeepTypeUseQualifiers(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.List;
+                import java.util.function.Function;
+                import org.jspecify.annotations.*;
+                @NullMarked public class CallbackApi {
+                    public CallbackApi(Function<@Nullable String,String> f) { f.apply(null); }
+                    public static <T extends @Nullable Object> Function<@Nullable String,T> nullable(T value) { return ignored -> value; }
+                    public static <T extends @Nullable Object> Function<@NonNull String,T> strict(T value) { return text -> { text.trim(); return value; }; }
+                    public static String take(Function<@Nullable String,String> f) { return f.apply(null); }
+                    public String member(Function<@Nullable String,String> f) { return f.apply(null); }
+                    public static <T extends @Nullable Object> T generic(Function<@Nullable String,T> f) { return f.apply(null); }
+                    public static String nested(List<@Nullable String> values) { return String.valueOf(values.size()); }
+                    @SafeVarargs public static String spread(Function<@Nullable String,String>... values) { return values[0].apply(null); }
+                    public static <T extends @Nullable Object> @NonNull T nn(@NonNull T value) { return value; }
+                    public static <T extends @Nullable Object> @Nullable T maybe(@Nullable T value) { return value; }
+                    @NullUnmarked public static <T> Function<String,T> unknownCallback(T value) { return text -> { text.trim(); return value; }; }
+                    public static String nestedCallback(List<Function<@Nullable String,String>> values) { return values.get(0).apply(null); }
+                    @NullUnmarked public static String unknown() { return null; }
+                    @NullUnmarked public static String unmarked(Function<@Nullable String,String> f) { return f.apply(null); }
+                    public static class Child extends CallbackApi { public Child() { super(ignored -> "child"); } }
+                    @NullUnmarked public static class MethodApi {
+                        @NullMarked public static String take(Function<@Nullable String,String> f) { return f.apply(null); }
+                        @NullMarked public static String wildcard(Function<? super @Nullable String,String> f) { return f.apply(null); }
+                        @NullMarked @SafeVarargs public static String wildcardSpread(Function<? super @Nullable String,String>... f) { return f[0].apply(null); }
+                        @NullMarked public static String nestedCallback(List<Function<? super @Nullable String,String>> f) { return f.get(0).apply(null); }
+                    }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"direct", "ok", "return CallbackApi.take(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"member", "ok", "return api.member(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"constructor", "ok", "val made = CallbackApi(CallbackApi.nullable(\"x\")!!); return \"made\""},
+                new String[] {"inherited", "ok", "return child.member(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"alias", "ok", "val cb = CallbackApi.nullable(\"x\")!!; val alias = cb; return CallbackApi.take(alias)"},
+                new String[] {"named", "ok", "return CallbackApi.take(named)"},
+                new String[] {"conditional", "ok", "val cb = CallbackApi.nullable(\"x\")!!; return CallbackApi.take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"strict", "AXL102", "return CallbackApi.take(CallbackApi.strict(\"x\")!!)"},
+                new String[] {"strict_alias", "AXL102", "val cb = CallbackApi.strict(\"x\")!!; return CallbackApi.take(cb)"},
+                new String[] {"strict_named", "AXL102", "return CallbackApi.take(strict)"},
+                new String[] {"strict_constructor", "AXL102", "val made = CallbackApi(CallbackApi.strict(\"x\")!!); return \"made\""},
+                new String[] {"strict_member", "AXL102", "return api.member(strict)"},
+                new String[] {"spread", "ok", "return CallbackApi.spread(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"spread_many", "ok", "return CallbackApi.spread(CallbackApi.nullable(\"a\")!!, CallbackApi.nullable(\"b\")!!)"},
+                new String[] {"spread_strict", "AXL102", "return CallbackApi.spread(CallbackApi.strict(\"x\")!!)"},
+                new String[] {"spread_second_strict", "AXL102", "return CallbackApi.spread(CallbackApi.nullable(\"x\")!!, CallbackApi.strict(\"x\")!!)"},
+                new String[] {"spread_named", "ok", "return CallbackApi.spread(named)"},
+                new String[] {"spread_named_strict", "AXL102", "return CallbackApi.spread(strict)"},
+                new String[] {"generic_nullable", "nullaway_ok", "return CallbackApi.generic(CallbackApi.nullable(input)!!)"},
+                new String[] {"generic_nonnull", "nullaway_ok", "return CallbackApi.generic(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"nested", "ok", "return CallbackApi.nested(values)"},
+                new String[] {"nonnull_T", "ok", "return CallbackApi.nn(\"x\")"},
+                new String[] {"nonnull_T_nullable", "nullaway_only", "return CallbackApi.nn(input)"},
+                new String[] {"nonnull_T_asserted", "ok", "return CallbackApi.nn(input!!)"},
+                new String[] {"nullable_T", "ok", "return CallbackApi.maybe(input)"},
+                new String[] {"method_marked", "ok", "return CallbackApi.MethodApi.take(named)"},
+                new String[] {"method_marked_factory", "ok", "return CallbackApi.MethodApi.take(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"method_marked_strict", "AXL102", "return CallbackApi.MethodApi.take(strict)"},
+                new String[] {"unmarked_override", "ok", "return CallbackApi.unmarked(named)!!"},
+                new String[] {"wildcard_nullable_control", "nullaway_ok", "return CallbackApi.MethodApi.wildcard(named)"},
+                new String[] {"nonnull_T_unknown", "AXL104", "return CallbackApi.nn(CallbackApi.unknown())"},
+                new String[] {"generic_identity", "own_ok", "return CallbackApi.generic(Function.identity())"},
+                new String[] {"wildcard_unknown", "own_reject", "return CallbackApi.MethodApi.wildcard(CallbackApi.unknownCallback(\"x\")!!)"},
+                new String[] {"wildcard_spread_unknown", "own_reject", "return CallbackApi.MethodApi.wildcardSpread(CallbackApi.unknownCallback(\"x\")!!)"},
+                new String[] {"nested_callback_unknown", "own_reject", "return CallbackApi.nestedCallback(List.of(CallbackApi.unknownCallback(\"x\")!!))"},
+                new String[] {"nested_wildcard_callback_unknown", "own_reject", "return CallbackApi.MethodApi.nestedCallback(List.of(CallbackApi.unknownCallback(\"x\")!!))"},
+                new String[] {"source", "ok", "return source(named)"},
+                new String[] {"source_strict", "AXL102", "return source(strict)"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.CallbackApi
+                        import java.util.List
+                        import java.util.function.Function
+                        fn source(callback: Function<String?,String>) -> String = callback.apply(null)!!
+                        fn value(api: CallbackApi, child: CallbackApi.Child, named: Function<String?,String>, strict: Function<String,String>, input: String?, values: List<String?>, flag: Boolean) -> String? {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (test[1].equals("ok") || test[1].equals("nullaway_only") && !nullAway || test[1].equals("nullaway_ok") && nullAway
+                        || test[1].equals("own_ok") && !nullAway || test[1].equals("own_reject") && nullAway) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1].startsWith("nullaway_") || test[1].equals("own_ok") ? "AXL102" : test[1].equals("own_reject") ? "AXL104" : test[1])
+                            || nullAway && d.code().name().equals("JAVAC"))), test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void concreteCallbackConsumersRequireAcceptedInputs(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("CallbackApi.java");

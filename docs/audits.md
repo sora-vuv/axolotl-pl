@@ -1375,3 +1375,78 @@ failed the conditional factory-alias regression before its model was added;
 it is not counted as a successful full check. All eight application audits
 passed again under `round98-retained-applications-final`; MkDocs strict build
 passed. No hosted CI result is claimed.
+
+## Round 99: binary parameter type-use contracts
+
+Java 21 retains some binary TYPE_USE annotations on method symbols while
+omitting them from parameter type mirrors. Existing `ClassfileTypes.parameter`
+restores those annotations, including nested SAM inputs, but ordinary argument
+checking and stored-callback formal selection still read the raw mirrors. Safe
+nullable callbacks passed to a Java consumer could therefore fail AXL102 with
+NullAway disabled, while default mode accepted them.
+
+Argument checking now uses restored fixed binary formals for root values and
+nested type arguments. Stored-callback selection uses a separate restored formal helper that preserves
+varargs array-versus-element selection. Source formals and general call
+inference remain on their existing path. Method-level `@NullMarked` consumers
+with closed SAM inputs no longer undergo a second unannotated-Java check merely
+because their owner is unmarked; the old owner exemption is retained, including
+`@NullUnmarked` override behavior.
+
+Explicit `@NonNull T` is honored by root value checking even when T has a nullable
+upper bound. Astra reproduced a default-mode NPE from an unknown Java value
+passed to such a binary parameter; the restored contract now rejects AXL104.
+Ordinary declared-nullable root arguments remain delegated to NullAway: the
+supplemental-only mode's pre-existing acceptance is an explicit control, not a
+claim of complete checking without NullAway.
+
+Astra found a material intermediate regression: restoring a wildcard's nullable
+lower bound removed an existing supplemental AXL104, while the input checker
+still skipped open functional inputs. The formerly rejected program then
+compiled and threw NPE. Restoration is deferred for open SAM parameters,
+including varargs arrays/components. The new method-level exemption likewise
+leaves open-SAM methods on their previous path. Full lower-bound invocation
+validation is a separate round, rather than weakening an old rejection here.
+The same issue affected a callback nested inside a source-built `List.of(...)`:
+restoring the binary nested functional contract removed the old supplemental
+AXL104 before recursive SAM input validation existed. Nonfunctional containers
+with nested functional types therefore also defer restoration and the new
+method-level exemption. Direct closed SAMs and expanded closed-SAM varargs keep
+the supported path. Retained controls protect these old rejections.
+
+Restoring the generic conditional input-constraint path fixed a nullable factory
+but falsely rejected a previously valid generic identity callback. That change
+was reverted: generic callback constraint inference keeps its previous path, and
+the known nullable-factory supplemental false rejection remains an explicit
+control for separate work.
+
+The retained actual-JAR matrix adds 38 cases/76 builds, bringing the focused
+callback/Result matrices to 1,031 builds. It covers direct/member/constructor and
+inherited consumers, aliases, conditional callbacks, known generic nullable-result limitations,
+varargs positions, strict input negatives, explicit type-variable annotations,
+Java platform roots, source equivalents and null-marked/unmarked scopes. The
+runtime fixture packages its Java API as a real jar and checks seven exact lines;
+standalone default-mode compilation and execution also passed.
+
+Direct Astra research compared the frozen round-98 CLI with successive
+candidates and inspected javac's restored mirrors without changing
+`ClassfileTypes`. Claude Code integration is unavailable, so the explicitly
+authorized direct Astra fallback is used.
+
+Final independent Astra review approved NullChecker blob
+`3bc7a2772a5367b762508e7e9198bf3c5607dd43`. Its final 12 additional builds
+verified that both nested `List.of` callback holes retain supplemental AXL104,
+while fixed SAMs, ordinary nullable lists and expanded fixed-SAM varargs pass.
+The preceding focused 60 builds covered wildcard-varargs rejections, generic
+identity preservation, null-marked scope controls, the non-null platform root,
+and JDK/source compatibility; four exact-output runtime positives passed. No
+remaining material blocker was found in the scoped implementation.
+
+Final local `check` passed all 111 tasks in 9m28s: 52 AxlBuild tests,
+758 conformance cases, bootstrap/fixpoint and self-host checks, IDE integrations,
+Gradle TestKit, Maven and all five library ports. The preliminary full invocation
+was deliberately cancelled before scope corrections and is not counted as a
+successful run. All eight application audits passed again with the final scoped
+CLI under `round99-retained-applications-scoped-final`; the standalone Java-JAR
+runtime matched seven lines and its generated Java golden. MkDocs strict build
+passed. No hosted CI result is claimed.

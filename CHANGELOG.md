@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Fixed binary Java callback parameters retain their type-use annotations in argument checks, including constructors, inherited calls and varargs. Explicit `@NonNull T` rejects unknown Java values at the call boundary. Open wildcard SAM contracts and containers of callbacks keep their previous path pending recursive input validation.
+
 - Concrete callback consumers reject stored Java callbacks that cannot accept their nullable inputs. Known nullable-accepting comparator and equality factories retain their behavior; identity factories must preserve input/result nullability together. Stable local aliases retain these factory facts without changing general generic inference.
 
 - Stable inferred callbacks retain binary nullable and `@NonNull T` qualifiers through assertions and aliases. Callback contracts are saved when the value is created, so later changes to captured variables cannot erase nullable results or invent new ones. Unknown Java inputs remain untrusted; existing pipe and reassigned-variable checking keep their previous behavior.

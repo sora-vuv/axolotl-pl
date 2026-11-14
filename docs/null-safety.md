@@ -46,6 +46,14 @@ JDK factories `Comparator.nullsFirst`, `Comparator.nullsLast` and
 These facts follow non-null assertions and stable local aliases; wildcard input
 contracts retain their existing checking path.
 
+Fixed binary Java callback parameters retain their declared type-use qualifiers
+when passed through ordinary, inherited, constructor and varargs calls. The
+compiler restores annotations omitted by Java 21 parameter mirrors before
+checking the contract. Method-level `@NullMarked` is honored for closed SAM
+parameters even on an unmarked owner. Open wildcard SAM inputs and containers
+of callbacks retain their previous checking path until their invocation
+contracts are validated separately.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level
