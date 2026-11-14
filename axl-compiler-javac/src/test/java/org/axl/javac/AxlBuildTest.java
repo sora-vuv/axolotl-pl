@@ -19,6 +19,62 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void assertedContainersKeepOnlyNestedNullability(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"local", "ok", "fn value() -> Int { val values = source().get()!!; values.add(null); return values.size() }"},
+                new String[] {"inline", "ok", "fn value() -> Boolean = source().get()!!.add(null)"},
+                new String[] {"typed", "ok", "fn value() -> Int { val values: List<String?> = source().get()!!; return values.size() }"},
+                new String[] {"assignment", "ok", "fn value() -> Int { var values: List<String?> = ArrayList<String?>(); values = source().get()!!; return values.size() }"},
+                new String[] {"parenthesized", "ok", "fn value() -> Boolean = (source().get()!!).add(null)"},
+                new String[] {"conditional", "ok", "fn value(first: Boolean) -> Int { val values = if (first) source().get()!! else ArrayList<String?>(); return values.size() }"},
+                new String[] {"explicit_objects", "ok", "fn value() -> Int { val values = Objects.requireNonNull(source().get()); return values.size() }"},
+                new String[] {"nonnull_elements", "ok", """
+                        fn nonnull() -> Supplier<List<String>?> = { -> ArrayList<String>() }
+                        fn value() -> Int = nonnull().get()!!.getFirst().length()
+                        """},
+                new String[] {"scalar", "ok", """
+                        fn scalar() -> Supplier<String?> = { -> "text" }
+                        fn value() -> Int = scalar().get()!!.length()
+                        """},
+                new String[] {"nested", "ok", """
+                        fn nested() -> Supplier<List<List<String?>?>?> = { -> ArrayList<List<String?>?>() }
+                        fn value() -> Boolean = nested().get()!!.getFirst()!!.add(null)
+                        """},
+                new String[] {"lost_element", "AXL102", "fn value() -> Int { val values = source().get()!!; return values.getFirst().length() }"},
+                new String[] {"lost_inline_element", "AXL102", "fn value() -> Int = source().get()!!.getFirst().length()"},
+                new String[] {"lost_nested_root", "AXL102", """
+                        fn nested() -> Supplier<List<List<String?>?>?> = { -> ArrayList<List<String?>?>() }
+                        fn value() -> Int = nested().get()!!.getFirst().size()
+                        """},
+                new String[] {"lost_root", "AXL102", "fn value() -> Int = source().get().size()"},
+                new String[] {"nullable_reassignment", "AXL102", "fn value() -> Int { var values = source().get()!!; values = source().get(); return values.size() }"},
+                new String[] {"invariant_alias", "AXL102", """
+                        fn nonnull() -> Supplier<List<String>?> = { -> ArrayList<String>() }
+                        fn value() -> Supplier<List<String?>> = { -> nonnull().get()!! }
+                        """});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), "package app\nimport java.util.List\nimport java.util.ArrayList\n"
+                        + "import java.util.Objects\nimport java.util.function.Supplier\n"
+                        + "fn source() -> Supplier<List<String?>?> = { -> ArrayList<String?>() }\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1])
+                                    || nullAway && d.code().name().equals("JAVAC"))),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+
+    @Test
     void methodReferencesKeepPlatformResultsFromJavaJar(@TempDir Path tmp) throws Exception {
         Path source = Files.createDirectories(tmp.resolve("library/foreign"));
         Path classes = Files.createDirectories(tmp.resolve("library-classes"));
@@ -50,6 +106,9 @@ class AxlBuildTest {
             }
         }
         List<String[]> cases = List.of(
+                new String[] {"asserted_root", "ok", "fn value() -> Supplier<String> = { -> Foreign.text()!! }"},
+                new String[] {"asserted_nested", "bad", "fn value() -> Supplier<List<String>> = { -> Foreign.items()!! }"},
+                new String[] {"asserted_nullable_nested", "ok", "fn value() -> Supplier<List<String?>> = { -> Foreign.items()!! }"},
                 new String[] {"root", "bad", "fn value() -> Supplier<String> = Foreign::text"},
                 new String[] {"nullable_root", "ok", "fn value() -> Supplier<String?> = Foreign::text"},
                 new String[] {"nested", "bad", "fn value() -> Supplier<List<String>?> = Foreign::items"},

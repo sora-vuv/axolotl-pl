@@ -736,3 +736,39 @@ and strict-mode-off CLI controls compile. Together with the retained matrices,
 361 focused builds cover the callback/Result boundaries. A minimal retained
 probe confirms the separate `!!` false positive for both inline access and an
 inferred local containing a nullable generic list.
+
+## Round 89: asserted containers keep only nested nullability
+
+The retained probe declared a `Supplier<List<String?>?>`, asserted its result with
+`!!`, then appended null or read the list size. Both the inline expression and
+an inferred local still received AXL102 about the container root. A scalar
+assertion and an explicit container guard supplied comparison cases.
+
+The origin calculation now recognizes a successful `Objects.requireNonNull` or
+runtime `Nulls.sure` call before consulting generic result annotations. Those
+calls either return a non-null root or throw. The existing shape calculation
+continues to retain nested nullable and platform arguments, so the assertion
+does not make nullable elements or borrowed invariant containers safe.
+
+Sixteen source cases run in both NullAway modes (32 builds), covering inline,
+local, typed, reassigned, parenthesized, conditional, explicit Objects, scalar
+and nested assertions. Negative controls retain errors for nullable elements,
+unasserted inner containers, nullable reassignments and invariant aliases. Three
+additional Java-jar controls check an asserted scalar, unknown container
+elements and nullable element slots; that matrix now runs 55 builds. The runtime
+fixture checks nullable elements, nested containers and an actual failing
+assertion caught by `attempt`, with seven expected output lines.
+
+A follow-up boundary pairs `echo(Main::identity, ArrayList())` with the same
+call on an existing `List<String>` inside a callback promising `List<String?>`.
+Both are rejected: the borrowed alias is correctly fixed, while the fresh input
+should still participate in the reference's joint generic inference. The pair
+is retained for the next round.
+
+Validation: the full local `check` passed (111 tasks, 7m10s), including 748
+conformance cases, all 42 AxlBuild tests, 274 LSP tests, bootstrap/fixpoint
+verification, Gradle/Maven integrations and five library ports. All eight
+retained applications and the strict MkDocs build passed. The original local
+and inline `!!` CLI reproducer now compiles in both NullAway modes. The nine
+retained callback/Result matrices cover 401 builds; negative nullable-element,
+platform-element and alias controls remain rejected.

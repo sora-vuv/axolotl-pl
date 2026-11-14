@@ -3360,6 +3360,10 @@ final class NullChecker implements TaskListener {
         }
 
         private Origin callOrigin(MethodInvocationTree call, ExecutableElement method) {
+            // A successful assertion clears the root; callShape retains the nested qualifiers.
+            if (isRequireNonNull(method)) {
+                return Origin.NONE;
+            }
             if (elvisFallback(call) != null) {
                 return origin(elvisFallback(call));
             }
