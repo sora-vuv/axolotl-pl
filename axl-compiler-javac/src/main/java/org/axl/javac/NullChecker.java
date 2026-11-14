@@ -261,8 +261,14 @@ final class NullChecker implements TaskListener {
 
         /** Whether a type argument that has `?` in the declared shape has none in this one. */
         boolean lacksQuestionMark(Shape declared) {
+            return lacksQuestionMark(declared, false);
+        }
+
+        /** Unknown Java parts may be stored where nullable parts are admitted. */
+        boolean lacksQuestionMark(Shape declared, boolean javaMayBeNull) {
             for (int i = 0; i < declared.args.size(); i++) {
-                if (declared.arg(i).nullable && !arg(i).nullable || arg(i).lacksQuestionMark(declared.arg(i))) {
+                if (declared.arg(i).nullable && !arg(i).nullable && !(javaMayBeNull && arg(i).fromJava)
+                        || arg(i).lacksQuestionMark(declared.arg(i), javaMayBeNull)) {
                     return true;
                 }
             }
@@ -2264,7 +2270,9 @@ final class NullChecker implements TaskListener {
                     && (isRequireNonNull(method) || resultPayload(method)))) {
                 return;
             }
-            Shape wanted = shapeOf(declared, bindings);
+            Shape declaredShape = shapeOf(declared, bindings);
+            Shape wanted = openWildcards(declared, declaredShape);
+            Shape requirements = nullableRequirements(declared, declaredShape);
             TypeMirror valueType = typeOf(value);
             // NullAway compares the types javac knows itself.
             Shape inferred = shapeAs(shapeOf(valueType, Map.of()), valueType, element);
@@ -2272,22 +2280,73 @@ final class NullChecker implements TaskListener {
                 return;
             }
             Shape followed = shapeAs(shape(value), valueType, element);
-            boolean fits = fitsInferred(value, inferred, followed, wanted);
-            if (fits || followed.losesQuestionMark(wanted)) {
+            boolean propagated = false;
+            if (unwrap(value) instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
+                    && propagatesError(method) && call.getArguments().size() == 1
+                    && element.getQualifiedName().contentEquals("axl.lang.Result")) {
+                propagated = true;
+                followed = propagatedShape(call.getArguments().getFirst(), type, wanted, followed);
+                // E itself may widen to nullable; nested invariant arguments still have to match.
+                requirements = requirements.withArg(1, requirements.arg(1).nonNull());
+            }
+            boolean fits = fitsInferred(value, inferred, followed, requirements);
+            boolean invariantError = propagated && followed.lacksQuestionMark(requirements, true);
+            if (fits || followed.losesQuestionMark(wanted) || invariantError) {
                 typedStores.add(value);
             }
             if (followed.losesQuestionMark(wanted)) {
                 report(value, Origin.HIDDEN, false, "a type argument of the value has `?`, but " + target
                         + " has none there; add `?` to the type argument of " + target + " or drop the nulls first");
+            } else if (invariantError) {
+                report(value, Origin.HIDDEN, false, "the error propagated by `try` changes nested type-argument nullability; "
+                        + "keep the same nullability or construct the declared error type explicitly");
             } else {
-                checkJavaTypeArguments(value, declared, bindings, target);
+                checkJavaTypeArguments(value, followed, wanted, target);
             }
         }
 
-        /** The generated successful/error payload views preserve all of the Result's nested type arguments. */
+        /** Payload views and error forwarding retain the Result's nested type arguments. */
         private static boolean resultPayload(ExecutableElement method) {
             return declaredIn(method, "axl.lang.Attempts")
-                    && (method.getSimpleName().contentEquals("unwrap") || method.getSimpleName().contentEquals("unwrapError"));
+                    && (method.getSimpleName().contentEquals("unwrap") || method.getSimpleName().contentEquals("unwrapError")
+                    || method.getSimpleName().contentEquals("propagate"));
+        }
+
+        private static boolean propagatesError(ExecutableElement method) {
+            return declaredIn(method, "axl.lang.Attempts") && method.getSimpleName().contentEquals("propagate");
+        }
+
+        /** Err forwards only E; its new successful type is chosen freely by the caller. */
+        private Shape propagatedShape(ExpressionTree source, DeclaredType target, Shape wanted, Shape fallback) {
+            TypeElement result = (TypeElement) target.asElement();
+            TypeMirror sourceType = declaredBound(typeOf(source));
+            DeclaredType givenType = asSuper(sourceType, result);
+            if (givenType == null || givenType.getTypeArguments().size() != 2 || target.getTypeArguments().size() != 2) {
+                return fallback.withArg(0, wanted.arg(0));
+            }
+            Shape given = shapeAs(shape(source).or(shapeOf(sourceType, Map.of())), sourceType, result);
+            Shape error = given.arg(1);
+            TypeMirror from = givenType.getTypeArguments().get(1);
+            TypeMirror to = target.getTypeArguments().get(1);
+            Set<Element> seen = new HashSet<>();
+            while (from instanceof TypeVariable variable && !types.isSameType(from, to) && seen.add(variable.asElement())) {
+                from = variable.getUpperBound();
+                error = error.or(shapeOf(from, Map.of()));
+            }
+            if (from instanceof DeclaredType && to instanceof DeclaredType declared) {
+                Shape mapped = shapeAs(error, from, (TypeElement) declared.asElement());
+                error = new Shape(error.nullable(), error.fromJava(), mapped.args());
+            }
+            return new Shape(false, List.of(wanted.arg(0), error));
+        }
+
+        /** A bounded type variable can expose a Result or an error supertype. */
+        private static TypeMirror declaredBound(TypeMirror type) {
+            Set<Element> seen = new HashSet<>();
+            while (type instanceof TypeVariable variable && seen.add(variable.asElement())) {
+                type = variable.getUpperBound();
+            }
+            return type;
         }
 
         /**
@@ -2305,8 +2364,14 @@ final class NullChecker implements TaskListener {
         /** Strict mode: `val l: List<String> = J.list()!!` would make the elements that Java gives trusted. */
         private void checkJavaTypeArguments(ExpressionTree value, TypeMirror declared, Map<Element, Shape> bindings,
                                             String target) {
-            if (declared instanceof DeclaredType type && type.asElement() instanceof TypeElement element
-                    && shapeAs(shape(value), typeOf(value), element).losesJavaArgument(shapeOf(declared, bindings))) {
+            if (declared instanceof DeclaredType type && type.asElement() instanceof TypeElement element) {
+                checkJavaTypeArguments(value, shapeAs(shape(value), typeOf(value), element),
+                        openWildcards(declared, shapeOf(declared, bindings)), target);
+            }
+        }
+
+        private void checkJavaTypeArguments(ExpressionTree value, Shape given, Shape wanted, String target) {
+            if (given.losesJavaArgument(wanted)) {
                 report(value, Origin.PLATFORM, false, FROM_JAVA + target + " has no `?` there; add `?` to the type argument of "
                         + target + " or " + (holdsElements(typeOf(value)) ? DROP_NULLS : TRUST_INSIDE));
             }
@@ -3611,6 +3676,25 @@ final class NullChecker implements TaskListener {
             args.add(shapeOf(array.getComponentType(), bindings));
         }
         return new Shape(nullableAnnotated(type), args);
+    }
+
+    /** Nullable upper wildcard bounds permit, rather than require, a nullable argument. */
+    private static Shape nullableRequirements(TypeMirror type, Shape shape) {
+        if (type instanceof WildcardType wildcard) {
+            if (wildcard.getSuperBound() != null) {
+                return nullableRequirements(wildcard.getSuperBound(), shape);
+            }
+            return wildcard.getExtendsBound() == null ? Shape.NONE
+                    : nullableRequirements(wildcard.getExtendsBound(), shape).nonNull();
+        }
+        if (type instanceof DeclaredType declared) {
+            for (int i = 0; i < declared.getTypeArguments().size(); i++) {
+                shape = shape.withArg(i, nullableRequirements(declared.getTypeArguments().get(i), shape.arg(i)));
+            }
+        } else if (type instanceof ArrayType array) {
+            shape = shape.withArg(0, nullableRequirements(array.getComponentType(), shape.arg(0)));
+        }
+        return shape;
     }
 
     /** The shape with `?` for the type arguments of the type that are a wildcard without a bound, as `Matcher<?>` has. */

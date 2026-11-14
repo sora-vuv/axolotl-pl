@@ -9,11 +9,201 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import javax.tools.ToolProvider;
 import org.axl.compiler.AxlDiagnostic;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class AxlBuildTest {
+
+    @Test
+    void tryChecksNestedNullableErrorsBeforePropagation(@TempDir Path tmp) throws Exception {
+        Path library = Files.createDirectories(tmp.resolve("library/app"));
+        Path libraryClasses = Files.createDirectories(tmp.resolve("library-classes"));
+        Path foreign = library.resolve("Foreign.java");
+        Files.writeString(foreign, """
+                package app;
+                public final class Foreign {
+                    public static axl.lang.Result<Integer, java.util.List<String>> result() {
+                        return new axl.lang.Err<>(java.util.Collections.singletonList(null));
+                    }
+                }
+                """);
+        String libraryClasspath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", libraryClasspath, "-d", libraryClasses.toString(), foreign.toString()));
+        Path libraryJar = tmp.resolve("foreign.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(libraryJar))) {
+            jar.putNextEntry(new JarEntry("app/Foreign.class"));
+            Files.copy(libraryClasses.resolve("app/Foreign.class"), jar);
+            jar.closeEntry();
+        }
+        List<String[]> cases = List.of(
+                new String[] {"list", "ok", """
+                        fn value(text: String?, digits: String) -> Result<Int, List<String?>> {
+                            val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_list", "AXL102", """
+                        fn value(text: String?, digits: String) -> Result<Int, List<String>> {
+                            val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"nullable_success", "ok", """
+                        fn value(text: String?, digits: String) -> Result<List<String?>?, Map<String, List<String?>>> {
+                            val number = try attempt Integer.parseInt(digits) else Map.of("k", Collections.singletonList(text))
+                            return Ok(null)
+                        }
+                        """},
+                new String[] {"unsafe_nullable_success", "AXL102", """
+                        fn value(text: String?, digits: String) -> Result<List<String?>?, Map<String, List<String>>> {
+                            val number = try attempt Integer.parseInt(digits) else Map.of("k", Collections.singletonList(text))
+                            return Ok(null)
+                        }
+                        """},
+                new String[] {"star_error", "ok", """
+                        fn value(text: String?, digits: String) -> Result<Int, List<*>> {
+                            val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"star_value", "ok", """
+                        fn value(text: String?) -> Result<Int, String> {
+                            val values: List<*> = try attempt Collections.singletonList(text) else "failed"
+                            return Ok(values.size())
+                        }
+                        """},
+                new String[] {"permuted", "ok", """
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn value(digits: String) -> Result<Int, Map<Int, String?>> {
+                            val number = try attempt Integer.parseInt(digits) else Flipped<String?, Int>()
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_permuted", "AXL102", """
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn value(digits: String) -> Result<Int, Map<Int, String?>> {
+                            val number = try attempt Integer.parseInt(digits) else Flipped<String, Int?>()
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"typed_nullable_error", "ok", """
+                        fn value(text: String?, digits: String) -> Result<List<String?>?, String?> {
+                            val outcome: Result<Int, String?> = attempt Integer.parseInt(digits) else text
+                            val number = try outcome
+                            return Ok(null)
+                        }
+                        """},
+                new String[] {"typed_unsafe_error", "AXL102", """
+                        fn value(text: String?, digits: String) -> Result<Int, String> {
+                            val outcome: Result<Int, String?> = attempt Integer.parseInt(digits) else text
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"bounded_result", "ok", """
+                        fn value<R : Result<Int, List<String?>>>(outcome: R) -> Result<Int, List<String?>> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_bounded_result", "AXL102", """
+                        fn value<R : Result<Int, List<String?>>>(outcome: R) -> Result<Int, List<String>> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"bounded_error", "ok", """
+                        fn value<E : List<String?>>(outcome: Result<Int, E>) -> Result<Int, List<String?>> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_bounded_error", "AXL102", """
+                        fn value<E : List<String?>>(outcome: Result<Int, E>) -> Result<Int, List<String>> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"identity", "ok", """
+                        fn value<T, E>(outcome: Result<T, E>) -> Result<T, E> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"star_mixed", "ok", """
+                        fn value(text: String?) -> Result<Int, String> {
+                            val values: Map<String?, *> = try attempt Collections.singletonMap(text, "value") else "failed"
+                            return Ok(values.size())
+                        }
+                        """},
+                new String[] {"java_star_error", "ok", """
+                        fn value() -> Result<Int?, List<*>?> {
+                            val number = try Foreign.result()!!
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"java_unknown_error", "AXL104", """
+                        fn value() -> Result<Int?, List<String>?> {
+                            val number = try Foreign.result()!!
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"identity_subtype", "ok", """
+                        fn value<T, E, F : E>(outcome: Result<T, F>) -> Result<T, E> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_nullable_bound", "AXL102", """
+                        fn value<T, E, F : E?>(outcome: Result<T, F>) -> Result<T, E> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"invariant_error", "AXL102", """
+                        fn value(outcome: Result<Int, List<String>>) -> Result<Int, List<String?>> {
+                            val number = try outcome
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"java_nullable_error", "ok", """
+                        fn value() -> Result<Int?, List<String?>?> {
+                            val number = try Foreign.result()!!
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"direct_ok", "AXL102", """
+                        fn value(text: String?) -> Result<List<String>, String> = Ok(Collections.singletonList(text))
+                        """},
+                new String[] {"direct_err", "AXL102", """
+                        fn value(text: String?) -> Result<Int, List<String>> = Err(Collections.singletonList(text))
+                        """});
+        for (String[] test : cases) {
+            // Explicit nullable assignments and constructors retain NullAway's existing checks.
+            List<Boolean> modes = List.of("unsafe_permuted", "typed_unsafe_error", "unsafe_bounded_result", "unsafe_bounded_error", "unsafe_nullable_bound", "invariant_error", "direct_ok", "direct_err").contains(test[0])
+                    ? List.of(true) : List.of(false, true);
+            for (boolean nullAway : modes) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\nimport java.util.Collections\nimport java.util.List\nimport java.util.Map\nimport java.util.HashMap\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(test[0].startsWith("java_") ? List.of(libraryJar) : List.of())
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
 
     @Test
     void resultPayloadsKeepNestedNullableArgumentsAfterInference(@TempDir Path tmp) throws Exception {

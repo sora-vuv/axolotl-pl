@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `try` preserves nested nullability when forwarding an error to the caller. It rejects losing a nested `?`, changing invariant error arguments and trusting unannotated Java elements without a check. Nullable error types, wildcard arguments, generic bounds and reordered error supertypes retain their intended meaning.
+
 - Nested nullable type arguments survive inferred `Result` payload extraction (`try attempt ...`, successful/error case views). Valid `List<String?>`/`HttpResponse<String?>` stores no longer get a false type mismatch; stores that lose a nested `?` now fail instead of accepting a later null dereference. Generated safe-call callbacks also remain non-null with NullAway disabled. A retained bounded HTTP-client audit extends application checks to eight workloads.
 
 - LSP narrowing facts from resource initializers, attempt bodies, Elvis left sides, when subjects and pipeline inputs stay within those expression contexts. They no longer change the apparent Result case in resource bodies, failure handlers, fallback expressions, when arms or mapper lambdas; resource and exception bindings remain available.

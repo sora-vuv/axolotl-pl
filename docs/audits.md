@@ -476,3 +476,47 @@ Validation: the full local `check` passed (111 tasks), including 741 conformance
 cases, all 34 AxlBuild tests, 274 LSP tests and Gradle/Maven/editor integration
 checks. All eight retained applications passed with the updated CLI, including
 75 HTTP-client job reports. The strict MkDocs build passed.
+
+
+## Round 83: nested nullable errors forwarded by `try`
+
+Following the Result payload audit, a separate probe found that `try` could
+forward `Err(List(null))` from an inferred Java factory into a function declared
+as `Result<Int, List<String>>`. A Java consumer reproduced a NullPointerException
+when reading the supposedly non-null element. Direct `Ok`/`Err` construction
+already rejected the corresponding unsafe stores.
+
+The typed-store checker now follows the error carried by the generated
+`Attempts.propagate` call. Only the error is transferred: the successful type of
+the caller remains independent. Error supertypes are mapped structurally,
+including reordered generic parameters and type-variable bounds. The error
+itself may widen to nullable, while nested invariant arguments must retain their
+nullability. This also rejects forwarding `List<String>` as `List<String?>`,
+which would expose a mutable list through an incompatible alias.
+
+Wildcard upper bounds permit nullable values without requiring them; unbounded
+stars impose no nullable-argument requirement. Unannotated Java error elements
+remain untrusted (AXL104) unless the caller admits nullable or wildcard elements.
+No runtime API or generated Java changes were needed.
+
+A regression matrix covers 24 source cases and 40 builds, with selected cases
+also checked with NullAway disabled. It includes nested maps, nullable success
+types, bounded Result/error variables, generic identity/upcasts, reordered
+supertypes, stars, a real unannotated Java jar, invariant stores and direct
+constructor controls. Explicit annotated assignments retain their existing
+NullAway checks; disabling NullAway does not promise those checks. A runtime
+conformance case exercises eleven results with null and non-null values.
+
+
+Validation: the full local `check` passed (111 tasks), including 742 conformance
+cases, all 35 AxlBuild tests, 274 LSP tests and the Gradle/Maven integrations.
+All eight retained applications passed with the updated installed CLI. Separate
+CLI probes reject both the lost-nullability and incompatible-list-alias examples;
+the runtime fixture matches all eleven output lines. The strict MkDocs build
+passed.
+
+Follow-up targets from the probes: give a lifted `try attempt ... else` the
+caller's nullable scalar error context, and resolve the ambiguous Java `println`
+overload for a conditional using an inferred wildcard Result error's `size()`.
+Both have small independent reproductions; typed intermediate values currently
+allow the corresponding programs to compile.

@@ -1,0 +1,85 @@
+package app
+
+import java.util.Collections
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+
+class Flipped<A, B>() : HashMap<B, A>()
+
+fn simple(text: String?, digits: String) -> Result<Int, List<String?>> {
+    val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+    return Ok(number)
+}
+
+fn errorData(text: String?) -> Flipped<String?, Int> {
+    val errors = Flipped<String?, Int>()
+    errors.put(1, text)
+    return errors
+}
+
+fn mapped(text: String?, digits: String) -> Result<Int, Map<Int, String?>> {
+    val number = try attempt Integer.parseInt(digits) else errorData(text)
+    return Ok(number)
+}
+
+fn nullableValue(text: String?, digits: String) -> Result<List<String?>?, List<String?>> {
+    val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+    return Ok(null)
+}
+
+fn stars(text: String?) -> Result<Int, String> {
+    val values: List<*> = try attempt Collections.singletonList(text) else "failed"
+    return Ok(values.size())
+}
+
+fn mixed(text: String?) -> Result<Int, String> {
+    val values: Map<String?, *> = try attempt Collections.singletonMap(text, "value") else "failed"
+    return Ok(values.size())
+}
+
+fn wildcard(text: String?, digits: String) -> Result<Int, List<*>> {
+    val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+    return Ok(number)
+}
+
+fn generic<T, E>(outcome: Result<T, E>) -> Result<T, E> {
+    val value = try outcome
+    return Ok(value)
+}
+
+fn listError(value: Result<Int, List<String?>>) -> Int {
+    if (value is Ok) { return -1 }
+    val errors: List<String?> = value.error
+    return errors.get(0)?.length() ?: 0
+}
+
+fn mapError(value: Result<Int, Map<Int, String?>>) -> Int {
+    if (value is Ok) { return -1 }
+    val errors: Map<Int, String?> = value.error
+    return errors.get(1)?.length() ?: 0
+}
+
+fn unknownError(value: Result<Int, List<*>>) -> Int {
+    if (value is Ok) { return -1 }
+    val errors: List<*> = value.error
+    return errors.size()
+}
+
+fn shown(value: Result<Int, String>) -> Int = if (value is Ok) value.value else -1
+
+fn main() {
+    println(listError(simple(null, "invalid")))
+    println(listError(simple("word", "invalid")))
+    println(listError(simple(null, "1")))
+    println(mapError(mapped(null, "invalid")))
+    println(mapError(mapped("word", "invalid")))
+    println(mapError(mapped(null, "1")))
+    val nullable = nullableValue(null, "1")
+    println(if (nullable is Ok) nullable.value == null else false)
+    println(shown(stars(null)))
+    println(listError(generic(simple(null, "invalid"))))
+    val unknown = wildcard(null, "invalid")
+    println(unknownError(unknown))
+    println(shown(mixed(null)))
+}
