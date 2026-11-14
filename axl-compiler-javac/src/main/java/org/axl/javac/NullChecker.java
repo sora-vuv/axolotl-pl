@@ -635,6 +635,8 @@ final class NullChecker implements TaskListener {
         private final Set<Element> nullableLocals = new HashSet<>();
         // The first value of each local, to name what `try` was applied to behind the translator's temporaries.
         private final Map<Element, ExpressionTree> initializers = new HashMap<>();
+        // Callback contracts at creation time, separate from the general value-flow shapes.
+        private final Map<Element, Shape> callbackShapes = new HashMap<>();
         // `val` locals that hold a collection of `List.of` and the like.
         private final Set<Element> immutableLocals = new HashSet<>();
         // The receivers of the `val` properties narrowed as `a.b`, by property.
@@ -720,6 +722,11 @@ final class NullChecker implements TaskListener {
                     nonNullLocals.add(element);
                 }
                 shapes.put(element, shape(init).nonNull());
+                if (!reassigned.contains(element) && declaredBound(element.asType()) instanceof DeclaredType functional
+                        && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
+                    Shape recovered = callbackValueShape(init, false);
+                    callbackShapes.put(element, shapeAs(recovered, declaredBound(typeOf(init)), iface).nonNull());
+                }
             } else if (element.getKind() == ElementKind.LOCAL_VARIABLE) {
                 store(init, element);
                 checkTypeArguments(init, element.asType(), Map.of(), "`" + element.getSimpleName() + "`");
@@ -2504,20 +2511,57 @@ final class NullChecker implements TaskListener {
             return returned;
         }
 
-        /** Recover declared binary qualifiers without borrowing inferred target annotations. */
+        /** Recover declared binary qualifiers through stable inferred callback names and assertions. */
         private Shape callbackValueShape(ExpressionTree value) {
+            return callbackValueShape(value, true);
+        }
+
+        private Shape callbackValueShape(ExpressionTree value, boolean legacyRuntime) {
             Shape given = shape(value);
-            if (typeOf(value) instanceof TypeVariable) {
-                given = given.or(shapeOf(declaredBound(typeOf(value)), Map.of()));
+            TypeMirror type = typeOf(value);
+            if (type instanceof TypeVariable) {
+                given = given.or(shapeOf(declaredBound(type), Map.of()));
             }
-            if (unwrap(value) instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
-                    && trees.getPath(method) == null) {
-                Map<Element, Shape> fixed = call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())
-                        ? receiverBindings(select.getExpression(), method) : Map.of();
-                Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
-                Shape declared = shapeOf(method.getReturnType(), bound);
-                Shape restored = shapeOf(ClassfileTypes.returned(method, types), bound);
-                given = given.restoredQualifiers(declared, restored);
+            ExpressionTree expression = unwrap(value);
+            Element local = element(expression);
+            if (expression instanceof ConditionalExpressionTree condition
+                    && declaredBound(type) instanceof DeclaredType functional
+                    && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
+                Shape left = inBranch(condition.getCondition(), true, () -> callbackValueShape(condition.getTrueExpression(), false));
+                Shape right = inBranch(condition.getCondition(), false, () -> callbackValueShape(condition.getFalseExpression(), false));
+                left = shapeAs(left, declaredBound(typeOf(condition.getTrueExpression())), iface);
+                right = shapeAs(right, declaredBound(typeOf(condition.getFalseExpression())), iface);
+                return new Shape(given.nullable(), given.fromJava(), left.or(right).args());
+            }
+            if (expression instanceof IdentifierTree && callbackShapes.containsKey(local)) {
+                return new Shape(given.nullable(), given.fromJava(), callbackShapes.get(local).args());
+            }
+            if (expression instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
+                if (isRequireNonNull(method) && !call.getArguments().isEmpty()
+                        && declaredBound(type) instanceof DeclaredType functional
+                        && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
+                    ExpressionTree input = call.getArguments().getFirst();
+                    TypeMirror inputType = declaredBound(typeOf(input));
+                    if (!(inputType instanceof DeclaredType) || asSuper(inputType, iface) == null) { return given.nonNull(); }
+                    Shape recovered = callbackValueShape(input, false);
+                    Shape projected = shapeAs(recovered, inputType, iface);
+                    return new Shape(false, projected.args());
+                }
+                // New alias/assertion traversal keeps runtime models; the established direct path is unchanged.
+                if (trees.getPath(method) == null && (legacyRuntime || !isRuntime(method))) {
+                    Map<Element, Shape> fixed = new HashMap<>();
+                    if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
+                        fixed.putAll(receiverBindings(select.getExpression(), method));
+                    }
+                    List<? extends TypeParameterElement> parameters = method.getTypeParameters();
+                    for (int i = 0; i < Math.min(parameters.size(), call.getTypeArguments().size()); i++) {
+                        fixed.put(parameters.get(i), shapeOf(call.getTypeArguments().get(i)));
+                    }
+                    Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
+                    Shape declared = shapeOf(method.getReturnType(), bound);
+                    Shape restored = shapeOf(ClassfileTypes.returned(method, types), bound);
+                    given = given.restoredQualifiers(declared, restored);
+                }
             }
             return given;
         }
@@ -3330,7 +3374,8 @@ final class NullChecker implements TaskListener {
             if (inferred.losesQuestionMark(wanted)) {
                 return;
             }
-            Shape followed = shapeAs(shape(value), valueType, element);
+            Shape valueParts = elements.isFunctionalInterface(element) ? callbackValueShape(value) : shape(value);
+            Shape followed = shapeAs(valueParts, valueType, element);
             boolean propagated = false;
             if (unwrap(value) instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
                     && propagatesError(method) && call.getArguments().size() == 1

@@ -1243,3 +1243,69 @@ Gradle TestKit, Maven and five library ports. All eight application audits passe
 under `round96-retained-applications-final`; the ten-line runtime fixture also
 passed standalone compile/run with exact output. MkDocs strict build passed.
 No hosted CI result is claimed.
+
+## Round 97: binary callback contracts at creation time
+
+A stable inferred callback returned from a Java library could lose its nested
+binary annotations after `val`, `!!` or an alias. A conditional passed to a
+concrete nullable-input consumer then failed AXL102 with NullAway disabled,
+even though the default checker accepted it. The retained round-96 binary-input
+known-failure control now passes in both modes.
+
+Callback-specific shape recovery now follows non-null assertions and consumes
+separate snapshots for inferred SAM values that are never reassigned. Snapshots
+are created at initialization, projected into the variable's functional layout,
+and copied through stable aliases. General shape/value-flow machinery is
+unchanged. Conditional recovery projects both branches in their narrowed flows;
+functional type-argument checks consume the recovered contract as well as the
+stored-input checker. Written call type arguments participate in binary recovery.
+New nested traversal preserves runtime models, including the pipe adapter;
+the established direct runtime recovery path remains intact.
+
+The fix also preserves the opposite qualifier: `Function<@NonNull T,String>`
+created with a nullable T binding must reject a nullable-input consumer and
+accept a non-null-input consumer. The former supplemental acceptance caused a
+runtime NPE; the latter previously produced a false AXL102. Nullable callback
+results still fail a non-null result contract. No from-Java marker is promoted
+to proof that an input accepts null.
+
+Astra review found and reproduced unsafe intermediate designs. Global recovery
+reapplied the nullable signature of `Nulls.asGiven` after its deliberate modeled
+override, breaking a safe pipe. It also exposed an unsafe OR merge for reassigned
+callbacks. Scoped contract recovery leaves those general paths unchanged.
+Re-evaluating a stable callback's initializer was also unsound: a source factory
+could capture a null value, while a later read of the initializer saw that source
+variable's new non-null value. Creation-time snapshots fix both that NPE and the
+reverse false rejection. Capture, pipe and reassignment controls are retained.
+
+The new actual-JAR matrix runs 24 cases/48 builds in both checker modes, bringing
+the callback/Result matrices to 879 builds. It covers nullable and non-null binary
+inputs, assertions with and without messages, aliases, stable var declarations,
+nested nullable containers, unknown Java inputs, nullable results, `@NonNull T`,
+flow narrowing, reassignment, capture-time changes and a safe pipe. The Java
+runtime fixture is packaged as a library jar and matches six output lines; a
+standalone supplemental-only compilation/run also matches the exact output.
+
+Class directories are intentionally treated as the build's own Java. Astra
+initially used directory fixtures for unknown inputs, then corrected the evidence
+by repackaging a real JAR and comparing frozen round 96 with the new compiler.
+The distinction does not erase explicit annotations, but it changes the meaning
+of an unannotated result. Its final review includes 64 JAR cases plus capture,
+assertion, narrowed-type-variable, runtime-model and mutation controls. Direct
+Astra agents were used because Claude Code integration was unavailable.
+
+A separate baseline gap remains for the next round: an unannotated generic Java
+factory can produce a strict callback that passes directly into a non-generic
+nullable-input consumer. Its actual-JAR program compiles in both checker modes
+and throws NPE; the frozen round-96 and round-97 artifacts demonstrate that this
+was not introduced here. A fixed-return factory is correctly rejected AXL104
+when packaged as a JAR. Concrete-consumer checking needs its own focused change,
+including the known nullable-accepting JDK comparator factories.
+
+Final local `check` passed all 111 tasks in 4m29s: 50 AxlBuild tests,
+756 conformance cases, bootstrap/fixpoint and self-host checks, IDE integrations,
+Gradle TestKit, Maven and all five library ports. The first full invocation was
+interrupted and is not counted as a successful run. All eight application audits
+passed under `round97-retained-applications`; MkDocs strict build passed. Astra
+approved the scoped creation-time snapshot implementation after the material
+findings above were resolved. No hosted CI result is claimed.

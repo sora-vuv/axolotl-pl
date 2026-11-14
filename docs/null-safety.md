@@ -28,6 +28,14 @@ a fresh lambda is checked against the known branch's contract. Unknown or
 inferred bindings, inherited SAMs, wildcard targets, ambiguous call contexts and
 Axolotl source interfaces keep the existing inference path.
 
+For a stable inferred callback loaded from a Java library, binary type-use
+annotations survive `!!`, `Objects.requireNonNull` and local aliases. The
+callback contract is saved at initialization: changing the variable whose value
+was passed into its factory does not change the callback's captured value or
+result contract. An explicit `@NonNull T` input remains non-null even when T is
+inferred from a nullable argument. Reassigned callbacks keep their existing
+checking path; an unknown Java input is not proof that a callback accepts null.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

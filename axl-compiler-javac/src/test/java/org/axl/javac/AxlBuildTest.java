@@ -19,6 +19,93 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void inferredCallbackContractsKeepBinaryQualifiersAtCreation(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.List;
+                import java.util.function.Function;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.NullUnmarked;
+                import org.jspecify.annotations.NonNull;
+                import org.jspecify.annotations.Nullable;
+                @NullMarked public class CallbackApi {
+                    public static <T extends @Nullable Object> Function<@Nullable String,T> nullable(T value) { return ignored -> value; }
+                    public static <T extends @Nullable Object> Function<@NonNull String,T> nonnull(T value) { return text -> { text.trim(); return value; }; }
+                    public static <T extends @Nullable Object> Function<@NonNull T,String> nnT(T ignored) { return value -> value.toString(); }
+                    public static <T extends @Nullable Object> Function<List<@Nullable String>,T> nested(T value) { return ignored -> value; }
+                    public static <T extends @Nullable Object> Function<@Nullable String,@Nullable T> result(T value) { return ignored -> null; }
+                    @NullUnmarked public static <T> Function<String,T> unknown(T value) { return text -> { text.trim(); return value; }; }
+                    @NullUnmarked public static <T> Function<@Nullable String,T> explicit(T value) { return ignored -> value; }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"asserted", "ok", "val cb = CallbackApi.nullable(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"no_assert", "ok", "val cb = CallbackApi.nullable(\"x\"); return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"alias", "ok", "val cb = CallbackApi.nullable(\"x\")!!; val alias = cb; return take(if (flag) alias else ({ item -> \"safe\" }))"},
+                new String[] {"reversed", "ok", "val cb = CallbackApi.nullable(\"x\")!!; return take(if (flag) ({ item -> \"safe\" }) else cb)"},
+                new String[] {"both_stored", "ok", "val a = CallbackApi.nullable(\"a\")!!; val b = CallbackApi.nullable(\"b\")!!; return take(if (flag) a else b)"},
+                new String[] {"objects", "ok", "val cb = Objects.requireNonNull(CallbackApi.nullable(\"x\")); return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"objects_message", "ok", "val cb = Objects.requireNonNull(CallbackApi.nullable(\"x\"), \"callback\"); return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"stable_var", "ok", "var cb = CallbackApi.nullable(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"written", "ok", "val cb: Function<String?, String> = CallbackApi.nullable(\"x\"); return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"unmarked_explicit", "ok", "val cb = CallbackApi.explicit(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"nested", "ok", "val cb = CallbackApi.nested(\"x\")!!; return takeNested(if (flag) cb else ({ values -> \"safe\" }))"},
+                new String[] {"nonnull", "AXL102", "val cb = CallbackApi.nonnull(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"nonnull_alias", "AXL102", "val cb = CallbackApi.nonnull(\"x\")!!; val alias = cb; return take(if (flag) alias else ({ item -> \"safe\" }))"},
+                new String[] {"unknown", "AXL102", "val cb = CallbackApi.unknown(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"unknown_alias", "AXL102", "val cb = CallbackApi.unknown(\"x\")!!; val alias = cb; return take(if (flag) alias else ({ item -> \"safe\" }))"},
+                new String[] {"nullable_result", "AXL102", "val cb = CallbackApi.result(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"nonnull_t_negative", "AXL102", "val cb = CallbackApi.nnT(input)!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"nonnull_t_positive", "ok", "val cb = CallbackApi.nnT(input)!!; return takeNonNull(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"nonnull_t_alias", "ok", "val cb = CallbackApi.nnT(input)!!; val alias = cb; return takeNonNull(if (flag) alias else ({ item -> \"safe\" }))"},
+                new String[] {"nonnull_t_narrowed", "AXL102", "if (input == null) { return \"empty\" }; val cb = CallbackApi.nnT(input)!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"reassigned", "AXL102", "var cb = CallbackApi.nullable(\"x\")!!; cb = CallbackApi.nonnull(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"capture_negative", "AXL102", "var item: String? = null; val cb = make(item); item = \"safe\"; return take(cb)"},
+                new String[] {"capture_positive", "ok", "var item: String? = \"safe\"; val cb = make(item); item = null; return take(cb)"},
+                new String[] {"pipe", "ok", "val values = List.of(\" x \") |> map { it.trim() }; return values.getFirst().trim()"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.CallbackApi
+                        import java.util.List
+                        import java.util.Objects
+                        import java.util.function.Function
+                        fn take(callback: Function<String?, String>) -> String = callback.apply(null)!!
+                        fn takeNonNull(callback: Function<String, String>) -> String = callback.apply("x")!!
+                        fn takeNested(callback: Function<List<String?>, String>) -> String = callback.apply(List.of())!!
+                        fn make<T>(value: T) -> Function<String?, T> = { ignored -> value }
+                        fn value(flag: Boolean, input: String?) -> String {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1])
+                            || nullAway && d.code().name().equals("JAVAC"))), test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void conditionalStoredNamesKeepWrittenSamContracts(@TempDir Path tmp) throws Exception {
         Path libraryClasses = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Api.java");
@@ -98,11 +185,6 @@ class AxlBuildTest {
                 if (nullAway && List.of("inherited", "inherited_generic").contains(test[0])) {
                     assertFalse(result.success(), test[0]);
                     assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch:")),
-                            test[0] + ": " + result.diagnostics());
-                } else if (!nullAway && test[0].equals("inferred_binary_input")) {
-                    // Baseline95 also rejects this inferred input in supplemental-only mode.
-                    assertFalse(result.success(), test[0]);
-                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals("AXL102")),
                             test[0] + ": " + result.diagnostics());
                 } else if (test[1].equals("ok")) {
                     assertTrue(result.success(), test[0] + ": " + result.diagnostics());
