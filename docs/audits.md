@@ -857,3 +857,53 @@ and retained library ports. All eight retained application audits passed again
 with the updated CLI. The advisor's original constructor mutation probe now
 reports AXL102 with NullAway disabled. Strict MkDocs and `git diff --check`
 also passed. These are local results, not a claim about hosted CI.
+
+## Round 91: unbound references use actual generic receivers
+
+The retained `transform(Holder::read, holder)` probe rejected a receiver of
+`Holder<String?>` inside a callback returning `List<String?>`. It treated the
+owner parameters as those of javac's inferred descriptor instead of those of
+the actual passed receiver. The `Holder<String>` counterpart must still fail:
+exposing its list as a nullable element list would permit insertion of null
+through an alias.
+
+Unbound references now bind owner variables from the same actual input shapes
+used for ordinary reference parameters. Their inference markers also project
+through the owner, including inherited and reordered generic parameters.
+Explicit functional contexts and bound references retain their existing paths.
+
+Astra's independent review found a related root gap: generic call bindings
+cleared a nullable `T` root when the enclosing method returned a different type
+variable. Callback input analysis therefore missed a nullable unbound receiver.
+Callback input bindings now retain those roots; ordinary call-result bindings
+keep their existing behavior. Nullable receivers and dereferencing implicit
+lambdas are rejected, while a lambda using `?.` and a fallback remains valid.
+Astra reviewed this scoped correction and found no remaining implementation
+blocker, contingent on final validation. Claude Code was unavailable, so this
+round used a direct `gpt-6-astra` advisor at high reasoning effort.
+
+The new 26-case matrix runs 52 builds in both NullAway modes. It covers valid
+nullable/non-null owners, nested aliases, explicit and bound contexts, nullable
+receiver roots, guarded lambdas, enclosing generic bounds, JDK references and
+inherited `Map` owner projection. Together with the retained callback/Result
+matrices, 575 focused builds are exercised. The new runtime fixture matches
+five output lines, including nullable aliases, nested lists, non-null contents
+and a reordered `Map::values` receiver.
+
+Two boundaries remain explicit. An inline `Holder<String?>` constructor at a
+generic callback call still receives a NullAway type-mismatch diagnostic; our
+checks accept it with NullAway disabled, and a written nullable local variable
+passes in both modes. An unchecked JDK `List::getFirst` result still needs a
+nullable result or an assertion at the platform root. Neither diagnostic is
+suppressed. A conditional pair of `Holder::read` branches still loses nullable
+owner result information when call bindings merge the callback expression;
+that false rejection is retained as follow-up work rather than broadening the
+join without checking invariant aliases.
+
+Final local validation: `check --continue` passed all 111 tasks in 8m10s,
+including 44 AxlBuild tests, 750 conformance cases, 274 LSP tests, self-host
+checks, build-tool integrations and retained ports. All eight retained
+application audits passed. Six CLI replays in both NullAway modes accepted
+the original nullable-owner probe and rejected borrowed widening and nullable
+receivers with AXL102. Strict MkDocs and `git diff --check` passed. These
+results do not assert hosted CI status.

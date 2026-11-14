@@ -19,6 +19,70 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void unboundReferencesKeepActualReceiverNullability(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"nullable_receiver", "AXL102", "fn value(holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"conditional_nullable_receiver", "AXL102", "fn value(flag: Boolean, holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"bounded_nullable", "ok", "fn bounded<T : Holder<String?>, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!\nfn value(holder: Holder<String?>) -> Supplier<List<String?>> = { -> bounded(Holder::read, holder) }"},
+                new String[] {"bounded_borrowed", "AXL102", "fn bounded<T : Holder<String>, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!\nfn value(holder: Holder<String>) -> Supplier<List<String?>> = { -> bounded(Holder::read, holder) }"},
+                new String[] {"unsafe_nullable_lambda", "AXL102", "fn value(holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform({ item -> item.read() }, holder) }"},
+                new String[] {"guarded_nullable_lambda", "ok", "fn value(holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform({ item -> item?.read() ?: java.util.ArrayList<String?>() }, holder) }"},
+                new String[] {"nullable", "ok", "fn value(holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"nonnull", "ok", "fn value(holder: Holder<String>) -> Supplier<List<String>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"borrowed", "AXL102", "fn value(holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"nullable_to_nonnull", "AXL102", "fn value(holder: Holder<String?>) -> Supplier<List<String>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"conditional_borrowed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"nested_nullable", "ok", "fn value(holder: Holder<List<String?>>) -> Supplier<List<List<String?>>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"nested_borrowed", "AXL102", "fn value(holder: Holder<List<String>>) -> Supplier<List<List<String?>>> = { -> transform(Holder::read, holder) }"},
+                new String[] {"bound_nullable", "ok", "fn value(holder: Holder<String?>) -> Supplier<List<String?>> = holder::read"},
+                new String[] {"bound_borrowed", "AXL102", "fn value(holder: Holder<String>) -> Supplier<List<String?>> = holder::read"},
+                new String[] {"explicit_nullable", "ok", "fn value() -> Function<Holder<String?>, List<String?>> = Holder::read"},
+                new String[] {"explicit_borrowed", "AXL102", "fn value() -> Function<Holder<String>, List<String?>> = Holder::read"},
+                new String[] {"local_nullable", "ok", "fn value(values: List<String?>) -> Supplier<List<String?>> { val holder: Holder<String?> = Holder<String?>(values); return { -> transform(Holder::read, holder) } }"},
+                new String[] {"new_nullable", "ok", "fn value(values: List<String?>) -> Supplier<List<String?>> = { -> transform(Holder::read, Holder<String?>(values)) }"},
+                new String[] {"pair_nullable", "ok", "fn value(pair: Pair<String?, Int>) -> Supplier<Map<Int, String?>> = { -> transform(Pair::read, pair) }"},
+                new String[] {"pair_borrowed", "AXL102", "fn value(pair: Pair<String, Int>) -> Supplier<Map<Int, String?>> = { -> transform(Pair::read, pair) }"},
+                new String[] {"jdk_nullable", "ok", "fn value(values: List<String?>) -> Supplier<String?> = { -> transform(List::getFirst, values) }"},
+                new String[] {"jdk_nonnull", "ok", "fn value(values: List<String>) -> Supplier<String> = { -> transform(List::getFirst, values)!! }"},
+                new String[] {"jdk_unchecked_nonnull", "AXL104", "fn value(values: List<String>) -> Supplier<String> = { -> transform(List::getFirst, values) }"},
+                new String[] {"inherited_nullable", "ok", "fn value(values: Flipped<String?, Int>) -> Supplier<Collection<String?>> = { -> transform(Map::values, values) }"},
+                new String[] {"inherited_borrowed", "AXL102", "fn value(values: Flipped<String, Int>) -> Supplier<Collection<String?>> = { -> transform(Map::values, values) }"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import java.util.List
+                        import java.util.Map
+                        import java.util.HashMap
+                        import java.util.Collection
+                        import java.util.function.Function
+                        import java.util.function.Supplier
+                        class Holder<T>(val values: List<T>) { fn read() -> List<T> = values }
+                        class Pair<A, B>(val values: Map<B, A>) { fn read() -> Map<B, A> = values }
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn transform<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        """ + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                // NullAway still loses explicit nullable constructor inputs at a generic callback call.
+                if (nullAway && test[0].equals("new_nullable")) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch:")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void genericReferencesInferFromFreshInputsWithoutWideningAliases(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"conditional_fresh", "ok", "fn value(first: Boolean) -> Supplier<List<String?>> = { -> echo(if (first) Main::identity else Main::identity, ArrayList()) }"},

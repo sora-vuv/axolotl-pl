@@ -1554,6 +1554,14 @@ final class NullChecker implements TaskListener {
             boolean constructor = method.getKind() == ElementKind.CONSTRUCTOR;
             boolean unbound = !constructor && !method.getModifiers().contains(Modifier.STATIC)
                     && isTypeName(reference.getQualifierExpression());
+            List<? extends TypeMirror> inputs = descriptor.getParameterTypes();
+            List<Shape> passed = path == null ? List.of() : passedShapes(path);
+            List<Shape> written = parameterShapes(functional, Map.of());
+            List<Shape> arguments = new ArrayList<>();
+            for (int i = 0; i < inputs.size(); i++) {
+                arguments.add(context == null && i < passed.size() ? passed.get(i)
+                        : shapeOf(inputs.get(i), Map.of()).or(i < written.size() ? written.get(i) : Shape.NONE));
+            }
             TypeElement owner = (TypeElement) method.getEnclosingElement();
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
             Map<Element, Shape> bound = new HashMap<>();
@@ -1564,22 +1572,15 @@ final class NullChecker implements TaskListener {
             } else if (!method.getModifiers().contains(Modifier.STATIC)) {
                 TypeMirror receiver = unbound && !descriptor.getParameterTypes().isEmpty()
                         ? descriptor.getParameterTypes().getFirst() : typeOf(reference.getQualifierExpression());
-                Shape receiverShape = unbound ? shapeOf(receiver, Map.of()) : shape(reference.getQualifierExpression());
+                Shape receiverShape = unbound && !arguments.isEmpty() ? arguments.getFirst() : shape(reference.getQualifierExpression());
                 bound.putAll(typeBindings(owner, shapeAs(receiverShape, receiver, owner)));
-                inferred.putAll(typeBindings(owner, Shape.NONE));
+                Shape receiverParts = unbound && context == null ? inferredCallbackInputParts(reference, 0) : Shape.NONE;
+                inferred.putAll(typeBindings(owner, shapeAs(receiverParts, receiver, owner)));
                 inferredLayouts(owner.asType(), receiver, new HashSet<>(owner.getTypeParameters()), layouts);
             }
             TypeMirror returned = constructor ? owner.asType() : trees.getPath(method) == null
                     ? ClassfileTypes.returned(method, types) : method.getReturnType();
             inferredLayouts(returned, descriptor.getReturnType(), variables, layouts);
-            List<? extends TypeMirror> inputs = descriptor.getParameterTypes();
-            List<Shape> passed = path == null ? List.of() : passedShapes(path);
-            List<Shape> written = parameterShapes(functional, Map.of());
-            List<Shape> arguments = new ArrayList<>();
-            for (int i = 0; i < inputs.size(); i++) {
-                arguments.add(context == null && i < passed.size() ? passed.get(i)
-                        : shapeOf(inputs.get(i), Map.of()).or(i < written.size() ? written.get(i) : Shape.NONE));
-            }
             for (int i = unbound ? 1 : 0; i < inputs.size(); i++) {
                 TypeMirror parameter = referenceParameter(method, i - (unbound ? 1 : 0), inputs.subList(unbound ? 1 : 0, inputs.size()));
                 if (parameter == null) { continue; }
@@ -1852,7 +1853,7 @@ final class NullChecker implements TaskListener {
             }
             for (int i = 0; i < args.size(); i++) {
                 if (unwrap(args.get(i)) == unwrap((ExpressionTree) function.getLeaf())) {
-                    return parameterShapes(parameterType(callee, i, args.size()), bindings(fixed, callee, args, false));
+                    return parameterShapes(parameterType(callee, i, args.size()), bindings(fixed, callee, args, false, true));
                 }
             }
             return List.of();
@@ -3802,6 +3803,11 @@ final class NullChecker implements TaskListener {
          */
         private Map<Element, Shape> bindings(Map<Element, Shape> fixed, ExecutableElement method,
                                              List<? extends ExpressionTree> args, boolean withLambdas) {
+            return bindings(fixed, method, args, withLambdas, false);
+        }
+
+        private Map<Element, Shape> bindings(Map<Element, Shape> fixed, ExecutableElement method,
+                                             List<? extends ExpressionTree> args, boolean withLambdas, boolean keepNullableRoots) {
             Map<Element, Shape> bound = new HashMap<>();
             for (int i = 0; i < args.size() && !method.getParameters().isEmpty(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
@@ -3824,7 +3830,7 @@ final class NullChecker implements TaskListener {
             // container comes out of it.
             for (TypeParameterElement variable : method.getTypeParameters()) {
                 Shape shape = bound.get(variable);
-                if (shape != null && shape.nullable() && !isRuntime(method) && !isTypeArgumentOf(method.getReturnType(), variable)) {
+                if (!keepNullableRoots && shape != null && shape.nullable() && !isRuntime(method) && !isTypeArgumentOf(method.getReturnType(), variable)) {
                     bound.put(variable, shape.nonNull());
                 }
             }
