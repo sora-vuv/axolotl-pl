@@ -49,6 +49,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final List<Path> classpath;
     private final List<Path> sourcepath;
     private final Map<String, ClassShape> shapes = new HashMap<>();
+    private final Map<String, Boolean> functionalInterfaces = new HashMap<>();
     private final Map<String, List<MethodShape>> methods = new HashMap<>();
     private final Map<String, List<Signature>> signatures = new HashMap<>();
     private final Map<String, List<List<TypeTerm>>> lambdaParameters = new HashMap<>();
@@ -82,6 +83,20 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         this.classpath = new ArrayList<>(RuntimeClasspath.entries());
         this.classpath.addAll(classpath);
         this.sourcepath = sourcepath.stream().filter(Files::isDirectory).toList();
+    }
+
+    @Override
+    public synchronized boolean functionalInterface(String qualifiedName) {
+        return functionalInterfaces.computeIfAbsent(qualifiedName, name -> {
+            try {
+                TypeElement type = typeNamed(name);
+                return type != null && !type.getModifiers().contains(Modifier.SEALED) && elements.isFunctionalInterface(type);
+            } catch (RuntimeException e) {
+                return false;
+            } finally {
+                release();
+            }
+        });
     }
 
     @Override

@@ -17,7 +17,7 @@ import java.util.function.BiFunction;
     public static Function<List<@Nullable String>, Integer> selected(boolean flag, Function<List<@Nullable String>, Integer> a, Function<List<@Nullable String>, Integer> b) {
         Nulls.param(a, "a");
         Nulls.param(b, "b");
-        return choose((flag ? a : b));
+        return choose(Nulls.<Function<List<@Nullable String>, Integer>>box((flag ? a : b)));
     }
     public static Consumer<List<@Nullable String>> consume(boolean flag, Consumer<List<@Nullable String>> a, Consumer<List<@Nullable String>> b) {
         Nulls.param(a, "a");
@@ -48,7 +48,7 @@ import java.util.function.BiFunction;
     public static List<Function<@Nullable String, Integer>> wrapped(boolean flag, Function<@Nullable String, Integer> a, Function<@Nullable String, Integer> b) {
         Nulls.param(a, "a");
         Nulls.param(b, "b");
-        return wrap((flag ? a : b));
+        return wrap(Nulls.<Function<@Nullable String, Integer>>box((flag ? a : b)));
     }
     public static void main(String[] args) {
         final var values = new ArrayList<@Nullable String>();

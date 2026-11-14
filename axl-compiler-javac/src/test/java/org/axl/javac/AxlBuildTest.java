@@ -19,6 +19,103 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void conditionalStoredNamesKeepWrittenSamContracts(@TempDir Path tmp) throws Exception {
+        Path libraryClasses = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Api.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.function.Function;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.Nullable;
+                @NullMarked public class Api {
+                    public interface Reader extends Function<@Nullable String,String> { default int extra() { return 1; } }
+                    public interface GenericReader<T extends @Nullable Object> extends Function<T,String> { }
+                    public static <T extends @Nullable Object> Function<@Nullable String,T> input(T value) { return ignored -> value; }
+                    public static <T extends @Nullable Object> Function<T,@Nullable String> result(T value) { return ignored -> null; }
+                    public static class Base {
+                        public String use(Function<? super String,String> callback, String input) { return callback.apply(input); }
+                    }
+                    public static String contra(Function<? super String,String> callback) { return callback.apply("text"); }
+                    public static int superResult(java.util.function.Supplier<java.util.List<? super String>> callback) {
+                        return callback.get().size();
+                    }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", libraryClasses.toString(), api.toString()));
+        Path library = tmp.resolve("api.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(libraryClasses)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(libraryClasses.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"mixed", "ok", "fn value(flag: Boolean, a: Function<String?, String>, input: String) -> String = apply(if (flag) a else ({ item -> \"safe\" }), input)"},
+                new String[] {"mixed_reversed", "ok", "fn value(flag: Boolean, a: Function<String?, String>, input: String) -> String = apply(if (flag) ({ item -> \"safe\" }) else a, input)"},
+                new String[] {"both_stored", "ok", "fn value(flag: Boolean, a: Function<String?, String>, b: Function<String?, String>, input: String) -> String = apply(if (flag) a else b, input)"},
+                new String[] {"typed_local", "ok", "fn value(flag: Boolean, a: Function<String?, String>, input: String) -> String { val local: Function<String?, String> = a; return apply(if (flag) local else ({ item -> \"safe\" }), input) }"},
+                new String[] {"nested", "ok", "fn value(flag: Boolean, a: Function<List<String?>, String>, input: List<String?>) -> String = apply(if (flag) a else ({ item -> item.getFirst() ?: \"safe\" }), input)"},
+                new String[] {"inherited", "ok", "fn value(flag: Boolean, a: Reader, input: String) -> String = apply(if (flag) a else ({ item -> \"safe\" }), input)"},
+                new String[] {"inherited_generic", "ok", "fn value(flag: Boolean, a: GenericReader<String?>, input: String) -> String = apply(if (flag) a else ({ item -> \"safe\" }), input)"},
+                new String[] {"scope_field_shadow", "ok", "class Holder(val callback: Function<String?, String>) { fn value(flag: Boolean) -> String { if (flag) { val callback: Function<String, String> = { item -> item }; val used = callback.apply(\"x\") }; return take(if (flag) callback else ({ item -> \"safe\" })) } }"},
+                new String[] {"source_interface", "ok", "fn value(flag: Boolean, a: Local) -> String = takeLocal(if (flag) a else ({ item -> \"safe\" }))"},
+                new String[] {"shadowed_type_parameter", "ok", "fn value<Function : java.util.function.Function<String, String>>(flag: Boolean, a: Function, input: String) -> String = apply(if (flag) a else ({ item -> \"safe\" }), input)"},
+                new String[] {"inferred_binary_input", "ok", "fn value(flag: Boolean) -> String { val a = Api.input(\"x\")!!; return take(if (flag) a else ({ item -> \"safe\" })) }"},
+                new String[] {"inferred_binary_result", "ok", "fn value(flag: Boolean) -> String? { val a = Api.result(\"x\")!!; return takeResult(if (flag) a else ({ item -> \"safe\" })) }"},
+                new String[] {"nullable_input_dereference", "AXL102", "fn value(flag: Boolean, a: Function<String?, String>, input: String) -> String = apply(if (flag) a else ({ item -> item.trim() }), input)"},
+                new String[] {"nested_input_dereference", "AXL102", "fn value(flag: Boolean, a: Function<List<String?>, String>, input: List<String?>) -> String = apply(if (flag) a else ({ item -> item.getFirst().trim() }), input)"},
+                new String[] {"incompatible_stored", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>, input: List<String?>) -> String = apply(if (flag) a else b, input)"},
+                new String[] {"fixed_result", "AXL102", "fn value(flag: Boolean, a: Function<String, List<String>>, input: String, output: List<String?>) -> List<String> = apply(if (flag) a else ({ item -> output }), input)"},
+                new String[] {"fixed_result_reversed", "AXL102", "fn value(flag: Boolean, a: Function<String, List<String>>, input: String, output: List<String?>) -> List<String> = apply(if (flag) ({ item -> output }) else a, input)"},
+                new String[] {"fixed_result_block", "AXL102", "fn value(flag: Boolean, a: Function<String, List<String>>, input: String, output: List<String?>) -> List<String> = apply(if (flag) a else ({ item -> return output }), input)"},
+                new String[] {"inherited_overload", "ok", "class Child() : Api.Base() { fn use(callback: Function<Object, String>, ignored: Int) -> String = \"own\"; fn value(flag: Boolean, callback: Function<Object, String>) -> String = use(if (flag) callback else ({ item -> item.trim() }), \"text\") }"},
+                new String[] {"java_wildcard_input", "ok", "fn value(flag: Boolean, a: Function<Object, String>) -> String = Api.contra(if (flag) a else ({ item -> item.trim() }))"},
+                new String[] {"wildcard_super_result", "ok", "fn value(output: List<String?>) -> Int = Api.superResult({ -> output })"},
+                new String[] {"nullable_result", "ok", "fn value(flag: Boolean, a: Function<String, List<String?>>, input: String, output: List<String?>) -> List<String?> = apply(if (flag) a else ({ item -> output }), input)"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import java.util.List
+                        import java.util.function.Function
+                        import foreign.Api
+                        import foreign.Api.Reader
+                        import foreign.Api.GenericReader
+                        interface Local : Function<String?, String>
+                        fn apply<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        fn take(callback: Function<String?, String>) -> String = callback.apply(null)!!
+                        fn takeResult(callback: Function<String, String?>) -> String? = callback.apply("x")
+                        fn takeLocal(callback: Local) -> String = callback.apply(null)!!
+                        """ + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                // Inherited SAMs retain the baseline's NullAway mismatch rather than changing lambda nominal types.
+                if (nullAway && List.of("inherited", "inherited_generic").contains(test[0])) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch:")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (!nullAway && test[0].equals("inferred_binary_input")) {
+                    // Baseline95 also rejects this inferred input in supplemental-only mode.
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals("AXL102")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void storedCallbacksRespectJointCallConstraints(@TempDir Path tmp) throws Exception {
         Path api = tmp.resolve("Foreign.java");
         Files.writeString(api, "package foreign; public class Foreign { public static String text() { return null; } "
@@ -155,12 +252,7 @@ class AxlBuildTest {
                         """ + test[2] + "\n");
                 AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
                         .nullChecks(nullAway).run();
-                // This nullable scalar generic-call mismatch is also present in the published baseline.
-                if (nullAway && test[0].equals("passed_scalar_nullable")) {
-                    assertFalse(result.success(), test[0]);
-                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch:")),
-                            test[0] + ": " + result.diagnostics());
-                } else if (test[1].equals("ok")) {
+                if (test[1].equals("ok")) {
                     assertTrue(result.success(), test[0] + ": " + result.diagnostics());
                 } else {
                     assertFalse(result.success(), test[0]);

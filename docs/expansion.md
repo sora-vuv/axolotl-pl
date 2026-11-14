@@ -54,6 +54,7 @@ always gives byte-for-byte the same output.
 | `Ok(x)` / `Err(x)` | `new Ok<>(x)` / `new Err<>(x)` |
 | `Foo(x)`, `Foo<T>(x)` | `new Foo(x)`, `new Foo<T>(x)` |
 | `println(x)` | `System.out.println(x)` |
+| A conditional callback argument of a confirmed local Axolotl callee whose formal SAM matches the written named branches (or one named branch and a lambda), without parent interfaces | `Nulls.<Function<@Nullable String, String>>box((flag ? callback : (x -> ...)))` for that known type; the identity preserves conditional targeting without an allocation. Unknown, inherited, wildcard and Axolotl source SAM targets retain the usual conditional. |
 | `{ x -> e }`, `{ it > 0 }` | `x -> e`, `it -> it > 0` |
 | `xs \|> filter { it > 0 } \|> map { it * 2 }` | `xs.stream().filter(it -> it > 0).map(Nulls.nonNull(it -> it * 2)).toList()`; `Nulls.nonNull` makes NullAway reject a `map` that may produce null |
 | `xs \|> filter { it != null }` | `Nulls.nonNulls(xs.stream().filter(it -> it != null)).toList()`; `Nulls.nonNulls` tells NullAway that the elements are not null, so the result fits a `List<String>` |

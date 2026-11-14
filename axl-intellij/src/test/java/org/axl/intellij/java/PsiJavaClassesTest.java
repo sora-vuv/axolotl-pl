@@ -46,6 +46,30 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         return JAVA_21;
     }
 
+    public void testConfirmsFunctionalInterfacesWithDefaultsAndInheritedMethods() {
+        myFixture.addFileToProject("sample/Api.java", """
+                package sample;
+                public class Api {
+                    public interface Parent { String apply(String value); }
+                    public interface Child extends Parent { }
+                    public interface Defaults extends Parent { default int size() { return 1; } }
+                    public interface Multiple extends Parent { void other(); }
+                    public interface Marker { }
+                    public sealed interface Closed permits Impl { String apply(String value); }
+                    public static final class Impl implements Closed { public String apply(String value) { return value; } }
+                    public @interface Tag { String value(); }
+                }
+                """);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Query.axl", "package app\nfn value() -> Int = 1\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        for (String name : List.of("java.util.function.Function", "sample.Api.Parent", "sample.Api.Child", "sample.Api.Defaults")) {
+            assertTrue(name, classes.functionalInterface(name));
+        }
+        for (String name : List.of("sample.Api.Multiple", "sample.Api.Marker", "sample.Api.Closed", "sample.Api.Impl", "sample.Api.Tag")) {
+            assertFalse(name, classes.functionalInterface(name));
+        }
+    }
+
     public void testTranslatesWithTheLibrariesOfTheModule() {
         addLibrary();
         AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", USES);

@@ -95,6 +95,11 @@ public interface JavaClasses {
     /** The class, or null when it cannot be read. */
     ClassShape shape(String qualifiedName);
 
+    /** Whether this model can confirm a non-sealed functional interface; false also covers unknown types. */
+    default boolean functionalInterface(String qualifiedName) {
+        return false;
+    }
+
     /**
      * The instance methods of the interface and of the interfaces it extends; empty when it is not an
      * interface that can be read. A method that has a type variable where an `Int` is written gets the

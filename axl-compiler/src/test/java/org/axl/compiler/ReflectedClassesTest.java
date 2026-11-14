@@ -33,6 +33,21 @@ class ReflectedClassesTest {
 
     private final JavaClasses classes = ReflectedClasses.JDK;
 
+    @FunctionalInterface
+    public interface Confirmed { String apply(String value); default int size() { return 1; } }
+
+    public interface Unconfirmed { String apply(String value); }
+
+    @Test
+    void confirmsOnlyValidatedFunctionalInterfacesInReflectionFallback() {
+        assertTrue(classes.functionalInterface("java.util.function.Function"));
+        assertTrue(classes.functionalInterface(Confirmed.class.getCanonicalName()));
+        assertFalse(classes.functionalInterface(Unconfirmed.class.getCanonicalName()));
+        assertFalse(classes.functionalInterface("java.lang.String"));
+        assertFalse(classes.functionalInterface("java.lang.FunctionalInterface"));
+        assertFalse(classes.functionalInterface("missing.Type"));
+    }
+
     @Test
     void readsTheTargetsOfAnAnnotationType() {
         assertEquals(List.of("TYPE"), classes.targets("java.lang.FunctionalInterface"));

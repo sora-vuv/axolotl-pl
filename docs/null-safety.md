@@ -19,6 +19,15 @@ a callback returning an existing `List<String>` cannot expose it as
 nullable results at the root. Inherited functional interfaces and reordered
 supertypes use their projected parameter order.
 
+A conditional callback passed to an unambiguous Axolotl call of the current
+file or class keeps a known written Java SAM contract from named parameters or explicitly typed locals when that interface
+has no parent interfaces and matches the formal parameter's SAM owner. A non-null
+value can therefore be passed to the selected nullable-input callback without a
+spurious NullAway mismatch. Both stored branches must have the same full type;
+a fresh lambda is checked against the known branch's contract. Unknown or
+inferred bindings, inherited SAMs, wildcard targets, ambiguous call contexts and
+Axolotl source interfaces keep the existing inference path.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

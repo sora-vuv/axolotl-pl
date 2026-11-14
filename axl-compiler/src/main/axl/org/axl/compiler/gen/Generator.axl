@@ -252,6 +252,11 @@ class Generator(
 
     // Types of the parameters and locals of the function so far; null where the code does not say.
     val localTypes: HashMap<String, TypeRef?> = HashMap<String, TypeRef?>()
+    // Only explicit local/parameter contracts may anchor a conditional callback witness.
+    val writtenLocalTypes: HashMap<String, TypeRef?> = HashMap<String, TypeRef?>()
+    var methodTypeParams: Set<String> = Set.of()
+    // Formal SAM owners of arguments whose local Axolotl callee is unambiguous.
+    val callbackTargets: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
     // The element types of the collections that the parameters of pipe stages and `for` variables go through, for
     // reading members only: `it.name` of a data class element is read through its accessor.
     val elementTypes: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
@@ -886,11 +891,13 @@ class Generator(
             em.indent()
             resetCounters()
             localTypes.clear()
+            writtenLocalTypes.clear()
             elementTypes.clear()
             val pending = LinkedHashSet<String>()
             val checks = !k.isPrivate && !inPrivateType
             for (p in k.params) {
                 localTypes.put(p.name, p.type)
+                writtenLocalTypes.put(p.name, p.type)
                 if (checks && isChecked(memberType(p), false, nullableVariables) && (rest == null || !p.name.equals(rest.name))) {
                     pending.add(p.name)
                 }
@@ -1152,16 +1159,19 @@ class Generator(
         returnType = null
         resultTypeRef = null
         localTypes.clear()
+        writtenLocalTypes.clear()
         elementTypes.clear()
         boxedLocals.clear()
         boxedLocals.addAll(boxedFieldsOf(dataClass))
         collectionLocals.clear()
         for (f in dataClass.fields) {
             localTypes.put(f.name, f.type)
+            writtenLocalTypes.put(f.name, f.type)
         }
         functionVariables = nullableVariablesOf(dataClass.typeParams, Set.of())
         emitStatements(init.statements)
         functionVariables = Set.of()
+        methodTypeParams = Set.of()
     }
 
     /**
@@ -1439,6 +1449,7 @@ class Generator(
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)
         resultTypeRef = declaredReturn
         localTypes.clear()
+        writtenLocalTypes.clear()
         elementTypes.clear()
         boxedLocals.clear()
         boxedLocals.addAll(boxed)
@@ -1448,10 +1459,12 @@ class Generator(
         collectionLocals.clear()
         for (p in f.params) {
             localTypes.put(p.name, p.type)
+            writtenLocalTypes.put(p.name, p.type)
         }
         em.indent()
         val variables = nullableVariablesOf(f.typeParams, nullableVariables)
         functionVariables = variables
+        methodTypeParams = Set.copyOf(f.typeParams |> map { p -> p.name })
         inEquals = f.name == "equals" && f.params.size() == 1
         val checks = !f.isPrivate && (isStatic || !inPrivateType)
         val own: Set<String> = if (checks) ownChecks(f, if (isStatic) List.of() else currentMethods) else Set.of()
@@ -1492,6 +1505,7 @@ class Generator(
         }
         varargReads.clear()
         functionVariables = Set.of()
+        methodTypeParams = Set.of()
         inEquals = false
     }
 
@@ -1896,9 +1910,12 @@ class Generator(
     }
 
     private fn emitStatements(list: List<Stmt>) {
+        val writtenBefore = HashMap<String, TypeRef?>(writtenLocalTypes)
         for (stmt in list) {
             statement(stmt)
         }
+        writtenLocalTypes.clear()
+        writtenLocalTypes.putAll(writtenBefore)
     }
 
     private fn statement(stmt: Stmt) {
@@ -1939,6 +1956,7 @@ class Generator(
         if (whole is Expr.When) {
             emitWhen(line, whole, modifiers + typeCode + " " + local.name + " = ", WhenForm.VALUE)
             localTypes.put(local.name, declared)
+            writtenLocalTypes.put(local.name, declared)
             return
         }
         val localType = declared ?: branchType ?: typeOf(init)
@@ -1962,6 +1980,7 @@ class Generator(
             })
         }
         localTypes.put(local.name, localType)
+        writtenLocalTypes.put(local.name, declared)
         val first = if (localType == null && whole is Expr.Pipe) firstElement(whole) else null
         if (first != null) {
             elementTypes.put(local.name, first)
@@ -2687,6 +2706,7 @@ class Generator(
                     counter + " != " + last + ", " + stepCode + ") {")
             }
         })
+        val writtenOuter = writtenLocalTypes.remove(loop.name)
         localTypes.put(loop.name, if (type == null) null else TypeRef(loop.namePos, if (type == "long") "Long" else "Int", List.of(), false, List.of()))
         inLoop(label, { ->
             if (counter != name) {
@@ -2697,6 +2717,7 @@ class Generator(
             emitBlock(loop.body)
         })
         em.line(loop.body.end.line, "}")
+        if (writtenOuter != null) { writtenLocalTypes.put(loop.name, writtenOuter) }
     }
 
     /** Whether the loop runs at all: for constant bounds `true` or `false`, which Error Prone wants in place of the comparison. */
@@ -3428,6 +3449,7 @@ class Generator(
             return "new " + exprIn(target, inLambda) + "." + c.name + generic + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
         }
         if (target != null) {
+            if (isStaticName(target) && Expr.pathName(target) == file.className) { recordCallbackTargets(c, c.args) }
             typeJavaLambdas(c)
             val chain = deconstructed(flattened(c))
             val stored = storedType
@@ -3437,7 +3459,9 @@ class Generator(
             return chainCode(chain, inLambda)
         }
         passArraysToConstructor(c)
-        return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos.line))
+        val args = widenedArgs(c)
+        recordCallbackTargets(c, args)
+        return callCode(c, argsCode(args, inLambda, c.pos.line))
     }
 
     private fn passArraysToConstructor(c: Expr.Call) {
@@ -4294,11 +4318,15 @@ class Generator(
         withCopies(line, stmt.resource, { ->
             em.line(line, "try (" + typeCode + " " + name + " = " + lifted(line, stmt.resource).code + ") {")
         })
+        val writtenBefore = HashMap<String, TypeRef?>(writtenLocalTypes)
         localTypes.put(name, declared ?: typeOf(stmt.resource))
+        writtenLocalTypes.put(name, declared)
         em.indent()
         declareCaught(line, stmt.errorType)
         em.dedent()
         emitBlock(stmt.body)
+        writtenLocalTypes.clear()
+        writtenLocalTypes.putAll(writtenBefore)
         val handler = stmt.handler
         val exit = stmt.exit
         if (handler == null && exit == null) {
@@ -5267,6 +5295,12 @@ class Generator(
         if (arg is Expr.Elvis && hasSafeElvis(arg) && fallbackGivesValue(arg.right)) {
             return "Nulls.present(" + exprIn(arg, inLambda) + ").value()"
         }
+        if (arg is Expr.Conditional) {
+            val callback = conditionalCallbackType(arg)
+            if (callback != null) {
+                return "Nulls.<" + javaType(callback) + ">box(" + exprIn(arg, inLambda) + ")"
+            }
+        }
         // An `if` with a `?:` branch is typed by the overloads it is passed to, and may fit several.
         if (arg is Expr.Conditional && branchBecomesCall(arg)) {
             return typedConditional(arg, exprIn(arg, inLambda))
@@ -5276,6 +5310,63 @@ class Generator(
         }
         return exprIn(arg, inLambda)
     }
+
+    /** Do not retarget Java wildcard calls or unresolved overloads using the other branch's type. */
+    private fn recordCallbackTargets(call: Expr.Call, args: List<Expr>) {
+        for (arg in args) { callbackTargets.remove(withoutParens(arg)) }
+        if (call.labels |> anyMatch { label -> label != null }) { return }
+        if (!currentSupertypes.isEmpty() ||
+            (file.decls |> anyMatch { decl -> isTypeDecl(decl) && decl.name == file.className }) ||
+            (file.imports |> anyMatch { item -> item.kind == Import.Kind.FN && item.simpleName() == call.name })) { return }
+        val owner = if (call.target == null) null else Expr.pathName(call.target)
+        val functions = functionsCalled(owner, call.name, args.size(), currentMethods)
+        if (functions == null || functions.size() != 1) { return }
+        val function = functions.getFirst()
+        if (function.vararg || (!file.decls.contains(function) && !currentMethods.contains(function))) { return }
+        var index = 0
+        while (index < args.size() && index < function.params.size()) {
+            val formal = function.params.get(index).type
+            if (formal != null && !hasWildcard(formal) &&
+                (function.typeParams |> noneMatch { p -> p.name == formal.name }) &&
+                (currentTypeParams |> noneMatch { p -> p.name == formal.name })) {
+                val library = Libraries.classNamed(file, options.classes, formal.name)
+                if (library != null && formal.args.size() == library.shape.typeParameters.size() &&
+                    options.classes.functionalInterface(library.name)) {
+                    callbackTargets.put(withoutParens(args.get(index)), library.name)
+                }
+            }
+            index += 1
+        }
+    }
+
+    /** Preserve the written contract of stored SAM values while javac targets a conditional lambda. */
+    private fn conditionalCallbackType(value: Expr.Conditional) -> TypeRef? {
+        val target = callbackTargets.get(value)
+        if (target == null) { return null }
+        val left = withoutParens(value.then)
+        val right = withoutParens(value.otherwise)
+        val a = writtenCallbackType(left)
+        val b = writtenCallbackType(right)
+        val known = if (a != null && b != null) {
+            if (javaType(a) == javaType(b)) a else null
+        } else if (left is Expr.Lambda) b else if (right is Expr.Lambda) a else null
+        if (known == null || known.nullable || hasWildcard(known) || methodTypeParams.contains(known.name) ||
+            (currentTypeParams |> anyMatch { p -> p.name == known.name }) ||
+            Implementations.typeNamed(file, options.siblings, known.name) != null) {
+            return null
+        }
+        val library = Libraries.classNamed(file, options.classes, known.name)
+        // A child SAM would change the nominal interface of a fresh lambda targeted at its parent.
+        return if (library != null && library.name == target && library.shape.supertypes.isEmpty() &&
+            known.args.size() == library.shape.typeParameters.size() &&
+            options.classes.functionalInterface(library.name)) known else null
+    }
+
+    private fn writtenCallbackType(value: Expr) -> TypeRef? =
+        if (value is Expr.Name && !elementTypes.containsKey(value.name)) writtenLocalTypes.get(value.name) else null
+
+    private fn hasWildcard(type: TypeRef) -> Boolean =
+        type.name == TypeRef.ANY || (type.args |> anyMatch { arg -> hasWildcard(arg) })
 
     private fn lambdaCode(l: Expr.Lambda) -> String {
         lambdaDepth += 1

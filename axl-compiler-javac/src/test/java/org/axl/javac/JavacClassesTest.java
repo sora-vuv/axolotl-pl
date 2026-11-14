@@ -15,6 +15,35 @@ import org.junit.jupiter.api.io.TempDir;
 class JavacClassesTest {
 
     @Test
+    void confirmsFunctionalInterfacesIncludingInheritedMethods(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("sample"));
+        Files.writeString(src.resolve("Api.java"), """
+                package sample;
+                public class Api {
+                    public interface Parent { String apply(String value); }
+                    public interface Child extends Parent { }
+                    public interface Defaults extends Parent { default int size() { return 1; } }
+                    public interface Multiple extends Parent { void other(); }
+                    public interface Marker { }
+                    public sealed interface Closed permits Impl { String apply(String value); }
+                    public static final class Impl implements Closed { public String apply(String value) { return value; } }
+                    public @interface Tag { String value(); }
+                }
+                """);
+        try (var classes = new JavacClasses(List.of(), List.of(tmp))) {
+            for (String name : List.of("java.util.function.Function", "sample.Api.Parent", "sample.Api.Child", "sample.Api.Defaults")) {
+                assertTrue(classes.functionalInterface(name), name);
+            }
+            for (String name : List.of("sample.Api.Multiple", "sample.Api.Marker", "sample.Api.Closed", "sample.Api.Impl",
+                    "sample.Api.Tag", "sample.Missing")) {
+                assertFalse(classes.functionalInterface(name), name);
+            }
+            classes.close();
+            assertTrue(classes.functionalInterface("sample.Api.Child"));
+        }
+    }
+
+    @Test
     void readsTheClassesOfTheJdk() throws Exception {
         try (var classes = new JavacClasses(List.of(), List.of())) {
             JavaClasses.ClassShape list = classes.shape("java.util.ArrayList");

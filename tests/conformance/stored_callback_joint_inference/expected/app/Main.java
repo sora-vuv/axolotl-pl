@@ -22,12 +22,12 @@ import java.util.function.Function;
     public static @Nullable String selected(boolean flag, Function<String, String> callback, String value) {
         Nulls.param(callback, "callback");
         Nulls.param(value, "value");
-        return echo((flag ? callback : callback), value);
+        return echo(Nulls.<Function<String, String>>box((flag ? callback : callback)), value);
     }
     public static int projected(boolean flag, Function<Map<Integer, @Nullable String>, Integer> callback, Flipped<@Nullable String, Integer> values) {
         Nulls.param(callback, "callback");
         Nulls.param(values, "values");
-        return apply((flag ? callback : callback), values);
+        return apply(Nulls.<Function<Map<Integer, @Nullable String>, Integer>>box((flag ? callback : callback)), values);
     }
     public static void main(String[] args) {
         final Function<String, String> identity = text -> text;

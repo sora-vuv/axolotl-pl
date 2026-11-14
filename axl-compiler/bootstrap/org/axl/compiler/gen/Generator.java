@@ -126,6 +126,9 @@ import org.axl.compiler.check.Whens;
     public @Nullable String returnType;
     public @Nullable TypeRef resultTypeRef;
     public final HashMap<String, @Nullable TypeRef> localTypes;
+    public final HashMap<String, @Nullable TypeRef> writtenLocalTypes;
+    public Set<String> methodTypeParams;
+    public final IdentityHashMap<Expr, String> callbackTargets;
     public final HashMap<String, TypeRef> elementTypes;
     public Expr.@Nullable Member assignedMember;
     public final Set<String> accessorReads;
@@ -207,6 +210,9 @@ import org.axl.compiler.check.Whens;
         this.returnType = null;
         this.resultTypeRef = null;
         this.localTypes = new HashMap<String, @Nullable TypeRef>();
+        this.writtenLocalTypes = new HashMap<String, @Nullable TypeRef>();
+        this.methodTypeParams = Set.of();
+        this.callbackTargets = new IdentityHashMap<Expr, String>();
         this.elementTypes = new HashMap<String, TypeRef>();
         this.assignedMember = null;
         this.accessorReads = new HashSet<String>();
@@ -834,11 +840,13 @@ import org.axl.compiler.check.Whens;
             em.indent();
             resetCounters();
             localTypes.clear();
+            writtenLocalTypes.clear();
             elementTypes.clear();
             final var pending = new LinkedHashSet<String>();
             final var checks = !k.isPrivate() && !inPrivateType;
             for (final var p : k.params()) {
                 localTypes.put(p.name(), p.type());
+                writtenLocalTypes.put(p.name(), p.type());
                 if (checks && isChecked(memberType(p), false, nullableVariables) && (rest == null || !p.name().equals(rest.name()))) {
                     pending.add(p.name());
                 }
@@ -1085,16 +1093,19 @@ import org.axl.compiler.check.Whens;
         returnType = null;
         resultTypeRef = null;
         localTypes.clear();
+        writtenLocalTypes.clear();
         elementTypes.clear();
         boxedLocals.clear();
         boxedLocals.addAll(boxedFieldsOf(dataClass));
         collectionLocals.clear();
         for (final var f : dataClass.fields()) {
             localTypes.put(f.name(), f.type());
+            writtenLocalTypes.put(f.name(), f.type());
         }
         functionVariables = nullableVariablesOf(dataClass.typeParams(), Set.of());
         emitStatements(init.statements());
         functionVariables = Set.of();
+        methodTypeParams = Set.of();
     }
     /**
      * `withRoom(room)` for each field: a copy of the record with that field changed, `state.withRoom(next).withTurns(n)`,
@@ -1369,6 +1380,7 @@ import org.axl.compiler.check.Whens;
         returnType = (declaredReturn == null ? null : nullableType(declaredReturn));
         resultTypeRef = declaredReturn;
         localTypes.clear();
+        writtenLocalTypes.clear();
         elementTypes.clear();
         boxedLocals.clear();
         boxedLocals.addAll(boxed);
@@ -1378,10 +1390,12 @@ import org.axl.compiler.check.Whens;
         collectionLocals.clear();
         for (final var p : f.params()) {
             localTypes.put(p.name(), p.type());
+            writtenLocalTypes.put(p.name(), p.type());
         }
         em.indent();
         final var variables = nullableVariablesOf(f.typeParams(), nullableVariables);
         functionVariables = variables;
+        methodTypeParams = Set.copyOf(f.typeParams().stream().map(Nulls.nonNull(p -> p.name())).toList());
         inEquals = f.name().equals("equals") && f.params().size() == 1;
         final var checks = !f.isPrivate() && (isStatic || !inPrivateType);
         final Set<String> own = (checks ? ownChecks(f, (isStatic ? List.of() : currentMethods)) : Set.of());
@@ -1421,6 +1435,7 @@ import org.axl.compiler.check.Whens;
         }
         varargReads.clear();
         functionVariables = Set.of();
+        methodTypeParams = Set.of();
         inEquals = false;
     }
     /**
@@ -1797,9 +1812,12 @@ import org.axl.compiler.check.Whens;
         return (a instanceof Expr.Name a$1 && code.equals(a$1.name()) && unchecked.remove(a$1.name()) ? paramCheck(code) : code);
     }
     private void emitStatements(List<Stmt> list) {
+        final var writtenBefore = new HashMap<String, @Nullable TypeRef>(writtenLocalTypes);
         for (final var stmt : list) {
             statement(stmt);
         }
+        writtenLocalTypes.clear();
+        writtenLocalTypes.putAll(writtenBefore);
     }
     private void statement(Stmt stmt) {
         switch (stmt) {
@@ -1858,6 +1876,7 @@ import org.axl.compiler.check.Whens;
         if (whole instanceof Expr.When whole$3) {
             emitWhen(line, whole$3, modifiers + typeCode + " " + local.name() + " = ", WhenForm.VALUE);
             localTypes.put(local.name(), declared);
+            writtenLocalTypes.put(local.name(), declared);
             return;
         }
         final var localType = Nulls.or(declared, () -> Nulls.or(branchType, () -> typeOf(init)));
@@ -1881,6 +1900,7 @@ import org.axl.compiler.check.Whens;
             });
         }
         localTypes.put(local.name(), localType);
+        writtenLocalTypes.put(local.name(), declared);
         final var first = (localType == null && whole instanceof Expr.Pipe whole$7 ? firstElement(whole$7) : null);
         if (first != null) {
             elementTypes.put(local.name(), first);
@@ -2572,6 +2592,7 @@ import org.axl.compiler.check.Whens;
                         ") {");
             }
         });
+        final var writtenOuter = writtenLocalTypes.remove(loop.name());
         localTypes.put(loop.name(), (type == null ? null : new TypeRef(loop.namePos(), (java.util.Objects.equals(type, "long") ? "Long" : "Int"), List.of(), false, List.of())));
         inLoop(label, () -> {
             if (!counter.equals(name)) {
@@ -2582,6 +2603,9 @@ import org.axl.compiler.check.Whens;
             emitBlock(loop.body());
         });
         em.line(loop.body().end().line(), "}");
+        if (writtenOuter != null) {
+            writtenLocalTypes.put(loop.name(), writtenOuter);
+        }
     }
     /** Whether the loop runs at all: for constant bounds `true` or `false`, which Error Prone wants in place of the comparison. */
     private String startsCounting(Stmt.Count loop, String comparison) {
@@ -3311,6 +3335,9 @@ import org.axl.compiler.check.Whens;
             return "new " + exprIn(target, inLambda) + "." + c.name() + generic + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
         }
         if (target != null) {
+            if (isStaticName(target) && java.util.Objects.equals(Expr.pathName(target), file.className())) {
+                recordCallbackTargets(c, c.args());
+            }
             typeJavaLambdas(c);
             final var chain = deconstructed(flattened(c));
             final var stored = storedType;
@@ -3320,7 +3347,9 @@ import org.axl.compiler.check.Whens;
             return chainCode(chain, inLambda);
         }
         passArraysToConstructor(c);
-        return callCode(c, argsCode(widenedArgs(c), inLambda, c.pos().line()));
+        final var args = widenedArgs(c);
+        recordCallbackTargets(c, args);
+        return callCode(c, argsCode(args, inLambda, c.pos().line()));
     }
     private void passArraysToConstructor(Expr.Call c) {
         if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && declaredType(c.name()) == null &&
@@ -4143,11 +4172,15 @@ import org.axl.compiler.check.Whens;
         final var name = Nulls.<String>or(stmt.name(), () -> "$r" + nextException());
         withCopies(line, stmt.resource(), () ->
                 em.line(line, "try (" + typeCode + " " + name + " = " + lifted(line, stmt.resource()).code() + ") {"));
+        final var writtenBefore = new HashMap<String, @Nullable TypeRef>(writtenLocalTypes);
         localTypes.put(name, Nulls.or(declared, () -> typeOf(stmt.resource())));
+        writtenLocalTypes.put(name, declared);
         em.indent();
         declareCaught(line, stmt.errorType());
         em.dedent();
         emitBlock(stmt.body());
+        writtenLocalTypes.clear();
+        writtenLocalTypes.putAll(writtenBefore);
         final var handler = stmt.handler();
         final var exit = stmt.exit();
         if (handler == null && exit == null) {
@@ -5076,13 +5109,86 @@ import org.axl.compiler.check.Whens;
         if (arg instanceof Expr.Elvis arg$3 && hasSafeElvis(arg$3) && fallbackGivesValue(arg$3.right())) {
             return "Nulls.present(" + exprIn(arg$3, inLambda) + ").value()";
         }
-        if (arg instanceof Expr.Conditional arg$4 && branchBecomesCall(arg$4)) {
-            return typedConditional(arg$4, exprIn(arg$4, inLambda));
+        if (arg instanceof Expr.Conditional arg$4) {
+            final var callback = conditionalCallbackType(arg$4);
+            if (callback != null) {
+                return "Nulls.<" + javaType(callback) + ">box(" + exprIn(arg$4, inLambda) + ")";
+            }
+        }
+        if (arg instanceof Expr.Conditional arg$5 && branchBecomesCall(arg$5)) {
+            return typedConditional(arg$5, exprIn(arg$5, inLambda));
         }
         if (Chains.hasSafeStep(arg) || hasSafeElvis(arg)) {
             return "Nulls.typed(" + exprIn(arg, inLambda) + ").value()";
         }
         return exprIn(arg, inLambda);
+    }
+    /** Do not retarget Java wildcard calls or unresolved overloads using the other branch's type. */
+    private void recordCallbackTargets(Expr.Call call, List<Expr> args) {
+        for (final var arg : args) {
+            callbackTargets.remove(withoutParens(arg));
+        }
+        if (call.labels().stream().anyMatch(label -> label != null)) {
+            return;
+        }
+        if (!currentSupertypes.isEmpty() ||
+                (file.decls().stream().anyMatch(decl -> isTypeDecl(decl) && java.util.Objects.equals(decl.name(), file.className()))) ||
+                (file.imports().stream().anyMatch(item -> item.kind() == Import.Kind.FN && java.util.Objects.equals(item.simpleName(), call.name())))) {
+            return;
+        }
+        final var owner = (call.target() == null ? null : Expr.pathName(call.target()));
+        final var functions = functionsCalled(owner, call.name(), args.size(), currentMethods);
+        if (functions == null || functions.size() != 1) {
+            return;
+        }
+        final var function = functions.getFirst();
+        if (function.vararg() || (!file.decls().contains(function) && !currentMethods.contains(function))) {
+            return;
+        }
+        var index = 0;
+        while (index < args.size() && index < function.params().size()) {
+            final var formal = function.params().get(index).type();
+            if (formal != null && !hasWildcard(formal) &&
+                    (function.typeParams().stream().noneMatch(p -> p.name().equals(formal.name()))) &&
+                    (currentTypeParams.stream().noneMatch(p -> p.name().equals(formal.name())))) {
+                final var library = Libraries.classNamed(file, options.classes(), formal.name());
+                if (library != null && formal.args().size() == library.shape().typeParameters().size() &&
+                        options.classes().functionalInterface(library.name())) {
+                    callbackTargets.put(withoutParens(args.get(index)), library.name());
+                }
+            }
+            index += 1;
+        }
+    }
+    /** Preserve the written contract of stored SAM values while javac targets a conditional lambda. */
+    private @Nullable TypeRef conditionalCallbackType(Expr.Conditional value) {
+        final var target = callbackTargets.get(value);
+        if (target == null) {
+            return null;
+        }
+        final var left = withoutParens(value.then());
+        final var right = withoutParens(value.otherwise());
+        final var a = writtenCallbackType(left);
+        final var b = writtenCallbackType(right);
+        final var known = (a != null && b != null ?
+                Nulls.box((javaType(a).equals(javaType(b)) ? a : null)) :
+                Nulls.box((left instanceof Expr.Lambda left$1 ? b : Nulls.box((right instanceof Expr.Lambda right$2 ? a : null)))));
+        if (known == null || known.nullable() || hasWildcard(known) || methodTypeParams.contains(known.name()) ||
+                (currentTypeParams.stream().anyMatch(p -> p.name().equals(known.name()))) ||
+                Implementations.typeNamed(file, options.siblings(), known.name()) != null) {
+            return null;
+        }
+        final var library = Libraries.classNamed(file, options.classes(), known.name());
+        return (library != null && java.util.Objects.equals(library.name(), target) && library.shape().supertypes().isEmpty() &&
+                known.args().size() == library.shape().typeParameters().size() &&
+                options.classes().functionalInterface(library.name()) ?
+                known : null);
+    }
+    private @Nullable TypeRef writtenCallbackType(Expr value) {
+        return (value instanceof Expr.Name value$1 && !elementTypes.containsKey(value$1.name()) ? writtenLocalTypes.get(value$1.name()) : null);
+    }
+    private boolean hasWildcard(TypeRef type) {
+        return type.name().equals(TypeRef.ANY) || (type.args().stream().anyMatch(arg -> hasWildcard(arg)));
     }
     private String lambdaCode(Expr.Lambda l) {
         lambdaDepth += 1;

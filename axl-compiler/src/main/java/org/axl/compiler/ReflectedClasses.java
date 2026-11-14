@@ -33,6 +33,18 @@ public final class ReflectedClasses implements JavaClasses {
     }
 
     @Override
+    public boolean functionalInterface(String qualifiedName) {
+        Class<?> type = load(qualifiedName);
+        // The compiler validates this annotation; unannotated interfaces stay unconfirmed in this fallback.
+        try {
+            return type != null && type.isInterface() && !type.isAnnotation() && !type.isSealed()
+                    && type.isAnnotationPresent(FunctionalInterface.class);
+        } catch (LinkageError | TypeNotPresentException e) {
+            return false;
+        }
+    }
+
+    @Override
     public ClassShape shape(String qualifiedName) {
         Class<?> type = load(qualifiedName);
         if (type == null) {

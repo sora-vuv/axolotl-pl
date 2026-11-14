@@ -58,7 +58,7 @@ import java.util.function.Supplier;
     public static Supplier<List<@Nullable String>> stored(boolean flag, Holder<@Nullable String> holder, Function<Holder<@Nullable String>, List<@Nullable String>> callback) {
         Nulls.param(holder, "holder");
         Nulls.param(callback, "callback");
-        return () -> transform((flag ? callback : (item -> item.read())), holder);
+        return () -> transform(Nulls.<Function<Holder<@Nullable String>, List<@Nullable String>>>box((flag ? callback : (item -> item.read()))), holder);
     }
     public static void main(String[] args) {
         final var values = new ArrayList<@Nullable String>();

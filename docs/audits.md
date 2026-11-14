@@ -1141,3 +1141,105 @@ All eight application audits passed against the corrected compiler jar under
 `round95-retained-applications-corrected`; the formerly failing pipeline also
 passed a standalone compile/run with exact expected output. MkDocs strict build
 passed. No hosted CI result is claimed.
+
+## Round 96: written SAM witnesses for conditional callbacks
+
+A safe generic call selecting a stored `Function<String?, String>` or a fresh
+lambda previously failed default NullAway checking when the ordinary argument
+was a non-null String. The own checker accepted it. Experiments reproduced the
+failure on the exact generated parenthesized conditional; a cast of only the
+lambda did not reliably fix that output.
+
+The generator now wraps eligible conditional arguments in the existing
+`Nulls.<SAM>box(...)` identity with the known written contract. It preserves
+branch choice, evaluation order and the selected callback object without a new
+allocation or a new runtime API. Eligible anchors are named ordinary parameters
+or explicitly typed locals, and the Java SAM must have no declared parent
+interfaces. The surrounding callee must be an unambiguous Axolotl function of
+the current file/class with the same formal SAM owner; named/vararg calls,
+formal wildcards, unresolved overloads and Java calls retain their prior path.
+Contexts with explicit ancestors, a named main type or same-name function
+imports are also deferred, so an inherited or imported overload cannot supply
+a different functional target. Two stored branches must have identical full types;
+a mixed branch must be a fresh lambda. Inferred bindings, nullable callback
+roots, wildcard targets, source Axolotl interfaces and shadowing method/class
+type variables retain the previous path.
+
+Java model queries confirm functional interfaces rather than guessing from an
+abstract method. Javac uses Elements, IntelliJ uses its PSI functional method
+query with annotation/sealed exclusions, and reflection conservatively confirms
+interfaces annotated `@FunctionalInterface`. The latter deliberately leaves
+unannotated interfaces unconfirmed. Tests cover inherited interfaces, defaults,
+multiple abstract methods, markers, concrete implementers, annotations and
+sealed interfaces.
+
+Independent Astra review found and reproduced three prototype regressions:
+inferred binary callback locals supplied incomplete qualifiers, a type parameter
+named Function shadowed the imported SAM, and a local binding leaked after a
+block. Written-only metadata now tracks lexical statement/resource scopes and
+counting names, and the full method/class type-parameter names are excluded.
+The retained field-shadow and binary-factory probes compare against the exact
+round-95 CLI, rather than an older compiler with different checking rules.
+
+Astra also proved that the new identity call could hide the original conditional
+lambda result comparison. The checker now reads an explicit runtime box witness
+as a written callback target. Its additional loss check applies only to that
+witness path and exact, wildcard-free results. Thus a lambda cannot return
+`List<String?>` through a fixed `Function<String, List<String>>` witness. Existing
+root/Result diagnostics and wildcard variance retain their previous checks;
+a valid Java `Supplier<List<? super String>>` accepting `List<String?>` is a
+positive regression. No NullAway diagnostic is suppressed.
+
+The new matrix exercises 22 cases/44 builds in both modes, bringing the retained
+callback/Result matrices to 831 builds. It includes both branch orders, typed
+locals, inherited binary SAMs, source-interface fallback, type-parameter and
+block shadowing, binary inferred input/result callbacks, inherited-SAM fallback, lambda input failures,
+nested invariant results and bounded wildcard results. One binary inferred-input
+case keeps its precise round-95 limitation: default mode passes, supplemental-only
+mode still reports AXL102. Reader and GenericReader inherited-SAM controls keep
+their prior default-mode NullAway mismatch while passing supplemental-only mode. The former scalar conditional known-failure control
+now succeeds in both modes. The runtime fixture compares ten output lines,
+including exactly one evaluation of a stateful condition, Functions, Consumers
+and unchanged nominal interface tests.
+Java goldens were refreshed for the changed identity witnesses; expected error
+snapshots were preserved.
+
+Astra's final independent replay covered 16 CLI builds and found no remaining
+material issue. It verified both checker modes for the original scalar case,
+stored branches, the unsafe nested result, scoped/type-name shadowing and Java
+binary/wildcard controls. The review used direct Astra agents because Claude
+Code integration was unavailable. Evidence is retained under `round96-advisor`.
+
+A further runtime comparison caught a nominal-interface change: selecting a
+stored UnaryOperator or a fresh lambda for a Function parameter previously made
+the fresh branch fail `is UnaryOperator`, whereas a UnaryOperator witness made
+it pass. Javac builds succeeded in both versions, so compilation-only controls
+could not detect this. Witnesses now require a Java SAM with no declared parent
+interfaces; inherited SAMs retain the previous path until the actual parent
+call's nominal target can be resolved. Fixed and generic runtime comparisons
+retain the original true/false/false results.
+
+An additional Java variance comparison caught why the parent call must be
+considered: a `Function<Object,String>` stored branch is accepted by a Java
+`Function<? super String,String>` parameter, whose fresh lambda has a String
+input. Using the stored branch's Object witness broke a previously valid
+`item.trim()` lambda. The generator now records the confirmed local Axolotl
+formal SAM owner for each eligible argument and requires a match; Java wildcard
+calls are not retargeted. The exact positive Java regression is retained in
+both checker modes.
+
+The final context review additionally reproduced an inherited overload with
+`Function<? super String,String>` and String input alongside a source method
+with Function<Object,String> and Int input. Looking only at the source method's
+name/arity selected the wrong contract. Deferring ancestor/import contexts
+preserves that previously valid invocation. Astra's final eight-build replay
+confirmed both this case and the Java wildcard input, while the intended scalar
+case passes and the unsafe nested result remains AXL102 in both modes.
+
+Final local `check` passed all 111 tasks in 9m30s on the scoped implementation:
+49 AxlBuild tests, 755 conformance cases, 274 LSP tests, 265 IntelliJ tests,
+compiled documentation examples, bootstrap/fixpoint and self-host compilation,
+Gradle TestKit, Maven and five library ports. All eight application audits passed
+under `round96-retained-applications-final`; the ten-line runtime fixture also
+passed standalone compile/run with exact output. MkDocs strict build passed.
+No hosted CI result is claimed.

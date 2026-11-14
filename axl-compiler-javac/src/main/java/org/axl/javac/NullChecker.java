@@ -2210,7 +2210,7 @@ final class NullChecker implements TaskListener {
             TypeMirror written = lambdaResultType(lambda);
             if (written != null) {
                 checkTypeArguments(result, written, Map.of(), "the result type of the lambda");
-                checkLambdaInvariance(result, written);
+                checkLambdaInvariance(result, written, callbackWitness(lambda) != null);
             } else {
                 TypeMirror layout = declaredBound(typeOf(result));
                 Shape given = callbackValueShape(result);
@@ -2377,6 +2377,23 @@ final class NullChecker implements TaskListener {
             return null;
         }
 
+        /** An explicit runtime identity witness retains the callback contract across conditional inference. */
+        private TypeMirror callbackWitness(TreePath expression) {
+            TreePath child = expression;
+            TreePath parent = child.getParentPath();
+            while (parent.getLeaf() instanceof ParenthesizedTree || parent.getLeaf() instanceof ConditionalExpressionTree condition
+                    && condition.getCondition() != child.getLeaf()) {
+                child = parent;
+                parent = parent.getParentPath();
+            }
+            if (parent.getLeaf() instanceof MethodInvocationTree call && call.getArguments().size() == 1
+                    && call.getTypeArguments().size() == 1 && element(call) instanceof ExecutableElement method
+                    && declaredIn(method, "axl.lang.Nulls") && method.getSimpleName().contentEquals("box")) {
+                return trees.getTypeMirror(new TreePath(parent, call.getTypeArguments().getFirst()));
+            }
+            return null;
+        }
+
         /** A type written at a declaration, assignment, return, cast or concrete checked call parameter. */
         private TypeMirror targetType(TreePath expression) {
             TreePath child = expression;
@@ -2409,7 +2426,8 @@ final class NullChecker implements TaskListener {
                 Element element = trees.getElement(parent);
                 target = element == null ? null : element.asType();
             } else if (parent.getLeaf() instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
-                target = concreteParameterType(child, method, call.getArguments());
+                TypeMirror witness = callbackWitness(child);
+                target = witness != null ? witness : concreteParameterType(child, method, call.getArguments());
             } else if (parent.getLeaf() instanceof NewClassTree created && element(created) instanceof ExecutableElement constructor) {
                 target = concreteParameterType(child, constructor, created.getArguments());
             }
@@ -2629,11 +2647,11 @@ final class NullChecker implements TaskListener {
         }
 
         /** A fixed container cannot acquire nullable invariant arguments through a callback return. */
-        private void checkLambdaInvariance(ExpressionTree value, TypeMirror declared) {
+        private void checkLambdaInvariance(ExpressionTree value, TypeMirror declared, boolean witnessed) {
             ExpressionTree inner = unwrap(value);
             if (inner instanceof ConditionalExpressionTree condition) {
-                checkLambdaInvariance(condition.getTrueExpression(), declared);
-                checkLambdaInvariance(condition.getFalseExpression(), declared);
+                checkLambdaInvariance(condition.getTrueExpression(), declared, witnessed);
+                checkLambdaInvariance(condition.getFalseExpression(), declared, witnessed);
                 return;
             }
             if (inner instanceof LambdaExpressionTree || inner instanceof MemberReferenceTree
@@ -2643,7 +2661,15 @@ final class NullChecker implements TaskListener {
             }
             TypeMirror layout = declaredBound(typeOf(value));
             Shape given = shapeAs(shape(value).or(shapeOf(layout, Map.of())), layout, owner);
-            Shape requirements = nullableRequirements(declared, shapeOf(declared, Map.of()));
+            Shape wanted = shapeOf(declared, Map.of());
+            if (witnessed && wildcardFree(declared) && given.losesQuestionMark(wanted)) {
+                if (typedStores.add(value)) {
+                    report(value, Origin.HIDDEN, false, "the lambda result loses nested type-argument nullability; "
+                            + "keep the declared callback result type");
+                }
+                return;
+            }
+            Shape requirements = nullableRequirements(declared, wanted);
             if (!given.lacksQuestionMark(requirements, true)) {
                 return;
             }
@@ -2653,6 +2679,15 @@ final class NullChecker implements TaskListener {
                 report(value, Origin.HIDDEN, false, "the lambda result changes nested type-argument nullability; "
                         + "keep the same nullability or construct the declared result type explicitly");
             }
+        }
+
+        /** Wildcard variance keeps its existing checks; the additional lambda loss check needs an exact contract. */
+        private boolean wildcardFree(TypeMirror type) {
+            if (type instanceof WildcardType || captured(type)) { return false; }
+            if (type instanceof DeclaredType declared) {
+                return declared.getTypeArguments().stream().allMatch(this::wildcardFree);
+            }
+            return !(type instanceof ArrayType array) || wildcardFree(array.getComponentType());
         }
 
         /** Mark only generic positions that this expression can still infer from its context. */

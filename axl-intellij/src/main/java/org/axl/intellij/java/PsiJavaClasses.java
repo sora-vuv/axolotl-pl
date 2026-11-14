@@ -76,6 +76,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private final GlobalSearchScope scope;
     // An empty Optional is a null answer, which the maps cannot hold.
     private final Map<String, Optional<ClassShape>> shapes = new ConcurrentHashMap<>();
+    private final Map<String, Optional<Boolean>> functionalInterfaces = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<MethodShape>>> methods = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<Signature>>> signatures = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<List<TypeTerm>>>> lambdaParameters = new ConcurrentHashMap<>();
@@ -105,6 +106,14 @@ public final class PsiJavaClasses implements JavaClasses {
         return CachedValuesManager.getManager(project).getCachedValue(module, tests ? TESTS : PRODUCTION,
                 () -> CachedValueProvider.Result.create(new PsiJavaClasses(module, tests), ProjectRootModificationTracker.getInstance(project),
                         PsiModificationTracker.getInstance(project).forLanguage(JavaLanguage.INSTANCE)), false);
+    }
+
+    @Override
+    public boolean functionalInterface(String qualifiedName) {
+        return Boolean.TRUE.equals(answer(functionalInterfaces, qualifiedName, qualifiedName,
+                cls -> cls.isInterface() && !cls.isAnnotationType() && !cls.hasModifierProperty(PsiModifier.SEALED)
+                        && LambdaUtil.getFunctionalInterfaceMethod(cls) != null,
+                jdk -> jdk.functionalInterface(qualifiedName)));
     }
 
     @Override
