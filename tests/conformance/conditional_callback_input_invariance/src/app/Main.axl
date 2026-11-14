@@ -1,0 +1,41 @@
+package app
+
+import java.util.List
+import java.util.ArrayList
+import java.util.function.Function
+import java.util.function.Consumer
+import java.util.function.Predicate
+import java.util.function.BiFunction
+
+fn choose<T, R>(callback: Function<T, R>) -> Function<T, R> = callback
+fn selected(flag: Boolean, a: Function<List<String?>, Int>, b: Function<List<String?>, Int>) -> Function<List<String?>, Int> = choose(if (flag) a else b)
+fn consume(flag: Boolean, a: Consumer<List<String?>>, b: Consumer<List<String?>>) -> Consumer<List<String?>> = if (flag) a else b
+fn test(flag: Boolean, a: Predicate<List<String?>>, b: Predicate<List<String?>>) -> Predicate<List<String?>> = if (flag) a else b
+fn scalar(flag: Boolean, a: Function<String?, Int>, b: Function<String?, Int>) -> Function<String?, Int> = if (flag) a else b
+fn combine(flag: Boolean, a: BiFunction<Int, List<String?>, Int>, b: BiFunction<Int, List<String?>, Int>) -> BiFunction<Int, List<String?>, Int> = if (flag) a else b
+fn wrap<T>(callback: Function<T, Int>) -> ArrayList<Function<T, Int>> {
+    val callbacks = ArrayList<Function<T, Int>>()
+    callbacks.add(callback)
+    return callbacks
+}
+fn wrapped(flag: Boolean, a: Function<String?, Int>, b: Function<String?, Int>) -> List<Function<String?, Int>> = wrap(if (flag) a else b)
+
+fn main() {
+    val values = ArrayList<String?>()
+    values.add(null)
+    values.add("two")
+    val size: Function<List<String?>, Int> = { xs -> xs.size() }
+    val first: Function<List<String?>, Int> = { xs -> xs.getFirst()?.length() ?: 0 }
+    println(selected(true, size, first).apply(values)!!)
+    println(selected(false, size, first).apply(values)!!)
+    val append: Consumer<List<String?>> = { xs -> xs.add(null) }
+    consume(true, append, append).accept(values)
+    println(values.size())
+    val nonempty: Predicate<List<String?>> = { xs -> !xs.isEmpty() }
+    println(test(false, nonempty, nonempty).test(values))
+    val length: Function<String?, Int> = { text -> text?.length() ?: -1 }
+    println(scalar(true, length, length).apply(null)!!)
+    val plus: BiFunction<Int, List<String?>, Int> = { base, xs -> base + xs.size() }
+    println(combine(false, plus, plus).apply(4, values)!!)
+    println(wrapped(false, length, length).getFirst()!!.apply("four")!!)
+}

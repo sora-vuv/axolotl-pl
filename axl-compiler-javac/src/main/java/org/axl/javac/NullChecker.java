@@ -1384,7 +1384,139 @@ final class NullChecker implements TaskListener {
                 checkPromotedBranch(conditional.getFalseExpression());
             }
             state = before;
+            if (declaredBound(typeOf(conditional)) instanceof DeclaredType functional && functional.asElement() instanceof TypeElement iface
+                    && elements.isFunctionalInterface(iface)) {
+                ExecutableType sam = (ExecutableType) types.asMemberOf(functional, functionalMethod(iface));
+                ConditionalInputs expected = conditionalInputShapes(getCurrentPath(), functional);
+                if (expected != null) {
+                    conditionalStoredInputs(conditional, iface, sam.getParameterTypes(), expected);
+                }
+            }
             return null;
+        }
+
+        /** Stored callbacks keep fixed input qualifiers even when javac infers a common conditional type. */
+        private record ConditionalInputs(Shape required, Shape allowed) {}
+
+        private ConditionalInputs conditionalInputShapes(TreePath expression, DeclaredType functional) {
+            TypeMirror target = targetType(expression);
+            if (target != null) {
+                if (openFunctionalInput(target, Map.of())) { return null; }
+                Shape fixed = new Shape(false, parameterShapes(target, Map.of()));
+                return new ConditionalInputs(fixed, fixed);
+            }
+            TreePath child = expression;
+            TreePath parent = child.getParentPath();
+            while (parent.getLeaf() instanceof ParenthesizedTree) { child = parent; parent = parent.getParentPath(); }
+            ExecutableElement method = null;
+            List<? extends ExpressionTree> args = List.of();
+            TypeMirror returned = null;
+            if (parent.getLeaf() instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement callee) {
+                method = callee;
+                args = call.getArguments();
+                returned = callee.getReturnType();
+            } else if (parent.getLeaf() instanceof NewClassTree created && element(created) instanceof ExecutableElement constructor) {
+                method = constructor;
+                args = created.getArguments();
+                returned = constructor.getEnclosingElement().asType();
+            }
+            TypeMirror wanted = method == null ? null : targetType(parent);
+            int slot = args.indexOf(child.getLeaf());
+            if (slot >= 0 && isAxolotlCode(method)) {
+                Map<Element, Shape> bound = new HashMap<>();
+                if (parent.getLeaf() instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select
+                        && !isTypeName(select.getExpression())) { bound.putAll(receiverBindings(select.getExpression(), method)); }
+                for (int i = 0; i < args.size(); i++) {
+                    ExpressionTree argument = unwrap(args.get(i));
+                    if (i == slot || callbackExpression(argument)
+                            || declaredBound(typeOf(argument)) instanceof DeclaredType callback
+                            && callback.asElement() instanceof TypeElement owner && elements.isFunctionalInterface(owner)) { continue; }
+                    TypeMirror input = elementParameterType(method, i, args);
+                    if (input == null) { continue; }
+                    Shape value = valueShape(argument);
+                    Shape given = new Shape(value.nullable(), value.fromJava(), callbackValueShape(argument).args());
+                    bind(input, given, typeOf(argument), bound);
+                }
+                Map<Element, Shape> contextual = new HashMap<>();
+                TypeMirror template = returned;
+                if (returned instanceof DeclaredType && wanted instanceof DeclaredType wantedType
+                        && wantedType.asElement() instanceof TypeElement owner) {
+                    template = asSuper(returned, owner);
+                }
+                if (template != null && wanted != null) { bind(template, shapeOf(wanted, Map.of()), wanted, contextual); }
+                TypeMirror parameter = elementParameterType(method, slot, args);
+                Map<Element, TypeMirror> layouts = new HashMap<>();
+                Set<Element> variables = new HashSet<>(method.getTypeParameters());
+                if (method.getEnclosingElement() instanceof TypeElement owner) { variables.addAll(owner.getTypeParameters()); }
+                if (template != null && wanted != null) { inferredLayouts(template, wanted, variables, layouts); }
+                if (openFunctionalInput(parameter, layouts)) { return null; }
+                bound.putAll(contextual);
+                List<Shape> required = parameterShapes(parameter, bound);
+                List<Shape> available = new ArrayList<>();
+                for (int i = 0; i < required.size(); i++) {
+                    available.add(inferredCallbackInputParts((ExpressionTree) expression.getLeaf(), i, contextual.keySet()));
+                }
+                Shape fixed = new Shape(false, required);
+                return new ConditionalInputs(fixed, fixed.or(new Shape(false, available)));
+            }
+            List<Shape> passed = passedShapes(expression);
+            Shape fixed = new Shape(false, passed.isEmpty() ? parameterShapes(functional, Map.of()) : passed);
+            return new ConditionalInputs(fixed, fixed);
+        }
+
+        private boolean openFunctionalInput(TypeMirror type, Map<Element, TypeMirror> layouts) {
+            if (!(type instanceof DeclaredType functional) || !(functional.asElement() instanceof TypeElement iface)
+                    || !elements.isFunctionalInterface(iface)) { return false; }
+            ExecutableType sam = (ExecutableType) types.asMemberOf(functional, functionalMethod(iface));
+            return sam.getParameterTypes().stream().anyMatch(input -> {
+                TypeMirror resolved = input instanceof TypeVariable variable ? layouts.getOrDefault(variable.asElement(), input) : input;
+                return resolved instanceof WildcardType || captured(resolved);
+            });
+        }
+
+        private Shape conditionalStoredInputs(ExpressionTree expression, TypeElement iface,
+                                              List<? extends TypeMirror> inputs, ConditionalInputs expected) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                Shape left = conditionalStoredInputs(condition.getTrueExpression(), iface, inputs, expected);
+                Shape right = conditionalStoredInputs(condition.getFalseExpression(), iface, inputs, expected);
+                if (left == null) { return right; }
+                if (right == null) { return left; }
+                if (left.losesQuestionMark(right) || right.losesQuestionMark(left)
+                        || left.losesJavaArgument(right) || right.losesJavaArgument(left)) {
+                    report(value, Origin.HIDDEN, false, "the conditional callbacks change fixed input type-argument nullability; "
+                            + "keep compatible callback input types");
+                }
+                return left.or(right);
+            }
+            if (value instanceof LambdaExpressionTree || value instanceof MemberReferenceTree
+                    || !(declaredBound(typeOf(value)) instanceof DeclaredType functional)) { return null; }
+            DeclaredType viewed = asSuper(functional, iface);
+            if (viewed == null) { return null; }
+            ExecutableType sam = (ExecutableType) types.asMemberOf(viewed, functionalMethod(iface));
+            Shape functionShape = shapeAs(callbackValueShape(value), functional, iface);
+            List<Shape> given = parameterShapes(iface.asType(), typeBindings(iface, functionShape));
+            if (given.size() != inputs.size()) { return null; }
+            List<Shape> projected = new ArrayList<>();
+            for (int i = 0; i < inputs.size(); i++) {
+                TypeMirror layout = inputs.get(i);
+                if (layout instanceof WildcardType || captured(layout)) { return null; }
+                Shape part = given.get(i);
+                if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
+                    TypeMirror actual = declaredBound(sam.getParameterTypes().get(i));
+                    if (asSuper(actual, owner) == null) { return null; }
+                    Shape seen = shapeAs(part, actual, owner);
+                    part = new Shape(part.nullable(), part.fromJava(), seen.args());
+                }
+                projected.add(part);
+            }
+            Shape actual = new Shape(false, projected);
+            if (actual.losesQuestionMark(expected.allowed()) || actual.lacksQuestionMark(expected.required())
+                    || actual.losesJavaArgument(expected.allowed())) {
+                report(value, Origin.HIDDEN, false, "the stored callback changes the conditional's fixed input nullability; "
+                        + "keep compatible callback input types");
+            }
+            return actual;
         }
 
         /**
@@ -2596,6 +2728,10 @@ final class NullChecker implements TaskListener {
 
         /** Only the callee's still-inferred variables can change an implicit callback input's qualifiers. */
         private Shape inferredCallbackInputParts(ExpressionTree callback, int index) {
+            return inferredCallbackInputParts(callback, index, null);
+        }
+
+        private Shape inferredCallbackInputParts(ExpressionTree callback, int index, Set<Element> fixedByContext) {
             TreePath child = callback instanceof LambdaExpressionTree lambda
                     ? lambdaPaths.computeIfAbsent(lambda, l -> TreePath.getPath(unit, l)) : TreePath.getPath(unit, callback);
             if (child == null || targetType(child) != null) { return Shape.NONE; }
@@ -2665,6 +2801,10 @@ final class NullChecker implements TaskListener {
             inferredLayouts(input, actualSam.getParameterTypes().get(index), variables, layouts);
             for (Element variable : variables) {
                 inferenceLimit((TypeParameterElement) variable, variables, layouts, inferred);
+            }
+            if (fixedByContext != null) {
+                fixedByContext.forEach(variable -> inferred.put(variable, Shape.NONE));
+                return shapeOf(input, inferred).fixedParts(nullableRequirements(input, shapeOf(input, Map.of())));
             }
             return shapeOf(input, inferred);
         }

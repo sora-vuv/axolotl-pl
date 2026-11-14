@@ -1011,3 +1011,73 @@ audits passed. Fourteen CLI replays accepted the safe original cases and
 rejected the unsafe result joins with AXL102 in both modes. The runtime fixture
 matched eight output lines. Strict MkDocs and `git diff --check` passed; hosted
 CI status is not asserted.
+
+## Round 94: fixed inputs of conditional stored callbacks
+
+The round-93 input follow-up returned a conditional pair of stored functions
+through `choose<T, R>(Function<T, R>)`. A function accepting `List<String>` was
+exposed as accepting `List<String?>`, selected by a Java caller and invoked with
+a null element. Baseline and current Java probes reproduced the resulting NPE.
+Astra also reproduced the same failure for inherited functional interfaces,
+bounded stored values and a strict stored branch paired with a safe lambda.
+
+Input checking now runs at the conditional itself, including direct returns,
+variables, constructor arguments, Consumers and primitive-result interfaces.
+It uses actual stored input qualifiers projected into the common SAM layout,
+with bounded values and inherited interfaces resolved through their functional
+view. The guard uses `Elements.isFunctionalInterface`, rather than assuming
+that any abstract method makes a collection or arbitrary interface a callback.
+Lambda/reference bodies keep their existing individual checks; stored branches
+are additionally compared with the caller's fixed input context.
+
+An explicit result or variable supplies the expected input contract. A generic
+wrapper propagates that contract back through its returned type, projected to
+the expected supertype first. The first projection direction wrongly rejected
+matching nullable functions returned in an ArrayList but stored as a List;
+Astra reproduced that regression and verified the correction. Written wildcard
+and captured input targets stay outside this fixed-input comparison rather
+than being mistaken for a concrete nullable input.
+
+Further controls reproduced a second default-mode NPE in the published round
+93: a nullable-element callback could mutate an actual `List<String>` passed
+to a generic invocation. Constraints for actual inputs now come from ordinary
+arguments, excluding the conditional callback whose inferred type could hide
+that list's qualifiers. Required nullable positions remain required, while
+permitted inference allows safe root widening and fresh positions. Written
+context variables and explicit nullable annotations do not reopen. Binary
+nested qualifiers are restored through the existing callback value analysis;
+unknown Java input qualifiers are not evidence of nullable-input acceptance.
+
+The new matrix runs 33 cases/66 builds in both NullAway modes. It covers both
+orders, mixed lambdas, bounds, inherited SAMs, multiple inputs, void/primitive
+results, constructors, assignments, wildcard controls and contextual supertype
+projection. Three annotated binary factory controls expand the jar matrix to
+35 cases/70 builds. The combined callback/Result matrices exercise 741 focused
+builds. Default NullAway can preempt a supplemental AXL102 with its own generic
+conditional rejection; the disabled-mode negatives still require AXL102.
+The new runtime fixture matches seven output lines using Functions, Consumers,
+Predicates, BiFunctions and nullable scalar functions returned through a List.
+
+The nullable scalar generic-call mismatch remains explicit. It fails identically
+on round 92, published round 93 and current code with NullAway enabled, while
+our checker accepts it disabled. The matrix retains a known-failure control;
+plain nullable function conditionals and a wrapper with a concrete result type
+provide successful comparisons. No NullAway diagnostic is suppressed. Astra's
+updated review found no remaining material issue in this scoped implementation,
+subject to final checks; its direct-agent review was used because Claude Code
+was unavailable.
+
+Two adjacent generic-call failures are retained for round 95. An unannotated
+Java null can cross a generic invocation into a strict callback; a shared type
+variable for callback input and output can also weaken a borrowed non-null
+list. Both programs compiled in default mode with published round 93 and this
+round, and Java probes reproduced their NPEs on both versions. Their sources,
+external jar and probe logs live under `round94-next-boundaries`. They require
+preserving generic-call root provenance and correlating fixed input/output
+constraints, beyond the conditional stored-input checks completed here.
+
+Final local validation passed all 111 `check --continue` tasks in 8m42s,
+including 47 AxlBuild tests, 753 conformance cases, 274 LSP tests, self-host
+checks, Gradle/Maven integrations and retained ports. All eight application
+audits passed, and the current runtime fixture matched seven output lines.
+Strict MkDocs and `git diff --check` passed; hosted CI status is not asserted.

@@ -19,6 +19,85 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void conditionalStoredCallbacksKeepFixedInputQualifiers(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"direct_reversed", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<List<String?>, String> = choose(if (flag) b else a)"},
+                new String[] {"direct", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<List<String?>, String> = choose(if (flag) a else b)"},
+                new String[] {"plain", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<List<String?>, String> = if (flag) b else a"},
+                new String[] {"assignment", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Int { val callback: Function<List<String?>, String> = if (flag) b else a; return 1 }"},
+                new String[] {"local", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<List<String?>, String> { val callback = if (flag) b else a; return callback }"},
+                new String[] {"constructor", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Sink<List<String?>, String> = Sink(if (flag) b else a)"},
+                new String[] {"constructor_mixed", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>) -> Sink<List<String?>, String> = Sink(if (flag) ({ item -> \"safe\" }) else a)"},
+                new String[] {"bounded", "AXL102", "fn value<A : Function<List<String>, String>, B : Function<List<String?>, String>>(flag: Boolean, a: A, b: B) -> Function<List<String?>, String> = choose(if (flag) b else a)"},
+                new String[] {"mixed_lambda", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>) -> Function<List<String?>, String> = choose(if (flag) ({ item -> \"safe\" }) else a)"},
+                new String[] {"mixed_lambda_reversed", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>) -> Function<List<String?>, String> = choose(if (flag) a else ({ item -> \"safe\" }))"},
+                new String[] {"nullable", "ok", "fn value(flag: Boolean, a: Function<List<String?>, String>, b: Function<List<String?>, String>) -> Function<List<String?>, String> = choose(if (flag) b else a)"},
+                new String[] {"nonnull", "ok", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String>, String>) -> Function<List<String>, String> = choose(if (flag) b else a)"},
+                new String[] {"nested", "AXL102", "fn value(flag: Boolean, a: Function<List<List<String>>, String>, b: Function<List<List<String?>>, String>) -> Function<List<List<String?>>, String> = choose(if (flag) b else a)"},
+                new String[] {"scalar_mixed", "AXL102", "fn value(flag: Boolean, a: Function<String, String>, b: Function<String?, String>) -> Function<String?, String> = choose(if (flag) b else a)"},
+                new String[] {"scalar_nullable", "ok", "fn value(flag: Boolean, a: Function<String?, String>, b: Function<String?, String>) -> Function<String?, String> = if (flag) b else a"},
+                new String[] {"bifunction_second", "AXL102", "fn value(flag: Boolean, a: BiFunction<Int, List<String>, String>, b: BiFunction<Int, List<String?>, String>) -> BiFunction<Int, List<String?>, String> = if (flag) b else a"},
+                new String[] {"consumer", "AXL102", "fn value(flag: Boolean, a: Consumer<List<String>>, b: Consumer<List<String?>>) -> Consumer<List<String?>> = if (flag) b else a"},
+                new String[] {"consumer_nullable", "ok", "fn value(flag: Boolean, a: Consumer<List<String?>>, b: Consumer<List<String?>>) -> Consumer<List<String?>> = if (flag) b else a"},
+                new String[] {"predicate", "AXL102", "fn value(flag: Boolean, a: Predicate<List<String>>, b: Predicate<List<String?>>) -> Predicate<List<String?>> = if (flag) b else a"},
+                new String[] {"primitive", "ok", "fn value(flag: Boolean, a: IntFunction<String>, b: IntFunction<String>) -> IntFunction<String> = if (flag) b else a"},
+                new String[] {"inherited_fixed", "AXL102", "fn value(flag: Boolean, a: StrictReader, b: NullableReader) -> Function<List<String?>, String> = choose(if (flag) b else a)"},
+                new String[] {"inherited_generic", "AXL102", "fn value(flag: Boolean, a: Reader<String>, b: Reader<String?>) -> Function<List<String?>, String> = choose(if (flag) b else a)"},
+                new String[] {"non_sam", "ok", "fn value(flag: Boolean, a: List<String>, b: List<String?>) -> Object = if (flag) b else a"},
+                new String[] {"wildcard_generic", "ok", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<*, String> = choose(if (flag) b else a)"},
+                new String[] {"wildcard", "ok", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<*, String> = if (flag) b else a"},
+                new String[] {"projected_nullable", "ok", "fn value(flag: Boolean, a: Function<String?, String>, b: Function<String?, String>) -> List<Function<String?, String>> = wrap(if (flag) b else a)"},
+                new String[] {"projected_lambda_mixed", "AXL102", "fn value(flag: Boolean, a: Function<String, String>) -> List<Function<String?, String>> = wrap(if (flag) ({ item -> \"safe\" }) else a)"},
+                new String[] {"projected_nested_mixed", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>) -> List<Function<List<String?>, String>> = wrap(if (flag) ({ item -> \"safe\" }) else a)"},
+                new String[] {"passed_scalar_nullable", "ok", "fn value(flag: Boolean, a: Function<String?, String>, value: String) -> String = apply(if (flag) a else ({ item -> \"safe\" }), value)"},
+                new String[] {"projected_mixed", "AXL102", "fn value(flag: Boolean, a: Function<String, String>, b: Function<String?, String>) -> List<Function<String?, String>> = wrap(if (flag) b else a)"},
+                new String[] {"passed_nullable", "ok", "fn value(flag: Boolean, a: Function<List<String?>, String>, values: List<String?>) -> String = apply(if (flag) ({ item -> \"safe\" }) else a, values)"},
+                new String[] {"passed_nullable_root", "AXL102", "fn value(flag: Boolean, a: Function<String, String>, value: String?) -> String = apply(if (flag) ({ item -> \"safe\" }) else a, value)"},
+                new String[] {"passed_nonnull", "AXL102", "fn value(flag: Boolean, a: Function<List<String?>, String>, values: List<String>) -> String = apply(if (flag) a else ({ item -> \"safe\" }), values)"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import java.util.List
+                        import java.util.ArrayList
+                        import java.util.function.Function
+                        import java.util.function.BiFunction
+                        import java.util.function.Consumer
+                        import java.util.function.Predicate
+                        import java.util.function.IntFunction
+                        interface StrictReader : Function<List<String>, String>
+                        interface NullableReader : Function<List<String?>, String>
+                        interface Reader<T> : Function<List<T>, String>
+                        class Sink<T, R>(val callback: Function<T, R>)
+                        fn choose<T, R>(callback: Function<T, R>) -> Function<T, R> = callback
+                        fn apply<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        fn wrap<T>(callback: Function<T, String>) -> ArrayList<Function<T, String>> {
+                            val callbacks = ArrayList<Function<T, String>>()
+                            callbacks.add(callback)
+                            return callbacks
+                        }
+                        """ + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                // This nullable scalar generic-call mismatch is also present in the published baseline.
+                if (nullAway && test[0].equals("passed_scalar_nullable")) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch:")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1]) || nullAway && d.code().name().equals("JAVAC"))),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void conditionalLambdasAndStoredCallbacksKeepResultQualifiers(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"borrowed_lambda", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> item.read() }), holder) }"},
@@ -856,6 +935,8 @@ class AxlBuildTest {
                     public static class Factory<T extends List<@Nullable String>> { }
                     public static int factory(Supplier<Factory<List<@Nullable String>>> callback) { return 1; }
                     public static <T extends @Nullable Object> List<@NonNull T> clean(T value) { return List.of(java.util.Objects.requireNonNull(value)); }
+                    public static Function<List<String>, String> strictReader() { return values -> values.getFirst(); }
+                    public static Function<List<@Nullable String>, String> nullableReader() { return values -> "nullable"; }
                     public static List<String> fixed() { return List.of("text"); }
                     public static List<@Nullable String> nullable() { return new java.util.ArrayList<>(); }
                     public static int accepting(List<@Nullable String> values) { values.add(null); return values.size(); }
@@ -887,6 +968,9 @@ class AxlBuildTest {
             }
         }
         List<String[]> cases = List.of(
+                new String[] {"conditional_input_factory_nullable", "ok", "input(if (true) CallbackApi.nullableReader() else CallbackApi.nullableReader())"},
+                new String[] {"conditional_input_factory_mixed", "AXL102", "input(if (true) CallbackApi.nullableReader() else CallbackApi.strictReader())"},
+                new String[] {"conditional_input_factory_reversed", "AXL102", "input(if (true) CallbackApi.strictReader() else CallbackApi.nullableReader())"},
                 new String[] {"conditional_binary_nullable", "ok", "source(if (true) ({ -> CallbackApi.nullable() }) else ({ -> CallbackApi.nullable() })).size()"},
                 new String[] {"conditional_binary_bound", "ok", "CallbackApi.supply(if (true) ({ -> CallbackApi.list() }) else ({ -> CallbackApi.list() }))"},
                 new String[] {"conditional_binary_mixed", "AXL102", "source(if (true) ({ -> CallbackApi.nullable() }) else ({ -> CallbackApi.fixed() })).size()"},
@@ -926,6 +1010,7 @@ class AxlBuildTest {
                 String valueType = test[0].equals("nested_alias") ? "CallbackApi.Outer.Inner<String>"
                         : "List<" + (test[0].contains("nullable_alias") ? "String?" : "String") + ">";
                 Files.writeString(src.resolve("Main.axl"), "package app\nimport app.CallbackApi.Factory\nimport java.util.List\nimport java.util.Collections\n"
+                        + "fn input<T, R>(callback: java.util.function.Function<T, R>) -> Int = 1\n"
                         + "fn source<T>(callback: java.util.function.Supplier<T>) -> T = callback.get()\n"
                         + "fn value(values: " + valueType + ") -> Int = " + test[2] + "\n");
                 AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
