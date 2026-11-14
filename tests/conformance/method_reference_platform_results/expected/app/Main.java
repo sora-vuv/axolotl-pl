@@ -28,7 +28,7 @@ import java.util.function.Supplier;
     public static Supplier<String> safe() {
         return () -> Nulls.or(Foreign.text(), () -> "checked");
     }
-    public static <T extends @Nullable Object> List<T> from(Supplier<List<T>> callback) {
+    public static <T extends @Nullable Object> List<T> from(Supplier<@Nullable List<T>> callback) {
         Nulls.param(callback, "callback");
         return java.util.Objects.requireNonNull(callback.get());
     }

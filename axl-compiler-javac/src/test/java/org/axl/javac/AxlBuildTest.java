@@ -19,6 +19,161 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void genericReferencesInferFromFreshInputsWithoutWideningAliases(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"conditional_fresh", "ok", "fn value(first: Boolean) -> Supplier<List<String?>> = { -> echo(if (first) Main::identity else Main::identity, ArrayList()) }"},
+                new String[] {"conditional_nullable", "ok", "fn value(first: Boolean, values: List<String?>) -> Supplier<List<String?>> = { -> echo(if (first) Main::identity else Main::identity, values) }"},
+                new String[] {"conditional_borrowed", "AXL102", "fn value(first: Boolean, values: List<String>) -> Supplier<List<String?>> = { -> echo(if (first) Main::identity else Main::identity, values) }"},
+                new String[] {"bounded_input", "AXL102", """
+                        fn bounded<T : List<String>>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn value() -> Supplier<List<String?>> = { -> bounded(Main::identity, ArrayList()) }
+                        """},
+                new String[] {"bounded_nullable_input", "ok", """
+                        fn bounded<T : List<String?>>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn value(values: List<String?>) -> Supplier<List<String?>> = { -> bounded(Main::identity, values) }
+                        """},
+                new String[] {"recursive_fresh", "ok", """
+                        fn recursive<T : Comparable<T>>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn value() -> Supplier<Box<String?>> = { -> recursive(Main::identity, Box()) }
+                        """},
+                new String[] {"recursive_borrowed", "AXL102", """
+                        fn recursive<T : Comparable<T>>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn value(values: Box<String>) -> Supplier<Box<String?>> = { -> recursive(Main::identity, values) }
+                        """},
+                new String[] {"recursive_nullable", "ok", """
+                        fn recursive<T : Comparable<T>>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn value(values: Box<String?>) -> Supplier<Box<String?>> = { -> recursive(Main::identity, values) }
+                        """},
+                new String[] {"multiple_fresh", "ok", "fn value() -> Supplier<List<String?>> = { -> twice(Main::identity, Main::identity, ArrayList()) }"},
+                new String[] {"multiple_conditional_fresh", "ok", "fn value(flag: Boolean) -> Supplier<List<String?>> = { -> twice(if (flag) Main::identity else Main::identity, if (flag) Main::identity else Main::identity, ArrayList()) }"},
+                new String[] {"multiple_nullable", "ok", "fn value(values: List<String?>) -> Supplier<List<String?>> = { -> twice(Main::identity, Main::identity, values) }"},
+                new String[] {"multiple_borrowed", "AXL102", "fn value(values: List<String>) -> Supplier<List<String?>> = { -> chain(Main::identity, Main::identity, values) }"},
+                new String[] {"multiple_conditional_borrowed", "AXL102", "fn value(flag: Boolean, values: List<String>) -> Supplier<List<String?>> = { -> chain(if (flag) Main::identity else Main::identity, if (flag) Main::identity else Main::identity, values) }"},
+                new String[] {"partial_constructor_lambda", "AXL102", """
+                        class Sink<T, R>(val callback: Supplier<R>, val value: T, val hint: R)
+                        fn value(values: List<String>, hint: List<String?>) -> Int {
+                            val sink = Sink({ -> values }, 1, hint)
+                            sink.callback.get()!!.add(null)
+                            return values.getLast().length()
+                        }
+                        """},
+                new String[] {"partial_constructor_reference", "AXL102", """
+                        class Sink<T, R>(val callback: Supplier<R>, val value: T, val hint: R)
+                        fn fixed() -> List<String> = ArrayList<String>()
+                        fn value(hint: List<String?>) -> Int { val sink = Sink(Main::fixed, 1, hint); return 1 }
+                        """},
+                new String[] {"partial_constructor_conditional", "AXL102", """
+                        class Sink<T, R>(val callback: Supplier<R>, val value: T, val hint: R)
+                        fn value(flag: Boolean, values: List<String>, hint: List<String?>) -> Int {
+                            val sink = Sink(if (flag) ({ -> values }) else ({ -> values }), 1, hint)
+                            return 1
+                        }
+                        """},
+                new String[] {"partial_constructor_nullable", "ok", """
+                        class Sink<T, R>(val callback: Supplier<R>, val value: T, val hint: R)
+                        fn value(values: List<String?>, hint: List<String?>) -> Int { val sink = Sink({ -> values }, 1, hint); return 1 }
+                        """},
+                new String[] {"partial_constructor_fresh", "ok", """
+                        class Sink<T, R>(val callback: Supplier<R>, val value: T, val hint: R)
+                        fn value(hint: List<String?>) -> Int { val sink = Sink({ -> ArrayList<String?>() }, 1, hint); return 1 }
+                        """},
+                new String[] {"partial_reference", "AXL102", "fn value(values: List<String>, hint: List<String?>) -> Supplier<List<String?>> = { -> hinted(Main::identity, Main::identity, values, hint) }"},
+                new String[] {"partial_lambda", "AXL102", "fn value(values: List<String>, hint: List<String?>) -> Supplier<List<String?>> = { -> hinted({ value -> Main.identity(value) }, Main::identity, values, hint) }"},
+                new String[] {"partial_reverse", "AXL102", "fn value(values: List<String?>, hint: List<String>) -> Supplier<List<String?>> = { -> hinted(Main::identity, Main::identity, values, hint) }"},
+                new String[] {"partial_copy", "ok", "fn value(values: List<String>, hint: List<String?>) -> Supplier<List<String?>> = { -> hinted(ArrayList::new, Main::identity, values, hint) }"},
+                new String[] {"partial_nullable", "ok", "fn value(values: List<String?>, hint: List<String?>) -> Supplier<List<String?>> = { -> hinted(Main::identity, Main::identity, values, hint) }"},
+                new String[] {"partial_boxed", "ok", """
+                        fn withValue<T>(callback: Supplier<List<T>>, value: T) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<Int?>> = { -> withValue({ -> Collections.singletonList(null) }, 1) }
+                        """},
+                new String[] {"partial_boxed_bound", "AXL102", """
+                        fn withValue<T : Object>(callback: Supplier<List<T>>, value: T) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<Int?>> = { -> withValue({ -> Collections.singletonList(null) }, 1) }
+                        """},
+                new String[] {"partial_nullable_root", "ok", """
+                        class Hint<T>(val value: T)
+                        fn maybeList() -> List<String?>? = null
+                        fn anchored<T, R>(callback: Supplier<R>, value: T, hint: Hint<R>) -> R = callback.get()
+                        fn value(hint: Hint<List<String?>?>) -> Supplier<List<String?>?> = { -> anchored(Main::maybeList, 1, hint) }
+                        """},
+                new String[] {"identity_fresh", "ok", "fn value() -> Supplier<List<String?>> = { -> echo(Main::identity, ArrayList()) }"},
+                new String[] {"identity_borrowed", "AXL102", "fn value(values: List<String>) -> Supplier<List<String?>> = { -> echo(Main::identity, values) }"},
+                new String[] {"identity_nullable", "ok", "fn value(values: List<String?>) -> Supplier<List<String?>> = { -> echo(Main::identity, values) }"},
+                new String[] {"list_identity_fresh", "ok", "fn value() -> Supplier<List<String?>> = { -> echo(Main::listIdentity, Collections.emptyList()) }"},
+                new String[] {"list_identity_borrowed", "AXL102", "fn value(values: List<String>) -> Supplier<List<String?>> = { -> echo(Main::listIdentity, values) }"},
+                new String[] {"reference_fresh_nested", "ok", "fn value() -> Supplier<List<List<String?>>> = { -> transform(Collections::singletonList, ArrayList<String?>()) }"},
+                new String[] {"reference_borrowed_nested", "AXL102", "fn value(values: List<String>) -> Supplier<List<List<String?>>> = { -> transform(Collections::singletonList, values) }"},
+                new String[] {"reference_nullable_nested", "ok", "fn value(values: List<String?>) -> Supplier<List<List<String?>>> = { -> transform(Collections::singletonList, values) }"},
+                new String[] {"lambda_fresh_nested", "ok", "fn value() -> Supplier<List<List<String?>>> = { -> transform({ value -> Collections.singletonList(value) }, ArrayList<String?>()) }"},
+                new String[] {"lambda_borrowed_nested", "AXL102", "fn value(values: List<String>) -> Supplier<List<List<String?>>> = { -> transform({ value -> Collections.singletonList(value) }, values) }"},
+                new String[] {"lambda_nullable_nested", "ok", "fn value(values: List<String?>) -> Supplier<List<List<String?>>> = { -> transform({ value -> Collections.singletonList(value) }, values) }"},
+                new String[] {"lambda_copy", "ok", "fn value(values: List<String>) -> Supplier<List<String?>> = { -> transform({ value -> ArrayList(value) }, values) }"},
+                new String[] {"constructor_copy", "ok", "fn value(values: List<String>) -> Supplier<List<String?>> = { -> transform(ArrayList::new, values) }"},
+                new String[] {"fixed_input", "AXL102", """
+                        fn fixed(callback: Function<List<String>, List<String>>) -> List<String> = callback.apply(ArrayList<String>())!!
+                        fn value() -> Supplier<List<String?>> = { -> fixed(Main::identity) }
+                        """},
+                new String[] {"fixed_receiver", "AXL102", """
+                        class Relay<T>(val input: T) { fn call(callback: Function<T, T>) -> T = callback.apply(input)!! }
+                        fn value(values: List<String>) -> Supplier<List<String?>> = { -> Relay<List<String>>(values).call(Main::identity) }
+                        """},
+                new String[] {"stored_callback", "AXL102", """
+                        fn value() -> Supplier<List<String?>> {
+                            val callback: Function<List<String>, List<String>> = Main::identity
+                            return { -> echo(callback, ArrayList()) }
+                        }
+                        """},
+                new String[] {"typed_input", "AXL102", "fn value() -> Supplier<List<String?>> = { -> echo({ value: List<String> -> value }, ArrayList()) }"},
+                new String[] {"typed_nullable_input", "ok", "fn value() -> Supplier<List<String?>> = { -> echo({ value: List<String?> -> value }, ArrayList<String?>()) }"},
+                new String[] {"nullable_lambda_input", "ok", "fn value(input: String?) -> Supplier<List<String?>> = { -> transform({ value -> Collections.singletonList(value) }, input) }"},
+                new String[] {"nullable_input", "ok", "fn value(input: String?) -> Supplier<List<String?>> = { -> transform(Collections::singletonList, input) }"},
+                new String[] {"fresh_map", "ok", "fn value() -> Supplier<Map<Int, String?>> = { -> echo(Main::identity, HashMap()) }"},
+                new String[] {"borrowed_map", "AXL102", "fn value(values: Map<Int, String>) -> Supplier<Map<Int, String?>> = { -> echo(Main::identity, values) }"},
+                new String[] {"fresh_reordered", "ok", "fn value() -> Supplier<Map<Int, String?>> = { -> echo(Main::identity, Flipped()) }"},
+                new String[] {"borrowed_reordered", "AXL102", "fn value(values: Flipped<String, Int>) -> Supplier<Map<Int, String?>> = { -> echo(Main::identity, values) }"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import java.util.ArrayList
+                        import java.util.Collections
+                        import java.util.HashMap
+                        import java.util.List
+                        import java.util.Map
+                        import java.util.function.Function
+                        import java.util.function.Supplier
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        class Box<T>() : Comparable<Box<T>> { val values: List<T> = ArrayList<T>(); fn compareTo(other: Box<T>) -> Int = 0 }
+                        fn identity<T>(value: T) -> T = value
+                        fn listIdentity<T>(value: List<T>) -> List<T> = value
+                        fn echo<T>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn transform<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        fn twice<T>(first: Function<T, T>, second: Function<T, T>, value: T) -> T = second.apply(first.apply(value)!!)!!
+                        fn chain<T, R, U>(first: Function<T, R>, second: Function<R, U>, value: T) -> U = second.apply(first.apply(value)!!)!!
+                        fn hinted<T, R, U>(first: Function<T, R>, second: Function<R, U>, value: T, hint: R) -> U = second.apply(first.apply(value)!!)!!
+                        """ + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (nullAway && List.of("reference_fresh_nested", "lambda_fresh_nested", "nullable_input", "recursive_fresh", "partial_copy").contains(test[0])) {
+                    // NullAway still drops the nested nullable constructor input while inferring this generic callback.
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.message().contains("type mismatch:") || d.message().contains("mismatched type parameter nullability"))),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1]) || nullAway && test[0].startsWith("partial_") && d.code().name().equals("JAVAC"))),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+
+    @Test
     void assertedContainersKeepOnlyNestedNullability(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"local", "ok", "fn value() -> Int { val values = source().get()!!; values.add(null); return values.size() }"},
@@ -109,6 +264,14 @@ class AxlBuildTest {
                 new String[] {"asserted_root", "ok", "fn value() -> Supplier<String> = { -> Foreign.text()!! }"},
                 new String[] {"asserted_nested", "bad", "fn value() -> Supplier<List<String>> = { -> Foreign.items()!! }"},
                 new String[] {"asserted_nullable_nested", "ok", "fn value() -> Supplier<List<String?>> = { -> Foreign.items()!! }"},
+                new String[] {"generic_root", "bad", """
+                        fn count<T>(callback: Supplier<List<T>>) -> Int = callback.get().size()
+                        fn value() -> Int = count(Foreign::items)
+                        """},
+                new String[] {"generic_root_checked", "ok", """
+                        fn count<T>(callback: Supplier<List<T>>) -> Int = callback.get().size()
+                        fn value() -> Int = count({ -> Foreign.items()!! })
+                        """},
                 new String[] {"root", "bad", "fn value() -> Supplier<String> = Foreign::text"},
                 new String[] {"nullable_root", "ok", "fn value() -> Supplier<String?> = Foreign::text"},
                 new String[] {"nested", "bad", "fn value() -> Supplier<List<String>?> = Foreign::items"},
@@ -125,11 +288,11 @@ class AxlBuildTest {
                 new String[] {"known_root", "ok", "fn value() -> Supplier<String> = Foreign.Known::text"},
                 new String[] {"known_nested", "ok", "fn value() -> Supplier<List<String>> = Foreign.Known::items"},
                 new String[] {"factory_nested", "bad", """
-                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn from<T>(callback: Supplier<List<T>?>) -> List<T> = callback.get()!!
                         fn value() -> Supplier<List<String>> = { -> from(Foreign::items) }
                         """},
                 new String[] {"factory_nullable", "ok", """
-                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn from<T>(callback: Supplier<List<T>?>) -> List<T> = callback.get()!!
                         fn value() -> Supplier<List<String?>> = { -> from(Foreign::items) }
                         """});
         for (String[] test : cases) {
@@ -481,14 +644,21 @@ class AxlBuildTest {
                 import java.util.function.Supplier;
                 import java.util.function.ToIntFunction;
                 import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.NonNull;
                 import org.jspecify.annotations.Nullable;
                 @NullMarked public final class CallbackApi {
                     public CallbackApi(Function<Exception, @Nullable List<@Nullable String>> callback) { }
                     public int size() { return 1; }
+                    public static <T extends List<@Nullable String>> T list() { throw new UnsupportedOperationException(); }
+                    public static int nonnull(Supplier<List<String>> callback) { return 1; }
+                    public static class Factory<T extends List<@Nullable String>> { }
+                    public static int factory(Supplier<Factory<List<@Nullable String>>> callback) { return 1; }
+                    public static <T extends @Nullable Object> List<@NonNull T> clean(T value) { return List.of(java.util.Objects.requireNonNull(value)); }
                     public static List<String> fixed() { return List.of("text"); }
                     public static List<@Nullable String> nullable() { return new java.util.ArrayList<>(); }
                     public static int accepting(List<@Nullable String> values) { values.add(null); return values.size(); }
                     public static int rejecting(List<String> values) { return values.getFirst().length(); }
+                    public static <T extends @Nullable Object, R extends @Nullable Object> int hinted(Supplier<R> callback, T value, R hint) { return 1; }
                     public static int supply(Supplier<List<@Nullable String>> callback) { return callback.get().size(); }
                     public static int input(ToIntFunction<List<@Nullable String>> callback) { return callback.applyAsInt(nullable()); }
                     public static int take(Function<Exception, @Nullable List<@Nullable String>> callback) { return 1; }
@@ -515,6 +685,14 @@ class AxlBuildTest {
             }
         }
         List<String[]> cases = List.of(
+                new String[] {"partial_bound_nullable_alias", "ok", "CallbackApi.hinted({ -> CallbackApi.list() }, 1, values)"},
+                new String[] {"partial_clean", "ok", "CallbackApi.hinted({ -> CallbackApi.clean(null) }, 1, values)"},
+                new String[] {"partial_nullable_to_nonnull", "AXL102", "CallbackApi.hinted({ -> CallbackApi.nullable() }, 1, values)"},
+                new String[] {"reference_bound_nullable", "ok", "CallbackApi.supply(CallbackApi::list)"},
+                new String[] {"reference_bound_nonnull", "AXL102", "CallbackApi.nonnull(CallbackApi::list)"},
+                new String[] {"reference_class_bound", "ok", "CallbackApi.factory(Factory::new)"},
+                new String[] {"partial_nullable_alias", "ok", "CallbackApi.hinted({ -> CallbackApi.nullable() }, 1, values)"},
+                new String[] {"reference_partial_nullable_alias", "AXL102", "CallbackApi.hinted(CallbackApi::fixed, 1, values)"},
                 new String[] {"reference_fixed", "AXL102", "CallbackApi.supply(CallbackApi::fixed)"},
                 new String[] {"reference_nullable", "ok", "CallbackApi.supply(CallbackApi::nullable)"},
                 new String[] {"reference_factory", "ok", "CallbackApi.supply(Collections::emptyList)"},
@@ -539,7 +717,7 @@ class AxlBuildTest {
                 Path src = Files.createDirectories(work.resolve("src/app"));
                 String valueType = test[0].equals("nested_alias") ? "CallbackApi.Outer.Inner<String>"
                         : "List<" + (test[0].contains("nullable_alias") ? "String?" : "String") + ">";
-                Files.writeString(src.resolve("Main.axl"), "package app\nimport java.util.List\nimport java.util.Collections\n"
+                Files.writeString(src.resolve("Main.axl"), "package app\nimport app.CallbackApi.Factory\nimport java.util.List\nimport java.util.Collections\n"
                         + "fn value(values: " + valueType + ") -> Int = " + test[2] + "\n");
                 AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
                         .classpath(List.of(library)).nullChecks(nullAway).run();

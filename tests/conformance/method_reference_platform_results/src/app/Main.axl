@@ -12,7 +12,7 @@ fn bound(receiver: Foreign) -> Supplier<String?> = receiver::read
 fn unbound() -> Function<Foreign, String?> = Foreign::read
 fn count() -> IntSupplier = Foreign::count
 fn safe() -> Supplier<String> = { -> Foreign.text() ?: "checked" }
-fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+fn from<T>(callback: Supplier<List<T>?>) -> List<T> = callback.get()!!
 fn viaFactory() -> Supplier<List<String?>> = { -> from(Foreign::items) }
 
 fn main() {

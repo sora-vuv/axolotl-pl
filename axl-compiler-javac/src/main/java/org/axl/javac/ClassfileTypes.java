@@ -8,7 +8,9 @@ import com.sun.tools.javac.code.TypeAnnotationPosition.TypePathEntry;
 import com.sun.tools.javac.code.TypeAnnotationPosition.TypePathEntryKind;
 import java.util.ArrayList;
 import java.util.List;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -16,27 +18,45 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Types;
 
-/** javac 21 retains binary type annotations on the method, but can omit them from its type mirrors. */
+/** javac 21 retains binary type annotations on symbols, but can omit them from its type mirrors. */
 final class ClassfileTypes {
     private ClassfileTypes() {}
 
     static TypeMirror parameter(ExecutableElement method, int index, Types types) {
-        return methodType(method, method.getParameters().get(index).asType(), TargetType.METHOD_FORMAL_PARAMETER, index, types);
+        return memberType(method, method.getParameters().get(index).asType(), TargetType.METHOD_FORMAL_PARAMETER, index, -1, types);
     }
 
     static TypeMirror returned(ExecutableElement method, Types types) {
-        return methodType(method, method.getReturnType(), TargetType.METHOD_RETURN, -1, types);
+        return memberType(method, method.getReturnType(), TargetType.METHOD_RETURN, -1, -1, types);
     }
 
-    private static TypeMirror methodType(ExecutableElement method, TypeMirror parameter, TargetType target, int index, Types types) {
+    static List<? extends TypeMirror> bounds(TypeParameterElement variable, Types types) {
+        Element owner = variable.getGenericElement();
+        List<? extends TypeParameterElement> variables = owner instanceof ExecutableElement method ? method.getTypeParameters()
+                : owner instanceof TypeElement type ? type.getTypeParameters() : List.of();
+        int parameter = variables.indexOf(variable);
+        List<? extends TypeMirror> declared = variable.getBounds();
+        if (parameter < 0 || declared.isEmpty()) { return declared; }
+        int offset = declared.getFirst() instanceof DeclaredType first && first.asElement().getKind().isInterface() ? 1 : 0;
+        List<TypeMirror> result = new ArrayList<>();
+        TargetType target = owner instanceof ExecutableElement ? TargetType.METHOD_TYPE_PARAMETER_BOUND : TargetType.CLASS_TYPE_PARAMETER_BOUND;
+        for (int i = 0; i < declared.size(); i++) {
+            result.add(memberType(owner, declared.get(i), target, parameter, i + offset, types));
+        }
+        return result;
+    }
+
+    private static TypeMirror memberType(Element member, TypeMirror parameter, TargetType target, int index, int bound, Types types) {
         boolean available = ModuleLayer.boot().findModule("jdk.compiler")
                 .map(module -> module.isExported("com.sun.tools.javac.code", ClassfileTypes.class.getModule())
                         && module.isExported("com.sun.tools.javac.util", ClassfileTypes.class.getModule())).orElse(false);
-        if (!available || !(method instanceof Symbol.MethodSymbol symbol)) {
+        if (!available || !(member instanceof Symbol symbol)) {
             return parameter;
         }
         for (Attribute.TypeCompound annotation : symbol.getRawTypeAttributes()) {
-            if (annotation.position.type == target && (target != TargetType.METHOD_FORMAL_PARAMETER || annotation.position.parameter_index == index)) {
+            if (annotation.position.type == target
+                    && (index < 0 || annotation.position.parameter_index == index)
+                    && (bound < 0 || annotation.position.bound_index == bound)) {
                 parameter = annotated(parameter, new ArrayList<>(annotation.position.location), annotation, types);
             }
         }

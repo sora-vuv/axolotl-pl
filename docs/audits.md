@@ -772,3 +772,88 @@ retained applications and the strict MkDocs build passed. The original local
 and inline `!!` CLI reproducer now compiles in both NullAway modes. The nine
 retained callback/Result matrices cover 401 builds; negative nullable-element,
 platform-element and alias controls remain rejected.
+
+## Round 90: joint input and result constraints of generic callbacks
+
+The retained `echo(Main::identity, ArrayList())` probe rejected a fresh list
+inside a callback promising `List<String?>`. Its borrowed-list counterpart
+correctly failed. A second probe wrapped a borrowed `List<String>` through an
+implicit generic lambda and exposed it as `List<List<String?>>`. A Java consumer
+inserted null through that view and confirmed an NPE through the original alias.
+
+Input inference now serves references and implicit lambda parameters together.
+Ordinary sibling values constrain available inference: fresh positions remain
+open and captured values keep their nested qualifiers. References use actual
+passed input shapes instead of inferred descriptor annotations. Parenthesized
+and conditional branches retain the call context. Explicit bounds intersect
+inferred positions even after an argument contributes constraints, recursive
+`Comparable<T>` bounds retain the self type's nested parameters, and primitive
+arguments use their boxed generic layouts.
+
+Further probes caught an unsafe chain of callbacks and recursive analysis of
+multiple conditional callback arguments. A callback-produced intermediate type
+is kept fixed until constrained by a value argument. Partially known result
+constraints from sibling values are also checked against each callback result,
+so a nullable result hint cannot change a borrowed non-null list into a nullable
+element list. Shared value-constrained callbacks still infer fresh results.
+
+Binary API controls exposed omitted method/class type-parameter-bound
+annotations in javac mirrors. The classfile reader now restores those bounds,
+including interface-bound indexes. Callback values recover newly declared
+binary qualifiers, including `@NonNull T`, without copying inferred target
+annotations or overwriting existing library models.
+
+A generic callback returning `List<T>` still promises a non-null outer list.
+An unannotated Java reference cannot satisfy that promise without a checking
+lambda. The retained platform-result helper and runtime fixture now explicitly
+accept `Supplier<List<T>?>` before asserting its result, preserving their runtime
+behavior while stating the boundary accurately.
+
+The new 50-case matrix runs 100 builds in both NullAway modes. It covers fresh,
+borrowed and nullable inputs, conditional/multiple callbacks, result hints,
+copying, bounds, boxing, maps and reordered supertypes. The annotated Java jar
+matrix now runs 26 cases/52 builds, including method/class bounds, nullable
+returns and non-null projections. The platform jar matrix runs 22 cases/61
+builds, including guarded/unguarded generic callback roots. Together with the
+retained callback/Result matrices this is 523 focused builds.
+
+Five controls retain existing NullAway failures: nested nullable constructor
+inputs with a reference or lambda, a nullable scalar passed through a generic
+JDK reference, a recursive-bound constructor input and a copy callback with a
+result hint. Our checks accept them with NullAway disabled; a typed intermediate
+input supplies a default-mode comparison. Inexact references can still need an
+input type where javac otherwise chooses Object. This round does not replace
+Java's nominal type inference.
+
+The first full run caught regressions for null-accepting JDK methods such as
+`Objects::nonNull` and `String::valueOf`. Their existing null contracts are
+preserved; separate CLI replays match the old successful and error fixtures.
+The runtime fixture matches nine output lines for fresh mutable results,
+conditional references, nullable aliases, independent copies and generic maps.
+A mutation of the fresh copy leaves the original non-null list unchanged.
+
+An unbound generic-owner probe remains a follow-up: `transform(Holder::read,
+holder)` rejects both `Holder<String>` and `Holder<String?>` when the outer
+result promises `List<String?>`. The borrowed non-null receiver stays correctly
+rejected; the already nullable receiver should pass. Its owner bindings still
+come from the descriptor rather than the actual passed receiver.
+
+Astra independently reviewed the round before commit. Its confirmed finding
+was that partial result constraints covered method calls but omitted generic
+constructors: with NullAway disabled, a constructor callback could expose a
+borrowed non-null element list through a nullable element result hint. The same
+constraint analysis now handles constructor calls and applies owner-variable
+bounds. Five additional controls cover lambda/reference/conditional rejection
+and nullable/fresh acceptance. Astra reviewed the scoped fix and found no
+remaining blockers, subject to the updated test run. The default-mode probe
+was already rejected by NullAway. `AGENTS.md` retains the user's request to
+consult Astra before every round's commit; this environment used an Astra agent
+directly because Claude Code was unavailable.
+
+Final validation after Astra's correction: the full local `check --continue`
+passed all 111 tasks in 7m28s, including 43 AxlBuild tests, 749 conformance
+cases, 274 LSP tests, self-host/bootstrap checks, Gradle and Maven integrations
+and retained library ports. All eight retained application audits passed again
+with the updated CLI. The advisor's original constructor mutation probe now
+reports AXL102 with NullAway disabled. Strict MkDocs and `git diff --check`
+also passed. These are local results, not a claim about hosted CI.
