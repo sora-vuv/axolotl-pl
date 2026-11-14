@@ -1455,6 +1455,10 @@ final class NullChecker implements TaskListener {
          * being worked out, as the parameters of a pipe's `map` ask for the shape of the call around it.
          */
         private Shape lambdaResult(LambdaExpressionTree lambda, ExpressionTree body) {
+            return lambdaResult(lambda, body, false);
+        }
+
+        private Shape lambdaResult(LambdaExpressionTree lambda, ExpressionTree body, boolean restoreNestedQualifiers) {
             TreePath path = lambdaPaths.computeIfAbsent(lambda, l -> TreePath.getPath(unit, l));
             if (path == null || !enteredLambdas.add(lambda)) {
                 return null;
@@ -1464,6 +1468,9 @@ final class NullChecker implements TaskListener {
             try {
                 enterLambda(path);
                 Shape given = valueShape(body);
+                if (restoreNestedQualifiers) {
+                    given = new Shape(given.nullable(), given.fromJava(), callbackValueShape(body).args());
+                }
                 return origin(body) == Origin.PLATFORM ? new Shape(false, true, given.args()) : given;
             } finally {
                 state = before;
@@ -2478,7 +2485,7 @@ final class NullChecker implements TaskListener {
             if (inner instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement callee) {
                 method = callee;
                 args = call.getArguments();
-                returned = method.getReturnType();
+                returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             } else if (inner instanceof NewClassTree created && element(created) instanceof ExecutableElement constructor
                     && constructor.getEnclosingElement() instanceof TypeElement owner) {
                 method = constructor;
@@ -3824,7 +3831,7 @@ final class NullChecker implements TaskListener {
                     }
                 } else {
                     Map<Element, Shape> branches = withLambdas && arg instanceof ConditionalExpressionTree
-                            ? conditionalReferenceBindings(arg, param, functionResult(typeOf(arg))) : null;
+                            ? conditionalCallbackBindings(arg, param, functionResult(typeOf(arg))) : null;
                     if (branches != null) {
                         branches.forEach((variable, value) -> bound.merge(variable, value, Shape::or));
                     } else {
@@ -3844,14 +3851,14 @@ final class NullChecker implements TaskListener {
             return bound;
         }
 
-        private record ConditionalReferenceResult(Shape value, Shape inferred) {}
+        private record ConditionalCallbackResult(Shape value, Shape inferred) {}
 
-        /** Join reference results only where fixed nested qualifiers agree or a fresh position can adapt. */
-        private ConditionalReferenceResult conditionalReferenceResult(ExpressionTree expression, TypeMirror layout) {
+        /** Join callback results only where fixed nested qualifiers agree or a fresh position can adapt. */
+        private ConditionalCallbackResult conditionalCallbackResult(ExpressionTree expression, TypeMirror layout) {
             ExpressionTree value = unwrap(expression);
             if (value instanceof ConditionalExpressionTree condition) {
-                ConditionalReferenceResult left = conditionalReferenceResult(condition.getTrueExpression(), layout);
-                ConditionalReferenceResult right = conditionalReferenceResult(condition.getFalseExpression(), layout);
+                ConditionalCallbackResult left = conditionalCallbackResult(condition.getTrueExpression(), layout);
+                ConditionalCallbackResult right = conditionalCallbackResult(condition.getFalseExpression(), layout);
                 if (left == null || right == null) { return null; }
                 if (left.value().losesQuestionMark(right.value().or(right.inferred()))
                         || right.value().losesQuestionMark(left.value().or(left.inferred()))
@@ -3861,28 +3868,44 @@ final class NullChecker implements TaskListener {
                             + "keep compatible result types or construct an independent copy");
                     return null;
                 }
-                return new ConditionalReferenceResult(left.value().or(right.value()), left.inferred().and(right.inferred()));
+                return new ConditionalCallbackResult(left.value().or(right.value()), left.inferred().and(right.inferred()));
             }
-            if (!(value instanceof MemberReferenceTree reference) || !(element(reference) instanceof ExecutableElement method)) {
-                return null;
-            }
-            ReferenceTypes view = referenceTypes(reference, method);
-            if (layout == null || view == null) { return null; }
-            Shape given = view.result();
-            Shape inferred = view.inferred();
+            if (layout == null) { return null; }
+            Shape given;
+            Shape inferred;
+            TypeMirror returned;
+            if (value instanceof MemberReferenceTree reference && element(reference) instanceof ExecutableElement method) {
+                ReferenceTypes view = referenceTypes(reference, method);
+                if (view == null) { return null; }
+                given = view.result();
+                inferred = view.inferred();
+                returned = view.layout();
+            } else if (value instanceof LambdaExpressionTree lambda && lambda.getBody() instanceof ExpressionTree body) {
+                given = lambdaResult(lambda, body, true);
+                if (given == null) { return null; }
+                returned = declaredBound(typeOf(body));
+                inferred = returned instanceof DeclaredType type && type.asElement() instanceof TypeElement owner
+                        ? inferredParts(body, owner, 0) : Shape.NONE;
+            } else if (typeOf(value) instanceof DeclaredType functional && functional.asElement() instanceof TypeElement iface
+                    && functionalMethod(iface) != null) {
+                returned = functionResult(functional);
+                if (returned == null) { return null; }
+                given = shapeOf(functionalMethod(iface).getReturnType(), typeBindings(iface, valueShape(value)));
+                inferred = Shape.NONE;
+            } else { return null; }
             if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
-                if (asSuper(declaredBound(view.layout()), owner) == null) { return null; }
-                Shape projected = shapeAs(given, declaredBound(view.layout()), owner);
+                if (asSuper(declaredBound(returned), owner) == null) { return null; }
+                Shape projected = shapeAs(given, declaredBound(returned), owner);
                 given = new Shape(given.nullable(), given.fromJava(), projected.args());
-                inferred = shapeAs(inferred, declaredBound(view.layout()), owner);
+                inferred = shapeAs(inferred, declaredBound(returned), owner);
             }
-            return new ConditionalReferenceResult(given, inferred);
+            return new ConditionalCallbackResult(given, inferred);
         }
 
-        private Map<Element, Shape> conditionalReferenceBindings(ExpressionTree expression, TypeMirror parameter, TypeMirror layout) {
+        private Map<Element, Shape> conditionalCallbackBindings(ExpressionTree expression, TypeMirror parameter, TypeMirror layout) {
             TypeMirror result = functionResult(parameter);
             if (result == null) { return null; }
-            ConditionalReferenceResult joined = conditionalReferenceResult(expression, layout);
+            ConditionalCallbackResult joined = conditionalCallbackResult(expression, layout);
             if (joined == null) { return null; }
             Map<Element, Shape> bindings = new HashMap<>();
             bind(result, joined.value(), layout, bindings);

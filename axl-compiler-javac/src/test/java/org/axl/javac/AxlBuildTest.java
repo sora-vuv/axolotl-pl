@@ -19,6 +19,65 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void conditionalLambdasAndStoredCallbacksKeepResultQualifiers(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"borrowed_lambda", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> item.read() }), holder) }"},
+                new String[] {"mixed_lambda", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> Main.copy(item) }), holder) }"},
+                new String[] {"mixed_lambda_reversed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> Main.copy(item) }) else ({ item -> item.read() }), holder) }"},
+                new String[] {"mixed_ref_lambda", "ok", "fn value(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else ({ item -> item.read() }), holder) }"},
+                new String[] {"nullable_lambda", "ok", "fn value(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> item.read() }), holder) }"},
+                new String[] {"stored_mixed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>, a: Function<Holder<String>, List<String>>, b: Function<Holder<String>, List<String?>>) -> Supplier<List<String?>> = { -> transform(if (flag) b else a, holder) }"},
+                new String[] {"stored_nullable", "ok", "fn value(flag: Boolean, holder: Holder<String?>, a: Function<Holder<String?>, List<String?>>, b: Function<Holder<String?>, List<String?>>) -> Supplier<List<String?>> = { -> transform(if (flag) a else b, holder) }"},
+                new String[] {"nested_nullable", "ok", "fn value(flag: Boolean, holder: Holder<List<String?>>) -> Supplier<List<List<String?>>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> item.read() }), holder) }"},
+                new String[] {"nested_borrowed", "AXL102", "fn value(flag: Boolean, holder: Holder<List<String>>) -> Supplier<List<List<String?>>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> item.read() }), holder) }"},
+                new String[] {"fresh", "ok", "fn value(flag: Boolean) -> Supplier<List<String?>> = { -> supply(if (flag) ({ -> Collections.emptyList() }) else ({ -> Collections.emptyList() })) }"},
+                new String[] {"fresh_fixed", "AXL102", "fn value(flag: Boolean, values: List<String>) -> Supplier<List<String?>> = { -> supply(if (flag) ({ -> values }) else ({ -> ArrayList() })) }"},
+                new String[] {"stored_ref_nullable", "ok", "fn value(flag: Boolean, holder: Holder<String?>, callback: Function<Holder<String?>, List<String?>>) -> Supplier<List<String?>> = { -> transform(if (flag) callback else Holder::read, holder) }"},
+                new String[] {"stored_lambda_nullable", "ok", "fn value(flag: Boolean, holder: Holder<String?>, callback: Function<Holder<String?>, List<String?>>) -> Supplier<List<String?>> = { -> transform(if (flag) callback else ({ item -> item.read() }), holder) }"},
+                new String[] {"stored_nonnull", "ok", "fn value(flag: Boolean, holder: Holder<String>, a: Function<Holder<String>, List<String>>, b: Function<Holder<String>, List<String>>) -> Supplier<List<String>> = { -> transform(if (flag) a else b, holder) }"},
+                new String[] {"stored_borrowed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>, a: Function<Holder<String>, List<String>>, b: Function<Holder<String>, List<String>>) -> Supplier<List<String?>> = { -> transform(if (flag) a else b, holder) }"},
+                new String[] {"stored_mixed_reversed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>, a: Function<Holder<String>, List<String>>, b: Function<Holder<String>, List<String?>>) -> Supplier<List<String?>> = { -> transform(if (flag) a else b, holder) }"},
+                new String[] {"nullable_receiver", "AXL102", "fn value(flag: Boolean, holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> item.read() }) else ({ item -> item.read() }), holder) }"},
+                new String[] {"guarded_receiver_implicit", "ok", "fn value(flag: Boolean, holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform(if (flag) ({ item -> item?.read() ?: ArrayList<String?>() }) else ({ item -> item?.read() ?: ArrayList<String?>() }), holder) }"},
+                new String[] {"nested_condition", "ok", "fn value(a: Boolean, b: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (a) Holder::read else if (b) ({ item -> item.read() }) else Holder::read, holder) }"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import java.util.List
+                        import java.util.ArrayList
+                        import java.util.Collections
+                        import java.util.Map
+                        import java.util.HashMap
+                        import java.util.function.Function
+                        import java.util.function.Supplier
+                        class Holder<T>(val values: List<T>) { fn read() -> List<T> = values }
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn transform<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        fn supply<T>(callback: Supplier<T>) -> T = callback.get()
+                        fn copy(holder: Holder<String>) -> List<String?> = ArrayList<String?>(holder.values)
+                        """ + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                // NullAway still loses the inferred nullable receiver root across conditional lambdas.
+                if (nullAway && test[0].equals("guarded_receiver_implicit")) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch:")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void conditionalReferencesKeepCompatibleResultQualifiers(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"nullable", "ok", "fn value(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
@@ -828,6 +887,12 @@ class AxlBuildTest {
             }
         }
         List<String[]> cases = List.of(
+                new String[] {"conditional_binary_nullable", "ok", "source(if (true) ({ -> CallbackApi.nullable() }) else ({ -> CallbackApi.nullable() })).size()"},
+                new String[] {"conditional_binary_bound", "ok", "CallbackApi.supply(if (true) ({ -> CallbackApi.list() }) else ({ -> CallbackApi.list() }))"},
+                new String[] {"conditional_binary_mixed", "AXL102", "source(if (true) ({ -> CallbackApi.nullable() }) else ({ -> CallbackApi.fixed() })).size()"},
+                new String[] {"conditional_binary_clean_null", "AXL102", "source(if (true) ({ -> CallbackApi.nullable() }) else ({ -> CallbackApi.clean(null) })).size()"},
+                new String[] {"conditional_binary_clean", "AXL102", "source(if (true) ({ -> CallbackApi.nullable() }) else ({ -> CallbackApi.clean(\"text\") })).size()"},
+                new String[] {"conditional_binary_nonnull", "ok", "source(if (true) ({ -> CallbackApi.clean(\"text\") }) else ({ -> CallbackApi.clean(\"text\") })).size()"},
                 new String[] {"partial_bound_nullable_alias", "ok", "CallbackApi.hinted({ -> CallbackApi.list() }, 1, values)"},
                 new String[] {"partial_clean", "ok", "CallbackApi.hinted({ -> CallbackApi.clean(null) }, 1, values)"},
                 new String[] {"partial_nullable_to_nonnull", "AXL102", "CallbackApi.hinted({ -> CallbackApi.nullable() }, 1, values)"},
@@ -861,6 +926,7 @@ class AxlBuildTest {
                 String valueType = test[0].equals("nested_alias") ? "CallbackApi.Outer.Inner<String>"
                         : "List<" + (test[0].contains("nullable_alias") ? "String?" : "String") + ">";
                 Files.writeString(src.resolve("Main.axl"), "package app\nimport app.CallbackApi.Factory\nimport java.util.List\nimport java.util.Collections\n"
+                        + "fn source<T>(callback: java.util.function.Supplier<T>) -> T = callback.get()\n"
                         + "fn value(values: " + valueType + ") -> Int = " + test[2] + "\n");
                 AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
                         .classpath(List.of(library)).nullChecks(nullAway).run();

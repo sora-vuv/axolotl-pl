@@ -957,3 +957,57 @@ checks, Gradle/Maven integrations and retained ports. All eight retained
 application audits passed with the updated CLI. The new runtime fixture's
 seven output lines matched, and strict MkDocs plus `git diff --check` passed.
 These are local results; hosted CI is not asserted.
+
+## Round 93: conditional lambda and stored callback results
+
+The next boundary accepted a reversed pair of conditional lambdas: a nullable
+list copy first and an existing non-null list second. Both default mode and
+NullAway-disabled builds compiled it. A retained Java probe selected the
+borrowed branch, inserted null through the returned nullable-element view and
+reproduced an NPE through the original non-null alias. A corresponding pair of
+stored callbacks with different result qualifiers was also accepted. Safe
+nullable lambda/reference combinations, meanwhile, were rejected.
+
+The conditional result analysis now handles expression-bodied lambdas and
+stored functional values alongside references. Lambda values are computed in
+their input flow; fresh result positions retain inference markers. Stored
+results retain their declared qualifiers and fixed inference positions. All
+branches project to the common result layout before the existing symmetric
+compatibility checks. Block lambda results remain on the conservative path.
+
+Conditional lambda results also recover binary nested qualifiers using the
+existing classfile-aware callback value analysis. The inference-marker path
+now restores binary return annotations too: `@NonNull T` must constrain a slot
+even when a null argument leaves `T` otherwise unconstrained. Astra reproduced
+the exact nullable-result versus `clean(null)` acceptance before that marker
+correction and confirmed AXL102 afterward. Both that case and a non-null text
+argument are retained as controls.
+
+The new source matrix covers 19 cases/38 builds in both NullAway modes. Six
+new annotated-binary cases expand its retained matrix to 32 cases/64 builds.
+The combined callback/Result matrices exercise 669 focused builds. The new
+runtime fixture matches eight output lines for lambda/reference combinations,
+stored callbacks, nullable aliases, generic maps and factories. NullAway still
+rejects the guarded implicit nullable-receiver conditional with a type mismatch;
+our checks accept that safe control with NullAway disabled, while the retained
+single-lambda guarded control passes default mode. This round does not suppress
+that NullAway diagnostic.
+
+Astra's review also identified a separate input-qualifier join gap: a conditional
+pair of stored functions accepting different nested input nullabilities may be
+returned through a direct generic function result. Its Java caller can select
+the non-null-input branch and pass a nullable-element list, producing an NPE.
+The same probe compiled and failed on the published round-92 jar, retained in
+the local Maven repository, so it is not introduced by this result-join change.
+The baseline/current sources, CLI logs and Java proof are retained for the next
+input-invariance round. This remains an explicit priority rather than a claim
+that arbitrary conditional functions are fully checked. Review used the direct
+high-effort Astra agent because Claude Code was unavailable.
+
+Final local validation passed all 111 `check --continue` tasks in 8m56s,
+including 46 AxlBuild tests, 752 conformance cases, 274 LSP tests, self-host
+checks, Gradle/Maven integrations and retained ports. All eight application
+audits passed. Fourteen CLI replays accepted the safe original cases and
+rejected the unsafe result joins with AXL102 in both modes. The runtime fixture
+matched eight output lines. Strict MkDocs and `git diff --check` passed; hosted
+CI status is not asserted.
