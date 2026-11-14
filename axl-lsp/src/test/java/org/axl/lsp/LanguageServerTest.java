@@ -390,6 +390,73 @@ class LanguageServerTest {
         assertMembers(text, "shared.value", "value", "error");
     }
 
+    @Test
+    void resultFactsStayWithinTheirCallAndConstructorArguments() throws Exception {
+        String text = """
+                package app
+                data class Box<T>(val flag: Boolean, val text: T)
+                fn consume(flag: Boolean, text: String) { println(text) }
+                fn sample(r: Result<Int, String>) {
+                    consume(r is Err || r.value < 0, r.toString() + "call")
+                    val box = Box<String>(r is Err || r.value < 0, r.toString() + "constructor")
+                    consume(r is Err || r.value < 0, String.valueOf(r.toString() + "nested"))
+                    if (r is Err) { return }
+                    consume(r.value > 0, r.value.toString())
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value <", "r: Ok<Int, String>");
+        for (String suffix : List.of("call", "constructor", "nested")) {
+            String marker = "r.toString() + \"" + suffix + "\"";
+            assertHoverType(text, marker, "r: Result<Int, String>");
+            assertMembers(text, marker, "toString", "value");
+        }
+        assertHoverType(text, "r.value.toString", "r: Ok<Int, String>");
+    }
+
+    @Test
+    void whileBodiesUseTheTrueConditionWithoutLeakingAfterTheLoop() throws Exception {
+        String text = """
+                package app
+                fn sample(r: Result<Int, String>, flag: Boolean) {
+                    while (r is Err || flag) { println(r.toString() + "or"); break }
+                    while (r !is Err && flag) { println(r.value); break }
+                    println(r.toString() + "after")
+                    var mutable = r
+                    while (mutable !is Err && flag) { println(mutable.toString()); break }
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.toString() + \"or\"", "r: Result<Int, String>");
+        assertHoverType(text, "r.value", "r: Ok<Int, String>");
+        assertHoverType(text, "r.toString() + \"after\"", "r: Result<Int, String>");
+        assertHoverType(text, "mutable.toString", "var mutable: Result<Int, String>");
+        assertMembers(text, "mutable.toString", "toString", "value");
+    }
+
+    @Test
+    void forBodiesDoNotInheritFactsFromEvaluatingTheirHeaders() throws Exception {
+        String text = """
+                package app
+                import java.util.List
+                fn sample(r: Result<Int, String>) {
+                    for (i in if (r is Err || r.value < 0) List.of(1) else List.of(2)) {
+                        println(r.toString() + "iterable")
+                    }
+                    for (i in 0 until (if (r is Err || r.value < 0) 1 else 2)) {
+                        println(r.toString() + "count")
+                    }
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value <", "r: Ok<Int, String>");
+        assertHoverType(text, "r.toString() + \"iterable\"", "r: Result<Int, String>");
+        assertHoverType(text, "r.toString() + \"count\"", "r: Result<Int, String>");
+    }
+
     private void assertHoverType(String text, String marker, String expected) throws Exception {
         int offset = text.indexOf(marker);
         assertTrue(offset >= 0, marker);

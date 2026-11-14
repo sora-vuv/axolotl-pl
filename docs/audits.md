@@ -382,3 +382,28 @@ Validation: full local `check` plus `:axl-cli:installDist` passed (114 tasks),
 including 740 conformance cases and the seven new parser tests. A fresh CLI run
 rejected the original resource header with the corrected hint, then compiled the
 repaired function with default strict checks. The strict MkDocs build passed.
+
+## Round 80: editor facts across arguments and loop headers
+
+Three real-protocol regressions reproduced further scope problems: in
+`consume(r is Err || r.value < 0, r.toString())`, hover incorrectly described the
+second argument's `r` as `Ok`. The same happened in generic constructors, nested
+calls, and bodies of loops whose header expressions contained such a check.
+
+The symbol walk now visits the receiver/argument containing the cursor, rather
+than accumulating facts from previously evaluated arguments. Counting-loop
+bounds use the same selection within their header. Iterable and counting-loop
+bodies do not inherit facts from evaluating a header. A while body instead gets
+the facts of the condition being true: `r !is Err && flag` permits the successful
+case, while `r is Err || flag` proves neither case. Mutable names retain their
+original type, and facts do not survive outside the loop.
+
+The tests check hover and member completion, generic constructor and nested-call
+arguments, facts established by an earlier return guard, iterable/counting loop
+headers, positive/ambiguous while conditions and mutable loop variables. These
+are editor scope fixes; generated Java and language/runtime semantics are
+unchanged.
+
+Validation: the full local `check` passed (111 tasks), including 740 conformance
+cases and all 270 LSP tests (31 real-protocol tests). The strict MkDocs build
+also passed.

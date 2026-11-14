@@ -306,21 +306,27 @@ final class Symbols {
                 }
                 case Stmt.If ifStmt -> ifStatement(ifStmt, pos, fn, out);
                 case Stmt.While loop -> {
-                    expr(loop.condition(), pos, fn, out);
-                    block(loop.body(), pos, fn, out);
+                    if (inside(loop.body(), pos)) {
+                        tests(loop.condition(), true).forEach(t -> narrow(t, out));
+                        block(loop.body(), pos, fn, out);
+                    } else if (before(pos, loop.body().pos())) {
+                        expr(loop.condition(), pos, fn, out);
+                    }
                 }
                 case Stmt.For loop -> {
-                    expr(loop.iterable(), pos, fn, out);
+                    if (before(pos, loop.body().pos())) {
+                        expr(loop.iterable(), pos, fn, out);
+                    }
                     if (loop.namePos().equals(pos) || before(loop.body().pos(), pos) && before(pos, loop.body().end())) {
                         out.add(new Symbol(loop.name(), Kind.LOCAL, loop.namePos(), null, fn, null));
                     }
                     block(loop.body(), pos, fn, out);
                 }
                 case Stmt.Count loop -> {
-                    expr(loop.from(), pos, fn, out);
-                    expr(loop.to(), pos, fn, out);
-                    if (loop.step() != null) {
-                        expr(loop.step(), pos, fn, out);
+                    if (before(pos, loop.body().pos())) {
+                        List<Expr> bounds = new ArrayList<>(List.of(loop.from(), loop.to()));
+                        if (loop.step() != null) { bounds.add(loop.step()); }
+                        expressionPart(null, bounds, pos, fn, out);
                     }
                     if (loop.namePos().equals(pos) || before(loop.body().pos(), pos) && before(pos, loop.body().end())) {
                         out.add(new Symbol(loop.name(), Kind.LOCAL, loop.namePos(), null, fn, null));
@@ -460,14 +466,9 @@ final class Symbols {
                     statements(lambda.body(), pos, fn, out);
                 }
             }
-            case Expr.Call c -> {
-                if (c.target() != null) {
-                    expr(c.target(), pos, fn, out);
-                }
-                c.args().forEach(a -> expr(a, pos, fn, out));
-            }
+            case Expr.Call c -> expressionPart(c.target(), c.args(), pos, fn, out);
             case Expr.Member m -> expr(m.target(), pos, fn, out);
-            case Expr.GenericNew g -> g.args().forEach(a -> expr(a, pos, fn, out));
+            case Expr.GenericNew g -> expressionPart(null, g.args(), pos, fn, out);
             case Expr.MethodRef r -> expr(r.target(), pos, fn, out);
             case Expr.ClassLiteral c -> expr(c.target(), pos, fn, out);
             case Expr.NotNull n -> expr(n.target(), pos, fn, out);
@@ -532,6 +533,18 @@ final class Symbols {
             }
             case Expr.Literal l -> { }
             case Expr.Name n -> { }
+        }
+    }
+
+    /** Only the receiver or argument containing the cursor contributes local expression facts. */
+    private static void expressionPart(Expr first, List<Expr> following, Pos pos, Decl.Function fn, List<Symbol> out) {
+        Expr active = first;
+        for (Expr part : following) {
+            if (!before(start(part), pos)) { break; }
+            active = part;
+        }
+        if (active != null && before(start(active), pos)) {
+            expr(active, pos, fn, out);
         }
     }
 
