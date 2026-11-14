@@ -1,0 +1,13 @@
+package app
+
+import java.util.function.Function
+
+fn main() {
+    val callback = CallbackApi.safe()
+    val alias = callback
+    println(CallbackApi.take(alias))
+    println(CallbackApi.takeNullable(CallbackApi.maybe()!!) ?: "fallback")
+    println(CallbackApi.take(CallbackApi.safe()))
+    val nullable: Function<String?,String?> = CallbackApi.nullResult()
+    println(CallbackApi.takeNullable(nullable) == null)
+}

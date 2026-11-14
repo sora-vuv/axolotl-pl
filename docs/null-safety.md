@@ -59,6 +59,11 @@ contract. Generic bounds, other wildcard inputs/results, actual callback arrays
 and outer callback containers retain their previous path. Opaque generic input
 inference is not promoted to proof that a callback accepts null.
 
+Binary annotation restoration replaces only the annotation metadata at the
+current type location. Root qualifiers, unrelated type-use annotations, nested
+arguments, owner/member qualifiers, array levels and wildcard bounds are kept
+separately. Repeated restoration leaves the original javac symbol types intact.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

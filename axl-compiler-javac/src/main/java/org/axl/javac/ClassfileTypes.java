@@ -4,6 +4,7 @@ import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.TargetType;
 import com.sun.tools.javac.code.Type;
+import com.sun.tools.javac.code.TypeMetadata;
 import com.sun.tools.javac.code.TypeAnnotationPosition.TypePathEntry;
 import com.sun.tools.javac.code.TypeAnnotationPosition.TypePathEntryKind;
 import java.util.ArrayList;
@@ -84,7 +85,7 @@ final class ClassfileTypes {
             if (original.getAnnotationMirrors().stream().anyMatch(existing -> existing.type.tsym.equals(annotation.type.tsym))) {
                 return original;
             }
-            return original.annotatedType(original.getAnnotationMirrors().append(annotation));
+            return replaceAnnotations(original, original.getAnnotationMirrors().append(annotation));
         }
         TypePathEntry first = path.getFirst();
         List<TypePathEntry> rest = path.subList(1, path.size());
@@ -114,6 +115,13 @@ final class ClassfileTypes {
     }
 
     private static TypeMirror preserve(TypeMirror rebuilt, TypeMirror original) {
-        return ((Type) rebuilt).annotatedType(((Type) original).getAnnotationMirrors());
+        return replaceAnnotations((Type) rebuilt, ((Type) original).getAnnotationMirrors());
     }
+
+    /** annotatedType adds a metadata kind; replace that kind without stripping nested type metadata. */
+    private static Type replaceAnnotations(Type type, com.sun.tools.javac.util.List<Attribute.TypeCompound> annotations) {
+        Type bare = type.dropMetadata(TypeMetadata.Annotations.class);
+        return annotations.isEmpty() ? bare : bare.annotatedType(annotations);
+    }
+
 }

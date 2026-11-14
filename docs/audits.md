@@ -1530,3 +1530,52 @@ passed with the final CLI under `round100-retained-applications-final`; standalo
 actual-JAR runtime builds in both modes matched seven lines. MkDocs strict build
 passed. The checked NullChecker blob matches the final Astra approval. No hosted
 CI result is claimed.
+
+## Round 101: replace root annotation metadata without losing nested contracts
+
+A valid external Java callback with root `@NonNull` and annotated input/result
+type arguments could crash supplemental checking with AssertionError. Java 21's
+`Type.annotatedType` adds an annotation metadata kind, and `Type.addMetadata`
+asserts that the kind does not already exist. Rebuilding nested arguments called
+`preserve` first, attaching even an empty annotation metadata entry. Restoring a
+later root annotation then attempted to add the same kind again. Distinct
+annotations such as Tag and NonNull at one location exposed the same defect.
+
+The shared helper now replaces only the current type's annotation metadata
+before attaching its merged annotations. Empty annotation lists leave no empty
+entry behind. It does not recursively strip metadata, discard nested arguments,
+or mutate the original symbol type. Both leaf annotation restoration and
+preservation use this root-only operation; inference and platform policies are
+unchanged.
+
+A new TypeMirror-level real-JAR test checks root and nested qualifier locations,
+arrays versus elements, wildcard and bound annotations, enclosing/member types,
+type-variable returns/parameters, class bounds and interface-only intersection
+bound indexes. It also checks repeat stability and unchanged original return and
+parameter symbols. The independent Astra structural harness confirmed the same
+contracts before the retained test was added.
+
+The integration matrix adds 14 cases/28 builds, bringing focused callback/Result
+matrices to 1,151 builds. It covers multiple root annotations, marked valid
+contracts, strict-input and nullable-result failures, aliases, repeated calls,
+nullable callback assertions and conservative unmarked controls. Invalid programs
+now report Axl diagnostics rather than throwing from javac internals. A separate
+actual-JAR fixture compiles and matches four output lines in both checker modes.
+Unmarked root/result uncertainty can still produce AXL104 without NullAway;
+this conservative pre-existing policy was not expanded merely to repair the
+metadata crash.
+
+Direct Astra reviewed the exact helper diff, retained structural/integration tests
+and runtime fixture with no material finding. Its independent actual-JAR probes
+eliminated every baseline metadata assertion while retaining nested contracts,
+repeat stability and original symbols. Claude Code integration is unavailable,
+so this uses the authorized direct Astra fallback.
+
+Final local `check` passed all 111 tasks in 9m24s: 54 AxlBuild tests,
+760 conformance cases, the new structural ClassfileTypes test, bootstrap/fixpoint
+and self-host checks, IDE integrations, Gradle TestKit, Maven and all five
+library ports. All eight application audits passed under
+`round101-retained-applications-final`; actual-JAR runtime builds matched four
+lines in both modes. MkDocs strict build passed. ClassfileTypes blob
+`20a10db9478c94fb8dd6ce13939fa64787f05e48` matches the reviewed helper change.
+No hosted CI result is claimed.

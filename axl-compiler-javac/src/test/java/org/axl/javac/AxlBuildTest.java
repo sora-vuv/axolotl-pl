@@ -19,6 +19,79 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void binaryAnnotationMetadataReportsContractsWithoutCrashing(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.lang.annotation.*;
+                import java.util.function.Function;
+                import org.jspecify.annotations.*;
+                public class CallbackApi {
+                    @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.RUNTIME) public @interface Tag {}
+                    @NullMarked public static @Tag @NonNull Function<@Nullable String,@NonNull String> markedSafe() { return ignored -> "safe"; }
+                    @NullMarked public static @Tag @NonNull Function<@NonNull String,@NonNull String> markedStrict() { return text -> text.trim(); }
+                    @NullMarked public static @Tag @NonNull Function<@Nullable String,@Nullable String> markedNullResult() { return ignored -> null; }
+                    @NullMarked public static @Tag @Nullable Function<@Nullable String,@Nullable String> maybe() { return ignored -> null; }
+                    public static @Tag @NonNull Function<@Nullable String,@NonNull String> safe() { return ignored -> "safe"; }
+                    public static @Tag @NonNull Function<@NonNull String,@NonNull String> strict() { return text -> text.trim(); }
+                    public static @Tag @NonNull Function<@Nullable String,@Nullable String> nullResult() { return ignored -> null; }
+                    public static <T> @Tag @NonNull Function<T,@NonNull String> generic(T ignored) { return value -> value.toString(); }
+                    @NullMarked public static String take(Function<? super @Nullable String,String> callback) { return callback.apply(null); }
+                    @NullMarked public static @Nullable String takeNullable(Function<? super @Nullable String,@Nullable String> callback) { return callback.apply(null); }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"marked_safe", "ok", "return CallbackApi.take(CallbackApi.markedSafe())"},
+                new String[] {"marked_safe_alias", "ok", "val cb = CallbackApi.markedSafe(); val alias = cb; return CallbackApi.take(alias)"},
+                new String[] {"marked_repeated", "ok", "val a = CallbackApi.take(CallbackApi.markedSafe()); val b = CallbackApi.take(CallbackApi.markedSafe()); return a + b"},
+                new String[] {"marked_strict", "error", "return CallbackApi.take(CallbackApi.markedStrict())"},
+                new String[] {"marked_result_bad", "error", "return CallbackApi.take(CallbackApi.markedNullResult())"},
+                new String[] {"marked_result_good", "ok", "return CallbackApi.takeNullable(CallbackApi.markedNullResult())"},
+                new String[] {"marked_root_nullable_asserted", "ok", "return CallbackApi.takeNullable(CallbackApi.maybe()!!)"},
+                new String[] {"unmarked_safe_root", "default_only", "return CallbackApi.take(CallbackApi.safe())"},
+                new String[] {"unmarked_nullable_result_root", "default_only", "return CallbackApi.takeNullable(CallbackApi.nullResult())"},
+                new String[] {"unmarked_nullable_result_asserted", "ok", "return CallbackApi.takeNullable(CallbackApi.nullResult()!!)"},
+                new String[] {"unmarked_bad_result_asserted", "error", "return CallbackApi.take(CallbackApi.nullResult()!!)"},
+                new String[] {"unmarked_bad_input_asserted", "error", "return CallbackApi.takeNullable(CallbackApi.strict()!!)"},
+                new String[] {"unmarked_generic_input", "default_only", "return CallbackApi.take(CallbackApi.generic(input))"},
+                new String[] {"typed_nullable_alias", "ok", "val cb: Function<String?,String?> = CallbackApi.markedNullResult(); return CallbackApi.takeNullable(cb)"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.CallbackApi
+                        import java.util.function.Function
+                        fn value(input: String?) -> String? {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (test[1].equals("ok") || test[1].equals("default_only") && nullAway) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() &&
+                            (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")
+                                    || nullAway && d.code().name().equals("JAVAC"))), test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void lowerBoundCallbacksKeepInvocationInputContracts(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("CallbackApi.java");
