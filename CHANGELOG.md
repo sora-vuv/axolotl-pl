@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Concrete lower-bound Java SAM inputs enforce nullable roots and invariant nested qualifiers, including Object/Iterable supertypes, constructors and expanded varargs. Identity preserves input/result qualifiers together; natural/reverse order comparators explicitly reject null. Unsupported generic provenance, callback containers and wildcard results keep their previous path.
+
 - Fixed binary Java callback parameters retain their type-use annotations in argument checks, including constructors, inherited calls and varargs. Explicit `@NonNull T` rejects unknown Java values at the call boundary. Open wildcard SAM contracts and containers of callbacks keep their previous path pending recursive input validation.
 
 - Concrete callback consumers reject stored Java callbacks that cannot accept their nullable inputs. Known nullable-accepting comparator and equality factories retain their behavior; identity factories must preserve input/result nullability together. Stable local aliases retain these factory facts without changing general generic inference.

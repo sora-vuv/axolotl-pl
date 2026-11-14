@@ -43,16 +43,21 @@ checked separately from invariant nested type arguments. The nullable-accepting
 JDK factories `Comparator.nullsFirst`, `Comparator.nullsLast` and
 `Predicate.isEqual` have explicit input models. `Function.identity` and
 `UnaryOperator.identity` additionally keep input and result qualifiers coupled.
-These facts follow non-null assertions and stable local aliases; wildcard input
-contracts retain their existing checking path.
+These facts follow non-null assertions and stable local aliases. Natural/reverse
+order comparators explicitly reject null, including their reversal wrappers.
 
 Fixed binary Java callback parameters retain their declared type-use qualifiers
 when passed through ordinary, inherited, constructor and varargs calls. The
 compiler restores annotations omitted by Java 21 parameter mirrors before
 checking the contract. Method-level `@NullMarked` is honored for closed SAM
-parameters even on an unmarked owner. Open wildcard SAM inputs and containers
-of callbacks retain their previous checking path until their invocation
-contracts are validated separately.
+parameters even on an unmarked owner. Concrete lower-bound inputs such as
+`Function<? super @Nullable String,String>` are checked separately when the SAM
+result is fixed and non-wildcard. A callback accepting Object still needs to
+admit null; an ArrayList input is projected to a callback accepting Iterable
+without discarding nested qualifiers. Checked expanded varargs use the same
+contract. Generic bounds, other wildcard inputs/results, actual callback arrays
+and outer callback containers retain their previous path. Opaque generic input
+inference is not promoted to proof that a callback accepts null.
 
 ## JDK methods that may return null
 

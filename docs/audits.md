@@ -1450,3 +1450,83 @@ successful run. All eight application audits passed again with the final scoped
 CLI under `round99-retained-applications-scoped-final`; the standalone Java-JAR
 runtime matched seven lines and its generated Java golden. MkDocs strict build
 passed. No hosted CI result is claimed.
+
+## Round 100: concrete lower-bound SAM invocation contracts
+
+A null-marked Java consumer taking `Function<? super @Nullable String,String>`
+could invoke a strict String or Object callback with null. Both checker modes
+accepted the external-JAR programs and both threw NPE. The same gap affected
+nested List inputs, projection from ArrayList to Iterable, expanded varargs, and
+identity callbacks whose returned value violated the declared result contract.
+Astra retained twelve runtime NPEs across six unsafe cases in the frozen baseline.
+
+A dedicated path now normalizes concrete SAM input lower bounds while keeping
+generic joint inference and `openFunctionalInput` unchanged. Inputs and results
+must be concrete, with a fixed non-wildcard SAM result. A nullable required root
+needs an explicit acceptance contract or a precise behavioral model; an unknown
+Java input is not proof. The check runs before nominal projection, so a callback
+accepting Object is still checked for null when the consumer supplies String.
+Nested shapes are viewed as the callback's accepted supertype: an ArrayList of
+nullable Strings can be passed to Iterable of nullable Strings, but cannot lose
+its nullable element qualifier. Nested type arguments remain invariant.
+
+Identity keeps root and nested input/result qualifiers coupled. Equality and
+nullable comparator factories retain their existing models; exact natural/reverse
+order factories and their reversal wrappers have an explicit null-rejecting model.
+That strict model avoids confusing a known JDK contract with an opaque generic
+Java factory. Stable alias model facts remain separate from callback object type
+arguments. Method-level marked-scope exemption is argument-sensitive, permitting
+checked expanded varargs without globally permitting actual callback arrays.
+
+Independent Astra review found two unsafe intermediate provenance cases. An
+unmarked generic factory's `Function<T,...>` can acquire nullable T from its seed
+without declaring that its callback accepts null. Broad restoration removed an
+old supplemental rejection and the program threw NPE. The same happened through
+an unmarked `Holder<T>.callback` field. Those inputs retain their previous path;
+static signature provenance follows assertions, stable inferred/written aliases,
+identity witnesses and conditional branches. No initializer value is reevaluated.
+Explicit `@Nullable T` and directly instantiated generic input T in a marked
+factory remain supported. Reassigned locals conservatively retain the old path.
+
+The last review positive exposed a different intermediate regression: a marked
+factory returning a callback with input List<T> lost inferred nested nullability
+in the existing general shape machinery. The frozen default program was valid,
+but the new checker rejected it. Nested unannotated generic-input inference now
+retains its old path, and per-argument eligibility gates the new input checker as
+well as annotation restoration. Both seed and parameter controls are retained.
+No general binding or shape-inference rule was changed.
+
+The new matrix adds 46 cases/92 builds, bringing the focused callback/Result
+matrices to 1,123 builds. It covers String/Object roots, nested projections,
+identity in both invariant directions, aliases, constructors, expanded varargs,
+JDK models, unknown/proven generic inputs and fields. The prior 38-case/76-build
+matrix was rerun after updating the now-supported lower-bound controls. Actual
+JAR runtime compilation passed in both modes and matched seven output lines.
+Upper/unbounded inputs, generic lower bounds, wildcard results, callback arrays,
+outer callback containers and unresolved generic input provenance keep their
+previous path; this is not a claim to have solved all Java wildcard contracts.
+
+Direct Astra advisors were used because Claude Code integration is unavailable.
+The research and candidate reviews used separate real-JAR frozen distributions.
+
+Final independent Astra review approved NullChecker blob
+`07c601fe67b68450e380b0c160a9c7e75249b446`. Fresh verification ran 66
+builds: 38 core cases, four marked nested-generic controls, four unknown-generic
+cases, six alias/conditional cases and fourteen provenance/strict-comparator
+cases. Thirteen successful runtime checks include the restored marked nested
+positive returning `ok`. All three material findings were closed; this final
+approval supersedes the provisional approval withdrawn during that review.
+
+The pre-existing default mismatch for a fresh root-nullable identity callback
+remains an explicit control; a written nullable identity alias passes both modes.
+The asserted marked-generic factory positive passes both, while its unasserted
+same-owner default mismatch is unchanged from the frozen baseline. Supplemental
+checking still delegates ordinary declared-nullable lambda roots to NullAway.
+
+Final local `check` passed all 111 tasks in 9m13s: 53 AxlBuild tests,
+759 conformance cases, bootstrap/fixpoint and self-host checks, IDE integrations,
+Gradle TestKit, Maven and all five library ports. All eight application audits
+passed with the final CLI under `round100-retained-applications-final`; standalone
+actual-JAR runtime builds in both modes matched seven lines. MkDocs strict build
+passed. The checked NullChecker blob matches the final Astra approval. No hosted
+CI result is claimed.

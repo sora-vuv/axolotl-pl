@@ -639,7 +639,7 @@ final class NullChecker implements TaskListener {
         private final Map<Element, Shape> callbackShapes = new HashMap<>();
         private final Map<Element, CallbackModel> callbackModels = new HashMap<>();
 
-        private enum CallbackModel { NONE, NULL_ACCEPTING, EQUALITY, IDENTITY }
+        private enum CallbackModel { NONE, NULL_ACCEPTING, STRICT_INPUT, EQUALITY, IDENTITY }
         // `val` locals that hold a collection of `List.of` and the like.
         private final Set<Element> immutableLocals = new HashSet<>();
         // The receivers of the `val` properties narrowed as `a.b`, by property.
@@ -1424,10 +1424,30 @@ final class NullChecker implements TaskListener {
                 if (dependsOnCallVariables(sam.getReturnType(), variables)
                         || sam.getParameterTypes().stream().anyMatch(input -> dependsOnCallVariables(input, variables))) {
                     checkStoredCallback(unwrap(arguments.get(i)));
-                } else if (isAxolotlCode(method) && !openFunctionalInput(formal, Map.of())) {
+                } else if (isAxolotlCode(method) && (!openFunctionalInput(formal, Map.of()) || checkedLowerBoundCallback(formal, arguments.get(i)))) {
                     checkConcreteCallbackInputs(arguments.get(i), formal);
                 }
             }
+        }
+
+        private TypeMirror callbackInputBound(TypeMirror type) {
+            return type instanceof WildcardType wildcard && wildcard.getSuperBound() != null ? wildcard.getSuperBound() : type;
+        }
+
+        private boolean concreteCallbackType(TypeMirror type) {
+            if (type instanceof TypeVariable || type instanceof WildcardType) { return false; }
+            if (type instanceof DeclaredType declared) { return declared.getTypeArguments().stream().allMatch(this::concreteCallbackType); }
+            return !(type instanceof ArrayType array) || concreteCallbackType(array.getComponentType());
+        }
+
+        /** Only direct, concrete lower-bound invocation contracts enter the additional wildcard path. */
+        private boolean lowerBoundCallback(TypeMirror type) {
+            if (!(type instanceof DeclaredType functional) || !(functional.asElement() instanceof TypeElement iface)
+                    || !elements.isFunctionalInterface(iface)) { return false; }
+            ExecutableType sam = (ExecutableType) types.asMemberOf(functional, functionalMethod(iface));
+            return concreteCallbackType(sam.getReturnType())
+                    && sam.getParameterTypes().stream().anyMatch(input -> input instanceof WildcardType wildcard && wildcard.getSuperBound() != null)
+                    && sam.getParameterTypes().stream().allMatch(input -> concreteCallbackType(callbackInputBound(input)));
         }
 
         /** Factory behavior is separate from the invariant type arguments of the callback object. */
@@ -1445,6 +1465,10 @@ final class NullChecker implements TaskListener {
                 if (owner.equals("java.util.Comparator") && (name.equals("nullsFirst") || name.equals("nullsLast"))) {
                     return CallbackModel.NULL_ACCEPTING;
                 }
+                if ((owner.equals("java.util.Comparator") && (name.equals("naturalOrder") || name.equals("reverseOrder"))
+                        || owner.equals("java.util.Collections") && name.equals("reverseOrder")) && call.getArguments().isEmpty()) {
+                    return CallbackModel.STRICT_INPUT;
+                }
                 if (owner.equals("java.util.function.Predicate") && name.equals("not") && call.getArguments().size() == 1
                         && callbackModel(call.getArguments().getFirst()) == CallbackModel.EQUALITY) { return CallbackModel.EQUALITY; }
                 if (call.getMethodSelect() instanceof MemberSelectTree select) {
@@ -1452,12 +1476,14 @@ final class NullChecker implements TaskListener {
                     if (owner.equals("java.util.function.Predicate") && name.equals("negate") && receiver == CallbackModel.EQUALITY) {
                         return receiver;
                     }
-                    if (owner.equals("java.util.Comparator") && name.equals("reversed") && receiver == CallbackModel.NULL_ACCEPTING) {
+                    if (owner.equals("java.util.Comparator") && name.equals("reversed") && (receiver == CallbackModel.NULL_ACCEPTING || receiver == CallbackModel.STRICT_INPUT)) {
                         return receiver;
                     }
                 }
-                if (owner.equals("java.util.Collections") && name.equals("reverseOrder") && call.getArguments().size() == 1
-                        && callbackModel(call.getArguments().getFirst()) == CallbackModel.NULL_ACCEPTING) { return CallbackModel.NULL_ACCEPTING; }
+                if (owner.equals("java.util.Collections") && name.equals("reverseOrder") && call.getArguments().size() == 1) {
+                    CallbackModel input = callbackModel(call.getArguments().getFirst());
+                    if (input == CallbackModel.NULL_ACCEPTING || input == CallbackModel.STRICT_INPUT) { return input; }
+                }
                 if (owner.equals("java.util.function.Predicate") && name.equals("isEqual")) { return CallbackModel.EQUALITY; }
                 if ((owner.equals("java.util.function.Function") || owner.equals("java.util.function.UnaryOperator")) && name.equals("identity")) { return CallbackModel.IDENTITY; }
             }
@@ -1483,17 +1509,23 @@ final class NullChecker implements TaskListener {
             List<Shape> required = parameterShapes(formal, Map.of());
             CallbackModel model = callbackModel(value);
             for (int i = 0; i < required.size() && i < given.size(); i++) {
-                TypeMirror layout = expectedSam.getParameterTypes().get(i);
+                TypeMirror layout = callbackInputBound(expectedSam.getParameterTypes().get(i));
                 if (layout instanceof WildcardType || captured(layout)) { continue; }
                 Shape actual = given.get(i);
-                if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
-                    TypeMirror input = declaredBound(actualSam.getParameterTypes().get(i));
-                    if (asSuper(input, owner) == null) { continue; }
-                    Shape projected = shapeAs(actual, input, owner);
-                    actual = new Shape(actual.nullable(), actual.fromJava(), projected.args());
+                Shape wanted = required.get(i);
+                boolean acceptsNull = model != CallbackModel.STRICT_INPUT && (actual.nullable() || model != CallbackModel.NONE);
+                // Inputs are contravariant: view the consumer's value as the callback's accepted supertype.
+                TypeMirror accepted = declaredBound(callbackInputBound(actualSam.getParameterTypes().get(i)));
+                if (accepted instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
+                    if (asSuper(declaredBound(layout), owner) != null) {
+                        Shape projected = shapeAs(wanted, declaredBound(layout), owner);
+                        wanted = new Shape(wanted.nullable(), wanted.fromJava(), projected.args());
+                    } else if (target.getTypeArguments().isEmpty()
+                            && types.isSubtype(types.erasure(layout), types.erasure(accepted))) {
+                        wanted = new Shape(wanted.nullable(), wanted.fromJava(), List.of());
+                    }
                 }
-                if (model == CallbackModel.IDENTITY || model == CallbackModel.EQUALITY) { actual = required.get(i); }
-                boolean acceptsNull = actual.nullable() || model != CallbackModel.NONE;
+                if (model == CallbackModel.IDENTITY || model == CallbackModel.EQUALITY) { actual = wanted; }
                 Shape returned = shapeOf(expectedSam.getReturnType(), Map.of());
                 Shape identityInput = required.get(i);
                 if (declaredBound(expectedSam.getReturnType()) instanceof DeclaredType target
@@ -1507,8 +1539,8 @@ final class NullChecker implements TaskListener {
                         || identityInput.losesQuestionMark(returned) || identityInput.lacksQuestionMark(returned)
                         || identityInput.losesJavaArgument(returned));
                 if (required.get(i).nullable() && !acceptsNull || identityResult
-                        || actual.losesQuestionMark(required.get(i)) || actual.lacksQuestionMark(required.get(i))
-                        || actual.losesJavaArgument(required.get(i))) {
+                        || actual.losesQuestionMark(wanted) || actual.lacksQuestionMark(wanted)
+                        || actual.losesJavaArgument(wanted)) {
                     report(value, Origin.HIDDEN, false, "the stored callback cannot accept the consumer's input nullability; "
                             + "keep compatible callback input types");
                     return;
@@ -3211,7 +3243,7 @@ final class NullChecker implements TaskListener {
             Map<Element, Shape> open = openTypeVariables(method);
             for (int i = 0; i < Math.min(checkedCount, args.size()); i++) {
                 VariableElement param = params.get(i);
-                TypeMirror type = restoredFixedParameterType(method, i);
+                TypeMirror type = restoredFixedParameterType(method, i, args.get(i));
                 checkValue(args.get(i), type, param, true, "the parameter `" + param.getSimpleName() + "` does not accept null");
                 // javac infers `Arrays.asList("a", null)` from the parameter, which drops the `?` NullAway would see.
                 checkTypeArguments(args.get(i), type, open, "the parameter `" + param.getSimpleName() + "`");
@@ -3259,7 +3291,7 @@ final class NullChecker implements TaskListener {
         private void checkTypeArgumentParameters(Map<Element, Shape> bindings, DeclaredType owner, ExecutableElement method,
                                                  List<? extends ExpressionTree> args) {
             if (!(method.getEnclosingElement() instanceof TypeElement type) || isNullMarked(type)
-                    || isNullMarked(method) && method.getParameters().stream().noneMatch(p -> deferredFunctionalParameter(p.asType()))
+                    || isNullMarked(method) && checkedFunctionalArguments(method, args)
                     || isOneOf(method, NULL_ARGUMENT_ALLOWED) || method.getParameters().isEmpty()) {
                 return;
             }
@@ -3398,12 +3430,80 @@ final class NullChecker implements TaskListener {
             return containsFunctionalType(type);
         }
 
-        private TypeMirror restoredFixedParameterType(ExecutableElement method, int slot) {
+        private boolean unmarkedInputVariable(TypeMirror type) {
+            if (type instanceof TypeVariable) { return !nullableAnnotated(type) && !nonNullAnnotated(type); }
+            if (type instanceof DeclaredType declared) { return declared.getTypeArguments().stream().anyMatch(this::unmarkedInputVariable); }
+            if (type instanceof WildcardType wildcard) {
+                return unmarkedInputVariable(wildcard.getExtendsBound()) || unmarkedInputVariable(wildcard.getSuperBound());
+            }
+            return type instanceof ArrayType array && unmarkedInputVariable(array.getComponentType());
+        }
+
+        private boolean nestedGenericInput(TypeMirror type) {
+            if (type instanceof DeclaredType declared) { return declared.getTypeArguments().stream().anyMatch(this::unmarkedInputVariable); }
+            if (type instanceof ArrayType array) { return unmarkedInputVariable(array.getComponentType()); }
+            return type instanceof WildcardType wildcard && (wildcard.getSuperBound() != null
+                    ? nestedGenericInput(wildcard.getSuperBound()) : wildcard.getExtendsBound() != null
+                    && nestedGenericInput(wildcard.getExtendsBound()));
+        }
+
+        /** Keep unproven Java inputs and unresolved nested generic input inference on their previous path. */
+        private boolean unprovenGenericInput(ExpressionTree expression, TypeElement iface, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            if (callbackModel(value) != CallbackModel.NONE) { return false; }
+            if (value instanceof ConditionalExpressionTree condition) {
+                return unprovenGenericInput(condition.getTrueExpression(), iface, new HashSet<>(seen))
+                        || unprovenGenericInput(condition.getFalseExpression(), iface, new HashSet<>(seen));
+            }
+            Element local = element(value);
+            if (value instanceof IdentifierTree && initializers.containsKey(local)) {
+                if (reassigned.contains(local) || !seen.add(local)) { return true; }
+                return unprovenGenericInput(initializers.get(local), iface, seen);
+            }
+            if (local instanceof VariableElement field && field.getKind() == ElementKind.FIELD) {
+                DeclaredType returned = asSuper(declaredBound(field.asType()), iface);
+                if (returned == null) { return false; }
+                ExecutableType sam = (ExecutableType) types.asMemberOf(returned, functionalMethod(iface));
+                return sam.getParameterTypes().stream().anyMatch(this::nestedGenericInput)
+                        || trees.getPath(field) == null && !isNullMarked(field)
+                        && sam.getParameterTypes().stream().anyMatch(this::unmarkedInputVariable);
+            }
+            if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement factory) {
+                if ((isRequireNonNull(factory) || isRuntime(factory) && factory.getSimpleName().contentEquals("box"))
+                        && call.getArguments().size() >= 1) {
+                    return unprovenGenericInput(call.getArguments().getFirst(), iface, seen);
+                }
+                if (isRuntime(factory)) { return false; }
+                TypeMirror declared = trees.getPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
+                DeclaredType returned = asSuper(declaredBound(declared), iface);
+                if (returned == null) { return false; }
+                ExecutableType sam = (ExecutableType) types.asMemberOf(returned, functionalMethod(iface));
+                return sam.getParameterTypes().stream().anyMatch(this::nestedGenericInput)
+                        || trees.getPath(factory) == null && !isNullMarked(factory)
+                        && sam.getParameterTypes().stream().anyMatch(this::unmarkedInputVariable);
+            }
+            return false;
+        }
+
+        private boolean checkedLowerBoundCallback(TypeMirror type, ExpressionTree value) {
+            return lowerBoundCallback(type) && type instanceof DeclaredType functional
+                    && !unprovenGenericInput(value, (TypeElement) functional.asElement(), new HashSet<>());
+        }
+
+        private boolean checkedFunctionalArguments(ExecutableElement method, List<? extends ExpressionTree> args) {
+            for (int i = 0; i < args.size(); i++) {
+                TypeMirror raw = elementParameterType(method, i, args);
+                if (deferredFunctionalParameter(raw) && !checkedLowerBoundCallback(restoredElementParameterType(method, i, args), args.get(i))) { return false; }
+            }
+            return true;
+        }
+
+        private TypeMirror restoredFixedParameterType(ExecutableElement method, int slot, ExpressionTree value) {
             TypeMirror raw = method.getParameters().get(slot).asType();
             if (trees.getPath(method) != null) { return raw; }
             TypeMirror restored = ClassfileTypes.parameter(method, slot, types);
             // Unsupported functional containers/bounds must not lose an existing rejection.
-            return deferredFunctionalParameter(restored) ? raw : restored;
+            return deferredFunctionalParameter(restored) && !checkedLowerBoundCallback(restored, value) ? raw : restored;
         }
 
         /** Preserve binary input annotations without changing the general call-inference path. */
@@ -3418,7 +3518,7 @@ final class NullChecker implements TaskListener {
                     && type instanceof ArrayType array && !(typeOf(args.get(index)) instanceof ArrayType)) {
                 type = array.getComponentType();
             }
-            return deferredFunctionalParameter(type) ? elementParameterType(method, index, args) : type;
+            return deferredFunctionalParameter(type) && !checkedLowerBoundCallback(type, args.get(index)) ? elementParameterType(method, index, args) : type;
         }
 
         /** `"abc".concat(x)`, `TreeMap.get(x)` and `List.of("a").contains(x)` throw on null. */
