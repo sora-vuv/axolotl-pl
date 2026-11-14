@@ -323,3 +323,36 @@ general null-test flow inference to LSP.
 Validation: the full local `check` completed successfully (111 tasks), including
 740 conformance cases and all 267 LSP tests (28 real-protocol tests). The strict
 MkDocs build also passed.
+
+## Round 78: bounded ZIP inspection
+
+An Axolotl inspector enumerates ZIP entries, validates a portable lexical name
+policy and duplicate names, then reads every accepted entry with nested resource
+management. It checks actual byte counts and CRC32 against metadata, bounded by
+128 entries, 1 MiB per entry and 2 MiB total. It emits a sorted report only after
+the whole archive succeeds, with Base64-encoded UTF-8 names.
+
+The independent Python verifier checks 16 valid archives with 192 entries and
+4,120,627 uncompressed bytes: stored/deflated data, empty archives/files,
+Unicode names, seeded binary payloads and exact count/byte boundaries. Nineteen
+invalid archives cover traversal/absolute/control-character names, duplicates,
+count and byte overflow, malformed/truncated ZIPs, a modified central-directory
+CRC and false small size metadata. The latter still hits the actual decompressed
+byte limit. Missing files and both usage forms bring error/usage checks to 22.
+All six previous application audits also passed with the updated CLI.
+
+The application exposed unnecessary strict-mode null guards around
+`ZipFile.entries()`, its wildcard elements and `ZipEntry.getName()`. Their JDK 21
+contracts and implementations were checked in `src.zip`. The existing trusted
+member/element tables now cover these precise methods. A build regression checks
+both ordinary strict mode and disabled NullAway: positive direct/local
+enumeration use succeeds, while unchecked `getEntry()`, `getInputStream()`,
+`getComment()` and an ordinary wildcard Enumeration still fail.
+
+This is bounded ZIP inspection. It does not extract files, establish filesystem
+containment or symlink semantics, or cover encryption, every ZIP feature or all
+possible corruptions. No syntax or runtime API was added.
+
+Validation: the full local `check` passed (111 tasks), including 740 conformance
+cases, all 33 AxlBuild tests, editor tests and Gradle/Maven integration checks.
+All seven retained applications and the strict MkDocs build passed.

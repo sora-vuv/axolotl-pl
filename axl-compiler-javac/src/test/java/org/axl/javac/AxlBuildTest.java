@@ -16,6 +16,50 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void zipContractsKeepNullableLookupsAndGenericElementsChecked(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"entries", "ok", """
+                        fn count(zip: java.util.zip.ZipFile) -> Int {
+                            val entries = zip.entries()
+                            var size = 0
+                            while (entries.hasMoreElements()) { size += entries.nextElement().getName().length() }
+                            return size
+                        }
+                        fn direct(zip: java.util.zip.ZipFile) -> String = zip.entries().nextElement().getName()
+                        fn named(entry: java.util.zip.ZipEntry) -> String = entry.getName()
+                        """},
+                new String[] {"lookup", "AXL102", """
+                        fn value(zip: java.util.zip.ZipFile) -> String = zip.getEntry("missing").getName()
+                        """},
+                new String[] {"stream", "AXL104", """
+                        @Throws(java.io.IOException.class)
+                        fn value(zip: java.util.zip.ZipFile, entry: java.util.zip.ZipEntry) -> Int = zip.getInputStream(entry).read()
+                        """},
+                new String[] {"comment", "AXL104", """
+                        fn value(entry: java.util.zip.ZipEntry) -> Int = entry.getComment().length()
+                        """},
+                new String[] {"ordinary_enumeration", "AXL104", """
+                        fn value(entries: java.util.Enumeration<*>) -> String = entries.nextElement().toString()
+                        """});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void booleanResultGuardsPreserveNullnessAndStability(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"nullable_value", "AXL102", """

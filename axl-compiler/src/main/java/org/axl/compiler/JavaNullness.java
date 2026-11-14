@@ -175,6 +175,8 @@ public final class JavaNullness {
             // The thread a builder makes, started or not, and its factory.
             "java.lang.Thread.Builder.start/1", "java.lang.Thread.Builder.unstarted/1", "java.lang.Thread.Builder.factory/0",
             "java.lang.ProcessBuilder.start/0",
+            // Archive enumeration and entry names always exist; lookup, streams and comments may be absent.
+            "java.util.zip.ZipFile.entries/0", "java.util.zip.ZipEntry.getName/0",
             // What the specification of the Java Cryptography Architecture makes non-null, as the result of a signing, a MAC
             // or a key generation, which throw for a failure. `Cipher.update` is not here: it gives null for input too short
             // to make a block. A key's `getEncoded` is null for a key that has no encoding and stays untrusted.
@@ -193,7 +195,8 @@ public final class JavaNullness {
             "javax.crypto.KeyGenerator", "javax.crypto.SecretKeyFactory", "javax.crypto.KeyAgreement");
     // Trusted members whose result holds no null although its type says nothing of the elements, as the
     // `Enumeration<?>` of the keys of a Properties, which a Hashtable never has null. Found through the supertypes.
-    private static final Set<String> NEVER_NULL_ELEMENTS = Set.of("java.util.Properties.propertyNames/0");
+    private static final Set<String> NEVER_NULL_ELEMENTS = Set.of("java.util.Properties.propertyNames/0",
+            "java.util.zip.ZipFile.entries/0");
     // Methods that give their last argument, a default, when they have nothing else to give: `getProperty("k", "d")`
     // is not null, `getProperty("k", null)` may be. Jackson's `asText("?")` and `asString("?")` give the default for a
     // missing node or a JSON null. Found through the supertypes.
@@ -585,7 +588,7 @@ public final class JavaNullness {
         return CALLED_WITH_VALUES.contains(functionalInterface);
     }
 
-    /** {@code Properties.propertyNames}, whose {@code Enumeration<?>} gives no null, although {@code ?} says nothing of its elements. */
+    /** Trusted enumerations whose wildcard elements are never null, although their Java types do not say so. */
     public static boolean neverNullElements(List<String> hierarchy, String name, int arity) {
         return listed(NEVER_NULL_ELEMENTS, hierarchy, name + "/" + arity);
     }

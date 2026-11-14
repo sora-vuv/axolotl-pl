@@ -16,6 +16,7 @@ from route_checks import verify_routes
 from http_checks import verify_http
 from jdbc_checks import verify_jdbc
 from process_checks import verify_processes
+from archive_checks import verify_archives
 
 
 def main():
@@ -27,6 +28,7 @@ def main():
     parser.add_argument('--output-dir', type=Path, required=True, help='New directory for fixtures and logs')
     parser.add_argument('--jdbc-jar', type=Path, help='Optional H2 2.4.240 jar to include the JDBC ledger audit')
     parser.add_argument('--processes', action='store_true', help='Include subprocess audit (requires POSIX process groups)')
+    parser.add_argument('--archives', action='store_true', help='Include bounded ZIP inspection audit')
     args = parser.parse_args()
     if args.processes and os.name != 'posix':
         parser.error('--processes requires POSIX process groups')
@@ -55,6 +57,8 @@ def main():
         applications.append(('jdbc', 'Ledger'))
     if args.processes:
         applications.append(('processes', 'Processes'))
+    if args.archives:
+        applications.append(('archives', 'Archives'))
     for name, main_class in applications:
         root = output/name
         root.mkdir()
@@ -136,6 +140,9 @@ def main():
         elif name == 'jdbc':
             case_results[name] = verify_jdbc(run, data)
             print('PASS jdbc: ' + json.dumps(case_results[name]))
+        elif name == 'archives':
+            case_results[name] = verify_archives(run, data)
+            print('PASS archives: ' + json.dumps(case_results[name]))
         else:
             case_results[name] = verify_processes([java, '-cp', cp, 'audit.' + main_class], java,
                 str(jdk/'bin'/'javac'), data, execute, commands)

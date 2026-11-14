@@ -2783,7 +2783,7 @@ final class NullChecker implements TaskListener {
                     || seen.getTypeArguments().get(position).getKind() == TypeKind.WILDCARD && holdsNoNull(select.getExpression()));
         }
 
-        /** `props.propertyNames()`, also through a `val` that holds it, whose elements are never null. */
+        /** A trusted enumeration, also through a stable local holding it, whose elements are never null. */
         private boolean holdsNoNull(ExpressionTree value) {
             ExpressionTree e = unwrap(value);
             Element local = e instanceof IdentifierTree ? element(e) : null;

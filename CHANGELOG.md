@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Strict Java interop recognizes `ZipFile.entries()` and `ZipEntry.getName()` as non-null, including the non-null elements of the ZIP enumeration. Nullable entry lookup, input streams, comments and ordinary wildcard enumerations retain their checks. A retained bounded ZIP inspector verifies binary/UTF-8 entries, CRC32, invalid names, duplicates, corrupt archives and actual decompression limits against Python.
+
 - LSP hover and completion follow implicit opposite `Result` cases through Boolean guards and early returns, retaining inferred generic arguments and nullable payload types. Facts inside short-circuit conditions stay within the appropriate branch, including conditional expressions. Mutable names keep their original types, and excluding `Err` from `Object` does not invent an `Ok` type.
 
 - A generic `?:` in a typed local/field initializer or return uses the written result type for an empty factory fallback. `ArrayList<String>? ?: List.of()` now fits `List<String>` instead of forcing the fallback to be an `ArrayList`. The null checker follows the elements of both alternatives through that type, also with `--no-null-checks`, so a witness cannot erase nullable elements. Lazy evaluation is retained. The shortest-path application that exposed this is retained under `audits/` with an independent Python oracle.

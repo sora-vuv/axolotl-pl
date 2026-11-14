@@ -147,7 +147,7 @@ final class PlatformValues {
                         ? hierarchy(outer) : List.of(), method.getParameters().size(), qualifiedName(method.getReturnType()));
     }
 
-    /** `Properties.propertyNames()`, whose elements are never null; see {@link JavaNullness#neverNullElements}. */
+    /** Trusted enumerations with no null elements; see {@link JavaNullness#neverNullElements}. */
     static boolean neverNullElements(ExecutableElement method) {
         return method.getEnclosingElement() instanceof TypeElement owner
                 && JavaNullness.neverNullElements(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size());

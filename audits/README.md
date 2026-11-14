@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70, 71 and 76. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71, 76 and 78. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -82,6 +82,36 @@ on Linux and requires POSIX process groups for cleanup and liveness checks.
 It does not check arbitrary shell commands, pipelines, descendant process trees
 or partially written output after a timeout. Child source/classes, their hashes,
 commands, reports and expected byte counts/CRC32 remain in the evidence directory.
+
+## Optional bounded ZIP inspection (round 78)
+
+Add `--archives` to include the ZIP inspector:
+
+```sh
+python3 audits/run.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl --archives \
+  --output-dir build/audits/applications-with-archives
+```
+
+The inspector reads stored/deflated entries without extracting files. It caps
+entry count at 128, each uncompressed entry at 1 MiB and the uncompressed total
+at 2 MiB, checking actual bytes as well as metadata. A portable lexical name
+policy rejects absolute paths, backslashes, colons, dot segments, repeated
+slashes and control characters. Exact duplicate names are rejected. Reports
+sort names in Java String order and encode their UTF-8 bytes as Base64.
+
+Python checks 16 valid archives (192 entries), including empty archives/files,
+UTF-8 names, stored/deflated payloads and all three limit boundaries. Nineteen
+invalid archives cover names, duplicates, size/count overflow, malformed/truncated
+ZIP data, an altered central-directory CRC and a false small size that must not
+bypass the actual byte limit. Missing files and usage are also checked. Lengths
+and CRC32 are computed from fixture bytes independently of ZIP metadata. Errors
+produce one error report, with no partial entry listing.
+
+Combine `--archives`, `--jdbc-jar` and `--processes` to replay all seven application
+audits. This checks bounded inspection using JDK ZipFile, not an extractor,
+filesystem containment/symlink handling, encryption, every ZIP feature or all
+possible archive corruptions.
 
 ## Replacing a runtime beneath a precompiled client (round 64)
 
