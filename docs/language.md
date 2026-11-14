@@ -698,6 +698,9 @@ fn doubled(s: String) -> Result<Int, String> {
 - After `if (r is Err) { ...; return }` the `r` is an `Ok` and `r.value` (or `r.value()`) reads its value; after
   `if (r is Ok) { return }` it is an `Err` and `r.error` reads the error, as in the `else` branch of such an `if`.
   (`r` must be a `val` or a parameter.)
+  The opposite case also follows short-circuit conditions: `r is Err || r.value < 0` reads the value only on `Ok`,
+  and after `if (a is Err || b is Err) { return ... }` both values are readable. Negated tests such as `r !is Err`
+  carry the same fact into the branch where they hold. A nullable `Result?` still needs a null check.
 - A `Result` also has `isOk()`, `isErr()`, `map({ v -> ... })`, which changes the value of an `Ok`,
   `mapErr({ e -> ... })`, which changes the error, and `getOrElse(fallback)`:
   `(attempt X else e -> e).getOrElse(fallback)` gives the value of `X` or `fallback` when it fails.

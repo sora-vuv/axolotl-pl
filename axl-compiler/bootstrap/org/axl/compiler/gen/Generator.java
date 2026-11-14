@@ -4704,7 +4704,7 @@ import org.axl.compiler.check.Whens;
     /** The names a condition narrows where it is true. */
     private Map<String, String> whenTrue(Expr condition) {
         if (condition instanceof Expr.Is condition$1) {
-            return (condition$1.negated() ? Map.of() : checkedName(condition$1));
+            return (condition$1.negated() ? oppositeResultCase(condition$1) : checkedName(condition$1));
         }
         if (condition instanceof Expr.Paren condition$2) {
             return whenTrue(condition$2.inner());
@@ -4720,7 +4720,7 @@ import org.axl.compiler.check.Whens;
     /** The names a condition narrows where it is false. */
     private Map<String, String> whenFalse(Expr condition) {
         if (condition instanceof Expr.Is condition$1) {
-            return (condition$1.negated() ? checkedName(condition$1) : Map.of());
+            return (condition$1.negated() ? checkedName(condition$1) : oppositeResultCase(condition$1));
         }
         if (condition instanceof Expr.Paren condition$2) {
             return whenFalse(condition$2.inner());
@@ -4732,6 +4732,11 @@ import org.axl.compiler.check.Whens;
             return union(whenFalse(condition$4.left()), whenFalse(condition$4.right()));
         }
         return Map.of();
+    }
+    /** The implicit Result case is read through the runtime helper, without an implementation-class cast. */
+    private Map<String, String> oppositeResultCase(Expr.Is test) {
+        return (resultAccessor(test.type()) == null ? Map.of() :
+                otherCase(new Expr.Is(test.pos(), test.target(), test.type(), false)));
     }
     /** The name a type check narrows and the pattern variable that holds it, if it made one. */
     private Map<String, String> checkedName(Expr.Is check) {

@@ -174,6 +174,7 @@ public final class JavaNullness {
             "java.net.URI.toURL/0", "java.net.URL.openStream/0",
             // The thread a builder makes, started or not, and its factory.
             "java.lang.Thread.Builder.start/1", "java.lang.Thread.Builder.unstarted/1", "java.lang.Thread.Builder.factory/0",
+            "java.lang.ProcessBuilder.start/0",
             // What the specification of the Java Cryptography Architecture makes non-null, as the result of a signing, a MAC
             // or a key generation, which throw for a failure. `Cipher.update` is not here: it gives null for input too short
             // to make a block. A key's `getEncoded` is null for a key that has no encoding and stays untrusted.

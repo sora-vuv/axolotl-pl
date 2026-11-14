@@ -16,6 +16,100 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void booleanResultGuardsPreserveNullnessAndStability(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"nullable_value", "AXL102", """
+                        fn value(a: Result<Int, String>?) -> Int {
+                            if (a is Err) { return 0 }
+                            return a.value
+                        }
+                        """},
+                new String[] {"nullable_error", "AXL102", """
+                        fn value(a: Result<Int, String>?) -> Int {
+                            if (a is Ok) { return 0 }
+                            return a.error.length()
+                        }
+                        """},
+                new String[] {"checked_value", "ok", """
+                        fn value(a: Result<Int, String>?) -> Int {
+                            if (a == null || a is Err) { return 0 }
+                            return a.value
+                        }
+                        """},
+                new String[] {"checked_error", "ok", """
+                        fn value(a: Result<Int, String>?) -> Int {
+                            if (a == null || a is Ok) { return 0 }
+                            return a.error.length()
+                        }
+                        """},
+                new String[] {"nullable_payload", "AXL102", """
+                        fn value(a: Result<String?, String>, stop: Boolean) -> Int {
+                            if (a is Err || stop) { return 0 }
+                            return a.value.length()
+                        }
+                        """},
+                new String[] {"mutable", "AXL100", """
+                        fn value(initial: Result<Int, String>, stop: Boolean) -> Int {
+                            var a = initial
+                            if (a is Err || stop) { return 0 }
+                            a = Err("changed")
+                            return a.value
+                        }
+                        """},
+                new String[] {"or_true", "AXL100", """
+                        fn value(a: Result<Int, String>, stop: Boolean) -> Int {
+                            if (a is Err || stop) { return a.error.length() }
+                            return 0
+                        }
+                        """},
+                new String[] {"nullable_choice", "AXL102", """
+                        sealed interface Choice
+                        data class Present(val value: Int) : Choice
+                        data class Absent() : Choice
+                        fn value(a: Choice?) -> Int {
+                            if (a is Absent) { return 0 }
+                            return a.value
+                        }
+                        """},
+                new String[] {"three_choices", "AXL100", """
+                        sealed interface Choice
+                        data class Present(val value: Int) : Choice
+                        data class Absent() : Choice
+                        data class Third(val other: Int) : Choice
+                        fn value(a: Choice, stop: Boolean) -> Int {
+                            if (a is Absent || stop) { return 0 }
+                            return a.value
+                        }
+                        """},
+                new String[] {"process_start", "ok", """
+                        fn value(builder: java.lang.ProcessBuilder) -> Result<Boolean, java.io.IOException> =
+                            attempt builder.start().isAlive() else e: java.io.IOException -> e
+                        """},
+                new String[] {"process_directory", "AXL104", """
+                        fn value(builder: java.lang.ProcessBuilder) -> String = builder.directory().getPath()
+                        """});
+        for (String[] test : cases) {
+            // Explicitly nullable dereferences belong to NullAway; case availability and strict Java checks do not.
+            List<Boolean> modes = test[0].startsWith("nullable_")
+                    ? List.of(true) : List.of(false, true);
+            for (boolean nullAway : modes) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void inferredFactorySupertypeKeepsNullableElementsWithoutNullAway(@TempDir Path tmp) throws Exception {
         for (boolean checked : List.of(false, true)) {
             Path work = tmp.resolve(Boolean.toString(checked));

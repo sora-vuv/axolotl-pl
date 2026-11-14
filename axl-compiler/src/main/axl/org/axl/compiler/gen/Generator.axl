@@ -4900,7 +4900,7 @@ class Generator(
     /** The names a condition narrows where it is true. */
     private fn whenTrue(condition: Expr) -> Map<String, String> {
         if (condition is Expr.Is) {
-            return if (condition.negated) Map.of() else checkedName(condition)
+            return if (condition.negated) oppositeResultCase(condition) else checkedName(condition)
         }
         if (condition is Expr.Paren) {
             return whenTrue(condition.inner)
@@ -4917,7 +4917,7 @@ class Generator(
     /** The names a condition narrows where it is false. */
     private fn whenFalse(condition: Expr) -> Map<String, String> {
         if (condition is Expr.Is) {
-            return if (condition.negated) checkedName(condition) else Map.of()
+            return if (condition.negated) checkedName(condition) else oppositeResultCase(condition)
         }
         if (condition is Expr.Paren) {
             return whenFalse(condition.inner)
@@ -4929,6 +4929,12 @@ class Generator(
             return union(whenFalse(condition.left), whenFalse(condition.right))
         }
         return Map.of()
+    }
+
+    /** The implicit Result case is read through the runtime helper, without an implementation-class cast. */
+    private fn oppositeResultCase(test: Expr.Is) -> Map<String, String> {
+        return if (resultAccessor(test.type) == null) Map.of()
+            else otherCase(Expr.Is(test.pos, test.target, test.type, false))
     }
 
     /** The name a type check narrows and the pattern variable that holds it, if it made one. */

@@ -1,4 +1,3 @@
 AXL100 app/KotlinStrings.axl:3:38: error: `s` of type `String` has no method `orEmpty()`; give a default with `?:`: `s ?: ""` for text, `xs ?: List.of()` for a list
 AXL100 app/KotlinStrings.axl:5:35: error: `s` of type `String` has no method `lowercase()`; write `toLowerCase()`
-AXL100 app/NarrowingOr.axl:6:31: error: `price` of type `Result<BigDecimal, String>` may be an `Err`, so it has no `value()` yet; `price is Err` does not narrow it on the right of `||`; write `price !is Ok || ...`, which does
 AXL100 app/ResultError.axl:9:16: error: type mismatch: expected `Result<Money, MoneyError>`, found `Result<Money, Overflow>`; a `Result` takes no other error type in place of `MoneyError`, not even a subtype: declare the type where the `Result` is made, as in `val r: Result<T, MoneyError> = attempt ...`

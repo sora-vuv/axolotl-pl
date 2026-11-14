@@ -158,6 +158,7 @@ annotations as `T?`, except what it trusts:
   without `?`, such as `get` on an `ArrayList<String>`, also for a top-level `val` inferred from it, such as
   `Map.entry("k", 1).getKey()`;
 - and the JDK methods whose specification never returns null although nothing in the code says so:
+    - `ProcessBuilder.start()` returns a new process or throws; `ProcessBuilder.directory()` can still be null;
     - JDBC's `DriverManager.getConnection(url)`, `Connection.createStatement()`,
       `Connection.prepareStatement(sql)` and `PreparedStatement.executeQuery()` return an object or throw.
       These exact argument counts are trusted; `ResultSet.getString` and other nullable column getters,

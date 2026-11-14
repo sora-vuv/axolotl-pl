@@ -2567,12 +2567,6 @@ final class Messages {
         boolean value = side.equals("value");
         boolean tries = returnType != null && returnType.startsWith("Result<");
         String problem = memberOwner(location) + " may be an `" + (value ? "Err" : "Ok") + "`, so it has no `" + side + "()` yet; ";
-        String other = value ? "Err" : "Ok";
-        if (receiver != null && Pattern.compile("\\b" + Pattern.quote(receiver) + " is " + other + "\\s*\\|\\|").matcher(axlText).find()) {
-            // Only a negative test narrows the right of `||`, although `is Err` being false leaves only `Ok`.
-            return problem + "`" + receiver + " is " + other + "` does not narrow it on the right of `||`; write `" + receiver + " !is "
-                    + (value ? "Ok" : "Err") + " || ...`, which does";
-        }
         if (receiver == null) {
             return problem + "test it with `is " + (value ? "Ok" : "Err") + "` first"
                     + (value ? tries ? ", or write `try` before it" : ", or call `orElseThrow()` on it" : "");

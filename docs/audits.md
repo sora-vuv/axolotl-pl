@@ -263,3 +263,35 @@ comment-terminator escape spellings. A Javadoc integration test checks the
 resulting HTML for functions, record types/fields and enum constants. A protocol
 test distinguishes the literal escape examples from an explicitly authored HTML
 entity. The bootstrap was regenerated and its fixpoint verified.
+
+## Round 76: concurrent process pipes and Result guards
+
+The retained runner launches JDK worker processes with a four-child limit and
+uses virtual threads to drain stdout/stderr and send stdin concurrently. A
+resource guard destroys and waits for a surviving child before the I/O executor
+closes. Three batches of 16 jobs check 27 children, including two full binary
+pipes, exit code 7, UTF-8 echo, arguments and paths with spaces/Unicode, failed
+startup, invalid jobs and timeouts with a blocked stdin writer. Python computes
+byte counts and CRC32 independently and checks source-order reports. Each parent
+has an isolated POSIX process group, which must be empty after its exit; failure
+cleanup is limited to that group.
+
+The program exposed strict-mode false positives for `ProcessBuilder.start()`;
+its JDK contract returns a new process or throws. Only that method was added to
+the non-null table; a regression still rejects unchecked `directory()` results.
+It also exposed missing implicit opposite-`Result` facts in Boolean conditions:
+after an early return for `output is Err || errors is Err`, both values should
+be readable, and `r is Err || r.value < 0` must short-circuit correctly.
+
+Result case facts now propagate through the existing Boolean narrowing rules.
+The former unsupported `NarrowingOr` diagnostic example was moved into a positive
+runtime case, and its obsolete rewrite advice was removed. Regressions retain
+rejection of mutable values, an unjustified read in a true `||` branch, and
+three-case sealed types. Default null checking still rejects nullable receivers
+and nullable payload dereferences; explicitly disabling NullAway keeps its prior
+meaning. General sealed-type complement inference was not broadened.
+
+The process audit uses controlled JDK children, without shell execution or
+descendants. Its optional `--processes` verifier is validated on Linux and uses
+POSIX groups; it does not establish arbitrary-command or partial-output timeout
+semantics on every operating system.

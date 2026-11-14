@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70 and 71. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71 and 76. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -58,6 +58,30 @@ Balances above 32 bits and credit overflow at the signed 64-bit limit are checke
 The fixture, expected output, actual output and driver hash are retained.
 This checks one driver and sequential transactions, not concurrent isolation,
 savepoints, database failover or connection pooling.
+
+## Optional child-process lifecycle audit (round 76)
+
+On POSIX systems, add `--processes` to include the process runner:
+
+```sh
+python3 audits/run.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl --processes \
+  --output-dir build/audits/applications-with-processes
+```
+
+It compiles a small Java worker with the supplied JDK and launches it from an
+Axolotl runner, with at most four children concurrently. Three batches of 16 jobs
+check binary stdout/stderr and CRC32, nonzero exit, UTF-8 stdin and arguments,
+paths with spaces/Unicode, failed startup, malformed jobs and timeouts while
+stdin is blocked. All 27 children must terminate; each parent runs in its own
+POSIX session, whose process group must be gone before cleanup. The verifier
+kills only that isolated group if the run fails or exceeds its timeout.
+
+This flag can be combined with `--jdbc-jar` to run all six audits. It is validated
+on Linux and requires POSIX process groups for cleanup and liveness checks.
+It does not check arbitrary shell commands, pipelines, descendant process trees
+or partially written output after a timeout. Child source/classes, their hashes,
+commands, reports and expected byte counts/CRC32 remain in the evidence directory.
 
 ## Replacing a runtime beneath a precompiled client (round 64)
 

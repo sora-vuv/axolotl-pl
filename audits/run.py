@@ -15,6 +15,7 @@ import zlib
 from route_checks import verify_routes
 from http_checks import verify_http
 from jdbc_checks import verify_jdbc
+from process_checks import verify_processes
 
 
 def main():
@@ -25,7 +26,10 @@ def main():
     parser.add_argument('--jdk', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True, help='New directory for fixtures and logs')
     parser.add_argument('--jdbc-jar', type=Path, help='Optional H2 2.4.240 jar to include the JDBC ledger audit')
+    parser.add_argument('--processes', action='store_true', help='Include subprocess audit (requires POSIX process groups)')
     args = parser.parse_args()
+    if args.processes and os.name != 'posix':
+        parser.error('--processes requires POSIX process groups')
     cli, jdk = args.cli_home.resolve(), args.jdk.resolve()
     jdbc = args.jdbc_jar.resolve() if args.jdbc_jar is not None else None
     if jdbc is not None and not jdbc.is_file():
@@ -49,6 +53,8 @@ def main():
     applications = [('sensors', 'SensorReport'), ('gzip', 'GzipCheck'), ('routes', 'Routes'), ('http', 'Counters')]
     if jdbc is not None:
         applications.append(('jdbc', 'Ledger'))
+    if args.processes:
+        applications.append(('processes', 'Processes'))
     for name, main_class in applications:
         root = output/name
         root.mkdir()
@@ -127,9 +133,13 @@ def main():
             commands.append(argv)
             case_results[name] = verify_http(argv, root)
             print('PASS http: ' + json.dumps(case_results[name]))
-        else:
+        elif name == 'jdbc':
             case_results[name] = verify_jdbc(run, data)
             print('PASS jdbc: ' + json.dumps(case_results[name]))
+        else:
+            case_results[name] = verify_processes([java, '-cp', cp, 'audit.' + main_class], java,
+                str(jdk/'bin'/'javac'), data, execute, commands)
+            print('PASS processes: ' + json.dumps(case_results[name]))
     def hashes(paths):
         return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(paths)}
 

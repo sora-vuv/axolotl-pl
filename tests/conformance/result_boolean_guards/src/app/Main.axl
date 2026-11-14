@@ -1,0 +1,53 @@
+package app
+
+import java.math.BigDecimal
+
+fn sum(a: Result<Int, String>, b: Result<Int, String>, stop: Boolean) -> Int {
+    if (a is Err || b is Err || stop) { return 0 }
+    return a.value + b.value
+}
+
+fn checked(a: Result<Int, String>) -> Int {
+    if (a is Err || a.value < 0) { return 0 }
+    return a.value
+}
+
+fn negated(a: Result<Int, String>) -> Int = if (a !is Err) a.value else a.error.length()
+
+fn error(a: Result<Int, String>, stop: Boolean) -> String {
+    if (a is Ok || stop) { return "-" }
+    return a.error
+}
+
+fn nullable(a: Result<Int, String>?, stop: Boolean) -> Int {
+    if (a == null || a is Err || stop) { return 0 }
+    return a.value
+}
+
+fn local(text: String) -> Int {
+    val parsed = attempt Integer.parseInt(text) else "invalid"
+    if (parsed is Err || text.isEmpty()) { return 0 }
+    return parsed.value
+}
+
+fn main() {
+    println(sum(Ok(2), Ok(3), false))
+    println(sum(Err("a"), Ok(3), false))
+    println(sum(Ok(2), Err("b"), false))
+    println(sum(Ok(2), Ok(3), true))
+    println(checked(Ok(7)))
+    println(checked(Ok(-1)))
+    println(checked(Err("bad")))
+    println(negated(Ok(9)))
+    println(negated(Err("bad")))
+    println(error(Err("message"), false))
+    println(error(Ok(2), false))
+    println(nullable(null, false))
+    println(nullable(Err("bad"), false))
+    println(nullable(Ok(11), false))
+    println(local("17"))
+    println(local("oops"))
+    println(NarrowingOr.negative(Ok(BigDecimal("-1"))))
+    println(NarrowingOr.negative(Ok(BigDecimal("1"))))
+    println(NarrowingOr.negative(Err("bad")))
+}
