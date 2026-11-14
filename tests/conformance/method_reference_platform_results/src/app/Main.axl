@@ -1,0 +1,30 @@
+package app
+
+import foreign.Foreign
+import java.util.List
+import java.util.function.Function
+import java.util.function.IntSupplier
+import java.util.function.Supplier
+
+fn text() -> Supplier<String?> = Foreign::text
+fn items() -> Supplier<List<String?>?> = Foreign::items
+fn bound(receiver: Foreign) -> Supplier<String?> = receiver::read
+fn unbound() -> Function<Foreign, String?> = Foreign::read
+fn count() -> IntSupplier = Foreign::count
+fn safe() -> Supplier<String> = { -> Foreign.text() ?: "checked" }
+fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+fn viaFactory() -> Supplier<List<String?>> = { -> from(Foreign::items) }
+
+fn main() {
+    println(text().get() ?: "absent")
+    val values = items().get()
+    if (values == null) { throw IllegalStateException("missing container") }
+    println(values.getFirst()?.length() ?: 0)
+    println(values.getLast()?.length() ?: 0)
+    val receiver = Foreign()
+    println(bound(receiver).get() ?: "bound")
+    println(unbound().apply(receiver) ?: "unbound")
+    println(count().getAsInt())
+    println(safe().get())
+    println(viaFactory().get()!!.size())
+}

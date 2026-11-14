@@ -1588,7 +1588,11 @@ final class NullChecker implements TaskListener {
             }
             TypeMirror layout = returned instanceof TypeVariable variable
                     ? layouts.getOrDefault(variable.asElement(), declaredBound(returned)) : returned;
-            return new ReferenceTypes(layout, declaredShape(method, returned, bound), shapeOf(returned, inferred),
+            Shape result = declaredShape(method, returned, bound);
+            if (strict && PlatformValues.isPlatform(method, trusted, elements)) {
+                result = new Shape(result.nullable(), true, result.args());
+            }
+            return new ReferenceTypes(layout, result, shapeOf(returned, inferred),
                     bound, layouts, variables, descriptor);
         }
 
@@ -1641,6 +1645,12 @@ final class NullChecker implements TaskListener {
                     || actual.losesQuestionMark(openWildcards(result, wanted))
                     || actual.lacksQuestionMark(nullableRequirements(result, wanted).fixedParts(inferred), true)) {
                 referenceMismatch(reference);
+            } else if (view.result().fromJava() && !wanted.nullable()) {
+                report(reference, Origin.PLATFORM, false, "`" + reference
+                        + "` returns a value from Java code without nullness annotations, but the method reference result has no `?`; "
+                        + "declare a nullable result or use a lambda that checks it");
+            } else {
+                checkJavaTypeArguments(reference, actual, openWildcards(result, wanted), "the result type of the method reference");
             }
         }
 
@@ -3951,7 +3961,7 @@ final class NullChecker implements TaskListener {
             if (e instanceof IdentifierTree && initializers.containsKey(element)) {
                 return javaSource(initializers.get(element), depth + 1);
             }
-            return (e instanceof MethodInvocationTree || e instanceof MemberSelectTree)
+            return (e instanceof MethodInvocationTree || e instanceof MemberSelectTree || e instanceof MemberReferenceTree)
                     && (element.getKind() == ElementKind.METHOD || element.getKind() == ElementKind.FIELD) && !isRuntime(element)
                     ? element : null;
         }

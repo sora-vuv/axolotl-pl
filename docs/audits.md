@@ -702,3 +702,37 @@ retained applications passed with the final installed CLI; the strict MkDocs
 build passed. The runtime fixture matches eight output lines. Ten separate CLI
 replays reject the three original alias references with AXL102 and accept the
 fresh factory/constructor controls in both NullAway modes.
+
+## Round 88: platform results of method references
+
+The round 87 jar probe returned null through `Supplier<String>` and a null list
+element through `Supplier<List<String>>`. Ordinary calls already track values
+from unannotated Java in strict mode; method references had retained declared
+qualifiers without carrying that platform origin to their functional result.
+
+References now retain the platform origin of their root result and check unknown
+nested arguments against the written functional result. Unknown results require
+nullable positions or a checking lambda and are reported as AXL104. Reference
+results passed through generic callback factories retain their nested platform
+origin. The existing package/class/member trust settings and strict-mode switch
+remain effective. A discarded result, a primitive result, a constructor or a
+null-marked Java result does not acquire an unknown nullable root. Diagnostics
+also retain the referenced Java member as their source for package trust fixes.
+
+A real unannotated jar supplies seventeen source cases, both NullAway modes,
+strict-mode-off controls for the unsafe non-null signatures and three explicit
+trust settings (47 builds). The matrix pairs non-null/nullable roots and nested
+arguments, wildcard containers, bound/unbound references and generic callback
+factories. A runtime jar fixture checks nullable values and a guarding lambda;
+its eight output lines match. It uses an explicit container null guard because
+the retained `!!`/nullable-generic-receiver false positive is a separate target.
+
+Validation: the full local `check` passed (111 tasks, 7m18s), including 747
+conformance cases, all 41 AxlBuild tests, 274 LSP tests, bootstrap/fixpoint
+verification, Gradle/Maven integrations and five library ports. All eight
+retained applications and the strict MkDocs build passed. The original jar
+probe now receives two AXL104 errors in both NullAway modes, while class trust
+and strict-mode-off CLI controls compile. Together with the retained matrices,
+361 focused builds cover the callback/Result boundaries. A minimal retained
+probe confirms the separate `!!` false positive for both inline access and an
+inferred local containing a nullable generic list.

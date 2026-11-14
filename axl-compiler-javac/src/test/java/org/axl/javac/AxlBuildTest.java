@@ -19,6 +19,93 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void methodReferencesKeepPlatformResultsFromJavaJar(@TempDir Path tmp) throws Exception {
+        Path source = Files.createDirectories(tmp.resolve("library/foreign"));
+        Path classes = Files.createDirectories(tmp.resolve("library-classes"));
+        Path api = source.resolve("Foreign.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.List;
+                import org.jspecify.annotations.NullMarked;
+                public final class Foreign {
+                    public static String text() { return null; }
+                    public static List<String> items() { return java.util.Arrays.asList((String) null); }
+                    public String read() { return null; }
+                    public static int count() { return 1; }
+                    @NullMarked public static final class Known {
+                        public static String text() { return "known"; }
+                        public static List<String> items() { return List.of("known"); }
+                    }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("foreign.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"root", "bad", "fn value() -> Supplier<String> = Foreign::text"},
+                new String[] {"nullable_root", "ok", "fn value() -> Supplier<String?> = Foreign::text"},
+                new String[] {"nested", "bad", "fn value() -> Supplier<List<String>?> = Foreign::items"},
+                new String[] {"nullable_nested", "ok", "fn value() -> Supplier<List<String?>?> = Foreign::items"},
+                new String[] {"missing_root", "bad", "fn value() -> Supplier<List<String?>> = Foreign::items"},
+                new String[] {"wildcard", "ok", "fn value() -> Supplier<List<*>?> = Foreign::items"},
+                new String[] {"bound", "bad", "fn value(receiver: Foreign) -> Supplier<String> = receiver::read"},
+                new String[] {"nullable_bound", "ok", "fn value(receiver: Foreign) -> Supplier<String?> = receiver::read"},
+                new String[] {"unbound", "bad", "fn value() -> Function<Foreign, String> = Foreign::read"},
+                new String[] {"nullable_unbound", "ok", "fn value() -> Function<Foreign, String?> = Foreign::read"},
+                new String[] {"discarded", "ok", "fn value() -> Runnable = Foreign::text"},
+                new String[] {"primitive", "ok", "fn value() -> IntSupplier = Foreign::count"},
+                new String[] {"constructor", "ok", "fn value() -> Supplier<Foreign> = Foreign::new"},
+                new String[] {"known_root", "ok", "fn value() -> Supplier<String> = Foreign.Known::text"},
+                new String[] {"known_nested", "ok", "fn value() -> Supplier<List<String>> = Foreign.Known::items"},
+                new String[] {"factory_nested", "bad", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String>> = { -> from(Foreign::items) }
+                        """},
+                new String[] {"factory_nullable", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> = { -> from(Foreign::items) }
+                        """});
+        for (String[] test : cases) {
+            for (boolean strict : test[1].equals("bad") && !test[0].equals("missing_root")
+                    ? List.of(false, true) : List.of(true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + strict + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Foreign\nimport java.util.List\n"
+                            + "import java.util.function.Supplier\nimport java.util.function.Function\nimport java.util.function.IntSupplier\n" + test[2]);
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(List.of(library)).strictNull(strict).nullChecks(nullAway).run();
+                    if (strict && test[1].equals("bad")) {
+                        assertFalse(result.success(), test[0]);
+                        assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals("AXL104")),
+                                test[0] + ": " + result.diagnostics());
+                    } else {
+                        assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                    }
+                }
+            }
+        }
+        for (String trust : List.of("foreign", "foreign.Foreign", "foreign.Foreign.text")) {
+            Path work = tmp.resolve("trusted-" + trust);
+            Path src = Files.createDirectories(work.resolve("src/app"));
+            Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Foreign\n"
+                    + "fn value() -> java.util.function.Supplier<String> = Foreign::text\n");
+            AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                    .classpath(List.of(library)).trust(List.of(trust)).run();
+            assertTrue(result.success(), trust + ": " + result.diagnostics());
+        }
+    }
+
+
+    @Test
     void methodReferencesKeepStructuralNullability(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"repeated_result_variable", "AXL102", """
