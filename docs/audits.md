@@ -619,3 +619,41 @@ Gradle/Maven integrations and five library ports. All eight retained application
 passed with the final installed CLI; the strict MkDocs build passed. Separate
 CLI probes now reject the original alias and its parenthesized, conditional and
 single-vararg forms with AXL102 while accepting the fresh-result control.
+
+
+## Round 86: fresh results through generic callbacks
+
+Boundary probes found a round 85 false positive: a fresh `singletonList("text")`
+returned through a generic Supplier factory was rejected inside a callback
+promising `List<String?>`. Giving the exact same call a typed intermediate value
+worked. The inference marker followed ordinary factory arguments but treated a
+callback argument as fixed, losing the callback body's available inference.
+
+Markers now follow callback results, including block returns, nested callbacks
+and conditional callback arguments. Implicit inputs participate only where the
+callee's method variables remain open; fixed signature and receiver types stay
+constrained. Explicitly typed callback parameters and captured containers retain
+their types. Unconstrained structure can be inferred at deeper generic positions,
+while explicit bounds are projected onto the inferred type, including reordered
+supertypes. A non-null Object bound fixes a variable's root, while permitting
+nullable arguments inside a non-null container.
+
+Twenty-seven source cases (54 builds, both NullAway modes) cover fresh/borrowed
+pairs, generic Supplier/Function factories, coupled inputs, captures, stored
+callbacks, block/nested/conditional bodies, unconstrained empty factories,
+bounded factories, reordered bounds and non-null constructor bounds. Together
+with the five retained matrices this is 236 focused builds. A runtime conformance
+case creates mutable nullable lists through these contexts and confirms that a
+fixed receiver's original non-null list remains unchanged.
+
+The same boundary audit retained unsafe bound/unbound method-reference aliases
+and a generic identity reference. Those are separate follow-up targets; fresh
+method/constructor references already compile.
+
+
+Validation: the full local `check` passed (111 tasks), including 745 conformance
+cases, all 39 AxlBuild tests, 274 LSP tests, bootstrap verification,
+Gradle/Maven integrations and five library ports. All eight retained applications
+passed with the installed CLI, and the strict MkDocs build passed. The runtime
+fixture matches ten output lines. A Java consumer also confirms the retained
+method-reference alias defect with a NullPointerException for the next round.

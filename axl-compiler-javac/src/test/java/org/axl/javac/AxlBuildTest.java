@@ -19,6 +19,157 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void genericCallbacksKeepContextInferenceForFreshResults(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"supplier", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ -> Collections.singletonList("text") }) }
+                        """},
+                new String[] {"supplier_alias", "AXL102", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value(values: List<String>) -> Supplier<List<String?>> = { -> from({ -> values }) }
+                        """},
+                new String[] {"function", "ok", """
+                        fn from<T>(callback: Function<String, List<T>>) -> List<T> = callback.apply("input")!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ _ -> Collections.singletonList("text") }) }
+                        """},
+                new String[] {"function_alias", "AXL102", """
+                        fn from<T>(callback: Function<String, List<T>>) -> List<T> = callback.apply("input")!!
+                        fn value(values: List<String>) -> Supplier<List<String?>> = { -> from({ _ -> values }) }
+                        """},
+                new String[] {"coupled", "ok", """
+                        fn from<T>(callback: Function<List<T>, List<T>>, values: List<T>) -> List<T> = callback.apply(values)!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ values -> values }, Collections.singletonList("text")) }
+                        """},
+                new String[] {"coupled_alias", "AXL102", """
+                        fn from<T>(callback: Function<List<T>, List<T>>, values: List<T>) -> List<T> = callback.apply(values)!!
+                        fn value(values: List<String>) -> Supplier<List<String?>> = { -> from({ items -> items }, values) }
+                        """},
+                new String[] {"explicit_parameter", "AXL102", """
+                        fn from<T>(callback: Function<List<T>, List<T>>, values: List<T>) -> List<T> = callback.apply(values)!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ values: List<String> -> values }, Collections.singletonList("text")) }
+                        """},
+                new String[] {"nullable_parameter", "ok", """
+                        fn from<T>(callback: Function<List<T>, List<T>>, values: List<T>) -> List<T> = callback.apply(values)!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ values: List<String?> -> values }, Collections.singletonList("text")) }
+                        """},
+                new String[] {"stored_callback", "AXL102", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> {
+                            val callback: Supplier<List<String>> = { -> Collections.singletonList("text") }
+                            return { -> from(callback) }
+                        }
+                        """},
+                new String[] {"constructor", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ -> ArrayList() }) }
+                        """},
+                new String[] {"block", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ ->
+                            val ignored = 1
+                            return Collections.singletonList("text")
+                        }) }
+                        """},
+                new String[] {"nested", "ok", """
+                        fn from<T>(callback: Supplier<Supplier<List<T>>>) -> List<T> = callback.get()!!.get()!!
+                        fn value() -> Supplier<List<String?>> = { -> from({ -> { -> Collections.singletonList("text") } }) }
+                        """},
+                new String[] {"conditional", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value(first: Boolean) -> Supplier<List<String?>> = {
+                            -> from(if (first) ({ -> Collections.singletonList("first") }) else ({ -> Collections.singletonList("last") }))
+                        }
+                        """},
+                new String[] {"fixed_input", "AXL102", """
+                        fn from<T>(callback: Function<List<String>, List<T>>, values: List<String>) -> List<T> = callback.apply(values)!!
+                        fn value(values: List<String>) -> Supplier<List<String?>> = { -> from({ items -> items }, values) }
+                        """},
+                new String[] {"fixed_input_fresh", "ok", """
+                        fn from<T>(callback: Function<List<String>, List<T>>, values: List<String>) -> List<T> = callback.apply(values)!!
+                        fn value(values: List<String>) -> Supplier<List<String?>> = { -> from({ _ -> Collections.singletonList("text") }, values) }
+                        """},
+                new String[] {"receiver_input", "AXL102", """
+                        class Factory<T>(val values: T) {
+                            fn make<R>(callback: Function<T, R>) -> List<R> = Collections.singletonList(callback.apply(values)!!)
+                        }
+                        fn value(values: List<String>) -> Supplier<List<List<String?>>> {
+                            val factory = Factory<List<String>>(values)
+                            return { -> factory.make({ items -> items }) }
+                        }
+                        """},
+                new String[] {"receiver_input_fresh", "ok", """
+                        class Factory<T>(val values: T) {
+                            fn make<R>(callback: Function<T, R>) -> List<R> = Collections.singletonList(callback.apply(values)!!)
+                        }
+                        fn value(values: List<String>) -> Supplier<List<List<String?>>> {
+                            val factory = Factory<List<String>>(values)
+                            return { -> factory.make({ _ -> Collections.singletonList("text") }) }
+                        }
+                        """},
+                new String[] {"null_layout", "ok", """
+                        fn empty<U, T : List<U>>(unused: U?) -> List<T> = Collections.emptyList()
+                        fn value() -> Supplier<List<List<List<String?>>>> = { -> empty(null) }
+                        """},
+                new String[] {"fixed_null_layout", "AXL102", """
+                        fn empty<U : List<String>, T : List<U>>(unused: U?) -> List<T> = Collections.emptyList()
+                        fn value() -> Supplier<List<List<List<String?>>>> = { -> empty(null) }
+                        """},
+                new String[] {"typed_intermediate", "ok", """
+                        fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+                        fn value() -> Supplier<List<String?>> = { ->
+                            val result: List<String?> = from({ -> Collections.singletonList("text") })
+                            return result
+                        }
+                        """},
+                new String[] {"empty_nested", "ok", """
+                        fn value() -> Supplier<List<List<String?>>> = { -> Collections.emptyList() }
+                        """},
+                new String[] {"bounded_empty", "AXL102", """
+                        fn empty<T : List<String>>() -> List<T> = Collections.emptyList()
+                        fn value() -> Supplier<List<List<String?>>> = { -> empty() }
+                        """},
+                new String[] {"bounded_nullable_empty", "ok", """
+                        fn empty<T : List<String?>>() -> List<T> = Collections.emptyList()
+                        fn value() -> Supplier<List<List<String?>>> = { -> empty() }
+                        """},
+                new String[] {"bounded_permuted", "ok", """
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn empty<T : Map<Int, String?>>() -> List<T> = Collections.emptyList()
+                        fn value() -> Supplier<List<Flipped<String?, Int>>> = { -> empty() }
+                        """},
+                new String[] {"bounded_permuted_alias", "AXL102", """
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn empty<T : Map<Int, String>>() -> List<T> = Collections.emptyList()
+                        fn value() -> Supplier<List<Flipped<String?, Int>>> = { -> empty() }
+                        """},
+                new String[] {"nonnull_constructor", "AXL102", """
+                        class Box<T : Object>()
+                        fn value() -> Supplier<Box<String?>> = { -> Box() }
+                        """},
+                new String[] {"nonnull_nested_constructor", "ok", """
+                        class Box<T : Object>()
+                        fn value() -> Supplier<Box<List<String?>>> = { -> Box() }
+                        """});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\nimport java.util.Collections\nimport java.util.List\nimport java.util.ArrayList\nimport java.util.Map\nimport java.util.HashMap\nimport java.util.function.Function\nimport java.util.function.Supplier\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void lambdaArgumentsKeepAnnotationsFromJavaJar(@TempDir Path tmp) throws Exception {
         Path source = Files.createDirectories(tmp.resolve("library/app"));
         Path classes = Files.createDirectories(tmp.resolve("library-classes"));

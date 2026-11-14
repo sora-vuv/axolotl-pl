@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Fresh results keep contextual nullable type inference through generic factory callbacks, including block/nested callbacks and coupled implicit inputs. Captured containers, explicitly typed inputs and fixed receiver arguments retain their invariant qualifiers. Empty factories and diamond constructors also respect explicit generic bounds and reordered supertypes.
+
 - Explicitly typed callback results retain invariant nested nullability. A lambda can no longer expose an existing non-null list as a nullable-element list through a return, assignment, argument or generic identity. Context inference remains available for fresh factories/constructors, while nested borrowed containers retain their types. Concrete Java callback contracts loaded from jars retain their nullable type-use annotations, including varargs, wildcard and inner-type paths.
 
 - A lifted `try attempt ... else` uses the enclosing Result's nullable error type without requiring a typed intermediate Result. The generated error handler retains nested invariant checks, and its body still runs only when the attempt fails.
