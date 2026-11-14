@@ -3260,11 +3260,36 @@ class Generator(
     private fn unwrapTry(statementLine: Int, t: Expr.Try) -> String {
         // A `try` on a continuation line runs, and fails, on that line.
         val line = Math.max(statementLine, t.pos.line)
-        val inner = lifted(line, t.inner).code
+        val inner = tryInner(line, t.inner)
         val temp = newTemp()
         em.line(line, "final var " + temp + " = " + inner + ";")
         em.line(line, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");")
         return "Attempts.unwrap(" + temp + ")"
+    }
+
+    /** A lifted attempt takes a nullable error context from the function it can return from. */
+    private fn tryInner(line: Int, value: Expr) -> String {
+        val attempted = withoutParens(value)
+        val result = resultTypeRef
+        if (lambdaDepth == 0 && attempted is Expr.Attempt && !throwsInHandler(attempted) && result != null
+                && isResultType(result) && result.args.size() == 2 && result.args.get(1).nullable) {
+            // `var` loses the caller's nullable E. Type only the error mapper; T stays inferred independently.
+            val mapper = newTemp()
+            val errorName = attempted.errorName
+            val error = if (errorName != null) errorName else "$ex" + nextException()
+            val errorType = boxedType(result.args.get(1))
+            em.line(line, "final java.util.function.Function<" + caughtType(attempted.errorType) + ", " +
+                errorType + "> " + mapper + " = " + error + " -> {")
+            em.indent()
+            // A typed store also checks invariant nested arguments, independently of functional inference.
+            val mapped = newTemp()
+            em.line(line, "final " + errorType + " " + mapped + " = " + exprIn(attempted.handler, true) + ";")
+            em.line(line, "return " + mapped + ";")
+            em.dedent()
+            em.line(line, "};")
+            return attemptMappedCode(attempted, mapper)
+        }
+        return lifted(line, value).code
     }
 
     /** `a?.b()` as a statement: no lambda, so void methods work too. */
@@ -4200,6 +4225,12 @@ class Generator(
             return "Attempts.orThrow(() -> " + exprIn(a.body, true) + ", " + error + " -> " + exprIn(handler.value, true) + caught + ")"
         }
         return "Attempts.attempt(() -> " + exprIn(a.body, true) + ", " + error + " -> " + exprIn(a.handler, true) + caught + ")"
+    }
+
+    private fn attemptMappedCode(a: Expr.Attempt, mapper: String) -> String {
+        val errorType = a.errorType
+        val caught = if (errorType == null) "" else ", " + javaType(errorType) + ".class"
+        return "Attempts.attempt(() -> " + exprIn(a.body, true) + ", " + mapper + caught + ")"
     }
 
     private fn throwsInHandler(e: Expr) -> Boolean = e is Expr.Attempt && withoutParens(e.handler) is Expr.Throw

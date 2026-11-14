@@ -19,6 +19,112 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void liftedAttemptUsesNullableErrorContext(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"scalar", "ok", """
+                        fn value(text: String?, digits: String) -> Result<Int, String?> {
+                            val number = try attempt Integer.parseInt(digits) else text
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"literal", "ok", """
+                        fn value(digits: String) -> Result<Int, String?> {
+                            val number = try attempt Integer.parseInt(digits) else null
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"number", "ok", """
+                        fn value(error: Int?, digits: String) -> Result<Int, Int?> {
+                            val number = try attempt Integer.parseInt(digits) else error
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"typed_exception", "ok", """
+                        fn value(text: String?, path: java.nio.file.Path) -> Result<String, String?> {
+                            val content = try attempt java.nio.file.Files.readString(path) else e: java.io.IOException -> text
+                            return Ok(content)
+                        }
+                        """},
+                new String[] {"nested", "ok", """
+                        fn value(text: String?, digits: String) -> Result<Int, List<String?>?> {
+                            val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"nullable_container", "ok", """
+                        fn value(errors: List<String?>?, digits: String) -> Result<Int, List<String?>?> {
+                            val number = try (attempt Integer.parseInt(digits) else errors)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"generic", "ok", """
+                        fn value<E>(error: E?, digits: String) -> Result<Int, E?> {
+                            val number = try attempt Integer.parseInt(digits) else error
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"nullable_success", "ok", """
+                        fn value(text: String?, digits: String) -> Result<List<String?>?, String?> {
+                            val number = try attempt Integer.parseInt(digits) else text
+                            return Ok(null)
+                        }
+                        """},
+                new String[] {"throwing", "ok", """
+                        fn parsed(digits: String) -> Result<Int, String?> = Ok(Integer.parseInt(digits))
+                        fn value(digits: String) -> Result<Int, String?> {
+                            val number = try attempt parsed(digits) else e -> throw IllegalStateException(e)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"lambda_scope", "ok", """
+                        fn value(digits: String) -> Result<Int, String?> {
+                            val parser: java.util.function.Function<String, Result<Int, Int>> = { part: String ->
+                                val number = try attempt Integer.parseInt(part) else 42
+                                return Ok(number)
+                            }
+                            val checked = parser.apply("1")
+                            if (checked is Err) { return Err("inner failure") }
+                            val number = try attempt Integer.parseInt(digits) else null
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_scalar", "AXL102", """
+                        fn value(text: String?, digits: String) -> Result<Int, String> {
+                            val number = try attempt Integer.parseInt(digits) else text
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_nested", "AXL102", """
+                        fn value(text: String?, digits: String) -> Result<Int, List<String>?> {
+                            val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            return Ok(number)
+                        }
+                        """},
+                new String[] {"unsafe_invariant", "AXL102", """
+                        fn value(errors: List<String>, digits: String) -> Result<Int, List<String?>?> {
+                            val number = try attempt Integer.parseInt(digits) else errors
+                            return Ok(number)
+                        }
+                        """});
+        for (String[] test : cases) {
+            for (boolean nullAway : test[1].equals("ok") ? List.of(false, true) : List.of(true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\nimport java.util.Collections\nimport java.util.List\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void tryChecksNestedNullableErrorsBeforePropagation(@TempDir Path tmp) throws Exception {
         Path library = Files.createDirectories(tmp.resolve("library/app"));
         Path libraryClasses = Files.createDirectories(tmp.resolve("library-classes"));

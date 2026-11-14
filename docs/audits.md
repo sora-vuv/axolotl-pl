@@ -520,3 +520,43 @@ caller's nullable scalar error context, and resolve the ambiguous Java `println`
 overload for a conditional using an inferred wildcard Result error's `size()`.
 Both have small independent reproductions; typed intermediate values currently
 allow the corresponding programs to compile.
+
+
+## Round 84: nullable error context for lifted attempts
+
+Round 83's scalar probe declared `Result<Int, String?>` but still received a
+message asking for that same nullable error type. Lifting `try attempt` put the
+attempt in a `var`, which discarded the error context before checking its
+handler. A separately typed intermediate Result worked.
+
+For a directly lifted attempt whose enclosing Result error is nullable, the
+generator now declares a typed error mapper. The successful value continues to
+be inferred independently, and typed exception handlers keep their caught class.
+A typed local inside the mapper checks nested invariant arguments: typing only
+the functional interface exposed an existing lambda-invariance gap and accepted
+an incompatible `List<String>` to `List<String?>` alias. The typed local rejects
+that alias. The handler expression remains inside the mapper, so it is evaluated
+only on failure, and throwing handlers retain their existing expansion.
+
+Thirteen source cases (23 builds) cover nullable scalars, null literals, numeric
+and generic errors, typed exceptions, nullable containers, nested nullable
+arguments, independent nullable success types, throwing handlers, three unsafe
+controls and a nested lambda with its own distinct error type. The outer
+function's error context is applied only outside source lambdas. Valid cases run
+with NullAway both enabled and disabled. The previous two Result matrices also
+pass. An eleven-line runtime fixture checks
+successful/error values and uses a counter to verify that creating the mapper
+does not evaluate the handler.
+
+
+Validation: the full local `check` passed (111 tasks), including bootstrap
+verification, 743 conformance cases, all 36 AxlBuild tests, 274 LSP tests,
+Gradle/Maven integrations and five library ports. All eight retained applications
+passed with the updated CLI, and the strict MkDocs build passed. Additional CLI
+probes accept fresh factory inference, mutable captures and a named typed
+handler, while rejecting a fixed incompatible container returned by a function.
+
+Follow-up: an independent Java consumer confirms that the existing ordinary
+lambda-invariance gap can poison a non-null list through a nullable callback
+result. It needs its own structural check while preserving context inference for
+fresh generic factory results.

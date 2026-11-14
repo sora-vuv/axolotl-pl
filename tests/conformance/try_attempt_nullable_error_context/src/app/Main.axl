@@ -1,0 +1,69 @@
+package app
+
+import java.io.IOException
+import java.io.StringReader
+import java.util.Collections
+import java.util.List
+import java.util.concurrent.atomic.AtomicInteger
+
+fn error(text: String?, calls: AtomicInteger) -> String? {
+    calls.incrementAndGet()
+    return text
+}
+
+fn parse(text: String?, digits: String, calls: AtomicInteger) -> Result<Int, String?> {
+    val number = try attempt Integer.parseInt(digits) else error(text, calls)
+    return Ok(number)
+}
+
+fn numeric(error: Int?, digits: String) -> Result<Int, Int?> {
+    val number = try attempt Integer.parseInt(digits) else error
+    return Ok(number)
+}
+
+fn nested(text: String?, digits: String) -> Result<Int, List<String?>?> {
+    val number = try attempt Integer.parseInt(digits) else Collections.singletonList(text)
+    return Ok(number)
+}
+
+fn generic<E>(error: E?, digits: String) -> Result<Int, E?> {
+    val number = try (attempt Integer.parseInt(digits) else error)
+    return Ok(number)
+}
+
+fn closed(reader: StringReader) -> Result<Int, String?> {
+    val number = try attempt reader.read() else e: IOException -> null
+    return Ok(number)
+}
+
+fn shown(value: Result<Int, String?>) -> String {
+    if (value is Err) { return value.error ?: "null-error" }
+    return "value-" + value.value
+}
+
+fn numericError(value: Result<Int, Int?>) -> Int {
+    if (value is Ok) { return -1 }
+    return value.error ?: 0
+}
+
+fn listError(value: Result<Int, List<String?>?>) -> Int {
+    if (value is Ok) { return -1 }
+    return value.error?.get(0)?.length() ?: 0
+}
+
+fn main() {
+    val calls = AtomicInteger()
+    println(shown(parse(null, "7", calls)))
+    println(calls.get())
+    println(shown(parse(null, "invalid", calls)))
+    println(shown(parse("failed", "invalid", calls)))
+    println(calls.get())
+    println(numericError(numeric(null, "invalid")))
+    println(numericError(numeric(42, "invalid")))
+    println(listError(nested(null, "invalid")))
+    println(listError(nested("word", "invalid")))
+    println(shown(generic("generic", "invalid")))
+    val reader = StringReader("")
+    reader.close()
+    println(shown(closed(reader)))
+}

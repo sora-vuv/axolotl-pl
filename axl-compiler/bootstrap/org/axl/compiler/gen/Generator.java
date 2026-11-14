@@ -3113,11 +3113,40 @@ import org.axl.compiler.check.Whens;
     /** Emits the check and early return of `try` and returns the expression that unwraps the value. */
     private String unwrapTry(int statementLine, Expr.Try t) {
         final var line = Math.max(statementLine, t.pos().line());
-        final var inner = lifted(line, t.inner()).code();
+        final var inner = tryInner(line, t.inner());
         final var temp = newTemp();
         em.line(line, "final var " + temp + " = " + inner + ";");
         em.line(line, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");");
         return "Attempts.unwrap(" + temp + ")";
+    }
+    /** A lifted attempt takes a nullable error context from the function it can return from. */
+    private String tryInner(int line, Expr value) {
+        final var attempted = withoutParens(value);
+        final var result = resultTypeRef;
+        if (lambdaDepth == 0 && attempted instanceof Expr.Attempt attempted$1 && !throwsInHandler(attempted$1) && result != null &&
+                isResultType(result) &&
+                result.args().size() == 2 &&
+                result.args().get(1).nullable()) {
+            final var mapper = newTemp();
+            final var errorName = attempted$1.errorName();
+            final var error = (errorName != null ? errorName : "$ex" + nextException());
+            final var errorType = boxedType(result.args().get(1));
+            em.line(line, "final java.util.function.Function<" + caughtType(attempted$1.errorType()) + ", " +
+                    errorType +
+                    "> " +
+                    mapper +
+                    " = " +
+                    error +
+                    " -> {");
+            em.indent();
+            final var mapped = newTemp();
+            em.line(line, "final " + errorType + " " + mapped + " = " + exprIn(attempted$1.handler(), true) + ";");
+            em.line(line, "return " + mapped + ";");
+            em.dedent();
+            em.line(line, "};");
+            return attemptMappedCode(attempted$1, mapper);
+        }
+        return lifted(line, value).code();
     }
     /** `a?.b()` as a statement: no lambda, so void methods work too. */
     private void safeChainStatement(int line, Chains.Chain chain) {
@@ -4050,6 +4079,11 @@ import org.axl.compiler.check.Whens;
             return "Attempts.orThrow(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(handler$1.value(), true) + caught + ")";
         }
         return "Attempts.attempt(() -> " + exprIn(a.body(), true) + ", " + error + " -> " + exprIn(a.handler(), true) + caught + ")";
+    }
+    private String attemptMappedCode(Expr.Attempt a, String mapper) {
+        final var errorType = a.errorType();
+        final var caught = (errorType == null ? "" : ", " + javaType(errorType) + ".class");
+        return "Attempts.attempt(() -> " + exprIn(a.body(), true) + ", " + mapper + caught + ")";
     }
     private boolean throwsInHandler(Expr e) {
         return e instanceof Expr.Attempt e$1 && withoutParens(e$1.handler()) instanceof Expr.Throw;
