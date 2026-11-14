@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- LSP narrowing facts from resource initializers, attempt bodies, Elvis left sides, when subjects and pipeline inputs stay within those expression contexts. They no longer change the apparent Result case in resource bodies, failure handlers, fallback expressions, when arms or mapper lambdas; resource and exception bindings remain available.
+
 - LSP narrowing facts stay within the call or constructor argument where they hold, rather than leaking into later arguments. `for` headers do not narrow their loop bodies, and `while` bodies use the condition's true facts; mutable names remain unspecialized and loop-local facts do not escape the loop.
 
 - The diagnostic for unsupported `?: return`, `?: break` and `?: continue` no longer includes enclosing call delimiters, later arguments or following statements in its suggested null check. Return values keep nested calls, comments and multiline expressions; incomplete values receive general guidance instead of a fabricated rewrite.

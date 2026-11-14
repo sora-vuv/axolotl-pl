@@ -457,6 +457,87 @@ class LanguageServerTest {
         assertHoverType(text, "r.toString() + \"count\"", "r: Result<Int, String>");
     }
 
+    @Test
+    void resultFactsDoNotPassFromUseInitializerToBodyOrHandler() throws Exception {
+        String text = """
+                package app
+                import java.io.ByteArrayInputStream
+                import java.io.IOException
+                fn sample(r: Result<Int, String>) {
+                    use (val input = if (r is Err || r.value < 0) ByteArrayInputStream(ByteArray(0)) else ByteArrayInputStream(ByteArray(0))) {
+                        println(input.available())
+                        println(r.toString() + "body")
+                    } else e: IOException -> println(r.toString() + "handler")
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value <", "r: Ok<Int, String>");
+        assertHoverType(text, "input.available", "val input: ByteArrayInputStream");
+        assertHoverType(text, "r.toString() + \"body\"", "r: Result<Int, String>");
+        assertHoverType(text, "r.toString() + \"handler\"", "r: Result<Int, String>");
+    }
+
+    @Test
+    void resultFactsDoNotPassFromAttemptBodyToHandlers() throws Exception {
+        String text = """
+                package app
+                import java.io.IOException
+                @Throws(IOException.class)
+                fn risky(flag: Boolean) -> Int = if (flag) throw IOException("failed") else 1
+                fn value(r: Result<Int, String>) {
+                    val tried = attempt (r is Err || r.value < 0) else e: IOException -> r.toString() + e.toString()
+                }
+                fn exit(r: Result<Int, String>) -> String {
+                    attempt risky(r is Err || r.value < 0) else failure: IOException -> return r.toString() + "exit"
+                    return r.toString() + "after"
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value <", "r: Ok<Int, String>");
+        assertHoverType(text, "r.toString() + e", "r: Result<Int, String>");
+        assertHoverType(text, "e.toString", "e: IOException");
+        assertHoverType(text, "r.toString() + \"exit\"", "r: Result<Int, String>");
+        assertHoverType(text, "r.toString() + \"after\"", "r: Result<Int, String>");
+    }
+
+    @Test
+    void resultFactsDoNotPassFromElvisLeftOrWhenSubject() throws Exception {
+        String text = """
+                package app
+                fn sample(r: Result<Int, String>) {
+                    val text = (if (r is Err || r.value < 0) null else "value") ?: r.toString() + "elvis"
+                    when (r is Err || r.value < 0) {
+                        true -> println(r.toString() + "when")
+                        else -> println("other")
+                    }
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value <", "r: Ok<Int, String>");
+        assertHoverType(text, "r.toString() + \"elvis\"", "r: Result<Int, String>");
+        assertHoverType(text, "r.toString() + \"when\"", "r: Result<Int, String>");
+    }
+
+    @Test
+    void resultFactsDoNotPassFromPipelineSourceToLambda() throws Exception {
+        String text = """
+                package app
+                import java.util.List
+                fn sample(r: Result<Int, String>) {
+                    val texts = (if (r is Err || r.value < 0) List.of(1) else List.of(2))
+                        |> map { it -> String.valueOf(it) + r.toString() + "pipe" }
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value <", "r: Ok<Int, String>");
+        assertHoverType(text, "r.toString() + \"pipe\"", "r: Result<Int, String>");
+        assertMembers(text, "r.toString() + \"pipe\"", "toString", "value");
+    }
+
     private void assertHoverType(String text, String marker, String expected) throws Exception {
         int offset = text.indexOf(marker);
         assertTrue(offset >= 0, marker);

@@ -337,24 +337,30 @@ final class Symbols {
                 case Stmt.Assign assign -> expr(assign.value(), pos, fn, out);
                 case Stmt.Jump jump -> { }
                 case Stmt.AttemptExit attempt -> {
-                    expr(attempt.body(), pos, fn, out);
-                    if (attempt.errorName() != null && before(attempt.errorNamePos(), pos)) {
-                        out.add(new Symbol(attempt.errorName(), Kind.PARAMETER, attempt.errorNamePos(), attempt.errorType(), fn, null));
+                    Pos handler = attempt.errorName() == null ? attempt.exit().pos() : attempt.errorNamePos();
+                    if (!before(handler, pos)) {
+                        expr(attempt.body(), pos, fn, out);
+                    } else {
+                        if (attempt.errorName() != null) {
+                            out.add(new Symbol(attempt.errorName(), Kind.PARAMETER, attempt.errorNamePos(), attempt.errorType(), fn, null));
+                        }
+                        statements(List.of(attempt.exit()), pos, fn, out);
                     }
-                    statements(List.of(attempt.exit()), pos, fn, out);
                 }
                 case Stmt.Use use -> {
-                    expr(use.resource(), pos, fn, out);
+                    if (!before(use.body().pos(), pos)) {
+                        expr(use.resource(), pos, fn, out);
+                    }
                     if (use.name() != null && before(use.body().pos(), pos) && before(pos, use.body().end())) {
                         out.add(new Symbol(use.name(), Kind.LOCAL, use.namePos(), use.type(), fn, null));
                     }
                     block(use.body(), pos, fn, out);
-                    if (use.handler() != null || use.exit() != null) {
+                    if ((use.handler() != null || use.exit() != null) && before(use.body().end(), pos)) {
                         if (use.errorName() != null && before(use.errorNamePos(), pos)) {
                             out.add(new Symbol(use.errorName(), Kind.PARAMETER, use.errorNamePos(), use.errorType(), fn, null));
                         }
                         if (use.handler() != null) {
-                            expr(use.handler(), pos, fn, out);
+                            expressionPart(null, List.of(use.handler()), pos, fn, out);
                         } else {
                             statements(List.of(use.exit()), pos, fn, out);
                         }
@@ -484,10 +490,7 @@ final class Symbols {
                     expr(b.right(), pos, fn, out);
                 }
             }
-            case Expr.Elvis e -> {
-                expr(e.left(), pos, fn, out);
-                expr(e.right(), pos, fn, out);
-            }
+            case Expr.Elvis e -> expressionPart(e.left(), List.of(e.right()), pos, fn, out);
             case Expr.Is i -> expr(i.target(), pos, fn, out);
             case Expr.Conditional c -> {
                 if (!before(start(c.then()), pos)) {
@@ -500,11 +503,13 @@ final class Symbols {
             }
             case Expr.Throw t -> expr(t.value(), pos, fn, out);
             case Expr.When w -> {
-                expr(w.subject(), pos, fn, out);
+                List<Expr.Arm> arms = w.arms();
+                if (arms.isEmpty() || !before(arms.getFirst().pos(), pos)) {
+                    expr(w.subject(), pos, fn, out);
+                }
                 if (w.bindingName() != null && before(w.bindingPos(), pos) && before(pos, w.end())) {
                     out.add(new Symbol(w.bindingName(), Kind.LOCAL, w.bindingPos(), null, fn, null, Origin.WHEN_BINDING));
                 }
-                List<Expr.Arm> arms = w.arms();
                 for (int i = 0; i < arms.size(); i++) {
                     Pos armEnd = i + 1 < arms.size() ? arms.get(i + 1).pos() : w.end();
                     if (before(arms.get(i).pos(), pos) && before(pos, armEnd)) {
@@ -516,27 +521,30 @@ final class Symbols {
             case Expr.Paren p -> expr(p.inner(), pos, fn, out);
             case Expr.Try t -> expr(t.inner(), pos, fn, out);
             case Expr.Attempt a -> {
-                expr(a.body(), pos, fn, out);
-                if (a.errorName() != null && before(a.errorNamePos(), pos)) {
-                    out.add(new Symbol(a.errorName(), Kind.PARAMETER, a.errorNamePos(), a.errorType(), fn, null));
+                Pos handler = a.errorName() == null ? start(a.handler()) : a.errorNamePos();
+                if (!before(handler, pos)) {
+                    expr(a.body(), pos, fn, out);
+                } else {
+                    if (a.errorName() != null) {
+                        out.add(new Symbol(a.errorName(), Kind.PARAMETER, a.errorNamePos(), a.errorType(), fn, null));
+                    }
+                    expressionPart(null, List.of(a.handler()), pos, fn, out);
                 }
-                expr(a.handler(), pos, fn, out);
             }
             case Expr.Pipe p -> {
-                expr(p.source(), pos, fn, out);
+                List<Expr> parts = new ArrayList<>();
                 for (Expr.Stage stage : p.stages()) {
-                    stage.args().forEach(a -> expr(a, pos, fn, out));
-                    if (stage.lambda() != null) {
-                        expr(stage.lambda(), pos, fn, out);
-                    }
+                    parts.addAll(stage.args());
+                    if (stage.lambda() != null) { parts.add(stage.lambda()); }
                 }
+                expressionPart(p.source(), parts, pos, fn, out);
             }
             case Expr.Literal l -> { }
             case Expr.Name n -> { }
         }
     }
 
-    /** Only the receiver or argument containing the cursor contributes local expression facts. */
+    /** Only the expression part containing the cursor contributes local expression facts. */
     private static void expressionPart(Expr first, List<Expr> following, Pos pos, Decl.Function fn, List<Symbol> out) {
         Expr active = first;
         for (Expr part : following) {

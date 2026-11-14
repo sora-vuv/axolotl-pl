@@ -407,3 +407,29 @@ unchanged.
 Validation: the full local `check` passed (111 tasks), including 740 conformance
 cases and all 270 LSP tests (31 real-protocol tests). The strict MkDocs build
 also passed.
+
+## Round 81: editor facts in resources, handlers and pipelines
+
+Four new protocol regressions reproduced false `Ok` views after evaluating a
+resource initializer, attempt body, Elvis left side or pipeline source containing
+`r is Err || r.value < 0`. A Boolean when subject could likewise leak the
+right-operand fact into an arm, even though that fact does not describe the
+subject's overall outcome.
+
+The symbol walk now selects the active initializer/body/handler or pipeline part
+by cursor position. Resource initializers are not revisited inside their body or
+failure handler, and attempt expression/exit handlers do not inherit internal
+body facts. Elvis fallback and when arms similarly avoid accumulating internal
+facts from evaluating the left side or subject. Existing explicit when-case
+narrowing and resource/exception bindings remain in place.
+
+The tests preserve valid narrowing inside the guarded subexpression while
+checking general Result views in the other contexts. They also verify the named
+resource's type and a typed IOException handler parameter. All four final test
+programs were separately compiled through the installed CLI with normal strict
+checks; the pipeline uses the language's implicit list materialization after
+map. These are editor scope fixes, with no changes to generated code or runtime.
+
+Validation: the full local `check` passed (111 tasks), including 740 conformance
+cases and all 274 LSP tests (35 real-protocol tests). The strict MkDocs build
+also passed.
