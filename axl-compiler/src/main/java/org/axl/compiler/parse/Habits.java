@@ -5,7 +5,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.antlr.v4.runtime.BailErrorStrategy;
+import org.antlr.v4.runtime.CommonToken;
+import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.ListTokenSource;
 import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.misc.ParseCancellationException;
 
 /**
  * Words and symbols that Java and Kotlin have and Axolotl does not. They are found in the tokens,
@@ -27,6 +32,9 @@ final class Habits {
     private static final Set<Integer> VALUE_STARTS = Set.of(AxolotlLexer.IDENTIFIER, AxolotlLexer.LPAREN,
             AxolotlLexer.INT_LITERAL, AxolotlLexer.FLOAT_LITERAL, AxolotlLexer.STRING_LITERAL, AxolotlLexer.CHAR_LITERAL,
             AxolotlLexer.TRUE, AxolotlLexer.FALSE, AxolotlLexer.NULL, AxolotlLexer.BANG, AxolotlLexer.MINUS);
+
+    private static final Set<Integer> JUMP_ENDS = Set.of(Token.EOF, AxolotlLexer.RPAREN, AxolotlLexer.RBRACE,
+            AxolotlLexer.COMMA, AxolotlLexer.SEMI, AxolotlLexer.ELSE);
 
     private static final String BIT_OPERATORS = "Axolotl has no bit operators such as `&`, `|`, `^`, `~`, `<<` and `>>`; "
             + "for flags, use a `Set` or `java.util.BitSet`, and for other bit arithmetic write a small Java class in "
@@ -143,7 +151,10 @@ final class Habits {
         int start = operandStart(tokens, previous);
         int fallback = SourceParser.nextCode(tokens, i);
         String problem = "`" + text(tokens, fallback) + "` cannot be the fallback of `?:`; ";
-        String jump = source(tokens, fallback, lineEnd(tokens, fallback));
+        String jump = jump(tokens, fallback);
+        if (jump == null) {
+            return problem + "keep the nullable value in a `val` and handle null with a separate `if` statement";
+        }
         if (start == previous && type(tokens, previous) == AxolotlLexer.IDENTIFIER) {
             String value = text(tokens, previous);
             return problem + "check first: `if (" + value + " == null) { " + jump + " }`, and `" + value
@@ -153,6 +164,39 @@ final class Habits {
         String name = declaredName(tokens, start);
         return problem + "keep the value in a `val` and check that: `val " + name + " = " + source(tokens, start, previous)
                 + "`, then `if (" + name + " == null) { " + jump + " }`";
+    }
+
+    /** A jump without the enclosing call's delimiters or the statements after it. */
+    private static String jump(List<Token> tokens, int fallback) {
+        int first = SourceParser.nextCode(tokens, fallback);
+        int next = type(tokens, first);
+        if (type(tokens, fallback) != AxolotlLexer.RETURN || JUMP_ENDS.contains(next)
+                || tokens.get(first).getLine() != tokens.get(fallback).getLine()) {
+            return text(tokens, fallback);
+        }
+        // Parse only the return value. Copy tokens lazily: CommonTokenStream assigns indices, and
+        // changing the original indices would corrupt the surrounding source parser's diagnostics.
+        var input = new CommonTokenStream(new ListTokenSource(tokens.subList(first, tokens.size())) {
+            @Override
+            public Token nextToken() {
+                return new CommonToken(super.nextToken());
+            }
+        });
+        var parser = new AxolotlParser(input);
+        parser.removeErrorListeners();
+        parser.setErrorHandler(new BailErrorStrategy());
+        try {
+            var value = parser.expression();
+            Token after = parser.getCurrentToken();
+            // With an unfinished suffix, prediction can accept only its name: `Err` of `Err(`.
+            if (!JUMP_ENDS.contains(after.getType()) && after.getLine() == value.getStop().getLine()) {
+                return null;
+            }
+            return source(tokens, fallback, first + value.getStop().getTokenIndex());
+        } catch (ParseCancellationException e) {
+            // An incomplete value has no trustworthy end from which to fabricate example code.
+            return null;
+        }
     }
 
     /** `v` of `val v = ` before the token at start, or `v` when there is none. */

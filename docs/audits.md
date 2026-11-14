@@ -356,3 +356,29 @@ possible corruptions. No syntax or runtime API was added.
 Validation: the full local `check` passed (111 tasks), including 740 conformance
 cases, all 33 AxlBuild tests, editor tests and Gradle/Maven integration checks.
 All seven retained applications and the strict MkDocs build passed.
+
+## Round 79: boundaries of Elvis jump diagnostics
+
+The first version of the ZIP inspector used the unsupported Kotlin form
+`use (val input = zip.getInputStream(entry) ?: return Err("missing")) { ... }`.
+Its diagnostic copied the rest of the physical line into the suggested null
+check, including the resource header's closing parenthesis and body. Ordinary
+call arguments and semicolon-separated statements had the same problem.
+
+The hint now parses the return value as an expression to find its boundary,
+retaining nested calls, comments, string delimiters and multiline values while
+leaving the enclosing delimiters/arguments alone. Bare return, break and continue
+need no expression. Tokens are copied lazily so the diagnostic cannot mutate
+the original token indices. An unfinished suffix such as `Err(` or `value.`
+gets general advice to use a separate `if`, rather than a made-up code fragment.
+
+Seven source-parser tests cover the resource-header reproduction, nested
+arguments, following statements, all three jumps, bare return, multiline calls,
+conditional values, comment/string delimiters, unfinished values and token-index
+preservation. This improves advice for syntax that remains unsupported; it does
+not add Elvis jumps to the language or automatically rewrite source code.
+
+Validation: full local `check` plus `:axl-cli:installDist` passed (114 tasks),
+including 740 conformance cases and the seven new parser tests. A fresh CLI run
+rejected the original resource header with the corrected hint, then compiled the
+repaired function with default strict checks. The strict MkDocs build passed.
