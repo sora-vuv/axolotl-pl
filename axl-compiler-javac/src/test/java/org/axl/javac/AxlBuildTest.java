@@ -19,6 +19,80 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void storedCallbacksRespectJointCallConstraints(@TempDir Path tmp) throws Exception {
+        Path api = tmp.resolve("Foreign.java");
+        Files.writeString(api, "package foreign; public class Foreign { public static String text() { return null; } "
+                + "public static java.util.function.Function<String,String> reader() { return text -> text.trim(); } }");
+        Path libraryClasses = Files.createDirectories(tmp.resolve("library"));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-d", libraryClasses.toString(), api.toString()));
+        Path library = tmp.resolve("foreign.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library))) {
+            jar.putNextEntry(new JarEntry("foreign/Foreign.class"));
+            Files.copy(libraryClasses.resolve("foreign/Foreign.class"), jar);
+            jar.closeEntry();
+        }
+        List<String[]> cases = List.of(
+                new String[] {"platform", "AXL102", "fn value(flag: Boolean, cb: Function<String, String>) -> String = apply(if (flag) cb else ({ item -> \"safe\" }), Foreign.text())"},
+                new String[] {"platform_reversed", "AXL102", "fn value(flag: Boolean, cb: Function<String, String>) -> String = apply(if (flag) ({ item -> \"safe\" }) else cb, Foreign.text())"},
+                new String[] {"unknown_callback_input", "AXL102", "fn value(item: String?) -> String = apply(Foreign.reader()!!, item)"},
+                new String[] {"fixed_callback_generic", "ok", "fn value() -> Int = sorted(\"x\", Comparator.nullsFirst(Comparator.naturalOrder()))"},
+                new String[] {"stored_identity", "ok", "fn value(cb: Function<String?, String>) -> Function<String?, String> = identity(cb)"},
+                new String[] {"platform_nullable", "ok", "fn value(cb: Function<String?, String>) -> String = apply(cb, Foreign.text())"},
+                new String[] {"platform_direct", "AXL102", "fn value(cb: Function<String, String>) -> String = apply(cb, Foreign.text())"},
+                new String[] {"asserted", "ok", "fn value(flag: Boolean, cb: Function<String, String>) -> String = apply(if (flag) cb else ({ item -> \"safe\" }), Foreign.text()!!)"},
+                new String[] {"elvis", "ok", "fn value(flag: Boolean, cb: Function<String, String>) -> String = apply(if (flag) cb else ({ item -> \"safe\" }), Foreign.text() ?: \"fallback\")"},
+                new String[] {"guarded", "ok", "fn value(cb: Function<String, String>) -> String { val item = Foreign.text(); if (item == null) { return \"empty\" }; return apply(cb, item) }"},
+                new String[] {"shared", "AXL102", "fn value(flag: Boolean, a: Function<List<String?>, List<String>>, b: Function<List<String?>, List<String>>, input: List<String?>) -> Supplier<List<String?>> = { -> echo(if (flag) a else b, input) }"},
+                new String[] {"shared_direct", "AXL102", "fn value(a: Function<List<String?>, List<String>>, input: List<String?>) -> Supplier<List<String?>> = { -> echo(a, input) }"},
+                new String[] {"shared_inherited", "AXL102", "fn value(a: Callback<List<String?>, List<String>>, input: List<String?>) -> Supplier<List<String?>> = { -> echo(a, input) }"},
+                new String[] {"shared_fixed_interface", "AXL102", "fn value(a: FixedCallback, input: List<String?>) -> Supplier<List<String?>> = { -> echo(a, input) }"},
+                new String[] {"shared_constructor", "AXL102", "fn value(a: Function<List<String?>, List<String>>, input: List<String?>) -> Box<List<String?>> = Box(a, input)"},
+                new String[] {"inherited_matching", "ok", "fn value(a: Callback<List<String?>, List<String?>>, input: List<String?>) -> List<String?> = echo(a, input)"},
+                new String[] {"shared_matching", "ok", "fn value(flag: Boolean, a: Function<List<String?>, List<String?>>, input: List<String?>) -> Supplier<List<String?>> = { -> echo(if (flag) a else a, input) }"},
+                new String[] {"shared_nonnull", "ok", "fn value(a: Function<List<String>, List<String>>, input: List<String>) -> List<String> = echo(a, input)"},
+                new String[] {"root_covariance", "ok", "fn value(flag: Boolean, cb: Function<String, String>, item: String) -> String? = echo(if (flag) cb else cb, item)"},
+                new String[] {"bounded_root_covariance", "ok", "fn value(flag: Boolean, cb: Function<String, String>, item: String) -> String? = bounded(if (flag) cb else cb, item)"},
+                new String[] {"reordered", "ok", "fn value(flag: Boolean, cb: Function<Map<Int, String?>, String>, values: Flipped<String?, Int>) -> String = apply(if (flag) cb else cb, values)"},
+                new String[] {"reordered_direct", "ok", "fn value(cb: Function<Map<Int, String?>, String>, values: Flipped<String?, Int>) -> String = apply(cb, values)"},
+                new String[] {"reordered_wrong", "AXL102", "fn value(flag: Boolean, cb: Function<Map<Int, String?>, String>, values: Flipped<String, Int>) -> String = apply(if (flag) cb else cb, values)"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.Foreign
+                        import java.util.List
+                        import java.util.Map
+                        import java.util.HashMap
+                        import java.util.Comparator
+                        import java.util.function.Function
+                        import java.util.function.Supplier
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn sorted<T>(item: T, order: Comparator<String?>) -> Int = 0
+                        fn identity<T>(item: T) -> T = item
+                        interface Callback<A, B> : Function<A, B>
+                        interface FixedCallback : Function<List<String?>, List<String>>
+                        class Box<T>(val callback: Function<T, T>, val input: T)
+                        fn apply<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        fn echo<T>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+                        fn bounded<T : Object>(callback: Function<T, T>, value: T) -> T = callback.apply(value)
+                        """ + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void conditionalStoredCallbacksKeepFixedInputQualifiers(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"direct_reversed", "AXL102", "fn value(flag: Boolean, a: Function<List<String>, String>, b: Function<List<String?>, String>) -> Function<List<String?>, String> = choose(if (flag) b else a)"},

@@ -5,6 +5,20 @@ that those rules treat specially. The lists are kept in the compiler as tables (
 because Java's documentation, not its types, says which methods give or reject null; [Decisions](decisions.md)
 explains why.
 
+## Stored callbacks in generic calls
+
+A stored function keeps the nullability of its inputs and results when passed to
+an Axolotl generic function or constructor. If an ordinary argument fixes the
+callback input, that callback must accept the argument's nullability. In strict
+mode this includes a possibly null result from an unannotated Java library.
+Check that value, use `?:` or `!!`, or supply a callback with a nullable input.
+
+A shared input/result type variable also preserves nested invariant qualifiers:
+a callback returning an existing `List<String>` cannot expose it as
+`List<String?>` through generic inference. Non-null values can still be used as
+nullable results at the root. Inherited functional interfaces and reordered
+supertypes use their projected parameter order.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

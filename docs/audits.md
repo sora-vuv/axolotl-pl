@@ -1081,3 +1081,63 @@ including 47 AxlBuild tests, 753 conformance cases, 274 LSP tests, self-host
 checks, Gradle/Maven integrations and retained ports. All eight application
 audits passed, and the current runtime fixture matched seven output lines.
 Strict MkDocs and `git diff --check` passed; hosted CI status is not asserted.
+
+## Round 95: joint constraints for stored callbacks
+
+The two retained round-94 boundary programs compiled with published round 93
+and round 94 in both checker modes. Java probes reproduced an NPE in each:
+an unannotated Java null reached a strict stored callback through generic
+inference, and a callback sharing its input/result variable exposed a borrowed
+`List<String>` as `List<String?>`.
+
+Stored functional values are now checked at Axolotl method and constructor
+calls, recursively through conditional branches. Ordinary arguments constrain
+the callback independently of functional arguments. Fixed stored results use
+no fresh inference positions, so conflicting input/result occurrences of one
+type variable cannot merge away a nested invariant requirement. Binary result
+qualifiers use the existing restoration path.
+
+Unknown Java roots survive value analysis and local layout projection. A
+callback receiving such an argument must admit null; a checked value, Elvis
+fallback or `!!` remains accepted. A nullable outer result root remains a
+value allowance rather than forcing a nullable instantiation of a shared type
+variable. Nested contextual qualifiers remain fixed.
+
+Two independently confirmed round-94 regressions are also corrected: ordinary
+argument qualifiers are projected into the callback's canonical layout before
+binding (including `Flipped<A,B> : HashMap<B,A>`), and non-null callback results
+remain usable in a nullable root context. Both retained programs now compile
+in both modes. Both original dangerous programs now fail with AXL102 in both
+modes; their before/after artifacts remain under `round94-next-boundaries`.
+
+The new matrix covers 23 cases/46 builds, including direct/conditional calls,
+inherited generic and fixed SAMs, constructor outputs, nullable-input Java
+controls, an unannotated Java callback that cannot promise nullable input acceptance, checked Java values, reordered supertypes and bounded root covariance.
+Combined callback/Result matrices now exercise 787 focused builds. The runtime
+fixture checks four output lines for root covariance, reordered map arguments
+and a consistent nullable-list callback.
+
+The first full conformance replay caught an overbroad stored-input check for
+`Comparator.nullsFirst` passed to an ordinary function. Astra showed that a
+call-wide generic guard was insufficient: a generic function can also take a
+fixed comparator contract. The new walker now applies only when the formal
+SAM input or result actually mentions a callee or owner type variable. Existing
+checks retain concrete callback contracts and generic identity values. Both
+cases have explicit positive regressions, alongside the original pipeline case.
+
+Astra independently reviewed the implementation and found an inherited-SAM
+result substitution defect. Both stored-result paths now read the SAM return
+through `asMemberOf` before applying child-interface bindings; inherited
+positive and negative regressions are retained. Its subsequent review found
+no further material issue within this scope. Direct Astra agents were used
+because Claude Code integration was unavailable. Independent Java/nullable
+callback controls passed; the pre-existing conditional nullable-scalar
+NullAway limitation remains unchanged and documented in earlier rounds.
+
+Final local validation passed: `check :axl-cli:installDist` completed all 114
+tasks in 7m47s, including 48 AxlBuild tests, 754 conformance cases, 274 LSP
+tests, bootstrap/self-host checks, Gradle TestKit, Maven and five library ports.
+All eight application audits passed against the corrected compiler jar under
+`round95-retained-applications-corrected`; the formerly failing pipeline also
+passed a standalone compile/run with exact expected output. MkDocs strict build
+passed. No hosted CI result is claimed.
