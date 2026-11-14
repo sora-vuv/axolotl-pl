@@ -19,6 +19,250 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void lambdaArgumentsKeepAnnotationsFromJavaJar(@TempDir Path tmp) throws Exception {
+        Path source = Files.createDirectories(tmp.resolve("library/app"));
+        Path classes = Files.createDirectories(tmp.resolve("library-classes"));
+        Path api = source.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package app;
+                import java.util.List;
+                import java.util.function.Function;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.Nullable;
+                @NullMarked public final class CallbackApi {
+                    public CallbackApi(Function<Exception, @Nullable List<@Nullable String>> callback) { }
+                    public int size() { return 1; }
+                    public static int take(Function<Exception, @Nullable List<@Nullable String>> callback) { return 1; }
+                    public static int covariant(Function<? super Exception, ? extends @Nullable List<@Nullable String>> callback) { return 1; }
+                    public static class Outer {
+                        public class Inner<T extends @Nullable Object> { }
+                    }
+                    public static int nested(Function<Exception, Outer.@Nullable Inner<@Nullable String>> callback) { return 1; }
+                    @SafeVarargs public static int many(Function<Exception, @Nullable List<@Nullable String>>... callbacks) { return 1; }
+                    public static <T extends @Nullable Object> int generic(Function<Exception, List<T>> callback) { return 1; }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library))) {
+            try (var files = Files.walk(classes)) {
+                for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                    jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                    Files.copy(file, jar);
+                    jar.closeEntry();
+                }
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"constructor_alias", "AXL102", "CallbackApi({ _ -> values }).size()"},
+                new String[] {"constructor_fresh", "ok", "CallbackApi({ _ -> Collections.singletonList(\"text\") }).size()"},
+                new String[] {"nested_alias", "AXL102", "CallbackApi.nested({ _ -> values })"},
+                new String[] {"covariant_alias", "AXL102", "CallbackApi.covariant({ _ -> values })"},
+                new String[] {"covariant_nullable_alias", "ok", "CallbackApi.covariant({ _ -> values })"},
+                new String[] {"covariant_literal", "ok", "CallbackApi.covariant({ _ -> null })"},
+                new String[] {"nullable_alias", "ok", "CallbackApi.take({ _ -> values })"},
+                new String[] {"literal", "ok", "CallbackApi.take({ _ -> null })"},
+                new String[] {"alias", "AXL102", "CallbackApi.take({ _ -> values })"},
+                new String[] {"fresh", "ok", "CallbackApi.take({ _ -> Collections.singletonList(\"text\") })"},
+                new String[] {"vararg_alias", "AXL102", "CallbackApi.many(({ _ -> values }))"},
+                new String[] {"generic", "ok", "CallbackApi.generic({ _ -> Collections.singletonList(null) })"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                String valueType = test[0].equals("nested_alias") ? "CallbackApi.Outer.Inner<String>"
+                        : "List<" + (test[0].contains("nullable_alias") ? "String?" : "String") + ">";
+                Files.writeString(src.resolve("Main.axl"), "package app\nimport java.util.List\nimport java.util.Collections\n"
+                        + "fn value(values: " + valueType + ") -> Int = " + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
+    void lambdaResultsKeepInvariantContainerArguments(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"returned_alias", "AXL102", """
+                        fn value(values: List<String>) -> Function<Exception, List<String?>?> = { _ -> values }
+                        """},
+                new String[] {"local_alias", "AXL102", """
+                        fn value(values: List<String>) -> Int {
+                            val callback: Function<Exception, List<String?>?> = { _ -> values }
+                            return 1
+                        }
+                        """},
+                new String[] {"block_alias", "AXL102", """
+                        fn value(values: List<String>) -> Function<Exception, List<String?>?> {
+                            return { _ -> return values }
+                        }
+                        """},
+                new String[] {"nullable_alias", "AXL102", """
+                        fn value(values: List<String>?) -> Function<Exception, List<String?>?> = { _ -> values }
+                        """},
+                new String[] {"fixed_call", "AXL102", """
+                        fn fixed(values: List<String>) -> List<String> = values
+                        fn value(values: List<String>) -> Function<Exception, List<String?>?> = { _ -> fixed(values) }
+                        """},
+                new String[] {"identity", "AXL102", """
+                        fn identity<T>(value: T) -> T = value
+                        fn value(values: List<String>) -> Function<Exception, List<String?>?> = { _ -> identity(values) }
+                        """},
+                new String[] {"list_identity", "AXL102", """
+                        fn identity<T>(value: List<T>) -> List<T> = value
+                        fn value(values: List<String>) -> Function<Exception, List<String?>?> = { _ -> identity(values) }
+                        """},
+                new String[] {"nested_alias", "AXL102", """
+                        fn value(values: List<String>) -> Function<Exception, List<List<String?>>?> = { _ -> Collections.singletonList(values) }
+                        """},
+                new String[] {"conditional_alias", "AXL102", """
+                        fn value(values: List<String>, text: String?, first: Boolean) -> Function<Exception, List<String?>?> = {
+                            _ -> if (first) values else Collections.singletonList(text)
+                        }
+                        """},
+                new String[] {"explicit_constructor", "AXL102", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> ArrayList<String>() }
+                        """},
+                new String[] {"assigned_alias", "AXL102", """
+                        fn value(values: List<String>) -> Int {
+                            var callback: Function<Exception, List<String?>?> = { _ -> null }
+                            callback = { _ -> values }
+                            return 1
+                        }
+                        """},
+                new String[] {"argument_alias", "AXL102", """
+                        fn take(callback: Function<Exception, List<String?>?>) -> Int = 1
+                        fn value(values: List<String>) -> Int = take({ _ -> values })
+                        """},
+                new String[] {"fixed_subtype", "AXL102", """
+                        class Flipped<A, B>() : java.util.HashMap<B, A>()
+                        fn value(values: Flipped<String, Int>) -> Function<Exception, java.util.Map<Int, String?>?> = { _ -> values }
+                        """},
+                new String[] {"fresh_subtype", "ok", """
+                        class Flipped<A, B>() : java.util.HashMap<B, A>()
+                        fn fresh<A, B>(value: A, key: B) -> Flipped<A, B> {
+                            val values = Flipped<A, B>()
+                            values.put(key, value)
+                            return values
+                        }
+                        fn value() -> Function<Exception, java.util.Map<Int, String?>?> = { _ -> fresh("text", 1) }
+                        """},
+                new String[] {"single_vararg", "ok", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> Arrays.asList("a") }
+                        """},
+                new String[] {"conditional_fresh_identity", "ok", """
+                        fn identity<T>(value: T) -> T = value
+                        fn value(first: Boolean) -> Function<Exception, List<String?>?> = {
+                            _ -> identity(if (first) null else Collections.singletonList("text"))
+                        }
+                        """},
+                new String[] {"generic_callback_inference", "ok", """
+                        fn take<T>(callback: Function<Exception, List<T>>) -> Int = 1
+                        fn value() -> Int = take({ _ -> Collections.singletonList(null) })
+                        """},
+                new String[] {"bounded_alias", "AXL102", """
+                        fn value<R : List<String>>(values: R) -> Function<Exception, List<String?>?> = { _ -> values }
+                        """},
+                new String[] {"bounded_same_alias", "ok", """
+                        fn value<R : List<String?>>(values: R) -> Function<Exception, List<String?>?> = { _ -> values }
+                        """},
+                new String[] {"property_alias", "AXL102", """
+                        data class Holder(val values: List<String>)
+                        fn value(holder: Holder) -> Function<Exception, List<String?>?> = { _ -> holder.values }
+                        """},
+                new String[] {"parenthesized_argument", "AXL102", """
+                        fn take(callback: Function<Exception, List<String?>?>) -> Int = 1
+                        fn value(values: List<String>) -> Int = take(({ _ -> values }))
+                        """},
+                new String[] {"conditional_argument", "AXL102", """
+                        fn take(callback: Function<Exception, List<String?>?>) -> Int = 1
+                        fn value(values: List<String>, first: Boolean) -> Int = take(if (first) ({ _ -> values }) else ({ _ -> null }))
+                        """},
+                new String[] {"vararg_argument", "AXL102", """
+                        fn take(vararg callbacks: Function<Exception, List<String?>?>) -> Int = 1
+                        fn value(values: List<String>) -> Int = take({ _ -> values })
+                        """},
+                new String[] {"conditional_fresh_argument", "ok", """
+                        fn take(callback: Function<Exception, List<String?>?>) -> Int = 1
+                        fn value(first: Boolean) -> Int = take(if (first) ({ _ -> Collections.singletonList("text") }) else ({ _ -> null }))
+                        """},
+                new String[] {"constructor_argument", "AXL102", """
+                        data class Holder(val callback: Function<Exception, List<String?>?>)
+                        fn value(values: List<String>) -> Holder = Holder({ _ -> values })
+                        """},
+                new String[] {"fresh_constructor_argument", "ok", """
+                        data class Holder(val callback: Function<Exception, List<String?>?>)
+                        fn value() -> Holder = Holder({ _ -> Collections.singletonList("text") })
+                        """},
+                new String[] {"same_alias", "ok", """
+                        fn value(values: List<String?>) -> Function<Exception, List<String?>?> = { _ -> values }
+                        """},
+                new String[] {"wildcard", "ok", """
+                        fn value(values: List<String>) -> Function<Exception, List<*>?> = { _ -> values }
+                        """},
+                new String[] {"fresh_factory", "ok", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> Collections.singletonList("text") }
+                        """},
+                new String[] {"fresh_constructor", "ok", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> ArrayList() }
+                        """},
+                new String[] {"fresh_explicit_constructor", "ok", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> ArrayList<String?>() }
+                        """},
+                new String[] {"fresh_nested_factory", "ok", """
+                        fn value() -> Function<Exception, List<List<String?>>?> = { _ -> Collections.singletonList(Collections.singletonList("text")) }
+                        """},
+                new String[] {"fresh_identity", "ok", """
+                        fn identity<T>(value: T) -> T = value
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> identity(Collections.singletonList("text")) }
+                        """},
+                new String[] {"fresh_list_identity", "ok", """
+                        fn identity<T>(value: List<T>) -> List<T> = value
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> identity(Collections.singletonList("text")) }
+                        """},
+                new String[] {"varargs_factory", "ok", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> Arrays.asList("a", "b") }
+                        """},
+                new String[] {"copy_factory", "ok", """
+                        fn value(values: List<String>) -> Function<Exception, List<String?>?> = { _ -> ArrayList(values) }
+                        """},
+                new String[] {"literal", "ok", """
+                        fn value() -> Function<Exception, List<String?>?> = { _ -> null }
+                        """},
+                new String[] {"nested_callback", "ok", """
+                        fn value(values: List<String?>) -> Function<Exception, Function<Exception, List<String?>?>> = { _ -> { _ -> values } }
+                        """},
+                new String[] {"unsafe_nested_callback", "AXL102", """
+                        fn value(values: List<String>) -> Function<Exception, Function<Exception, List<String?>?>> = { _ -> { _ -> values } }
+                        """});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\nimport java.util.Collections\nimport java.util.List\nimport java.util.ArrayList\nimport java.util.Arrays\nimport java.util.function.Function\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void liftedAttemptUsesNullableErrorContext(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"scalar", "ok", """

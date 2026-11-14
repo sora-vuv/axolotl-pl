@@ -560,3 +560,62 @@ Follow-up: an independent Java consumer confirms that the existing ordinary
 lambda-invariance gap can poison a non-null list through a nullable callback
 result. It needs its own structural check while preserving context inference for
 fresh generic factory results.
+
+
+## Round 85: invariant container results of lambdas
+
+A callback promised `List<String?>?` while returning an existing `List<String>`.
+The program compiled; a Java consumer added null through the callback result and
+then reproduced a NullPointerException through the original non-null list alias.
+Round 84's generated typed store protected its handler, but ordinary source
+lambdas still needed a structural check.
+
+The checker now reads the callback result from explicit declarations, function
+returns, assignments, casts and concrete parameters of source/annotated calls. It
+checks each conditional branch independently. Nested callback returns preserve
+their own context, and nullable literals and wildcard arguments remain valid.
+
+The check distinguishes fixed generic arguments from positions still open to
+inference. A bare method type variable may widen its root nullability; a variable
+inside an invariant input container remains constrained by that container.
+Patterns follow nested factory calls, varargs, diamond constructors and reordered
+supertypes. This admits fresh `singletonList("text")`/`ArrayList()` results while
+rejecting borrowed containers hidden inside a fresh outer container or a generic
+identity call. Existing Java trust checks remain in force. Callback arguments involving
+unresolved call type variables keep joint inference rather than prematurely
+fixing those variables.
+
+Thirty-nine source cases (78 builds across enabled/disabled NullAway modes)
+cover aliases, generic wrappers, conditionals, callback arguments (including
+parentheses and single varargs), assignments,
+nested callbacks, constructors, varargs, wildcard results and fresh inference.
+The three Result matrices also pass (158 focused builds in total). A retained
+runtime case mutates fresh copies and explicitly nullable aliases, confirming
+that the source non-null list remains unchanged.
+
+A separate twelve-case/twenty-four-build matrix loads a real JSpecify-annotated Java jar
+and checks constructor/method aliases, fresh inference, a parenthesized single vararg callback
+and an unresolved generic call. It ensures that the check crosses module
+boundaries without relying on source trees of the callee (182 focused builds
+overall).
+
+
+The binary API matrix exposed a javac 21 detail: nullable type-use annotations
+were present in raw method attributes but absent from parameter mirrors. A small
+reader now restores the parameter context without modifying javac symbols. The
+matrix checks array/vararg, wildcard and inner-type paths, nullable literals and
+already nullable aliases as well as unsafe stores. Covariant SAM result bounds
+supply their upper-bound context; unresolved generic call parameters keep joint
+inference.
+
+An initial full run also exposed a test-only concurrent workspace rescan. The
+existing workspace test now submits its rescan/diagnostic operations to the
+server's request executor, matching the documented single-thread state contract.
+
+
+Validation: the final full local `check` passed (111 tasks), including 744
+conformance cases, all 38 AxlBuild tests, 274 LSP tests, bootstrap verification,
+Gradle/Maven integrations and five library ports. All eight retained applications
+passed with the final installed CLI; the strict MkDocs build passed. Separate
+CLI probes now reject the original alias and its parenthesized, conditional and
+single-vararg forms with AXL102 while accepting the fresh-result control.

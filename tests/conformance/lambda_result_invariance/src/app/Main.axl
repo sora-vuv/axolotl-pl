@@ -1,0 +1,42 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.function.Supplier
+
+fn copy(values: List<String>) -> Supplier<List<String?>> = { -> ArrayList(values) }
+fn fresh() -> Supplier<List<String?>> = { -> ArrayList() }
+fn same(values: List<String?>) -> Supplier<List<String?>?> = { -> values }
+fn identity<T>(value: T) -> T = value
+fn inferred() -> Supplier<List<String?>> = { -> identity(Collections.singletonList("value")) }
+fn empty() -> Supplier<List<String?>?> = { -> null }
+fn take(callback: Supplier<List<String?>>) -> Int = callback.get()!!.size()
+fn choice(first: Boolean) -> Supplier<List<String?>> = {
+    -> if (first) Collections.singletonList("one") else Collections.singletonList(null)
+}
+
+fn main() {
+    val original = ArrayList<String>()
+    original.add("kept")
+    val copied = copy(original).get()!!
+    copied.add(null)
+    println(original.size())
+    println(copied.size())
+    println(copied.getLast()?.length() ?: 0)
+    val created = fresh().get()!!
+    created.add(null)
+    created.add("next")
+    println(created.size())
+    val nullable = ArrayList<String?>()
+    nullable.add(null)
+    val alias = same(nullable).get()
+    if (alias == null) { throw IllegalStateException("missing nullable list") }
+    alias.add("okay")
+    println(nullable.getLast()?.length() ?: 0)
+    println(inferred().get()!!.getFirst()?.length() ?: 0)
+    println(empty().get() == null)
+    println(take({ -> Collections.singletonList(null) }))
+    println(choice(true).get()!!.getFirst()?.length() ?: 0)
+    println(choice(false).get()!!.getFirst()?.length() ?: 0)
+}

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Explicitly typed callback results retain invariant nested nullability. A lambda can no longer expose an existing non-null list as a nullable-element list through a return, assignment, argument or generic identity. Context inference remains available for fresh factories/constructors, while nested borrowed containers retain their types. Concrete Java callback contracts loaded from jars retain their nullable type-use annotations, including varargs, wildcard and inner-type paths.
+
 - A lifted `try attempt ... else` uses the enclosing Result's nullable error type without requiring a typed intermediate Result. The generated error handler retains nested invariant checks, and its body still runs only when the attempt fails.
 
 - `try` preserves nested nullability when forwarding an error to the caller. It rejects losing a nested `?`, changing invariant error arguments and trusting unannotated Java elements without a check. Nullable error types, wildcard arguments, generic bounds and reordered error supertypes retain their intended meaning.

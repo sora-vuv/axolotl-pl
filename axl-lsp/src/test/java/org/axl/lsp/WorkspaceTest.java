@@ -540,16 +540,20 @@ class WorkspaceTest {
 
     @Test
     void keepsTheErrorsOfModulesThatAreFoundAgainUnchanged() throws Exception {
-        String main = open("Main.axl", "package app\n\nfn main() {\n    println(Lib.thrice(3))\n}\n");
-        workspace.saved(main);
-        assertEquals(List.of(3), errorLines(main));
+        // Rescans and asynchronous compilation results share the workspace's request thread.
+        workspace.submit(() -> {
+            String main = open("Main.axl", "package app\n\nfn main() {\n    println(Lib.thrice(3))\n}\n");
+            workspace.saved(main);
+            assertEquals(List.of(3), errorLines(main));
 
-        Path other = Files.createDirectories(project.resolve("src/other/axl"));
-        workspace.filesChanged(List.of(other));
-        assertEquals(List.of(3), errorLines(main));
-        Path description = Files.writeString(project.resolve("axl.json"), "{\"sourceRoots\": [\"src/main/axl\"]}");
-        workspace.filesChanged(List.of(description));
-        assertEquals(List.of(3), errorLines(main));
+            Path other = Files.createDirectories(project.resolve("src/other/axl"));
+            workspace.filesChanged(List.of(other));
+            assertEquals(List.of(3), errorLines(main));
+            Path description = Files.writeString(project.resolve("axl.json"), "{\"sourceRoots\": [\"src/main/axl\"]}");
+            workspace.filesChanged(List.of(description));
+            assertEquals(List.of(3), errorLines(main));
+            return null;
+        }).get(60, TimeUnit.SECONDS);
     }
 
     @Test

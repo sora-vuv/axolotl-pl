@@ -249,6 +249,24 @@ final class NullChecker implements TaskListener {
             return new Shape(nullable || other.nullable, fromJava || other.fromJava, merged);
         }
 
+        /** Positions that both expressions can still infer from a target. */
+        Shape and(Shape other) {
+            List<Shape> common = new ArrayList<>();
+            for (int i = 0; i < Math.max(args.size(), other.args.size()); i++) {
+                common.add(arg(i).and(other.arg(i)));
+            }
+            return new Shape(nullable && other.nullable, common);
+        }
+
+        /** Keep nullable requirements only where the value's type is already fixed. */
+        Shape fixedParts(Shape inferred) {
+            List<Shape> fixed = new ArrayList<>();
+            for (int i = 0; i < args.size(); i++) {
+                fixed.add(arg(i).fixedParts(inferred.arg(i)));
+            }
+            return new Shape(nullable && !inferred.nullable, fromJava, fixed);
+        }
+
         /** Whether a type argument that has no `?` in the declared shape may be null in this one. */
         boolean losesQuestionMark(Shape declared) {
             for (int i = 0; i < declared.args.size(); i++) {
@@ -1780,9 +1798,11 @@ final class NullChecker implements TaskListener {
             TypeMirror written = lambdaResultType(lambda);
             if (written != null) {
                 checkTypeArguments(result, written, Map.of(), "the result type of the lambda");
+                checkLambdaInvariance(result, written);
             }
             Origin origin = origin(result);
-            if (origin == Origin.NONE || passesOn(result, returned) || resultMayBeNull(lambda, iface, method, returned)) {
+            if (origin == Origin.NONE || passesOn(result, returned) || written != null && nullableAnnotated(written)
+                    || resultMayBeNull(lambda, iface, method, returned)) {
                 return;
             }
             TreePath parent = lambda.getParentPath();
@@ -1932,6 +1952,15 @@ final class NullChecker implements TaskListener {
         }
 
         private TypeMirror targetTypeArg(TreePath expression, int index) {
+            TypeMirror target = targetType(expression);
+            if (target instanceof DeclaredType declared && index < declared.getTypeArguments().size()) {
+                return declared.getTypeArguments().get(index);
+            }
+            return null;
+        }
+
+        /** A type written at a declaration, assignment, return, cast or concrete checked call parameter. */
+        private TypeMirror targetType(TreePath expression) {
             TreePath child = expression;
             TreePath parent = expression.getParentPath();
             // A branch of an `if` value goes where the whole value goes.
@@ -1954,14 +1983,37 @@ final class NullChecker implements TaskListener {
                 }
             } else if (parent.getLeaf() instanceof LambdaExpressionTree) {
                 target = lambdaResultType(parent);
+            } else if (parent.getLeaf() instanceof AssignmentTree assignment) {
+                target = typeOf(assignment.getVariable());
+            } else if (parent.getLeaf() instanceof TypeCastTree cast) {
+                target = trees.getTypeMirror(new TreePath(parent, cast.getType()));
             } else if (parent.getLeaf() instanceof VariableTree variable && !isVar(variable)) {
                 Element element = trees.getElement(parent);
                 target = element == null ? null : element.asType();
+            } else if (parent.getLeaf() instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
+                target = concreteParameterType(child, method, call.getArguments());
+            } else if (parent.getLeaf() instanceof NewClassTree created && element(created) instanceof ExecutableElement constructor) {
+                target = concreteParameterType(child, constructor, created.getArguments());
             }
-            if (target instanceof DeclaredType declared && index < declared.getTypeArguments().size()) {
-                return declared.getTypeArguments().get(index);
+            return target;
+        }
+
+        private TypeMirror concreteParameterType(TreePath argument, ExecutableElement method, List<? extends ExpressionTree> args) {
+            if (!generated(method) && !isNullMarked(method)) {
+                return null;
             }
-            return null;
+            int index = args.indexOf(argument.getLeaf());
+            TypeMirror target = index < 0 ? null : parameterType(method, index, args.size());
+            if (target != null && trees.getPath(method) == null) {
+                int parameter = Math.min(index, method.getParameters().size() - 1);
+                target = ClassfileTypes.parameter(method, parameter, types);
+            }
+            TypeMirror actual = trees.getTypeMirror(argument);
+            if (method.isVarArgs() && index >= method.getParameters().size() - 1
+                    && target instanceof ArrayType array && actual != null && actual.getKind() != TypeKind.ARRAY) {
+                target = array.getComponentType();
+            }
+            return concreteTypeArguments(target) ? target : null;
         }
 
         /**
@@ -1994,21 +2046,153 @@ final class NullChecker implements TaskListener {
         }
 
         /**
-         * What a lambda kept in a local of a written type returns. javac infers the types of other
-         * lambdas and drops the `?` of their type arguments, so those are unknown: null.
+         * The result of a callback whose functional type is explicit at its declaration, return or use.
+         * Unresolved generic call parameters stay unknown rather than fixing their inference here.
          */
         private TypeMirror lambdaResultType(TreePath lambda) {
-            TreePath parent = lambda.getParentPath();
-            while (parent.getLeaf() instanceof ParenthesizedTree) {
-                parent = parent.getParentPath();
-            }
-            if (!(parent.getLeaf() instanceof VariableTree variable) || isVar(variable)
-                    || !(trees.getElement(parent) instanceof VariableElement local)
-                    || !(local.asType() instanceof DeclaredType type) || !(type.asElement() instanceof TypeElement iface)
+            TypeMirror target = targetType(lambda);
+            if (!(target instanceof DeclaredType type) || !(type.asElement() instanceof TypeElement iface)
                     || functionalMethod(iface) == null) {
                 return null;
             }
-            return ((ExecutableType) types.asMemberOf(type, functionalMethod(iface))).getReturnType();
+            ExecutableElement sam = functionalMethod(iface);
+            TypeMirror returned = ((ExecutableType) types.asMemberOf(type, sam)).getReturnType();
+            TypeMirror template = ((ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), sam)).getReturnType();
+            if (template instanceof TypeVariable variable) {
+                int index = iface.getTypeParameters().indexOf(variable.asElement());
+                if (index >= 0 && index < type.getTypeArguments().size()
+                        && type.getTypeArguments().get(index) instanceof WildcardType wildcard && wildcard.getExtendsBound() != null) {
+                    return wildcard.getExtendsBound();
+                }
+            }
+            return returned;
+        }
+
+        /** An unresolved call type variable must still be inferred jointly with its callback. */
+        private static boolean concreteTypeArguments(TypeMirror type) {
+            if (type instanceof TypeVariable) {
+                return false;
+            }
+            if (type instanceof DeclaredType declared) {
+                return declared.getTypeArguments().stream().allMatch(argument -> concreteTypeArguments(argument));
+            }
+            if (type instanceof WildcardType wildcard) {
+                return concreteTypeArguments(wildcard.getExtendsBound()) && concreteTypeArguments(wildcard.getSuperBound());
+            }
+            return !(type instanceof ArrayType array) || concreteTypeArguments(array.getComponentType());
+        }
+
+        /** A fixed container cannot acquire nullable invariant arguments through a callback return. */
+        private void checkLambdaInvariance(ExpressionTree value, TypeMirror declared) {
+            ExpressionTree inner = unwrap(value);
+            if (inner instanceof ConditionalExpressionTree condition) {
+                checkLambdaInvariance(condition.getTrueExpression(), declared);
+                checkLambdaInvariance(condition.getFalseExpression(), declared);
+                return;
+            }
+            if (inner instanceof LambdaExpressionTree || inner instanceof MemberReferenceTree
+                    || inner.getKind() == Tree.Kind.NULL_LITERAL
+                    || !(declared instanceof DeclaredType type) || !(type.asElement() instanceof TypeElement owner)) {
+                return;
+            }
+            TypeMirror layout = declaredBound(typeOf(value));
+            Shape given = shapeAs(shape(value).or(shapeOf(layout, Map.of())), layout, owner);
+            Shape requirements = nullableRequirements(declared, shapeOf(declared, Map.of()));
+            if (!given.lacksQuestionMark(requirements, true)) {
+                return;
+            }
+            requirements = requirements.fixedParts(inferredParts(value, owner, 0));
+            if (given.lacksQuestionMark(requirements, true)) {
+                typedStores.add(value);
+                report(value, Origin.HIDDEN, false, "the lambda result changes nested type-argument nullability; "
+                        + "keep the same nullability or construct the declared result type explicitly");
+            }
+        }
+
+        /** Mark only generic positions that this expression can still infer from its context. */
+        private Shape inferredParts(ExpressionTree value, TypeElement target, int depth) {
+            if (depth > 100) {
+                return Shape.NONE;
+            }
+            ExpressionTree inner = unwrap(value);
+            if (inner instanceof ConditionalExpressionTree condition) {
+                if (unwrap(condition.getTrueExpression()).getKind() == Tree.Kind.NULL_LITERAL) {
+                    return inferredParts(condition.getFalseExpression(), target, depth + 1);
+                }
+                if (unwrap(condition.getFalseExpression()).getKind() == Tree.Kind.NULL_LITERAL) {
+                    return inferredParts(condition.getTrueExpression(), target, depth + 1);
+                }
+                return inferredParts(condition.getTrueExpression(), target, depth + 1)
+                        .and(inferredParts(condition.getFalseExpression(), target, depth + 1));
+            }
+            ExecutableElement method;
+            List<? extends ExpressionTree> args;
+            TypeMirror returned;
+            Set<Element> variables = new HashSet<>();
+            if (inner instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement callee) {
+                method = callee;
+                args = call.getArguments();
+                returned = method.getReturnType();
+            } else if (inner instanceof NewClassTree created && element(created) instanceof ExecutableElement constructor
+                    && constructor.getEnclosingElement() instanceof TypeElement owner) {
+                method = constructor;
+                args = created.getArguments();
+                returned = owner.asType();
+                if (created.getIdentifier() instanceof ParameterizedTypeTree parameterized && parameterized.getTypeArguments().isEmpty()) {
+                    variables.addAll(owner.getTypeParameters());
+                }
+            } else {
+                return Shape.NONE;
+            }
+            variables.addAll(method.getTypeParameters());
+            if (variables.isEmpty()) {
+                return Shape.NONE;
+            }
+            Map<Element, Shape> inferred = new HashMap<>();
+            for (int i = 0; i < args.size(); i++) {
+                ExpressionTree argument = args.get(i);
+                TypeMirror actual = declaredBound(typeOf(argument));
+                if (actual == null || actual.getKind() == TypeKind.NULL) {
+                    continue;
+                }
+                TypeMirror formal = parameterType(method, i, args.size());
+                if (formal == null) {
+                    continue;
+                }
+                if (method.isVarArgs() && i >= method.getParameters().size() - 1
+                        && formal instanceof ArrayType array && actual.getKind() != TypeKind.ARRAY) {
+                    formal = array.getComponentType();
+                }
+                TypeMirror view = formal instanceof DeclaredType ? formal : actual;
+                Shape parts = view instanceof DeclaredType type && type.asElement() instanceof TypeElement owner
+                        ? inferredParts(argument, owner, depth + 1) : Shape.NONE;
+                bindInferredParts(formal, parts, true, variables, inferred);
+            }
+            variables.forEach(variable -> inferred.putIfAbsent(variable, Shape.ANY));
+            Shape parts = shapeOf(returned, inferred);
+            TypeMirror layout = returned instanceof TypeVariable ? declaredBound(typeOf(value)) : returned;
+            return shapeAs(parts, layout, target);
+        }
+
+        /** Invariant argument positions constrain inference; bare T and ? extends T may widen T itself. */
+        private void bindInferredParts(TypeMirror formal, Shape parts, boolean rootFree, Set<Element> variables,
+                                       Map<Element, Shape> inferred) {
+            if (formal instanceof TypeVariable variable && variables.contains(variable.asElement())) {
+                Shape allowed = new Shape(rootFree || parts.nullable(), parts.args());
+                inferred.merge(variable.asElement(), allowed, Shape::and);
+            } else if (formal instanceof DeclaredType type) {
+                for (int i = 0; i < type.getTypeArguments().size(); i++) {
+                    bindInferredParts(type.getTypeArguments().get(i), parts.arg(i), false, variables, inferred);
+                }
+            } else if (formal instanceof WildcardType wildcard) {
+                if (wildcard.getExtendsBound() != null) {
+                    bindInferredParts(wildcard.getExtendsBound(), parts, true, variables, inferred);
+                } else if (wildcard.getSuperBound() != null) {
+                    bindInferredParts(wildcard.getSuperBound(), parts, false, variables, inferred);
+                }
+            } else if (formal instanceof ArrayType array) {
+                bindInferredParts(array.getComponentType(), parts.arg(0), false, variables, inferred);
+            }
         }
 
         private void checkArguments(ExecutableElement method, List<? extends ExpressionTree> args) {
