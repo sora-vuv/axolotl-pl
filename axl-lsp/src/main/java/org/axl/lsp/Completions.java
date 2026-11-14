@@ -117,7 +117,7 @@ final class Completions {
                     // The result type of a generic function says little on its own: `T?`.
                     item.setDetail(Hovers.signature(symbol.function()));
                 } else if (symbol.type() != null) {
-                    item.setDetail(Hovers.typeText(symbol.type()));
+                    item.setDetail(Symbols.resultCase(symbol) ? new Hovers(workspace).type(parsed, symbol) : Hovers.typeText(symbol.type()));
                 }
                 items.add(item);
             }

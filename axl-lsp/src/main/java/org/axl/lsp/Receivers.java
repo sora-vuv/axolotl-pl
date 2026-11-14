@@ -200,7 +200,7 @@ final class Receivers {
 
     /** The type of a local, a parameter or a value with a written type. */
     private static TypeMirror valueType(JavaModel java, SourceFile ast, Symbols.Symbol symbol) {
-        return symbol.type() != null ? java.typeOf(ast, symbol.type()) : java.typeOf(ast, symbol);
+        return java.valueType(ast, symbol);
     }
 
     /** The type of a top-level value or of a function's result, of this file or imported. */

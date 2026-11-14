@@ -273,7 +273,8 @@ final class Hovers {
             case FUNCTION -> signature(symbol.function());
             case VALUE -> "val " + symbol.name() + ": " + type(document, symbol);
             case IMPORTED_FUNCTION -> "import fn " + symbol.imported().name();
-            case IMPORTED_VALUE -> "import val " + symbol.imported().name();
+            case IMPORTED_VALUE -> "import val " + symbol.imported().name()
+                    + (Symbols.resultCase(symbol) ? ": " + type(document, symbol) : "");
             case TYPE -> {
                 // A class of the package is imported for its members written `Outer.Member`; show the class.
                 String name = symbol.imported().name();
@@ -302,13 +303,15 @@ final class Hovers {
                 .anyMatch(p -> p.isLate() && p.namePos().equals(symbol.pos()));
     }
 
-    private String type(Document document, Symbols.Symbol symbol) {
-        if (symbol.type() != null) {
+    String type(Document document, Symbols.Symbol symbol) {
+        if (symbol.type() != null && !Symbols.resultCase(symbol)) {
             return typeText(symbol.type());
         }
         JavaModel java = workspace.javaModel(document.module);
-        String text = JavaModel.display(java.typeOf(document.ast, symbol));
-        return !text.endsWith("?") && java.isNullable(document.ast, symbol) ? text + "?" : text;
+        String text = JavaModel.display(java.valueType(document.ast, symbol));
+        boolean nullable = !Symbols.resultCase(symbol) && java.isNullable(document.ast, symbol)
+                || symbol.origin() == Symbols.Origin.RESULT_COMPLEMENT && JavaModel.isNullable(java.typeOf(document.ast, symbol));
+        return !text.endsWith("?") && nullable ? text + "?" : text;
     }
 
     static String declaration(Decl decl) {

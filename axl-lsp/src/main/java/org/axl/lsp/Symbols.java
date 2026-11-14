@@ -28,11 +28,22 @@ final class Symbols {
         }
     }
 
-    /** How a symbol came to be: declared, a declared one read as the type a test narrowed it to, or the binding of a `when`. */
-    enum Origin { DECLARED, NARROWED, WHEN_BINDING }
+    /** A declaration, a positive type test, an opposite Result case awaiting Java type validation, or a `when` binding. */
+    enum Origin { DECLARED, NARROWED, RESULT_COMPLEMENT, WHEN_BINDING }
 
     /** A name a condition tests and the type it has where the condition has the outcome asked for. */
-    private record Test(String name, TypeRef type) {}
+    private record Test(String name, TypeRef type, boolean complement) {
+        Test(String name, TypeRef type) { this(name, type, false); }
+    }
+
+    static boolean resultCase(Symbol symbol) {
+        return symbol.origin() == Origin.RESULT_COMPLEMENT || symbol.origin() == Origin.NARROWED
+                && resultCase(symbol.type().name());
+    }
+
+    private static boolean resultCase(String name) {
+        return List.of("Ok", "Err", "axl.lang.Ok", "axl.lang.Err").contains(name);
+    }
 
     private Symbols() {}
 
@@ -352,9 +363,10 @@ final class Symbols {
             }
             if (i + 1 < statements.size() && before(statements.get(i + 1).pos(), pos)) {
                 // An `attempt` error name and the narrowing by a test in an expression hold only in their own statement.
-                out.subList(start, out.size()).removeIf(s -> s.kind() == Kind.PARAMETER || s.origin() == Origin.NARROWED);
+                out.subList(start, out.size()).removeIf(s -> s.kind() == Kind.PARAMETER
+                        || s.origin() == Origin.NARROWED || s.origin() == Origin.RESULT_COMPLEMENT);
                 if (stmt instanceof Stmt.If ifStmt && ifStmt.elseBranch() == null && leaves(ifStmt.then())) {
-                    tests(ifStmt.condition(), false).forEach(t -> narrow(t.name(), t.type(), out));
+                    tests(ifStmt.condition(), false).forEach(t -> narrow(t, out));
                 }
             }
         }
@@ -362,12 +374,15 @@ final class Symbols {
 
     /** The branch where the condition holds sees what it tests, the other branch what it rules out. */
     private static void ifStatement(Stmt.If ifStmt, Pos pos, Decl.Function fn, List<Symbol> out) {
-        expr(ifStmt.condition(), pos, fn, out);
+        // Short-circuit facts inside the condition do not describe the branch outcome.
+        if (before(pos, ifStmt.then().pos())) {
+            expr(ifStmt.condition(), pos, fn, out);
+        }
         if (inside(ifStmt.then(), pos)) {
-            tests(ifStmt.condition(), true).forEach(t -> narrow(t.name(), t.type(), out));
+            tests(ifStmt.condition(), true).forEach(t -> narrow(t, out));
             block(ifStmt.then(), pos, fn, out);
         } else if (ifStmt.elseBranch() != null && before(ifStmt.elseBranch().pos(), pos)) {
-            tests(ifStmt.condition(), false).forEach(t -> narrow(t.name(), t.type(), out));
+            tests(ifStmt.condition(), false).forEach(t -> narrow(t, out));
             statements(List.of(ifStmt.elseBranch()), pos, fn, out);
         }
     }
@@ -383,6 +398,10 @@ final class Symbols {
         return switch (condition) {
             case Expr.Paren p -> tests(p.inner(), holds);
             case Expr.Is is when is.negated() != holds && is.target() instanceof Expr.Name name -> List.of(new Test(name.name(), is.type()));
+            case Expr.Is is when is.target() instanceof Expr.Name name && resultCase(is.type().name()) -> {
+                String opposite = is.type().name().endsWith("Err") ? "axl.lang.Ok" : "axl.lang.Err";
+                yield List.of(new Test(name.name(), new TypeRef(is.type().pos(), opposite, List.of(), false, List.of()), true));
+            }
             case Expr.Unary u when u.op().equals("!") -> tests(u.operand(), !holds);
             case Expr.Binary b when b.op().equals(holds ? "&&" : "||") -> {
                 List<Test> both = new ArrayList<>(tests(b.left(), holds));
@@ -407,12 +426,20 @@ final class Symbols {
      * Where a test `x is T` holds, `x` reads as a T: the nearest visible `x` is shadowed by one with
      * that type. A `var` may change after the test and keeps its type.
      */
+    private static void narrow(Test test, List<Symbol> out) {
+        narrow(test.name(), test.type(), out, test.complement() ? Origin.RESULT_COMPLEMENT : Origin.NARROWED);
+    }
+
     private static void narrow(String name, TypeRef type, List<Symbol> out) {
+        narrow(name, type, out, Origin.NARROWED);
+    }
+
+    private static void narrow(String name, TypeRef type, List<Symbol> out, Origin origin) {
         for (int i = out.size() - 1; i >= 0; i--) {
             Symbol symbol = out.get(i);
             if (symbol.name().equals(name)) {
                 if (symbol.kind() != Kind.VARIABLE) {
-                    out.add(new Symbol(name, symbol.kind(), symbol.pos(), type, symbol.function(), symbol.imported(), Origin.NARROWED));
+                    out.add(new Symbol(name, symbol.kind(), symbol.pos(), type, symbol.function(), symbol.imported(), origin));
                 }
                 return;
             }
@@ -446,12 +473,15 @@ final class Symbols {
             case Expr.NotNull n -> expr(n.target(), pos, fn, out);
             case Expr.Unary u -> expr(u.operand(), pos, fn, out);
             case Expr.Binary b -> {
-                expr(b.left(), pos, fn, out);
-                boolean and = b.op().equals("&&");
-                if ((and || b.op().equals("||")) && before(start(b.right()), pos)) {
-                    tests(b.left(), and).forEach(t -> narrow(t.name(), t.type(), out));
+                if (!before(start(b.right()), pos)) {
+                    expr(b.left(), pos, fn, out);
+                } else {
+                    boolean and = b.op().equals("&&");
+                    if (and || b.op().equals("||")) {
+                        tests(b.left(), and).forEach(t -> narrow(t, out));
+                    }
+                    expr(b.right(), pos, fn, out);
                 }
-                expr(b.right(), pos, fn, out);
             }
             case Expr.Elvis e -> {
                 expr(e.left(), pos, fn, out);
@@ -459,12 +489,13 @@ final class Symbols {
             }
             case Expr.Is i -> expr(i.target(), pos, fn, out);
             case Expr.Conditional c -> {
-                expr(c.condition(), pos, fn, out);
-                if (before(start(c.then()), pos)) {
-                    tests(c.condition(), !before(start(c.otherwise()), pos)).forEach(t -> narrow(t.name(), t.type(), out));
+                if (!before(start(c.then()), pos)) {
+                    expr(c.condition(), pos, fn, out);
+                } else {
+                    boolean thenBranch = !before(start(c.otherwise()), pos);
+                    tests(c.condition(), thenBranch).forEach(t -> narrow(t, out));
+                    expr(thenBranch ? c.then() : c.otherwise(), pos, fn, out);
                 }
-                expr(c.then(), pos, fn, out);
-                expr(c.otherwise(), pos, fn, out);
             }
             case Expr.Throw t -> expr(t.value(), pos, fn, out);
             case Expr.When w -> {

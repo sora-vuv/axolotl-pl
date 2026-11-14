@@ -271,6 +271,144 @@ class LanguageServerTest {
     }
 
     @Test
+    void hoverAndCompletionKnowResultCasesAfterCompoundGuard() throws Exception {
+        String text = """
+                package app
+                fn sum(a: Result<Int, String>, b: Result<Int, String>, stop: Boolean) -> Int {
+                    if (a is Err || b is Err || stop) { return 0 }
+                    return a.value + b.value
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        String found = hover(3, 11);
+        assertTrue(found.lines().anyMatch("a: Ok<Int, String>"::equals), found);
+        List<String> members = complete(3, 13).stream().map(CompletionItem::getInsertText).toList();
+        assertTrue(members.contains("value"), members.toString());
+        assertFalse(members.contains("error"), members.toString());
+    }
+
+    @Test
+    void resultViewsKeepInferredAndNullablePayloadTypes() throws Exception {
+        String text = """
+                package app
+                fn source() -> Result<String?, Int?> = Ok(null)
+                fn sample() {
+                    val r = source()
+                    if (r is Err) { return }
+                    println("keep the fact across statements")
+                    println(r.value)
+                }
+                fn errors(r: Result<String?, Int?>) {
+                    if (!(r is Ok)) { println(r.error) }
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value", "val r: Ok<String?, Int?>");
+        assertHoverType(text, "r.error", "r: Err<String?, Int?>");
+        assertMembers(text, "r.value", "value", "error");
+        assertMembers(text, "r.error", "error", "value");
+    }
+
+    @Test
+    void resultViewsFollowShortCircuitBranchesWithoutLeaking() throws Exception {
+        String text = """
+                package app
+                fn sample(r: Result<Int, String>, flag: Boolean) {
+                    if (r is Err || r.value < 0) { println("stop") }
+                    if (r !is Err && r.value > 0) { println(r.value) }
+                    println(r.toString())
+                    if (r is Ok || flag) { println(r.toString()) }
+                    if ((r is Err || flag) && r.toString().isEmpty()) { return }
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "r.value", "r: Ok<Int, String>");
+        assertHoverType(text, "r.value >", "r: Ok<Int, String>");
+        assertHoverType(text, "r.toString", "r: Result<Int, String>");
+        assertHoverType(text, "r.toString()) }", "r: Result<Int, String>");
+        assertMembers(text, "r.toString", "toString", "value");
+        assertHoverType(text, "r.toString().isEmpty", "r: Result<Int, String>");
+    }
+
+    @Test
+    void resultComplementDoesNotInventCasesForObjectOrMutableNames() throws Exception {
+        String text = """
+                package app
+                fn sample(x: Object, input: Result<Int, String>, nullable: Result<Int, String>?) {
+                    if (x is Err) { return }
+                    println(x.toString())
+                    var r = input
+                    if (r is Err) { return }
+                    println(r.toString())
+                    if (nullable is Err) { return }
+                    println(nullable.toString())
+                }
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "x.toString", "x: Object");
+        assertHoverType(text, "r.toString", "var r: Result<Int, String>");
+        assertHoverType(text, "nullable.toString", "nullable: Ok<Int, String>?");
+        assertMembers(text, "x.toString", "toString", "value");
+        assertMembers(text, "r.toString", "toString", "value");
+    }
+
+    @Test
+    void resultViewsCoverValuesPropertiesAndConditionalExpressions() throws Exception {
+        Files.writeString(project.resolve("src/main/axl/util/Parse.axl"), """
+                package util
+                val shared: Result<String?, Int> = Ok(null)
+                """);
+        String text = """
+                package app
+                import val util.Parse.shared
+                val top: Result<String, Int> = Ok("top")
+                class Box(val result: Result<String, Int>) {
+                    fn read() -> String {
+                        if (result is Err) { return "error" }
+                        return result.value
+                    }
+                }
+                fn sample(flag: Boolean) {
+                    if (top is Err || shared is Err) { return }
+                    println(top.value)
+                    println(shared.value)
+                }
+                fn choice(r: Result<Int, String>, flag: Boolean) -> String =
+                    if (r is Ok || flag) r.toString() else r.error
+                """;
+        open(text);
+        diagnosticsWhere(d -> true);
+        assertHoverType(text, "result.value", "val result: Ok<String, Int>");
+        assertHoverType(text, "top.value", "val top: Ok<String, Int>");
+        assertHoverType(text, "shared.value", "import val util.Parse.shared: Ok<String?, Int>");
+        assertHoverType(text, "r.toString", "r: Result<Int, String>");
+        assertHoverType(text, "r.error", "r: Err<Int, String>");
+        assertMembers(text, "shared.value", "value", "error");
+    }
+
+    private void assertHoverType(String text, String marker, String expected) throws Exception {
+        int offset = text.indexOf(marker);
+        assertTrue(offset >= 0, marker);
+        int line = (int) text.substring(0, offset).chars().filter(c -> c == '\n').count();
+        int column = offset - text.lastIndexOf('\n', offset) - 1;
+        String found = hover(line, column);
+        assertTrue(found.lines().anyMatch(expected::equals), found);
+    }
+
+    private void assertMembers(String text, String marker, String present, String absent) throws Exception {
+        int offset = text.indexOf(marker) + marker.indexOf('.') + 1;
+        int line = (int) text.substring(0, offset).chars().filter(c -> c == '\n').count();
+        int column = offset - text.lastIndexOf('\n', offset) - 1;
+        List<String> names = complete(line, column).stream().map(CompletionItem::getInsertText).toList();
+        assertTrue(names.contains(present), names.toString());
+        assertFalse(names.contains(absent), names.toString());
+    }
+
+    @Test
     void hoverKeepsUnicodeEscapeExamplesDistinctFromHtmlEntities() throws Exception {
         String slash = String.valueOf((char) 92);
         String text = "package app\n/** Examples {@code " + slash + "u0041}, {@code " + slash.repeat(2)

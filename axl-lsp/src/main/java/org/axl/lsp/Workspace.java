@@ -636,10 +636,10 @@ final class Workspace {
     /** The type of a name visible at a position, as Axolotl writes it without type arguments; null if unknown. */
     String typeName(Document document, Pos pos, String name) {
         Symbols.Symbol symbol = Symbols.lookup(document.ast, pos, name);
-        if (symbol == null || symbol.type() != null) {
+        if (symbol == null || symbol.type() != null && !Symbols.resultCase(symbol)) {
             return symbol == null ? null : symbol.type().name();
         }
-        return JavaModel.axlName(javaModel(document.module).typeOf(document.ast, symbol));
+        return JavaModel.axlName(javaModel(document.module).valueType(document.ast, symbol));
     }
 
     /** Every .axl file of a module, open ones with their unsaved text. */

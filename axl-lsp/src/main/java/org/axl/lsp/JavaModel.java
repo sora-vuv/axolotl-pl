@@ -340,14 +340,38 @@ final class JavaModel {
         task.analyze(classes);
     }
 
-    /** The type javac gives a value, parameter or local whose type is not written; null if unknown. */
+    /** The original declaration type javac gives a value, parameter or local; null if unknown. */
     TypeMirror typeOf(SourceFile file, Symbols.Symbol symbol) {
-        if (symbol.kind() == Symbols.Kind.VALUE) {
-            TypeElement owner = resolveType(file, file.className());
+        if (symbol.kind() == Symbols.Kind.VALUE || symbol.kind() == Symbols.Kind.IMPORTED_VALUE) {
+            String enclosing = Symbols.enclosingClass(file, symbol.pos());
+            String ownerName = enclosing == null ? file.className() : enclosing;
+            if (symbol.imported() != null) {
+                String imported = symbol.imported().name();
+                ownerName = imported.substring(0, imported.lastIndexOf('.'));
+            }
+            TypeElement owner = resolveType(file, ownerName);
             return owner == null ? null : memberType(owner.asType(), symbol.name(), null);
         }
         TreePath path = localPath(file, symbol);
         return path == null ? null : trees.getTypeMirror(path);
+    }
+
+    /** The visible Result case retains the original payload types, including their null annotations. */
+    TypeMirror valueType(SourceFile file, Symbols.Symbol symbol) {
+        if (!Symbols.resultCase(symbol)) {
+            return symbol.type() == null ? typeOf(file, symbol) : typeOf(file, symbol.type());
+        }
+        TypeMirror original = typeOf(file, symbol);
+        TypeMirror bound = original instanceof TypeVariable variable ? variable.getUpperBound() : original;
+        TypeElement result = type("axl.lang.Result");
+        DeclaredType parent = bound instanceof DeclaredType declared && result != null ? asSuper(declared, result) : null;
+        if (parent == null) {
+            // Ruling out Err on Object does not prove Ok.
+            return symbol.origin() == Symbols.Origin.RESULT_COMPLEMENT ? original : typeOf(file, symbol.type());
+        }
+        TypeElement target = resolveType(file, symbol.type());
+        return target == null || parent.getTypeArguments().size() != 2 ? original
+                : types.getDeclaredType(target, parent.getTypeArguments().toArray(TypeMirror[]::new));
     }
 
     /** Whether a local without a written type holds the result of a method whose result may be null. */

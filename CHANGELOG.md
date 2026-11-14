@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- LSP hover and completion follow implicit opposite `Result` cases through Boolean guards and early returns, retaining inferred generic arguments and nullable payload types. Facts inside short-circuit conditions stay within the appropriate branch, including conditional expressions. Mutable names keep their original types, and excluding `Err` from `Object` does not invent an `Ok` type.
+
 - A generic `?:` in a typed local/field initializer or return uses the written result type for an empty factory fallback. `ArrayList<String>? ?: List.of()` now fits `List<String>` instead of forcing the fallback to be an `ArrayList`. The null checker follows the elements of both alternatives through that type, also with `--no-null-checks`, so a witness cannot erase nullable elements. Lazy evaluation is retained. The shortest-path application that exposed this is retained under `audits/` with an independent Python oracle.
 - Without a written result type, `?:` can use a known Java factory's result supertype: `ArrayList<String>? ?: List.of()` also works in assignments, function arguments and inferred locals. Generic inheritance mappings retain the element types and their nullness. Ambiguous member targets and unknown or raw inheritance mappings retain the earlier inference rules.
 - Audits: a retained JDK HTTP counter service exercises virtual-thread handlers, concurrent map initialization and checked resource handling. An independent client checks 340 local responses, racing increments, key lifecycles, error contracts and clean shutdown; it is replayed with the other application audits.

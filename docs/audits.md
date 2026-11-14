@@ -295,3 +295,31 @@ The process audit uses controlled JDK children, without shell execution or
 descendants. Its optional `--processes` verifier is validated on Linux and uses
 POSIX groups; it does not establish arbitrary-command or partial-output timeout
 semantics on every operating system.
+
+
+## Round 77: editor consistency for Result guards
+
+A real LSP protocol regression reproduced the gap left by round 76: after
+`if (a is Err || b is Err) { return 0 }`, hover still displayed `Result` and
+completion did not offer the successful case's payload. The server now derives
+opposite cases through the existing Boolean fact rules. Before accepting a
+complement it checks the original Java model type is a `Result`, preserving its
+generic arguments and payload null annotations rather than using a raw case.
+
+Five protocol regressions cover compound early returns, facts retained across
+statements, inferred locals, nullable payloads/receivers, negation, short-circuit
+operands, conditional expressions, top-level/imported values and class
+properties. Mutable names retain their declared/inferred type. Excluding `Err`
+from an `Object` does not prove `Ok`, and an unjustified true `||` branch keeps
+`Result`. Narrowed imported values retain their import path in hover.
+
+The branch tests exposed a second issue: facts valid only inside the right-hand
+operand of a condition leaked into its body. Statement and expression branches
+now derive facts from the condition's actual outcome instead. These changes
+concern editor type views; generated Java, runtime and language rules are
+unchanged. Nullable receiver views remain conservative; this round does not add
+general null-test flow inference to LSP.
+
+Validation: the full local `check` completed successfully (111 tasks), including
+740 conformance cases and all 267 LSP tests (28 real-protocol tests). The strict
+MkDocs build also passed.
