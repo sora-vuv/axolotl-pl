@@ -36,6 +36,16 @@ result contract. An explicit `@NonNull T` input remains non-null even when T is
 inferred from a nullable argument. Reassigned callbacks keep their existing
 checking path; an unknown Java input is not proof that a callback accepts null.
 
+Concrete functional parameters of Axolotl and null-marked Java calls also check
+stored callback inputs: a callback whose Java input has unknown nullness cannot
+be passed to a consumer that may call it with null. Nullable input roots are
+checked separately from invariant nested type arguments. The nullable-accepting
+JDK factories `Comparator.nullsFirst`, `Comparator.nullsLast` and
+`Predicate.isEqual` have explicit input models. `Function.identity` and
+`UnaryOperator.identity` additionally keep input and result qualifiers coupled.
+These facts follow non-null assertions and stable local aliases; wildcard input
+contracts retain their existing checking path.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

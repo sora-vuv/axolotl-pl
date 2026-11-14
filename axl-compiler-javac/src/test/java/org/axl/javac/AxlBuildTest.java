@@ -19,6 +19,132 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void concreteCallbackConsumersRequireAcceptedInputs(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.List;
+                import java.util.function.Function;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.NullUnmarked;
+                import org.jspecify.annotations.NonNull;
+                import org.jspecify.annotations.Nullable;
+                @NullMarked public class CallbackApi {
+                    public static <T extends @Nullable Object> Function<@Nullable String,T> nullable(T value) { return ignored -> value; }
+                    public static <T extends @Nullable Object> Function<@NonNull String,T> nonnull(T value) { return text -> { text.trim(); return value; }; }
+                    public static <T extends @Nullable Object> Function<@NonNull T,String> nnT(T ignored) { return value -> value.toString(); }
+                    public static <T extends @Nullable Object> Function<List<@Nullable String>,T> nested(T value) { return ignored -> value; }
+                    public static <T extends @Nullable Object> Function<@Nullable String,@Nullable T> result(T value) { return ignored -> null; }
+                    @NullUnmarked public static <T> java.util.function.Predicate<String> predicate(T ignored) { return text -> text.trim().isEmpty(); }
+                    @NullUnmarked public static <T> java.util.function.Consumer<String> consumer(T ignored) { return text -> text.trim(); }
+                    @NullUnmarked public static <T> java.util.function.ToIntFunction<String> toInt(T ignored) { return text -> text.length(); }
+                    @NullUnmarked public static <T> Function<String,T> unknown(T value) { return text -> { text.trim(); return value; }; }
+                    @NullUnmarked public static <T> Function<@Nullable String,T> explicit(T value) { return ignored -> value; }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"unknown_direct", "AXL102", "return take(CallbackApi.unknown(\"x\")!!)"},
+                new String[] {"unknown_alias", "AXL102", "val cb = CallbackApi.unknown(\"x\")!!; val alias = cb; return take(alias)"},
+                new String[] {"nonnull_direct", "AXL102", "return take(CallbackApi.nonnull(\"x\")!!)"},
+                new String[] {"unknown_conditional", "AXL102", "val cb = CallbackApi.unknown(\"x\")!!; return take(if (flag) cb else ({ item -> \"safe\" }))"},
+                new String[] {"unknown_nonnull", "AXL104", "return takeNonNull(CallbackApi.unknown(\"x\")!!)"},
+                new String[] {"nonnull_nonnull", "ok", "return takeNonNull(CallbackApi.nonnull(\"x\")!!)"},
+                new String[] {"nullable_direct", "ok", "return take(CallbackApi.nullable(\"x\")!!)"},
+                new String[] {"nullable_alias", "ok", "val cb = CallbackApi.nullable(\"x\")!!; val alias = cb; return take(alias)"},
+                new String[] {"explicit_unmarked", "ok", "return take(CallbackApi.explicit(\"x\")!!)"},
+                new String[] {"nested", "ok", "return takeNested(CallbackApi.nested(\"x\")!!)"},
+                new String[] {"identity_nullable", "ok", "return identityNullable(Function.identity())"},
+                new String[] {"identity_nonnull", "AXL102", "return take(Function.identity())"},
+                new String[] {"identity_alias_nullable", "own_ok", "val cb = Function.identity(); val alias = cb; return objectNullable(alias)"},
+                new String[] {"identity_alias_nonnull", "AXL102", "val cb = Function.identity(); val alias = cb; return objectStrict(alias)"},
+                new String[] {"unary_nullable", "ok", "return unaryNullable(UnaryOperator.identity())"},
+                new String[] {"unary_nonnull", "ok", "return unaryStrict(UnaryOperator.identity())"},
+                new String[] {"first", "ok", "return compare(Comparator.nullsFirst(Comparator.naturalOrder()))"},
+                new String[] {"last", "ok", "return compare(Comparator.nullsLast(Comparator.naturalOrder()))"},
+                new String[] {"first_alias", "own_ok", "val order: Comparator<String> = Comparator.naturalOrder(); val cb = Comparator.nullsFirst(order); return compare(cb)"},
+                new String[] {"natural", "AXL102", "return compare(Comparator.naturalOrder())"},
+                new String[] {"reverse", "AXL102", "return compare(Comparator.reverseOrder())"},
+                new String[] {"first_typed_alias", "own_ok", "val cb: Comparator<String> = Comparator.nullsFirst(Comparator.naturalOrder()); val alias = cb; return compare(alias)"},
+                new String[] {"first_conditional_alias", "own_ok", "val order: Comparator<String> = Comparator.naturalOrder(); val cb = if (flag) Comparator.nullsFirst(order) else Comparator.nullsLast(order); return compare(cb)"},
+                new String[] {"mixed_conditional_alias", "AXL102", "val order: Comparator<String> = Comparator.naturalOrder(); val cb = if (flag) Comparator.nullsFirst(order) else order; return compare(cb)"},
+                new String[] {"equal", "ok", "return equal(Predicate.isEqual(\"x\"))"},
+                new String[] {"equal_null", "ok", "return equal(Predicate.isEqual(null))"},
+                new String[] {"equal_nested", "ok", "return equalNested(Predicate.isEqual(List.of(\"x\")))"},
+                new String[] {"identity_nested", "ok", "return identityNested(Function.identity())"},
+                new String[] {"identity_nested_loss", "AXL102", "return identityNestedLoss(Function.identity())"},
+                new String[] {"identity_nested_reverse", "AXL102", "return identityNestedReverse(Function.identity())"},
+                new String[] {"predicate_unknown", "AXL102", "return takePredicate(CallbackApi.predicate(\"x\")!!)"},
+                new String[] {"consumer_unknown", "AXL102", "return takeConsumer(CallbackApi.consumer(\"x\")!!)"},
+                new String[] {"to_int_unknown", "AXL102", "return takeToInt(CallbackApi.toInt(\"x\")!!)"},
+                new String[] {"not_equal", "ok", "return equal(Predicate.not(Predicate.isEqual(\"x\")))"},
+                new String[] {"negate_equal", "ok", "val cb: Predicate<String> = Predicate.isEqual(\"x\"); return equal(cb.negate())"},
+                new String[] {"first_reversed", "ok", "val order: Comparator<String> = Comparator.naturalOrder(); val cb = Comparator.nullsFirst(order); return compare(cb.reversed())"},
+                new String[] {"first_reverse_order", "ok", "val order: Comparator<String> = Comparator.naturalOrder(); val cb = Comparator.nullsFirst(order); return compare(Collections.reverseOrder(cb))"},
+                new String[] {"fresh_lambda", "ok", "return take({ item -> \"safe\" })"});
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.CallbackApi
+                        import java.util.List
+                        import java.util.Collections
+                        import java.util.Comparator
+                        import java.util.function.Function
+                        import java.util.function.Consumer
+                        import java.util.function.ToIntFunction
+                        import java.util.function.Predicate
+                        import java.util.function.UnaryOperator
+                        fn take(callback: Function<String?, String>) -> String = callback.apply(null)!!
+                        fn takeNonNull(callback: Function<String, String>) -> String = callback.apply("x")!!
+                        fn takeNested(callback: Function<List<String?>, String>) -> String = callback.apply(List.of())!!
+                        fn identityNullable(callback: Function<String?, String?>) -> String = callback.apply(null) ?: "safe"
+                        fn unaryNullable(callback: UnaryOperator<String?>) -> String = callback.apply(null) ?: "safe"
+                        fn unaryStrict(callback: UnaryOperator<String>) -> String = callback.apply("x")!!
+                        fn compare(callback: Comparator<String?>) -> String = String.valueOf(callback.compare(null, null))
+                        fn objectNullable(callback: Function<Object?, Object?>) -> String = callback.apply(null)?.toString() ?: "safe"
+                        fn objectStrict(callback: Function<Object?, Object>) -> String = callback.apply(null)!!.toString()
+                        fn equal(callback: Predicate<String?>) -> String = String.valueOf(callback.test(null))
+                        fn equalNested(callback: Predicate<List<String?>>) -> String = String.valueOf(callback.test(List.of()))
+                        fn identityNested(callback: Function<List<String?>, List<String?>>) -> String = String.valueOf(callback.apply(List.of())!!.isEmpty())
+                        fn identityNestedLoss(callback: Function<List<String?>, List<String>>) -> String = String.valueOf(callback.apply(List.of())!!.isEmpty())
+                        fn identityNestedReverse(callback: Function<List<String>, List<String?>>) -> String = String.valueOf(callback.apply(List.of())!!.isEmpty())
+                        fn takePredicate(callback: Predicate<String?>) -> String = String.valueOf(callback.test(null))
+                        fn takeConsumer(callback: Consumer<String?>) -> String { callback.accept(null); return "used" }
+                        fn takeToInt(callback: ToIntFunction<String?>) -> String = String.valueOf(callback.applyAsInt(null))
+                        fn value(flag: Boolean) -> String {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (test[1].equals("own_ok") && nullAway) {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.message().contains("type mismatch")),
+                            test[0] + ": " + result.diagnostics());
+                } else if (test[1].equals("ok") || test[1].equals("own_ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1])
+                            || nullAway && d.code().name().equals("JAVAC"))), test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void inferredCallbackContractsKeepBinaryQualifiersAtCreation(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("CallbackApi.java");

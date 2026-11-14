@@ -637,6 +637,9 @@ final class NullChecker implements TaskListener {
         private final Map<Element, ExpressionTree> initializers = new HashMap<>();
         // Callback contracts at creation time, separate from the general value-flow shapes.
         private final Map<Element, Shape> callbackShapes = new HashMap<>();
+        private final Map<Element, CallbackModel> callbackModels = new HashMap<>();
+
+        private enum CallbackModel { NONE, NULL_ACCEPTING, EQUALITY, IDENTITY }
         // `val` locals that hold a collection of `List.of` and the like.
         private final Set<Element> immutableLocals = new HashSet<>();
         // The receivers of the `val` properties narrowed as `a.b`, by property.
@@ -732,6 +735,11 @@ final class NullChecker implements TaskListener {
                 checkTypeArguments(init, element.asType(), Map.of(), "`" + element.getSimpleName() + "`");
             } else if (element.getKind() == ElementKind.FIELD) {
                 checkProperty(init, element);
+            }
+            if (element.getKind() == ElementKind.LOCAL_VARIABLE && !reassigned.contains(element)
+                    && declaredBound(element.asType()) instanceof DeclaredType functional
+                    && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
+                callbackModels.put(element, callbackModel(init));
             }
             return null;
         }
@@ -1408,7 +1416,6 @@ final class NullChecker implements TaskListener {
         private void checkStoredCallbacks(ExecutableElement method, List<? extends ExpressionTree> arguments) {
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
             if (method.getEnclosingElement() instanceof TypeElement owner) { variables.addAll(owner.getTypeParameters()); }
-            if (variables.isEmpty()) { return; }
             for (int i = 0; i < arguments.size(); i++) {
                 TypeMirror parameter = elementParameterType(method, i, arguments);
                 if (!(parameter instanceof DeclaredType formal) || !(formal.asElement() instanceof TypeElement iface)
@@ -1417,6 +1424,94 @@ final class NullChecker implements TaskListener {
                 if (dependsOnCallVariables(sam.getReturnType(), variables)
                         || sam.getParameterTypes().stream().anyMatch(input -> dependsOnCallVariables(input, variables))) {
                     checkStoredCallback(unwrap(arguments.get(i)));
+                } else if (isAxolotlCode(method) && !openFunctionalInput(formal, Map.of())) {
+                    checkConcreteCallbackInputs(arguments.get(i), formal);
+                }
+            }
+        }
+
+        /** Factory behavior is separate from the invariant type arguments of the callback object. */
+        private CallbackModel callbackModel(ExpressionTree expression) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof IdentifierTree) { return callbackModels.getOrDefault(element(value), CallbackModel.NONE); }
+            if (value instanceof ConditionalExpressionTree condition) {
+                CallbackModel left = callbackModel(condition.getTrueExpression());
+                return left == callbackModel(condition.getFalseExpression()) ? left : CallbackModel.NONE;
+            }
+            if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
+                if (isRequireNonNull(method) && !call.getArguments().isEmpty()) { return callbackModel(call.getArguments().getFirst()); }
+                String owner = ((TypeElement) method.getEnclosingElement()).getQualifiedName().toString();
+                String name = method.getSimpleName().toString();
+                if (owner.equals("java.util.Comparator") && (name.equals("nullsFirst") || name.equals("nullsLast"))) {
+                    return CallbackModel.NULL_ACCEPTING;
+                }
+                if (owner.equals("java.util.function.Predicate") && name.equals("not") && call.getArguments().size() == 1
+                        && callbackModel(call.getArguments().getFirst()) == CallbackModel.EQUALITY) { return CallbackModel.EQUALITY; }
+                if (call.getMethodSelect() instanceof MemberSelectTree select) {
+                    CallbackModel receiver = callbackModel(select.getExpression());
+                    if (owner.equals("java.util.function.Predicate") && name.equals("negate") && receiver == CallbackModel.EQUALITY) {
+                        return receiver;
+                    }
+                    if (owner.equals("java.util.Comparator") && name.equals("reversed") && receiver == CallbackModel.NULL_ACCEPTING) {
+                        return receiver;
+                    }
+                }
+                if (owner.equals("java.util.Collections") && name.equals("reverseOrder") && call.getArguments().size() == 1
+                        && callbackModel(call.getArguments().getFirst()) == CallbackModel.NULL_ACCEPTING) { return CallbackModel.NULL_ACCEPTING; }
+                if (owner.equals("java.util.function.Predicate") && name.equals("isEqual")) { return CallbackModel.EQUALITY; }
+                if ((owner.equals("java.util.function.Function") || owner.equals("java.util.function.UnaryOperator")) && name.equals("identity")) { return CallbackModel.IDENTITY; }
+            }
+            return CallbackModel.NONE;
+        }
+
+        /** A concrete consumer may call with null; an unknown Java input is no proof of acceptance. */
+        private void checkConcreteCallbackInputs(ExpressionTree expression, DeclaredType formal) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                inBranch(condition.getCondition(), true, () -> { checkConcreteCallbackInputs(condition.getTrueExpression(), formal); return null; });
+                inBranch(condition.getCondition(), false, () -> { checkConcreteCallbackInputs(condition.getFalseExpression(), formal); return null; });
+                return;
+            }
+            if (callbackExpression(value) || !(declaredBound(typeOf(value)) instanceof DeclaredType functional)
+                    || !(formal.asElement() instanceof TypeElement iface)) { return; }
+            DeclaredType viewed = asSuper(functional, iface);
+            if (viewed == null) { return; }
+            ExecutableType expectedSam = (ExecutableType) types.asMemberOf(formal, functionalMethod(iface));
+            ExecutableType actualSam = (ExecutableType) types.asMemberOf(viewed, functionalMethod(iface));
+            Shape functionShape = shapeAs(callbackValueShape(value), functional, iface);
+            List<Shape> given = parameterShapes(iface.asType(), typeBindings(iface, functionShape));
+            List<Shape> required = parameterShapes(formal, Map.of());
+            CallbackModel model = callbackModel(value);
+            for (int i = 0; i < required.size() && i < given.size(); i++) {
+                TypeMirror layout = expectedSam.getParameterTypes().get(i);
+                if (layout instanceof WildcardType || captured(layout)) { continue; }
+                Shape actual = given.get(i);
+                if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
+                    TypeMirror input = declaredBound(actualSam.getParameterTypes().get(i));
+                    if (asSuper(input, owner) == null) { continue; }
+                    Shape projected = shapeAs(actual, input, owner);
+                    actual = new Shape(actual.nullable(), actual.fromJava(), projected.args());
+                }
+                if (model == CallbackModel.IDENTITY || model == CallbackModel.EQUALITY) { actual = required.get(i); }
+                boolean acceptsNull = actual.nullable() || model != CallbackModel.NONE;
+                Shape returned = shapeOf(expectedSam.getReturnType(), Map.of());
+                Shape identityInput = required.get(i);
+                if (declaredBound(expectedSam.getReturnType()) instanceof DeclaredType target
+                        && target.asElement() instanceof TypeElement owner
+                        && asSuper(declaredBound(layout), owner) != null) {
+                    Shape projected = shapeAs(identityInput, declaredBound(layout), owner);
+                    identityInput = new Shape(identityInput.nullable(), identityInput.fromJava(), projected.args());
+                }
+                boolean identityResult = model == CallbackModel.IDENTITY
+                        && (identityInput.nullable() && !returned.nullable()
+                        || identityInput.losesQuestionMark(returned) || identityInput.lacksQuestionMark(returned)
+                        || identityInput.losesJavaArgument(returned));
+                if (required.get(i).nullable() && !acceptsNull || identityResult
+                        || actual.losesQuestionMark(required.get(i)) || actual.lacksQuestionMark(required.get(i))
+                        || actual.losesJavaArgument(required.get(i))) {
+                    report(value, Origin.HIDDEN, false, "the stored callback cannot accept the consumer's input nullability; "
+                            + "keep compatible callback input types");
+                    return;
                 }
             }
         }

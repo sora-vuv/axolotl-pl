@@ -1309,3 +1309,69 @@ interrupted and is not counted as a successful run. All eight application audits
 passed under `round97-retained-applications`; MkDocs strict build passed. Astra
 approved the scoped creation-time snapshot implementation after the material
 findings above were resolved. No hosted CI result is claimed.
+
+## Round 98: concrete callback consumer inputs
+
+A generic unannotated Java factory could return `Function<String,T>` whose
+implementation dereferenced its input. Passing its asserted result directly to
+an Axolotl `Function<String?,String>` consumer compiled in both checker modes
+and threw NPE. The existing stored-callback gate only checked SAM contracts
+containing the callee's or owner's type variables. A concrete formal SAM needs
+an input check as well.
+
+The additional path checks fixed functional parameters of Axolotl and null-marked
+Java consumers, including constructors. It checks each conditional branch and
+projects inherited SAM input layouts. A nullable consumer input requires proof
+that the callback accepts null; unknown Java qualifiers are not such proof.
+Input roots are contravariant, while nested mutable type arguments stay
+invariant. The previous dependent-generic joint input/result checker is retained;
+open wildcard/captured inputs keep their existing path.
+
+Factory behavior is kept separate from callback object type arguments.
+`Comparator.nullsFirst` and `nullsLast` accept null input roots, but do not erase
+nested input qualifiers. `Function.identity` and `UnaryOperator.identity` return
+their input, so permitting null also requires a nullable result and compatible
+nested input/result qualifiers. Exact `Predicate.isEqual` accepts any input via
+Object equality. Exact predicate negation and comparator reversal preserve those
+facts; unrelated transformations do not inherit them. Astra found this safe JDK case was falsely rejected by the
+first prototype; its dedicated model and regression cases fix that rejection.
+Model facts follow assertions, stable typed/inferred local aliases and
+conditionals only when both branches have the same model. Reassigned locals do
+not receive a creation-time model.
+
+The new actual-JAR matrix runs 38 cases/76 builds, bringing the focused
+callback/Result matrices to 955 builds. It includes unknown and annotated Function factories,
+Predicate, Consumer and ToIntFunction inputs, safe nullable callbacks, JDK
+identity coupling, nullable comparator factories, strict natural/reverse order,
+conditional and typed aliases, nested qualifiers and fresh lambdas. Default
+NullAway still rejects previously unsupported inferred/typed factory-alias
+contexts that the supplemental checker accepts; those controls are explicit,
+not presented as newly supported default programs. The runtime fixture checks
+six lines including nested identity and comparator ordering.
+
+Astra independently compared frozen round 97 and the prototype, reproduced the
+runtime failures with real jars, and identified the Predicate.isEqual regression.
+The review also confirmed the pre-existing wildcard consumer gap remains out of
+scope. Direct Astra is used because Claude Code integration is unavailable.
+
+Final independent Astra review approved NullChecker blob
+`33cdfdf64c7eb935380165d119c18f7511e90e2b` after 38 additional compile
+probes and 12 exact-output runtime checks. Original Function, constructor,
+Predicate, Consumer and ToIntFunction NPE cases reject in both modes; equality
+and negation models, comparator controls and matching nested identity remain
+valid. Both directions of invariant nested identity changes reject. The
+38-case/76-build retained JUnit matrix passed in 22 seconds.
+
+Astra also compared a binary `@NullMarked` Java consumer whose nullable callback
+parameter is falsely rejected by the supplemental checker. The same AXL102
+occurs in frozen round 97; default mode accepts the safe program in both
+versions. That existing binary-parameter annotation boundary remains separate
+from this concrete-input change.
+
+Final local `check` passed all 111 tasks in 8m51s: 51 AxlBuild tests,
+757 conformance cases, bootstrap/fixpoint and self-host checks, IDE integrations,
+Gradle TestKit, Maven and all five library ports. The preliminary invocation
+failed the conditional factory-alias regression before its model was added;
+it is not counted as a successful full check. All eight application audits
+passed again under `round98-retained-applications-final`; MkDocs strict build
+passed. No hosted CI result is claimed.
