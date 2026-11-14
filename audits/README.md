@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70, 71, 76 and 78. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71, 76, 78 and 82. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -77,7 +77,7 @@ stdin is blocked. All 27 children must terminate; each parent runs in its own
 POSIX session, whose process group must be gone before cleanup. The verifier
 kills only that isolated group if the run fails or exceeds its timeout.
 
-This flag can be combined with `--jdbc-jar` to run all six audits. It is validated
+Together with `--jdbc-jar`, this runs the six audits described above. It is validated
 on Linux and requires POSIX process groups for cleanup and liveness checks.
 It does not check arbitrary shell commands, pipelines, descendant process trees
 or partially written output after a timeout. Child source/classes, their hashes,
@@ -108,10 +108,39 @@ bypass the actual byte limit. Missing files and usage are also checked. Lengths
 and CRC32 are computed from fixture bytes independently of ZIP metadata. Errors
 produce one error report, with no partial entry listing.
 
-Combine `--archives`, `--jdbc-jar` and `--processes` to replay all seven application
-audits. This checks bounded inspection using JDK ZipFile, not an extractor,
+Combine `--archives`, `--jdbc-jar` and `--processes` to replay the seven audits above. This checks bounded inspection using JDK ZipFile, not an extractor,
 filesystem containment/symlink handling, encryption, every ZIP feature or all
 possible archive corruptions.
+
+## Optional bounded HTTP downloads (round 82)
+
+Add `--downloads` for a JDK HTTP client and an independent loopback Python server:
+
+```sh
+python3 audits/run.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl --downloads \
+  --output-dir build/audits/applications-with-downloads
+```
+
+Three 25-job batches check source-order results, four parallel request workers,
+virtual-thread body readers, empty/binary/UTF-8 bodies, HEAD, a one-hop redirect,
+404 bodies, chunked transfer, raw gzip bytes, a 1 MiB byte boundary/overflow,
+truncated content, refused connections, invalid jobs/URIs and separate header
+and body-read timeouts. A four-party server barrier demonstrates concurrency.
+Python predicts body lengths/CRC32 from its own fixture bytes, and checks that
+all server-side client connections close after each batch. Logs, requests and
+expected reports are retained.
+
+The job format is `METHOD|timeoutMillis|URL` (`GET`/`HEAD`, 100–10,000 ms).
+The request timeout covers waiting for headers; body reading runs with its own
+same-sized budget and closes the stream on timeout to release the reader. The
+byte cap applies to raw body bytes after transfer decoding; gzip is not
+inflated. The fixture server binds only `127.0.0.1` and shuts down in cleanup.
+This is an HTTP/1.1 correctness/lifecycle audit, not a benchmark or coverage of
+TLS, HTTP/2, authentication, arbitrary redirects or every network failure.
+
+Combine `--downloads`, `--archives`, `--jdbc-jar` and `--processes` to replay all
+eight retained applications.
 
 ## Replacing a runtime beneath a precompiled client (round 64)
 

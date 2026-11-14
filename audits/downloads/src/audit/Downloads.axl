@@ -1,0 +1,102 @@
+package audit
+
+import java.io.InputStream
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.zip.CRC32
+
+data class Job(val index: Int, val method: String, val timeout: Long, val url: String)
+data class Counts(val bytes: Long, val crc: Long, val virtual: Boolean)
+data class Download(val status: Int, val counts: Counts, val encoding: String)
+
+fn failure(error: Exception) -> String {
+    if (error is InterruptedException) {
+        Thread.currentThread().interrupt()
+        return "interrupted"
+    }
+    return if (error is HttpTimeoutException) "timeout" else "request-failed"
+}
+
+fn parse(index: Int, line: String) -> Result<Job, String> {
+    val parts = List.of(line.split("\\|", -1))
+    if (parts.size() != 3 || !List.of("GET", "HEAD").contains(parts.get(0))) { return Err("invalid-job") }
+    val timeout = try attempt Long.parseLong(parts.get(1)) else "invalid-job"
+    if (timeout < 100L || timeout > 10000L) { return Err("invalid-job") }
+    return Ok(Job(index, parts.get(0), timeout, parts.get(2)))
+}
+
+fn capture(input: InputStream) -> Result<Counts, String> {
+    val buffer = ByteArray(8192)
+    val crc = CRC32()
+    var bytes = 0L
+    while (true) {
+        val count = try attempt input.read(buffer) else "read-error"
+        if (count < 0) { break }
+        bytes += count
+        if (bytes > 1048576L) { return Err("body-limit") }
+        crc.update(buffer, 0, count)
+    }
+    return Ok(Counts(bytes, crc.getValue(), Thread.currentThread().isVirtual()))
+}
+
+fn download(client: HttpClient, readers: Executor, job: Job) -> Result<Download, String> {
+    val request = try attempt HttpRequest.newBuilder(URI.create(job.url)).timeout(Duration.ofMillis(job.timeout))
+        .method(job.method, HttpRequest.BodyPublishers.noBody()).build() else "invalid-request"
+    val response: HttpResponse<InputStream> = try attempt client.send(request, HttpResponse.BodyHandlers.ofInputStream()) else e -> failure(e)
+    use (val input = response.body()) {
+        val captured: CompletableFuture<Result<Counts, String>> = CompletableFuture.supplyAsync({ -> capture(input) }, readers)
+        val measured = try attempt captured.get(job.timeout, TimeUnit.MILLISECONDS) else e ->
+            if (e is TimeoutException) "body-timeout" else failure(e)
+        val counts = try measured
+        return Ok(Download(response.statusCode(), counts, response.headers().firstValue("Content-Encoding").orElse("identity")))
+    } else e -> return Err("read-error")
+}
+
+fn render(index: Int, result: Result<Download, String>) -> String {
+    if (result is Err) { return index + "," + result.error + ",0,0,none,false" }
+    val value = result.value
+    return index + ",http-" + value.status + "," + value.counts.bytes + "," + value.counts.crc + "," + value.encoding + "," + value.counts.virtual
+}
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.size() != 1) { println("usage: Downloads <jobs.txt>"); return }
+    val loaded = attempt Files.readAllLines(Path.of(argv.get(0))) else "cannot read jobs"
+    if (loaded is Err) { println("error: " + loaded.error); return }
+    use (val workers = Executors.newFixedThreadPool(4)) {
+        use (val readers = Executors.newVirtualThreadPerTaskExecutor()) {
+            use (val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+                .followRedirects(HttpClient.Redirect.NORMAL).version(HttpClient.Version.HTTP_1_1).build()) {
+                val pending = ArrayList<CompletableFuture<String>>()
+                var index = 0
+                for (line in loaded.value) {
+                    index += 1
+                    val parsed = parse(index, line)
+                    if (parsed is Err) { pending.add(CompletableFuture.completedFuture(index + "," + parsed.error + ",0,0,none,false")) }
+                    else {
+                        val job = parsed.value
+                        pending.add(CompletableFuture.supplyAsync({ -> render(job.index, download(client, readers, job)) }, workers))
+                    }
+                }
+                println("index,status,bytes,crc32,encoding,virtual")
+                for (future in pending) {
+                    val report = attempt future.get(15L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+                    println(report)
+                }
+            }
+        }
+    }
+}

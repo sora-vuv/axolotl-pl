@@ -1,0 +1,36 @@
+package app
+
+import java.util.Collections
+import java.util.List
+import java.util.Map
+
+fn checked(text: String?) -> Result<Int, String> {
+    val values: List<String?> = try attempt Collections.singletonList(text) else "failed"
+    return Ok(values.get(0)?.length() ?: 0)
+}
+
+fn nested(text: String?) -> Result<Int, String> {
+    val values: Map<String, List<String?>> = try attempt Map.of("k", Collections.singletonList(text)) else "failed"
+    val inner = values.get("k")
+    if (inner == null) { return Err("missing") }
+    return Ok(inner.get(0)?.length() ?: 0)
+}
+
+fn error(text: String?, digits: String) -> Int {
+    val outcome = attempt Integer.parseInt(digits) else Collections.singletonList(text)
+    if (outcome is Ok) { return -1 }
+    val errors: List<String?> = outcome.error
+    return errors.get(0)?.length() ?: 0
+}
+
+fn shown(value: Result<Int, String>) -> Int = if (value is Ok) value.value else -1
+
+fn main() {
+    println(shown(checked(null)))
+    println(shown(checked("text")))
+    println(shown(nested(null)))
+    println(shown(nested("word")))
+    println(error(null, "invalid"))
+    println(error("word", "invalid"))
+    println(error(null, "1"))
+}

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Nested nullable type arguments survive inferred `Result` payload extraction (`try attempt ...`, successful/error case views). Valid `List<String?>`/`HttpResponse<String?>` stores no longer get a false type mismatch; stores that lose a nested `?` now fail instead of accepting a later null dereference. Generated safe-call callbacks also remain non-null with NullAway disabled. A retained bounded HTTP-client audit extends application checks to eight workloads.
+
 - LSP narrowing facts from resource initializers, attempt bodies, Elvis left sides, when subjects and pipeline inputs stay within those expression contexts. They no longer change the apparent Result case in resource bodies, failure handlers, fallback expressions, when arms or mapper lambdas; resource and exception bindings remain available.
 
 - LSP narrowing facts stay within the call or constructor argument where they hold, rather than leaking into later arguments. `for` headers do not narrow their loop bodies, and `while` bodies use the condition's true facts; mutable names remain unspecialized and loop-local facts do not escape the loop.

@@ -1391,9 +1391,10 @@ final class NullChecker implements TaskListener {
                 // NullAway sees the `?` of a parameter written with its type, not that of the type argument it comes
                 // from; the function of `a?.b` gets `a` only when it is not null.
                 boolean written = annotatedNullable(lambda.getParameters().get(i).getType()) || afterSafeCall(path);
+                boolean guarded = afterSafeCall(path) && !annotatedNullable(lambda.getParameters().get(i).getType());
                 // `{ s: String -> ... }` checks its parameter on entry, as a public function does.
                 boolean checked = writtenType(lambda.getParameters().get(i)) && !written;
-                state.put(element, element.asType().getKind().isPrimitive() ? Origin.NONE
+                state.put(element, element.asType().getKind().isPrimitive() || guarded ? Origin.NONE
                         : fromType.nullable() && written ? Origin.DECLARED : fromType.nullable() || fromCall.nullable() ? Origin.HIDDEN
                         : openTypeVariable(element.asType()) && !afterSafeCall(path) ? Origin.OPEN
                         : (fromJava || fromCall.fromJava()) && !checked ? Origin.PLATFORM : Origin.NONE);
@@ -2256,9 +2257,11 @@ final class NullChecker implements TaskListener {
                 return;
             }
             checkRaw(value, declared);
-            // `Ok(x)` and `attempt` are checked against the type they go to; `Nulls.sure(x)` is `x`.
+            // Result construction is checked against its target. Payload access must still follow
+            // nested nullable arguments, which javac may have dropped while inferring the Result.
             if (element(value) != null && isRuntime(element(value)) && elvisFallback(unwrap(value)) == null
-                    && !(element(value) instanceof ExecutableElement method && isRequireNonNull(method))) {
+                    && !(element(value) instanceof ExecutableElement method
+                    && (isRequireNonNull(method) || resultPayload(method)))) {
                 return;
             }
             Shape wanted = shapeOf(declared, bindings);
@@ -2279,6 +2282,12 @@ final class NullChecker implements TaskListener {
             } else {
                 checkJavaTypeArguments(value, declared, bindings, target);
             }
+        }
+
+        /** The generated successful/error payload views preserve all of the Result's nested type arguments. */
+        private static boolean resultPayload(ExecutableElement method) {
+            return declaredIn(method, "axl.lang.Attempts")
+                    && (method.getSimpleName().contentEquals("unwrap") || method.getSimpleName().contentEquals("unwrapError"));
         }
 
         /**

@@ -16,6 +16,111 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void resultPayloadsKeepNestedNullableArgumentsAfterInference(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"list", "ok", """
+                        import java.util.Collections
+                        import java.util.List
+                        fn value(text: String?) -> Result<Int, String> {
+                            val values: List<String?> = try attempt Collections.singletonList(text) else "failed"
+                            return Ok(values.get(0)?.length() ?: 0)
+                        }
+                        """},
+                new String[] {"http", "ok", """
+                        import java.net.http.HttpClient
+                        import java.net.http.HttpRequest
+                        import java.net.http.HttpResponse
+                        fn value(client: HttpClient, request: HttpRequest) -> Result<Int, String> {
+                            val handler: HttpResponse.BodyHandler<String?> = HttpResponse.BodyHandlers.replacing(null)
+                            val response: HttpResponse<String?> = try attempt client.send(request, handler) else "failed"
+                            return Ok(response.body()?.length() ?: 0)
+                        }
+                        """},
+                new String[] {"nested", "ok", """
+                        import java.util.Collections
+                        import java.util.List
+                        import java.util.Map
+                        fn value(text: String?) -> Result<Int, String> {
+                            val values: Map<String, List<String?>> = try attempt Map.of("k", Collections.singletonList(text)) else "failed"
+                            return Ok(values.size())
+                        }
+                        """},
+                new String[] {"errors", "ok", """
+                        import java.util.Collections
+                        import java.util.List
+                        fn value(text: String?, digits: String) -> Int {
+                            val outcome = attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            if (outcome is Ok) { return 0 }
+                            val errors: List<String?> = outcome.error
+                            return errors.get(0)?.length() ?: 0
+                        }
+                        """},
+                new String[] {"unsafe_list", "AXL102", """
+                        import java.util.Collections
+                        import java.util.List
+                        fn value(text: String?) -> Result<Int, String> {
+                            val values: List<String> = try attempt Collections.singletonList(text) else "failed"
+                            return Ok(values.get(0).length())
+                        }
+                        """},
+                new String[] {"unsafe_http", "AXL102", """
+                        import java.net.http.HttpClient
+                        import java.net.http.HttpRequest
+                        import java.net.http.HttpResponse
+                        fn value(client: HttpClient, request: HttpRequest) -> Result<Int, String> {
+                            val handler: HttpResponse.BodyHandler<String?> = HttpResponse.BodyHandlers.replacing(null)
+                            val response: HttpResponse<String> = try attempt client.send(request, handler) else "failed"
+                            return Ok(response.body().length())
+                        }
+                        """},
+                new String[] {"unsafe_nested", "AXL102", """
+                        import java.util.Collections
+                        import java.util.List
+                        import java.util.Map
+                        fn value(text: String?) -> Result<Int, String> {
+                            val values: Map<String, List<String>> = try attempt Map.of("k", Collections.singletonList(text)) else "failed"
+                            return Ok(values.size())
+                        }
+                        """},
+                new String[] {"unsafe_errors", "AXL102", """
+                        import java.util.Collections
+                        import java.util.List
+                        fn value(text: String?, digits: String) -> Int {
+                            val outcome = attempt Integer.parseInt(digits) else Collections.singletonList(text)
+                            if (outcome is Ok) { return 0 }
+                            val errors: List<String> = outcome.error
+                            return errors.get(0).length()
+                        }
+                        """},
+                new String[] {"invariant", "AXL102", """
+                        import java.util.Collections
+                        import java.util.List
+                        fn value() -> Result<Int, String> {
+                            val values: List<String?> = try attempt Collections.singletonList("text") else "failed"
+                            return Ok(values.size())
+                        }
+                        """});
+        for (String[] test : cases) {
+            // NullAway enforces invariant additions of `?`; the own checker still follows inferred nullable payloads.
+            List<Boolean> modes = test[0].equals("invariant") ? List.of(true) : List.of(false, true);
+            for (boolean nullAway : modes) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path source = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(source.resolve("Main.axl"), "package app\n" + test[2]);
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void zipContractsKeepNullableLookupsAndGenericElementsChecked(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"entries", "ok", """

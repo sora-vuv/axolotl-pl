@@ -433,3 +433,46 @@ map. These are editor scope fixes, with no changes to generated code or runtime.
 Validation: the full local `check` passed (111 tasks), including 740 conformance
 cases and all 274 LSP tests (35 real-protocol tests). The strict MkDocs build
 also passed.
+
+## Round 82: bounded HTTP downloads and inferred nullable Result payloads
+
+A JDK HTTP client runs four request workers and virtual-thread body readers
+against a loopback Python HTTP/1.1 server. Three 25-job batches check ordered
+reports, HEAD, binary/UTF-8/empty bodies, a redirect, 404, chunked transfer, raw
+gzip, exact/overflowing byte limits, truncated content, refused connections,
+invalid input and independent header/body-read timeouts. A four-party server
+barrier verifies parallel requests. Python predicts byte lengths/CRC32 and checks
+that all client connections close after each batch. Body timeout closes its
+stream before the shared reader executor shuts down.
+
+Additional type probes exposed a compiler defect: after an inferred
+`try attempt`, a typed nullable BodyHandler produced a false mismatch for
+`HttpResponse<String?>`. The same issue rejected `List<String?>` while accepting
+`List<String>` populated with null by `Collections.singletonList`. A Java probe
+executing that accepted program confirmed a NullPointerException at `List.get`
+followed by `String.length`.
+
+The checker already followed nested nullability through inference, but skipped
+its typed-store validation for generated `Attempts.unwrap`/`unwrapError` calls.
+These payload views now use the ordinary structural check: an erased Java
+annotation can be compensated only when the followed argument/lambda shape
+supports it. Losing a nested `?` is rejected. Result construction retains its
+existing target checks; non-null values are not indiscriminately widened to
+nullable invariant arguments.
+
+A regression checks nine source cases (17 builds across normal and disabled
+NullAway modes): lists, HTTP bodies, nested maps, error payloads, corresponding
+unsafe stores and a retained invariance rejection. It also exposed an existing
+false positive for a generated safe-call callback with NullAway disabled; that
+callback is now explicitly known to receive a non-null value. Explicit nullable
+lambda annotations are not overridden. A retained runtime conformance case
+executes nullable list/map/error payloads with null and non-null values.
+
+The HTTP audit does not cover TLS, HTTP/2, authentication, arbitrary redirects or
+every failure mode, and it does not inflate gzip or claim throughput results.
+No runtime API or generated-code semantics were changed.
+
+Validation: the full local `check` passed (111 tasks), including 741 conformance
+cases, all 34 AxlBuild tests, 274 LSP tests and Gradle/Maven/editor integration
+checks. All eight retained applications passed with the updated CLI, including
+75 HTTP-client job reports. The strict MkDocs build passed.
