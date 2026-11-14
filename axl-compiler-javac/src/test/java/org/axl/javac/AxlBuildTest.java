@@ -19,6 +19,85 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void conditionalReferencesKeepCompatibleResultQualifiers(@TempDir Path tmp) throws Exception {
+        List<String[]> cases = List.of(
+                new String[] {"nullable", "ok", "fn value(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"nonnull", "ok", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"borrowed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"mixed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Main::copy, holder) }"},
+                new String[] {"mixed_reversed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> transform(if (flag) Main::copy else Holder::read, holder) }"},
+                new String[] {"nested_nullable", "ok", "fn value(flag: Boolean, holder: Holder<List<String?>>) -> Supplier<List<List<String?>>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"nested_borrowed", "AXL102", "fn value(flag: Boolean, holder: Holder<List<String>>) -> Supplier<List<List<String?>>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"nested_condition", "ok", "fn value(a: Boolean, b: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (a) Holder::read else if (b) Holder::read else Holder::read, holder) }"},
+                new String[] {"parenthesized", "ok", "fn value(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform((if (flag) (Holder::read) else (Holder::read)), holder) }"},
+                new String[] {"nullable_receiver", "AXL102", "fn value(flag: Boolean, holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform(if (flag) Holder::read else Holder::read, holder) }"},
+                new String[] {"bound_nullable", "ok", "fn value(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> supply(if (flag) holder::read else holder::read) }"},
+                new String[] {"bound_borrowed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> supply(if (flag) holder::read else holder::read) }"},
+                new String[] {"fresh", "ok", "fn value(flag: Boolean) -> Supplier<List<String?>> = { -> supply(if (flag) Collections::emptyList else Collections::emptyList) }"},
+                new String[] {"fresh_fixed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> supply(if (flag) holder::read else ArrayList::new) }"},
+                new String[] {"inherited_nullable", "ok", "fn value(flag: Boolean, values: Flipped<String?, Int>) -> Supplier<Collection<String?>> = { -> transform(if (flag) Map::values else Map::values, values) }"},
+                new String[] {"inherited_borrowed", "AXL102", "fn value(flag: Boolean, values: Flipped<String, Int>) -> Supplier<Collection<String?>> = { -> transform(if (flag) Map::values else Map::values, values) }"},
+                new String[] {"platform_fixed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> supply(if (flag) Foreign::list else holder::read)!! }"},
+                new String[] {"platform_fixed_reversed", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> Supplier<List<String?>> = { -> supply(if (flag) holder::read else Foreign::list)!! }"},
+                new String[] {"platform_fixed_return", "AXL102", "fn value(flag: Boolean, holder: Holder<String>) -> List<String?> = supply(if (flag) Foreign::list else holder::read)!!"},
+                new String[] {"platform_nullable", "ok", "fn value(flag: Boolean) -> Supplier<String?> = { -> supply(if (flag) Foreign::text else Foreign::other) }"},
+                new String[] {"platform_nonnull", "AXL104", "fn value(flag: Boolean) -> Supplier<String> = { -> supply(if (flag) Foreign::text else Foreign::other) }"},
+                new String[] {"platform_checked", "ok", "fn value(flag: Boolean) -> Supplier<String> = { -> supply(if (flag) Foreign::text else Foreign::other)!! }"});
+        Path library = Files.createDirectories(tmp.resolve("library"));
+        Path libraryClasses = Files.createDirectories(tmp.resolve("library-classes"));
+        Path api = Files.writeString(library.resolve("Foreign.java"), """
+                package foreign;
+                public class Foreign {
+                    public static java.util.List<String> list() { return new java.util.ArrayList<>(); }
+                    public static String text() { return null; }
+                    public static String other() { return "text"; }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-d", libraryClasses.toString(), api.toString()));
+        Path libraryJar = tmp.resolve("foreign.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(libraryJar)); var files = Files.walk(libraryClasses)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(libraryClasses.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.Foreign
+                        import java.util.List
+                        import java.util.ArrayList
+                        import java.util.Collection
+                        import java.util.Collections
+                        import java.util.HashMap
+                        import java.util.Map
+                        import java.util.function.Function
+                        import java.util.function.Supplier
+                        class Holder<T>(val values: List<T>) { fn read() -> List<T> = values }
+                        class Flipped<A, B>() : HashMap<B, A>()
+                        fn transform<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+                        fn supply<T>(callback: Supplier<T>) -> T = callback.get()
+                        fn copy(holder: Holder<String>) -> List<String?> = ArrayList<String?>(holder.values)
+                        """ + test[2] + "\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(libraryJar)).nullChecks(nullAway).run();
+                if (test[1].equals("ok")) {
+                    assertTrue(result.success(), test[0] + ": " + result.diagnostics());
+                } else {
+                    assertFalse(result.success(), test[0]);
+                    assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && d.code().id().equals(test[1])),
+                            test[0] + ": " + result.diagnostics());
+                }
+            }
+        }
+    }
+
+    @Test
     void unboundReferencesKeepActualReceiverNullability(@TempDir Path tmp) throws Exception {
         List<String[]> cases = List.of(
                 new String[] {"nullable_receiver", "AXL102", "fn value(holder: Holder<String?>?) -> Supplier<List<String?>> = { -> transform(Holder::read, holder) }"},

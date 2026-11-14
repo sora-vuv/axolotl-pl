@@ -3823,7 +3823,13 @@ final class NullChecker implements TaskListener {
                         if (view != null && result != null) { bind(result, view.result(), view.layout(), bound); }
                     }
                 } else {
-                    bind(param, valueShape(arg), typeOf(arg), bound);
+                    Map<Element, Shape> branches = withLambdas && arg instanceof ConditionalExpressionTree
+                            ? conditionalReferenceBindings(arg, param, functionResult(typeOf(arg))) : null;
+                    if (branches != null) {
+                        branches.forEach((variable, value) -> bound.merge(variable, value, Shape::or));
+                    } else {
+                        bind(param, valueShape(arg), typeOf(arg), bound);
+                    }
                 }
             }
             // Java code says nothing about null: `<T> T f(T)` may return anything, but what goes into a
@@ -3836,6 +3842,51 @@ final class NullChecker implements TaskListener {
             }
             bound.putAll(fixed);
             return bound;
+        }
+
+        private record ConditionalReferenceResult(Shape value, Shape inferred) {}
+
+        /** Join reference results only where fixed nested qualifiers agree or a fresh position can adapt. */
+        private ConditionalReferenceResult conditionalReferenceResult(ExpressionTree expression, TypeMirror layout) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                ConditionalReferenceResult left = conditionalReferenceResult(condition.getTrueExpression(), layout);
+                ConditionalReferenceResult right = conditionalReferenceResult(condition.getFalseExpression(), layout);
+                if (left == null || right == null) { return null; }
+                if (left.value().losesQuestionMark(right.value().or(right.inferred()))
+                        || right.value().losesQuestionMark(left.value().or(left.inferred()))
+                        || left.value().losesJavaArgument(right.value().or(right.inferred()))
+                        || right.value().losesJavaArgument(left.value().or(left.inferred()))) {
+                    report(value, Origin.HIDDEN, false, "the conditional callback results change nested type-argument nullability; "
+                            + "keep compatible result types or construct an independent copy");
+                    return null;
+                }
+                return new ConditionalReferenceResult(left.value().or(right.value()), left.inferred().and(right.inferred()));
+            }
+            if (!(value instanceof MemberReferenceTree reference) || !(element(reference) instanceof ExecutableElement method)) {
+                return null;
+            }
+            ReferenceTypes view = referenceTypes(reference, method);
+            if (layout == null || view == null) { return null; }
+            Shape given = view.result();
+            Shape inferred = view.inferred();
+            if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
+                if (asSuper(declaredBound(view.layout()), owner) == null) { return null; }
+                Shape projected = shapeAs(given, declaredBound(view.layout()), owner);
+                given = new Shape(given.nullable(), given.fromJava(), projected.args());
+                inferred = shapeAs(inferred, declaredBound(view.layout()), owner);
+            }
+            return new ConditionalReferenceResult(given, inferred);
+        }
+
+        private Map<Element, Shape> conditionalReferenceBindings(ExpressionTree expression, TypeMirror parameter, TypeMirror layout) {
+            TypeMirror result = functionResult(parameter);
+            if (result == null) { return null; }
+            ConditionalReferenceResult joined = conditionalReferenceResult(expression, layout);
+            if (joined == null) { return null; }
+            Map<Element, Shape> bindings = new HashMap<>();
+            bind(result, joined.value(), layout, bindings);
+            return bindings;
         }
 
         private void bindResult(ExecutableElement method, TypeMirror param, ExpressionTree body, Map<Element, Shape> bound) {

@@ -907,3 +907,53 @@ application audits passed. Six CLI replays in both NullAway modes accepted
 the original nullable-owner probe and rejected borrowed widening and nullable
 receivers with AXL102. Strict MkDocs and `git diff --check` passed. These
 results do not assert hosted CI status.
+
+## Round 92: compatible results of conditional method references
+
+The round-91 follow-up rejected `transform(if (flag) Holder::read else
+Holder::read, holder)` even for a `Holder<String?>` and a `List<String?>`
+result. Call bindings treated the whole conditional function as an ordinary
+value, losing the actual referenced results. Initial probes retained the
+rejection in both NullAway modes.
+
+Reference branches now project their actual result shapes and still-inferred
+positions into the common functional result layout. Nested fixed qualifiers
+must agree, including unknown Java qualifiers; a fresh position may still
+adapt. Compatible value shapes merge with OR and inference positions with AND.
+Nullable roots remain value alternatives rather than invariant element slots,
+and platform roots survive projection. Non-reference branches retain the
+existing conservative binding path.
+
+An initial equal-result gate was insufficient: a reversed pair of a nullable
+copy and a borrowed non-null list was accepted with NullAway disabled. The
+conditional's inferred annotations could hide the borrowed branch when the
+gate fell back to ordinary binding. The symmetric compatibility check now
+rejects either order before merging. Astra reviewed the amended implementation
+and independently confirmed the reversed probe's AXL102 rejection; its final
+review supersedes the earlier review of the initial gate. No material review
+blocker remained, subject to full validation. As in previous rounds, this
+review used a direct high-effort Astra agent because Claude Code was absent.
+
+The new 22-case matrix runs 44 builds in both NullAway modes. Controls include
+nested and parenthesized conditionals, bound/unbound references, fresh and fixed
+results, nullable receiver rejection, reordered inherited owners and mixed Java
+platform results. The Java controls use an actual external jar: Java sources
+and classpath directories are intentionally trusted as the build's own code
+and do not establish a platform boundary. The jar verifies nullable/unchecked/
+asserted platform roots and mixed fixed/platform results, including a direct
+return. Together with the retained matrices this exercises 619 focused builds.
+The new runtime fixture matches seven output lines for nullable aliases,
+nested lists, non-null contents, reordered maps, factories and bound references.
+
+Conditional lambdas and stored-function branches remain separate follow-up
+work. A fixed nullable list combined with an unknown Java list is also still
+conservatively rejected; this round does not infer a new nested qualifier for
+that heterogeneous boundary. Ordinary direct-return invariance with NullAway
+disabled is outside this supplemental conditional check's completeness claim.
+
+Final local validation passed all 111 `check --continue` tasks in 8m42s,
+including 45 AxlBuild tests, 751 conformance cases, 274 LSP tests, self-host
+checks, Gradle/Maven integrations and retained ports. All eight retained
+application audits passed with the updated CLI. The new runtime fixture's
+seven output lines matched, and strict MkDocs plus `git diff --check` passed.
+These are local results; hosted CI is not asserted.

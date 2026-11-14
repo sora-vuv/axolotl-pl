@@ -1,0 +1,45 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collection
+import java.util.Collections
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.function.Function
+import java.util.function.Supplier
+
+class Holder<T>(val values: List<T>) { fn read() -> List<T> = values }
+class Flipped<A, B>() : HashMap<B, A>()
+fn transform<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+fn read(holder: Holder<String?>) -> Supplier<List<String?>> = { -> transform(if (true) Holder::read else Holder::read, holder) }
+fn nested(holder: Holder<List<String?>>) -> Supplier<List<List<String?>>> = { -> transform(if (true) Holder::read else Holder::read, holder) }
+fn nonnull(holder: Holder<String>) -> Supplier<List<String>> = { -> transform(if (true) Holder::read else Holder::read, holder) }
+fn mapped(values: Flipped<String?, Int>) -> Supplier<Collection<String?>> = { -> transform(if (false) Map::values else Map::values, values) }
+
+fn supply<T>(callback: Supplier<T>) -> T = callback.get()
+fn empty(flag: Boolean) -> Supplier<List<String?>> = { -> supply(if (flag) Collections::emptyList else Collections::emptyList) }
+fn bound(flag: Boolean, holder: Holder<String?>) -> Supplier<List<String?>> = { -> supply(if (flag) holder::read else holder::read) }
+
+fn main() {
+    val values = ArrayList<String?>()
+    values.add("text")
+    values.add(null)
+    val holder = Holder<String?>(values)
+    read(holder).get()!!.add(null)
+    println(values.size())
+    println(read(holder).get()!!.getLast()?.length() ?: -1)
+    val lists = ArrayList<List<String?>>()
+    lists.add(values)
+    val nestedHolder = Holder<List<String?>>(lists)
+    println(nested(nestedHolder).get()!!.getFirst()!!.size())
+    val texts = ArrayList<String>()
+    texts.add("safe")
+    val nonnullHolder = Holder<String>(texts)
+    println(nonnull(nonnullHolder).get()!!.getFirst().length())
+    val entries = Flipped<String?, Int>()
+    entries.put(1, null)
+    println(mapped(entries).get()!!.iterator().next()?.length() ?: -2)
+    println(empty(true).get()!!.size())
+    println(bound(false, holder).get()!!.size())
+}
