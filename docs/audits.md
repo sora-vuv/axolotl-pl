@@ -3146,3 +3146,68 @@ veto controls, final suite evidence and complete distribution identity. No
 material finding remains within the stated scope. MkDocs strict and git diff
 checks passed after the final notes; the independent completion review is
 retained with the round's local evidence before commit.
+
+
+## Round 123: nullable callable-object and container reference roots
+
+The negative result proof previously admitted only data layouts without
+functional types. Independent Astra probes reproduced null Supplier and
+Function objects, plus null arrays and Lists containing callables, reaching
+known non-null callback-result boundaries. A non-null callback object is a
+separate obligation from its input domain or the payload produced by invoking it.
+
+The negative predicate now admits declared and array reference layouts without
+excluding functional types. Both its actual-bound and expected-layout uses
+remain rejection-only. The proof still compares only the returned reference's
+nullable flag. It does not grant or validate the returned callable's input
+permission or payload qualifiers. The separate higher-order positive-recovery
+veto, binary return guards, ordinary value shapes, known-target provenance,
+subtype projection, expected nullable veto and authoritative F handling remain
+unchanged. A top-level unresolved actual SAM-result G is still excluded.
+
+The new matrix covers 34 scenarios and 136 source/JAR/default/supplemental
+builds: marked/explicit/generic/wildcard boundaries; Function and nested Supplier
+results; array and List roots; aliases, assertions, conditionals and inherited
+bounds; explicit/written F; safe nullable payloads and nullable elements; nullable
+SAM overrides and targets; unmarked nullable-input controls; and bad/good/nullable
+constructors. Four safe binary supplemental cells retain their existing input
+proof refusals or may compile and execute safely. Every accepted build executes
+both flag values with exact expected output. This matrix passed together with
+the preceding 136-build wildcard-result matrix.
+
+One consumer that handles null at runtime nevertheless declares a non-null R
+promise. Its newly rejected callback is a contract incompatibility, not a
+runtime-NPE closure. Conversely, a non-null Supplier whose get result is nullable,
+or a non-null container with nullable callable elements, keeps its existing
+behavior at matching boundaries. Previously deferred callable input contracts
+are not claimed fixed by this reference-root check.
+
+Claude Code is unavailable; independent review uses the user-authorized direct
+Astra advisor. Its source/JAR and both-mode baseline/candidate controls include
+main 100 and sixteen extra nested-Supplier cases. Fifty baseline NPE cells
+now reject with the exact result-root diagnostic; 44 exact safe executions and
+fourteen prior refusals are preserved. Four runtime-safe but explicit-NN-
+incompatible consumers also newly reject. Four actual-SAM-G NPE controls remain
+deferred. No unexpected status delta or widened acceptance was observed. Full
+suite and artifact validation follow below.
+
+
+Final local `check` passed all 111 tasks in 10m52s (42 executed, 69 up-to-date):
+73 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round123-retained-applications-final`,
+as did 424 callback inputs under `round123-callbacks-final` and the retained
+28-cell direct-consumer audit under `round123-direct-callbacks-final` (six safe
+executions, sixteen strict rejections, six conservative refusals). All 33
+installDist files match immutable `round123-cli-v1-candidate` by SHA-256. No
+hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `0336799f2470d5988fab70c737bc5f9fe8c3945b`,
+compiler SHA-256 `1cd184e31df9d0a8210a0fef85dc24c1ad254ff3676338450fec874360b6cfea`
+and test SHA-256 `0185769afc614e5ad648b0a7fc9de44db0877b0dcca3ded8165ae3aaeed78478`,
+including 116 paired comparisons, contract-only/deferred distinctions, final
+suite evidence and complete distribution identity. No material finding remains
+within the stated scope. MkDocs strict and git diff checks passed after these
+notes; the independent completion review is retained with the round's local
+evidence before commit.

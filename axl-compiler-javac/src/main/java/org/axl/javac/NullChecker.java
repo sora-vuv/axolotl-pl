@@ -1943,7 +1943,7 @@ final class NullChecker implements TaskListener {
             return conditionalBoundContracts(call, method, observed);
         }
 
-        /** A restored bound may disprove a data result root contract without granting input permission. */
+        /** A restored bound may disprove a reference result root contract without granting input permission. */
         private boolean nullableFactoryCallbackResult(ExpressionTree expression, TypeElement iface, Set<Element> seen) {
             ExpressionTree value = unwrap(expression);
             if (value instanceof ConditionalExpressionTree condition) {
@@ -1968,7 +1968,7 @@ final class NullChecker implements TaskListener {
                     || !(bound.asElement() instanceof TypeElement owner) || !elements.isFunctionalInterface(owner)
                     || asSuper(bound, iface) == null) { return false; }
             ExecutableType descriptor = (ExecutableType) types.asMemberOf(bound, functionalMethod(owner));
-            if (!dataCallbackResult(descriptor.getReturnType())) { return false; }
+            if (!referenceCallbackResult(descriptor.getReturnType())) { return false; }
             // Existing argument, receiver and written bindings remain authoritative. NONE identity
             // distinguishes absent evidence from a recovered contract with no nullable positions.
             Shape recovered = conditionalBoundContracts(call, method, Shape.NONE);
@@ -1979,8 +1979,8 @@ final class NullChecker implements TaskListener {
             return shapeOf(result, callableMemberBindings(iface, viewed, target)).nullable();
         }
 
-        private boolean dataCallbackResult(TypeMirror type) {
-            return (type instanceof DeclaredType || type instanceof ArrayType) && !containsFunctionalType(type);
+        private boolean referenceCallbackResult(TypeMirror type) {
+            return type instanceof DeclaredType || type instanceof ArrayType;
         }
 
         private boolean nullableCallbackResult(Shape result) {
@@ -2069,7 +2069,7 @@ final class NullChecker implements TaskListener {
             boolean explicitOpenResult = (layout instanceof TypeVariable
                     || layout instanceof WildcardType wildcard && wildcard.getExtendsBound() != null)
                     && explicitCallbackResultRoot(formal, iface);
-            if ((dataCallbackResult(layout) || explicitOpenResult)
+            if ((referenceCallbackResult(layout) || explicitOpenResult)
                     && !expectedResult.nullable() && !expectedResult.fromJava()
                     && nullableFactoryCallbackResult(value, iface, new HashSet<>())) {
                 report(value, Origin.HIDDEN, false, "the stored callback may return null, but the consumer requires a non-null result; "
