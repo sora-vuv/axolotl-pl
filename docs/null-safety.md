@@ -115,12 +115,21 @@ component roots: a nullable element or inner row cannot be stored where that
 array level explicitly requires non-null. The check follows the target's array
 levels and stops at its leaf, so storing String[] objects in Object[] does not
 impose a contract on the Strings inside those objects. Nullable has priority
-if both qualifiers appear. Other bare/implicit target components and unknown child
+if both qualifiers appear. Other bare/open target components and unknown child
 provenance keep their existing checking paths. This does not enforce full
 mutable-array invariance or prevent every unsafe alias mutation; see the
 [array-store audit](audits.md#round-132-explicit-non-null-array-field-stores).
 The [standalone store replay](audits.md#round-133-reproducible-array-field-store-audit)
 checks source and actual-JAR declarations in both modes without running Gradle.
+
+Concrete class and array component roots also take their default from a
+JSpecify null-marked declaration scope, unless that level is explicitly
+Nullable. The nearest qualified NullMarked/NullUnmarked marker decides; in the
+absence of a nearer decision, top-level kotlin.Metadata stops a package default.
+An explicit inner or top-level NullMarked still wins. A scope alone does not
+make bare T non-null. These checks use the field declaration's scope and retain
+their existing unknown-child and alias-mutation limits; see the
+[scoped-default audit](audits.md#round-135-scoped-defaults-for-concrete-array-components).
 
 A bare class-owned `T[]` field can also require non-null elements when its
 receiver comes from a constructor with an explicitly written non-null type

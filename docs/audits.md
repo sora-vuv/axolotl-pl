@@ -4095,3 +4095,92 @@ candidate regressions and retained audits. Claude Code and the local advisor
 transport remain unavailable; direct Astra is the authorized fallback.
 No material finding remains within the constructor-origin authority scope.
 No hosted CI result or general receiver/array soundness claim is made.
+
+## Round 135: scoped defaults for concrete array components
+
+A fresh source/JAR replay confirmed that assigning nullable elements into
+`String[]` of a NullMarked Java class still compiled in supplemental checking
+and failed at the subsequent String read. Default checking already refused
+the write with a type mismatch. Explicit qualifiers and constructor-bound bare
+T fixes did not establish the class/array defaults supplied by a null-marked
+scope.
+
+The array-field assignment check now accepts a scoped implicit non-null promise
+for DeclaredType and ArrayType component roots, retaining Nullable priority and
+primitive leaf exclusion. Bare T, captures and other open layouts do not become
+non-null merely because of the scope; existing explicit and constructor-origin
+checks remain separate. A nullable outer root does not relax its elements,
+and a nullable row does not relax its own leaf contract. The target-directed
+ARRAY walk stops at a declared leaf, including List<Nullable> or Object views.
+Field declaration scope determines the promise, not the receiver subclass's
+annotations or the scope of a hidden field with a different declaration.
+
+[JSpecify's null-marked-scope rules](https://jspecify.dev/docs/spec/#null-marked-scope)
+require more than the existing generic trusted-scope helper. The new local
+proof walks enclosing declarations using qualified JSpecify NullMarked and
+NullUnmarked names. A unique nearest marker wins; both together are skipped.
+If no nearer marker decides first, qualified kotlin.Metadata on a top-level
+class stops a package default. Explicit inner or top-level NullMarked therefore
+still wins over Metadata, while Metadata on a member alone does not suppress
+the package scope. Unrelated annotation lookalikes have no authority. Java
+parent-package defaults do not extend into child packages. The global trusted
+scope policy is unchanged; this is the proof for new array-component checks.
+
+The simple first candidate reused the old scope helper and wrongly refused
+four Java/real-Metadata supplemental controls and one actual Kotlin-compiled
+Array<String?> JAR control. The final local scope walk restores all five. Two additional supplemental
+lookalike controls were also wrongly refused by that candidate because an
+unrelated NullMarked simple name was treated as authority; qualified markers
+restore both. All seven corrected candidate-only regressions are included in
+the final 214-cell comparison rather than added to its count.
+Independent Kotlin evidence uses the real cached kotlin-stdlib annotation and
+bundled kotlinc, with javap confirming Kotlin metadata payload and JetBrains
+NotNull only at the field root. Existing default-mode refusals for those
+Kotlin views are retained, not claimed repaired by this local supplemental fix.
+
+Tracked verification comprises 21 ordinary Java scenarios in all four modes
+(84 builds), plus fourteen supplemental source/JAR scope scenarios (28 builds).
+The marker test uses a minimal runtime-retained kotlin.Metadata annotation as
+a qualified-name/placement oracle, explicitly not Kotlin ABI emulation; the
+independent real-annotation/compiled-Kotlin probes supply that separate evidence.
+Tests cover real nullable row/leaf sources, primitive row references versus
+leaves, nearest marked/unmarked/remarked overrides, declaration/receiver
+inheritance and hiding, generic nullable T, Kotlin marker precedence,
+lookalikes, dual markers and package noninheritance. Every accepted cell runs
+both flag values. New supplemental negatives require the array-field write
+AXL102; the generic nullable-binding default control retains its exact existing
+T[] versus String?[] mismatch. The final focused 112-build run passed in 20s.
+
+Direct Astra reviewed the scope predicate and primary specification, then
+completed 214 valid paired cells. Baseline 65 refusals, 139 safe executions and
+ten NPEs become 111 refusals, ninety-five safe executions and eight unchanged
+NPEs. Two original supplemental NPEs close. Forty-four guarded/unused-read
+programs now reject because their writes violate the known default component
+contract; they are intended contract refusals, not NPE-derived fixes. All prior
+refusals and ninety-five ordinary safe controls remain unchanged. No new
+admission or NPE occurs. Eight unknown-RHS and alias-mutation failures remain
+outside the fix. Paired source and fixture class identities match across
+compiler phases, including fifty-one comparable emitted-source fixture sets.
+Self-assignment/lint and capture-type-invalid controls are excluded and replaced
+where appropriate before counting behavioral evidence.
+
+Final local `check` passed all 111 tasks in 16m08s (42 executed, 69 up-to-date).
+All thirteen backend suites have zero failures or errors, including 83 AxlBuild
+tests, 763 conformance cases, two ClassfileTypes tests and eleven JavacClasses
+tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle TestKit, Maven
+and configured library ports passed. All eight applications and 424 typed
+callback inputs passed. Retained field (104: fifty safe, fifty strict, four
+conservative), direct (28: six safe, sixteen strict, six conservative), wildcard
+(36: nineteen safe, three recognized result-root refusals, eight prior input
+refusals, six distinct external unchecked-contract NPE observations) and
+array-store (104: fifty-six safe, forty-eight strict) audits passed unchanged.
+
+The installed CLI matches all 33 files of immutable
+`round135-cli-v2-candidate` by SHA-256. Strict MkDocs, git diff checks and direct
+Astra's completion review cover the exact final production, test and two
+documentation files, completed full check, 214 valid paired cells, seven
+restored candidate-only regressions, real Kotlin evidence and retained audits.
+Claude Code and the local advisor transport remain unavailable; direct Astra
+is the authorized fallback. No material finding remains within this scoped
+concrete-component default proof. No hosted CI result or general Kotlin,
+generic-array or mutable-alias soundness claim is made.

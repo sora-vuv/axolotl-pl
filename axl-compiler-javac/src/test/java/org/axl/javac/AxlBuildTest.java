@@ -252,6 +252,275 @@ class AxlBuildTest {
     }
 
     @Test
+    void supplementalArrayDefaultsRespectMetadataScopes(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        // This annotation fixture is a qualified-name/placement oracle, not Kotlin ABI emulation.
+        java.util.Map<String, String> javaSources = java.util.Map.ofEntries(
+                java.util.Map.entry("kotlin/Metadata.java", """
+                        package kotlin;
+                        import java.lang.annotation.*;
+                        @Retention(RetentionPolicy.RUNTIME) @Target(ElementType.TYPE) public @interface Metadata {}
+                        """),
+                java.util.Map.entry("foreign/Probe.java", """
+                        package foreign;
+                        import org.jspecify.annotations.*;
+                        @NullUnmarked public class Probe { public static @Nullable String @NonNull [] nullable = new String[]{null}; }
+                        """),
+                java.util.Map.entry("foreign/scopes/package-info.java", """
+                        @org.jspecify.annotations.NullMarked package foreign.scopes;
+                        """),
+                java.util.Map.entry("foreign/scopes/Plain.java", """
+                        package foreign.scopes;
+                        public class Plain { public static String[] target = new String[]{"safe"};
+                         @kotlin.Metadata public static class NestedMetadata { public static String[] target = new String[]{"safe"}; }
+                        }
+                        """),
+                java.util.Map.entry("foreign/scopes/KotlinLike.java", """
+                        package foreign.scopes;
+                        @kotlin.Metadata public class KotlinLike { public static String[] target = new String[]{"safe"};
+                         public static @org.jspecify.annotations.NonNull String[] explicit = new String[]{"safe"};
+                         public static class Nested { public static String[] target = new String[]{"safe"}; }
+                         @org.jspecify.annotations.NullMarked public static class Marked { public static String[] target = new String[]{"safe"}; }
+                        }
+                        """),
+                java.util.Map.entry("foreign/scopes/MarkedKotlin.java", """
+                        package foreign.scopes;
+                        @kotlin.Metadata @org.jspecify.annotations.NullMarked public class MarkedKotlin {
+                         public static String[] target = new String[]{"safe"};
+                         public static class Nested { public static String[] target = new String[]{"safe"}; }
+                        }
+                        """),
+                java.util.Map.entry("foreign/custom/Metadata.java", """
+                        package foreign.custom;
+                        import java.lang.annotation.*;
+                        @Retention(RetentionPolicy.RUNTIME) @Target(ElementType.TYPE) public @interface Metadata {}
+                        """),
+                java.util.Map.entry("foreign/scopes/Lookalike.java", """
+                        package foreign.scopes;
+                        @foreign.custom.Metadata public class Lookalike { public static String[] target = new String[]{"safe"}; }
+                        """),
+                java.util.Map.entry("foreign/custom/NullMarked.java", """
+                        package foreign.custom;
+                        import java.lang.annotation.*;
+                        @Retention(RetentionPolicy.RUNTIME) @Target(ElementType.TYPE) public @interface NullMarked {}
+                        """),
+                java.util.Map.entry("foreign/custom/MarkedLookalike.java", """
+                        package foreign.custom;
+                        @NullMarked public class MarkedLookalike { public static String[] target = new String[]{"safe"}; }
+                        """),
+                java.util.Map.entry("foreign/scopes/Dual.java", """
+                        package foreign.scopes;
+                        @org.jspecify.annotations.NullMarked @org.jspecify.annotations.NullUnmarked
+                        public class Dual { public static String[] target = new String[]{"safe"}; }
+                        """),
+                java.util.Map.entry("foreign/custom/Dual.java", """
+                        package foreign.custom;
+                        @org.jspecify.annotations.NullMarked @org.jspecify.annotations.NullUnmarked
+                        public class Dual { public static String[] target = new String[]{"safe"}; }
+                        """),
+                java.util.Map.entry("foreign/scopes/Unmarked.java", """
+                        package foreign.scopes;
+                        @org.jspecify.annotations.NullUnmarked public class Unmarked { public static String[] target = new String[]{"safe"}; }
+                        """),
+                java.util.Map.entry("foreign/scopes/child/UnmarkedByParent.java", """
+                        package foreign.scopes.child;
+                        public class UnmarkedByParent { public static String[] target = new String[]{"safe"}; }
+                        """));
+        Path librarySource = Files.createDirectories(tmp.resolve("library-src"));
+        java.util.ArrayList<String> compile = new java.util.ArrayList<>(List.of("--release", "21", "-proc:none",
+                "-cp", String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList()),
+                "-d", classes.toString()));
+        for (var entry : javaSources.entrySet()) {
+            Path file = librarySource.resolve(entry.getKey());
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, entry.getValue());
+            compile.add(file.toString());
+        }
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, compile.toArray(String[]::new)));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"package_marked", "marked_error", "foreign.scopes.Plain.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"metadata_top", "ok", "foreign.scopes.KotlinLike.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"metadata_nested", "ok", "foreign.scopes.KotlinLike.Nested.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"inner_marked_overrides_metadata", "marked_error", "foreign.scopes.KotlinLike.Marked.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"top_marked_overrides_metadata", "marked_error", "foreign.scopes.MarkedKotlin.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"top_marked_nested", "marked_error", "foreign.scopes.MarkedKotlin.Nested.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"metadata_only_on_member", "marked_error", "foreign.scopes.Plain.NestedMetadata.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"metadata_lookalike", "marked_error", "foreign.scopes.Lookalike.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"scope_marker_lookalike", "ok", "foreign.custom.MarkedLookalike.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"dual_under_marked_package", "marked_error", "foreign.scopes.Dual.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"dual_under_unmarked_package", "ok", "foreign.custom.Dual.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"unmarked_overrides_package", "ok", "foreign.scopes.Unmarked.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"parent_package_not_inherited", "ok", "foreign.scopes.child.UnmarkedByParent.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"explicit_component_in_metadata", "marked_error", "foreign.scopes.KotlinLike.explicit = Probe.nullable!!; return \"safe\""});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.Arrays\nimport java.util.function.Supplier\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        for (var entry : javaSources.entrySet()) {
+                            Path file = work.resolve("src").resolve(entry.getKey());
+                            Files.createDirectories(file.getParent());
+                            Files.writeString(file, entry.getValue());
+                        }
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("ok") || test[1].equals("default_error") && !nullAway;
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if ((test[1].equals("array_error") || test[1].equals("marked_error") && !nullAway) && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL102") && d.message().contains("requires a non-null element at this array level"))) {
+                        failures.add(label + ": expected the array-field write diagnostic, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
+    void markedArrayStoresRespectConcreteDefaults(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import org.jspecify.annotations.*;
+                @NullUnmarked public class Probe {
+                 public static @NonNull String @NonNull [] source = new String[]{"safe"};
+                 public static @Nullable String @NonNull [] nullable = new String[]{null};
+                 @NullMarked public static class Marked {
+                  public static String[] target = new String[]{"safe"};
+                  public static @Nullable String[] maybe = new String[]{null};
+                  public static String @Nullable [] nullableRoot = new String[]{"safe"};
+                  public static String[][] matrix = new String[][]{{"safe"}};
+                  public static String[] @Nullable [] rows = new String[][]{null};
+                  public static String[] @Nullable [] rowSource = new String[][]{null};
+                  public static @Nullable String[][] leaves = new String[][]{{null}};
+                  public static @Nullable String[][] leafSource = new String[][]{{null}};
+                  public static int[][] ints = new int[][]{{1}};
+                  public static int[] @Nullable [] intRows = new int[][]{null};
+                  public static int[] @Nullable [] intRowSource = new int[][]{null};
+                  public static int[][] intSource = new int[][]{{1}};
+                  @NullUnmarked public static class Escape {
+                   public static String[] target = new String[]{"safe"};
+                   @NullMarked public static class Remarked { public static String[] target = new String[]{"safe"}; }
+                  }
+                 }
+                 @NullMarked public static class MarkedParent { public static String[] inherited = new String[]{"safe"}; }
+                 @NullUnmarked public static class UnmarkedChild extends MarkedParent {}
+                 @NullUnmarked public static class UnmarkedParent { public static String[] inherited = new String[]{"safe"}; }
+                 @NullMarked public static class MarkedChild extends UnmarkedParent {}
+                 @NullUnmarked public static class HidingChild extends MarkedParent { public static String[] inherited = new String[]{"safe"}; }
+                 @NullMarked public static class Generic<T extends @Nullable Object> {
+                  public T[] bare;
+                  public @Nullable T[] maybe;
+                  public Generic(T[] data) { bare = data; maybe = data; }
+                 }
+                 public static @NonNull Generic<@Nullable String> generic() { return new Generic<>(new String[]{null}); }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"marked_bad", "marked_error", "Probe.Marked.target = Probe.nullable!!; return Arrays.asList(Probe.Marked.target!!).get(0).trim()"},
+                new String[] {"marked_safe", "ok", "Probe.Marked.target = Probe.source!!; return Arrays.asList(Probe.Marked.target!!).get(0).trim()"},
+                new String[] {"nullable_elements", "ok", "Probe.Marked.maybe = Probe.nullable!!; return Arrays.asList(Probe.Marked.maybe!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"nullable_elements_nonnull_rhs", "ok", "Probe.Marked.maybe = Probe.source!!; return Arrays.asList(Probe.Marked.maybe!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"nullable_root_null", "ok", "Probe.Marked.nullableRoot = null; return \"safe\""},
+                new String[] {"nullable_root_child_bad", "marked_error", "Probe.Marked.nullableRoot = Probe.nullable!!; return \"safe\""},
+                new String[] {"nullable_row_bad", "marked_error", "Probe.Marked.matrix = Probe.Marked.rows!!; return \"safe\""},
+                new String[] {"nullable_leaf_bad", "marked_error", "Probe.Marked.matrix = Probe.Marked.leaves!!; return \"safe\""},
+                new String[] {"nullable_row_target", "ok", "Probe.Marked.rows = Probe.Marked.rowSource!!; return if (Probe.Marked.rows!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"nullable_row_still_nonnull_leaf", "marked_error", "Probe.Marked.rows = Probe.Marked.leaves!!; return \"safe\""},
+                new String[] {"nullable_leaf_target", "ok", "Probe.Marked.leaves = Probe.Marked.leafSource!!; return if (Probe.Marked.leaves!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"primitive_row_bad", "marked_error", "Probe.Marked.ints = Probe.Marked.intRows!!; return \"safe\""},
+                new String[] {"primitive_row_safe", "ok", "Probe.Marked.ints = Probe.Marked.intSource!!; return if (Probe.Marked.ints!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"nullable_primitive_row_target", "ok", "Probe.Marked.intRows = Probe.Marked.intRowSource!!; return if (Probe.Marked.intRows!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"scope_escape", "ok", "Probe.Marked.Escape.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"scope_remarked", "marked_error", "Probe.Marked.Escape.Remarked.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"declared_marked_receiver_unmarked", "marked_error", "Probe.UnmarkedChild.inherited = Probe.nullable!!; return \"safe\""},
+                new String[] {"declared_unmarked_receiver_marked", "ok", "Probe.MarkedChild.inherited = Probe.nullable!!; return \"safe\""},
+                new String[] {"hidden_unmarked_field", "ok", "Probe.HidingChild.inherited = Probe.nullable!!; return \"safe\""},
+                new String[] {"generic_nullable_binding", "default_error", "val p = Probe.generic(); p.bare = Probe.nullable!!; return Arrays.asList(p.bare!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"generic_nullable_use", "ok", "val p = Probe.generic(); p.maybe = Probe.nullable!!; return Arrays.asList(p.maybe!!).get(0)?.trim() ?: \"safe\""});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.Arrays\nimport java.util.function.Supplier\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("ok") || test[1].equals("default_error") && !nullAway;
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if ((test[1].equals("array_error") || test[1].equals("marked_error") && !nullAway) && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL102") && d.message().contains("requires a non-null element at this array level"))) {
+                        failures.add(label + ": expected the array-field write diagnostic, got " + result.diagnostics());
+                    }
+                    if (test[1].equals("default_error") && nullAway && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL102")
+                            && d.message().equals("type mismatch: expected `T []`, found `String? []`"))) {
+                        failures.add(label + ": expected the retained generic-array mismatch, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void arrayFieldStoresKeepExplicitNonNullComponents(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

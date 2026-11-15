@@ -5240,12 +5240,14 @@ final class NullChecker implements TaskListener {
         private void checkArrayFieldAssignment(VariableElement field, ExpressionTree destination, ExpressionTree value) {
             if (!(field.asType() instanceof ArrayType) || !(typeOf(value) instanceof ArrayType)) { return; }
             TypeMirror target = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
+            boolean marked = markedArrayComponents(field);
             Shape given = shape(value);
             while (target instanceof ArrayType array) {
                 target = array.getComponentType();
                 given = given.arg(0);
                 if (!target.getKind().isPrimitive() && !nullableAnnotated(target)
-                        && (nonNullAnnotated(target) || target instanceof TypeVariable variable
+                        && (nonNullAnnotated(target) || marked && (target instanceof DeclaredType || target instanceof ArrayType)
+                            || target instanceof TypeVariable variable
                             && constructorArrayArgument(field, destination, variable)) && given.nullable()) {
                     report(value, Origin.HIDDEN, false,
                             "an array element may be null, but Java field `" + field.getSimpleName()
@@ -5253,6 +5255,24 @@ final class NullChecker implements TaskListener {
                     return;
                 }
             }
+        }
+
+        /** JSpecify defaults stop at Kotlin top-level metadata unless a nearer explicit scope wins. */
+        private static boolean markedArrayComponents(VariableElement field) {
+            for (Element declaration = field.getEnclosingElement(); declaration != null; declaration = declaration.getEnclosingElement()) {
+                boolean marked = scopeAnnotation(declaration, "org.jspecify.annotations.NullMarked");
+                boolean unmarked = scopeAnnotation(declaration, "org.jspecify.annotations.NullUnmarked");
+                if (marked != unmarked) { return marked; }
+                if (declaration instanceof TypeElement type
+                        && type.getNestingKind() == javax.lang.model.element.NestingKind.TOP_LEVEL
+                        && scopeAnnotation(type, "kotlin.Metadata")) { return false; }
+            }
+            return false;
+        }
+
+        private static boolean scopeAnnotation(Element declaration, String name) {
+            return declaration.getAnnotationMirrors().stream().anyMatch(annotation ->
+                    annotation.getAnnotationType().asElement() instanceof TypeElement type && type.getQualifiedName().contentEquals(name));
         }
 
         /** A bare class T takes a non-null promise only from an explicit constructor type argument. */
