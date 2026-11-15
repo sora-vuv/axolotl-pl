@@ -818,6 +818,11 @@ final class NullChecker implements TaskListener {
             if (target == null) {
                 return null;
             }
+            if (target instanceof VariableElement field && field.getKind() == ElementKind.FIELD
+                    && fieldRootOrigin(field) == Origin.NONE) {
+                reportValue(assignment.getExpression(), assignment.getExpression(), false,
+                        ", but Java field `" + field.getSimpleName() + "` requires a non-null value");
+            }
             if (inferredLocals.contains(target) && initialShapes.containsKey(target)) {
                 checkFrozenAssignment(assignment.getExpression(), target);
             }
@@ -5229,6 +5234,39 @@ final class NullChecker implements TaskListener {
             return strict && PlatformValues.isPlatform(element, trusted, elements) ? Origin.PLATFORM : Origin.NONE;
         }
 
+        /** Field root contracts do not grant permissions to the field's nested types. */
+        private Origin fieldRootOrigin(VariableElement field) {
+            TypeMirror raw = field.asType();
+            if (raw.getKind().isPrimitive()) { return null; }
+            TypeMirror declared = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : raw;
+            if (PlatformValues.isNullable(field, declared)) {
+                return PlatformValues.isNullable(field, raw) ? Origin.DECLARED : Origin.HIDDEN;
+            }
+            return nonNullAnnotated(declared) ? Origin.NONE : null;
+        }
+
+        /** Other field layouts keep their existing checks until child provenance is established. */
+        private boolean scalarFieldRoot(TypeMirror type) {
+            TypeMirror layout = declaredBound(type);
+            if (layout instanceof ArrayType array && array.getComponentType().getKind().isPrimitive()) { return true; }
+            return nonGenericTopLevelType(layout) && !containsFunctionalType(layout)
+                    && scalarFieldHierarchy((DeclaredType) layout, (DeclaredType) layout, new HashSet<>());
+        }
+
+        private boolean scalarFieldHierarchy(DeclaredType type, DeclaredType self, Set<Element> seen) {
+            TypeElement owner = (TypeElement) type.asElement();
+            if (!owner.getTypeParameters().isEmpty()) {
+                return owner.getQualifiedName().contentEquals("java.lang.Comparable")
+                        && type.getTypeArguments().size() == 1
+                        && types.isSameType(types.erasure(type.getTypeArguments().getFirst()), types.erasure(self));
+            }
+            if (!seen.add(owner)) { return true; }
+            for (TypeMirror parent : types.directSupertypes(type)) {
+                if (!(parent instanceof DeclaredType declared) || !scalarFieldHierarchy(declared, self, seen)) { return false; }
+            }
+            return true;
+        }
+
         private Origin origin(ExpressionTree expression) {
             return known(knownOrigins, expression, this::computeOrigin);
         }
@@ -5306,6 +5344,10 @@ final class NullChecker implements TaskListener {
             }
             if (e instanceof MethodInvocationTree call && element instanceof ExecutableElement method) {
                 return callOrigin(call, method);
+            }
+            if (element instanceof VariableElement field && field.getKind() == ElementKind.FIELD) {
+                Origin root = fieldRootOrigin(field);
+                if (root != null && (root != Origin.NONE || scalarFieldRoot(typeOf(e)))) { return root; }
             }
             Origin declared = unknownOrigin(element);
             if (declared == Origin.NONE && openTypeVariable(typeOf(e))) {

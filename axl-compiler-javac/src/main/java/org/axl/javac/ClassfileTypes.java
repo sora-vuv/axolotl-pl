@@ -15,6 +15,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
@@ -33,6 +34,11 @@ final class ClassfileTypes {
     static TypeMirror returned(ExecutableElement method, Types types) {
         return available("code", "util") ? memberType(method, method.getReturnType(), TargetType.METHOD_RETURN, -1, -1, types)
                 : method.getReturnType();
+    }
+
+    static TypeMirror field(VariableElement field, Types types) {
+        return available("code", "util") ? memberType(field, field.asType(), TargetType.FIELD, -1, -1, types)
+                : field.asType();
     }
 
     static List<? extends TypeMirror> bounds(TypeParameterElement variable, Types types) {

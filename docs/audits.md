@@ -3600,3 +3600,91 @@ finding, unchanged existing limitations, final successful check and complete
 audit/distribution evidence. No material finding remains within the stated
 root-contract scope. Strict MkDocs and git diff checks accompany final review
 before commit.
+
+
+## Round 129: bounded field-root reads and explicit non-null stores
+
+The method-return fix exposed the analogous FIELD metadata gap. A binary
+NonNull String field still appeared to be an unknown Java value in supplemental
+checking. A NonNull T field with a nullable receiver type argument was treated
+as open/nullable even in source checking. Separate client assignment probes
+showed that storing null in an explicitly non-null Java field could compile and
+then fail when read; this is a write-contract gap rather than a lying Java initializer.
+
+ClassfileTypes now restores FIELD type-use metadata through the same immutable
+javac views as other declaration contracts. Metadata tests check root qualifiers,
+array levels, type arguments, enclosing owners and type-variable annotations,
+including unrelated Tag annotations, repeated restoration and original-symbol
+nonmutation. The public API fallback remains the original field mirror.
+
+Field-root checking runs after existing flow-state handling. Raw-visible Nullable
+retains declared provenance; recovered-only Nullable remains hidden so the
+supplemental checker reports it. A new non-null read proof is restricted to an
+actual nongeneric, nonfunctional type without an enclosing instance owner.
+Its entire superclass/interface hierarchy must contain no generic owner except
+parameterized Comparable<Self>, whose operation consumes the parameter and
+returns int. Raw Comparable and Comparable of a different type are excluded.
+One-dimensional primitive arrays are also eligible. Other layouts retain their
+previous checking path; no ordinary field shape or child permission is restored.
+
+Explicit non-null simple-assignment validation is independent of that read
+fence. It applies before the existing assignment branches to every FIELD,
+including NullMarked Java, honors Nullable priority, ignores primitive annotation
+misuse and checks RHS roots without suppressing them as NullAway-visible.
+Nullable/unknown fields retain their existing write path. Existing nested
+write-compatibility checks remain in place.
+
+The first broad root-read candidate opened four new JAR supplemental NPE
+admissions: a nullable callback result, a nullable List element, a bare List
+child and a nongeneric subclass inheriting ArrayList<String>. These exposed
+existing child-provenance gaps that a restored non-null root must not hide.
+A functional-only fence was therefore insufficient. The final structural fence
+keeps those compound read barriers while permitting observed scalar fixes;
+explicit non-null stores stay enforced for all root layouts. Root assertions
+and other existing child-metadata limitations are not claimed fixed.
+
+The tracked matrix has 46 scenarios and 184 source/JAR/default/supplemental
+builds, covering plain/generic scalar fields and aliases, boxed/Object values,
+a simple nongeneric parent, Comparable<Self>, raw/different Comparable,
+primitive versus reference/multidimensional arrays, generic/raw/functional
+field barriers, nullable/bare/conflicting roots, valid and invalid static and
+instance stores, NullMarked owners, nullable and strict-unknown RHS values,
+assertions, primitive misuse and branch use. Accepted builds execute both flag
+values with exact output. Compound JAR supplemental controls require the
+retained AXL104 root-provenance refusal. This matrix and the ClassfileTypes test class (two tests) passed together in 21s.
+
+Claude Code and the local advisor-plugin transport are unavailable; the
+user-authorized direct Astra advisor reviewed each concrete scope refinement.
+Its exact-source 148-cell final replay finds eighteen new safe acceptances,
+three newly rejected baseline null-write NPEs, no new NPE admission and no
+previously safe refusal. All four first-candidate regressions reject again.
+Ten baseline NPE cells remain unchanged and individually recorded. Malformed
+indexing, brace-less conditionals and imported-val write attempts were excluded
+from nullness evidence; corrected valid controls were replayed with source hashes
+and their original annotated JARs. This remains bounded interop verification,
+not complete supplemental-checker equivalence to NullAway.
+
+
+Final local `check` passed all 111 tasks in 12m50s (42 executed, 69 up-to-date):
+78 AxlBuild tests, 763 conformance cases, the ClassfileTypes test class's two
+tests and eleven JavacClasses tests, with zero failures or errors.
+Bootstrap/fixpoint, self-host, IDE integrations, Gradle TestKit, Maven and
+configured library ports passed. All eight application audits passed under
+`round129-retained-applications-final`, as did 424 typed callback inputs under
+`round129-callbacks-final`, the 28-cell direct audit under
+`round129-direct-callbacks-final` (six safe, sixteen strict, six conservative)
+and the 36-cell wildcard audit under `round129-wildcard-callbacks-final`
+(nineteen safe, three recognized result-root refusals, eight old input refusals,
+six external unchecked-contract NPE observations). All 33 installed CLI files
+match immutable `round129-cli-v2-candidate` by SHA-256. No hosted CI result is claimed.
+
+Direct Astra reviewed NullChecker blob `a3cdf8c565a0e1a938acc2ac054f910d1c25c9c7`,
+NullChecker SHA-256 `4d1b6cbed1a295ae5e38d77e56f637e755090c175594513a5650566d19eb1c2d`,
+ClassfileTypes SHA-256 `16c90f9426fe8a627f7a9ff997b38e6f178f44857ba72733f6ca9f826f790d97`,
+AxlBuildTest SHA-256 `d857eade0d864dc2ddf9bf881566e2bd81fa12e968fdddb392e9a968d5ebdce5`
+and ClassfileTypesTest SHA-256 `f0aa76b7af8e10b65e677dd925234e2897224e4d1651933ad8f06d316e57a08d`.
+Completion review covers these exact identities, the 148 valid paired cells,
+corrected first-candidate regressions, tracked 184-build and metadata verification,
+final full-suite and retained-audit results, complete distribution identity and
+these notes. No material finding remains within the bounded read/store scope.
+Strict MkDocs and git diff checks accompany final review before commit.

@@ -14,6 +14,7 @@ import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
@@ -34,6 +35,10 @@ class ClassfileTypesTest {
                 public class Layouts<X extends @Nullable Object> {
                     @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.RUNTIME) public @interface Tag {}
                     public class Inner<Y> {}
+                    public @Tag @NonNull List<@Nullable String> stored;
+                    public @NonNull String @Nullable [] @NonNull [] matrix;
+                    public @Nullable Layouts<@NonNull String>.@NonNull Inner<@Nullable String> storedOwner;
+                    public @Tag @NonNull X scalar;
                     public static @Tag @NonNull List<@Nullable String> mixed() { return null; }
                     public static @NonNull String @Nullable [] @NonNull [] arrays() { return null; }
                     public static @NonNull List<@Nullable ? extends @NonNull List<@Nullable String>> wild() { return null; }
@@ -82,6 +87,28 @@ class ClassfileTypesTest {
                     assertEquals(parameter, layout(method.getParameters().get(i).asType()), "changed original parameter symbol");
                 }
             }
+            Map<String, VariableElement> fields = api.getEnclosedElements().stream()
+                    .filter(element -> element.getKind() == ElementKind.FIELD).map(VariableElement.class::cast)
+                    .collect(Collectors.toMap(field -> field.getSimpleName().toString(), field -> field));
+            for (VariableElement field : fields.values()) {
+                String original = layout(field.asType());
+                String restored = layout(ClassfileTypes.field(field, types));
+                assertEquals(restored, layout(ClassfileTypes.field(field, types)), field.getSimpleName().toString());
+                assertEquals(original, layout(field.asType()), "changed original field symbol");
+            }
+            DeclaredType stored = (DeclaredType) ClassfileTypes.field(fields.get("stored"), types);
+            assertQualifiers(stored, "Tag", "NonNull");
+            assertQualifiers(stored.getTypeArguments().getFirst(), "Nullable");
+            ArrayType matrix = (ArrayType) ClassfileTypes.field(fields.get("matrix"), types);
+            assertQualifiers(matrix, "Nullable");
+            assertQualifiers(matrix.getComponentType(), "NonNull");
+            assertQualifiers(((ArrayType) matrix.getComponentType()).getComponentType(), "NonNull");
+            DeclaredType storedOwner = (DeclaredType) ClassfileTypes.field(fields.get("storedOwner"), types);
+            assertQualifiers(storedOwner, "NonNull");
+            assertQualifiers(storedOwner.getTypeArguments().getFirst(), "Nullable");
+            assertQualifiers(storedOwner.getEnclosingType(), "Nullable");
+            assertQualifiers(((DeclaredType) storedOwner.getEnclosingType()).getTypeArguments().getFirst(), "NonNull");
+            assertQualifiers(ClassfileTypes.field(fields.get("scalar"), types), "Tag", "NonNull");
             DeclaredType mixed = (DeclaredType) ClassfileTypes.returned(methods.get("mixed"), types);
             assertQualifiers(mixed, "Tag", "NonNull");
             assertQualifiers(mixed.getTypeArguments().getFirst(), "Nullable");
