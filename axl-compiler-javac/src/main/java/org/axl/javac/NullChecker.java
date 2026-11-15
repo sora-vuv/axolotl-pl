@@ -1564,8 +1564,6 @@ final class NullChecker implements TaskListener {
             return shape == null ? null : List.of(new ConditionalArm(value, shape));
         }
 
-
-        /** Recover stable inferred aliases without changing their declaration-time inference or layout. */
         /** Frozen intersection callback contracts are separate from mutable value-shape recovery. */
         private Shape intersectionCallableShape(ExpressionTree expression) {
             return intersectionCallableShape(expression, new HashSet<>());
@@ -1599,9 +1597,13 @@ final class NullChecker implements TaskListener {
             return callbackValueShape(expression, false).nonNull();
         }
 
+        /** Recover stable inferred aliases without changing their declaration-time inference or layout. */
         private Shape conditionalBranchShape(ExpressionTree expression, Set<Element> seen) {
             Shape given = callbackValueShape(expression, false);
             ExpressionTree value = unwrap(expression);
+            if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
+                given = conditionalBoundContracts(call, method, given);
+            }
             Element local = element(value);
             if (!(value instanceof IdentifierTree) || !inferredLocals.contains(local) || !initializers.containsKey(local)) { return given; }
             // Erased callback qualifiers cannot establish every write to a mutable binary value.
@@ -1616,6 +1618,37 @@ final class NullChecker implements TaskListener {
             if (after == null) { return null; }
             Shape restored = given.restoredQualifiers(before, after);
             return restored.withRoot(given.nullable(), given.fromJava());
+        }
+
+        /** Closed method-variable bounds constrain comparison, independently of inferred result qualifiers. */
+        private Shape conditionalBoundContracts(MethodInvocationTree call, ExecutableElement method, Shape given) {
+            if (isRuntime(method) || method.getTypeParameters().isEmpty()) { return given; }
+            Set<Element> variables = new HashSet<>(method.getTypeParameters());
+            Map<Element, TypeMirror> layouts = new HashMap<>();
+            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            inferredLayouts(returned, typeOf(call), variables, layouts);
+            if (layouts.isEmpty()) { return given; }
+            Map<Element, Shape> fixed = new HashMap<>();
+            if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
+                fixed.putAll(receiverBindings(select.getExpression(), method));
+            }
+            fixed.putAll(writtenMethodBindings(call, method));
+            Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
+            Map<Element, Shape> contracts = new HashMap<>(bound);
+            for (TypeParameterElement variable : method.getTypeParameters()) {
+                // Existing value/receiver/written bindings remain authoritative.
+                if (bound.containsKey(variable)) { continue; }
+                TypeMirror layout = layouts.get(variable);
+                List<? extends TypeMirror> limits = typeBounds(variable);
+                if (layout == null || containsResultVariable(layout) || limits.size() != 1) { continue; }
+                TypeMirror limit = limits.getFirst();
+                if (!(limit instanceof DeclaredType) || containsResultVariable(limit)) { continue; }
+                Shape contract = projectConditionalShape(shapeOf(limit, bound), limit, layout, new HashSet<>());
+                if (contract != null) { contracts.put(variable, contract.nonNull()); }
+            }
+            Shape before = shapeOf(returned, bound);
+            Shape after = shapeOf(returned, contracts);
+            return given.restoredQualifiers(before, after);
         }
 
         private ConditionalCallableView conditionalCallableView(ExpressionTree value, Shape shape, TypeMirror common, boolean contextualRoot) {

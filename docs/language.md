@@ -366,8 +366,11 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - Conditional values compare concrete nested callback input contracts across branches before
   combining nullability. This includes callbacks inside containers or arrays and callbacks
   returned by callbacks. Direct values and stable inferred aliases participate; mutable alias
-  recovery and unresolved generic bounds keep their existing checks. Lambda and method-reference
-  parameter inference keeps its contextual rules.
+  recovery and unresolved generic bounds keep their existing checks. For conditional comparison,
+  an otherwise unbound Java method variable can contribute its single explicit closed bound,
+  projected into the attributed result layout; dependent and unsupported bounds remain
+  conservative. This does not broaden ordinary binary result or mutable-alias recovery.
+  Lambda and method-reference parameter inference keeps its contextual rules.
 - Conditional branch qualifiers follow their actual generic supertype positions before they
   combine, recursively through nested arguments and array components. An unused nullable
   parameter of a subtype cannot change the selected container's element contract. Each bound of

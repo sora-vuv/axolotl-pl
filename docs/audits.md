@@ -2440,3 +2440,70 @@ independent runtime probes, full-suite reports, application/callback evidence an
 complete distribution hash match. All material review findings were addressed;
 no material finding remains in scope. MkDocs strict build passed after the final
 notes.
+
+## Round 113: closed generic callback bounds in conditionals
+
+A retained round-111 boundary falsely rejected a safe conditional mixing
+`<F extends Function<@Nullable String,String>> List<F>` with a concrete nullable-input
+callback list. Javac's attributed invocation layout instantiated F without the
+bound's nullable input qualifier. The comparison therefore saw two incompatible
+callback contracts even though both declarations accepted null.
+
+Astra independently reproduced 36 baseline builds: direct, stable-alias and
+same-generic safe calls worked from Java sources in both modes and from JARs
+with default checks; mixed, reversed and chained-alias conditionals rejected in
+all four cells. The binary supplemental consumer independently rejected even
+the direct safe call. Eighteen accepted baseline executions returned safely.
+
+Conditional comparison now pairs the declared returned type with its attributed
+invocation layout. An otherwise unbound method variable may contribute its
+single explicit closed declared bound, projected into that nominal layout.
+Existing argument, receiver and written method bindings stay authoritative.
+Dependent, cyclic, unresolved, multiple-bound and unsupported layouts retain
+existing behavior. Bound metadata is confined to comparison and its existing
+stable-alias restoration: global shapeOf, ordinary callShape, the binary callable
+return guard and mutable-alias recovery are unchanged. No runtime API or JVM
+descriptor changes are included.
+
+The retained fourteen-case matrix has 56 source/JAR builds across both modes.
+It covers mixed/reversed branches, stable and chained aliases, nested lists,
+same-generic and direct calls, with strict-input negative controls and explicit
+nullable/strict witnesses that retain authority over the bound.
+All 25 accepted programs execute under both flags (50 executions). The inferred-bound safe cases
+remain rejected by the independent binary supplemental consumer check; this
+round does not broaden that boundary or claim complete supplemental checking.
+
+Independent Astra comparison covered 60 baseline and 60 candidate build cells.
+Exactly nine changed: the intended mixed, reversed and stable-alias safe cases
+in source/both modes and JAR/default. Fifty safe candidate executions passed,
+compared with 32 on the baseline. All 24 explicit-witness, argument-binding,
+dependent-bound and mutable-alias build outcomes stayed unchanged.
+
+The mutable generic-bound alias control has a concrete existing hole: assigning
+`genericStrict()` to an inferred local initialized by `genericNullable()`, then
+selecting that local against a nullable-input callback list, compiles and throws
+NPE on the selected strict branch in source/both modes and JAR/default. The
+preserved round-112 baseline and round-113 candidate have identical outcomes;
+JAR/supplemental rejects both. This deferred gap is not a safety proof or a
+change introduced by comparison-local recovery.
+
+Claude Code is unavailable; this round uses the user-authorized direct Astra
+advisor.
+
+Final local `check` passed all 111 tasks in 12m (45 executed, 66 up-to-date):
+64 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round113-retained-applications-final`; the callback audit passed
+424 inputs under `round113-callbacks-final`. All 33 files in installDist match
+the reviewed and audited `round113-cli-candidate` by SHA-256. Final independent
+probes used an immutable copy; cells that overlapped candidate replacement were
+rerun before their outcomes were counted. No hosted CI result is claimed.
+
+
+Direct Astra approved final NullChecker blob
+`e55383673564e66fb1361d48af34803822a5f9c6` after the exact diff, baseline/candidate
+runtime comparison, full-suite reports, application/callback results and complete
+distribution hash match. No material review finding remains in the scoped change.
+The existing mutable generic-alias gap remains explicitly deferred. MkDocs strict
+build passed after the final audit notes.

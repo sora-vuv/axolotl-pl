@@ -19,6 +19,83 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void conditionalCallbacksRespectClosedMethodBounds(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign; import java.util.*; import java.util.function.*; import org.jspecify.annotations.*; @NullMarked public class Probe {
+                 public static Function<@Nullable String,String> nullable(){return x -> "safe";}
+                 public static Function<String,String> strict(){return x -> x.trim();}
+                 public static List<Function<@Nullable String,String>> nullableList(){return List.of(nullable());}
+                 public static <F extends Function<@Nullable String,String>> List<F> genericNullable(){return (List)nullableList();}
+                 public static <F extends Function<String,String>> List<F> genericStrict(){return (List)List.of(strict());}
+                 public static <F extends Function<@Nullable String,String>> List<List<F>> nestedNullable(){return List.of(genericNullable());}
+                 public static <F extends Function<String,String>> List<List<F>> nestedStrict(){return List.of(genericStrict());}
+                 public static List<List<Function<@Nullable String,String>>> nestedConcrete(){return List.of(nullableList());}
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"explicit_nullable_authoritative", "all_ok", "val cb = if (flag) Probe.genericNullable<Function<String?,String>>() else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"explicit_strict_authoritative", "error", "val cb = if (flag) Probe.genericNullable<Function<String,String>>() else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"mixed_safe", "supported_ok", "val cb = if (flag) Probe.genericNullable() else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"reverse_safe", "supported_ok", "val cb = if (flag) Probe.nullableList() else Probe.genericNullable(); return take(cb.getFirst())"},
+                new String[] {"mixed_bad", "error", "val cb = if (flag) Probe.genericStrict() else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"reverse_bad", "error", "val cb = if (flag) Probe.nullableList() else Probe.genericStrict(); return take(cb.getFirst())"},
+                new String[] {"alias_safe", "supported_ok", "val original = Probe.genericNullable(); val cb = if (flag) original else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"chained_alias_safe", "supported_ok", "val original = Probe.genericNullable(); val alias = original; val cb = if (flag) alias else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"alias_bad", "error", "val original = Probe.genericStrict(); val cb = if (flag) original else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"nested_safe", "supported_ok", "val cb = if (flag) Probe.nestedNullable() else Probe.nestedConcrete(); return take(cb.getFirst()!!.getFirst()!!)"},
+                new String[] {"nested_bad", "error", "val cb = if (flag) Probe.nestedStrict() else Probe.nestedConcrete(); return take(cb.getFirst()!!.getFirst()!!)"},
+                new String[] {"same_generic_safe", "supported_ok", "val cb = if (flag) Probe.genericNullable() else Probe.genericNullable(); return take(cb.getFirst())"},
+                new String[] {"direct_safe", "supported_ok", "return take(Probe.genericNullable().getFirst())"},
+                new String[] {"direct_bad", "error", "return take(Probe.genericStrict().getFirst())"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.List\nimport java.util.function.Function\nimport java.util.function.Supplier\nfn take(cb: Function<String?,String>) -> String = cb.apply(null)!!\nfn takeStrict(cb: Function<String,String>) -> String = cb.apply(\"safe\")!!\nfn takeStrings(values: List<String>) -> String = values.getFirst().trim()\nfn takeMaybeStrings(values: List<String?>) -> String = values.getFirst() ?: \"safe\"\nfn consumeMaybe(cb: Supplier<String?>) -> String = cb.get() ?: \"safe\"\nfn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("all_ok") || test[1].equals("supported_ok") && (!binary || nullAway);
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!accepted && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success() && accepted) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void intersectionShapesKeepEachGenericOwner(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");
