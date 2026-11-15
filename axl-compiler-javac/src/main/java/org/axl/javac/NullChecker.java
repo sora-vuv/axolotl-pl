@@ -4812,8 +4812,12 @@ final class NullChecker implements TaskListener {
             Shape known = shapeOf(typeOf(e), Map.of());
             Element element = element(e);
             if (e instanceof ConditionalExpressionTree c) {
-                return known.or(inBranch(c.getCondition(), true, () -> shape(c.getTrueExpression())))
-                        .or(inBranch(c.getCondition(), false, () -> shape(c.getFalseExpression())));
+                Shape left = inBranch(c.getCondition(), true, () -> shape(c.getTrueExpression()));
+                Shape right = inBranch(c.getCondition(), false, () -> shape(c.getFalseExpression()));
+                Shape projectedLeft = projectConditionalShape(left, typeOf(c.getTrueExpression()), typeOf(c), new HashSet<>());
+                Shape projectedRight = projectConditionalShape(right, typeOf(c.getFalseExpression()), typeOf(c), new HashSet<>());
+                return projectedLeft == null || projectedRight == null ? known.or(left).or(right)
+                        : known.or(projectedLeft).or(projectedRight);
             }
             if (e instanceof AssignmentTree assignment) {
                 return known.or(shape(assignment.getExpression()));
@@ -4832,6 +4836,66 @@ final class NullChecker implements TaskListener {
                 return known.or(declaredShape(field, field.asType(), receiverBindings(select.getExpression(), field)));
             }
             return known;
+        }
+
+        /** Align producer slots with the conditional's nominal layout before joining their qualifiers. */
+        private Shape projectConditionalShape(Shape shape, TypeMirror actual, TypeMirror target, Set<Element> variables) {
+            if (actual == null || target == null) { return null; }
+            if (actual.getKind() == TypeKind.NULL) { return new Shape(shape.nullable(), shape.fromJava(), List.of()); }
+            if (actual == target || types.isSameType(actual, target)) { return shape; }
+            // An open inference variable is not a concrete positional value shape.
+            if (shape == Shape.ANY) { return null; }
+            if (actual instanceof TypeVariable variable) {
+                if (!variables.add(variable.asElement())) { return null; }
+                actual = variable.getUpperBound();
+            }
+            if (target instanceof TypeVariable variable) {
+                if (!variables.add(variable.asElement())) { return null; }
+                target = variable.getUpperBound();
+            }
+            if (actual instanceof WildcardType wildcard) {
+                actual = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
+                if (actual == null) { actual = elements.getTypeElement("java.lang.Object").asType(); }
+            }
+            if (target instanceof WildcardType wildcard) {
+                target = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
+                if (target == null) { target = elements.getTypeElement("java.lang.Object").asType(); }
+            }
+            if (actual instanceof IntersectionType) {
+                DeclaredType primary = intersectionShapeBound(actual);
+                if (primary == null) { return null; }
+                shape = shape.or(shapeOf(primary, Map.of()));
+                actual = primary;
+            }
+            if (target instanceof IntersectionType) {
+                target = intersectionShapeBound(target);
+                if (target == null) { return null; }
+            }
+            if (actual instanceof TypeVariable || target instanceof TypeVariable
+                    || actual instanceof WildcardType || target instanceof WildcardType) {
+                return projectConditionalShape(shape, actual, target, variables);
+            }
+            if (actual instanceof ArrayType array && target instanceof ArrayType wanted) {
+                Shape part = projectConditionalShape(shape.arg(0), array.getComponentType(), wanted.getComponentType(), variables);
+                return part == null ? null : new Shape(shape.nullable(), shape.fromJava(), List.of(part));
+            }
+            if (!(target instanceof DeclaredType wanted) || !(wanted.asElement() instanceof TypeElement owner)) {
+                return actual.getKind().isPrimitive() && target.getKind().isPrimitive() ? shape : null;
+            }
+            if (actual instanceof ArrayType && wanted.getTypeArguments().isEmpty() && types.isAssignable(actual, target)) {
+                return new Shape(shape.nullable(), shape.fromJava(), List.of());
+            }
+            DeclaredType viewed = asSuper(actual, owner);
+            if (viewed == null || viewed.getTypeArguments().size() != wanted.getTypeArguments().size()) { return null; }
+            Shape aligned = shapeAs(shape, actual, owner);
+            List<Shape> parts = new ArrayList<>();
+            for (int i = 0; i < wanted.getTypeArguments().size(); i++) {
+                Shape part = projectConditionalShape(aligned.arg(i), viewed.getTypeArguments().get(i),
+                        wanted.getTypeArguments().get(i), new HashSet<>(variables));
+                if (part == null) { return null; }
+                parts.add(part);
+            }
+            return new Shape(shape.nullable(), shape.fromJava(), parts);
         }
 
         /** The shape of a value with its own nullness as far as `?` goes. */
@@ -5605,6 +5669,13 @@ final class NullChecker implements TaskListener {
 
     /** The supertype of the type that the target class declares, with its type arguments, or null. */
     private DeclaredType asSuper(TypeMirror type, TypeElement target) {
+        if (type instanceof IntersectionType intersection) {
+            for (TypeMirror bound : intersection.getBounds()) {
+                DeclaredType found = asSuper(bound, target);
+                if (found != null) { return found; }
+            }
+            return null;
+        }
         if (!(type instanceof DeclaredType declared)) {
             return null;
         }
@@ -5631,6 +5702,18 @@ final class NullChecker implements TaskListener {
 
     /** False keeps the legacy first-path, raw-declaration view as evidence of what NullAway can see. */
     private Shape shapeAs(Shape shape, TypeMirror type, TypeElement target, boolean restored) {
+        DeclaredType primary = intersectionShapeBound(type);
+        if (primary != null && type instanceof IntersectionType intersection) {
+            Shape found = null;
+            for (TypeMirror bound : intersection.getBounds()) {
+                if (asSuper(bound, target) == null) { continue; }
+                Shape own = shapeOf(bound, Map.of());
+                if (bound == primary) { own = own.or(shape); }
+                Shape projected = shapeAs(own, bound, target, restored);
+                found = found == null ? projected : found.or(projected);
+            }
+            return found == null ? Shape.NONE : new Shape(shape.nullable(), shape.fromJava(), found.args());
+        }
         if (!(type instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)) {
             return Shape.NONE;
         }
@@ -5679,8 +5762,23 @@ final class NullChecker implements TaskListener {
         return found;
     }
 
+    /** One positional layout is available only when exactly one intersection bound has arguments. */
+    private static DeclaredType intersectionShapeBound(TypeMirror type) {
+        if (!(type instanceof IntersectionType intersection)) { return null; }
+        DeclaredType primary = null;
+        for (TypeMirror bound : intersection.getBounds()) {
+            if (bound instanceof DeclaredType declared && !declared.getTypeArguments().isEmpty()) {
+                if (primary != null) { return null; }
+                primary = declared;
+            }
+        }
+        return primary;
+    }
+
     /** The shape of a type, with the given shapes for its type variables. */
     private static Shape shapeOf(TypeMirror type, Map<Element, Shape> bindings) {
+        DeclaredType primary = intersectionShapeBound(type);
+        if (primary != null) { return new Shape(nullableAnnotated(type), shapeOf(primary, bindings).args()); }
         if (type instanceof TypeVariable variable) {
             Shape bound = bindings.getOrDefault(variable.asElement(), Shape.NONE);
             // JSpecify's `@NonNull T` is `T` without null, also where `T` stands for a type with `?`.
@@ -5757,6 +5855,8 @@ final class NullChecker implements TaskListener {
      * from Java, except where its type variables stand for the type arguments of the receiver.
      */
     private static Shape shapeFromJava(TypeMirror type, Map<Element, Shape> bindings) {
+        DeclaredType primary = intersectionShapeBound(type);
+        if (primary != null) { return new Shape(nullableAnnotated(type), shapeFromJava(primary, bindings).args()); }
         if (type instanceof TypeVariable) {
             return shapeOf(type, bindings);
         }

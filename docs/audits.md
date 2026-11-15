@@ -2284,3 +2284,88 @@ reports, application/callback evidence and complete distribution hash match.
 The alias-layout and mutable-alias review findings were addressed without
 broadening binary recovery. No material review finding remains in the scoped
 implementation. MkDocs strict build passed after the final audit notes.
+
+## Round 111: conditional generic layout projection
+
+Round 110 recorded an ordinary value-shape problem outside its callback-contract
+comparison. For Java `Reverse<A,B> extends ArrayList<B>`, a conditional choosing
+Reverse or List ORed their argument vectors by position. Unused A occupied the
+List element slot while real B could be ignored. This both falsely rejected a
+safe strict callback consumer and admitted a nullable-input consumer of a strict
+callback; source both modes and JAR/default builds compiled and then threw NPE.
+
+A separate ordinary-data example needed no callback: Reverse<String,@Nullable
+String> containing null, selected against List<String>, passed a non-null List
+consumer. Astra reproduced compilation and runtime NPE in all four source/JAR
+and enabled/disabled-NullAway variants. Nested List<Reverse<...>> controls also
+failed, so an outer-owner-only correction would be insufficient.
+
+Each conditional branch now recursively projects its shape from its actual
+nominal layout to the common layout before OR. The actual supertype view supplies
+source argument layouts; recursion then aligns each argument with the target
+argument, including nested owners, bounds and arrays. Nullable and fromJava flags
+remain attached to the original value root. A null arm contributes no child
+argument facts. Same-layout values keep their original shape, including the ANY
+inference sentinel. Unresolved/cyclic layouts, open inference and multiple
+parameterized intersection bounds retain the legacy whole-conditional fallback.
+
+Shape has one positional vector. For an intersection with exactly one
+parameterized bound, that bound now supplies its explicit argument layout
+consistently in shapeOf, shapeFromJava and shapeAs. asSuper searches all bounds.
+shapeAs projects each bound to the same requested owner before combining views;
+incoming slots apply only to the primary bound. Independent zero-argument bounds
+retain their declared generic supertype annotations, so a fixed nullable Function
+contract cannot borrow the unrelated Carrier<T> payload's slot. Independent
+parameterized bounds are not merged into one invented vector.
+
+The retained matrix has sixteen cases/64 source/JAR builds across both modes.
+It covers safe and unsafe callback/data consumers, nested reordered owners,
+actual nullable elements, compatible nullable targets, explicit nullable contexts
+with a null arm, a primary Carrier<T> plus a separate fixed Function bound, and
+foreign Java provenance. The provenance control asserts the container root
+before checking its unknown child argument, so root proof cannot mask a dropped
+fromJava flag. The default null-context negative may report javac's specific
+nullability mismatch instead of AXL102; only that diagnostic alternative is
+accepted. All 38 accepted builds execute under both flag values (76 executions).
+
+The earlier intersection-safe callback control now also compiles in binary
+supplemental mode: its fixed class/interface contract survives projection. Its
+expected result changes to acceptance in all four modes. General binary return
+recovery still keeps round 108's callable guard; no runtime descriptors,
+Axolotl compiler source or bootstrap change is included.
+
+Astra challenged the initial root-only projection, independently reproduced the
+nested callback NPE and the all-four-mode ordinary-data NPE, and required the
+explicit intersection representation strategy. Claude Code is unavailable;
+this round uses the user-authorized direct Astra fallback.
+
+Independent edge probes retain a concrete deferred two-parameterized-bound
+case: `Carrier<List<@Nullable String>> & Supplier<List<String>>` passed to a
+non-null Carrier payload consumer compiles in binary supplemental mode and
+throws NPE. The preserved round-110 baseline has the same outcome; the other
+three modes reject. Fallback is compatibility behavior, not a null-safety proof.
+
+Astra's final candidate core matrix has twelve accepted safe builds and four
+rejected nested-unsafe builds; the ordinary actual-null case rejects in all four
+modes after all four baseline modes compiled and threw NPE. Its separate 32-build
+candidate/baseline edge comparison executes accepted programs under both flags.
+Only the intended safe one-bound binary supplemental intersection changes
+acceptance in that edge comparison. Open inference and recursive Comparable<T>
+controls retain outcomes and terminate. The mixed generic-bound/concrete safe
+callback false rejection also reproduces on the baseline and remains deferred.
+
+Final local `check` passed all 111 tasks in 11m02s (43 executed, 68 up-to-date):
+62 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round111-retained-applications-final`; the callback audit passed
+424 inputs under `round111-callbacks-final`. All 33 files in installDist match
+the independently reviewed and audited `round111-cli-candidate` by SHA-256.
+No hosted CI result is claimed.
+
+Direct Astra approved final NullChecker blob
+`66e56167a11e49cd4cd11fa8db8edc44d528fe56` after reviewing the exact diff,
+independent baseline/candidate runtime probes, edge comparisons, full-suite
+reports, application/callback evidence and complete distribution hash match.
+No material review finding remains in scope. The deferred fallback is recorded
+without claiming null-safety. MkDocs strict build passed after the final notes.

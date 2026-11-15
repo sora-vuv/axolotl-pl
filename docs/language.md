@@ -368,6 +368,12 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   returned by callbacks. Direct values and stable inferred aliases participate; mutable alias
   recovery and unresolved generic bounds keep their existing checks. Lambda and method-reference
   parameter inference keeps its contextual rules.
+- Conditional branch qualifiers follow their actual generic supertype positions before they
+  combine, recursively through nested arguments and array components. An unused nullable
+  parameter of a subtype cannot change the selected container's element contract. Intersections
+  with one parameterized bound use that bound's argument layout; independent zero-argument
+  bounds keep their own contracts. Multiple parameterized bounds and unresolved layouts retain
+  the existing analysis path.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.

@@ -19,6 +19,141 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void conditionalShapesProjectNestedGenericOwners(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign; import java.util.*; import java.util.function.*; import org.jspecify.annotations.*; @NullMarked public class Probe {
+                 public static Function<@Nullable String,String> nullable() { return x -> "safe"; }
+                 public static Function<String,String> strict() { return x -> x.trim(); }
+                 public static List<Function<@Nullable String,String>> nullableList() { return List.of(nullable()); }
+                 public static List<Function<String,String>> strictList() { return List.of(strict()); }
+                 public static Supplier<@Nullable String> maybeSupplier() { return () -> null; }
+                 public static Supplier<String> safeSupplier() { return () -> "safe"; }
+                 public static List<Supplier<@Nullable String>> maybeOutputs() { return List.of(maybeSupplier()); }
+                 public static <T extends @Nullable Object> Supplier<@NonNull T> certain(T x) { return () -> (T)"safe"; }
+                 public static <T extends @Nullable Object> Supplier<@Nullable T> maybe(T x) { return () -> null; }
+                 @NullUnmarked public static Supplier<String> unknown() { return () -> null; }
+                 public static List<? extends Function<@Nullable String,String>> nullableUpper() { return nullableList(); }
+                 public static List<? extends Function<String,String>> strictUpper() { return strictList(); }
+                 public static Supplier<Function<@Nullable String,String>> nullableReturned() { return () -> nullable(); }
+                 public static Supplier<Function<String,String>> strictReturned() { return () -> strict(); }
+                 public static String takeArray(Function<@Nullable String,String>[] fs) { return fs[0].apply(null); }
+                 public static Function<@Nullable String,String>[] nullableArray() { return new Function[]{nullable()}; }
+                 public static Function<String,String>[] strictArray() { return new Function[]{strict()}; }
+                 public static Supplier<? extends Function<@Nullable String,String>> nullableNested() { return () -> nullable(); }
+                 public static Supplier<? extends Function<String,String>> strictNested() { return () -> strict(); }
+                 public static <F extends Function<@Nullable String,String>> List<F> genericNullable() { return (List)nullableList(); }
+                 public static <F extends Function<String,String>> List<F> genericStrict() { return (List)strictList(); }
+                 public static <T extends @Nullable Object> Function<@Nullable T,String> genericInput(T value) { return x -> "safe"; }
+                 public static <T extends @Nullable Object> Function<@NonNull T,String> genericStrictInput(T value) { return x -> x.toString(); }
+                 public static <T extends @Nullable Object> List<Function<@Nullable T,String>> genericInputList(T value) { return List.of(genericInput(value)); }
+                 public static <T extends @Nullable Object> List<Function<@NonNull T,String>> genericStrictInputList(T value) { return List.of(genericStrictInput(value)); }
+                 public static <T extends @Nullable Object> T id(T value) { return value; }
+                 public static class Box<T extends @Nullable Object> implements Function<T,String> { public String apply(T x) { return x.toString(); } }
+                 public static Box<@Nullable String> nullableBox() { return new Box<>() { public String apply(@Nullable String x) { return "safe"; } }; }
+                 public static Box<String> strictBox() { return new Box<>(); }
+                 public static class Reverse<A,B> extends ArrayList<B> {}
+                 public static Reverse<Function<@Nullable String,String>,Function<String,String>> unrelatedMetadata() { var values = new Reverse<Function<@Nullable String,String>,Function<String,String>>(); values.add(strict()); return values; }
+                 public static class NullableConcrete implements Function<@Nullable String,String>, java.io.Serializable { public String apply(@Nullable String x) { return "safe"; } }
+                 public static class StrictConcrete implements Function<String,String>, java.io.Serializable { public String apply(String x) { return x.trim(); } }
+                 public static class AlsoNullableConcrete implements Function<@Nullable String,String>, java.io.Serializable { public String apply(@Nullable String x) { return "safe"; } }
+                 public static Reverse<@Nullable String,String> plainReverse() { var values = new Reverse<@Nullable String,String>(); values.add("safe"); return values; }
+                 public static Reverse<String,@Nullable String> maybeReverse() { var values = new Reverse<String,@Nullable String>(); values.add(null); return values; }
+                 public static List<String> plain() { return List.of("safe"); }
+                 public static List<List<String>> plainRows() { return List.of(plain()); }
+                 public static List<List<@Nullable String>> maybeRows() { return List.of(maybeData()); }
+                 public static List<Reverse<@Nullable String,String>> nestedPlainReverse() { return List.of(plainReverse()); }
+                 public static List<Reverse<String,@Nullable String>> nestedMaybeReverse() { return List.of(maybeReverse()); }
+                 public static List<Reverse<Function<@Nullable String,String>,Function<String,String>>> nestedUnused() { return List.of(unrelatedMetadata()); }
+                 public static List<List<Function<String,String>>> nestedStrict() { return List.of(strictList()); }
+                 public interface Carrier<T> { T value(); }
+                 public interface FixedNullable extends Function<@Nullable String,String> {}
+                 public static class CarrierLeft<T> implements Carrier<T>, FixedNullable {
+                  private final T value; public CarrierLeft(T value) { this.value = value; }
+                  public T value() { return value; } public String apply(@Nullable String input) { return "safe"; }
+                 }
+                 public static class CarrierRight<T> implements Carrier<T>, FixedNullable {
+                  private final T value; public CarrierRight(T value) { this.value = value; }
+                  public T value() { return value; } public String apply(@Nullable String input) { return "safe"; }
+                 }
+                 public static CarrierLeft<List<String>> leftCarrier() { return new CarrierLeft<>(plain()); }
+                 public static CarrierRight<List<String>> rightCarrier() { return new CarrierRight<>(plain()); }
+                 public static CarrierLeft<List<@Nullable String>> leftMaybeCarrier() { return new CarrierLeft<>(maybeData()); }
+                 public static CarrierRight<List<@Nullable String>> rightMaybeCarrier() { return new CarrierRight<>(maybeData()); }
+                 public static String takeCarrier(Carrier<List<String>> value) { return value.value().getFirst().trim(); }
+                 @NullUnmarked public static Reverse<String,String> unknownData() { var values = new Reverse<String,String>(); values.add("safe"); return values; }
+                 public static List<@Nullable String> maybeData() { return Arrays.asList((String)null); }
+                 public static ArrayList<Function<@Nullable String,String>> nullableArrayList() { return new ArrayList<>(nullableList()); }
+                 public static LinkedList<Function<String,String>> strictLinkedList() { return new LinkedList<>(strictList()); }
+                 public static LinkedList<Function<@Nullable String,String>> nullableLinkedList() { return new LinkedList<>(nullableList()); }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"callback_safe", "ok", "val cb = if (flag) Probe.unrelatedMetadata() else Probe.strictList(); return takeStrict(cb.getFirst())"},
+                new String[] {"callback_bad", "error", "val cb = if (flag) Probe.unrelatedMetadata() else Probe.strictList(); return take(cb.getFirst())"},
+                new String[] {"nested_callback_safe", "ok", "val cb = if (flag) Probe.nestedUnused() else Probe.nestedStrict(); return takeStrict(cb.getFirst()!!.getFirst()!!)"},
+                new String[] {"nested_callback_bad", "error", "val cb = if (flag) Probe.nestedUnused() else Probe.nestedStrict(); return take(cb.getFirst()!!.getFirst()!!)"},
+                new String[] {"plain_safe", "ok", "val values = if (flag) Probe.plainReverse() else Probe.plain(); return takeStrings(values)"},
+                new String[] {"nested_plain_safe", "ok", "val values = if (flag) Probe.nestedPlainReverse() else Probe.plainRows(); return takeStrings(values.getFirst()!!)"},
+                new String[] {"actual_nullable_bad", "error", "val values = if (flag) Probe.maybeReverse() else Probe.plain(); return takeStrings(values)"},
+                new String[] {"nested_nullable_bad", "error", "val values = if (flag) Probe.nestedMaybeReverse() else Probe.plainRows(); return takeStrings(values.getFirst()!!)"},
+                new String[] {"nullable_safe", "ok", "val values = if (flag) Probe.maybeReverse() else Probe.maybeData(); return takeMaybeStrings(values)"},
+                new String[] {"nested_nullable_safe", "ok", "val values = if (flag) Probe.nestedMaybeReverse() else Probe.maybeRows(); return takeMaybeStrings(values.getFirst()!!)"},
+                new String[] {"null_context_safe", "ok", "val values: List<String>? = if (flag) Probe.plainReverse() else null; return if (values == null) \"safe\" else takeStrings(values)"},
+                new String[] {"null_context_bad", "error", "val values: List<String>? = if (flag) Probe.maybeReverse() else null; return if (values == null) \"safe\" else takeStrings(values)"},
+                new String[] {"intersection_fixed_safe", "ok", "val value = if (flag) Probe.leftCarrier() else Probe.rightCarrier(); return take(value)"},
+                new String[] {"intersection_primary_safe", "ok", "val value = if (flag) Probe.leftCarrier() else Probe.rightCarrier(); return Probe.takeCarrier(value)"},
+                new String[] {"intersection_primary_bad", "error", "val value = if (flag) Probe.leftMaybeCarrier() else Probe.rightMaybeCarrier(); return Probe.takeCarrier(value)"},
+                new String[] {"unknown_control", "source_ok", "val values = (if (flag) Probe.unknownData() else Probe.plain())!!; return takeStrings(values)"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.List\nimport java.util.function.Function\nimport java.util.function.Supplier\nfn take(cb: Function<String?,String>) -> String = cb.apply(null)!!\nfn takeStrict(cb: Function<String,String>) -> String = cb.apply(\"safe\")!!\nfn takeStrings(values: List<String>) -> String = values.getFirst().trim()\nfn takeMaybeStrings(values: List<String?>) -> String = values.getFirst() ?: \"safe\"\nfn consumeMaybe(cb: Supplier<String?>) -> String = cb.get() ?: \"safe\"\nfn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    if (result.success() != (test[1].equals("ok") || test[1].equals("source_ok") && !binary)) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!(test[1].equals("ok") || test[1].equals("source_ok") && !binary) && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")
+                                    || test[0].equals("null_context_bad") && nullAway
+                                    && d.code().name().equals("JAVAC") && d.message().contains("nullability")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success() && (test[1].equals("ok") || test[1].equals("source_ok"))) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void conditionalContainersKeepCallableInputContracts(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");
@@ -94,7 +229,7 @@ class AxlBuildTest {
                 new String[] {"reordered_direct_safe", "ok", "val cb = if (flag) Probe.unrelatedMetadata() else Probe.strictList(); return cb.getFirst().apply(\"safe\")!!"},
                 new String[] {"mutable_alias_safe", "legacy_binary", "var left = Probe.nullableList(); left = Probe.nullableList(); val cb = if (flag) left else Probe.nullableList(); return take(cb.getFirst())"},
                 new String[] {"intersection_bad", "error", "val cb = if (flag) Probe.NullableConcrete() else Probe.StrictConcrete(); return take(cb)"},
-                new String[] {"intersection_safe", "legacy_binary", "val cb = if (flag) Probe.NullableConcrete() else Probe.AlsoNullableConcrete(); return take(cb)"},
+                new String[] {"intersection_safe", "ok", "val cb = if (flag) Probe.NullableConcrete() else Probe.AlsoNullableConcrete(); return take(cb)"},
                 new String[] {"null_arm_safe", "legacy_binary", "val cb = if (flag) Probe.nullableList() else null; return if (cb == null) \"safe\" else take(cb.getFirst())"},
                 new String[] {"nested_tree_bad", "error", "val cb = if (flag) (if (flag) Probe.nullableList() else Probe.nullableList()) else Probe.strictList(); return take(cb.getFirst())"},
                 new String[] {"data_safe", "ok", "val values = if (flag) Probe.maybeData() else Probe.maybeData(); return values.getFirst() ?: \"safe\""});
