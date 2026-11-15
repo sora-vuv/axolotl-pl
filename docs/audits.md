@@ -1966,3 +1966,83 @@ passed. All eight application audits passed under
 `round106-retained-applications-final`; the callback audit passed 424 inputs
 across both modes under `round106-callbacks-final`. MkDocs strict build passed.
 Reviewed production blobs are unchanged. No hosted CI result is claimed.
+
+## Round 107: inherited Java value contracts
+
+Round 106 repaired callback result-context discovery. This round exercises the
+separate value checker: passing or storing an instance of an inherited Java
+functional interface as `Supplier<String>`. An actual JAR whose `Maybe<T>`
+extends `Supplier<@Nullable T>` previously passed the supplemental checker.
+More seriously, a diamond with an unmarked interface listed before the nullable
+interface compiled in both modes and then threw NullPointerException in a
+consumer. Reversing the interfaces changed the default-mode result.
+
+The value projection now restores CLASS_EXTENDS declaration metadata before
+binding type variables and joins all reachable target views. Each branch has
+its own cycle guard. Nullable branches cannot disappear behind a first matching
+interface. A NonNull projection replaces only its type-variable root and keeps
+nullable nested data. Raw declaration projections remain separate evidence for
+what javac and NullAway can see; restored metadata is not used to suppress a
+supplemental diagnostic on the assumption that NullAway already checks it.
+
+Explicit generic constraints no longer return early merely because javac's
+inferred type already shows the mismatch. Astra found that the diagnostic
+collector exists even with NullAway disabled; its presence cannot establish that
+NullAway runs. Existing diagnostic deduplication still filters overlapping
+NullAway errors. Ordinary nullable-root delegation remains outside this change:
+the retained direct Supplier control rejects in default mode, while the binary
+supplemental-only control still compiles. The corresponding source control
+already rejects without NullAway. Supplemental checking is not a replacement
+for the full default checker.
+
+The retained matrix contains 22 cases across source/JAR and enabled/disabled
+NullAway, for 88 builds. It covers one/two-level inheritance, both diamond orders,
+explicit stores and consumers, aliases, direct controls, nested nullable data,
+valid NonNull projections, nullable consumers and safe-navigation fallbacks.
+All 32 accepted safe controls also execute and assert their returned strings.
+No Axolotl compiler source, bootstrap or runtime descriptor changed.
+
+Astra independently reproduced the mixed-diamond default-mode NPE and the valid
+NonNull projection's false positive, and checked eight installed CLI controls.
+Its bounded repeated-diamond stress probe passed at 4/12/18 levels (1.10/1.38/5.44s).
+The traversal enumerates inheritance paths; this pathological probe is not a
+compiler throughput benchmark or a general scalability guarantee. No caching
+redesign was added without a practical regression. Claude Code integration is
+unavailable, so this round uses the user-authorized direct Astra fallback.
+
+The first full check exposed two existing safe lower-wildcard cases that had
+relied on the removed early exit. The comparison now permits a nullable root
+for `? super B`, recursing into B to retain nested invariance. Paired source/JAR
+regressions accept `List<String?>` as `List<? super String>` and reject nested
+`List<List<String?>>` as `List<? super List<String>>`. Upper bounds do not gain
+nullable roots. The old nullable-to-strict callback control is now accepted in both modes;
+its previous supplemental-only rejection was the same lower-wildcard error.
+The nested-invariance negative uses an explicitly typed local. A separate probe
+showed that the supplemental checker loses a deep nullable annotation on the
+binary factory's `List<List<@Nullable String>>` return before this comparison;
+the default checker rejects the mismatch. That independently observed binary
+return-metadata gap is retained for the next round, not claimed fixed here.
+
+A second full run exposed an inference/trust boundary when the lower-wildcard
+rule was applied globally. The final rule is confined to explicit value-shape
+comparison. Callback inference keeps its previous wildcard treatment, and strict
+Java provenance checks keep the original target shape. An unknown nested
+callback remains rejected. Unknown-input callback controls now report AXL104
+before their former AXL102 because the generic provenance check runs first; those
+controls accept either error and retain their previous acceptance/rejection expectations.
+
+Final local `check` passed all 111 tasks in 8m17s (43 executed, 68 up-to-date):
+58 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round107-retained-applications-verified`; the callback audit passed
+424 inputs under `round107-callbacks-verified`. All 33 files in the staged CLI
+used by these audits match the final installDist by SHA-256. No hosted CI result
+is claimed.
+
+Direct Astra approved the final implementation after reviewing the exact diff,
+independent JAR probes, all material fixes and final check/audit evidence.
+Approved production blobs: NullChecker
+`b25788b4c5ae5942140a6ea31ccb3c171260a3d8` and ClassfileTypes
+`d6216a4a90591a194545e09f0277b127721ee603`. No material review finding remains.
+MkDocs strict build passed after the final audit notes.

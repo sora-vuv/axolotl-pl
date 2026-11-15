@@ -58,6 +58,20 @@ final class ClassfileTypes {
                 ? com.sun.tools.javac.code.Types.instance(basic.getContext()) : null;
     }
 
+    /** Declaration edges for callers that already carry their own type-variable bindings. */
+    static List<? extends TypeMirror> declarationSupertypes(TypeElement owner, Types types) {
+        boolean supported = available("code", "util");
+        List<TypeMirror> result = new ArrayList<>();
+        TypeMirror superclass = owner.getSuperclass();
+        result.add(supported && superclass instanceof DeclaredType
+                ? memberType(owner, superclass, TargetType.CLASS_EXTENDS, 65535, -1, types) : superclass);
+        for (int i = 0; i < owner.getInterfaces().size(); i++) {
+            TypeMirror parent = owner.getInterfaces().get(i);
+            result.add(supported ? memberType(owner, parent, TargetType.CLASS_EXTENDS, i, -1, types) : parent);
+        }
+        return result;
+    }
+
     /** Instantiated views with declaration-site CLASS_EXTENDS annotations restored, without changing symbols. */
     static List<? extends TypeMirror> directSupertypes(DeclaredType actual, Types types,
                                                        com.sun.tools.javac.code.Types preserving) {

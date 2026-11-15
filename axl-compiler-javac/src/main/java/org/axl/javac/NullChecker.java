@@ -326,7 +326,7 @@ final class NullChecker implements TaskListener {
     private final boolean strict;
     // The packages, classes and members strict mode trusts as if they were annotated.
     private final List<String> trusted;
-    // Null when NullAway does not run.
+    // Null without access to javac internals.
     private final NullAwayReports nullAway;
 
     NullChecker(JavacTask task, boolean strict, List<String> trusted, NullAwayReports nullAway) {
@@ -782,7 +782,7 @@ final class NullChecker implements TaskListener {
             // `val xs: List<String?> = rows |> map { it.get("a") }`: javac infers the value without the `?` it has.
             if (property.asType() instanceof DeclaredType type && type.asElement() instanceof TypeElement element) {
                 TypeMirror valueType = typeOf(value);
-                if (fitsInferred(value, shapeAs(shapeOf(valueType, Map.of()), valueType, element),
+                if (fitsInferred(value, shapeAs(shapeOf(valueType, Map.of()), valueType, element, false),
                         shapeAs(shape(value), valueType, element), shapeOf(type, Map.of()))) {
                     typedStores.add(value);
                 }
@@ -1297,7 +1297,7 @@ final class NullChecker implements TaskListener {
             }
             // NullAway sees the elements of an iterable whose type javac knows with its `?`.
             boolean seen = shapeAs(shapeOf(typeOf(loop.getExpression()), Map.of()), typeOf(loop.getExpression()),
-                    elements.getTypeElement("java.lang.Iterable")).arg(0).nullable();
+                    elements.getTypeElement("java.lang.Iterable"), false).arg(0).nullable();
             Origin elementOrigin = loopElements.nullable() ? (seen ? Origin.DECLARED : Origin.HIDDEN)
                     : loopElements.fromJava() ? Origin.PLATFORM : Origin.NONE;
             state = loopBody(null, loop.getStatement(), variable == null ? null : Map.entry(variable, elementOrigin));
@@ -4078,14 +4078,12 @@ final class NullChecker implements TaskListener {
                 return;
             }
             Shape declaredShape = shapeOf(declared, bindings);
-            Shape wanted = openWildcards(declared, declaredShape);
+            Shape trusted = openWildcards(declared, declaredShape);
+            Shape wanted = lowerWildcardValues(declared, trusted);
             Shape requirements = nullableRequirements(declared, declaredShape);
             TypeMirror valueType = typeOf(value);
             // NullAway compares the types javac knows itself.
-            Shape inferred = shapeAs(shapeOf(valueType, Map.of()), valueType, element);
-            if (inferred.losesQuestionMark(wanted)) {
-                return;
-            }
+            Shape inferred = shapeAs(shapeOf(valueType, Map.of()), valueType, element, false);
             Shape valueParts = elements.isFunctionalInterface(element) ? callbackValueShape(value) : shape(value);
             Shape followed = shapeAs(valueParts, valueType, element);
             boolean propagated = false;
@@ -4109,7 +4107,7 @@ final class NullChecker implements TaskListener {
                 report(value, Origin.HIDDEN, false, "the error propagated by `try` changes nested type-argument nullability; "
                         + "keep the same nullability or construct the declared error type explicitly");
             } else {
-                checkJavaTypeArguments(value, followed, wanted, target);
+                checkJavaTypeArguments(value, followed, trusted, target);
             }
         }
 
@@ -5514,6 +5512,11 @@ final class NullChecker implements TaskListener {
      * {@code extends} clause, as in {@code class V : SimpleTypeVisitor8<String, Void?>()}.
      */
     private Shape shapeAs(Shape shape, TypeMirror type, TypeElement target) {
+        return shapeAs(shape, type, target, true);
+    }
+
+    /** False keeps the legacy first-path, raw-declaration view as evidence of what NullAway can see. */
+    private Shape shapeAs(Shape shape, TypeMirror type, TypeElement target, boolean restored) {
         if (!(type instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)) {
             return Shape.NONE;
         }
@@ -5522,20 +5525,27 @@ final class NullChecker implements TaskListener {
         for (int i = 0; i < params.size(); i++) {
             bindings.put(params.get(i), shape.arg(i));
         }
-        Shape found = shapeUp(element, bindings, target, new HashSet<>());
+        Shape found = shapeUp(element, bindings, target, new HashSet<>(), restored);
         return found == null ? Shape.NONE : new Shape(shape.nullable(), found.args());
     }
 
     /** The type arguments of the target as the element declares them, with the shapes of its type variables; null if it is no supertype. */
-    private Shape shapeUp(TypeElement element, Map<Element, Shape> bindings, TypeElement target, Set<Element> visited) {
+    private Shape shapeUp(TypeElement element, Map<Element, Shape> bindings, TypeElement target, Set<Element> visited, boolean restored) {
         if (element.equals(target)) {
             return new Shape(false, element.getTypeParameters().stream().map(v -> bindings.getOrDefault(v, Shape.NONE)).toList());
         }
         if (!visited.add(element)) {
             return null;
         }
-        List<TypeMirror> parents = new ArrayList<>(element.getInterfaces());
-        parents.addFirst(element.getSuperclass());
+        List<? extends TypeMirror> parents;
+        if (restored) {
+            parents = ClassfileTypes.declarationSupertypes(element, types);
+        } else {
+            List<TypeMirror> raw = new ArrayList<>(element.getInterfaces());
+            raw.addFirst(element.getSuperclass());
+            parents = raw;
+        }
+        Shape found = null;
         for (TypeMirror parent : parents) {
             if (!(parent instanceof DeclaredType declaredParent) || !(declaredParent.asElement() instanceof TypeElement above)) {
                 continue;
@@ -5546,12 +5556,13 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < aboveParams.size() && i < given.size(); i++) {
                 next.put(aboveParams.get(i), shapeOf(given.get(i), bindings));
             }
-            Shape found = shapeUp(above, next, target, visited);
-            if (found != null) {
-                return found;
+            Shape branch = shapeUp(above, next, target, restored ? new HashSet<>(visited) : visited, restored);
+            if (branch != null) {
+                if (!restored) { return branch; }
+                found = found == null ? branch : found.or(branch);
             }
         }
-        return null;
+        return found;
     }
 
     /** The shape of a type, with the given shapes for its type variables. */
@@ -5590,6 +5601,24 @@ final class NullChecker implements TaskListener {
             }
         } else if (type instanceof ArrayType array) {
             shape = shape.withArg(0, nullableRequirements(array.getComponentType(), shape.arg(0)));
+        }
+        return shape;
+    }
+
+    /** Lower wildcards permit a nullable supertype root without changing callback input inference. */
+    private static Shape lowerWildcardValues(TypeMirror type, Shape shape) {
+        if (type instanceof WildcardType wildcard) {
+            if (wildcard.getSuperBound() != null) {
+                Shape bound = lowerWildcardValues(wildcard.getSuperBound(), shape);
+                return new Shape(true, bound.fromJava(), bound.args());
+            }
+            return wildcard.getExtendsBound() == null ? shape
+                    : lowerWildcardValues(wildcard.getExtendsBound(), shape);
+        }
+        if (type instanceof DeclaredType declared) {
+            for (int i = 0; i < declared.getTypeArguments().size(); i++) {
+                shape = shape.withArg(i, lowerWildcardValues(declared.getTypeArguments().get(i), shape.arg(i)));
+            }
         }
         return shape;
     }

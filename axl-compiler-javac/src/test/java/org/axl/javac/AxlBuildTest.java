@@ -19,6 +19,116 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void inheritedBinaryValuesKeepReachableNullableContracts(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("ValueApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.*;
+                import java.util.function.*;
+                import org.jspecify.annotations.*;
+                @NullMarked public class ValueApi {
+                 public interface Maybe<T extends @Nullable Object> extends Supplier<@Nullable T> {}
+                 public interface Deep<T extends @Nullable Object> extends Maybe<T> {}
+                 @NullUnmarked public interface Opaque<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface Left<T extends @Nullable Object> extends Opaque<T>, Maybe<T> {}
+                 public interface Right<T extends @Nullable Object> extends Maybe<T>, Opaque<T> {}
+                 public interface Certain<T extends @Nullable Object> extends Supplier<@NonNull T> {}
+                 public interface Nested<T extends @Nullable Object> extends Supplier<List<@Nullable T>> {}
+                 public static Maybe<String> maybe() { return () -> null; }
+                 public static Deep<String> deep() { return () -> null; }
+                 public static Left<String> left() { return () -> null; }
+                 public static Right<String> right() { return () -> null; }
+                 public static Certain<@Nullable String> certain() { return () -> "ok"; }
+                 public static Certain<@Nullable List<@Nullable String>> certainNested() { return () -> Arrays.asList((String)null); }
+                 public static Nested<String> nested() { return () -> Arrays.asList((String)null); }
+                 public static Supplier<@Nullable String> direct() { return () -> null; }
+                 public static Supplier<String> safe() { return () -> "ok"; }
+                 public static List<@Nullable String> lowerValues() { return Arrays.asList((String)null); }
+                 public static List<List<@Nullable String>> lowerNestedValues() { return List.of(lowerValues()); }
+                 public static String lower(List<? super String> values) { return "ok"; }
+                 public static String lowerNested(List<? super List<String>> values) { return "ok"; }
+                 public static String consume(Supplier<String> source) { return source.get().trim(); }
+                 public static String consumeNullable(Supplier<@Nullable String> source) {
+                  String value = source.get(); return value == null ? "none" : value.trim();
+                 }
+                 public static String consumeNested(Supplier<List<String>> source) { return source.get().getFirst().trim(); }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("values.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"one_consume", "error", "return ValueApi.consume(ValueApi.maybe())"},
+                new String[] {"deep_consume", "error", "return ValueApi.consume(ValueApi.deep())"},
+                new String[] {"one_upcast", "error", "val source: Supplier<String> = ValueApi.maybe(); return source.get().trim()"},
+                new String[] {"deep_upcast", "error", "val source: Supplier<String> = ValueApi.deep(); return source.get().trim()"},
+                new String[] {"left_consume", "error", "return ValueApi.consume(ValueApi.left())"},
+                new String[] {"right_consume", "error", "return ValueApi.consume(ValueApi.right())"},
+                new String[] {"left_upcast", "error", "val source: Supplier<String> = ValueApi.left(); return source.get().trim()"},
+                new String[] {"right_upcast", "error", "val source: Supplier<String> = ValueApi.right(); return source.get().trim()"},
+                new String[] {"nullable_consumer", "ok", "return ValueApi.consumeNullable(ValueApi.maybe())"},
+                new String[] {"guard_one", "ok", "return ValueApi.maybe().get()?.trim() ?: \"none\""},
+                new String[] {"guard_left", "ok", "return ValueApi.left().get()?.trim() ?: \"none\""},
+                new String[] {"guard_right", "ok", "return ValueApi.right().get()?.trim() ?: \"none\""},
+                new String[] {"certain_upcast", "ok", "val source: Supplier<String> = ValueApi.certain(); return source.get().trim()"},
+                new String[] {"certain_consume", "ok", "return ValueApi.consume(ValueApi.certain())"},
+                new String[] {"certain_nested", "error", "return ValueApi.consumeNested(ValueApi.certainNested())"},
+                new String[] {"nullable_nested", "error", "return ValueApi.consumeNested(ValueApi.nested())"},
+                new String[] {"direct_constraint", "error", "return ValueApi.consume(ValueApi.direct())"},
+                new String[] {"ordinary_root_delegation", "own_only", "return ValueApi.direct().get().trim()"},
+                new String[] {"safe", "ok", "return ValueApi.consume(ValueApi.safe())"},
+                new String[] {"lower_safe", "ok", "return ValueApi.lower(ValueApi.lowerValues())"},
+                new String[] {"lower_nested", "error", "val values: List<List<String?>> = ValueApi.lowerNestedValues(); return ValueApi.lowerNested(values)"},
+                new String[] {"alias", "error", "val source = ValueApi.maybe(); val alias = source; return ValueApi.consume(alias)"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + nullAway + "-" + binary);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), """
+                            package app
+                            import foreign.ValueApi
+                            import java.util.function.Supplier
+                            import java.util.List
+                            fn value() -> String {
+                            """ + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("ValueApi.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    boolean accepts = test[1].equals("ok") || test[1].equals("own_only") && !nullAway && binary;
+                    if (result.success() && test[1].equals("ok")) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            Object actual = loader.loadClass("app.Main").getMethod("value").invoke(null);
+                            String expected = test[0].startsWith("certain") || List.of("safe", "lower_safe").contains(test[0]) ? "ok" : "none";
+                            assertEquals(expected, actual, test[0] + "-" + nullAway + "-" + binary);
+                        }
+                    }
+                    if (result.success() != accepts) { failures.add(test[0] + "-" + nullAway + "-" + binary + ": " + result.diagnostics()); }
+                    if (!accepts && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(test[0] + "-" + nullAway + ": expected nullness error, got " + result.diagnostics());
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void writtenResultArgumentsEnableTryOnlyInResultCallbacks(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("CallbackApi.java");
@@ -389,7 +499,7 @@ class AxlBuildTest {
                 new String[] {"nested_strict", "error", "return CallbackApi.nested(CallbackApi.strict())"},
                 new String[] {"nested_safe", "ok", "return CallbackApi.nested(CallbackApi.safe())"},
                 new String[] {"strict_consumer", "ok", "return CallbackApi.strictConsumer(CallbackApi.strict())"},
-                new String[] {"nullable_to_strict_consumer", "default_only", "return CallbackApi.strictConsumer(CallbackApi.safe())"},
+                new String[] {"nullable_to_strict_consumer", "ok", "return CallbackApi.strictConsumer(CallbackApi.safe())"},
                 new String[] {"alias_strict", "error", "val cb = CallbackApi.strict(); val alias = cb; return CallbackApi.nested(alias)"},
                 new String[] {"alias_safe", "ok", "val cb = CallbackApi.safe(); val alias = cb; return CallbackApi.nested(alias)"},
                 new String[] {"asserted_strict", "error", "return CallbackApi.nested(CallbackApi.strict()!!)"},
@@ -641,6 +751,7 @@ class AxlBuildTest {
                 } else {
                     assertFalse(result.success(), test[0]);
                     assertTrue(result.diagnostics().stream().anyMatch(d -> d.isError() && (d.code().id().equals(test[1].equals("own_reject") || test[1].equals("nullaway_ok") ? "AXL102" : test[1])
+                            || test[0].startsWith("unknown_input_") && d.code().id().equals("AXL104")
                             || nullAway && d.code().name().equals("JAVAC"))), test[0] + ": " + result.diagnostics());
                 }
             }

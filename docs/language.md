@@ -347,6 +347,11 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - A local written with a type without `?` cannot hold a value that may be null, and a lambda passed
   to Java cannot return null where the interface's result type has no `?`: `Supplier<String>` must
   not return null, `Supplier<String?>` may.
+- Java generic supertypes retain their declared nullability when a value is passed or stored as
+  a supertype. For example, a Java `Maybe<T> extends Supplier<@Nullable T>` cannot supply
+  `Supplier<String>`, even when its own argument is `String`. Nullable branches in a diamond
+  are checked in either declaration order. A non-null projection changes only its replacement
+  root; nullable elements of a nested container still require nullable element types.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.
