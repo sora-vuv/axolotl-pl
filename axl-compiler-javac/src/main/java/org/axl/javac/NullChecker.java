@@ -799,6 +799,7 @@ final class NullChecker implements TaskListener {
             } else if (element.getKind() == ElementKind.LOCAL_VARIABLE) {
                 store(init, element);
                 checkTypeArguments(init, element.asType(), Map.of(), "`" + element.getSimpleName() + "`");
+                checkCallbackStore(init, element.asType());
             } else if (element.getKind() == ElementKind.FIELD) {
                 checkProperty(init, element);
             }
@@ -830,6 +831,7 @@ final class NullChecker implements TaskListener {
             } else if (target.getKind() == ElementKind.LOCAL_VARIABLE) {
                 store(assignment.getExpression(), target);
                 checkRaw(assignment.getExpression(), target.asType());
+                checkCallbackStore(assignment.getExpression(), target.asType());
             } else if (isAxolotlCode(target)) {
                 checkProperty(assignment.getExpression(), target);
             } else if (assignment.getVariable() instanceof MemberSelectTree select) {
@@ -843,6 +845,7 @@ final class NullChecker implements TaskListener {
          * type arguments, so only the type arguments that Java gives are checked, as a written type.
          */
         private void checkProperty(ExpressionTree value, Element property) {
+            checkCallbackStore(value, property.asType());
             String name = "`" + property.getSimpleName() + "`";
             checkValue(value, property.asType(), property, true, name + " is not nullable");
             checkJavaTypeArguments(value, property.asType(), Map.of(), name);
@@ -1889,6 +1892,101 @@ final class NullChecker implements TaskListener {
             return CallbackModel.NONE;
         }
 
+        /** Direct callback factories can prove their own input contract, not the contents of a container. */
+        private Shape directCallbackBoundShape(ExpressionTree expression, Shape observed) {
+            ExpressionTree value = unwrap(expression);
+            if (!(value instanceof MethodInvocationTree call) || !(element(call) instanceof ExecutableElement method)) {
+                return observed;
+            }
+            if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                ExpressionTree input = call.getArguments().getFirst();
+                Shape before = callbackValueShape(input);
+                Shape recovered = directCallbackBoundShape(input, before);
+                if (recovered == before) { return observed; }
+                Shape projected = projectConditionalShape(recovered, typeOf(input), typeOf(value), new HashSet<>());
+                return projected == null ? observed : projected.withRoot(observed.nullable(), observed.fromJava());
+            }
+            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            if (!(returned instanceof TypeVariable variable) || !method.getTypeParameters().contains(variable.asElement())) {
+                return observed;
+            }
+            List<? extends TypeMirror> bounds = typeBounds((TypeParameterElement) variable.asElement());
+            if (bounds.size() != 1 || !(bounds.getFirst() instanceof DeclaredType functional)
+                    || !(functional.asElement() instanceof TypeElement iface)
+                    || !elements.isFunctionalInterface(iface)) { return observed; }
+            ExecutableElement descriptor = functionalMethod(iface);
+            ExecutableType sam = (ExecutableType) types.asMemberOf(functional, descriptor);
+            TypeMirror resultTemplate = trees.getPath(descriptor) == null
+                    ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
+            Shape result = shapeOf(resultTemplate, callableMemberBindings(iface, shapeOf(functional, Map.of()), descriptor));
+            // Result variables and higher-order callbacks need their own proof; input evidence alone
+            // must not turn a conservative rejection into an unchecked returned callback.
+            if (!isNullMarked(method) || containsResultVariable(sam.getReturnType())
+                    || containsFunctionalType(sam.getReturnType()) || nullableCallbackResult(result)
+                    || sam.getParameterTypes().stream().anyMatch(t -> containsBoundFunctionalType(t, new HashSet<>()))) {
+                return observed;
+            }
+            return conditionalBoundContracts(call, method, observed);
+        }
+
+        private boolean nullableCallbackResult(Shape result) {
+            return result.nullable() || result.fromJava()
+                    || result.args().stream().anyMatch(this::nullableCallbackResult)
+                    || result.owners().values().stream().flatMap(List::stream).anyMatch(this::nullableCallbackResult);
+        }
+
+        private boolean containsBoundFunctionalType(TypeMirror type, Set<Element> seen) {
+            if (type instanceof TypeVariable variable) {
+                return !seen.add(variable.asElement()) || containsBoundFunctionalType(variable.getUpperBound(), seen);
+            }
+            if (type instanceof ArrayType array) { return containsBoundFunctionalType(array.getComponentType(), seen); }
+            if (type instanceof WildcardType wildcard) {
+                return containsBoundFunctionalType(wildcard.getExtendsBound(), new HashSet<>(seen))
+                        || containsBoundFunctionalType(wildcard.getSuperBound(), new HashSet<>(seen));
+            }
+            if (type instanceof IntersectionType intersection) {
+                return intersection.getBounds().stream().anyMatch(t -> containsBoundFunctionalType(t, new HashSet<>(seen)));
+            }
+            return type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner
+                    && (elements.isFunctionalInterface(owner)
+                    || declared.getTypeArguments().stream().anyMatch(t -> containsBoundFunctionalType(t, new HashSet<>(seen))));
+        }
+
+        /** Validate callback input contracts at a typed store without changing its value shape. */
+        private void checkCallbackStore(ExpressionTree expression, TypeMirror target) {
+            if (!(target instanceof DeclaredType formal) || !(formal.asElement() instanceof TypeElement owner)
+                    || !elements.isFunctionalInterface(owner)) { return; }
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                inBranch(condition.getCondition(), true, () -> { checkCallbackStore(condition.getTrueExpression(), target); return null; });
+                inBranch(condition.getCondition(), false, () -> { checkCallbackStore(condition.getFalseExpression(), target); return null; });
+                return;
+            }
+            // A declared generic SAM return has contextual argument inference. Keep that path;
+            // a method-owned F result instead supplies the independent bound proof above.
+            if (contextualCallbackInput(value, owner, new HashSet<>())) { return; }
+            checkConcreteCallbackInputs(value, formal, shapeOf(formal, Map.of()));
+        }
+
+        private boolean contextualCallbackInput(ExpressionTree expression, TypeElement iface, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            Element symbol = element(value);
+            if (value instanceof IdentifierTree && initializers.containsKey(symbol)
+                    && !reassigned.contains(symbol) && seen.add(symbol)) {
+                return contextualCallbackInput(initializers.get(symbol), iface, seen);
+            }
+            if (!(value instanceof MethodInvocationTree call) || !(symbol instanceof ExecutableElement method)) { return false; }
+            if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                return contextualCallbackInput(call.getArguments().getFirst(), iface, seen);
+            }
+            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            if (!(returned instanceof DeclaredType)) { return false; }
+            DeclaredType viewed = asSuper(returned, iface);
+            Set<Element> variables = new HashSet<>(method.getTypeParameters());
+            return viewed != null && ((ExecutableType) types.asMemberOf(viewed, functionalMethod(iface)))
+                    .getParameterTypes().stream().anyMatch(input -> dependsOnCallVariables(input, variables));
+        }
+
         /** A concrete consumer may call with null; an unknown Java input is no proof of acceptance. */
         private void checkConcreteCallbackInputs(ExpressionTree expression, DeclaredType formal) {
             checkConcreteCallbackInputs(expression, formal, shapeOf(formal, Map.of()));
@@ -1907,7 +2005,8 @@ final class NullChecker implements TaskListener {
             if (viewed == null) { return; }
             ExecutableType expectedSam = (ExecutableType) types.asMemberOf(formal, functionalMethod(iface));
             ExecutableType actualSam = (ExecutableType) types.asMemberOf(viewed, functionalMethod(iface));
-            Shape functionShape = shapeAs(callbackValueShape(value), functional, iface);
+            Shape observed = callbackValueShape(value);
+            Shape functionShape = shapeAs(directCallbackBoundShape(value, observed), functional, iface);
             List<Shape> given = parameterShapes(iface.asType(), typeBindings(iface, functionShape));
             Map<Element, Shape> expectedBindings = typeBindings(iface, formalShape);
             ExecutableType expectedTemplate = (ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface));

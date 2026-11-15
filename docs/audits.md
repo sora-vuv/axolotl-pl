@@ -2691,3 +2691,109 @@ sources did not change, so the already successful round-115 full check and
 application/callback results were not rerun for this audit-only change. No
 hosted CI result is claimed. Direct Astra approved the script and fixtures;
 no material finding remains in scope.
+
+
+## Round 117: direct callback factories and typed stores
+
+A method-owned result variable can describe the callback itself, for example
+`<T extends @Nullable Object, F extends Function<@NonNull T, String>> F`.
+Previously a direct Java consumer or a typed Axl local could treat this strict
+callback as `Function<String?, String>` and invoke it with null. The dependent
+bound's input qualifiers were lost in contextual inference. Astra reproduced
+runtime failures before the correction, including typed storage in all four
+source/JAR and default/supplemental combinations.
+
+The concrete callback comparison now recovers a closed bound for a direct
+method-owned result variable. This uses the existing comparison-only nominal
+closure and authoritative bindings; it does not change ordinary value shapes
+or infer callback contents from containers. A `!!` wrapper projects that input
+contract while retaining the separately observed result-root nullability.
+Typed local initialization, typed local assignment and Axl property stores
+also validate concrete callback input contracts. This catches ordinary strict
+callbacks as well as generic factories, including unused incompatible writes.
+
+Recovery is intentionally limited to NullMarked factories with first-order
+inputs and a closed, nonnullable, nonfunctional SAM result. Generic results,
+nullable result components, higher-order inputs and recursive input bounds
+retain their existing behavior. An input proof cannot establish the safety of
+a returned callable or remove a nullable-result obligation. Source/default
+and typed higher-order/nullable-result cases still have independently reproduced
+preexisting gaps; this round does not claim to fix those result contracts.
+
+Astra rejected an earlier proposal to recover bounds through a syntactically
+fresh container getter: a factory may return a shared mutable list, so fresh
+syntax proves no ownership. Its shared-list and partially bound nested-owner
+controls remain rejected. Container getter recovery and the binary functional
+return guard are unchanged. Stable inferred aliases and a safe binary
+supplemental conditional can still be conservatively rejected.
+
+Claude Code is unavailable in this environment; the independent advisor is the
+user-authorized direct Astra agent. The first candidate exposed a real binary result regression: filtering the
+raw F upper bound missed a nullable SAM result, while the later input recovery
+read restored classfile bounds. The final implementation uses the same sole
+ClassfileTypes-restored bound for filtering and recovery, plus a restored SAM
+return declaration and owner-projected bindings for the result Shape. Nullable
+or unknown Java result positions decline recovery. The nullable-result JAR
+supplemental refusal was restored; that case is retained as a regression test.
+
+The first full project check also exposed a placement error: the general
+checkTypeArguments path handles method arguments and lambda/return contracts,
+not just typed local stores. Applying the new storage comparison there
+incorrectly rejected six existing AxlBuild groups and four conformance cases.
+The comparison now enters at typed local initialization/assignment and property
+stores, preserving the existing joint generic-call inference path. Declared
+callback returns such as `Function<T, R>` with method-variable inputs retain
+contextual inference, including stable aliases and assertions. Conditional
+stores split before this deferral, so a contextual arm cannot exempt a concrete
+strict sibling. This exception is distinct from a factory returning method-owned
+F. These declared generic storage contracts remain outside the correction.
+
+The new test matrix covers 39 scenarios: 36 in all four source/JAR and
+NullAway/supplemental combinations, plus three deferred binary supplemental
+result boundaries. All 147 builds passed their expectations: 63 accepted,
+84 rejected with AXL102/104, and 126 successful executions across both branch
+values. It includes direct and asserted factories, typed initialization and
+writes, unused incompatible writes, conditionals, nullable value witnesses,
+explicit bindings, top-level immutable properties and mutable class properties.
+
+Independent final Astra probes covered sixty builds: 24 direct/local cases,
+twelve result-boundary controls and 24 contextual generic-store cases. Eighteen
+safe cases executed with exact `safe` output and 35 cases rejected. Seven
+nullable-result controls retained their independently reproduced baseline NPEs;
+they establish an unchanged boundary and are not safe executions. All twelve
+mixed strict branches/writes rejected. Two default-mode refusals of a stable
+generic alias with `!!` also reproduced on the baseline. Eight separate array
+input controls passed on the earlier candidate with the same bound-recovery
+logic: nullable inputs execute, strict inputs reject, in all four modes.
+
+The safe direct JAR supplemental factory is now accepted. Eleven independently
+reproduced preexisting NPE cells in direct/typed/ordinary typed-store comparisons
+are rejected by the correction. Existing higher-order and nullable-result gaps
+outside this input fix were recorded explicitly rather than counted as safe
+executions. The shared-list and mixed-owner baseline/candidate controls retained
+all eight dangerous-read rejections.
+
+All eight retained application audits passed against the immutable
+`round117-cli-v4-candidate`, as did 424 callback inputs and the portable 28-cell
+direct-consumer audit (six safe executions, sixteen strict rejections and six
+conservative rejections). Evidence is retained in `round117-retained-applications-v4-final`,
+`round117-callbacks-v4-final` and `round117-direct-callbacks-v4-final` under build/audits.
+
+
+Final local `check` passed all 111 tasks in 12m23s (42 executed, 69 up-to-date):
+67 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with no failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All four conformance cases that exposed the placement error also compiled and
+matched their expected runtime output in isolated CLI checks. All 33 installDist
+files match the immutable reviewed and audited v4 candidate by SHA-256. No
+hosted CI result is claimed.
+
+Direct Astra issued its replacement final approval after reviewing compiler
+blob `91876c6cf9228fcb79b864e43b3b485436465404`, compiler SHA-256
+`e188f77e57c513c1358fbc477854bf24ce8f98f6af207f84a070296a839b0d68`,
+test SHA-256 `9ddb2e6403f3cee954695e7cd53955b97f29fc378c453ce80730b34e6149728f`,
+independent probes and the successful full-suite evidence. Both material
+findings were addressed; none remains in scope. The earlier failed full check
+is retained as investigation evidence, not final validation. MkDocs strict and
+git diff checks passed after the final notes.

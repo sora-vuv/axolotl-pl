@@ -19,6 +19,116 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void directCallbackFactoriesKeepInputContracts(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign; import java.util.function.*; import org.jspecify.annotations.*;
+                @NullMarked @SuppressWarnings({"unchecked","rawtypes"}) public class Probe {
+                 public static Function<@Nullable String,String> nullable(){return x -> "safe";}
+                 public static Function<String,String> strict(){return String::trim;}
+                 public static <T extends @Nullable Object> Function<T,String> contextual(){return x -> "safe";}
+                 public static <T extends @Nullable Object> Function<T,T> identity(){return x -> x;}
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> F directNullable(T value){return (F)(Function<T,String>)(x -> "safe");}
+                 public static <T extends @Nullable Object,F extends Function<@NonNull T,String>> F directStrict(T value){return (F)(Function<T,String>)(x -> x.toString());}
+                 public static <F extends Function<@Nullable String,String>> F closedNullable(){return (F)nullable();}
+                 public static <F extends Function<String,String>> F closedStrict(){return (F)strict();}
+                 public static String take(Function<@Nullable String,String> callback){return callback.apply(null);}
+                 public static <T extends @Nullable Object,G,F extends Function<@Nullable T,G>> F higher(T value,G output){return (F)(Function<T,G>)(x -> output);}
+                 public static String takeNested(Function<@Nullable String,Function<@Nullable String,String>> callback){return callback.apply(null).apply(null);}
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@Nullable String>> F nullableResult(T value){return (F)(Function<T,String>)(x -> null);}
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"direct_safe", "ok", "return Probe.take(Probe.directNullable(\"safe\"))"},
+                new String[] {"direct_strict", "error", "return Probe.take(Probe.directStrict(\"safe\"))"},
+                new String[] {"direct_asserted_safe", "ok", "return Probe.take(Probe.directNullable(\"safe\")!!)"},
+                new String[] {"direct_asserted_strict", "error", "return Probe.take(Probe.directStrict(\"safe\")!!)"},
+                new String[] {"closed_safe", "ok", "return Probe.take(Probe.closedNullable())"},
+                new String[] {"closed_strict", "error", "return Probe.take(Probe.closedStrict())"},
+                new String[] {"typed_safe", "ok", "val cb: Function<String?,String> = Probe.directNullable(\"safe\"); return Probe.take(cb)"},
+                new String[] {"typed_strict", "error", "val cb: Function<String?,String> = Probe.directStrict(\"safe\"); return Probe.take(cb)"},
+                new String[] {"typed_asserted_safe", "ok", "val cb: Function<String?,String> = Probe.directNullable(\"safe\")!!; return Probe.take(cb)"},
+                new String[] {"typed_asserted_strict", "error", "val cb: Function<String?,String> = Probe.directStrict(\"safe\")!!; return Probe.take(cb)"},
+                new String[] {"typed_plain_safe", "ok", "val cb: Function<String?,String> = Probe.nullable(); return Probe.take(cb)"},
+                new String[] {"typed_plain_strict", "error", "val cb: Function<String?,String> = Probe.strict(); return Probe.take(cb)"},
+                new String[] {"write_safe", "ok", "var cb: Function<String?,String> = Probe.nullable(); cb = Probe.directNullable(\"safe\"); return Probe.take(cb)"},
+                new String[] {"write_strict", "error", "var cb: Function<String?,String> = Probe.nullable(); cb = Probe.directStrict(\"safe\"); return Probe.take(cb)"},
+                new String[] {"write_plain_strict", "error", "var cb: Function<String?,String> = Probe.nullable(); cb = Probe.strict(); return Probe.take(cb)"},
+                new String[] {"conditional_safe", "supported_ok", "return Probe.take(if (flag) Probe.directNullable(\"safe\") else Probe.nullable())"},
+                new String[] {"conditional_strict", "error", "return Probe.take(if (flag) Probe.directStrict(\"safe\") else Probe.nullable())"},
+                new String[] {"typed_conditional_strict", "error", "val cb: Function<String?,String> = if (flag) Probe.directStrict(\"safe\") else Probe.nullable(); return Probe.take(cb)"},
+                new String[] {"write_conditional_strict", "error", "var cb: Function<String?,String> = Probe.nullable(); cb = if (flag) Probe.directStrict(\"safe\") else cb; return Probe.take(cb)"},
+                new String[] {"unused_write_strict", "error", "var cb: Function<String?,String> = Probe.nullable(); cb = Probe.directStrict(\"safe\"); return \"safe\""},
+                new String[] {"unused_inferred_mutation", "error", "var cb = Probe.directNullable(\"safe\"); cb = Probe.directStrict(\"safe\"); return \"safe\""},
+                new String[] {"strict_consumer", "ok", "val cb: Function<String,String> = Probe.directStrict(\"safe\"); return cb.apply(\"safe\")!!"},
+                new String[] {"nullable_to_strict_consumer", "ok", "val cb: Function<String,String> = Probe.directNullable(\"safe\"); return cb.apply(\"safe\")!!"},
+                new String[] {"property_safe", "ok", "return Probe.take(callback)", "val callback: Function<String?,String> = Probe.directNullable(\"safe\")"},
+                new String[] {"property_strict", "error", "return \"safe\"", "val callback: Function<String?,String> = Probe.directStrict(\"safe\")"},
+                new String[] {"property_plain_strict", "error", "return \"safe\"", "val callback: Function<String?,String> = Probe.strict()"},
+                new String[] {"property_write_safe", "ok", "val holder = Holder(); holder.callback = Probe.directNullable(\"safe\"); return Probe.take(holder.callback)", "class Holder {\n var callback: Function<String?,String> = Probe.nullable()\n}"},
+                new String[] {"property_write_strict", "error", "val holder = Holder(); holder.callback = Probe.directStrict(\"safe\"); return \"safe\"", "class Holder {\n var callback: Function<String?,String> = Probe.nullable()\n}"},
+                new String[] {"property_write_plain_strict", "error", "val holder = Holder(); holder.callback = Probe.strict(); return \"safe\"", "class Holder {\n var callback: Function<String?,String> = Probe.nullable()\n}"},
+                new String[] {"deferred_higher_safe", "error", "return Probe.takeNested(Probe.higher(\"safe\", Probe.nullable()))", ""},
+                new String[] {"deferred_higher_strict", "error", "return Probe.takeNested(Probe.higher(\"safe\", Probe.strict()))", ""},
+                new String[] {"deferred_nullable_result", "error", "return Probe.take(Probe.nullableResult(\"safe\"))", ""},
+                new String[] {"nullable_value_safe", "ok", "val token: String? = if (flag) null else \"safe\"; return Probe.take(Probe.directNullable(token))"},
+                new String[] {"nullable_value_strict", "error", "val token: String? = if (flag) null else \"safe\"; return Probe.take(Probe.directStrict(token))"},
+                new String[] {"explicit_nullable", "ok", "return Probe.take(Probe.closedNullable<Function<String?,String>>())"},
+                new String[] {"explicit_strict", "error", "return Probe.take(Probe.closedNullable<Function<String,String>>())"},
+                new String[] {"contextual_safe", "ok", "val cb: Function<String?,String> = Probe.contextual(); return Probe.take(cb)"},
+                new String[] {"contextual_identity", "ok", "val cb: Function<String?,String?> = Probe.identity(); return cb.apply(null) ?: \"safe\""},
+                new String[] {"contextual_mixed_strict", "error", "val cb: Function<String?,String> = if (flag) Probe.contextual() else Probe.strict(); return Probe.take(cb)"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    // These boundaries retain a conservative binary supplemental rejection;
+                    // other modes have preexisting result-checking gaps outside this input fix.
+                    if (test[0].startsWith("deferred_") && (!binary || nullAway)) { continue; }
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("ok") || test[1].equals("supported_ok") && (!binary || nullAway);
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!accepted && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success() && accepted) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void dependentCallbackBoundsKeepKnownLayouts(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");
