@@ -1,0 +1,10 @@
+package app
+
+fn main() {
+    val callback = CallbackApi.safe()
+    val alias = callback
+    println(CallbackApi.nested(alias))
+    println(CallbackApi.strictConsumer(CallbackApi.strict()))
+    println(CallbackApi.compareSafe(CallbackApi.text()))
+    println(CallbackApi.listConsumer(CallbackApi.list()))
+}

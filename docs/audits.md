@@ -1579,3 +1579,62 @@ library ports. All eight application audits passed under
 lines in both modes. MkDocs strict build passed. ClassfileTypes blob
 `20a10db9478c94fb8dd6ce13939fa64787f05e48` matches the reviewed helper change.
 No hosted CI result is claimed.
+
+## Round 102: retain the input contract of returned callable values
+
+A fixed consumer can invoke a function returned by a stored callback. Previously,
+checking the outer callback did not always check the returned callable's inputs.
+For example, a factory of `Function<String,String>` could be passed to a consumer
+that calls the returned function with null. The same loss occurred when a String
+result was viewed as `Comparable<? super @Nullable String>`, or when the returned
+callable was nested inside a container or exposed by a concrete class.
+
+The supplemental checker now projects each returned value to the consumer's
+expected owner, restores the SAM's declared parameter annotations, and compares
+input roots contravariantly while preserving nested invariant qualifiers. It
+follows upper result bounds, concrete type arguments and functional supertypes;
+a lower result bound is not evidence about the value returned. Conditional
+stored callbacks keep branch-specific checks. This change adds diagnostics and
+does not expand platform-value or explicit NonNull trust.
+
+The retained actual-JAR matrix has 31 cases/62 builds in both checker modes,
+bringing focused callback/Result matrices to 1,213 builds. It covers nested
+functions, stable aliases, assertions, conditionals, String/Comparable, concrete
+callback classes, inherited SAMs, callback arrays, sibling record fields,
+single/double List nesting, a growing recursive SAM and a growing generic
+superclass. Safe matching consumers pass. Existing generic-bound uncertainty
+and the default/supplemental invariant mismatch remain explicit controls.
+The executable actual-JAR fixture matches four lines in both modes.
+
+Astra's review found an unbounded expansion for a SAM returning
+`Loop<List<T>>`. Return traversal now unfolds each SAM owner once per path and
+still checks inputs at the repeated view; sibling and finite container traversal
+remain separate. A second growing case, `Link<T> extends Box<Link<List<T>>>`,
+requires a separate owner guard on declaration-derived supertype expansion.
+A safe factory returning `Supplier<F>` with a nullable-input Function bound
+also exposed missing binary bound qualifiers. Both actual and expected
+type-variable results and signatures with generic SAM results keep their old
+path. The latter follows stable aliases and assertion wrappers; the safe bounded
+factory is retained as a positive regression.
+
+Arbitrary expanding or rotating recursive proof, generic result/consumer bounds
+and fresh lambda/method-reference results retain the previous checking path. Supplemental checking is not a complete replacement for NullAway.
+
+Direct Astra approved final NullChecker blob
+`649bb96263b2d651561790819c0a97b451105098`. Its independent final CLI suite
+matched all 36 expected outcomes: eight bounded-factory positives, eight marked
+nested/Comparable controls, fourteen inherited-SAM/array/rotation cases, and six
+growing-recursion/deep-container controls. The marked unsafe nested and Comparable
+programs changed from baseline acceptance to AXL102 in both modes; safe controls
+still pass. All three material findings in the narrowed implementation were
+closed before approval. A separate 64-case baseline comparison retained every
+old status. Claude Code integration is unavailable, so the review uses the
+authorized direct Astra fallback.
+
+Final local `check` passed all 111 tasks in 8m 30s: 55 AxlBuild tests,
+761 conformance cases, bootstrap/fixpoint and self-host checks, IDE integrations,
+Gradle TestKit, Maven and all five library ports. All eight application audits
+passed with the final CLI under `round102-retained-applications-final`; the
+standalone actual-JAR runtime fixture matched four lines in both modes. The
+reviewed source blob is unchanged. MkDocs strict build passed. No hosted CI
+result is claimed.

@@ -1546,6 +1546,129 @@ final class NullChecker implements TaskListener {
                     return;
                 }
             }
+            if (genericCallbackResult(value, iface, new HashSet<>())) { return; }
+            ExecutableType template = (ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface));
+            Shape result = shapeOf(template.getReturnType(), typeBindings(iface, functionShape));
+            Shape wantedResult = shapeOf(expectedSam.getReturnType(), Map.of());
+            if (returnedCallableMismatch(result, actualSam.getReturnType(), wantedResult, expectedSam.getReturnType(), new HashSet<>())) {
+                report(value, Origin.HIDDEN, false, "the stored callback returns a callable with incompatible input nullability; "
+                        + "keep compatible returned callback contracts");
+            }
+        }
+
+        /** Inferred mirrors can erase qualifiers from a factory's generic result bound. */
+        private boolean genericCallbackResult(ExpressionTree expression, TypeElement iface, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            Element symbol = element(value);
+            if (value instanceof ConditionalExpressionTree condition) {
+                return genericCallbackResult(condition.getTrueExpression(), iface, new HashSet<>(seen))
+                        || genericCallbackResult(condition.getFalseExpression(), iface, new HashSet<>(seen));
+            }
+            if (value instanceof IdentifierTree && initializers.containsKey(symbol)) {
+                if (reassigned.contains(symbol) || !seen.add(symbol)) { return true; }
+                return genericCallbackResult(initializers.get(symbol), iface, seen);
+            }
+            TypeMirror declared = null;
+            if (value instanceof MethodInvocationTree call && symbol instanceof ExecutableElement factory) {
+                if ((isRequireNonNull(factory) || isRuntime(factory) && factory.getSimpleName().contentEquals("box"))
+                        && !call.getArguments().isEmpty()) {
+                    return genericCallbackResult(call.getArguments().getFirst(), iface, seen);
+                }
+                declared = trees.getPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
+            } else if (value instanceof NewClassTree && symbol instanceof ExecutableElement constructor) {
+                declared = constructor.getEnclosingElement().asType();
+            } else if (symbol instanceof VariableElement variable) {
+                declared = variable.asType();
+            }
+            DeclaredType returned = asSuper(declaredBound(declared), iface);
+            return returned != null && containsResultVariable(((ExecutableType) types.asMemberOf(returned, functionalMethod(iface))).getReturnType());
+        }
+
+        private boolean containsResultVariable(TypeMirror type) {
+            if (type instanceof TypeVariable) { return true; }
+            if (type instanceof DeclaredType declared) { return declared.getTypeArguments().stream().anyMatch(this::containsResultVariable); }
+            if (type instanceof WildcardType wildcard) {
+                return containsResultVariable(wildcard.getExtendsBound()) || containsResultVariable(wildcard.getSuperBound());
+            }
+            return type instanceof ArrayType array && containsResultVariable(array.getComponentType());
+        }
+
+        private TypeMirror resultUpperBound(TypeMirror type) {
+            return type instanceof WildcardType wildcard ? wildcard.getExtendsBound() : declaredBound(type);
+        }
+
+        private Map<Element, Shape> callableMemberBindings(TypeElement iface, Shape shape, ExecutableElement sam) {
+            TypeElement owner = (TypeElement) sam.getEnclosingElement();
+            return typeBindings(owner, shapeAs(shape, iface.asType(), owner));
+        }
+
+        private boolean sameQualifierParts(Shape left, Shape right) {
+            return !left.losesQuestionMark(right) && !left.lacksQuestionMark(right)
+                    && !left.losesJavaArgument(right) && !right.losesJavaArgument(left);
+        }
+
+        /** Returned callable values keep their input contract, including callable supertypes of data. */
+        private boolean returnedCallableMismatch(Shape given, TypeMirror actual, Shape wanted, TypeMirror expected, Set<String> seen) {
+            // Generic-result bounds keep their existing path until their binary qualifiers are restored.
+            if (expected instanceof TypeVariable || actual instanceof TypeVariable) { return false; }
+            actual = resultUpperBound(actual);
+            expected = resultUpperBound(expected);
+            if (actual == null || expected == null) { return false; }
+            if (actual instanceof ArrayType valueArray && expected instanceof ArrayType targetArray) {
+                return returnedCallableMismatch(given.arg(0), valueArray.getComponentType(), wanted.arg(0), targetArray.getComponentType(), seen);
+            }
+            if (!(expected instanceof DeclaredType target) || !(target.asElement() instanceof TypeElement owner)) { return false; }
+            DeclaredType value = asSuper(actual, owner);
+            if (value == null) { return false; }
+            Shape projected = shapeAs(given, actual, owner);
+            given = new Shape(given.nullable(), given.fromJava(), projected.args());
+            Set<String> path = new HashSet<>(seen);
+            String key = value + " -> " + target + " " + given + " " + wanted;
+            if (!path.add(key)) { return false; }
+            if (elements.isFunctionalInterface(owner)) {
+                ExecutableElement sam = functionalMethod(owner);
+                ExecutableType supplied = (ExecutableType) types.asMemberOf(value, sam);
+                ExecutableType required = (ExecutableType) types.asMemberOf(target, sam);
+                Map<Element, Shape> acceptedBindings = callableMemberBindings(owner, given, sam);
+                Map<Element, Shape> requiredBindings = callableMemberBindings(owner, wanted, sam);
+                for (int i = 0; i < sam.getParameters().size(); i++) {
+                    TypeMirror parameter = trees.getPath(sam) == null ? ClassfileTypes.parameter(sam, i, types) : sam.getParameters().get(i).asType();
+                    Shape accepted = shapeOf(parameter, acceptedBindings);
+                    Shape requiredInput = shapeOf(parameter, requiredBindings);
+                    if (requiredInput.nullable() && !accepted.nullable()) { return true; }
+                    TypeMirror acceptedType = declaredBound(callbackInputBound(supplied.getParameterTypes().get(i)));
+                    TypeMirror requiredType = declaredBound(callbackInputBound(required.getParameterTypes().get(i)));
+                    if (acceptedType instanceof DeclaredType acceptedOwner && acceptedOwner.asElement() instanceof TypeElement parent
+                            && asSuper(requiredType, parent) != null) {
+                        Shape viewed = shapeAs(requiredInput, requiredType, parent);
+                        requiredInput = new Shape(requiredInput.nullable(), requiredInput.fromJava(), viewed.args());
+                    }
+                    if (accepted.losesQuestionMark(requiredInput) || accepted.lacksQuestionMark(requiredInput)
+                            || accepted.losesJavaArgument(requiredInput)) { return true; }
+                }
+                if (sameQualifierParts(given, wanted)) { return false; }
+                TypeMirror returned = trees.getPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
+                Shape result = shapeOf(returned, acceptedBindings);
+                Shape expectedResult = shapeOf(returned, requiredBindings);
+                // Generic SAM returns can grow without repeating an instantiated type (Loop<List<T>>).
+                // Inspect each view's inputs, but unfold each SAM owner only once on a result path.
+                if (path.add("returned:" + owner.getQualifiedName())
+                        && returnedCallableMismatch(result, supplied.getReturnType(), expectedResult, required.getReturnType(), path)) { return true; }
+            }
+            if (sameQualifierParts(given, wanted)) { return false; }
+            List<? extends TypeMirror> parts = target.getTypeArguments();
+            for (int i = 0; i < parts.size() && i < value.getTypeArguments().size(); i++) {
+                if (returnedCallableMismatch(given.arg(i), value.getTypeArguments().get(i), wanted.arg(i), parts.get(i), path)) { return true; }
+            }
+            // A concrete callback class can expose its invocation contract through a functional supertype.
+            if (!elements.isFunctionalInterface(owner) && path.add("super:" + owner.getQualifiedName())) {
+                for (TypeMirror parent : types.directSupertypes(target)) {
+                    if (!(parent instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement above)) { continue; }
+                    Shape parentShape = shapeAs(wanted, target, above);
+                    if (returnedCallableMismatch(given, value, parentShape, parent, path)) { return true; }
+                }
+            }
+            return false;
         }
 
         private boolean dependsOnCallVariables(TypeMirror type, Set<Element> variables) {

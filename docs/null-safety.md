@@ -59,6 +59,20 @@ contract. Generic bounds, other wildcard inputs/results, actual callback arrays
 and outer callback containers retain their previous path. Opaque generic input
 inference is not promoted to proof that a callback accepts null.
 
+A stored callback passed to a fixed consumer also keeps the input contract of
+callable values it returns. A factory returning `Function<String,String>` cannot
+serve a consumer that invokes that returned function with null. This includes
+callable values inside concrete containers and callable supertypes such as
+`String` viewed as `Comparable<String>`. Nullable returned-callable inputs and
+matching non-null consumers retain their existing checks. Nested object type
+arguments may still impose invariant restrictions before invocation checking.
+Generic result/consumer bounds and fresh lambda/method-reference results retain their
+previous checking path. Recursive SAM results are unfolded once per owner along
+each result path; input checks still run at the repeated view. Declaration-derived supertypes
+are also expanded once per owner on a path; finite explicit container nesting is
+checked separately. This finite check
+does not establish arbitrary expanding or rotating recursive contracts.
+
 Binary annotation restoration replaces only the annotation metadata at the
 current type location. Root qualifiers, unrelated type-use annotations, nested
 arguments, owner/member qualifiers, array levels and wildcard bounds are kept

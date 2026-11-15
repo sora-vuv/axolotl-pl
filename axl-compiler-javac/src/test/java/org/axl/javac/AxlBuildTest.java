@@ -19,6 +19,138 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void returnedCallablesKeepTheirInputContracts(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.*;
+                import java.util.function.*;
+                import org.jspecify.annotations.*;
+                @NullMarked public class CallbackApi {
+                 public static Function<@Nullable String,Function<String,String>> strict() { return ignored -> String::trim; }
+                 public static Function<@Nullable String,Function<@Nullable String,String>> safe() { return ignored -> s -> "ok"; }
+                 public static Function<@Nullable String,String> text() { return ignored -> "seed"; }
+                 public static String nested(Function<@Nullable String,? extends Function<? super @Nullable String,String>> f) { return f.apply(null).apply(null); }
+                 public static String strictConsumer(Function<@Nullable String,? extends Function<? super String,String>> f) { return f.apply(null).apply("ok"); }
+                 public static int compareNullable(Function<@Nullable String,? extends Comparable<? super @Nullable String>> f) { return f.apply(null).compareTo(null); }
+                 public static int compareSafe(Function<@Nullable String,? extends Comparable<? super String>> f) { return f.apply(null).compareTo("seed"); }
+                 public static class Callback<T> implements Function<T,String> {
+                  public String apply(T value) { return value.toString(); }
+                 }
+                 public static Function<@Nullable String,Callback<String>> concrete() { return ignored -> new Callback<>(); }
+                 public record Pair<A,B>(A first,B second) {}
+                 public static Function<@Nullable String,Pair<Callback<String>,Callback<String>>> siblings() {
+                  return ignored -> new Pair<>(new Callback<>(),new Callback<>());
+                 }
+                 public static String pairConsumer(Function<@Nullable String,? extends Pair<Callback<String>,? extends Callback<? super @Nullable String>>> f) {
+                  return f.apply(null).second().apply(null);
+                 }
+                 public static Function<@Nullable String,List<Function<String,String>>> list() { return ignored -> List.of(String::trim); }
+                 public static String listConsumer(Function<@Nullable String,? extends List<? extends Function<? super @Nullable String,String>>> f) {
+                  return f.apply(null).get(0).apply(null);
+                 }
+                 public static String listSafeConsumer(Function<@Nullable String,? extends List<? extends Function<? super String,String>>> f) {
+                  return f.apply(null).get(0).apply("ok");
+                 }
+                 public static <F extends Function<@Nullable String,String>> Supplier<F> boundedSafe() { throw new UnsupportedOperationException(); }
+                 public static String suppliedConsumer(Supplier<? extends Function<? super @Nullable String,String>> f) { return f.get().apply(null); }
+                 public interface Base<T extends @Nullable Object> { String run(T input); }
+                 public interface Child<T extends @Nullable Object> extends Base<T> {}
+                 public static Supplier<Child<@Nullable String>> inheritedSafe() { return () -> value -> "ok"; }
+                 public static Supplier<Child<String>> inheritedBad() { return () -> String::trim; }
+                 public static String inheritedConsumer(Supplier<? extends Child<? super @Nullable String>> f) { return f.get().run(null); }
+                 public static Supplier<Function<@Nullable String,String>[]> arraySafe() { throw new UnsupportedOperationException(); }
+                 public static Supplier<Function<String,String>[]> arrayBad() { throw new UnsupportedOperationException(); }
+                 public static String arrayConsumer(Supplier<? extends Function<? super @Nullable String,String>[]> f) { return ((Function<? super @Nullable String,String>[])f.get())[0].apply(null); }
+                 public static class Box<T extends @Nullable Object> {}
+                 public static class Link<T extends @Nullable Object> extends Box<Link<List<T>>> {}
+                 public static Supplier<Link<String>> links() { return Link::new; }
+                 public static String linksConsumer(Supplier<? extends Link<? extends @Nullable String>> f) { return "ok"; }
+                 public interface Loop<T extends @Nullable Object> { Loop<List<T>> next(); }
+                 public static Supplier<Loop<String>> growing() { return () -> { throw new UnsupportedOperationException(); }; }
+                 public static String growingConsumer(Supplier<? extends Loop<? extends @Nullable String>> f) { return "ok"; }
+                 public static Function<@Nullable String,List<List<Function<String,String>>>> lists() { return ignored -> List.of(List.of(String::trim)); }
+                 public static String listsConsumer(Function<@Nullable String,? extends List<? extends List<? extends Function<? super @Nullable String,String>>>> f) {
+                  return f.apply(null).get(0).get(0).apply(null);
+                 }
+                 public static String listsSafeConsumer(Function<@Nullable String,? extends List<? extends List<? extends Function<? super String,String>>>> f) {
+                  return f.apply(null).get(0).get(0).apply("ok");
+                 }
+                 public static <F extends Function<? super @Nullable String,String>> String genericConsumer(Supplier<F> f) { return f.get().apply(null); }
+                 @NullUnmarked public static @NonNull Supplier<@NonNull Function<@NonNull String,@NonNull String>> opaqueSupplier() { return () -> String::trim; }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"nested_strict", "error", "return CallbackApi.nested(CallbackApi.strict())"},
+                new String[] {"nested_safe", "ok", "return CallbackApi.nested(CallbackApi.safe())"},
+                new String[] {"strict_consumer", "ok", "return CallbackApi.strictConsumer(CallbackApi.strict())"},
+                new String[] {"nullable_to_strict_consumer", "default_only", "return CallbackApi.strictConsumer(CallbackApi.safe())"},
+                new String[] {"alias_strict", "error", "val cb = CallbackApi.strict(); val alias = cb; return CallbackApi.nested(alias)"},
+                new String[] {"alias_safe", "ok", "val cb = CallbackApi.safe(); val alias = cb; return CallbackApi.nested(alias)"},
+                new String[] {"asserted_strict", "error", "return CallbackApi.nested(CallbackApi.strict()!!)"},
+                new String[] {"asserted_safe", "ok", "return CallbackApi.nested(CallbackApi.safe()!!)"},
+                new String[] {"conditional_strict", "error", "return CallbackApi.nested(if (flag) CallbackApi.safe() else CallbackApi.strict())"},
+                new String[] {"conditional_safe", "ok", "return CallbackApi.nested(if (flag) CallbackApi.safe() else CallbackApi.safe())"},
+                new String[] {"comparable_strict", "error", "CallbackApi.compareNullable(CallbackApi.text()); return \"ok\""},
+                new String[] {"comparable_safe", "ok", "CallbackApi.compareSafe(CallbackApi.text()); return \"ok\""},
+                new String[] {"concrete_strict", "error", "return CallbackApi.nested(CallbackApi.concrete())"},
+                new String[] {"concrete_safe", "ok", "return CallbackApi.strictConsumer(CallbackApi.concrete())"},
+                new String[] {"siblings", "error", "return CallbackApi.pairConsumer(CallbackApi.siblings())"},
+                new String[] {"list_strict", "error", "return CallbackApi.listConsumer(CallbackApi.list())"},
+                new String[] {"list_safe", "ok", "return CallbackApi.listSafeConsumer(CallbackApi.list())"},
+                new String[] {"bounded_alias", "ok", "val cb = CallbackApi.boundedSafe(); val alias = cb; return CallbackApi.suppliedConsumer(alias)"},
+                new String[] {"bounded_asserted", "ok", "return CallbackApi.suppliedConsumer(CallbackApi.boundedSafe()!!)"},
+                new String[] {"bounded_conditional_alias", "ok", "val cb = if (flag) CallbackApi.boundedSafe() else CallbackApi.boundedSafe(); return CallbackApi.suppliedConsumer(cb)"},
+                new String[] {"bounded_conditional", "ok", "return CallbackApi.suppliedConsumer(if (flag) CallbackApi.boundedSafe() else CallbackApi.boundedSafe())"},
+                new String[] {"bounded_safe", "ok", "return CallbackApi.suppliedConsumer(CallbackApi.boundedSafe())"},
+                new String[] {"inherited_safe", "ok", "return CallbackApi.inheritedConsumer(CallbackApi.inheritedSafe())"},
+                new String[] {"inherited_bad", "error", "return CallbackApi.inheritedConsumer(CallbackApi.inheritedBad())"},
+                new String[] {"array_safe", "ok", "return CallbackApi.arrayConsumer(CallbackApi.arraySafe())"},
+                new String[] {"array_bad", "error", "return CallbackApi.arrayConsumer(CallbackApi.arrayBad())"},
+                new String[] {"growing_supertype", "ok", "return CallbackApi.linksConsumer(CallbackApi.links())"},
+                new String[] {"growing_recursive", "ok", "return CallbackApi.growingConsumer(CallbackApi.growing())"},
+                new String[] {"lists_strict", "error", "return CallbackApi.listsConsumer(CallbackApi.lists())"},
+                new String[] {"lists_safe", "ok", "return CallbackApi.listsSafeConsumer(CallbackApi.lists())"},
+                new String[] {"generic_bound_control", "default_only", "return CallbackApi.genericConsumer(CallbackApi.opaqueSupplier())"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.CallbackApi
+                        fn value(flag: Boolean) -> String {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = assertTimeoutPreemptively(Duration.ofSeconds(20), () ->
+                        new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                                .classpath(List.of(library)).nullChecks(nullAway).run());
+                if (test[1].equals("ok") || test[1].equals("default_only") && nullAway) {
+                    if (!result.success()) { failures.add(test[0] + "-" + nullAway + ": " + result.diagnostics()); }
+                } else {
+                    if (result.success()) { failures.add(test[0] + "-" + nullAway + ": unexpectedly accepted"); }
+                    if (!result.diagnostics().stream().anyMatch(d -> d.isError() &&
+                            (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")
+                                    || nullAway && d.code().name().equals("JAVAC")))) { failures.add(test[0] + "-" + nullAway + ": " + result.diagnostics()); }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void binaryAnnotationMetadataReportsContractsWithoutCrashing(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("CallbackApi.java");
