@@ -48,6 +48,33 @@ class ReflectedClassesTest {
         assertFalse(classes.functionalInterface("missing.Type"));
     }
 
+    public static final class ForeignCallbacks {
+        static { if (true) { throw new AssertionError("metadata must not initialize a class"); } }
+        public static <R> R run(java.util.function.Supplier<R> source) { return source.get(); }
+    }
+
+    @Test
+    void readsOnlyPlatformCallbackResultVariablesWithoutInitializingApplicationClasses() {
+        String futures = "java.util.concurrent.CompletableFuture";
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "supplyAsync", 1, 0, 0, 1));
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 1, 1));
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "handle", 1, 0, 2, 1));
+        assertEquals(List.of(1), classes.lambdaResultTypeParameters(futures, "thenCombine", 2, 1, 2, 2));
+        assertEquals(List.of(-1), classes.lambdaResultTypeParameters(futures, "thenCompose", 1, 0, 1, 1));
+        assertEquals(List.of(-1), classes.lambdaResultTypeParameters("java.util.function.Function", "compose", 1, 0, 1, 1));
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters("java.util.function.Function", "andThen", 1, 0, 1, 1));
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters("java.util.Arrays", "parallelPrefix", 2, 1, 2, 1));
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters("java.util.Arrays", "setAll", 2, 1, 1, 1));
+        assertEquals(List.of(1), classes.lambdaResultTypeParameters("java.util.Comparator", "comparing", 1, 0, 1, 2));
+        assertEquals(List.of(-1), classes.lambdaResultTypeParameters("java.util.Collections", "sort", 2, 1, 2, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 0, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 1, 2));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, -1, 1, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 1, 1, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters("missing.Type", "run", 1, 0, 0, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(ForeignCallbacks.class.getCanonicalName(), "run", 1, 0, 0, 1));
+    }
+
     @Test
     void readsTheTargetsOfAnAnnotationType() {
         assertEquals(List.of("TYPE"), classes.targets("java.lang.FunctionalInterface"));

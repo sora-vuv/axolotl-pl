@@ -80,6 +80,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private final Map<String, Optional<List<MethodShape>>> methods = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<Signature>>> signatures = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<List<TypeTerm>>>> lambdaParameters = new ConcurrentHashMap<>();
+    private final Map<String, Optional<List<Integer>>> lambdaResultTypeParameters = new ConcurrentHashMap<>();
     private final Map<String, Optional<TypeTerm>> resultTerms = new ConcurrentHashMap<>();
     private final Map<String, Optional<GenericResult>> staticResultTerms = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> results = new ConcurrentHashMap<>();
@@ -136,6 +137,15 @@ public final class PsiJavaClasses implements JavaClasses {
     public List<List<TypeTerm>> lambdaParameters(String qualifiedName, String name, int arity, int index, int count) {
         return answer(lambdaParameters, qualifiedName + "#" + name + "#" + arity + "#" + index + "#" + count, qualifiedName,
                 cls -> lambdaParametersOf(cls, name, arity, index, count), jdk -> jdk.lambdaParameters(qualifiedName, name, arity, index, count));
+    }
+
+    @Override
+    public List<Integer> lambdaResultTypeParameters(String qualifiedName, String name, int arity,
+                                                    int index, int count, int typeArguments) {
+        String key = qualifiedName + "#" + name + "#" + arity + "#" + index + "#" + count + "#" + typeArguments;
+        return answer(lambdaResultTypeParameters, key, qualifiedName,
+                cls -> lambdaResultTypeParametersOf(cls, name, arity, index, count, typeArguments),
+                jdk -> jdk.lambdaResultTypeParameters(qualifiedName, name, arity, index, count, typeArguments));
     }
 
     @Override
@@ -346,8 +356,9 @@ public final class PsiJavaClasses implements JavaClasses {
         return found;
     }
 
-    /** The parameters of the one abstract method of a functional interface, or null when the type is not one that has count. */
-    private static @Nullable List<TypeTerm> functionParameters(PsiType functional, PsiClass owner, int count) {
+    private record FunctionType(PsiMethod method, PsiSubstitutor substitutor, boolean raw) {}
+
+    private static @Nullable FunctionType functionType(PsiType functional, int count) {
         PsiClass element = functional instanceof PsiClassType classType ? classType.resolve() : null;
         if (element == null || !element.isInterface()) {
             return null;
@@ -369,11 +380,46 @@ public final class PsiJavaClasses implements JavaClasses {
         if (seen == null) {
             return null;
         }
+        return new FunctionType(function, seen, raw);
+    }
+
+    /** The parameters of the one abstract method of a functional interface, or null when the type is not one that has count. */
+    private static @Nullable List<TypeTerm> functionParameters(PsiType functional, PsiClass owner, int count) {
+        FunctionType function = functionType(functional, count);
+        if (function == null) { return null; }
         List<TypeTerm> terms = new ArrayList<>();
-        for (PsiParameter parameter : function.getParameterList().getParameters()) {
-            terms.add(term(raw ? TypeConversionUtil.erasure(parameter.getType(), seen) : seen.substitute(parameter.getType()), owner));
+        for (PsiParameter parameter : function.method().getParameterList().getParameters()) {
+            terms.add(term(function.raw() ? TypeConversionUtil.erasure(parameter.getType(), function.substitutor())
+                    : function.substitutor().substitute(parameter.getType()), owner));
         }
         return terms;
+    }
+
+    private static List<Integer> lambdaResultTypeParametersOf(PsiClass cls, String name, int arity,
+                                                              int index, int count, int typeArguments) {
+        if (index < 0 || index >= arity || typeArguments <= 0) { return List.of(); }
+        List<Integer> found = new ArrayList<>();
+        for (PsiMethod method : members(cls, name)) {
+            if (!method.hasModifierProperty(PsiModifier.PUBLIC) || method.isVarArgs()
+                    || method.getParameterList().getParametersCount() != arity || method.getTypeParameters().length != typeArguments) { continue; }
+            // Method variables are recovered; receiver-only variables deliberately remain unknown.
+            PsiParameter parameter = method.getParameterList().getParameters()[index];
+            // Source parameter stubs may omit nested type-use annotations until the
+            // type element is loaded. Read its qualified type before SAM substitution.
+            var syntax = parameter.getTypeElement();
+            FunctionType function = functionType(syntax == null ? parameter.getType() : syntax.getType(), count);
+            if (function == null) { continue; }
+            PsiType declared = function.method().getReturnType();
+            PsiType result = declared == null ? null : function.raw() ? TypeConversionUtil.erasure(declared, function.substitutor())
+                    : function.substitutor().substitute(declared);
+            Set<String> nullable = Set.of("Nullable", "CheckForNull");
+            boolean mayBeNull = declared == null || result == null
+                    || PsiPlatformValues.annotated(function.method(), declared, nullable)
+                    || PsiPlatformValues.annotated(function.method(), result, nullable);
+            TypeTerm returned = mayBeNull ? TypeTerm.UNKNOWN : term(result, method);
+            found.add(returned.parameter());
+        }
+        return List.copyOf(found);
     }
 
     private static PsiType wildcardBound(PsiWildcardType wildcard, PsiClass place) {

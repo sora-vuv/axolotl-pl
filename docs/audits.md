@@ -1818,3 +1818,78 @@ checks. All eight application audits passed with the final CLI under
 `round104-retained-applications-count-final`; the four-batch callback audit passed
 424 inputs across both modes under `round104-callbacks-count-final`. MkDocs
 strict build passed. No hosted CI result is claimed.
+
+
+## Round 105: editor parity for typed Result callback contexts
+
+The Java metadata query added in round 104 was implemented in JavacClasses but
+not in IntelliJ's PsiJavaClasses or the reflection fallback. A retained PSI test
+first failed with an empty query result where the compiler gave method parameter
+index zero. The same callback could therefore build correctly and still receive
+AXL006 while typing in the IDE.
+
+PsiJavaClasses now implements the query through the module Java model and its
+existing cache/invalidation mechanism. It preserves every matching public
+non-vararg candidate, including unknown and nullable results, checks method
+variable identity rather than its name, and shares the existing functional
+interface descriptor/substitution logic. Source and compiled JAR contracts cover
+inherited SAMs, method/class variable shadowing, second method variables,
+nullable return annotations, direct/covariant nullable projections, nested
+results, generic SAM exclusions and conflicting overloads. Source-edit and
+library-root changes invalidate cached answers. Highlighting accepts a valid
+Result callback and still rejects a callback returning an ordinary Int.
+
+A cold source test exposed a PSI source-stub limitation: getting a parameter type
+directly could omit a nested type-use annotation before its syntax was loaded.
+The query now reads the parameter's type element before substitution. Cold
+source and JAR tests retain nullable inherited result projections as negative,
+while an unrelated nullable callback input does not block a non-null result.
+No custom annotation-name scanning or broad diagnostic suppression was added.
+
+The reflection fallback is deliberately limited to real platform classes: both
+bootstrap/platform loader identity and a named java/jdk module must match for the
+queried class, method declaration, functional interface and inherited SAM path.
+This matters because ReflectedClasses accepts arbitrary class loaders, and
+reflection cannot observe CLASS-retained nullable annotations of their libraries.
+Those retain unknown context until the javac or PSI model is available. Existing
+reflection lambda-input inference was not expanded. Tests also verify that an
+application class is not initialized while its unsupported metadata is queried.
+
+Astra's independent comparison found an alias collision in Function.compose:
+recursively following a receiver variable through a callback interface's keys
+mistook it for the method variable. Each inheritance hop now substitutes once,
+leaving free receiver variables intact. Function.compose is retained as a
+negative and andThen plus inherited BinaryOperator as positives. The corrected
+reflection model matches JavacClasses on all 2,336 independent JDK queries across
+20 representative owners, including 190 nonempty callback contexts. The compiled
+fixture's direct nullable, nested, ordinary inherited and overload controls also
+match javac. A later control found an existing backend limitation:
+NullableChild<X> extending Step<@Nullable X> in a compiled JAR gives a negative
+PSI context, but JavacClasses loses that inherited CLASS_EXTENDS qualifier and
+reports the method variable. ClassfileTypes currently restores method signatures
+and bounds, not annotated class supertypes. The correct PSI negative is retained;
+this round does not add annotated-supertype recovery to the backend or claim
+universal binary-qualifier parity. The concrete mismatch is recorded for follow-up.
+
+LSP diagnostic controls confirm the already-working Javac-backed path: valid
+explicit Result callbacks produce no diagnostics and ordinary-result callbacks
+retain AXL006. No Checker, Generator, NullChecker or bootstrap source change was
+needed in this round.
+
+Direct Astra approved the completed scoped implementation after reviewing exact
+ReflectedClasses blob `fc8f39665bc6e3fe83d1cad44714d2b858f4e2d2` and
+PsiJavaClasses blob `ac96fed6c5468ae485c018757b01b1d40b7b5ad9`, the cold-query
+regression and compiled fixtures. It independently checked the corrected JDK
+metadata comparison and the deferred backend distinction, with no unresolved
+material finding. Claude Code integration is unavailable, so the round uses the
+user-authorized direct Astra fallback.
+
+Final local `check` passed all 111 tasks in 9m54s (51 executed, 60 up-to-date):
+130 compiler tests, 271 IntelliJ tests, 278 LSP tests, 57 AxlBuild tests and
+763 conformance cases. The nineteen PSI-model tests include the nullable
+projection queried first, without warming another method's annotation context.
+Bootstrap/fixpoint, self-host, Gradle TestKit, Maven and all five library ports
+passed. All eight application audits passed under
+`round105-retained-applications-final`; the callback audit passed 424 inputs
+across both modes under `round105-callbacks-final`. MkDocs strict build passed.
+The reviewed production blobs are unchanged. No hosted CI result is claimed.

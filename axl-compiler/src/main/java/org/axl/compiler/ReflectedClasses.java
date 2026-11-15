@@ -13,7 +13,10 @@ import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Reads the classes a class loader provides, by reflection, without initializing them. */
@@ -142,6 +145,93 @@ public final class ReflectedClasses implements JavaClasses {
             return new ArrayList<>();
         }
         return signatures;
+    }
+
+    /**
+     * Only platform declarations are recovered here: reflection cannot see CLASS-retained
+     * nullable annotations of arbitrary libraries. Those need the PSI or javac model.
+     */
+    @Override
+    public List<Integer> lambdaResultTypeParameters(String qualifiedName, String name, int arity,
+                                                   int index, int count, int typeArguments) {
+        Class<?> type = load(qualifiedName);
+        if (type == null || !platformType(type) || index < 0 || index >= arity || typeArguments <= 0) { return List.of(); }
+        try {
+            List<Integer> found = new ArrayList<>();
+            for (Method method : type.getMethods()) {
+                if (!method.getName().equals(name) || !Modifier.isPublic(method.getModifiers()) || method.isVarArgs()
+                        || method.getParameterCount() != arity || method.getTypeParameters().length != typeArguments
+                        || !platformType(method.getDeclaringClass())) { continue; }
+                Type functional = method.getGenericParameterTypes()[index];
+                Class<?> iface = rawClass(functional);
+                Method sam = iface == null || !iface.isInterface() || !platformType(iface) ? null : functionalMethod(iface);
+                if (sam == null || sam.getParameterCount() != count || sam.getTypeParameters().length != 0
+                        || !platformType(sam.getDeclaringClass())) { continue; }
+                Map<TypeVariable<?>, Type> bound = callbackBindings(functional, sam.getDeclaringClass(), Map.of(), new HashSet<>());
+                Type result = bound == null ? null : resolveVariable(sam.getGenericReturnType(), bound);
+                boolean nullable = named(Arrays.asList(sam.getAnnotations()), NULLABLE)
+                        || named(Arrays.asList(sam.getAnnotatedReturnType().getAnnotations()), NULLABLE);
+                found.add(nullable ? -1 : Arrays.asList(method.getTypeParameters()).indexOf(result));
+            }
+            return List.copyOf(found);
+        } catch (LinkageError | TypeNotPresentException | java.lang.reflect.MalformedParameterizedTypeException e) {
+            return List.of();
+        }
+    }
+
+    private static boolean platformType(Class<?> type) {
+        ClassLoader loader = type.getClassLoader();
+        String module = type.getModule().getName();
+        return (loader == null || loader == ClassLoader.getPlatformClassLoader()) && module != null
+                && (module.startsWith("java.") || module.startsWith("jdk."));
+    }
+
+    private static Class<?> rawClass(Type type) {
+        return type instanceof Class<?> raw ? raw : type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> raw ? raw : null;
+    }
+
+    private static Method functionalMethod(Class<?> iface) {
+        Method found = null;
+        for (Method method : iface.getMethods()) {
+            if (!Modifier.isAbstract(method.getModifiers()) || Modifier.isStatic(method.getModifiers())) { continue; }
+            try {
+                Object.class.getMethod(method.getName(), method.getParameterTypes());
+                continue;
+            } catch (NoSuchMethodException ignored) { }
+            if (found != null) { return null; }
+            found = method;
+        }
+        return found;
+    }
+
+    private static Type resolveVariable(Type type, Map<TypeVariable<?>, Type> bound) {
+        // Values were substituted at the preceding inheritance hop. Substituting
+        // twice captures free receiver variables when the callback has the same owner.
+        return type instanceof TypeVariable<?> variable ? bound.getOrDefault(variable, variable) : type;
+    }
+
+    private static Map<TypeVariable<?>, Type> callbackBindings(Type view, Class<?> target,
+                                                              Map<TypeVariable<?>, Type> outer, Set<Class<?>> seen) {
+        Class<?> raw = rawClass(view);
+        if (raw == null || !platformType(raw) || !seen.add(raw)) { return null; }
+        Map<TypeVariable<?>, Type> bound = new HashMap<>(outer);
+        Type[] arguments = view instanceof ParameterizedType parameterized ? parameterized.getActualTypeArguments() : new Type[0];
+        TypeVariable<?>[] parameters = raw.getTypeParameters();
+        for (int i = 0; i < arguments.length && i < parameters.length; i++) {
+            Type argument = arguments[i];
+            if (argument instanceof WildcardType wildcard) {
+                Type[] limits = wildcard.getLowerBounds().length > 0 ? wildcard.getLowerBounds() : wildcard.getUpperBounds();
+                argument = limits.length == 1 ? limits[0] : Object.class;
+            }
+            bound.put(parameters[i], resolveVariable(argument, outer));
+        }
+        if (raw == target) { return bound; }
+        for (Type parent : raw.getGenericInterfaces()) {
+            Map<TypeVariable<?>, Type> inherited = callbackBindings(parent, target, bound, new HashSet<>(seen));
+            if (inherited != null) { return inherited; }
+        }
+        return null;
     }
 
     @Override

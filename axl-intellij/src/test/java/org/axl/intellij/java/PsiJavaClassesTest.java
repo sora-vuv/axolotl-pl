@@ -1,6 +1,8 @@
 package org.axl.intellij.java;
 
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.PsiMethod;
 import com.intellij.testFramework.LightProjectDescriptor;
@@ -284,6 +286,131 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertNotSame(first, second);
         assertEquals(List.of("lib.Option.Some", "lib.Option.None"), second.shape("lib.Option").permitted());
         assertEquals(List.of("LOW", "MID", "HIGH"), second.shape("lib.Level").constants());
+    }
+
+    public void testExplicitResultCallbackContextUsesMethodTypeVariables() {
+        myFixture.addFileToProject("sample/Calls.java", """
+                package sample;
+                public class Calls {
+                    public interface Step<T> { T get(); }
+                    public static <R> R run(Step<R> step) { return step.get(); }
+                }
+                """);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", """
+                package app
+                import sample.Calls
+                fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "bad"
+                fn run() -> Result<Int,String> = Calls.run<Result<Int,String>>({ ->
+                    val number = try parse("2")
+                    return Ok(number)
+                })
+                """);
+        assertEquals(List.of(0), PsiJavaClasses.of(file).lambdaResultTypeParameters("sample.Calls", "run", 1, 0, 0, 1));
+        assertTrue(translation(file).contains("Attempts.propagate"));
+        myFixture.configureFromExistingVirtualFile(file.getVirtualFile());
+        assertEquals(List.of(), errors());
+        myFixture.configureByText("Bad.axl", """
+                package app
+                import sample.Calls
+                fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "bad"
+                fn run() -> Int = Calls.run<Int>({ ->
+                    val number = try parse("2")
+                    return number
+                })
+                """);
+        assertTrue(errors().toString(), errors().stream().anyMatch(e -> e.contains("the lambda would have to return a `Result`")));
+    }
+
+    public void testReadsResultCallbackVariablesAndNullableBinaryContracts() {
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Query.axl", "package app\n");
+        JavaClasses before = PsiJavaClasses.of(file);
+        assertEquals(List.of(), before.lambdaResultTypeParameters("lib.CallbackLibrary", "run", 1, 0, 0, 1));
+        addLibrary();
+        JavaClasses classes = PsiJavaClasses.of(file);
+        assertNotSame(before, classes);
+        String owner = "lib.CallbackLibrary";
+        for (String method : List.of("run", "child", "chosen", "shadow")) {
+            assertEquals(method, List.of(0), classes.lambdaResultTypeParameters(owner, method, 1, 0, 0, 1));
+        }
+        for (String method : List.of("maybe", "nullable", "covariant", "nested", "receiver", "nullableChild")) {
+            assertEquals(method, List.of(-1), classes.lambdaResultTypeParameters(owner, method, 1, 0, 0, 1));
+        }
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters(owner, "nullableInput", 1, 0, 1, 1));
+        assertEquals(List.of(-1, 0), classes.lambdaResultTypeParameters(owner, "overloaded", 1, 0, 0, 1).stream().sorted().toList());
+        assertEquals(List.of(1), classes.lambdaResultTypeParameters(owner, "second", 2, 1, 0, 2));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "generic", 1, 0, 0, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "many", 2, 0, 0, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "hidden", 1, 0, 0, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "run", 1, 0, 1, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "run", 1, 0, 0, 2));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "run", 1, -1, 0, 1));
+        assertEquals(List.of(), classes.lambdaResultTypeParameters(owner, "run", 1, 1, 0, 1));
+    }
+
+    public void testKeepsNullableCallbackResultsFromJavaSourcesUnknown() {
+        myFixture.addFileToProject("sample/Returns.java", """
+                package sample;
+                import java.lang.annotation.*;
+                public class Returns {
+                    @Target({ElementType.TYPE_USE, ElementType.METHOD}) @Retention(RetentionPolicy.CLASS)
+                    public @interface Nullable {}
+                    public interface Step<T> { T get(); }
+                    public interface Maybe<T> { @Nullable T get(); }
+                    public interface Child<T> extends Step<@Nullable T> {}
+                    public interface Function<A,B> { B apply(A value); }
+                    public static <R> R inherited(Child<R> source) { throw new UnsupportedOperationException(); }
+                    public static <R> R input(Function<@Nullable String,R> source) { throw new UnsupportedOperationException(); }
+                    public static <R> R run(Step<R> source) { throw new UnsupportedOperationException(); }
+                    public static <R> R maybe(Maybe<R> source) { throw new UnsupportedOperationException(); }
+                    public static <R> R nullable(Step<@Nullable R> source) { throw new UnsupportedOperationException(); }
+                    public static <R> R covariant(Step<? extends @Nullable R> source) { throw new UnsupportedOperationException(); }
+                }
+                """);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Query.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        // Query the projected qualifier before any other method/annotation lookup warms PSI.
+        for (String name : List.of("nullable", "covariant", "inherited", "maybe")) {
+            assertEquals(name, List.of(-1), classes.lambdaResultTypeParameters("sample.Returns", name, 1, 0, 0, 1));
+        }
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters("sample.Returns", "run", 1, 0, 0, 1));
+        assertEquals(List.of(0), classes.lambdaResultTypeParameters("sample.Returns", "input", 1, 0, 1, 1));
+    }
+
+    public void testRefreshesCallbackContextAfterJavaSourceEdit() {
+        String original = """
+                package sample;
+                public class Changing {
+                    public interface Step<T> { T get(); }
+                    public static <R> R run(Step<R> step) { throw new UnsupportedOperationException(); }
+                }
+                """;
+        var source = myFixture.addFileToProject("sample/Changing.java", original);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Query.axl", "package app\n");
+        JavaClasses first = PsiJavaClasses.of(file);
+        assertEquals(List.of(0), first.lambdaResultTypeParameters("sample.Changing", "run", 1, 0, 0, 1));
+        var document = PsiDocumentManager.getInstance(getProject()).getDocument(source);
+        assertNotNull(document);
+        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+            document.setText(original.replace("Step<R> step", "Step<String> step"));
+            PsiDocumentManager.getInstance(getProject()).commitDocument(document);
+        });
+        JavaClasses second = PsiJavaClasses.of(file);
+        assertNotSame(first, second);
+        assertEquals(List.of(-1), second.lambdaResultTypeParameters("sample.Changing", "run", 1, 0, 0, 1));
+    }
+
+    public void testRecognizesJdkResultCallbacksOutsideAModule() {
+        AxlFile file = (AxlFile) PsiFileFactory.getInstance(getProject()).createFileFromText("Main.axl", AxlFileType.INSTANCE, """
+                package app
+                import java.util.concurrent.CompletableFuture
+                fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "bad"
+                fn run() -> Result<Int,String> = CompletableFuture.supplyAsync<Result<Int,String>>({ ->
+                    val number = try parse("2")
+                    return Ok(number)
+                }).join()
+                """);
+        assertSame(ReflectedClasses.JDK, PsiJavaClasses.of(file));
+        assertTrue(translation(file).contains("Attempts.propagate"));
     }
 
     public void testReadsTheParametersOfLambdasAsJavacDoes() {

@@ -100,6 +100,32 @@ class TypeParametersTest {
     }
 
     @Test
+    void explicitResultCallbacksKeepValidTryContextInDiagnostics() throws Exception {
+        String text = """
+                package app
+                import java.util.concurrent.CompletableFuture
+                fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "bad"
+                fn run() -> Result<Int,String> = CompletableFuture.supplyAsync<Result<Int,String>>({
+                    val number = try parse("2")
+                    return Ok(number)
+                }).join()
+                """;
+        String uri = open("Main.axl", text);
+        assertEquals(List.of(), published.get(uri));
+        String invalid = """
+                package app
+                import java.util.concurrent.CompletableFuture
+                fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "bad"
+                fn run() -> Int = CompletableFuture.supplyAsync<Int>({
+                    val number = try parse("2")
+                    return number
+                }).join()
+                """;
+        open("Main.axl", invalid);
+        assertTrue(published.get(uri).stream().anyMatch(d -> d.getCode() != null && "AXL006".equals(d.getCode().getLeft())));
+    }
+
+    @Test
     void explicitMethodWitnessesDriveTypedChainCompletion() throws Exception {
         assertMembers("package app\nimport java.util.Collections\nfn main() { Collections.emptyList<String>().getFirst().tr }\n",
                 "getFirst().tr|", "trim");

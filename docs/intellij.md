@@ -21,6 +21,22 @@ Build it with `./gradlew :axl-intellij:buildPlugin` and install
 | Build options | The plugin uses the options your build gives a module: run `gradle axlLspConfig` or `mvn axl:lsp-config` once, which writes the `axl.json` the language server reads too. Strict null mode, trusted packages and `allOpen` then apply to errors while typing, Show Generated Java and the check on save, and are read again when the file changes. Without it the defaults apply, strict null mode among them; there is no settings page. After upgrading from 0.3.0 run the task again: an `axl.json` it wrote says `"strictNull": false`. The translation reads annotation targets, the checked exceptions of overridden Java methods, result types and validator functions from the IDE's Java model, as `axl check` does with javac. The parameter types of the lambdas Java methods take, and the result types and wildcards of overridable methods, come from the IDE's Java model as javac gives them. |
 | Import | Gradle projects with `org.axl.lang` get `src/*/axl` as source roots from the plugin's source sets; Maven projects with `axl-maven-plugin` get `src/main/axl` and `src/test/axl`. |
 
+## Typed Result callbacks
+
+Explicit method arguments such as `future.thenApply<Result<Int,String>>(...)`
+establish a Result-returning callback context while typing, allowing `try` inside
+the callback. The Java model reads
+source and library SAM declarations, including inherited methods and nullable
+result projections. Unknown, nullable and disagreeing overload results retain
+the compiler's conservative restriction. Cached answers refresh after Java
+source edits and module classpath changes.
+
+Outside a module or while indexing, the fallback recovers these method-variable
+contexts only from actual JDK/platform declarations. It does not infer annotation
+contracts of arbitrary libraries through reflection, which cannot see their
+CLASS-retained annotations. Library contexts use the module's Java model when
+it is available.
+
 ## How it is built
 
 - Lexer: the compiler's ANTLR lexer behind an IntelliJ `Lexer`.
