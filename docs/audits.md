@@ -2797,3 +2797,84 @@ independent probes and the successful full-suite evidence. Both material
 findings were addressed; none remains in scope. The earlier failed full check
 is retained as investigation evidence, not final validation. MkDocs strict and
 git diff checks passed after the final notes.
+
+
+## Round 118: negative evidence for scalar callback results
+
+Round 117 deliberately preserved its nullable-result boundary rather than
+turning input metadata into result safety. Astra then reproduced ten unsafe
+accepts: a method-owned F bounded by `Function<@Nullable T, @Nullable String>`
+could reach a consumer requiring String and return null. Direct and `!!` forms
+failed at runtime in source both modes and JAR default; typed storage failed in
+all four modes. Existing JAR supplemental direct refusals were preserved.
+
+A separate negative-only check now reads the same ClassfileTypes-restored bound
+and scalar SAM-result declaration. It reports an explicitly nullable result
+when the target SAM requires a concrete, known non-null scalar result. It
+neither grants callback input permission nor changes ordinary value shapes,
+positive recovery, null assertions, or the binary functional-return guard.
+Unknown Java nullness is not nullable evidence. Unresolved result variables, wildcards, arrays,
+parameterized results and higher-order results remain outside this correction.
+
+The proof reuses conditionalBoundContracts with its NONE identity sentinel;
+when an argument, receiver or explicit type argument already binds F, that
+binding remains authoritative. The original bound must project to the target
+interface, preserving a subtype that overrides the SAM with a non-null return.
+Stable unreassigned inferred aliases of the same erasure and root assertions
+retain negative result evidence. Conditional arms are checked under their own
+branch facts. Typed aliases keep their declared contract.
+
+The new matrix covers 34 scenarios and 136 source/JAR, default/supplemental
+builds: direct, asserted, inferred/typed aliases, unused stores, repeated writes,
+conditionals, properties, inherited SAMs, Supplier, non-null controls, nullable
+and generic targets, explicit witnesses, argument-bound F and narrowed subtype
+overrides. Every accepted build executes with both flag values and exact `safe`
+results. Known safe conservative cells may either reject with AXL102/104 or
+compile and execute safely; they are not permanently locked to false rejection.
+The new matrix and the preceding round's 147-build input matrix passed together.
+
+An additional independent control found a real target-provenance regression:
+an explicit generic call to an unmarked Java method reached the concrete
+checker despite its bare String SAM result being unknown. A null-handling
+consumer that safely accepted the callback was incorrectly rejected. The
+concrete checker now carries a result-contract flag through conditional arms.
+Written argument checking enables the new scalar rejection only for a
+NullMarked method, an explicitly non-null raw result, or a result constrained
+by the written method bindings. Existing input checks and written-result
+checks still run. Four source/JAR mode cells preserve the unknown contract;
+explicit @NonNull and chosen non-null R remain enforced, and chosen nullable
+R remains accepted. The earlier full-check run was interrupted after this
+finding and is not final validation evidence.
+
+Claude Code is unavailable; this round uses the user-authorized direct Astra
+advisor. Its independent comparison includes the original 56 cells plus sixteen
+result-provenance controls. The initial test expectation for the generic result
+target was corrected to require only its existing JAR supplemental acceptance,
+with safe conservative behavior permitted in other modes. The final 72-cell comparison had 34 rejections and 38 accepted builds with
+successful runtimes. Fourteen baseline NPE accepts became rejections; four
+additional chosen-non-null R contract violations also reject (their null-handling
+fixture previously executed safely despite the incompatible result contract).
+The other 54 outcomes were unchanged. All eight safe result-provenance controls
+were preserved. No accepted runtime failure remains in this bounded matrix.
+
+
+Final local `check` passed all 111 tasks in 11m37s (42 executed, 69 up-to-date):
+68 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed against immutable `round118-cli-v2-candidate`,
+as did 424 callback inputs and the retained 28-cell direct-consumer audit
+(six safe executions, sixteen strict rejections and six conservative refusals).
+Evidence is retained in `round118-retained-applications-v2-final`,
+`round118-callbacks-v2-final` and `round118-direct-callbacks-v2-final` under build/audits.
+All 33 installDist files match this reviewed and audited candidate by SHA-256.
+No hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `b4619c9a8b7611daf91d02a7c3a671012e41ff70`,
+compiler SHA-256 `d401f17e6a86f2c0cb80d359287dec4ff593b36cbe93598054467033e0b563c6`
+and test SHA-256 `1cdf07ada641eb481e60c07a04fcd3e6a88bf79d73af4babbb29c83d2691155b`,
+including the material provenance finding and its correction, the independent
+72-cell comparison, full-suite evidence and distribution identity. No material
+finding remains in scope. MkDocs strict and git diff checks passed after the
+final notes; the independent completion review is retained with the round's
+local evidence before commit.
