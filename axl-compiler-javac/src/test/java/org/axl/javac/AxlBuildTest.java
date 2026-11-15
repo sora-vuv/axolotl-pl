@@ -157,6 +157,101 @@ class AxlBuildTest {
     }
 
     @Test
+    void arrayFieldChildrenRetainNullableEvidence(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.*;
+                import java.util.function.Function;
+                import org.jspecify.annotations.*;
+                @NullUnmarked public class Probe<T extends @Nullable Object> {
+                 public static @Nullable String @NonNull [] nullable = new String[]{null};
+                 public static @NonNull String @NonNull [] safe = new String[]{"safe"};
+                 public static @NonNull String @Nullable [] nullRoot = null;
+                 public static @NonNull String @NonNull [] @Nullable [] nullInner = new String[][]{null};
+                 public static @Nullable String @NonNull [] @NonNull [] deep = new String[][]{{null}};
+                 public static @Nullable int @NonNull [] annotatedPrimitive = new int[]{1};
+                 public static int @NonNull [] primitive = new int[]{1};
+                 public @Nullable T @NonNull [] item;
+                 public Probe(T[] values) { item = values; }
+                 public static @NonNull Probe<@Nullable String> box() { return new Probe<>(new String[]{null}); }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"direct", "error", "return Arrays.asList(Probe.nullable).get(0).trim()"},
+                new String[] {"asserted", "error", "return Arrays.asList(Probe.nullable!!).get(0).trim()"},
+                new String[] {"alias", "error", "val a = Probe.nullable!!; val b = a; return Arrays.asList(b).get(0).trim()"},
+                new String[] {"handled", "ok", "return Arrays.asList(Probe.nullable!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"typed_bad", "error", "val a: List<String> = Arrays.asList(Probe.nullable!!); return a.get(0).trim()"},
+                new String[] {"typed_safe", "ok", "val a: List<String?> = Arrays.asList(Probe.nullable!!); return a.get(0)?.trim() ?: \"safe\""},
+                new String[] {"safe", "ok", "return Arrays.asList(Probe.safe!!).get(0).trim()"},
+                new String[] {"null_root", "error", "return if (Probe.nullRoot.length == 1) \"safe\" else \"bad\""},
+                new String[] {"null_inner", "error", "return if (Arrays.asList(Probe.nullInner!!).get(0).length == 1) \"safe\" else \"bad\""},
+                new String[] {"inner_handled", "ok", "val inner = Arrays.asList(Probe.nullInner!!).get(0); if (inner == null) { return \"safe\" }; return if (inner.length == 0) \"safe\" else \"bad\""},
+                new String[] {"deep", "error", "return Arrays.asList(Arrays.asList(Probe.deep!!).get(0)!!).get(0).trim()"},
+                new String[] {"deep_handled", "ok", "return Arrays.asList(Arrays.asList(Probe.deep!!).get(0)!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"generic", "error", "val p = Probe.box(); return Arrays.asList(p.item!!).get(0).trim()"},
+                new String[] {"generic_handled", "ok", "val p = Probe.box(); return Arrays.asList(p.item!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"primitive", "ok", "return if (Probe.primitive.length == 1) \"safe\" else \"bad\""},
+                new String[] {"assigned", "error", "var a = Probe.safe!!; a = Probe.nullable!!; return Arrays.asList(a).get(0).trim()"},
+                new String[] {"conditional", "error", "val a = if (flag) Probe.nullable!! else Probe.safe!!; return Arrays.asList(a).get(0).trim()"},
+                new String[] {"primitive_annotation", "ok", "return if (Probe.annotatedPrimitive.length == 1) \"safe\" else \"bad\""},
+                new String[] {"compound_root", "jar_supplemental_error", "return if (Probe.nullable.length == 1) \"safe\" else \"bad\""},
+                new String[] {"imported", "error", "return Arrays.asList(nullable!!).get(0).trim()", "import val foreign.Probe.nullable"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.Arrays\nimport java.util.function.Supplier\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("ok")
+                            || test[1].equals("jar_supplemental_error") && (!binary || nullAway);
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (test[1].equals("jar_supplemental_error") && binary && !nullAway && !result.success()
+                            && result.diagnostics().stream().noneMatch(d -> d.isError() && d.code().id().equals("AXL104")
+                            && d.message().contains("comes from Java code without nullness annotations"))) {
+                        failures.add(label + ": expected retained root-provenance refusal, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void fieldRootsKeepReadAndWriteContracts(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

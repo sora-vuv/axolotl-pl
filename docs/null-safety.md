@@ -110,6 +110,15 @@ binary fields can therefore retain an unknown-Java-root refusal with
 `--no-null-checks`, even when a root-only operation is safe. Explicit assertions
 do not repair all existing nested-metadata limitations.
 
+Binary array fields also retain explicit `@Nullable` qualifiers along array
+levels and at the element root. This negative evidence follows ordinary generic
+conversions and inferred aliases; asserting the array root with `!!` does not
+assert its elements. Recovery adds no non-null permissions and stops before a
+leaf's generic or callback arguments. Bare element types, child assertions and
+other nested-metadata limitations keep their existing behavior. The
+[array-field verification](audits.md#round-131-nullable-array-field-children)
+records the selected corrected cases and remaining limits.
+
 The [field audit](audits.md#round-130-reproducible-field-contract-audit) compares
 source and actual-JAR declarations in both modes, executes safe controls and
 requires nullable child/result negatives to reject. It permits a future safe

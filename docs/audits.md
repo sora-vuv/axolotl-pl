@@ -3750,3 +3750,91 @@ and git diff checks pass. Direct Astra's completion review pins the final
 runner, both fixtures and all three documentation files and records no remaining
 material finding within this audit's scope. No new compiler fix or hosted CI
 result is claimed in this round.
+
+## Round 131: nullable array-field children
+
+Actual-JAR probes reproduced an admitted NPE in supplemental checking when
+`Arrays.asList(Probe.arrayNN).get(0).trim()` read a null element from a field
+whose element type was explicitly Nullable. Source checking and binary default
+checking rejected the nullable child. Asserting the array root, copying it to
+inferred aliases and converting it to a List could retain the same missing
+binary child evidence. The round-129 non-null root fence does not by itself
+protect arguments passed through these generic conversions.
+
+NullChecker now adds a negative-only shape overlay for binary FIELD declarations
+whose declared type is an array. ClassfileTypes already restores the FIELD
+annotation paths. The overlay follows ARRAY components and the leaf's root,
+adds only explicit Nullable bits, ignores primitive leaf annotation misuse and
+removes the overlay's own root before joining it with the existing shape.
+Joining preserves existing Java provenance and flow shapes. Static/instance
+member selection and imported field identifiers share the path. A generic T
+field instantiated as an array is outside this declaration-array scope.
+
+The recovery stops at a leaf's root: it does not enter type arguments of a List
+or Function and does not infer non-null permission. No non-null field-root
+fence, callback input permission, global platform policy or classfile symbol is
+changed. Bare arrays without an explicit nullable child annotation and explicit
+assertions on a selected child can still admit existing runtime failures;
+those are recorded separately from corrected nullable-contract cases.
+Existing nested FIELD store compatibility is also outside this read overlay:
+assigning a nullable-element array into a non-null-element array field can
+still admit an old failure even when both roots are non-null. The round-129
+root-store check is not a complete nested-array write proof.
+
+The tracked matrix has twenty scenarios and eighty source/JAR/default/
+supplemental builds, with both flag values executed for every accepted build.
+It covers direct conversion, root assertions, aliases, a strict List target,
+nullable List handling, non-null children, nullable array roots, nullable inner
+arrays, deeper nullable leaves, an explicitly nullable T[] component, primitive
+annotation misuse, reassignment, conditional joins and imported field names.
+A compound root-only control still requires its old binary supplemental AXL104
+refusal. The final focused run passed in 41s. The generic fixture's non-null
+factory root and actual String[] backing isolate the T[] child; an explicit
+row null guard avoids an unrelated existing NullAway refusal on a safe-navigation
+primitive length expression. No fix for that old refusal is claimed.
+
+Claude Code and the local advisor-plugin transport remain unavailable. The
+user-authorized direct Astra advisor independently reproduced the missing
+nullable child, challenged the array-only and negative-only boundaries,
+reviewed the production patch and tracked matrix, and compared immutable
+baseline/candidate CLI snapshots with actual annotated JARs.
+
+Astra's completed comparison covers 104 valid paired cells (208 baseline and
+candidate builds), with identical client sources and byte-identical annotated
+fixture classes. Eleven baseline JAR supplemental NPE admissions now reject.
+There are no new NPE admissions, no new acceptances and no formerly safe
+refusals. All fifty baseline and thirty-nine candidate accepted cells execute.
+Thirteen observed failures remain unchanged: four explicit child assertions,
+four bare element types, four nested static FIELD stores and one nested List
+child. Four malformed primitive-length-toString cells are excluded; corrected
+row controls are paired instead. Guarded inner rows remain safe in all modes;
+the old safe-navigation length refusal remains unchanged. These results support
+the selected explicit Nullable ARRAY-path fix, not general supplemental
+checker equivalence or complete array safety.
+
+A separate root replay pairs all eighty cells of the final tracked matrix
+against the old and final CLI, checks both flag values on successful executions,
+and verifies identical client sources and fixture classes. It closes eight
+baseline NPE admissions, preserves thirty-five exact-output safe cells and thirty-seven refusals,
+and records no remaining NPE, new NPE, safe refusal or other behavior delta in
+that selected matrix. These eighty cells are a separate selection from Astra's
+104-cell boundary comparison; the totals are not combined.
+
+Final local `check` passed all 111 tasks in 21m18s (42 executed, 69 up-to-date).
+All thirteen backend suites have zero failures or errors, including 79 AxlBuild
+tests, 763 conformance cases, two ClassfileTypes tests and eleven JavacClasses
+tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle TestKit, Maven
+and configured library ports passed. All eight applications and 424 typed
+callback inputs passed, as did the retained field audit (104: fifty safe,
+fifty strict, four conservative), direct audit (28: six safe, sixteen strict,
+six conservative) and wildcard audit (36: nineteen safe, three result-root
+refusals, eight prior input refusals, six separately recorded external unchecked
+contract NPE observations). Those wildcard observations are not new compiler
+failures or safe executions.
+
+The installed CLI matches all 33 files of immutable
+`round131-cli-v2-candidate` by SHA-256. Strict MkDocs, git diff checks and direct
+Astra's completion review cover the exact final production, test and two
+documentation files, full check, independent paired comparisons and retained
+audits. No material finding remains within this bounded array-read scope.
+No hosted CI result or general nested-field safety claim is made.

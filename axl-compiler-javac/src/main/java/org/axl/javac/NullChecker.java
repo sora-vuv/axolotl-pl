@@ -5491,6 +5491,12 @@ final class NullChecker implements TaskListener {
             ExpressionTree e = unwrap(expression);
             Shape known = shapeOf(typeOf(e), Map.of());
             Element element = element(e);
+            if (element instanceof VariableElement field && field.getKind() == ElementKind.FIELD
+                    && field.asType() instanceof ArrayType && trees.getPath(field) == null) {
+                // Restore only negative evidence on ARRAY paths. A non-null root or a
+                // callback/container child's permissions still need their existing proof.
+                known = known.or(arrayNullableRequirements(ClassfileTypes.field(field, types)).nonNull());
+            }
             if (e instanceof ConditionalExpressionTree c) {
                 Shape left = inBranch(c.getCondition(), true, () -> shape(c.getTrueExpression()));
                 Shape right = inBranch(c.getCondition(), false, () -> shape(c.getFalseExpression()));
@@ -6586,6 +6592,14 @@ final class NullChecker implements TaskListener {
             args.add(shapeOf(array.getComponentType(), bindings));
         }
         return new Shape(nullableAnnotated(type), args);
+    }
+
+    /** Explicit nullable array levels and leaf roots, without entering generic or callback children. */
+    private static Shape arrayNullableRequirements(TypeMirror type) {
+        if (type instanceof ArrayType array) {
+            return new Shape(nullableAnnotated(type), List.of(arrayNullableRequirements(array.getComponentType())));
+        }
+        return new Shape(!type.getKind().isPrimitive() && nullableAnnotated(type), List.of());
     }
 
     /** Nullable upper wildcard bounds permit, rather than require, a nullable argument. */
