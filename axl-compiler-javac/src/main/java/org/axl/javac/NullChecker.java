@@ -5349,6 +5349,18 @@ final class NullChecker implements TaskListener {
             if (strict && PlatformValues.protobufMapDefault(method) && origin(call.getArguments().getLast()) != Origin.NONE) {
                 return Origin.HIDDEN;
             }
+            // Java 21 can omit METHOD_RETURN annotations from the public mirror. Honor only
+            // the restored root here; callback child permissions keep their separate checks.
+            TypeMirror rawReturn = method.getReturnType();
+            TypeMirror returned = trees.getPath(method) == null
+                    ? ClassfileTypes.returned(method, types) : rawReturn;
+            if (!returned.getKind().isPrimitive() && returned.getKind() != TypeKind.VOID) {
+                if (PlatformValues.isNullable(method, returned)) {
+                    // A qualifier absent from the public mirror needs the supplemental check.
+                    return PlatformValues.isNullable(method, rawReturn) ? Origin.DECLARED : Origin.HIDDEN;
+                }
+                if (nonNullAnnotated(returned)) { return Origin.NONE; }
+            }
             Origin declared = unknownOrigin(method);
             if (declared == Origin.PLATFORM && PlatformValues.returnsDefault(method) && !call.getArguments().isEmpty()) {
                 // `getProperty("k", "d")` gives the default when the property is missing; NullAway does not know that.

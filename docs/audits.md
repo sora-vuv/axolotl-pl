@@ -3493,3 +3493,110 @@ in 84 paired cells, preserved existing failures, complete suite/audit evidence,
 all 33 distribution hashes and these notes. No material finding remains within
 this bounded scope. Strict MkDocs and git diff checks accompany the final review
 before commit.
+
+
+## Round 128: restored method-return root contracts
+
+Java 21 can omit METHOD_RETURN type annotations from the public method mirror.
+The shape path already restored some such metadata, but call-origin checking
+read the raw mirror first and classified an explicitly non-null F as an unknown
+Java result. JAR supplemental clients therefore needed an assertion even when
+the factory had written `@NonNull F`. A nullable actual type argument could
+also override an explicit `@NonNull T` return promise in source checking.
+
+Call-origin classification now reads the declaration's restored return root
+before consulting ordinary platform provenance. A known non-null root supplies
+a non-null value even for an open or nullable inferred type argument. A nullable
+root retains its declared origin when the raw mirror exposes it; a qualifier
+recovered only from the classfile is classified as hidden so supplemental
+checking reports it explicitly. Declaration-target Nullable annotations retain
+priority over a conflicting NonNull type-use root. Primitive and void results
+are excluded from this new classification. Existing modeled contract-null
+results, protobuf defaults, assertions and attempt/fallback handling keep their
+prior ordering.
+
+Only root origin is changed. The ordinary functional-return shape guard,
+PlatformValues trust classification, field handling and nested callback
+permissions remain unchanged. An explicitly non-null declared Function can
+still receive the old JAR supplemental child-provenance refusal. A bound-only
+non-null annotation does not become an explicit method-return root annotation.
+The matrix keeps this distinction observable rather than promoting every child
+type to known non-null.
+
+The tracked matrix contains 28 scenarios and 112 source/JAR/default/supplemental
+builds: generic factory roots, typed initialization and aliases, assertions,
+written/inferred/open nullable type-variable arguments, declared callbacks,
+ordinary String/array roots, nullable array elements, nullable callback results,
+non-null-only callback inputs, primitive annotation misuse, nullable-root guards,
+declaration/type-use conflict, bare and bound-only roots, conditionals and
+constructors. Successful builds execute both flag values with exact output.
+Expected refusals require nullness diagnostics; the retained declared-Function
+JAR supplemental refusal specifically requires the child-provenance diagnostic.
+
+Claude Code and the local advisor-plugin transport remain unavailable; review
+uses the user-authorized direct Astra advisor. The first candidate incorrectly
+classified recovered-only Nullable as already declared, allowing two new JAR
+supplemental NPE executions. Both the unit matrix and Astra caught this before
+any full check or commit. Classifying that metadata as hidden fixes the issue
+without broadening nested permissions. The corrected independent comparison
+covers 132 valid cells: counts move from 55 safe executions, 66 refusals and
+eleven admitted NPE observations to 71 safe executions, fifty refusals and the
+same eleven NPE observations. Sixteen rejected cases now execute safely; no new
+NPE admission is present. Five unchanged refusals change from AXL104 to AXL102:
+three recovered Nullable roots become explicit supplemental evidence, while
+two cleared NonNull roots expose an existing child/inferred-alias mismatch.
+Twenty malformed/parser-type-noise cells from an initial probe draft
+are excluded, with corrected controls retained separately.
+
+Ten runtime failures are existing generic-callback controls; an additional
+previously unrecorded source-supplemental nullable-array alias also fails in both
+baseline and candidate. Its guarded alias is safe in all four modes. This is an
+existing limitation, not a regression or a fix, and supplemental checking is not
+claimed to replace NullAway. The first draft's two newly admitted NPEs are both
+rejected again by the corrected candidate. No material implementation finding
+remains in the independently reviewed root-contract scope.
+
+
+A first complete check exposed one older metadata test whose `default_only`
+expectation described the previous platform-root refusal. Independent replay of
+that exact annotated JAR confirms only its nullable-result scenario now accepts
+in supplemental mode; both non-null and null inputs return legitimate null
+without exceptions. The corresponding expectation is updated to success and
+executes those two inputs in both modes. Its other two default-only cases retain
+the old child-provenance refusal. This six-cell follow-up is separate from the
+132-cell comparison and does not change those counts. Final verification is
+rerun after the expectation update; the first failed check is not a success claim.
+
+
+The final focused compatibility run passed both the new 112-build root matrix
+and the existing 28-build metadata matrix in 18s, including the newly accepted
+nullable-result runtime checks. Compiler sources and the immutable candidate
+are unchanged from the corrected independent review.
+
+
+Final local `check` after the compatibility-test correction passed all 111 tasks
+in 6m10s (28 executed, 83 up-to-date): 77 AxlBuild tests, 763 conformance cases,
+two ClassfileTypes tests and eleven JavacClasses tests, with zero failures or
+errors. Bootstrap/fixpoint, self-host, IDE integrations, Gradle TestKit, Maven
+and configured library ports passed or retained their current successful task
+results. The first 16m01s full run had exactly the one obsolete expectation;
+its failed result is retained separately and is not a passing verification.
+All eight application audits passed under `round128-retained-applications-final`,
+as did 424 typed callback inputs under `round128-callbacks-final`, the 28-cell
+direct audit under `round128-direct-callbacks-final` (six safe, sixteen strict,
+six conservative), and the 36-cell wildcard audit under
+`round128-wildcard-callbacks-final` (nineteen safe, three recognized result-root
+refusals, eight old input refusals and six external unchecked-contract NPE
+observations). These all use the unchanged corrected production candidate.
+All 33 installDist files match immutable `round128-cli-v2-candidate` by SHA-256.
+No hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `464d708df356fb06e72fdb5b6f215de8c9588241`,
+compiler SHA-256 `80e6538bbd5a4a4152a4f680fa312bbe01b047b9fde441ed128ccb35c484da49`
+and final test SHA-256 `97a808acac1da2238f698ea3dde3a78aa39b031c656b578ec8146c759f624b24`.
+Completion review covers those final identities, the 132 valid paired cells,
+separate exact-fixture compatibility follow-up, corrected first-candidate
+finding, unchanged existing limitations, final successful check and complete
+audit/distribution evidence. No material finding remains within the stated
+root-contract scope. Strict MkDocs and git diff checks accompany final review
+before commit.
