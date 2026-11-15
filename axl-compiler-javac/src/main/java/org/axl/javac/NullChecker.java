@@ -2064,7 +2064,10 @@ final class NullChecker implements TaskListener {
             TypeMirror declaredResult = trees.getPath(descriptor) == null
                     ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
             Shape expectedResult = shapeOf(declaredResult, callableMemberBindings(iface, formalShape, descriptor));
-            if (dataCallbackResult(expectedSam.getReturnType()) && !expectedResult.nullable() && !expectedResult.fromJava()
+            // An explicit non-null use constrains R itself; inference alone supplies no such proof.
+            boolean explicitVariable = expectedSam.getReturnType() instanceof TypeVariable && explicitCallbackResultRoot(formal, iface);
+            if ((dataCallbackResult(expectedSam.getReturnType()) || explicitVariable)
+                    && !expectedResult.nullable() && !expectedResult.fromJava()
                     && nullableFactoryCallbackResult(value, iface, new HashSet<>())) {
                 report(value, Origin.HIDDEN, false, "the stored callback may return null, but the consumer requires a non-null result; "
                         + "keep a nullable callback result or handle it before this boundary");

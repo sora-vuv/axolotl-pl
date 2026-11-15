@@ -3021,3 +3021,69 @@ including the unreachable-candidate finding and corrected visitor routing,
 No material finding remains within the stated scope. MkDocs strict and git diff
 checks passed after these notes; the independent completion review is retained
 with the round's local evidence before commit.
+
+
+## Round 121: explicit non-null result-variable promises
+
+The result-root checker already recovered negative evidence from a concrete
+data result bound, but excluded a target whose declared SAM return was R.
+Independent Astra probes reproduced thirty accepted builds dereferencing null
+under an explicit NonNull R promise, including data, array and bounded-R cases.
+Assertions, aliases and conditionals contributed only their actually accepted
+baseline cells to that count; existing refusals were not counted as fixes.
+
+The expected-layout gate now also admits a TypeVariable when the target has an
+explicit non-null result root. It does not inspect or erase R's upper bound to
+manufacture that promise. Bare, nullable and unspecified bounded R keep their
+prior behavior. The expected-shape nullable/fromJava veto still applies, including
+a Nullable R SAM override even when the interface's direct type argument is
+NonNull R. Actual negative evidence still requires the existing data-bound
+proof, subtype projection and authoritative F handling. No generic input
+permission, positive value shape, or higher-order result contract is added.
+
+The new matrix covers 32 scenarios and 128 source/JAR/default/supplemental
+builds: direct, asserted, aliased and conditional values; List, scalar, object
+and primitive arrays and Supplier; explicit/bare/bounded/nullable R; written R
+arguments; known and written F; unmarked inputs; generic SAM overrides and a
+forced explicit nullable-override veto; and generic constructors with non-null,
+nullable-selected and safe R. Every accepted build executes both branch values
+with exact expected output. The new matrix passed with the preceding 116-build
+unmarked-result matrix; the full suite rebuilt the final test source.
+
+Claude Code is unavailable; the user-authorized independent advisor is direct
+Astra. Its primary 92-cell comparison closed thirty baseline runtime NPEs,
+preserved 44 exact successful executions and fourteen prior refusals, and left
+four wildcard-result NPE controls unchanged. Four stronger override cells used
+GenericNullable<NonNull R> to enter explicit routing and still executed safely,
+proving that the nullable SAM-result veto is retained.
+
+Four additional controls retain a preexisting NPE in a nullness-inconsistent
+Java hierarchy that weakens a non-null Function result with a nullable SAM
+override. The existing bound-to-target shape projection loses that contradictory
+override evidence; this expected-layout change neither causes nor fixes it.
+Across all one hundred paired baseline/candidate cells: thirty newly reject,
+48 execute safely, fourteen prior refusals remain refused, and eight are
+explicitly deferred failures (four wildcards and four inconsistent-hierarchy
+cases). No unexpected status delta or new acceptance was observed. Final
+project, application, distribution and documentation checks follow below.
+
+
+Final local `check` passed all 111 tasks in 11m19s (43 executed, 68 up-to-date):
+71 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round121-retained-applications-final`,
+as did 424 callback inputs under `round121-callbacks-final` and the retained
+28-cell direct-consumer audit under `round121-direct-callbacks-final` (six safe
+executions, sixteen strict rejections, six conservative refusals). All 33
+installDist files match immutable `round121-cli-v1-candidate` by SHA-256. No
+hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `0859f4797321a5775af1b101a81de0d5875a12c6`,
+compiler SHA-256 `9c2eedabacfd7c8743010fddd612c6a0add00a50319fef472d25077d2e4dc50d`
+and test SHA-256 `2343ba8d030c1846860b7a142e6c689d2696435e71cad2e3c89b05958bcc1c6f`,
+including one hundred paired comparisons, subtype/nullable override controls,
+deferred failures, final full-suite evidence and complete distribution identity.
+No material finding remains within the stated scope. MkDocs strict and git diff
+checks passed after these notes; the independent completion review is retained
+with the round's local evidence before commit.
