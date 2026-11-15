@@ -19,6 +19,150 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void openCallbackVariablesKeepExplicitNullableResults(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.*;
+                import java.util.function.*;
+                import org.jspecify.annotations.*;
+                @NullMarked @SuppressWarnings({"unchecked","rawtypes"}) public class Probe {
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@Nullable Supplier<String>>> F higher(T seed) { return (F)(Function<T,Supplier<String>>)x->null; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,Supplier<@Nullable String>>> F payload(T seed) { return (F)(Function<T,Supplier<String>>)x->()->null; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,Supplier<String>>> F good(T seed) { return (F)(Function<T,Supplier<String>>)x->()->"safe"; }
+                 public static <T extends @Nullable Object,F extends Supplier<@Nullable Supplier<String>>> F supplier(T seed) { return (F)(Supplier<Supplier<String>>)()->null; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@Nullable Function<String,String>>> F fn(T seed) { return (F)(Function<T,Function<String,String>>)x->null; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,Supplier<String> @Nullable []>> F array(T seed) { return (F)(Function<T,Supplier<String>[]>)x->null; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@Nullable Supplier<String>[]>> F elements(T seed) { return (F)(Function<T,Supplier<String>[]>)x->new Supplier[]{null}; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@Nullable List<Supplier<String>>>> F list(T seed) { return (F)(Function<T,List<Supplier<String>>>)x->null; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,List<@Nullable Supplier<String>>>> F listElements(T seed) { return (F)(Function<T,List<Supplier<String>>>)x->Arrays.asList((Supplier<String>)null); }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,@Nullable G>> F variable(T seed) { return (F)(Function<T,G>)x->null; }
+                 public static <F extends Function<@Nullable String,@Nullable Supplier<String>>> F preserve(F f) { return f; }
+                 public static Function<@Nullable String,Supplier<String>> narrow() { return x->()->"safe"; }
+                 public static <F extends Function<@Nullable String,@Nullable Supplier<String>>> F written() { return (F)narrow(); }
+                 public static String direct(Function<@Nullable String,Supplier<String>> f) { return f.apply(null).get(); }
+                 @NullUnmarked public static String explicit(Function<@Nullable String,@NonNull Supplier<String>> f) { return f.apply(null).get(); }
+                 @NullUnmarked public static <R extends Supplier<String>> String generic(Function<@Nullable String,@NonNull R> f) { return f.apply(null).get(); }
+                 @NullUnmarked public static <R extends Supplier<String>> String wild(Function<@Nullable String,? extends @NonNull R> f) { return f.apply(null).get(); }
+                 @NullUnmarked public static <R extends Supplier<String>> String safeButNN(Function<@Nullable String,@NonNull R> f) { return f.apply(null)==null ? "safe":"good"; }
+                 @NullUnmarked public static <R extends Supplier<String>> String nullable(Function<@Nullable String,@Nullable R> f) { return f.apply(null)==null ? "safe":"good"; }
+                 @NullUnmarked public static <R extends Supplier<String>> String bare(Function<@Nullable String,R> f) { return f.apply(null)==null ? "safe":"good"; }
+                 @NullUnmarked public static <R extends Supplier<String>> String nullableWild(Function<@Nullable String,@Nullable ? extends @NonNull R> f) { return f.apply(null)==null ? "safe":"good"; }
+                 public static String payloadTake(Function<@Nullable String,Supplier<@Nullable String>> f) { return f.apply(null).get()==null ? "safe":"good"; }
+                 public static String supplierTake(Supplier<Supplier<String>> f) { return f.get().get(); }
+                 public static String fnTake(Function<@Nullable String,Function<String,String>> f) { return f.apply(null).apply("safe"); }
+                 public static String arrayTake(Function<@Nullable String,Supplier<String>[]> f) { return "size="+f.apply(null).length; }
+                 public static String elementsTake(Function<@Nullable String,@Nullable Supplier<String>[]> f) { return f.apply(null)[0]==null ? "safe":"good"; }
+                 public static String listTake(Function<@Nullable String,List<Supplier<String>>> f) { return "size="+f.apply(null).size(); }
+                 public static String listElementsTake(Function<@Nullable String,List<@Nullable Supplier<String>>> f) { return f.apply(null).get(0)==null ? "safe":"good"; }
+                 @NullUnmarked public interface NullableOverride<R> extends Function<@Nullable String,@NonNull R> { @Override @Nullable R apply(@Nullable String s); }
+                 public static <F extends NullableOverride<Supplier<String>>> F override() { return (F)(NullableOverride<Supplier<String>>)x->null; }
+                 @NullUnmarked public static <R> String overrideTake(NullableOverride<@NonNull R> f) { return f.apply(null)==null ? "safe":"good"; }
+                 @NullUnmarked public static String inputUnmarked(Function<List<String>,@NonNull Supplier<String>> f) { return f.apply(List.of("safe")).get(); }
+                 public static <F extends Function<List<String>,Supplier<String>>> F safeInput() { return (F)(Function<List<String>,Supplier<String>>)x->()->x.get(0); }
+                 public interface Inherited<T extends @Nullable Object> extends Function<@Nullable T,@Nullable Supplier<String>> {}
+                 public static <T extends @Nullable Object,F extends Inherited<T>> F inherited(T seed) { return (F)(Inherited<T>)x->null; }
+
+                 public static Supplier<String> supplied() { return ()->"safe"; }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,G>> F plain(T seed,G supplied) { return (F)(Function<T,G>)x->supplied; }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,@Nullable G>> F explicitGiven(T seed,G supplied) { return (F)(Function<T,G>)x->null; }
+                 public static <G extends Supplier<String>,F extends Function<@Nullable String,@Nullable G>> F preserveVariable(G g,F f) { return f; }
+                 public static <G extends Supplier<String>,F extends Function<@Nullable String,@Nullable G>> F writtenVariable() { return (F)narrow(); }
+                 public interface InheritedVariable<T extends @Nullable Object,G extends Supplier<String>> extends Function<@Nullable T,@Nullable G> {}
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends InheritedVariable<T,G>> F inheritedVariable(T seed) { return (F)(InheritedVariable<T,G>)x->null; }
+                 public interface NonNullOverride<G extends Supplier<String>> extends Function<@Nullable String,@Nullable G> { @Override @NonNull G apply(@Nullable String s); }
+                 public static <G extends Supplier<String>,F extends NonNullOverride<G>> F nnOverride(G g) { return (F)(NonNullOverride<G>)x->g; }
+                 public static <G extends Supplier<String>> String nnOverrideTake(NonNullOverride<G> f) { return f.apply(null).get(); }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,@Nullable G>> F targetOverride(T seed) { return (F)(NonNullOverride<Supplier<String>>)x->()->"safe"; }
+                 @NullUnmarked public interface UnmarkedTarget<G> extends Function<@Nullable String,G> { @Override G apply(@Nullable String s); }
+                 @NullUnmarked public static <R> String unmarkedTake(UnmarkedTarget<@NonNull R> f) { return f.apply(null)==null ? "safe" : "good"; }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,@Nullable G>> F unmarkedVariable(T seed) { return (F)(UnmarkedTarget<G>)x->null; }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,G[]>> F arrayChild(T seed) { return (F)(Function<T,G[]>)x->(G[])new Supplier[]{()->"safe"}; }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,G @Nullable []>> F arrayRoot(T seed) { return (F)(Function<T,G[]>)x->null; }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,List<@Nullable G>>> F listChild(T seed) { return (F)(Function<T,List<G>>)x->Arrays.asList((G)null); }
+                 public static <T extends @Nullable Object,G extends Supplier<String>,F extends Function<@Nullable T,@Nullable List<G>>> F listRoot(T seed) { return (F)(Function<T,List<G>>)x->null; }
+                 public interface Self<G extends Self<G>> extends Supplier<String> {}
+                 public static <T extends @Nullable Object,G extends Self<G>,F extends Function<@Nullable T,@Nullable G>> F recursive(T seed) { return (F)(Function<T,G>)x->null; }
+                 @NullUnmarked public static <G extends Self<G>> String recursiveTake(Function<@Nullable String,@NonNull G> f) { return f.apply(null).get(); }
+                 public static <T extends @Nullable Object,H extends Supplier<String>,G extends H,F extends Function<@Nullable T,@Nullable G>> F dependent(T seed) { return (F)(Function<T,G>)x->null; }
+
+                 public interface SelfValue extends Self<SelfValue> {}
+                 public static SelfValue selfValue() { return ()->"safe"; }
+                 public static <T extends @Nullable Object,G extends Self<G>,F extends Function<@Nullable T,@Nullable G>> F recursiveGiven(T seed,G value) { return (F)(Function<T,G>)x->null; }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"actual_variable", "error", "return Probe.generic(Probe.variable(\"safe\"))!!"},
+                new String[] {"actual_wild", "error", "return Probe.wild(Probe.variable(\"safe\"))!!"},
+                new String[] {"actual_direct", "error", "return Probe.direct(Probe.variable(\"safe\"))!!"},
+                new String[] {"actual_alias", "error", "val a = Probe.variable(\"safe\")\n    val b = a\n    return Probe.generic(b)!!"},
+                new String[] {"actual_asserted", "error", "return Probe.generic(Probe.variable(\"safe\")!!)!!"},
+                new String[] {"plain_given", "ok", "return Probe.generic(Probe.plain(\"safe\", Probe.supplied()))!!"},
+                new String[] {"nullable_given", "error", "return Probe.generic(Probe.explicitGiven(\"safe\", Probe.supplied()))!!"},
+                new String[] {"known_f", "ok", "return Probe.generic(Probe.preserveVariable(Probe.supplied(), Probe.narrow()))!!"},
+                new String[] {"written_f", "ok", "return Probe.generic(Probe.writtenVariable<Supplier<String>,Function<String?,Supplier<String>>>())!!"},
+                new String[] {"inherited_variable", "error", "return Probe.generic(Probe.inheritedVariable(\"safe\"))!!"},
+                new String[] {"nn_override", "ok", "return Probe.nnOverrideTake(Probe.nnOverride(Probe.supplied()))!!"},
+                new String[] {"nn_target_override", "ok", "return Probe.nnOverrideTake(Probe.targetOverride(\"safe\"))!!"},
+                new String[] {"nullable_consumer", "ok", "return Probe.nullable(Probe.variable(\"safe\"))!!"},
+                new String[] {"bare_consumer", "ok", "return Probe.bare(Probe.variable(\"safe\"))!!"},
+                new String[] {"nullable_wild_consumer", "ok", "return Probe.nullableWild(Probe.variable(\"safe\"))!!"},
+                new String[] {"unknown_target", "ok", "return Probe.unmarkedTake(Probe.unmarkedVariable(\"safe\"))!!"},
+                new String[] {"array_child", "supported_ok", "return Probe.arrayTake(Probe.arrayChild(\"safe\"))!!"},
+                new String[] {"list_child", "supported_ok", "return Probe.listElementsTake(Probe.listChild(\"safe\"))!!"},
+                new String[] {"dependent", "error", "return Probe.generic(Probe.dependent(\"safe\"))!!"},
+                new String[] {"recursive_given", "error", "return Probe.recursiveTake(Probe.recursiveGiven(\"safe\", Probe.selfValue()))!!"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.function.Supplier\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean optional = test[1].equals("supported_ok") && binary && !nullAway
+                            || test[1].equals("jar_supplemental_ok") && (!binary || nullAway);
+                    boolean accepted = test[1].equals("ok") || test[1].equals("supported_ok")
+                            || test[1].equals("jar_supplemental_ok");
+                    if (!optional && result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals(test[0].equals("array_child") ? "size=1" : "safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void callbackResultsKeepNonNullReferenceRoots(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

@@ -1968,6 +1968,9 @@ final class NullChecker implements TaskListener {
                     || !(bound.asElement() instanceof TypeElement owner) || !elements.isFunctionalInterface(owner)
                     || asSuper(bound, iface) == null) { return false; }
             ExecutableType descriptor = (ExecutableType) types.asMemberOf(bound, functionalMethod(owner));
+            if (descriptor.getReturnType() instanceof TypeVariable) {
+                return nullableOpenFactoryResult(call, method, variable, bound, owner, iface);
+            }
             if (!referenceCallbackResult(descriptor.getReturnType())) { return false; }
             // Existing argument, receiver and written bindings remain authoritative. NONE identity
             // distinguishes absent evidence from a recovered contract with no nullable positions.
@@ -1977,6 +1980,29 @@ final class NullChecker implements TaskListener {
             ExecutableElement target = functionalMethod(iface);
             TypeMirror result = trees.getPath(target) == null ? ClassfileTypes.returned(target, types) : target.getReturnType();
             return shapeOf(result, callableMemberBindings(iface, viewed, target)).nullable();
+        }
+
+        /** Written nullable result roots do not require closing unrelated method variables. */
+        private boolean nullableOpenFactoryResult(MethodInvocationTree call, ExecutableElement method,
+                TypeVariable variable, DeclaredType bound, TypeElement owner, TypeElement iface) {
+            if (isRuntime(method) || !(declaredBound(typeOf(call)) instanceof DeclaredType actual)
+                    || !actual.asElement().equals(owner)) { return false; }
+            Map<Element, Shape> fixed = new HashMap<>();
+            if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
+                fixed.putAll(receiverBindings(select.getExpression(), method));
+            }
+            fixed.putAll(writtenMethodBindings(call, method));
+            if (bindings(fixed, method, call.getArguments(), true).containsKey(variable.asElement())) { return false; }
+            Shape contract = nullableRequirements(bound, shapeOf(bound, Map.of()));
+            ExecutableElement descriptor = functionalMethod(owner);
+            TypeMirror result = trees.getPath(descriptor) == null
+                    ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
+            if (!shapeOf(result, callableMemberBindings(owner, contract, descriptor)).nullable()) { return false; }
+            Shape viewed = shapeAs(contract, bound, iface);
+            ExecutableElement target = functionalMethod(iface);
+            TypeMirror targetResult = trees.getPath(target) == null
+                    ? ClassfileTypes.returned(target, types) : target.getReturnType();
+            return shapeOf(targetResult, callableMemberBindings(iface, viewed, target)).nullable();
         }
 
         private boolean referenceCallbackResult(TypeMirror type) {

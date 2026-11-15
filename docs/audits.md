@@ -3211,3 +3211,66 @@ suite evidence and complete distribution identity. No material finding remains
 within the stated scope. MkDocs strict and git diff checks passed after these
 notes; the independent completion review is retained with the round's local
 evidence before commit.
+
+
+## Round 124: explicit nullable roots of open callback result variables
+
+A factory returning method-owned F can declare F extends Function<T,@Nullable G>
+without supplying a concrete G. The preceding closed-layout recovery skipped this
+case even when a consumer explicitly required a non-null callback result.
+Independent baseline probes reproduced null results reaching those consumers
+through direct calls, inferred aliases, assertions, inherited interfaces,
+dependent variables and a recursive bound with a concrete witness.
+
+A separate negative-only path now reads the restored bound's written nullable
+requirements when its effective SAM result is a type variable. It verifies that
+the effective SAM itself has a nullable result and projects that result contract
+to the consumer interface. Plain unresolved variables provide no nullable proof.
+Argument, receiver and written F bindings remain authoritative. Runtime helpers
+are excluded; an attributed result with a different nominal owner is declined,
+so subtype-specific non-null overrides are preserved without trusting contextual
+qualifier inference. The existing closed reference-result path and positive
+callback-input recovery are unchanged.
+
+The tracked matrix covers 20 scenarios and 80 source/JAR/default/supplemental
+builds. It exercises nullable G with and without a supplied G, direct and
+wildcard consumers, aliases, assertions, inherited/dependent and witnessed
+recursive bounds, authoritative F bindings, non-null SAM overrides, nullable and
+unknown consumers, and safe generic array/container elements. Successful builds
+execute both flag values and check exact output. Existing conservative binary
+supplemental input refusals remain permitted for the two safe container cases.
+An unwitnessed recursive case remains in the independent audit as a pre-existing
+Java inference refusal, rather than being counted as a nullness fix.
+
+Claude Code is unavailable; review uses the user-authorized direct Astra
+advisor. Its independent 92-cell comparison confirms 32 baseline NPE admissions
+now rejected with the exact stored-callback result-root diagnostic, 42 safe
+executions with identical output and twelve preserved prior refusals. All 38
+baseline runtime failures were independently verified as NullPointerException;
+six open G[]/List<G> result-root cases remain deferred. No unexpected acceptance,
+new safe-case refusal or other status change was observed. Open array/List
+result layouts containing unresolved G remain outside this round's new
+type-variable path; no complete solution for arbitrary generic callback
+contracts is claimed. Two test-only findings (array output and a pre-existing
+Java inference refusal) were corrected before the final focused run, which
+passed all 80 builds in 54s.
+
+
+Final local `check` passed all 111 tasks in 12m03s (42 executed, 69 up-to-date):
+74 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight retained application audits passed under
+`round124-retained-applications-final`, as did 424 typed callback inputs under
+`round124-callbacks-final` and the 28-cell direct-consumer audit under
+`round124-direct-callbacks-final` (six safe executions, sixteen strict refusals,
+six conservative refusals). All 33 installDist files match immutable
+`round124-cli-v1-candidate` by SHA-256. No hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `9a6e62546fcbca55405bae2b8f1413aa4da1ca88`,
+compiler SHA-256 `76d3bddbff2ebc42ea81196b690507129a7cb66b6ad2bf5eb21aad13415b554f`
+and test SHA-256 `94a79e25abddd2d59ee70cdab908ea06fd229fc11324c8865ebaeff3d34d7d8c`.
+The independent completion review covers the final source/test identity,
+92-cell comparison, full-suite evidence, retained audits, distribution identity
+and these audit notes. No material finding remains within the stated scope.
+Strict MkDocs and git diff checks accompany the final review before commit.
