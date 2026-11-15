@@ -1679,27 +1679,119 @@ final class NullChecker implements TaskListener {
             TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             inferredLayouts(returned, typeOf(call), variables, layouts);
             if (layouts.isEmpty()) { return given; }
+            Map<Element, TypeMirror> knownLayouts = bindingLayouts(method, call.getArguments());
+            knownLayouts.putAll(layouts);
             Map<Element, Shape> fixed = new HashMap<>();
             if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
                 fixed.putAll(receiverBindings(select.getExpression(), method));
+                if (method.getEnclosingElement() instanceof TypeElement owner) {
+                    inferredLayouts(owner.asType(), typeOf(select.getExpression()), new HashSet<>(owner.getTypeParameters()), knownLayouts);
+                }
             }
             fixed.putAll(writtenMethodBindings(call, method));
             Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
-            Map<Element, Shape> contracts = new HashMap<>(bound);
+            Map<Element, Shape> contractInputs = new HashMap<>(bound);
+            Map<Element, Shape> nullableValues = null;
+            for (TypeParameterElement variable : method.getTypeParameters()) {
+                List<? extends TypeMirror> limits = typeBounds(variable);
+                if (bound.containsKey(variable) && limits.size() == 1 && nullableAnnotated(limits.getFirst())) {
+                    // T can occur only inside F's bound, so ordinary result bindings may have cleared its root.
+                    if (nullableValues == null) { nullableValues = bindings(fixed, method, call.getArguments(), true, true); }
+                    contractInputs.put(variable, nullableValues.get(variable));
+                }
+            }
+            Map<Element, Shape> contracts = new HashMap<>();
             for (TypeParameterElement variable : method.getTypeParameters()) {
                 // Existing value/receiver/written bindings remain authoritative.
                 if (bound.containsKey(variable)) { continue; }
-                TypeMirror layout = layouts.get(variable);
+                TypeMirror layout = closedBoundLayout(layouts.get(variable), knownLayouts,
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
                 List<? extends TypeMirror> limits = typeBounds(variable);
-                if (layout == null || containsResultVariable(layout) || limits.size() != 1) { continue; }
+                if (layout == null || limits.size() != 1) { continue; }
                 TypeMirror limit = limits.getFirst();
-                if (!(limit instanceof DeclaredType) || containsResultVariable(limit)) { continue; }
-                Shape contract = projectConditionalShape(shapeOf(limit, bound), limit, layout, new HashSet<>());
+                if (!(limit instanceof DeclaredType)) { continue; }
+                TypeMirror nominal = closedBoundLayout(limit, knownLayouts,
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
+                if (nominal == null) { continue; }
+                // Reconstructed types supply positions only; qualifiers come from the original annotated bound.
+                Shape required = nullableRequirements(limit, shapeOf(limit, contractInputs));
+                Shape contract = projectConditionalShape(required, nominal, layout, new HashSet<>());
                 if (contract != null) { contracts.put(variable, contract.nonNull()); }
             }
-            Shape before = shapeOf(returned, bound);
-            Shape after = shapeOf(returned, contracts);
-            return given.restoredQualifiers(before, after);
+            return recoveredBoundContracts(returned, given, contracts);
+        }
+
+        /** Newly recovered variables have authoritative contracts, including non-null positions omitted by inference. */
+        private Shape recoveredBoundContracts(TypeMirror template, Shape observed, Map<Element, Shape> contracts) {
+            if (template instanceof TypeVariable variable) {
+                Shape contract = contracts.get(variable.asElement());
+                return contract == null ? observed : contract.withRoot(observed.nullable(), observed.fromJava());
+            }
+            if (template instanceof WildcardType wildcard) {
+                TypeMirror limit = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
+                return limit == null ? observed : recoveredBoundContracts(limit, observed, contracts);
+            }
+            Shape result = observed;
+            List<? extends TypeMirror> parts = template instanceof DeclaredType declared ? declared.getTypeArguments()
+                    : template instanceof ArrayType array ? List.of(array.getComponentType()) : List.of();
+            for (int i = 0; i < parts.size(); i++) {
+                Shape before = observed.arg(i);
+                Shape after = recoveredBoundContracts(parts.get(i), before, contracts);
+                if (after != before) { result = result.withArg(i, after); }
+            }
+            return result;
+        }
+
+        /** Substitute only known invocation layouts; an erased upper bound is not an inferred binding. */
+        private TypeMirror closedBoundLayout(TypeMirror type, Map<Element, TypeMirror> layouts, Set<TypeMirror> path) {
+            if (type == null || type.getKind() == TypeKind.ERROR || !path.add(type)) { return null; }
+            try {
+                if (type instanceof TypeVariable variable) {
+                    return closedBoundLayout(layouts.get(variable.asElement()), layouts, path);
+                }
+                if (type instanceof IntersectionType intersection) {
+                    // Public Types cannot reconstruct an intersection with substituted bounds.
+                    for (TypeMirror bound : intersection.getBounds()) {
+                        TypeMirror closed = closedBoundLayout(bound, layouts, path);
+                        if (closed == null || !types.isSameType(bound, closed)) { return null; }
+                    }
+                    return type;
+                }
+                if (type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                    List<TypeMirror> arguments = new ArrayList<>();
+                    for (TypeMirror argument : declared.getTypeArguments()) {
+                        TypeMirror closed = closedBoundLayout(argument, layouts, path);
+                        if (closed == null) { return null; }
+                        arguments.add(closed);
+                    }
+                    TypeMirror enclosing = declared.getEnclosingType();
+                    if (enclosing.getKind() == TypeKind.NONE) {
+                        return types.getDeclaredType(owner, arguments.toArray(TypeMirror[]::new));
+                    }
+                    TypeMirror closedOwner = closedBoundLayout(enclosing, layouts, path);
+                    return closedOwner instanceof DeclaredType parent
+                            ? types.getDeclaredType(parent, owner, arguments.toArray(TypeMirror[]::new)) : null;
+                }
+                if (type instanceof ArrayType array) {
+                    TypeMirror component = closedBoundLayout(array.getComponentType(), layouts, path);
+                    return component == null ? null : types.getArrayType(component);
+                }
+                if (type instanceof WildcardType wildcard) {
+                    TypeMirror upper = wildcard.getExtendsBound() == null ? null
+                            : closedBoundLayout(wildcard.getExtendsBound(), layouts, path);
+                    TypeMirror lower = wildcard.getSuperBound() == null ? null
+                            : closedBoundLayout(wildcard.getSuperBound(), layouts, path);
+                    if (wildcard.getExtendsBound() != null && upper == null || wildcard.getSuperBound() != null && lower == null) {
+                        return null;
+                    }
+                    return types.getWildcardType(upper, lower);
+                }
+                return type.getKind().isPrimitive() ? type : null;
+            } catch (IllegalArgumentException unsupported) {
+                return null;
+            } finally {
+                path.remove(type);
+            }
         }
 
         private ConditionalCallableView conditionalCallableView(ExpressionTree value, Shape shape, TypeMirror common, boolean contextualRoot) {

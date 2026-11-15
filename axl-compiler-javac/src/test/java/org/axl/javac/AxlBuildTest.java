@@ -19,6 +19,147 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void dependentCallbackBoundsKeepKnownLayouts(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign; import java.util.*; import java.util.function.*; import org.jspecify.annotations.*; @NullMarked public class Probe {
+                 public static Function<@Nullable String,String> nullable(){return x -> "safe";}
+                 public static Function<String,String> strict(){return x -> x.trim();}
+                 public static List<Function<@Nullable String,String>> nullableList(){return List.of(nullable());}
+                 public static <F extends Function<@Nullable String,String>> List<F> genericNullable(){return (List)nullableList();}
+                 public static <F extends Function<String,String>> List<F> genericStrict(){return (List)List.of(strict());}
+                 public static <F extends Function<@Nullable String,String>> List<List<F>> nestedNullable(){return List.of(genericNullable());}
+                 public static <F extends Function<String,String>> List<List<F>> nestedStrict(){return List.of(genericStrict());}
+                 public static List<List<Function<@Nullable String,String>>> nestedConcrete(){return List.of(nullableList());}
+                 public static <F extends Supplier<String>> List<F> safeOutputs(){return (List)List.of((Supplier<String>) () -> "safe");}
+                 public static <F extends Supplier<@Nullable String>> List<F> maybeOutputs(){return (List)List.of((Supplier<@Nullable String>) () -> null);}
+                 public static List<Function<String,String>> strictList(){return List.of(strict());}
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> List<F> dependentNullable(T value){return (List)List.of((Function<T,String>)(x -> "safe"));}
+                 public static <T extends @Nullable Object,F extends Function<@NonNull T,String>> List<F> dependentStrict(T value){return (List)List.of((Function<T,String>)(x -> x.toString()));}
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> List<List<F>> nestedDependentNullable(T value){return List.of(dependentNullable(value));}
+                 public static <T extends @Nullable Object,F extends Function<@NonNull T,String>> List<List<F>> nestedDependentStrict(T value){return List.of(dependentStrict(value));}
+                 public static <T extends @Nullable Object,F extends Function<T,String>> List<F> byValue(T value){return (List)List.of((Function<T,String>)(x -> "safe"));}
+                 public static <T,F extends Function<T,String>> List<F> byValueNN(T value){return (List)List.of((Function<T,String>)(x -> x.toString()));}
+                 public static class BoundBox<T extends @Nullable Object> {
+                  public <F extends Function<@Nullable T,String>> List<F> nullable(){return (List)nullableList();}
+                  public <F extends Function<@NonNull T,String>> List<F> strict(){return (List)strictList();}
+                 }
+                 public static BoundBox<String> box(){return new BoundBox<>();}
+                 public static BoundBox<@Nullable String> nullableBox(){return new BoundBox<>();}
+                 public static <T extends @Nullable Object,F extends Function<T @Nullable [],String>> List<F> arrayNullable(T value){return (List)List.of((Function<T[],String>)(x -> "safe"));}
+                 public static <T extends @Nullable Object,F extends Function<T @NonNull [],String>> List<F> arrayStrict(T value){return (List)List.of((Function<T[],String>)(x -> x.length == 0 ? "safe" : "safe"));}
+                 public static <F extends Function<? extends @Nullable String,String>> List<F> upperClosedStrict(){return (List)strictList();}
+                 public static <T extends @Nullable Object,F extends Function<? extends @Nullable T,String>> List<F> upperDependentStrict(T value){return (List)List.of((Function<T,String>)(x -> x.toString()));}
+                 public static <F extends Function<? super @Nullable String,String>> List<F> lowerClosedNullable(){return (List)nullableList();}
+                 public static <T extends @Nullable Object,F extends Function<? super @Nullable T,String>> List<F> lowerDependentNullable(T value){return (List)List.of((Function<T,String>)(x -> "safe"));}
+                 public static <F extends Function<String @Nullable [],String>> List<F> closedArrayNullable(){return (List)List.of((Function<String[],String>)(x -> "safe"));}
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> F[] resultArrayNullable(T value){return (F[])new Function[]{(Function<T,String>)(x -> "safe")};}
+                 public static <T extends @Nullable Object,F extends Function<@NonNull T,String>> F[] resultArrayStrict(T value){return (F[])new Function[]{(Function<T,String>)(x -> x.toString())};}
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> Supplier<F> supplierNullable(T value){return () -> (F)(Function<T,String>)(x -> "safe");}
+                 public static <T extends @Nullable Object,F extends Function<@NonNull T,String>> Supplier<F> supplierStrict(T value){return () -> (F)(Function<T,String>)(x -> x.toString());}
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"self_assignment", "supplemental_ok", "var cb = Probe.dependentNullable(\"safe\"); cb = cb; return \"safe\""},
+                new String[] {"self_assertion", "supplemental_ok", "var cb = Probe.dependentNullable(\"safe\"); cb = cb!!; return \"safe\""},
+                new String[] {"conditional_self", "ok", "var cb = Probe.dependentNullable(\"safe\"); cb = if (flag) cb else cb; return \"safe\""},
+                new String[] {"conditional_self_matching", "ok", "var cb = Probe.dependentNullable(\"safe\"); cb = if (flag) cb else Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"conditional_self_strict", "error", "var cb = Probe.dependentNullable(\"safe\"); cb = if (flag) cb else Probe.dependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"asserted_conditional_self", "ok", "var cb = Probe.dependentNullable(\"safe\"); cb = (if (flag) cb else cb)!!; return \"safe\""},
+                new String[] {"asserted_conditional_matching", "ok", "var cb = Probe.dependentNullable(\"safe\"); cb = (if (flag) cb else Probe.dependentNullable(\"safe\"))!!; return \"safe\""},
+                new String[] {"asserted_conditional_strict", "error", "var cb = Probe.dependentNullable(\"safe\"); cb = (if (flag) cb else Probe.dependentStrict(\"safe\"))!!; return \"safe\""},
+                new String[] {"original_npe", "error", "var original = Probe.dependentNullable(\"safe\"); original = Probe.dependentStrict(\"safe\"); val cb = if (flag) original else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"unused_narrowing", "error", "var cb = Probe.dependentNullable(\"safe\"); cb = Probe.dependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"unused_widening", "error", "var cb = Probe.dependentStrict(\"safe\"); cb = Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"same_contract", "ok", "var cb = Probe.dependentNullable(\"safe\"); cb = Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"alias_False_False", "error", "val original = Probe.dependentNullable(\"safe\"); var cb = original; cb = Probe.dependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"alias_False_True", "ok", "val original = Probe.dependentNullable(\"safe\"); var cb = original; cb = Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"alias_True_False", "error", "val original = Probe.dependentNullable(\"safe\"); var cb = original!!; cb = Probe.dependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"alias_True_True", "ok", "val original = Probe.dependentNullable(\"safe\"); var cb = original!!; cb = Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"conditional_initial_bad", "error", "var cb = if (flag) Probe.dependentNullable(\"safe\") else Probe.nullableList(); cb = Probe.dependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"conditional_initial_safe", "ok", "var cb = if (flag) Probe.dependentNullable(\"safe\") else Probe.nullableList(); cb = Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"conditional_rhs_bad", "error", "var cb = Probe.dependentNullable(\"safe\"); cb = if (flag) Probe.dependentNullable(\"safe\") else Probe.dependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"conditional_rhs_safe", "ok", "var cb = Probe.dependentNullable(\"safe\"); cb = if (flag) Probe.dependentNullable(\"safe\") else Probe.dependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"nested_bad", "error", "var cb = Probe.nestedDependentNullable(\"safe\"); cb = Probe.nestedDependentStrict(\"safe\"); return \"safe\""},
+                new String[] {"nested_safe", "ok", "var cb = Probe.nestedDependentNullable(\"safe\"); cb = Probe.nestedDependentNullable(\"safe\"); return \"safe\""},
+                new String[] {"loop_bad", "error", "var cb = Probe.dependentNullable(\"safe\"); var current = flag; while (current) { cb = Probe.dependentStrict(\"safe\"); current = false }; return \"safe\""},
+                new String[] {"loop_safe", "ok", "var cb = Probe.dependentNullable(\"safe\"); var current = flag; while (current) { cb = Probe.dependentNullable(\"safe\"); current = false }; return \"safe\""},
+                new String[] {"bound_safe", "supported_ok", "val cb = if (flag) Probe.dependentNullable(\"safe\") else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"bound_alias_safe", "supported_ok", "val original = Probe.dependentNullable(\"safe\"); val cb = if (flag) original else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"bound_bad", "error", "val cb = if (flag) Probe.dependentStrict(\"safe\") else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"value_nullable_bad", "error", "val token: String? = if (flag) null else \"safe\"; var cb = Probe.byValue(token); cb = Probe.dependentStrict(token); val chosen = if (flag) cb else Probe.nullableList(); return take(chosen.getFirst())"},
+                new String[] {"value_nullable_alias_bad", "error", "val token: String? = if (flag) null else \"safe\"; val seed = Probe.byValue(token); var cb = seed; cb = Probe.dependentStrict(token); val chosen = if (flag) cb else Probe.nullableList(); return take(chosen.getFirst())"},
+                new String[] {"value_nullable_same", "ok", "val token: String? = if (flag) null else \"safe\"; var cb = Probe.byValue(token); cb = Probe.byValue(token); return \"safe\""},
+                new String[] {"value_nullable_bound_safe", "supported_ok", "val token: String? = if (flag) null else \"safe\"; val cb = if (flag) Probe.byValue(token) else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"nn_argument_control", "supplemental_ok", "val token: String? = if (flag) null else \"safe\"; val cb = Probe.byValueNN(token); return \"safe\""},
+                new String[] {"nn_bound_control", "error", "val token: String? = if (flag) null else \"safe\"; val cb = if (flag) Probe.byValueNN(token) else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"receiver_bad", "error", "val box = Probe.box(); var cb = box.nullable(); cb = box.strict(); return \"safe\""},
+                new String[] {"receiver_safe", "ok", "val box = Probe.box(); var cb = box.nullable(); cb = box.nullable(); return \"safe\""},
+                new String[] {"receiver_nonnull_override", "error", "val box = Probe.nullableBox(); val cb = if (flag) box.strict() else Probe.nullableList(); return take(cb.getFirst())"},
+                new String[] {"array_reverse_bad", "error", "var cb = Probe.arrayStrict(\"safe\"); cb = Probe.arrayNullable(\"safe\"); return \"safe\""},
+                new String[] {"array_compatible_safe", "ok", "val cb = if (flag) Probe.arrayNullable(\"safe\") else Probe.closedArrayNullable(); return \"safe\""},
+                new String[] {"array_conditional_strict_bad", "error", "val cb = if (flag) Probe.arrayStrict(\"safe\") else Probe.closedArrayNullable(); return \"safe\""},
+                new String[] {"returned_array_bad", "error", "var cb = Probe.resultArrayNullable(\"safe\"); cb = Probe.resultArrayStrict(\"safe\"); return \"safe\""},
+                new String[] {"returned_array_safe", "ok", "var cb = Probe.resultArrayNullable(\"safe\"); cb = Probe.resultArrayNullable(\"safe\"); return \"safe\""},
+                new String[] {"returned_supplier_bad", "error", "var cb = Probe.supplierNullable(\"safe\"); cb = Probe.supplierStrict(\"safe\"); return \"safe\""},
+                new String[] {"returned_supplier_safe", "ok", "var cb = Probe.supplierNullable(\"safe\"); cb = Probe.supplierNullable(\"safe\"); return \"safe\""},
+                new String[] {"array_bad", "error", "var cb = Probe.arrayNullable(\"safe\"); cb = Probe.arrayStrict(\"safe\"); return \"safe\""},
+                new String[] {"array_safe", "ok", "var cb = Probe.arrayNullable(\"safe\"); cb = Probe.arrayNullable(\"safe\"); return \"safe\""},
+                new String[] {"upper_closed_strict_safe", "ok", "val cb = if (flag) Probe.upperClosedStrict() else Probe.strictList(); return \"safe\""},
+                new String[] {"upper_dependent_strict_safe", "ok", "val cb = if (flag) Probe.upperDependentStrict(\"safe\") else Probe.strictList(); return \"safe\""},
+                new String[] {"lower_closed_safe", "supplemental_ok", "val cb = if (flag) Probe.lowerClosedNullable() else Probe.nullableList(); return cb.getFirst()!!.apply(null)!!"},
+                new String[] {"lower_dependent_safe", "supplemental_ok", "val cb = if (flag) Probe.lowerDependentNullable(\"safe\") else Probe.nullableList(); return cb.getFirst()!!.apply(null)!!"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.List\nimport java.util.function.Function\nimport java.util.function.Supplier\nfn take(cb: Function<String?,String>) -> String = cb.apply(null)!!\nfn takeStrict(cb: Function<String,String>) -> String = cb.apply(\"safe\")!!\nfn takeStrings(values: List<String>) -> String = values.getFirst().trim()\nfn takeMaybeStrings(values: List<String?>) -> String = values.getFirst() ?: \"safe\"\nfn consumeMaybe(cb: Supplier<String?>) -> String = cb.get() ?: \"safe\"\nfn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("ok") || test[1].equals("supplemental_ok") && !nullAway
+                            || test[1].equals("supported_ok") && (!binary || nullAway);
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!accepted && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")
+                                    || test[1].equals("supplemental_ok") && nullAway && d.code().id().equals("AXL100")
+                                    && d.message().contains("assigned to itself")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success() && accepted) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void mutableGenericCallbacksKeepFrozenBounds(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

@@ -2569,3 +2569,78 @@ Direct Astra approved final NullChecker blob
 independent runtime probes, full-suite reports and complete distribution hash
 match. Both material candidate findings were corrected; none remains in scope.
 MkDocs strict build passed after these final audit notes.
+
+## Round 115: dependent callback bound layouts and requirements
+
+Round 114 recovered syntactically closed bounds, but a bound such as
+`F extends Function<@Nullable T,String>` still lost its input contract when T
+was known from an argument. Astra reproduced mutable direct/alias replacement
+followed by a nullable-input conditional: source/both modes and JAR/default
+compiled and threw NPE on the selected strict branch; JAR/supplemental rejected
+at the consumer. The actual JAR retained the bound annotations, including their
+method-variable and type-argument positions. Compatible dependent/concrete
+comparisons also falsely rejected in all four modes.
+
+The comparison helper now closes nominal bound structure using actual method,
+result and declaring-receiver layouts. It reconstructs declared owners and their
+enclosing types, arrays and wildcard bounds only to establish positions. Shapes
+still come from original source or classfile-restored annotations. Missing,
+cyclic, erroneous, multiple and unsupported bounds remain conservative; a
+substituted intersection that public Types cannot reconstruct is skipped.
+Existing explicit, value and receiver bindings remain authoritative.
+
+A method variable referenced only inside another variable's bound could lose its
+nullable root in ordinary result bindings. Comparison retains that root only
+for a variable with a restored single explicitly nullable bound, without changing
+ordinary bindings. NN/unspecified domains keep their prior behavior. Bound
+requirements also distinguish permissive upper wildcards from concrete/lower
+requirements using the existing nullableRequirements analysis.
+
+Astra found a draft wildcard regression: an upper wildcard permitting nullable
+T was treated as requiring nullable input, falsely rejecting a strict safe
+comparison. That was fixed before final verification. The retained array case
+then exposed contextual contamination: javac inferred a nullable array input for
+a strict producer in its assignment context. Delta restoration could not clear
+it because both missing-before and strict-after shapes were false. Newly
+recovered unbound-variable positions now replace comparison contracts
+authoritatively, preserving each observed position's root nullability and Java
+provenance and leaving unrelated positions unchanged. Global shapeOf/callShape,
+ordinary mutable values and the binary callable-return guard are unchanged.
+
+The retained 49-case matrix has 196 source/JAR builds across both modes. All 95
+accepted programs execute under both flags (190 executions). It covers original
+and alias failures, conditional/self/asserted writes, loop scans, nesting,
+nullable value bindings, receiver parameters, NonNull subtraction, array inputs,
+array and supplier results, compatible array branches, upper/lower wildcards and
+NN-domain controls. The NN argument-only control retains supplemental acceptance
+and default rejection; source/JAR downstream consumer boundaries remain explicit.
+This is not a claim that supplemental checking replaces NullAway.
+
+Astra's final independent review covered 100 valid build cells and 98 executions
+from 49 accepted builds. Dependent/value/array negatives reject in all four
+modes; upper-wildcard, compatible array and explicit/value-binding controls match
+their expected behavior. Ninety-seven executions succeed. One deliberately
+unsafe visible-source root dereference with `--no-null-checks` throws NPE,
+matching a direct round-114 baseline: visible source root checks are delegated
+to NullAway. Default and binary checking reject that root; a null guard passes
+all four modes. This is separately recorded rather than counted as a safe
+execution or presented as a new root-proof guarantee.
+
+Claude Code is unavailable; this round uses the user-authorized direct Astra
+advisor.
+
+Final local `check` passed all 111 tasks in 13m49s (42 executed, 69 up-to-date):
+66 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and configured library ports passed. All eight application audits
+passed under `round115-retained-applications-final`; the callback audit passed
+424 inputs under `round115-callbacks-final`. All 33 files in installDist match
+the reviewed and audited `round115-cli-v3-candidate` by SHA-256. No hosted CI
+result is claimed.
+
+Direct Astra approved final NullChecker blob
+`d7b6b7d4ccf5139dcf6673ce1bf7ef0bc87654c2` after exact-diff review, independent
+baseline/candidate probes, full-suite reports and complete distribution identity.
+Both material candidate findings were addressed; none remains in scope. The
+supplemental source-root limitation is recorded separately. MkDocs strict build
+passed after these final notes.

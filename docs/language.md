@@ -360,8 +360,8 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - Reassigning an inferred `var` keeps the input-nullability contract of any concrete
   callbacks in its first value, including callbacks inside containers or returned by callbacks.
   This applies in either direction: a later assignment cannot change which inputs may be null.
-  Frozen input contracts also retain a Java method variable's single closed explicit bound,
-  through stable aliases and root assertions. Conditional writes check each possible value
+  Frozen input contracts also retain a Java method variable's single explicit bound when
+  known invocation layouts close its variables, through stable aliases and root assertions. Conditional writes check each possible value
   before joining input permissions; identity assignments retain their contract. Same-input
   callbacks may be reassigned. Ordinary value nullability and callback result
   nullability still follow the values assigned; the default Java checker also enforces its
@@ -370,9 +370,10 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   combining nullability. This includes callbacks inside containers or arrays and callbacks
   returned by callbacks. Direct values and stable inferred aliases participate; mutable alias
   recovery and unresolved generic bounds keep their existing checks. For conditional comparison,
-  an otherwise unbound Java method variable can contribute its single explicit closed bound,
-  projected into the attributed result layout; dependent and unsupported bounds remain
-  conservative. This does not broaden ordinary binary result or mutable-alias recovery.
+  an otherwise unbound Java method variable can contribute its single explicit bound once
+  known argument, receiver and result layouts close its variables. Qualifiers come from the
+  original annotated bound; an upper wildcard's permission is not a required nullable input.
+  Unresolved, cyclic, multiple and unsupported bounds remain conservative. This does not broaden ordinary binary result or mutable-alias recovery.
   Lambda and method-reference parameter inference keeps its contextual rules.
 - Conditional branch qualifiers follow their actual generic supertype positions before they
   combine, recursively through nested arguments and array components. An unused nullable
