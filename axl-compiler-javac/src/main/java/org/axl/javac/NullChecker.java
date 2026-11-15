@@ -636,6 +636,8 @@ final class NullChecker implements TaskListener {
         private final Set<Element> nullableLocals = new HashSet<>();
         // The first value of each local, to name what `try` was applied to behind the translator's temporaries.
         private final Map<Element, ExpressionTree> initializers = new HashMap<>();
+        // Frozen at declaration: loop inference may merge shapes before diagnostics are enabled.
+        private final Map<Element, Shape> initialShapes = new HashMap<>();
         // Callback contracts at creation time, separate from the general value-flow shapes.
         private final Map<Element, Shape> callbackShapes = new HashMap<>();
         private final Map<Element, CallbackModel> callbackModels = new HashMap<>();
@@ -726,6 +728,7 @@ final class NullChecker implements TaskListener {
                     nonNullLocals.add(element);
                 }
                 shapes.put(element, shape(init).nonNull());
+                initialShapes.putIfAbsent(element, shapes.get(element));
                 if (!reassigned.contains(element) && declaredBound(element.asType()) instanceof DeclaredType functional
                         && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
                     Shape recovered = callbackValueShape(init, false);
@@ -751,6 +754,18 @@ final class NullChecker implements TaskListener {
             Element target = element(assignment.getVariable());
             if (target == null) {
                 return null;
+            }
+            if (inferredLocals.contains(target) && initialShapes.containsKey(target)) {
+                Shape initial = initialShapes.get(target);
+                Shape assigned = shape(assignment.getExpression()).nonNull();
+                TypeMirror actual = typeOf(assignment.getExpression());
+                TypeMirror declared = target.asType();
+                if (returnedCallableMismatch(assigned, actual, initial, declared, new HashSet<>())
+                        || returnedCallableMismatch(initial, declared, assigned, actual, new HashSet<>())) {
+                    report(assignment.getExpression(), Origin.HIDDEN, false,
+                            "the reassigned value changes callback input nullability inferred for `"
+                            + target.getSimpleName() + "`; keep the same callback input contract");
+                }
             }
             if (inferredLocals.contains(target) && target.asType().getKind().isPrimitive()) {
                 checkUnboxing(assignment.getExpression(), true);
@@ -1294,6 +1309,7 @@ final class NullChecker implements TaskListener {
             if (variable != null) {
                 inferredLocals.add(variable);
                 shapes.put(variable, loopElements.nonNull());
+                initialShapes.putIfAbsent(variable, shapes.get(variable));
             }
             // NullAway sees the elements of an iterable whose type javac knows with its `?`.
             boolean seen = shapeAs(shapeOf(typeOf(loop.getExpression()), Map.of()), typeOf(loop.getExpression()),

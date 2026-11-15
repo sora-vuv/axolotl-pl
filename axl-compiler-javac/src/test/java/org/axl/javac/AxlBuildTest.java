@@ -19,6 +19,87 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void inferredMutableCallbacksKeepInputContracts(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("MutApi.java");
+        Files.writeString(api, """
+                package foreign; import java.util.*; import java.util.function.*; import org.jspecify.annotations.*; @NullMarked public class MutApi {
+                 public static Function<@Nullable String,String> nullable() { return text -> "safe"; }
+                 public static Function<String,String> strict() { return text -> text.trim(); }
+                 public static Function<@Nullable String,@Nullable String> nullableOutput() { return text -> null; }
+                 public static List<Function<@Nullable String,String>> nullableList() { return List.of(nullable()); }
+                 public static List<Function<String,String>> strictList() { return List.of(strict()); }
+                 public static List<Function<@Nullable String,@Nullable String>> nullableOutputList() { return List.of(nullableOutput()); }
+                 public static Supplier<Function<@Nullable String,String>> nullableSupplier() { return () -> nullable(); }
+                 public static Supplier<Function<String,String>> strictSupplier() { return () -> strict(); }
+                 public static List<String> strings() { return List.of("safe"); }
+                 public static List<@Nullable String> maybeStrings() { return Arrays.asList((String)null); }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"direct_bad", "error", "var cb = nullable; cb = strict; return take(cb)"},
+                new String[] {"nested_bad", "error", "var cbs = nullableList; cbs = strictList; return take(cbs.getFirst())"},
+                new String[] {"branch_bad", "error", "var cb = strict; if (flag) { cb = nullable }; return take(cb)"},
+                new String[] {"loop_widen_bad", "error", "var cb = strict; while (flag) { cb = nullable; flag = false }; return take(cb)"},
+                new String[] {"loop_narrow_bad", "error", "var cb = nullable; while (flag) { cb = strict; flag = false }; return take(cb)"},
+                new String[] {"supplier_bad", "error", "var cb = nullableSupplier; cb = strictSupplier; return take(cb.get())"},
+                new String[] {"input_change_unused", "error", "var cb = strict; cb = nullable; return \"safe\""},
+                new String[] {"same_nullable", "ok", "var cb = nullable; cb = nullable; return take(cb)"},
+                new String[] {"same_strict", "ok", "var cb = strict; cb = strict; return takeStrict(cb)"},
+                new String[] {"nested_same", "ok", "var cb = nullableList; cb = nullableList; return take(cb.getFirst())"},
+                new String[] {"loop_same", "ok", "var cb = nullable; while (flag) { cb = nullable; flag = false }; return take(cb)"},
+                new String[] {"output_safe", "own_ok", "var cb = nullable; cb = maybeOutput; return takeMaybe(cb)"},
+                new String[] {"output_bad", "error", "var cb = nullable; cb = maybeOutput; return take(cb)"},
+                new String[] {"nested_output_safe", "own_ok", "var cb = nullableList; cb = maybeOutputList; return takeMaybe(cb.getFirst())"},
+                new String[] {"nested_output_bad", "error", "var cb = nullableList; cb = maybeOutputList; return take(cb.getFirst())"},
+                new String[] {"data_safe", "own_ok", "var values = MutApi.strings(); values = maybeData; return values.getFirst() ?: \"safe\""},
+                new String[] {"data_bad", "error", "var values = MutApi.strings(); values = maybeData; return values.getFirst().trim()"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.MutApi\nimport java.util.List\nimport java.util.function.Function\nimport java.util.function.Supplier\nfn take(cb: Function<String?,String>) -> String = cb.apply(null)!!\nfn takeStrict(cb: Function<String,String>) -> String = cb.apply(\"safe\")!!\nfn takeMaybe(cb: Function<String?,String?>) -> String = cb.apply(null) ?: \"safe\"\nfn value(inputFlag: Boolean) -> String {\nvar flag = inputFlag\nval nullable: Function<String?,String> = MutApi.nullable()\nval strict: Function<String,String> = MutApi.strict()\nval maybeOutput: Function<String?,String?> = MutApi.nullableOutput()\nval nullableList: List<Function<String?,String>> = List.of(nullable)\nval strictList: List<Function<String,String>> = List.of(strict)\nval maybeOutputList: List<Function<String?,String?>> = List.of(maybeOutput)\nval nullableSupplier: Supplier<Function<String?,String>> = { -> nullable }\nval strictSupplier: Supplier<Function<String,String>> = { -> strict }\nval maybeData: List<String?> = MutApi.maybeStrings()\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("MutApi.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    if (result.success() != (test[1].equals("ok") || test[1].equals("own_ok") && !nullAway)) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!(test[1].equals("ok") || test[1].equals("own_ok") && !nullAway) && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success() && (test[1].equals("ok") || test[1].equals("own_ok"))) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void binaryMethodResultsKeepNestedQualifiers(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("ReturnApi.java");

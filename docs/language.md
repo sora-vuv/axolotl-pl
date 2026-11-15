@@ -357,6 +357,12 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   target, including when reached through a generic or inherited method. Results containing
   functional interfaces use the separate callback contract analysis. `@NonNull T`
   projects a non-null replacement root while preserving qualifiers inside T.
+- Reassigning an inferred `var` keeps the input-nullability contract of any concrete
+  callbacks in its first value, including callbacks inside containers or returned by callbacks.
+  This applies in either direction: a later assignment cannot change which inputs may be null.
+  Same-input callbacks may be reassigned. Ordinary value nullability and callback result
+  nullability still follow the values assigned; the default Java checker also enforces its
+  existing generic assignment rules.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.

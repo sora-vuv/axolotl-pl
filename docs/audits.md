@@ -2129,3 +2129,74 @@ independent final probes, full-check reports and distribution/audit hash match.
 The material mutable-callback finding was addressed by the scoped guard and
 retained nested regression. No material review finding remains. MkDocs strict
 build passed after the final audit notes.
+
+## Round 109: mutable callback input contracts
+
+Round 108 independently found a pre-existing supplemental-checking gap with Java
+source callbacks. After `var cb = nullableCallback(); cb = strictCallback()`,
+ordinary Shape::or merging retained the initializer's nullable-input permission.
+Passing cb to a consumer that calls it with null compiled without NullAway and
+threw NPE. A nested List and a callback returning another callback exposed the
+same boundary. A strict initializer assigned a nullable-input callback only on
+one branch also acquired permission on the untouched branch; a zero-iteration
+loop could do the same. Checking only narrowing assignments cannot fix it.
+
+Inferred locals now snapshot their initial shapes. Every assignment compares
+concrete callable input contracts in both directions before ordinary shape
+merging, using the existing recursive returnedCallableMismatch analysis. This
+reuses array, container, returned-callback and callable-supertype handling and
+its recursion guards. The snapshot is separate from current monotone shapes:
+loop inference performs nonreporting scans, so a later reporting scan must not
+compare against an already widened permission. putIfAbsent preserves the first
+snapshot across repeated declaration scans and enhanced-for bindings.
+
+This is a bounded invariant-input policy, including assignments that widen
+callback input acceptance safely in isolation. Such input-contract changes are
+rejected even if that particular local is never called with null. Same-input
+callbacks remain mutable. Ordinary data and callback output nullability keep
+their existing OR merging; scalar output covariance is not treated as an input
+contract change. Generic-result/type-variable layouts keep the helper's existing
+boundary. No new binary annotation recovery is added, and the round-108 guard
+for callable-containing Java result types remains in place.
+
+The retained matrix has seventeen cases/68 source/JAR builds across both modes.
+Typed Axolotl aliases preserve qualifier evidence equally for source and binary
+factories; before this change fourteen supplemental variants of seven input
+change cases compiled. Direct, nested, returned-callback, branch and loop cases
+now require a nullness error. A deliberate unused input-widening case retains
+the conservative policy. Four same-input positive cases compile in all four
+variants; three output/data-widening positives retain their supplemental-only
+acceptance while default mode keeps its existing generic invariance checks.
+All 22 accepted builds execute with both flag values (44 executions). Negative
+controls still reject nullable outputs or ordinary nullable data at non-null
+consumers.
+
+Astra independently reproduced five baseline source NPEs, including the untouched
+branch and zero-iteration loop. Its unaliased Java-source/JAR controls retain
+binary erasure as a distinct baseline boundary. Claude Code integration is
+unavailable, so this round uses the user-authorized direct Astra fallback.
+
+Astra independently reran 28 direct-factory source/JAR supplemental builds.
+All six previously unsafe source cases reject; JAR outcomes are unchanged, and
+safe source controls remain accepted. Additional probes cover callback arrays,
+a concrete callback class, loop-local declarations and conditional assignments.
+Arrays, concrete classes and loop-local input changes compiled at baseline and
+now reject with AXL102. Their same-contract controls remain accepted. Enhanced-for
+bindings are already immutable and rejected earlier with AXL008; the snapshot
+site there is defensive. Ten independently accepted source controls executed
+and returned their expected result. Astra reviewed the bounded invariant-input
+policy and found no material correctness issue.
+
+Final local `check` passed all 111 tasks in 9m28s (44 executed, 67 up-to-date):
+60 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round109-retained-applications-final`; the callback audit passed
+424 inputs under `round109-callbacks-final`. All 33 files in installDist match
+the audited `round109-cli-final` by SHA-256. No hosted CI result is claimed.
+
+Direct Astra approved final NullChecker blob
+`c2b4c1706221d428babd6957154ca450773a17c7` after reviewing the exact diff,
+independent baseline/post-fix probes, positive executions, full suite reports,
+application/callback evidence and complete distribution hash match. No material
+review finding remains. MkDocs strict build passed after the final audit notes.
