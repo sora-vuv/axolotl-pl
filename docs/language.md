@@ -370,10 +370,12 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   parameter inference keeps its contextual rules.
 - Conditional branch qualifiers follow their actual generic supertype positions before they
   combine, recursively through nested arguments and array components. An unused nullable
-  parameter of a subtype cannot change the selected container's element contract. Intersections
-  with one parameterized bound use that bound's argument layout; independent zero-argument
-  bounds keep their own contracts. Multiple parameterized bounds and unresolved layouts retain
-  the existing analysis path.
+  parameter of a subtype cannot change the selected container's element contract. Each bound of
+  an intersection keeps its own generic argument shapes, so unrelated interfaces cannot borrow
+  one another's nullable payloads or callback permissions. Inferred assignments and generic
+  bindings align values to these views before merging. Unsupported projections involving such
+  shapes are rejected. Other unresolved layouts retain the existing analysis path; the
+  supplemental checker with `--no-null-checks` remains incomplete.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.

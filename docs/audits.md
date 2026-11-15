@@ -2369,3 +2369,74 @@ independent baseline/candidate runtime probes, edge comparisons, full-suite
 reports, application/callback evidence and complete distribution hash match.
 No material review finding remains in scope. The deferred fallback is recorded
 without claiming null-safety. MkDocs strict build passed after the final notes.
+
+## Round 112: independent shapes for intersection bounds
+
+Round 111 recorded a binary supplemental-mode NPE for a value whose inferred
+intersection combined `Carrier<List<@Nullable String>>` and
+`Supplier<List<String>>`. A single positional argument vector could not
+represent both contracts. This round stores each intersection bound's argument
+shapes under its own declaration owner; intersections have no shared positional
+vector. Ordinary declared and array shapes retain their existing representation.
+
+Shape joins, inference masks, qualifier restoration, comparisons and root-only
+copies preserve the owner views. Projection selects the requested bound and
+aligns its actual supertype arguments before combining values. Conditional
+branches, inferred assignments and generic bindings use the same layout rule.
+Unsupported projections involving owner-tagged shapes produce a diagnostic
+instead of retaining an unrelated positional proof. The frozen initial callback
+contract checks each expected intersection bound independently.
+
+Independent review found additional write paths: inferred generic cells accepted
+nullable payloads through a field assignment, setter, generic two-argument pick
+and supplier callback. The retained negative controls cover all four paths,
+with matching safe writes. Written type constraints retain intersection layouts;
+callback result constraints project whole intersections. Static generic container
+writes also retain invariant method-variable layouts, and compound fields use
+their instantiated member types. Each generic argument
+contribution is aligned before joining, including the previously unconnected
+BindingShapes dispatch that both Astra and the new matrix caught. Callback
+consumers use the normalized value layout while inference masks retain their
+original layout. Method-reference failure keys distinguish individual argument
+contributions, so a later successful projection cannot clear another one's error.
+
+Frozen callback checks compare both directions in the same local intersection
+layout. Their independent metadata snapshot follows stable intersection and
+concrete producer aliases and root assertions; mutable value shapes do not
+acquire that metadata. Reassigned aliases retain the existing recovery boundary.
+The first broad check exposed numeric Elvis and heterogeneous-list regressions:
+primitive arguments now box before projecting to javac's inferred reference
+intersection. Existing conformance and JWT-port cases cover that behavior.
+
+The retained 36-case matrix checks 144 builds from source Java and real classfile
+JARs with NullAway enabled and disabled. All 68 accepted builds execute with both
+flag values (136 executions). It includes both interface owners with nullable payloads
+swapped, reversed branches, aliases, root assertions, identity and List transport,
+mutable locals, generic stores, frozen callback inputs in both directions and
+unknown Java child provenance after a root assertion. The safe unrelated-owner
+mutable-local control remains rejected by the default NullAway path and is
+accepted only by the supplemental path; this round does not claim complete
+replacement checking for `--no-null-checks`. General binary callback return
+recovery retains round 108's guard. No public runtime API or descriptors change.
+
+Claude Code is unavailable in this environment. The user-authorized direct
+Astra advisor reviewed the design and implementation and ran independent
+baseline/candidate probes. Eight final independent scoped cases on source SHA-256
+`9c9ffc1ca822da58091b9aa93d38f990b65992ac0993c4ff004c152947f70ad5`
+match expectations: three safe alias/assertion cases execute with both flags,
+three unsafe contract changes and both generic/nested-field writes reject.
+Final local `check` passed all 111 tasks in 9m55s (42 executed, 69 up-to-date):
+63 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round112-retained-applications-v2-final`; the callback audit passed
+424 inputs under `round112-callbacks-v2-final`. All 33 files in installDist match
+the reviewed and audited `round112-cli-candidate` by SHA-256. No hosted CI result
+is claimed.
+
+Direct Astra approved final NullChecker blob
+`6f402101521edd3d6728848bed5e15939218d5e6` after reviewing the exact implementation,
+independent runtime probes, full-suite reports, application/callback evidence and
+complete distribution hash match. All material review findings were addressed;
+no material finding remains in scope. MkDocs strict build passed after the final
+notes.

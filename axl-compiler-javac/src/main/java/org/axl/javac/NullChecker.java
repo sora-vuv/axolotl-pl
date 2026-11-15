@@ -218,7 +218,44 @@ final class NullChecker implements TaskListener {
      * drops the `?` of type arguments when it infers types, so they are followed by hand. In strict
      * mode a part is also from Java when Java code without nullness annotations wrote its type.
      */
-    private record Shape(boolean nullable, boolean fromJava, List<Shape> args) {
+    private record Shape(boolean nullable, boolean fromJava, List<Shape> args,
+                         Map<TypeElement, List<Shape>> owners) {
+        Shape {
+            owners = Map.copyOf(owners);
+            if (!owners.isEmpty()) { args = List.of(); }
+        }
+
+        Shape(boolean nullable, boolean fromJava, List<Shape> args) {
+            this(nullable, fromJava, args, Map.of());
+        }
+
+        Shape withRoot(boolean nullable, boolean fromJava) {
+            return new Shape(nullable, fromJava, args, owners);
+        }
+
+        Shape view(TypeElement owner) {
+            return new Shape(false, owners.getOrDefault(owner, List.of()));
+        }
+
+        boolean hasOwners() {
+            return !owners.isEmpty() || args.stream().anyMatch(Shape::hasOwners);
+        }
+
+        private Map<TypeElement, List<Shape>> mergedOwners(Shape other, java.util.function.BinaryOperator<Shape> merge) {
+            if (owners.isEmpty() && other.owners.isEmpty()) { return Map.of(); }
+            Map<TypeElement, List<Shape>> joined = new HashMap<>();
+            Set<TypeElement> keys = new HashSet<>(owners.keySet());
+            keys.addAll(other.owners.keySet());
+            for (TypeElement owner : keys) { joined.put(owner, merge.apply(view(owner), other.view(owner)).args()); }
+            return joined;
+        }
+
+        Shape mapChildren(java.util.function.UnaryOperator<Shape> map) {
+            Map<TypeElement, List<Shape>> changed = new HashMap<>();
+            owners.forEach((owner, parts) -> changed.put(owner, parts.stream().map(map).toList()));
+            return new Shape(nullable, fromJava, args.stream().map(map).toList(), changed);
+        }
+
         static final Shape NONE = new Shape(false, List.of());
         // A type variable that may stand for anything, nullable or not.
         static final Shape ANY = new Shape(true, List.of());
@@ -232,10 +269,12 @@ final class NullChecker implements TaskListener {
         }
 
         Shape nonNull() {
-            return new Shape(false, args);
+            return withRoot(false, false);
         }
 
         Shape withArg(int index, Shape arg) {
+            // A positional update has no owner in an intersection; type-directed callers update its views.
+            if (!owners.isEmpty()) { return this; }
             List<Shape> changed = new ArrayList<>(args);
             while (changed.size() <= index) {
                 changed.add(NONE);
@@ -249,7 +288,7 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < Math.max(args.size(), other.args.size()); i++) {
                 merged.add(arg(i).or(other.arg(i)));
             }
-            return new Shape(nullable || other.nullable, fromJava || other.fromJava, merged);
+            return new Shape(nullable || other.nullable, fromJava || other.fromJava, merged, mergedOwners(other, Shape::or));
         }
 
         /** Positions that both expressions can still infer from a target. */
@@ -260,7 +299,7 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < Math.max(args.size(), other.args.size()); i++) {
                 common.add(arg(i).and(other.arg(i)));
             }
-            return new Shape(nullable && other.nullable, common);
+            return new Shape(nullable && other.nullable, false, common, mergedOwners(other, Shape::and));
         }
 
         /** Keep nullable requirements only where the value's type is already fixed. */
@@ -270,7 +309,7 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < args.size(); i++) {
                 fixed.add(arg(i).fixedParts(inferred.arg(i)));
             }
-            return new Shape(nullable && !inferred.nullable, fromJava, fixed);
+            return new Shape(nullable && !inferred.nullable, fromJava, fixed, mergedOwners(inferred, Shape::fixedParts));
         }
 
         /** Apply only qualifiers newly recovered from binary annotations, retaining modeled positions elsewhere. */
@@ -280,7 +319,14 @@ final class NullChecker implements TaskListener {
                 changed.add(arg(i).restoredQualifiers(before.arg(i), after.arg(i)));
             }
             boolean restored = before.nullable != after.nullable || before.fromJava != after.fromJava;
-            return new Shape(restored ? after.nullable : nullable, restored ? after.fromJava : fromJava, changed);
+            Map<TypeElement, List<Shape>> recovered = new HashMap<>();
+            Set<TypeElement> keys = new HashSet<>(owners.keySet());
+            keys.addAll(before.owners.keySet());
+            keys.addAll(after.owners.keySet());
+            for (TypeElement owner : keys) {
+                recovered.put(owner, view(owner).restoredQualifiers(before.view(owner), after.view(owner)).args());
+            }
+            return new Shape(restored ? after.nullable : nullable, restored ? after.fromJava : fromJava, changed, recovered);
         }
 
         /** Whether a type argument that has no `?` in the declared shape may be null in this one. */
@@ -289,6 +335,9 @@ final class NullChecker implements TaskListener {
                 if (!declared.arg(i).nullable && arg(i).nullable || arg(i).losesQuestionMark(declared.arg(i))) {
                     return true;
                 }
+            }
+            for (TypeElement owner : declared.owners.keySet()) {
+                if (view(owner).losesQuestionMark(declared.view(owner))) { return true; }
             }
             return false;
         }
@@ -306,6 +355,9 @@ final class NullChecker implements TaskListener {
                     return true;
                 }
             }
+            for (TypeElement owner : declared.owners.keySet()) {
+                if (view(owner).lacksQuestionMark(declared.view(owner), javaMayBeNull)) { return true; }
+            }
             return false;
         }
 
@@ -316,6 +368,9 @@ final class NullChecker implements TaskListener {
                 if (!wanted.nullable && !wanted.fromJava && arg(i).fromJava || arg(i).losesJavaArgument(wanted)) {
                     return true;
                 }
+            }
+            for (TypeElement owner : declared.owners.keySet()) {
+                if (view(owner).losesJavaArgument(declared.view(owner))) { return true; }
             }
             return false;
         }
@@ -355,6 +410,10 @@ final class NullChecker implements TaskListener {
 
     // Error Prone skips its analysis once the compilation has errors, so these wait until every class is analyzed.
     private final List<Report> reports = new ArrayList<>();
+    private record ProjectionKey(Tree tree, Element variable, int slot) {
+        ProjectionKey(Tree tree, Element variable) { this(tree, variable, -1); }
+    }
+    private final Map<ProjectionKey, Report> projectionFailures = new HashMap<>();
     // A lambda that may give null for a type variable such as `R` of `Stream.map`, with the lambda: where the
     // value it is part of goes to a written type, the type arguments are checked there instead.
     private final Map<Report, TreePath> inferredResults = new IdentityHashMap<>();
@@ -362,6 +421,7 @@ final class NullChecker implements TaskListener {
     private final Set<Tree> typedStores = Collections.newSetFromMap(new IdentityHashMap<>());
 
     void report() {
+        reports.addAll(projectionFailures.values());
         if (nullAway != null) {
             nullAway.release();
         }
@@ -369,6 +429,7 @@ final class NullChecker implements TaskListener {
         Map<Report, String> notes = untrustedNotes(shown);
         shown.forEach(r -> trees.printMessage(Diagnostic.Kind.ERROR, r.message() + notes.getOrDefault(r, ""), r.tree(), r.unit()));
         reports.clear();
+        projectionFailures.clear();
         inferredResults.clear();
     }
 
@@ -729,7 +790,8 @@ final class NullChecker implements TaskListener {
                     nonNullLocals.add(element);
                 }
                 shapes.put(element, shape(init).nonNull());
-                initialShapes.putIfAbsent(element, shapes.get(element));
+                initialShapes.putIfAbsent(element, element.asType() instanceof IntersectionType
+                        ? intersectionCallableShape(init) : shapes.get(element));
                 if (!reassigned.contains(element) && declaredBound(element.asType()) instanceof DeclaredType functional
                         && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
                     Shape recovered = callbackValueShape(init, false);
@@ -761,6 +823,11 @@ final class NullChecker implements TaskListener {
                 Shape assigned = shape(assignment.getExpression()).nonNull();
                 TypeMirror actual = typeOf(assignment.getExpression());
                 TypeMirror declared = target.asType();
+                if (declared instanceof IntersectionType) {
+                    Shape projected = projectConditionalShape(intersectionCallableShape(assignment.getExpression()), actual, declared, new HashSet<>());
+                    if (projected == null) { projectionFailure(assignment.getExpression(), target); }
+                    else { assigned = projected.nonNull(); actual = declared; }
+                }
                 if (returnedCallableMismatch(assigned, actual, initial, declared, new HashSet<>())
                         || returnedCallableMismatch(initial, declared, assigned, actual, new HashSet<>())) {
                     report(assignment.getExpression(), Origin.HIDDEN, false,
@@ -774,7 +841,7 @@ final class NullChecker implements TaskListener {
                 storeInInferred(assignment.getExpression(), target);
             } else if (inferredLocals.contains(target)) {
                 state.put(target, origin(assignment.getExpression()));
-                shapes.merge(target, shape(assignment.getExpression()).nonNull(), Shape::or);
+                mergeInferredShape(assignment.getExpression(), target);
             } else if (target.getKind() == ElementKind.LOCAL_VARIABLE) {
                 store(assignment.getExpression(), target);
                 checkRaw(assignment.getExpression(), target.asType());
@@ -842,7 +909,19 @@ final class NullChecker implements TaskListener {
             String type = Messages.simpleNames(Messages.axlType(local.asType().toString()));
             report(value, origin(value), false, describe(value) + ", but `" + name + "` has the type of its first value, `"
                     + type + "`, which is not nullable; declare it `var " + name + ": " + type + "? = ...`");
-            shapes.merge(local, shape(value).nonNull(), Shape::or);
+            mergeInferredShape(value, local);
+        }
+
+        private void mergeInferredShape(ExpressionTree value, Element local) {
+            Shape given = shape(value).nonNull();
+            Shape projected = projectConditionalShape(given, typeOf(value), local.asType(), new HashSet<>());
+            if (projected == null && (given.hasOwners() || shapeOf(local.asType(), Map.of()).hasOwners()
+                    || shapes.getOrDefault(local, Shape.NONE).hasOwners())) {
+                report(value, Origin.HIDDEN, false,
+                        "cannot preserve intersection nullability on this assignment; use a value with a concrete compatible layout");
+                return;
+            }
+            shapes.merge(local, projected == null ? given : projected, Shape::or);
         }
 
         /** NullAway ignores the declared types of locals, so a store into a local without `?` is checked here. */
@@ -1487,6 +1566,39 @@ final class NullChecker implements TaskListener {
 
 
         /** Recover stable inferred aliases without changing their declaration-time inference or layout. */
+        /** Frozen intersection callback contracts are separate from mutable value-shape recovery. */
+        private Shape intersectionCallableShape(ExpressionTree expression) {
+            return intersectionCallableShape(expression, new HashSet<>());
+        }
+
+        private Shape intersectionCallableShape(ExpressionTree expression, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            Element local = element(value);
+            if (value instanceof IdentifierTree && !reassigned.contains(local) && initialShapes.containsKey(local)
+                    && seen.add(local)) {
+                if (local.asType() instanceof IntersectionType) { return initialShapes.get(local).nonNull(); }
+                ExpressionTree initial = initializers.get(local);
+                if (initial != null && typeOf(initial) != null
+                        && types.isSameType(types.erasure(local.asType()), types.erasure(typeOf(initial)))) {
+                    Shape restored = shape(value).restoredQualifiers(shape(initial), intersectionCallableShape(initial, seen));
+                    return restored.nonNull();
+                }
+            }
+            if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
+                    && isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                return intersectionCallableShape(call.getArguments().getFirst(), seen).nonNull();
+            }
+            if (value instanceof ConditionalExpressionTree conditional && typeOf(value) instanceof IntersectionType) {
+                Shape left = inBranch(conditional.getCondition(), true, () -> intersectionCallableShape(conditional.getTrueExpression(), new HashSet<>(seen)));
+                Shape right = inBranch(conditional.getCondition(), false, () -> intersectionCallableShape(conditional.getFalseExpression(), new HashSet<>(seen)));
+                left = projectConditionalShape(left, typeOf(conditional.getTrueExpression()), typeOf(value), new HashSet<>());
+                right = projectConditionalShape(right, typeOf(conditional.getFalseExpression()), typeOf(value), new HashSet<>());
+                if (left != null && right != null) { return left.or(right).nonNull(); }
+                projectionFailure(value, null);
+            }
+            return callbackValueShape(expression, false).nonNull();
+        }
+
         private Shape conditionalBranchShape(ExpressionTree expression, Set<Element> seen) {
             Shape given = callbackValueShape(expression, false);
             ExpressionTree value = unwrap(expression);
@@ -1503,7 +1615,7 @@ final class NullChecker implements TaskListener {
             Shape after = conditionalBranchShape(initial, seen);
             if (after == null) { return null; }
             Shape restored = given.restoredQualifiers(before, after);
-            return new Shape(given.nullable(), given.fromJava(), restored.args());
+            return restored.withRoot(given.nullable(), given.fromJava());
         }
 
         private ConditionalCallableView conditionalCallableView(ExpressionTree value, Shape shape, TypeMirror common, boolean contextualRoot) {
@@ -1513,7 +1625,7 @@ final class NullChecker implements TaskListener {
             DeclaredType viewed = asSuper(actual, owner);
             if (viewed == null) { return null; }
             Shape projected = shapeAs(shape, actual, owner);
-            projected = new Shape(shape.nullable(), shape.fromJava(), projected.args());
+            projected = projected.withRoot(shape.nullable(), shape.fromJava());
             if (!contextualRoot || !elements.isFunctionalInterface(owner)) { return new ConditionalCallableView(projected, viewed); }
             // Root SAM inputs retain their existing contextual rules; inspect only callable results here.
             ExecutableElement sam = functionalMethod(owner);
@@ -1636,7 +1748,7 @@ final class NullChecker implements TaskListener {
                 if (accepted instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
                     if (asSuper(declaredBound(layout), owner) != null) {
                         Shape projected = shapeAs(wanted, declaredBound(layout), owner);
-                        wanted = new Shape(wanted.nullable(), wanted.fromJava(), projected.args());
+                        wanted = projected.withRoot(wanted.nullable(), wanted.fromJava());
                     } else if (target.getTypeArguments().isEmpty()
                             && types.isSubtype(types.erasure(layout), types.erasure(accepted))) {
                         wanted = new Shape(wanted.nullable(), wanted.fromJava(), List.of());
@@ -1649,7 +1761,7 @@ final class NullChecker implements TaskListener {
                         && target.asElement() instanceof TypeElement owner
                         && asSuper(declaredBound(layout), owner) != null) {
                     Shape projected = shapeAs(identityInput, declaredBound(layout), owner);
-                    identityInput = new Shape(identityInput.nullable(), identityInput.fromJava(), projected.args());
+                    identityInput = projected.withRoot(identityInput.nullable(), identityInput.fromJava());
                 }
                 boolean identityResult = model == CallbackModel.IDENTITY
                         && (identityInput.nullable() && !returned.nullable()
@@ -1731,6 +1843,13 @@ final class NullChecker implements TaskListener {
             actual = resultUpperBound(actual);
             expected = resultUpperBound(expected);
             if (actual == null || expected == null) { return false; }
+            if (expected instanceof IntersectionType intersection) {
+                for (TypeMirror bound : intersection.getBounds()) {
+                    if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner
+                            && returnedCallableMismatch(given, actual, shapeAs(wanted, expected, owner), bound, new HashSet<>(seen))) { return true; }
+                }
+                return false;
+            }
             if (actual instanceof ArrayType valueArray && expected instanceof ArrayType targetArray) {
                 return returnedCallableMismatch(given.arg(0), valueArray.getComponentType(), wanted.arg(0), targetArray.getComponentType(), seen);
             }
@@ -1738,7 +1857,7 @@ final class NullChecker implements TaskListener {
             DeclaredType value = asSuper(actual, owner);
             if (value == null) { return false; }
             Shape projected = shapeAs(given, actual, owner);
-            given = new Shape(given.nullable(), given.fromJava(), projected.args());
+            given = projected.withRoot(given.nullable(), given.fromJava());
             Set<String> path = new HashSet<>(seen);
             String key = value + " -> " + target + " " + given + " " + wanted;
             if (!path.add(key)) { return false; }
@@ -1758,7 +1877,7 @@ final class NullChecker implements TaskListener {
                     if (acceptedType instanceof DeclaredType acceptedOwner && acceptedOwner.asElement() instanceof TypeElement parent
                             && asSuper(requiredType, parent) != null) {
                         Shape viewed = shapeAs(requiredInput, requiredType, parent);
-                        requiredInput = new Shape(requiredInput.nullable(), requiredInput.fromJava(), viewed.args());
+                        requiredInput = viewed.withRoot(requiredInput.nullable(), requiredInput.fromJava());
                     }
                     if (accepted.losesQuestionMark(requiredInput) || accepted.lacksQuestionMark(requiredInput)
                             || accepted.losesJavaArgument(requiredInput)) { return true; }
@@ -1873,16 +1992,22 @@ final class NullChecker implements TaskListener {
                     TypeMirror input = elementParameterType(method, i, args);
                     if (input == null) { continue; }
                     Shape value = valueShape(argument);
-                    Shape given = new Shape(value.nullable(), value.fromJava(), callbackValueShape(argument).args());
-                    Map<Element, Shape> values = new HashMap<>();
+                    Shape given = callbackValueShape(argument).withRoot(value.nullable(), value.fromJava());
+                    BindingShapes values = new BindingShapes(bindingLayouts(method, args));
+                    values.source = argument;
                     Map<Element, TypeMirror> local = new HashMap<>();
                     bind(input, given, typeOf(argument), values);
                     inferredLayouts(input, typeOf(argument), variables, local);
                     values.forEach((variable, part) -> {
-                        if (canonical.get(variable) instanceof DeclaredType targetLayout
-                                && targetLayout.asElement() instanceof TypeElement owner && local.get(variable) != null) {
-                            Shape projected = shapeAs(part, declaredBound(local.get(variable)), owner);
-                            part = new Shape(part.nullable(), part.fromJava(), projected.args());
+                        TypeMirror valueLayout = values.observed.getOrDefault(variable, local.get(variable));
+                        if (canonical.get(variable) instanceof IntersectionType && valueLayout != null) {
+                            Shape projected = projectConditionalShape(part, valueLayout, canonical.get(variable), new HashSet<>());
+                            if (projected == null) { projectionFailure(argument, variable); }
+                            else { part = projected; }
+                        } else if (canonical.get(variable) instanceof DeclaredType targetLayout
+                                && targetLayout.asElement() instanceof TypeElement owner && valueLayout != null) {
+                            Shape projected = shapeAs(part, declaredBound(valueLayout), owner);
+                            part = projected.withRoot(part.nullable(), part.fromJava());
                         }
                         bound.merge(variable, part, Shape::or);
                     });
@@ -1898,7 +2023,7 @@ final class NullChecker implements TaskListener {
                     // A nullable result root permits a non-null value; it does not require a nullable instantiation.
                     if (template instanceof TypeVariable variable) {
                         Shape prior = bound.getOrDefault(variable.asElement(), Shape.NONE);
-                        context = new Shape(prior.nullable(), prior.fromJava(), context.args());
+                        context = context.withRoot(prior.nullable(), prior.fromJava());
                     }
                     bind(template, context, wanted, contextual);
                 }
@@ -1921,8 +2046,8 @@ final class NullChecker implements TaskListener {
 
         /** An unknown Java value may be null, so a fixed callback must admit null at that position. */
         private Shape callbackInputRequirement(Shape shape) {
-            return new Shape(shape.nullable() || shape.fromJava(), shape.fromJava(),
-                    shape.args().stream().map(this::callbackInputRequirement).toList());
+            return shape.mapChildren(this::callbackInputRequirement)
+                    .withRoot(shape.nullable() || shape.fromJava(), shape.fromJava());
         }
 
         private boolean openFunctionalInput(TypeMirror type, Map<Element, TypeMirror> layouts) {
@@ -1967,7 +2092,7 @@ final class NullChecker implements TaskListener {
                     TypeMirror actual = declaredBound(sam.getParameterTypes().get(i));
                     if (asSuper(actual, owner) == null) { return null; }
                     Shape seen = shapeAs(part, actual, owner);
-                    part = new Shape(part.nullable(), part.fromJava(), seen.args());
+                    part = seen.withRoot(part.nullable(), part.fromJava());
                 }
                 projected.add(part);
             }
@@ -2062,9 +2187,9 @@ final class NullChecker implements TaskListener {
                 enterLambda(path);
                 Shape given = valueShape(body);
                 if (restoreNestedQualifiers) {
-                    given = new Shape(given.nullable(), given.fromJava(), callbackValueShape(body).args());
+                    given = callbackValueShape(body).withRoot(given.nullable(), given.fromJava());
                 }
-                return origin(body) == Origin.PLATFORM ? new Shape(false, true, given.args()) : given;
+                return origin(body) == Origin.PLATFORM ? given.withRoot(false, true) : given;
             } finally {
                 state = before;
                 enteredLambdas.remove(lambda);
@@ -2184,7 +2309,9 @@ final class NullChecker implements TaskListener {
             for (int i = unbound ? 1 : 0; i < inputs.size(); i++) {
                 TypeMirror parameter = referenceParameter(method, i - (unbound ? 1 : 0), inputs.subList(unbound ? 1 : 0, inputs.size()));
                 if (parameter == null) { continue; }
-                Map<Element, Shape> matched = new HashMap<>();
+                BindingShapes matched = new BindingShapes(layouts);
+                matched.source = reference;
+                matched.sourceSlot = i;
                 bind(parameter, arguments.get(i), inputs.get(i), matched);
                 matched.forEach((variable, value) -> { if (variables.contains(variable)) { bound.merge(variable, value, Shape::or); } });
                 Shape parts = inferredCallbackInputParts(reference, i);
@@ -2211,7 +2338,7 @@ final class NullChecker implements TaskListener {
                     ? layouts.getOrDefault(variable.asElement(), declaredBound(returned)) : returned;
             Shape result = declaredShape(method, returned, bound);
             if (strict && PlatformValues.isPlatform(method, trusted, elements)) {
-                result = new Shape(result.nullable(), true, result.args());
+                result = result.withRoot(result.nullable(), true);
             }
             return new ReferenceTypes(layout, result, shapeOf(returned, inferred),
                     bound, layouts, variables, descriptor, arguments);
@@ -2927,10 +3054,10 @@ final class NullChecker implements TaskListener {
                 Shape right = inBranch(condition.getCondition(), false, () -> callbackValueShape(condition.getFalseExpression(), false));
                 left = shapeAs(left, declaredBound(typeOf(condition.getTrueExpression())), iface);
                 right = shapeAs(right, declaredBound(typeOf(condition.getFalseExpression())), iface);
-                return new Shape(given.nullable(), given.fromJava(), left.or(right).args());
+                return left.or(right).withRoot(given.nullable(), given.fromJava());
             }
             if (expression instanceof IdentifierTree && callbackShapes.containsKey(local)) {
-                return new Shape(given.nullable(), given.fromJava(), callbackShapes.get(local).args());
+                return callbackShapes.get(local).withRoot(given.nullable(), given.fromJava());
             }
             if (expression instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
                 if (isRequireNonNull(method) && !call.getArguments().isEmpty()
@@ -2941,7 +3068,7 @@ final class NullChecker implements TaskListener {
                     if (!(inputType instanceof DeclaredType) || asSuper(inputType, iface) == null) { return given.nonNull(); }
                     Shape recovered = callbackValueShape(input, false);
                     Shape projected = shapeAs(recovered, inputType, iface);
-                    return new Shape(false, projected.args());
+                    return projected.withRoot(false, false);
                 }
                 // New alias/assertion traversal keeps runtime models; the established direct path is unchanged.
                 if (trees.getPath(method) == null && (legacyRuntime || !isRuntime(method))) {
@@ -3024,7 +3151,8 @@ final class NullChecker implements TaskListener {
                 TypeMirror view = input instanceof DeclaredType ? input : layout;
                 Shape parts = view instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner
                         ? inferredParts(argument, owner, 0) : Shape.NONE;
-                Map<Element, Shape> values = new HashMap<>();
+                BindingShapes values = new BindingShapes(bindingLayouts(method, args));
+                values.source = argument;
                 Map<Element, Shape> positions = new HashMap<>();
                 Map<Element, TypeMirror> inputLayouts = new HashMap<>();
                 bind(input, valueShape(argument), typeOf(argument), values);
@@ -3033,9 +3161,16 @@ final class NullChecker implements TaskListener {
                 for (Element variable : values.keySet()) {
                     Shape value = values.get(variable);
                     Shape open = positions.getOrDefault(variable, Shape.NONE);
-                    if (layouts.get(variable) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner
+                    TypeMirror valueLayout = values.observed.getOrDefault(variable, inputLayouts.get(variable));
+                    if (layouts.get(variable) instanceof IntersectionType && valueLayout != null) {
+                        Shape projected = projectConditionalShape(value, valueLayout, layouts.get(variable), new HashSet<>());
+                        Shape projectedOpen = projectConditionalShape(open, inputLayouts.get(variable), layouts.get(variable), new HashSet<>());
+                        if (projected == null) { projectionFailure(argument, variable); }
+                        else { value = projected; }
+                        open = projectedOpen == null ? Shape.NONE : projectedOpen;
+                    } else if (layouts.get(variable) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner
                             && inputLayouts.get(variable) != null) {
-                        value = shapeAs(value, declaredBound(inputLayouts.get(variable)), owner);
+                        value = shapeAs(value, declaredBound(valueLayout), owner);
                         open = shapeAs(open, declaredBound(inputLayouts.get(variable)), owner);
                     }
                     data.merge(variable, value, Shape::or);
@@ -3069,10 +3204,21 @@ final class NullChecker implements TaskListener {
                         + "use a nullable result or a lambda that checks it");
                 return;
             }
-            if (!(declaredBound(constraint.layout()) instanceof DeclaredType target)
-                    || !(target.asElement() instanceof TypeElement owner)) { return; }
-            given = shapeAs(given, declaredBound(layout), owner);
-            available = shapeAs(available, declaredBound(layout), owner);
+            if (declaredBound(constraint.layout()) instanceof IntersectionType) {
+                Shape projected = projectConditionalShape(given, declaredBound(layout), constraint.layout(), new HashSet<>());
+                Shape inferred = projectConditionalShape(available, declaredBound(layout), constraint.layout(), new HashSet<>());
+                if (projected == null) {
+                    report(value, Origin.HIDDEN, false, "cannot establish the callback's required intersection contract");
+                    return;
+                }
+                given = projected;
+                available = inferred == null ? Shape.NONE : inferred;
+            } else {
+                if (!(declaredBound(constraint.layout()) instanceof DeclaredType target)
+                        || !(target.asElement() instanceof TypeElement owner)) { return; }
+                given = shapeAs(given, declaredBound(layout), owner);
+                available = shapeAs(available, declaredBound(layout), owner);
+            }
             if (given.losesQuestionMark(constraint.allowed())
                     || given.lacksQuestionMark(constraint.required().fixedParts(available), true)) {
                 report(value, Origin.HIDDEN, false, "the callback result changes nested type-argument nullability fixed by another argument; "
@@ -3399,6 +3545,15 @@ final class NullChecker implements TaskListener {
         }
 
         private Shape fullyInferred(TypeMirror type) {
+            if (type instanceof IntersectionType intersection) {
+                Map<TypeElement, List<Shape>> owners = new HashMap<>();
+                for (TypeMirror bound : intersection.getBounds()) {
+                    if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                        owners.put(owner, fullyInferred(bound).args());
+                    }
+                }
+                return new Shape(true, false, List.of(), owners);
+            }
             if (type instanceof DeclaredType declared) {
                 return new Shape(true, declared.getTypeArguments().stream().map(this::fullyInferred).toList());
             }
@@ -3495,8 +3650,14 @@ final class NullChecker implements TaskListener {
         private void bindInferredParts(TypeMirror formal, Shape parts, boolean rootFree, Set<Element> variables,
                                        Map<Element, Shape> inferred) {
             if (formal instanceof TypeVariable variable && variables.contains(variable.asElement())) {
-                Shape allowed = parts == Shape.ANY ? Shape.ANY : new Shape(rootFree || parts.nullable(), parts.args());
+                Shape allowed = parts == Shape.ANY ? Shape.ANY : parts.withRoot(rootFree || parts.nullable(), false);
                 inferred.merge(variable.asElement(), allowed, Shape::and);
+            } else if (formal instanceof IntersectionType intersection) {
+                for (TypeMirror bound : intersection.getBounds()) {
+                    if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                        bindInferredParts(bound, parts.view(owner), false, variables, inferred);
+                    }
+                }
             } else if (formal instanceof DeclaredType type) {
                 for (int i = 0; i < type.getTypeArguments().size(); i++) {
                     bindInferredParts(type.getTypeArguments().get(i), parts.arg(i), false, variables, inferred);
@@ -3589,7 +3750,7 @@ final class NullChecker implements TaskListener {
                         || method.getSimpleName().contentEquals("requireNonNullElseGet"))
                         || method.getSimpleName().contentEquals("ofNullable") && (declaredIn(method, "java.util.Optional")
                         || declaredIn(method, "java.util.stream.Stream")))) {
-                    wanted = new Shape(true, wanted.fromJava(), wanted.args());
+                    wanted = wanted.withRoot(true, wanted.fromJava());
                     rootNullable = true;
                 }
                 Shape arrayCopy = writtenArrayCopy(arg);
@@ -3662,9 +3823,9 @@ final class NullChecker implements TaskListener {
             DeclaredType view = asSuper(receiver, collection);
             Shape element = elements.arg(0);
             if (view.getTypeArguments().isEmpty()) {
-                element = new Shape(false, true, element.args());
+                element = element.withRoot(false, true);
             } else if (openTypeVariable(view.getTypeArguments().getFirst())) {
-                element = new Shape(true, element.fromJava(), element.args());
+                element = element.withRoot(true, element.fromJava());
             }
             return valueShape(expression).withArg(0, element);
         }
@@ -3693,7 +3854,7 @@ final class NullChecker implements TaskListener {
                     Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
                     Shape restored = given.restoredQualifiers(shapeOf(method.getReturnType(), bound),
                             shapeOf(ClassfileTypes.returned(method, types), bound));
-                    return new Shape(given.nullable(), given.fromJava(), restored.args());
+                    return restored.withRoot(given.nullable(), given.fromJava());
                 }
             }
             return given;
@@ -3726,7 +3887,7 @@ final class NullChecker implements TaskListener {
                     List<Shape> passed = passedShapes(TreePath.getPath(unit, reference));
                     if (passed.size() == 1) { input = input.or(passed.getFirst()); }
                     boolean open = openTypeVariable(view.descriptor().getParameterTypes().getFirst());
-                    given = new Shape(input.nullable() || open, input.fromJava(), given.args());
+                    given = given.withRoot(input.nullable() || open, input.fromJava());
                 }
                 layout = view.layout();
                 if (layout instanceof TypeVariable variable) { layout = view.layouts().getOrDefault(variable.asElement(), layout); }
@@ -3882,10 +4043,19 @@ final class NullChecker implements TaskListener {
                 return;
             }
             Map<Element, Shape> written = writtenBindings(type, owner, bindings);
-            Map<Element, Shape> fromArguments = new HashMap<>();
+            Map<Element, TypeMirror> argumentLayouts = new HashMap<>();
+            Set<Element> methodVariables = new HashSet<>(method.getTypeParameters());
             for (int i = 0; i < args.size(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
                 if (param != null && !(param instanceof TypeVariable)) {
+                    inferredLayouts(param, typeOf(args.get(i)), methodVariables, argumentLayouts);
+                }
+            }
+            Map<Element, Shape> fromArguments = new BindingShapes(argumentLayouts);
+            for (int i = 0; i < args.size(); i++) {
+                TypeMirror param = elementParameterType(method, i, args);
+                if (param != null && !(param instanceof TypeVariable)) {
+                    ((BindingShapes) fromArguments).source = args.get(i);
                     bindWritten(param, shape(args.get(i)), typeOf(args.get(i)), fromArguments);
                 }
             }
@@ -3894,9 +4064,29 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < args.size(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
                 if (param != null) {
-                    checkTypeArgumentValue(args.get(i), param, written, type, owner, takes, isVisitorAccept(method));
+                    TypeMirror seen = param instanceof TypeVariable variable ? argumentLayouts.get(variable.asElement())
+                            : instantiatedParameterType(method, i, args);
+                    checkTypeArgumentValue(args.get(i), param, written, type, owner, takes, isVisitorAccept(method), seen);
                 }
             }
+        }
+
+        /** javac's call-site parameter layout retains nested class and method-variable instantiations. */
+        private TypeMirror instantiatedParameterType(ExecutableElement method, int index, List<? extends ExpressionTree> args) {
+            if (args.isEmpty()) { return null; }
+            TreePath path = TreePath.getPath(unit, args.getFirst());
+            if (path != null) { path = path.getParentPath(); }
+            while (path != null && path.getLeaf() instanceof ParenthesizedTree) { path = path.getParentPath(); }
+            ExecutableType instantiated = null;
+            if (path != null && path.getLeaf() instanceof MethodInvocationTree call && method.equals(element(call))
+                    && typeOf(call.getMethodSelect()) instanceof ExecutableType executable) { instantiated = executable; }
+            else if (path != null && path.getLeaf() instanceof NewClassTree call && method.equals(element(call))
+                    && typeOf(call) instanceof DeclaredType created) { instantiated = (ExecutableType) types.asMemberOf(created, method); }
+            if (instantiated == null || instantiated.getParameterTypes().isEmpty()) { return null; }
+            int last = instantiated.getParameterTypes().size() - 1;
+            TypeMirror parameter = instantiated.getParameterTypes().get(Math.min(index, last));
+            return method.isVarArgs() && index >= last && parameter instanceof ArrayType array
+                    && !(typeOf(args.get(index)) instanceof ArrayType) ? array.getComponentType() : parameter;
         }
 
         /** `box.value = x` on a `Box<String>` of Java, whose field `value` has the type `T`. */
@@ -3907,7 +4097,8 @@ final class NullChecker implements TaskListener {
             }
             DeclaredType owner = asSuper(typeOf(receiver), type);
             Map<Element, Shape> written = writtenBindings(type, owner, receiverBindings(receiver, field));
-            checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds", false);
+            TypeMirror instantiated = owner == null ? null : types.asMemberOf(owner, field);
+            checkTypeArgumentValue(value, field.asType(), written, type, owner, "`" + field.getSimpleName() + "` holds", false, instantiated);
         }
 
         /** `accept(visitor, p)` of `TypeMirror`, `Element` and the like, which Java code calls with `null` for a `Void` visitor. */
@@ -3922,6 +4113,11 @@ final class NullChecker implements TaskListener {
          */
         private void checkTypeArgumentValue(ExpressionTree value, TypeMirror type, Map<Element, Shape> written,
                                             TypeElement declaring, DeclaredType owner, String takes, boolean visitor) {
+            checkTypeArgumentValue(value, type, written, declaring, owner, takes, visitor, null);
+        }
+
+        private void checkTypeArgumentValue(ExpressionTree value, TypeMirror type, Map<Element, Shape> written,
+                                            TypeElement declaring, DeclaredType owner, String takes, boolean visitor, TypeMirror instantiated) {
             Shape wanted = openWildcards(type, shapeOf(type, written));
             if (type instanceof TypeVariable variable && !nullableAnnotated(variable) && !wanted.nullable()) {
                 // `null` has no `?.` or `!!`; a visitor of Java code, whose `Void` has no `?` to add, has `visit(x)`.
@@ -3931,7 +4127,17 @@ final class NullChecker implements TaskListener {
                 report(value, origin(value), false, describe(value) + ", but " + takes
                         + " a type argument written without `?` here; " + fix);
             }
-            TypeMirror seen = type instanceof TypeVariable variable ? writtenType(declaring, owner, variable) : type;
+            TypeMirror seen = instantiated != null ? instantiated
+                    : type instanceof TypeVariable variable ? writtenType(declaring, owner, variable) : type;
+            if (wanted.hasOwners() && seen != null) {
+                Shape given = projectConditionalShape(shape(value), typeOf(value), seen, new HashSet<>());
+                if (given == null) {
+                    report(value, Origin.HIDDEN, false, "cannot establish the intersection contract required by " + takes);
+                } else if (given.losesQuestionMark(wanted)) {
+                    report(value, Origin.HIDDEN, false, "a bound's type argument may be null, but " + takes + " a non-null argument there");
+                } else { checkJavaTypeArguments(value, given, wanted, takes); }
+                return;
+            }
             if (!(unwrap(value) instanceof LambdaExpressionTree) && !(unwrap(value) instanceof MemberReferenceTree)
                     && seen instanceof DeclaredType declared && declared.asElement() instanceof TypeElement element
                     && shapeAs(shape(value), typeOf(value), element).losesQuestionMark(wanted)) {
@@ -3973,13 +4179,15 @@ final class NullChecker implements TaskListener {
                 return null;
             }
             TypeMirror argument = owner.getTypeArguments().get(position);
-            return argument.getKind() == TypeKind.DECLARED ? argument : null;
+            return argument.getKind() == TypeKind.DECLARED || argument.getKind() == TypeKind.INTERSECTION ? argument : null;
         }
 
         /** `Collection<? super T>` given an `ArrayList<String>` says that `T` is not null; `? extends T` says nothing. */
         private void bindWritten(TypeMirror param, Shape arg, TypeMirror argType, Map<Element, Shape> bound) {
-            if (param instanceof TypeVariable variable && argType != null && argType.getKind() == TypeKind.DECLARED) {
-                bound.merge(variable.asElement(), arg, Shape::or);
+            if (param instanceof TypeVariable variable && argType != null
+                    && (argType.getKind() == TypeKind.DECLARED || argType.getKind() == TypeKind.INTERSECTION)) {
+                if (bound instanceof BindingShapes structured) { structured.bind(variable, arg, argType); }
+                else { bound.merge(variable.asElement(), arg, Shape::or); }
             } else if (param instanceof WildcardType wildcard && wildcard.getSuperBound() != null) {
                 bindWritten(wildcard.getSuperBound(), arg, argType, bound);
             } else if (param instanceof DeclaredType declared && declared.asElement() instanceof TypeElement type) {
@@ -4250,7 +4458,7 @@ final class NullChecker implements TaskListener {
             }
             if (from instanceof DeclaredType && to instanceof DeclaredType declared) {
                 Shape mapped = shapeAs(error, from, (TypeElement) declared.asElement());
-                error = new Shape(error.nullable(), error.fromJava(), mapped.args());
+                error = mapped.withRoot(error.nullable(), error.fromJava());
             }
             return new Shape(false, List.of(wanted.arg(0), error));
         }
@@ -4816,11 +5024,25 @@ final class NullChecker implements TaskListener {
                 Shape right = inBranch(c.getCondition(), false, () -> shape(c.getFalseExpression()));
                 Shape projectedLeft = projectConditionalShape(left, typeOf(c.getTrueExpression()), typeOf(c), new HashSet<>());
                 Shape projectedRight = projectConditionalShape(right, typeOf(c.getFalseExpression()), typeOf(c), new HashSet<>());
-                return projectedLeft == null || projectedRight == null ? known.or(left).or(right)
-                        : known.or(projectedLeft).or(projectedRight);
+                if (projectedLeft == null || projectedRight == null) {
+                    if (known.hasOwners()) {
+                        projectionFailure(c, null);
+                        return known;
+                    }
+                    return known.or(left).or(right);
+                }
+                projectionFailures.remove(new ProjectionKey(c, null));
+                return known.or(projectedLeft).or(projectedRight);
             }
             if (e instanceof AssignmentTree assignment) {
-                return known.or(shape(assignment.getExpression()));
+                Shape given = shape(assignment.getExpression());
+                Shape projected = projectConditionalShape(given, typeOf(assignment.getExpression()), typeOf(assignment), new HashSet<>());
+                if (projected == null && known.hasOwners()) {
+                    projectionFailure(assignment, null);
+                    return known;
+                }
+                projectionFailures.remove(new ProjectionKey(assignment, null));
+                return known.or(projected == null ? given : projected);
             }
             if (e instanceof NewClassTree newClass && element instanceof ExecutableElement constructor) {
                 return known.or(newShape(newClass, constructor));
@@ -4841,7 +5063,21 @@ final class NullChecker implements TaskListener {
         /** Align producer slots with the conditional's nominal layout before joining their qualifiers. */
         private Shape projectConditionalShape(Shape shape, TypeMirror actual, TypeMirror target, Set<Element> variables) {
             if (actual == null || target == null) { return null; }
+            if (actual.getKind().isPrimitive() && !target.getKind().isPrimitive()) {
+                actual = types.boxedClass((PrimitiveType) actual).asType();
+            }
             if (actual.getKind() == TypeKind.NULL) { return new Shape(shape.nullable(), shape.fromJava(), List.of()); }
+            if (target instanceof IntersectionType intersection) {
+                if (shape == Shape.ANY) { return null; }
+                Map<TypeElement, List<Shape>> owners = new HashMap<>();
+                for (TypeMirror bound : intersection.getBounds()) {
+                    if (!(bound instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement owner)) { return null; }
+                    Shape projected = projectConditionalShape(shape, actual, bound, new HashSet<>(variables));
+                    if (projected == null) { return null; }
+                    owners.put(owner, projected.args());
+                }
+                return new Shape(shape.nullable(), shape.fromJava(), List.of(), owners);
+            }
             if (actual == target || types.isSameType(actual, target)) { return shape; }
             // An open inference variable is not a concrete positional value shape.
             if (shape == Shape.ANY) { return null; }
@@ -4861,17 +5097,7 @@ final class NullChecker implements TaskListener {
                 target = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
                 if (target == null) { target = elements.getTypeElement("java.lang.Object").asType(); }
             }
-            if (actual instanceof IntersectionType) {
-                DeclaredType primary = intersectionShapeBound(actual);
-                if (primary == null) { return null; }
-                shape = shape.or(shapeOf(primary, Map.of()));
-                actual = primary;
-            }
-            if (target instanceof IntersectionType) {
-                target = intersectionShapeBound(target);
-                if (target == null) { return null; }
-            }
-            if (actual instanceof TypeVariable || target instanceof TypeVariable
+            if (actual instanceof TypeVariable || target instanceof TypeVariable || target instanceof IntersectionType
                     || actual instanceof WildcardType || target instanceof WildcardType) {
                 return projectConditionalShape(shape, actual, target, variables);
             }
@@ -4904,8 +5130,8 @@ final class NullChecker implements TaskListener {
             Shape shape = shape(expression);
             boolean nullable = origin == Origin.HIDDEN || origin == Origin.UNANNOTATED || origin == Origin.ABSENT
                     || origin == Origin.DECLARED;
-            if (origin == Origin.PLATFORM) { return new Shape(false, true, shape.args()); }
-            return nullable ? new Shape(true, shape.args()) : shape.nonNull();
+            if (origin == Origin.PLATFORM) { return shape.withRoot(false, true); }
+            return nullable ? shape.withRoot(true, false) : shape.nonNull();
         }
 
         private Shape callShape(MethodInvocationTree call, ExecutableElement method) {
@@ -5010,6 +5236,100 @@ final class NullChecker implements TaskListener {
          * The type variables of a call: the fixed ones come from the receiver or the written type
          * arguments, the others from the arguments. A lambda gives what it returns.
          */
+        private void projectionFailure(ExpressionTree value, Element variable) {
+            projectionFailure(value, variable, -1);
+        }
+
+        private void projectionFailure(ExpressionTree value, Element variable, int slot) {
+            if (value != null) {
+                projectionFailures.put(new ProjectionKey(value, variable, slot), new Report(PREFIX
+                        + "cannot establish this intersection nullability layout; use a concrete compatible value",
+                        position(value), value, unit));
+            }
+        }
+
+        /** Contributions to one inferred variable must share a nominal layout before their shapes merge. */
+        private final class BindingShapes extends HashMap<Element, Shape> {
+            private final Map<Element, TypeMirror> layouts;
+            private final Map<Element, TypeMirror> observed = new HashMap<>();
+            private final Set<Element> aligned = new HashSet<>();
+            private ExpressionTree source;
+            private int sourceSlot = -1;
+
+            BindingShapes(Map<Element, TypeMirror> layouts) { this.layouts = new HashMap<>(layouts); }
+
+            void bind(TypeVariable variable, Shape value, TypeMirror actual) {
+                Element key = variable.asElement();
+                TypeMirror target = layouts.get(key);
+                TypeMirror previousType = observed.get(key);
+                if (target == null) {
+                    target = previousType == null ? actual : previousType;
+                    if (previousType != null && actual != null && !types.isSameType(previousType, actual)) {
+                        if (types.isAssignable(previousType, actual)) { target = actual; }
+                        else if (!types.isAssignable(actual, previousType)) { target = variable.getUpperBound(); }
+                    }
+                }
+                boolean structured = value.hasOwners() || getOrDefault(key, Shape.NONE).hasOwners()
+                        || target != null && shapeOf(declaredBound(target), Map.of()).hasOwners() || aligned.contains(key);
+                if (structured && target != null && actual != null) {
+                    Shape incoming = projectConditionalShape(value, actual, target, new HashSet<>());
+                    Shape previous = get(key);
+                    if (previous != null && previousType != null) {
+                        previous = projectConditionalShape(previous, previousType, target, new HashSet<>());
+                    }
+                    if (incoming == null || containsKey(key) && previous == null) {
+                        projectionFailure(source, key, sourceSlot);
+                        return;
+                    }
+                    if (source != null) { projectionFailures.remove(new ProjectionKey(source, key, sourceSlot)); }
+                    if (previous != null) { put(key, previous); }
+                    value = incoming;
+                    observed.put(key, target);
+                    aligned.add(key);
+                } else if (actual != null) { observed.putIfAbsent(key, actual); }
+                merge(key, value, Shape::or);
+            }
+        }
+
+        private Map<Element, TypeMirror> bindingLayouts(ExecutableElement method, List<? extends ExpressionTree> args) {
+            Map<Element, TypeMirror> layouts = new HashMap<>();
+            Set<Element> variables = new HashSet<>(method.getTypeParameters());
+            if (method.getEnclosingElement() instanceof TypeElement owner) { variables.addAll(owner.getTypeParameters()); }
+            TreePath path = args.isEmpty() ? getCurrentPath() : TreePath.getPath(unit, args.getFirst());
+            if (!args.isEmpty() && path != null) { path = path.getParentPath(); }
+            while (path != null && path.getLeaf() instanceof ParenthesizedTree) { path = path.getParentPath(); }
+            ExecutableType instantiated = null;
+            if (path != null && path.getLeaf() instanceof MethodInvocationTree call && method.equals(element(call))) {
+                inferredLayouts(method.getReturnType(), typeOf(call), variables, layouts);
+                if (typeOf(call.getMethodSelect()) instanceof ExecutableType executable) { instantiated = executable; }
+            } else if (path != null && path.getLeaf() instanceof NewClassTree call && method.equals(element(call))
+                    && typeOf(call) instanceof DeclaredType created) {
+                instantiated = (ExecutableType) types.asMemberOf(created, method);
+            }
+            if (instantiated != null) {
+                for (int i = 0; i < method.getParameters().size() && i < instantiated.getParameterTypes().size(); i++) {
+                    inferredLayouts(method.getParameters().get(i).asType(), instantiated.getParameterTypes().get(i), variables, layouts);
+                }
+            }
+            layouts.entrySet().removeIf(e -> e.getValue() instanceof TypeVariable v && variables.contains(v.asElement())
+                    && !shapeOf(declaredBound(v), Map.of()).hasOwners());
+            List<Map<Element, TypeMirror>> arguments = new ArrayList<>();
+            for (int i = 0; i < args.size(); i++) {
+                TypeMirror parameter = elementParameterType(method, i, args);
+                if (parameter == null) { continue; }
+                Map<Element, TypeMirror> found = new HashMap<>();
+                inferredLayouts(parameter, typeOf(args.get(i)), variables, found);
+                arguments.add(found);
+            }
+            for (Map<Element, TypeMirror> found : arguments) {
+                found.forEach((variable, layout) -> {
+                    if (shapeOf(declaredBound(layout), Map.of()).hasOwners()) { layouts.putIfAbsent(variable, layout); }
+                });
+            }
+            arguments.forEach(found -> found.forEach(layouts::putIfAbsent));
+            return layouts;
+        }
+
         private Map<Element, Shape> bindings(Map<Element, Shape> fixed, ExecutableElement method,
                                              List<? extends ExpressionTree> args, boolean withLambdas) {
             return bindings(fixed, method, args, withLambdas, false);
@@ -5017,10 +5337,11 @@ final class NullChecker implements TaskListener {
 
         private Map<Element, Shape> bindings(Map<Element, Shape> fixed, ExecutableElement method,
                                              List<? extends ExpressionTree> args, boolean withLambdas, boolean keepNullableRoots) {
-            Map<Element, Shape> bound = new HashMap<>();
+            BindingShapes bound = new BindingShapes(bindingLayouts(method, args));
             for (int i = 0; i < args.size() && !method.getParameters().isEmpty(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
                 ExpressionTree arg = unwrap(args.get(i));
+                bound.source = arg;
                 if (arg instanceof LambdaExpressionTree lambda) {
                     if (withLambdas && lambda.getBody() instanceof ExpressionTree body) {
                         bindResult(method, param, body, bound);
@@ -5032,13 +5353,9 @@ final class NullChecker implements TaskListener {
                         if (view != null && result != null) { bind(result, view.result(), view.layout(), bound); }
                     }
                 } else {
-                    Map<Element, Shape> branches = withLambdas && arg instanceof ConditionalExpressionTree
-                            ? conditionalCallbackBindings(arg, param, functionResult(typeOf(arg))) : null;
-                    if (branches != null) {
-                        branches.forEach((variable, value) -> bound.merge(variable, value, Shape::or));
-                    } else {
-                        bind(param, valueShape(arg), typeOf(arg), bound);
-                    }
+                    boolean joined = withLambdas && arg instanceof ConditionalExpressionTree
+                            && conditionalCallbackBindings(arg, param, functionResult(typeOf(arg)), bound);
+                    if (!joined) { bind(param, valueShape(arg), typeOf(arg), bound); }
                 }
             }
             // Java code says nothing about null: `<T> T f(T)` may return anything, but what goes into a
@@ -5096,23 +5413,29 @@ final class NullChecker implements TaskListener {
                     typeBindings(iface, callbackValueShape(value)));
                 inferred = Shape.NONE;
             } else { return null; }
-            if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
+            if (declaredBound(layout) instanceof IntersectionType) {
+                Shape projected = projectConditionalShape(given, declaredBound(returned), layout, new HashSet<>());
+                Shape parts = projectConditionalShape(inferred, declaredBound(returned), layout, new HashSet<>());
+                if (projected == null) { projectionFailure(value, null); return null; }
+                given = projected;
+                inferred = parts == null ? Shape.NONE : parts;
+            } else if (declaredBound(layout) instanceof DeclaredType target && target.asElement() instanceof TypeElement owner) {
                 if (asSuper(declaredBound(returned), owner) == null) { return null; }
                 Shape projected = shapeAs(given, declaredBound(returned), owner);
-                given = new Shape(given.nullable(), given.fromJava(), projected.args());
+                given = projected.withRoot(given.nullable(), given.fromJava());
                 inferred = shapeAs(inferred, declaredBound(returned), owner);
             }
             return new ConditionalCallbackResult(given, inferred);
         }
 
-        private Map<Element, Shape> conditionalCallbackBindings(ExpressionTree expression, TypeMirror parameter, TypeMirror layout) {
+        private boolean conditionalCallbackBindings(ExpressionTree expression, TypeMirror parameter, TypeMirror layout,
+                                                    Map<Element, Shape> bindings) {
             TypeMirror result = functionResult(parameter);
-            if (result == null) { return null; }
+            if (result == null) { return false; }
             ConditionalCallbackResult joined = conditionalCallbackResult(expression, layout);
-            if (joined == null) { return null; }
-            Map<Element, Shape> bindings = new HashMap<>();
+            if (joined == null) { return false; }
             bind(result, joined.value(), layout, bindings);
-            return bindings;
+            return true;
         }
 
         private void bindResult(ExecutableElement method, TypeMirror param, ExpressionTree body, Map<Element, Shape> bound) {
@@ -5126,7 +5449,7 @@ final class NullChecker implements TaskListener {
             Shape given = mayReturnNull ? valueShape(body) : shape(body).nonNull();
             // The value of `attempt` is what `X` gives, which in strict mode may be a value from Java.
             if (mayReturnNull && isRuntime(method) && (declaredIn(method, "axl.lang.Result") || declaredIn(method, "axl.lang.Attempts")) && origin(body) == Origin.PLATFORM) {
-                given = new Shape(given.nullable(), true, given.args());
+                given = given.withRoot(given.nullable(), true);
             }
             bind(target, given, typeOf(body), bound);
         }
@@ -5158,7 +5481,9 @@ final class NullChecker implements TaskListener {
         /** Matches a parameter type against the shape of an argument of the given type. */
         private void bind(TypeMirror param, Shape arg, TypeMirror argType, Map<Element, Shape> bound) {
             if (param instanceof TypeVariable variable) {
-                bound.merge(variable.asElement(), nullableAnnotated(param) ? arg.nonNull() : arg, Shape::or);
+                Shape value = nullableAnnotated(param) ? arg.nonNull() : arg;
+                if (bound instanceof BindingShapes structured) { structured.bind(variable, value, argType); }
+                else { bound.merge(variable.asElement(), value, Shape::or); }
             } else if (param instanceof WildcardType wildcard) {
                 TypeMirror limit = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
                 if (limit != null) {
@@ -5702,17 +6027,16 @@ final class NullChecker implements TaskListener {
 
     /** False keeps the legacy first-path, raw-declaration view as evidence of what NullAway can see. */
     private Shape shapeAs(Shape shape, TypeMirror type, TypeElement target, boolean restored) {
-        DeclaredType primary = intersectionShapeBound(type);
-        if (primary != null && type instanceof IntersectionType intersection) {
+        if (type instanceof IntersectionType intersection) {
             Shape found = null;
             for (TypeMirror bound : intersection.getBounds()) {
-                if (asSuper(bound, target) == null) { continue; }
-                Shape own = shapeOf(bound, Map.of());
-                if (bound == primary) { own = own.or(shape); }
+                if (!(bound instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement owner)
+                        || asSuper(bound, target) == null) { continue; }
+                Shape own = shape.owners().containsKey(owner) ? shape.view(owner) : shapeOf(bound, Map.of());
                 Shape projected = shapeAs(own, bound, target, restored);
                 found = found == null ? projected : found.or(projected);
             }
-            return found == null ? Shape.NONE : new Shape(shape.nullable(), shape.fromJava(), found.args());
+            return found == null ? Shape.NONE : found.withRoot(shape.nullable(), shape.fromJava());
         }
         if (!(type instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)) {
             return Shape.NONE;
@@ -5723,7 +6047,7 @@ final class NullChecker implements TaskListener {
             bindings.put(params.get(i), shape.arg(i));
         }
         Shape found = shapeUp(element, bindings, target, new HashSet<>(), restored);
-        return found == null ? Shape.NONE : new Shape(shape.nullable(), found.args());
+        return found == null ? Shape.NONE : found.withRoot(shape.nullable(), false);
     }
 
     /** The type arguments of the target as the element declares them, with the shapes of its type variables; null if it is no supertype. */
@@ -5762,32 +6086,26 @@ final class NullChecker implements TaskListener {
         return found;
     }
 
-    /** One positional layout is available only when exactly one intersection bound has arguments. */
-    private static DeclaredType intersectionShapeBound(TypeMirror type) {
-        if (!(type instanceof IntersectionType intersection)) { return null; }
-        DeclaredType primary = null;
-        for (TypeMirror bound : intersection.getBounds()) {
-            if (bound instanceof DeclaredType declared && !declared.getTypeArguments().isEmpty()) {
-                if (primary != null) { return null; }
-                primary = declared;
-            }
-        }
-        return primary;
-    }
-
     /** The shape of a type, with the given shapes for its type variables. */
     private static Shape shapeOf(TypeMirror type, Map<Element, Shape> bindings) {
-        DeclaredType primary = intersectionShapeBound(type);
-        if (primary != null) { return new Shape(nullableAnnotated(type), shapeOf(primary, bindings).args()); }
+        if (type instanceof IntersectionType intersection) {
+            Map<TypeElement, List<Shape>> owners = new HashMap<>();
+            for (TypeMirror bound : intersection.getBounds()) {
+                if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                    owners.put(owner, shapeOf(bound, bindings).args());
+                }
+            }
+            return new Shape(nullableAnnotated(type), false, List.of(), owners);
+        }
         if (type instanceof TypeVariable variable) {
             Shape bound = bindings.getOrDefault(variable.asElement(), Shape.NONE);
             // JSpecify's `@NonNull T` is `T` without null, also where `T` stands for a type with `?`.
-            return nullableAnnotated(type) ? new Shape(true, bound.args()) : nonNullAnnotated(type) ? bound.nonNull() : bound;
+            return nullableAnnotated(type) ? bound.withRoot(true, false) : nonNullAnnotated(type) ? bound.nonNull() : bound;
         }
         if (type instanceof WildcardType wildcard) {
             TypeMirror limit = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
             Shape inner = limit == null ? Shape.NONE : shapeOf(limit, bindings);
-            return nullableAnnotated(type) ? new Shape(true, inner.args()) : inner;
+            return nullableAnnotated(type) ? inner.withRoot(true, false) : inner;
         }
         List<Shape> args = new ArrayList<>();
         if (type instanceof DeclaredType declared) {
@@ -5800,6 +6118,15 @@ final class NullChecker implements TaskListener {
 
     /** Nullable upper wildcard bounds permit, rather than require, a nullable argument. */
     private static Shape nullableRequirements(TypeMirror type, Shape shape) {
+        if (type instanceof IntersectionType intersection) {
+            Map<TypeElement, List<Shape>> owners = new HashMap<>();
+            for (TypeMirror bound : intersection.getBounds()) {
+                if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                    owners.put(owner, nullableRequirements(bound, shape.view(owner)).args());
+                }
+            }
+            return new Shape(shape.nullable(), shape.fromJava(), List.of(), owners);
+        }
         if (type instanceof WildcardType wildcard) {
             if (wildcard.getSuperBound() != null) {
                 return nullableRequirements(wildcard.getSuperBound(), shape);
@@ -5819,10 +6146,19 @@ final class NullChecker implements TaskListener {
 
     /** Lower wildcards permit a nullable supertype root without changing callback input inference. */
     private static Shape lowerWildcardValues(TypeMirror type, Shape shape) {
+        if (type instanceof IntersectionType intersection) {
+            Map<TypeElement, List<Shape>> owners = new HashMap<>();
+            for (TypeMirror bound : intersection.getBounds()) {
+                if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                    owners.put(owner, lowerWildcardValues(bound, shape.view(owner)).args());
+                }
+            }
+            return new Shape(shape.nullable(), shape.fromJava(), List.of(), owners);
+        }
         if (type instanceof WildcardType wildcard) {
             if (wildcard.getSuperBound() != null) {
                 Shape bound = lowerWildcardValues(wildcard.getSuperBound(), shape);
-                return new Shape(true, bound.fromJava(), bound.args());
+                return bound.withRoot(true, bound.fromJava());
             }
             return wildcard.getExtendsBound() == null ? shape
                     : lowerWildcardValues(wildcard.getExtendsBound(), shape);
@@ -5837,6 +6173,15 @@ final class NullChecker implements TaskListener {
 
     /** The shape with `?` for the type arguments of the type that are a wildcard without a bound, as `Matcher<?>` has. */
     private static Shape openWildcards(TypeMirror type, Shape shape) {
+        if (type instanceof IntersectionType intersection) {
+            Map<TypeElement, List<Shape>> owners = new HashMap<>();
+            for (TypeMirror bound : intersection.getBounds()) {
+                if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                    owners.put(owner, openWildcards(bound, shape.view(owner)).args());
+                }
+            }
+            return new Shape(shape.nullable(), shape.fromJava(), List.of(), owners);
+        }
         if (!(type instanceof DeclaredType declared)) {
             return shape;
         }
@@ -5855,22 +6200,29 @@ final class NullChecker implements TaskListener {
      * from Java, except where its type variables stand for the type arguments of the receiver.
      */
     private static Shape shapeFromJava(TypeMirror type, Map<Element, Shape> bindings) {
-        DeclaredType primary = intersectionShapeBound(type);
-        if (primary != null) { return new Shape(nullableAnnotated(type), shapeFromJava(primary, bindings).args()); }
+        if (type instanceof IntersectionType intersection) {
+            Map<TypeElement, List<Shape>> owners = new HashMap<>();
+            for (TypeMirror bound : intersection.getBounds()) {
+                if (bound instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                    owners.put(owner, shapeFromJava(bound, bindings).args());
+                }
+            }
+            return new Shape(nullableAnnotated(type), false, List.of(), owners);
+        }
         if (type instanceof TypeVariable) {
             return shapeOf(type, bindings);
         }
         if (type instanceof WildcardType wildcard) {
             TypeMirror limit = wildcard.getExtendsBound() != null ? wildcard.getExtendsBound() : wildcard.getSuperBound();
             Shape inner = limit == null ? Shape.NONE : shapeFromJava(limit, bindings);
-            return nullableAnnotated(type) ? new Shape(true, inner.fromJava(), inner.args()) : inner;
+            return nullableAnnotated(type) ? inner.withRoot(true, inner.fromJava()) : inner;
         }
         List<? extends TypeMirror> parts = type instanceof DeclaredType declared ? declared.getTypeArguments()
                 : type instanceof ArrayType array ? List.of(array.getComponentType()) : List.of();
         List<Shape> args = new ArrayList<>();
         for (TypeMirror part : parts) {
             Shape inner = shapeFromJava(part, bindings);
-            args.add(standsForVariable(part) ? inner : new Shape(inner.nullable(), true, inner.args()));
+            args.add(standsForVariable(part) ? inner : inner.withRoot(inner.nullable(), true));
         }
         return new Shape(nullableAnnotated(type), args);
     }

@@ -19,6 +19,124 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void intersectionShapesKeepEachGenericOwner(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign; import java.util.*; import java.util.function.*; import org.jspecify.annotations.*; @NullMarked public class Probe {
+                 public static Function<@Nullable String,String> nullable() { return x -> "safe"; }
+                 public static Function<String,String> strict() { return x -> x.trim(); }
+                 public static <T extends @Nullable Object> T id(T value) { return value; }
+                 public interface Carrier<T> { T value(); }
+                 public static class DualLeft<A,B> implements Carrier<A>, Supplier<B> { A a; B b; public DualLeft(A a,B b) {this.a=a;this.b=b;} public A value(){return a;} public B get(){return b;} }
+                 public static class DualRight<A,B> implements Carrier<A>, Supplier<B> { A a; B b; public DualRight(A a,B b) {this.a=a;this.b=b;} public A value(){return a;} public B get(){return b;} }
+                 public static DualLeft<List<@Nullable String>,List<String>> leftMaybe() {return new DualLeft<>(Arrays.asList((String)null),List.of("safe"));}
+                 public static DualRight<List<@Nullable String>,List<String>> rightMaybe() {return new DualRight<>(Arrays.asList((String)null),List.of("safe"));}
+                 public static DualLeft<List<String>,List<String>> leftSafe() {return new DualLeft<>(List.of("safe"),List.of("safe"));}
+                 public static DualRight<List<String>,List<String>> rightSafe() {return new DualRight<>(List.of("safe"),List.of("safe"));}
+                 public static String takeCarrier(Carrier<List<String>> c){return c.value().getFirst().trim();}
+                 @NullUnmarked public static class Cell<T> { public T value; public Cell(T x){value=x;} public void set(T x){value=x;} public static <T> void put(Cell<T> cell,T value){cell.value=value;} }
+                 public static <T> Cell<T> cell(T x){return new Cell<>(x);}
+                 public static <T> T pick(T first,T second){return second;}
+                 public static <T> void replace(Cell<T> cell,Supplier<T> factory){cell.value=factory.get();}
+                 public static String takeSupplier(Supplier<List<String>> value){return value.get().getFirst().trim();}
+                 public static DualLeft<List<String>,List<@Nullable String>> leftOtherMaybe(){return new DualLeft<>(List.of("safe"),Arrays.asList((String)null));}
+                 public static DualRight<List<String>,List<@Nullable String>> rightOtherMaybe(){return new DualRight<>(List.of("safe"),Arrays.asList((String)null));}
+                 public static DualLeft<Function<@Nullable String,String>,List<String>> leftInputNullable(){return new DualLeft<>(nullable(),List.of("safe"));}
+                 public static DualRight<Function<@Nullable String,String>,List<String>> rightInputNullable(){return new DualRight<>(nullable(),List.of("safe"));}
+                 public static DualLeft<Function<String,String>,List<String>> leftInputStrict(){return new DualLeft<>(strict(),List.of("safe"));}
+                 public static DualRight<Function<String,String>,List<String>> rightInputStrict(){return new DualRight<>(strict(),List.of("safe"));}
+                 @NullUnmarked public static DualLeft<List<String>,List<String>> unknownLeft(){return leftSafe();}
+                 @NullUnmarked public static DualRight<List<String>,List<String>> unknownRight(){return rightSafe();}
+                 @NullUnmarked public static class ListCell<T> { public List<T> values; public ListCell(T value){values=List.of(value);} }
+                 public static <T> ListCell<T> listCell(T value){return new ListCell<>(value);}
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"safe_Carrier", "ok", "val value = if (flag) Probe.leftSafe() else Probe.rightSafe(); return Probe.takeCarrier(value)"},
+                new String[] {"safe_Supplier", "ok", "val value = if (flag) Probe.leftSafe() else Probe.rightSafe(); return Probe.takeSupplier(value)"},
+                new String[] {"carrier_Carrier", "error", "val value = if (flag) Probe.leftMaybe() else Probe.rightMaybe(); return Probe.takeCarrier(value)"},
+                new String[] {"carrier_Supplier", "ok", "val value = if (flag) Probe.leftMaybe() else Probe.rightMaybe(); return Probe.takeSupplier(value)"},
+                new String[] {"supplier_Carrier", "ok", "val value = if (flag) Probe.leftOtherMaybe() else Probe.rightOtherMaybe(); return Probe.takeCarrier(value)"},
+                new String[] {"supplier_Supplier", "error", "val value = if (flag) Probe.leftOtherMaybe() else Probe.rightOtherMaybe(); return Probe.takeSupplier(value)"},
+                new String[] {"reverse_carrier", "error", "val value = if (flag) Probe.rightMaybe() else Probe.leftMaybe(); return Probe.takeCarrier(value)"},
+                new String[] {"alias_bad", "error", "val value = if (flag) Probe.leftMaybe() else Probe.rightMaybe(); val alias = value; return Probe.takeCarrier(alias!!)"},
+                new String[] {"identity_bad", "error", "val value = Probe.id(if (flag) Probe.leftMaybe() else Probe.rightMaybe()); return Probe.takeCarrier(value)"},
+                new String[] {"identity_safe_owner", "ok", "val value = Probe.id(if (flag) Probe.leftMaybe() else Probe.rightMaybe()); return Probe.takeSupplier(value)"},
+                new String[] {"list_bad", "error", "val values = java.util.List.of(if (flag) Probe.leftMaybe() else Probe.rightMaybe()); return Probe.takeCarrier(values.getFirst()!!)"},
+                new String[] {"list_safe_owner", "ok", "val values = java.util.List.of(if (flag) Probe.leftMaybe() else Probe.rightMaybe()); return Probe.takeSupplier(values.getFirst()!!)"},
+                new String[] {"reassign_bad", "error", "var value = if (flag) Probe.leftSafe() else Probe.rightSafe(); value = Probe.leftMaybe(); return Probe.takeCarrier(value)"},
+                new String[] {"reassign_safe_owner", "supplemental_ok", "var value = if (flag) Probe.leftSafe() else Probe.rightSafe(); value = Probe.leftMaybe(); return Probe.takeSupplier(value)"},
+                new String[] {"field_store_bad", "error", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); cell.value = Probe.leftMaybe(); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"method_store_bad", "error", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); cell.set(Probe.leftMaybe()); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"pick_store_bad", "error", "val value = Probe.pick(if (flag) Probe.leftSafe() else Probe.rightSafe(), Probe.leftMaybe()); return Probe.takeCarrier(value)"},
+                new String[] {"callback_store_bad", "error", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); Probe.replace(cell, { Probe.leftMaybe() }); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"field_store_safe", "ok", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); cell.value = Probe.leftSafe(); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"method_store_safe", "ok", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); cell.set(Probe.leftSafe()); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"pick_store_safe", "ok", "val value = Probe.pick(if (flag) Probe.leftSafe() else Probe.rightSafe(), Probe.leftSafe()); return Probe.takeCarrier(value)"},
+                new String[] {"callback_store_safe", "ok", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); Probe.replace(cell, { Probe.leftSafe() }); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"nested_field_bad", "error", "val cell = Probe.listCell(if (flag) Probe.leftSafe() else Probe.rightSafe()); cell.values = java.util.List.of(Probe.leftMaybe()); return Probe.takeCarrier(cell.values!!.getFirst()!!)"},
+                new String[] {"nested_field_safe", "ok", "val cell = Probe.listCell(if (flag) Probe.leftSafe() else Probe.rightSafe()); cell.values = java.util.List.of(Probe.leftSafe()); return Probe.takeCarrier(cell.values!!.getFirst()!!)"},
+                new String[] {"generic_put_bad", "error", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); Probe.Cell.put(cell, Probe.leftMaybe()); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"generic_put_safe", "ok", "val cell = Probe.cell(if (flag) Probe.leftSafe() else Probe.rightSafe()); Probe.Cell.put(cell, Probe.leftSafe()); return Probe.takeCarrier(cell.value!!)"},
+                new String[] {"input_narrowing_bad", "error", "var value = if (flag) Probe.leftInputNullable() else Probe.rightInputNullable(); value = Probe.leftInputStrict(); return \"safe\""},
+                new String[] {"input_widening_bad", "error", "var value = if (flag) Probe.leftInputStrict() else Probe.rightInputStrict(); value = Probe.leftInputNullable(); return \"safe\""},
+                new String[] {"input_same_safe", "ok", "var value = if (flag) Probe.leftInputNullable() else Probe.rightInputNullable(); value = Probe.leftInputNullable(); return \"safe\""},
+                new String[] {"frozen_alias_False_False", "error", "val original = if (flag) Probe.leftInputNullable() else Probe.rightInputNullable(); var copied = original; copied = Probe.leftInputStrict(); return \"safe\""},
+                new String[] {"frozen_alias_False_True", "ok", "val original = if (flag) Probe.leftInputNullable() else Probe.rightInputNullable(); var copied = original; copied = Probe.leftInputNullable(); return \"safe\""},
+                new String[] {"frozen_alias_True_False", "error", "val original = if (flag) Probe.leftInputNullable() else Probe.rightInputNullable(); var copied = original!!; copied = Probe.leftInputStrict(); return \"safe\""},
+                new String[] {"frozen_alias_True_True", "ok", "val original = if (flag) Probe.leftInputNullable() else Probe.rightInputNullable(); var copied = original!!; copied = Probe.leftInputNullable(); return \"safe\""},
+                new String[] {"frozen_concrete_alias_False", "error", "val left = Probe.leftInputNullable(); val right = Probe.rightInputNullable(); var value = if (flag) left else right; value = Probe.leftInputStrict(); return \"safe\""},
+                new String[] {"frozen_concrete_alias_True", "ok", "val left = Probe.leftInputNullable(); val right = Probe.rightInputNullable(); var value = if (flag) left else right; value = Probe.leftInputNullable(); return \"safe\""},
+                new String[] {"unknown_child_control", "source_ok", "val value = (if (flag) Probe.unknownLeft() else Probe.unknownRight())!!; return Probe.takeCarrier(value)"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.List\nimport java.util.function.Function\nimport java.util.function.Supplier\nfn take(cb: Function<String?,String>) -> String = cb.apply(null)!!\nfn takeStrict(cb: Function<String,String>) -> String = cb.apply(\"safe\")!!\nfn takeStrings(values: List<String>) -> String = values.getFirst().trim()\nfn takeMaybeStrings(values: List<String?>) -> String = values.getFirst() ?: \"safe\"\nfn consumeMaybe(cb: Supplier<String?>) -> String = cb.get() ?: \"safe\"\nfn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    if (result.success() != (test[1].equals("ok") || test[1].equals("supplemental_ok") && !nullAway || test[1].equals("source_ok") && !binary)) { failures.add(label + ": " + result.diagnostics()); }
+                    if (!(test[1].equals("ok") || test[1].equals("supplemental_ok") && !nullAway || test[1].equals("source_ok") && !binary) && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")
+                                    || test[0].equals("null_context_bad") && nullAway
+                                    && d.code().name().equals("JAVAC") && d.message().contains("nullability")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success() && (test[1].equals("ok") || test[1].equals("supplemental_ok") || test[1].equals("source_ok"))) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void conditionalShapesProjectNestedGenericOwners(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");
