@@ -2878,3 +2878,72 @@ including the material provenance finding and its correction, the independent
 finding remains in scope. MkDocs strict and git diff checks passed after the
 final notes; the independent completion review is retained with the round's
 local evidence before commit.
+
+
+## Round 119: nullable data-result roots in callback bounds
+
+The preceding result check admitted only scalar declared layouts. Independent
+Astra probes reproduced sixteen accepted builds that dereferenced a null List,
+object array or primitive array returned by a method-owned F callback. The
+parameterized typed-local case failed in all four source/JAR and
+NullAway/supplemental combinations; direct and dependent generic cases had
+some existing conservative input refusals.
+
+The result-layout predicate now admits declared types with arguments and arrays.
+The negative proof still compares only the result root's nullable flag with a
+known non-null target. It neither grants nor compares element contracts. A
+non-null `List<@Nullable String>` and `@Nullable String[]` therefore retain their
+existing behavior, while `String @Nullable []` and `int @Nullable []` cannot
+satisfy a non-null array-result boundary. The Java fixtures preserve actual
+classfile annotation paths for both array positions.
+
+The existing NONE proof identity, argument/receiver/written F authority,
+bound-to-target projection, subtype SAM override protection, known-result
+provenance and branch/alias handling remain unchanged. Positive input recovery,
+ordinary value shapes and binary functional-return guards are unchanged. An
+explicit functional result in the nominal layout still declines the data-root
+path. This is not a complete higher-order check: nominal functional detection
+does not recursively resolve every type-variable bound, and no callable element
+contract is inferred or validated by the root-only rejection.
+
+The new matrix covers 32 scenarios and 128 source/JAR/default/supplemental
+builds, including typed stores, properties, reassignment, conditional and asserted
+values, generic elements, inherited SAMs, nullable element controls, primitive
+arrays, Supplier<List<String>>, explicit witnesses, argument-bound F, and
+unmarked/explicit/written target-result provenance. Every accepted build executes
+both branch flags with exact expected output. Four known-safe JAR supplemental
+cells may reject with nullness diagnostics or compile and execute safely;
+mandatory accepted cells still have to compile.
+
+Claude Code is unavailable; the user-authorized independent advisor is direct
+Astra. Its 72-cell baseline/candidate comparison found exactly sixteen
+compile-to-NPE cells replaced by the specific nullable-result-root diagnostic.
+The other 56 outcomes were unchanged: the candidate had forty rejections,
+thirty safe executions and two deferred unmarked explicit-result/source NPEs.
+Those two existing cases bypass the concrete checker and are not claimed fixed
+or counted as safe. Eight additional unmarked-root-assertion and typed
+argument-bound F controls compiled and executed safely before and after. No
+safe case regressed and no acceptance was widened. Initial test expectations
+for the four conservative cells were corrected without broadening production
+behavior. Final suite and artifact validation follow below.
+
+
+Final local `check` passed all 111 tasks in 9m57s (42 executed, 69 up-to-date):
+69 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round119-retained-applications-final`,
+as did 424 callback inputs under `round119-callbacks-final` and the retained
+28-cell direct-consumer audit under `round119-direct-callbacks-final` (six safe
+executions, sixteen strict rejections and six conservative refusals). All 33
+installDist files match immutable `round119-cli-v1-candidate` by SHA-256. No
+hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `6cb19ad3f5b1b96c7a9d51b5a9fa222e993618b1`,
+compiler SHA-256 `553c5e0ee628e0d7d8543f896be52fd4e485495971a85348a8e951b5a0be1ccb`
+and test SHA-256 `9b16c0ed88b229d3bef09f1741b0cc54ee243c50ece9e799b2805dc00c8ec661`,
+including all eighty independent comparisons, unchanged deferred cases, final
+suite evidence, audited CLI hashes and complete distribution identity. No
+material finding remains in scope. MkDocs strict and git diff checks passed
+after the final notes; the independent completion review is retained with the
+round's local evidence before commit.
