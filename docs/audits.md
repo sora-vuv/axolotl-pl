@@ -2644,3 +2644,50 @@ baseline/candidate probes, full-suite reports and complete distribution identity
 Both material candidate findings were addressed; none remains in scope. The
 supplemental source-root limitation is recorded separately. MkDocs strict build
 passed after these final notes.
+
+## Round 116: retained direct Java callback boundary audit
+
+A direct Java consumer accepts a nullable-input callback and calls it with null.
+Astra investigated whether a strict callback produced through generic arrays
+could acquire the consumer's nullable permission without a conditional or local
+assignment. That unsafe hypothesis did not reproduce: all sixteen closed and
+dependent String/array negatives reject with AXL102 in source/JAR and both modes.
+No compiler or runtime correction was justified by this evidence.
+
+Of twelve positive cells, six nullable-array cases compile and print `safe`;
+two binary supplemental array cells and four dependent String cells remain
+conservatively rejected. All twelve positive outcomes match the preserved
+round-114 distribution, so they are not round-115 regressions.
+
+The cases now have a portable retained harness, `audits/direct_callbacks.py`,
+with minimal Java fixtures under `audits/direct-callbacks`. It requires a real
+annotated JAR separate from source inputs, nullness diagnostics rather than an
+arbitrary compilation failure, and exact successful runtime output for every
+accepted cell. Six supported cells must stay accepted. Conservative positive
+cells may become accepted only if their runtime also succeeds, avoiding a test
+that permanently requires a known false rejection.
+
+Setup, javac/JAR, CLI compilation and runtime failures have separate commands,
+logs and results in evidence.json. Fixture/class/JAR/CLI hashes and javap type
+annotation metadata are retained; installed CLI hashes are compared before and
+after the run. The audit checks these direct consumers and instantiations,
+not arbitrary callback aliasing, a complete replacement for NullAway or compiler
+performance. The compiler/runtime sources and public descriptors are unchanged.
+
+Claude Code is unavailable; this round uses the user-authorized direct Astra
+advisor. It reviewed exact runner SHA-256
+`5453ba8b63f155351685354cab7207a276169dae55bcbc604e046bda94080ac5`
+and both Java fixtures, then independently reproduced 28 builds, sixteen strict
+rejections, six successful runtimes and six conservative rejections. Its eleven
+separate synthetic classifier checks covered acceptance of future conservative
+positives, unintended negative acceptance, unrelated/unformatted diagnostics,
+wrong exit codes, compiler crash markers, runtime failure/output mismatch,
+setup failure and timeout. All produced their expected audit outcome.
+
+The retained final runner passed against installed round-115 CLI `23a95edb` in
+`round116-direct-callbacks-final`, with the same 28/16/6/6 results and unchanged
+33-file CLI hashes. MkDocs strict and git diff checks passed. Compiler/runtime
+sources did not change, so the already successful round-115 full check and
+application/callback results were not rerun for this audit-only change. No
+hosted CI result is claimed. Direct Astra approved the script and fixtures;
+no material finding remains in scope.

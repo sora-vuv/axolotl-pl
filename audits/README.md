@@ -199,3 +199,36 @@ workers must be virtual threads, and their executor is closed. Commands, JDK
 identity, source/CLI hashes, expected output and actual logs stay in the output
 directory. This checks the listed callback paths and input corpus, not arbitrary
 async scheduling, cancellation, timeouts or a complete replacement for NullAway.
+
+## Direct Java callback consumers (round 116)
+
+```sh
+python3 audits/direct_callbacks.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl \
+  --output-dir build/audits/direct-callbacks
+```
+
+Use a full JDK 21 or newer, an installed CLI containing its ordinary JSpecify
+jar, and a new output directory. No Gradle invocation or network service is
+required. The retained Java fixtures declare closed/dependent generic callback
+bounds over String and nullable/non-null array inputs. Their Java consumers
+invoke the callback with null. Unchecked fixture casts isolate the declaration
+contracts; the exercised instantiations use Function, not arbitrary subclasses.
+
+Seven cases produce 28 independent source/JAR and default/supplemental builds.
+All sixteen strict callbacks must be rejected with only AXL102/AXL104 errors.
+All six currently supported nullable-array cells must compile and execute with
+exact `safe` output. Six conservative positives (binary/supplemental arrays and
+the dependent String case) may either reject with those nullness diagnostics or
+compile and execute safely. Thus future valid acceptance is permitted without
+turning a setup failure, unrelated diagnostic or runtime failure into a pass.
+Every accepted cell is executed, including newly accepted conservative cases.
+
+The script compiles an actual annotated JAR separately from source-mode inputs,
+retains javap metadata, and records setup/JAR/CLI/wrapper/runtime command results
+and logs in `evidence.json`. It hashes fixtures, generated classes, the JAR and
+all installed CLI files, and compares their hashes before and after the
+run. A deliberately invalid callback can never pass merely because it compiles.
+On round 115 the summary is 28 builds, 16 strict rejections, 6 successful safe
+executions and 6 conservative rejections. This is a selected generic-bound
+interop audit, not a replacement for NullAway or an exhaustive callback proof.
