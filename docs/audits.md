@@ -3991,3 +3991,107 @@ strict MkDocs and git diff checks pass. Direct Astra's completion review pins
 the final runner, both fixtures and all three documentation files and records
 no material finding within this standalone replay's scope. No new compiler fix,
 full Gradle run or hosted CI result is claimed in this round.
+
+## Round 134: constructor-bound bare T array stores
+
+The explicit component check left a reproduced generic boundary: after
+`val p = Probe<String>(...)`, storing nullable elements into the Java field
+`T[] bare` could compile in all four source/JAR/default/supplemental modes and
+fail on a later non-null String read. The field has no explicit NonNull
+component annotation, but the written receiver instantiation fixes T to a
+non-null String. A missing Shape slot alone is not proof: NONE can also mean
+an unknown Java layout or an omitted argument.
+
+The array assignment check now recognizes a narrowly sourced bare class-T
+promise. The type parameter must belong to the field's exact declaring class.
+A direct constructor must have a written type argument at that slot, an exact
+owner match, a declared reference actual argument and no Nullable qualifier.
+Stable inferred local aliases may trace back to that constructor, including
+successful root assertions; receiver reference reassignment prevents that
+trace. Mutating a field of the receiver does not erase the receiver's type
+argument. There is no inference from ordinary Java factories, raw/diamond
+arguments, subclass bindings, open/captured/array actual arguments, explicitly
+typed locals or conditional receiver origins. Those need separate authority
+models rather than interpreting NONE as non-null.
+
+The first candidate followed root assertions through an erased raw receiver
+view and then reused the older constructor's String argument. Astra reproduced
+six newly refused raw-view cells and four raw-to-typed round-trip cells. The
+final predicate vetoes a missing, open, nullable or Java-unknown argument at
+every recursive hop before tracing provenance. Only parentheses are transparent:
+global value unwrapping also strips Java casts and type witnesses, which are
+not constructor authority in this path. Typed/witnessed views cannot resurrect
+an argument erased by an intermediate raw view. The tracked matrix retains
+raw-wrapper and raw-round-trip controls. These are corrections to the candidate,
+not new fixes relative to the published baseline.
+A further valid-source challenge used unqualified
+`Nulls.inferred<Probe>(...).value()` and exposed six analogous second-candidate
+refusals (four raw views and two supplemental nullable views). Parentheses-only
+tracing restores all six; two nullable default cells retain their earlier type
+mismatch. Axolotl source cast syntax is unsupported: eight cast parser controls
+are excluded rather than counted as behavioral proof. The unqualified direct
+witness now has a permanent regression row. An initial full check was canceled
+before this test addition; only the subsequent final full check is used below.
+
+Explicit Nullable on the declared T use still overrides a non-null constructor
+binding; explicit NonNull still excludes null for a nullable actual binding.
+The target-directed ARRAY walk and primitive exclusions are unchanged, and
+nothing enters the generic/callback arguments or array layout hidden inside T.
+This does not enforce full mutable-array invariance or repair unknown RHS
+provenance, implicit Java defaults, all receiver expressions or alias mutation.
+
+The tracked matrix has twenty-three scenarios and ninety-two four-mode builds. It covers
+direct construction, stable variables, alias chains, assertions,
+Objects.requireNonNull, field mutation, nullable bindings, non-null RHS values
+and explicit qualifier overrides. Retained factory, typed-local, reassigned,
+conditional, diamond and inherited receiver cases return after their write;
+their admitted executions demonstrate unchanged behavior for those particular
+programs, not safety of future reads. Every final admitted cell executes both
+flag values. New negatives require the array-field write-specific AXL102
+rather than relying on a later read barrier. The final 92-build focused matrix passed in 39s with the corrected receiver-view guards.
+
+Direct Astra independently reproduced the original four NPE cells, challenged
+missing-slot and Java-supertype authority, reviewed the production predicate and
+tracked matrix, and replayed 104 exact-source paired cells. Baseline ten
+refusals, eighty-four safe executions and ten NPEs become thirty-four refusals,
+sixty-four safe executions and six unchanged NPEs. Four original NPE admissions
+close. Twenty additional guarded/unused-read programs now reject because their
+writes violate the known non-null constructor binding, even though their old
+observed execution avoided a null dereference; these are intended contract
+rejections, not NPE-derived fixes. All sixty-four ordinary safe controls remain
+safe, and there is no new admission or NPE. The six retained NPEs in this
+selection are unknown RHS compatibility and implicit marked-default boundaries;
+other previously documented alias-mutation limits remain outside this change.
+
+Final independent verification covers 148 source-valid paired cells, including
+the 104 primary and 44 additional boundary controls. Baseline 26 refusals,
+112 safe executions and ten NPEs become fifty refusals, ninety-two safe
+executions and six unchanged NPEs. This includes the four intended NPE closures
+and twenty intended constructor-contract refusals, with no new admission or
+NPE. All ten first-candidate raw regressions and six second-candidate witness
+regressions are restored to baseline behavior. Paired Axl sources and fixture
+class bytes match across compiler phases; all admitted cells execute. Fifty-nine comparable emitted
+source-fixture class sets also match. The eight unsupported-cast parser cells
+are excluded. No remaining production correctness blocker was found within
+this constructor-origin scope.
+
+The subsequent final local `check` passed all 111 tasks in 17m34s (40 executed,
+71 up-to-date). All thirteen backend suites have zero failures or errors,
+including 81 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests
+and eleven JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations,
+Gradle TestKit, Maven and configured library ports passed. The earlier canceled
+run is not a full-check result. All eight applications and 424 typed callback
+inputs passed. Retained field (104: fifty safe, fifty strict, four conservative),
+direct (28: six safe, sixteen strict, six conservative), wildcard (36: nineteen
+safe, three recognized result-root refusals, eight prior input refusals, six
+separate external unchecked-contract NPE observations) and array-store (104:
+fifty-six safe, forty-eight strict) audits passed with their existing policies.
+
+The installed CLI matches all 33 files of immutable
+`round134-cli-v3-candidate` by SHA-256. Strict MkDocs, git diff checks and direct
+Astra's completion review cover the exact final production, test and two
+documentation files, completed full check, 148 valid paired cases, restored
+candidate regressions and retained audits. Claude Code and the local advisor
+transport remain unavailable; direct Astra is the authorized fallback.
+No material finding remains within the constructor-origin authority scope.
+No hosted CI result or general receiver/array soundness claim is made.

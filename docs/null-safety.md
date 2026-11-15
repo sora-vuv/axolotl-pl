@@ -115,12 +115,23 @@ component roots: a nullable element or inner row cannot be stored where that
 array level explicitly requires non-null. The check follows the target's array
 levels and stops at its leaf, so storing String[] objects in Object[] does not
 impose a contract on the Strings inside those objects. Nullable has priority
-if both qualifiers appear. Bare/implicit target components and unknown child
+if both qualifiers appear. Other bare/implicit target components and unknown child
 provenance keep their existing checking paths. This does not enforce full
 mutable-array invariance or prevent every unsafe alias mutation; see the
 [array-store audit](audits.md#round-132-explicit-non-null-array-field-stores).
 The [standalone store replay](audits.md#round-133-reproducible-array-field-store-audit)
 checks source and actual-JAR declarations in both modes without running Gradle.
+
+A bare class-owned `T[]` field can also require non-null elements when its
+receiver comes from a constructor with an explicitly written non-null type
+argument, such as `Probe<String>(...)`. Stable inferred local aliases retain
+that promise; each alias/assertion must still have the same closed non-null
+receiver argument. A raw intermediate cannot lend its erased argument to a
+later typed view. Nullable T uses and nullable constructor type arguments remain
+nullable. Factories, typed locals, reassigned or conditional receivers,
+subclasses, diamond/open arguments and type witnesses keep their prior paths.
+See the [constructor-bound store audit](audits.md#round-134-constructor-bound-bare-t-array-stores)
+for the intentionally narrow authority boundary and remaining limitations.
 
 Binary array fields also retain explicit `@Nullable` qualifiers along array
 levels and at the element root. This negative evidence follows ordinary generic

@@ -823,7 +823,7 @@ final class NullChecker implements TaskListener {
                     reportValue(assignment.getExpression(), assignment.getExpression(), false,
                             ", but Java field `" + field.getSimpleName() + "` requires a non-null value");
                 }
-                checkArrayFieldAssignment(field, assignment.getExpression());
+                checkArrayFieldAssignment(field, assignment.getVariable(), assignment.getExpression());
             }
             if (inferredLocals.contains(target) && initialShapes.containsKey(target)) {
                 checkFrozenAssignment(assignment.getExpression(), target);
@@ -5236,8 +5236,8 @@ final class NullChecker implements TaskListener {
             return strict && PlatformValues.isPlatform(element, trusted, elements) ? Origin.PLATFORM : Origin.NONE;
         }
 
-        /** Preserve explicit non-null array components without inferring promises for bare Java types. */
-        private void checkArrayFieldAssignment(VariableElement field, ExpressionTree value) {
+        /** Preserve explicit component promises and known constructor-bound class arguments. */
+        private void checkArrayFieldAssignment(VariableElement field, ExpressionTree destination, ExpressionTree value) {
             if (!(field.asType() instanceof ArrayType) || !(typeOf(value) instanceof ArrayType)) { return; }
             TypeMirror target = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
             Shape given = shape(value);
@@ -5245,13 +5245,50 @@ final class NullChecker implements TaskListener {
                 target = array.getComponentType();
                 given = given.arg(0);
                 if (!target.getKind().isPrimitive() && !nullableAnnotated(target)
-                        && nonNullAnnotated(target) && given.nullable()) {
+                        && (nonNullAnnotated(target) || target instanceof TypeVariable variable
+                            && constructorArrayArgument(field, destination, variable)) && given.nullable()) {
                     report(value, Origin.HIDDEN, false,
                             "an array element may be null, but Java field `" + field.getSimpleName()
                             + "` requires a non-null element at this array level");
                     return;
                 }
             }
+        }
+
+        /** A bare class T takes a non-null promise only from an explicit constructor type argument. */
+        private boolean constructorArrayArgument(VariableElement field, ExpressionTree destination, TypeVariable variable) {
+            if (!(destination instanceof MemberSelectTree select)
+                    || !(variable.asElement() instanceof TypeParameterElement parameter)
+                    || !(parameter.getGenericElement() instanceof TypeElement owner)
+                    || !owner.equals(field.getEnclosingElement())) { return false; }
+            int index = owner.getTypeParameters().indexOf(parameter);
+            return index >= 0 && constructorArrayArgument(select.getExpression(), owner, index, new HashSet<>());
+        }
+
+        private boolean constructorArrayArgument(ExpressionTree expression, TypeElement owner, int index, Set<Element> seen) {
+            ExpressionTree receiver = expression;
+            while (receiver instanceof ParenthesizedTree parenthesized) { receiver = parenthesized.getExpression(); }
+            // Every alias/assertion must retain the closed view: a raw intermediate
+            // cannot lend its earlier constructor argument to a later typed view.
+            if (!(typeOf(receiver) instanceof DeclaredType actual) || !actual.asElement().equals(owner)
+                    || index >= actual.getTypeArguments().size()
+                    || !(actual.getTypeArguments().get(index) instanceof DeclaredType argument)
+                    || nullableAnnotated(argument)) { return false; }
+            Shape observed = shapeAs(shape(receiver), typeOf(receiver), owner).arg(index);
+            if (observed.nullable() || observed.fromJava()) { return false; }
+            if (receiver instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
+                    && isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                return constructorArrayArgument(call.getArguments().getFirst(), owner, index, seen);
+            }
+            Element local = element(receiver);
+            if (receiver instanceof IdentifierTree && inferredLocals.contains(local) && !reassigned.contains(local)
+                    && initializers.containsKey(local) && seen.add(local)) {
+                return constructorArrayArgument(initializers.get(local), owner, index, seen);
+            }
+            return receiver instanceof NewClassTree created
+                    && created.getIdentifier() instanceof ParameterizedTypeTree written
+                    && index < written.getTypeArguments().size()
+                    && !annotatedNullable(written.getTypeArguments().get(index));
         }
 
         /** Field root contracts do not grant permissions to the field's nested types. */
