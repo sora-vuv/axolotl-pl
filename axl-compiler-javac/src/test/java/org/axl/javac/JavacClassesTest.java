@@ -130,6 +130,41 @@ class JavacClassesTest {
     }
 
     @Test
+    void callbackMetadataFallsBackWithoutCompilerExports(@TempDir Path tmp) throws Exception {
+        var entries = new java.util.ArrayList<Path>(RuntimeClasspath.entries());
+        entries.add(Path.of(JavacClasses.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+        entries.add(Path.of(JavaClasses.class.getProtectionDomain().getCodeSource().getLocation().toURI()));
+        String cp = String.join(java.io.File.pathSeparator, entries.stream().map(Path::toString).toList());
+        Path source = tmp.resolve("NoExports.java");
+        Files.writeString(source, """
+                import org.axl.javac.JavacClasses;
+                import java.util.List;
+                public class NoExports {
+                    public static void main(String[] args) throws Exception {
+                        try (var classes = new JavacClasses(List.of(), List.of())) {
+                            System.out.println(classes.lambdaResultTypeParameters(
+                                "java.util.concurrent.CompletableFuture", "thenApply", 1, 0, 1, 1));
+                        }
+                    }
+                }
+                """);
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", tmp.toString(), source.toString()));
+        String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+        ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", executable).toString(),
+                "-cp", tmp + java.io.File.pathSeparator + cp, "NoExports").redirectErrorStream(true);
+        builder.environment().remove("JAVA_TOOL_OPTIONS");
+        builder.environment().remove("JDK_JAVA_OPTIONS");
+        Process process = builder.start();
+        try {
+            assertTrue(process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS), "metadata query timed out");
+            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(0, process.exitValue(), output);
+            assertEquals("[0]", output.strip());
+        } finally { process.destroyForcibly(); }
+    }
+
+    @Test
     void readsWrittenMethodVariablesReturnedByCallbacks() throws Exception {
         try (var classes = new JavacClasses(List.of(), List.of())) {
             String futures = "java.util.concurrent.CompletableFuture";
@@ -161,6 +196,10 @@ class JavacClassesTest {
                 @Target({ElementType.TYPE_USE, ElementType.METHOD}) @interface Nullable {}
                 public class Callbacks {
                  public interface Child<T> extends Supplier<T> {}
+                 public interface NullableChild<T> extends Supplier<@Nullable T> {}
+                 public interface Deep<T> extends NullableChild<T> {}
+                 public static <R> R nullableChild(NullableChild<R> source) { throw new UnsupportedOperationException(); }
+                 public static <R> R deep(Deep<R> source) { throw new UnsupportedOperationException(); }
                  public interface Maybe<T> { @Nullable T get(); }
                  public static <R> R child(Child<R> f) { return f.get(); }
                  public static <R> R maybe(Maybe<R> f) { return f.get(); }
@@ -171,6 +210,8 @@ class JavacClassesTest {
                 """);
         try (var classes = new JavacClasses(List.of(), List.of(tmp))) {
             assertEquals(List.of(0), classes.lambdaResultTypeParameters("sample.Callbacks", "child", 1, 0, 0, 1));
+            assertEquals(List.of(-1), classes.lambdaResultTypeParameters("sample.Callbacks", "nullableChild", 1, 0, 0, 1));
+            assertEquals(List.of(-1), classes.lambdaResultTypeParameters("sample.Callbacks", "deep", 1, 0, 0, 1));
             assertEquals(List.of(-1), classes.lambdaResultTypeParameters("sample.Callbacks", "maybe", 1, 0, 0, 1));
             assertEquals(List.of(-1), classes.lambdaResultTypeParameters("sample.Callbacks", "nullable", 1, 0, 0, 1));
             assertEquals(List.of(-1, 0), classes.lambdaResultTypeParameters("sample.Callbacks", "overloaded", 1, 0, 0, 1).stream().sorted().toList());

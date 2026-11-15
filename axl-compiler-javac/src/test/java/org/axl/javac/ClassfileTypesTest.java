@@ -1,6 +1,7 @@
 package org.axl.javac;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.sun.source.util.JavacTask;
 import java.nio.file.Files;
@@ -37,6 +38,7 @@ class ClassfileTypesTest {
                     public static @NonNull String @Nullable [] @NonNull [] arrays() { return null; }
                     public static @NonNull List<@Nullable ? extends @NonNull List<@Nullable String>> wild() { return null; }
                     public @Nullable Layouts<@NonNull String>.@NonNull Inner<@Nullable String> owner() { return null; }
+                    public @Tag Layouts.@NonNull Inner rawOwner() { return null; }
                     public static <T extends @Nullable Object> @Tag @NonNull T variable(@Tag @Nullable T value) { return null; }
                     public static <T extends @NonNull Runnable & @Tag @Nullable Comparable<@Nullable T>> T bounds() { return null; }
                     public static void params(@NonNull List<@Nullable String> value, @Tag @Nullable String @NonNull [] other) {}
@@ -101,6 +103,9 @@ class ClassfileTypesTest {
             DeclaredType owner = (DeclaredType) member.getEnclosingType();
             assertQualifiers(owner, "Nullable");
             assertQualifiers(owner.getTypeArguments().getFirst(), "NonNull");
+            DeclaredType rawOwner = (DeclaredType) ClassfileTypes.returned(methods.get("rawOwner"), types);
+            assertQualifiers(rawOwner, "NonNull");
+            assertQualifiers(rawOwner.getEnclosingType(), "Tag");
             assertQualifiers(ClassfileTypes.returned(methods.get("variable"), types), "Tag", "NonNull");
             assertQualifiers(ClassfileTypes.parameter(methods.get("variable"), 0, types), "Tag", "Nullable");
             var bounds = ClassfileTypes.bounds(methods.get("bounds").getTypeParameters().getFirst(), types);
@@ -115,6 +120,90 @@ class ClassfileTypesTest {
             ArrayType other = (ArrayType) ClassfileTypes.parameter(methods.get("params"), 1, types);
             assertQualifiers(other, "NonNull");
             assertQualifiers(other.getComponentType(), "Tag", "Nullable");
+        }
+    }
+
+    @Test
+    void restoredSupertypesKeepIndicesReplacementRootsAndOriginalSymbols(@TempDir Path tmp) throws Exception {
+        Path source = tmp.resolve("Projections.java");
+        Files.writeString(source, """
+                package binary;
+                import java.util.*;
+                import java.lang.annotation.*;
+                import org.jspecify.annotations.*;
+                public class Projections {
+                    @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.CLASS) public @interface Tag {}
+                    public static class Parent<X> {}
+                    public interface First<X> {}
+                    public interface Second<X> {}
+                    public static class Edges<T> extends Parent<@Tag @Nullable T>
+                        implements First<@NonNull T>, Second<List<@Nullable T>> {}
+                    public interface Step<X> { X get(); }
+                    public interface Hop<X> extends Step<X> {}
+                    public interface Middle<X> extends Hop<@Nullable X> {}
+                    public class Inner<Y> {}
+                    public @Tag Projections.@NonNull Inner<List<@Nullable String>> value() { return null; }
+                    public static class Replace<X> extends Parent<@Nullable X> {}
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        assertEquals(0, compiler.run(null, null, null, "--release", "21", "-proc:none", "-classpath", cp,
+                "-d", classes.toString(), source.toString()));
+        Path library = tmp.resolve("projections.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        Path stub = tmp.resolve("Stub.java");
+        Files.writeString(stub, "class Stub {}\n");
+        try (var manager = compiler.getStandardFileManager(null, null, null)) {
+            JavacTask task = (JavacTask) compiler.getTask(null, manager, null,
+                    List.of("--release", "21", "-proc:none", "-classpath", library + java.io.File.pathSeparator + cp),
+                    null, manager.getJavaFileObjects(stub));
+            task.parse(); task.analyze();
+            var elements = task.getElements();
+            var types = task.getTypes();
+            var preserving = ClassfileTypes.preservingTypes(task);
+            assertNotNull(preserving);
+            var edges = elements.getTypeElement("binary.Projections.Edges");
+            String original = layout(edges.getSuperclass()) + edges.getInterfaces().stream().map(ClassfileTypesTest::layout).toList();
+            var restored = ClassfileTypes.directSupertypes((DeclaredType) edges.asType(), types, preserving).stream()
+                    .map(DeclaredType.class::cast).collect(Collectors.toMap(t -> t.asElement().getSimpleName().toString(), t -> t));
+            assertQualifiers(restored.get("Parent").getTypeArguments().getFirst(), "Tag", "Nullable");
+            assertQualifiers(restored.get("First").getTypeArguments().getFirst(), "NonNull");
+            DeclaredType nested = (DeclaredType) restored.get("Second").getTypeArguments().getFirst();
+            assertQualifiers(nested.getTypeArguments().getFirst(), "Nullable");
+            assertEquals(original, layout(edges.getSuperclass()) + edges.getInterfaces().stream().map(ClassfileTypesTest::layout).toList());
+            assertEquals(restored.values().stream().map(ClassfileTypesTest::layout).sorted().toList(),
+                    ClassfileTypes.directSupertypes((DeclaredType) edges.asType(), types, preserving).stream()
+                            .map(ClassfileTypesTest::layout).sorted().toList());
+            var middle = elements.getTypeElement("binary.Projections.Middle");
+            var first = ClassfileTypes.directSupertypes((DeclaredType) middle.asType(), types, preserving).stream()
+                    .filter(t -> t instanceof DeclaredType d && d.asElement().getSimpleName().contentEquals("Hop"))
+                    .map(DeclaredType.class::cast).findFirst().orElseThrow();
+            var second = ClassfileTypes.directSupertypes(first, types, preserving).stream()
+                    .filter(t -> t instanceof DeclaredType d && d.asElement().getSimpleName().contentEquals("Step"))
+                    .map(DeclaredType.class::cast).findFirst().orElseThrow();
+            assertQualifiers(first.getTypeArguments().getFirst(), "Nullable");
+            assertQualifiers(second.getTypeArguments().getFirst(), "Nullable");
+            var container = elements.getTypeElement("binary.Projections");
+            var method = container.getEnclosedElements().stream().filter(e -> e.getSimpleName().contentEquals("value"))
+                    .map(ExecutableElement.class::cast).findFirst().orElseThrow();
+            TypeMirror value = ClassfileTypes.returned(method, types);
+            String before = layout(value);
+            var replace = elements.getTypeElement("binary.Projections.Replace");
+            var applied = types.getDeclaredType(replace, value);
+            DeclaredType parent = (DeclaredType) ClassfileTypes.directSupertypes(applied, types, preserving).getFirst();
+            DeclaredType replacement = (DeclaredType) parent.getTypeArguments().getFirst();
+            assertQualifiers(replacement, "NonNull", "Nullable");
+            assertQualifiers(replacement.getEnclosingType(), "Tag");
+            assertQualifiers(((DeclaredType) replacement.getTypeArguments().getFirst()).getTypeArguments().getFirst(), "Nullable");
+            assertEquals(before, layout(value), "changed supplied argument metadata");
         }
     }
 

@@ -302,6 +302,9 @@ functional interfaces are recognized; matching overloads must all agree. A
 nullable callback result, an unknown result or a callback returning a wrapper
 such as `CompletionStage<Result<...>>` keeps the previous restriction. In
 particular, `thenCompose<Result<...>>` does not make its lambda return `Result`.
+Annotations on inherited functional-interface supertypes are preserved from Java
+sources and JARs. Any nullable result projection keeps the context restricted;
+conflicting Nullable/NonNull projections do not authorize `try`.
 The `Err` leaves the callback only; it does not complete the future exceptionally.
 For contexts the compiler cannot establish, store the callback with a written
 functional type, use a function returning `Result`, or use `|> mapResult`.

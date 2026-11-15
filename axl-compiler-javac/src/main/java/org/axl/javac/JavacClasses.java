@@ -68,6 +68,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private StandardJavaFileManager files;
     private Elements elements;
     private Types types;
+    private com.sun.tools.javac.code.Types preservingTypes;
 
     /** sourcepath: the directories with the Java sources the code uses. */
     public JavacClasses(List<Path> classpath, List<Path> sourcepath) {
@@ -237,6 +238,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             files = null;
             elements = null;
             types = null;
+            preservingTypes = null;
         }
     }
 
@@ -361,6 +363,27 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
 
     private record FunctionType(ExecutableElement method, ExecutableType type) {}
 
+    private DeclaredType plainFunctionType(TypeMirror functional) {
+        DeclaredType declared = (DeclaredType) functional;
+        TypeElement element = (TypeElement) declared.asElement();
+        TypeMirror[] arguments = declared.getTypeArguments().stream().map(a -> a instanceof WildcardType wildcard
+                ? wildcard.getSuperBound() != null ? wildcard.getSuperBound()
+                        : wildcard.getExtendsBound() != null ? wildcard.getExtendsBound()
+                        : elements.getTypeElement("java.lang.Object").asType()
+                : a).toArray(TypeMirror[]::new);
+        return types.getDeclaredType(element, arguments);
+    }
+
+    private void functionOwners(DeclaredType actual, TypeElement target, Set<Element> seen, List<DeclaredType> found) {
+        if (actual.asElement().equals(target)) { found.add(actual); return; }
+        if (!seen.add(actual.asElement())) { return; }
+        for (TypeMirror parent : ClassfileTypes.directSupertypes(actual, types, preservingTypes)) {
+            if (parent instanceof DeclaredType declared) {
+                functionOwners(declared, target, new java.util.HashSet<>(seen), found);
+            }
+        }
+    }
+
     /** The descriptor of the one abstract method, with wildcard arguments replaced by their bounds. */
     private FunctionType functionType(TypeMirror functional, int count) {
         if (!(functional instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)
@@ -368,12 +391,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             return null;
         }
         // `Predicate<? super T>` is the type of a lambda that takes a `T`.
-        TypeMirror[] arguments = declared.getTypeArguments().stream().map(a -> a instanceof WildcardType wildcard
-                ? wildcard.getSuperBound() != null ? wildcard.getSuperBound()
-                        : wildcard.getExtendsBound() != null ? wildcard.getExtendsBound()
-                        : elements.getTypeElement("java.lang.Object").asType()
-                : a).toArray(TypeMirror[]::new);
-        DeclaredType plain = types.getDeclaredType(element, arguments);
+        DeclaredType plain = plainFunctionType(declared);
         ExecutableElement function = null;
         for (Element member : elements.getAllMembers(element)) {
             if (member instanceof ExecutableElement method && method.getModifiers().contains(Modifier.ABSTRACT)
@@ -411,13 +429,26 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
                 // Only method variables are recovered, so receiver substitutions are deliberately unknown.
                 FunctionType function = functionType(ClassfileTypes.parameter(method, index, types), count);
                 if (function == null) { continue; }
-                TypeMirror result = function.type().getReturnType();
-                TypeMirror declared = ClassfileTypes.returned(function.method(), types);
-                boolean nullable = annotated(function.method(), declared, Set.of("Nullable", "CheckForNull"))
-                        || annotated(function.method(), result, Set.of("Nullable", "CheckForNull"));
-                int position = !nullable && result instanceof TypeVariable variable
-                        ? method.getTypeParameters().indexOf(variable.asElement()) : -1;
-                found.add(position);
+                List<DeclaredType> views = new ArrayList<>();
+                DeclaredType functional = plainFunctionType(ClassfileTypes.parameter(method, index, types));
+                if (preservingTypes == null) {
+                    // Keep the public-API fallback when compiler internals are not exported.
+                    views.add(functional);
+                } else {
+                    functionOwners(functional, (TypeElement) function.method().getEnclosingElement(), new java.util.HashSet<>(), views);
+                }
+                int agreed = -2;
+                for (DeclaredType view : views) {
+                    TypeMirror result = ((ExecutableType) types.asMemberOf(view, function.method())).getReturnType();
+                    TypeMirror declared = ClassfileTypes.returned(function.method(), types);
+                    boolean nullable = annotated(function.method(), declared, Set.of("Nullable", "CheckForNull"))
+                            || annotated(function.method(), result, Set.of("Nullable", "CheckForNull"));
+                    int position = !nullable && result instanceof TypeVariable variable
+                            ? method.getTypeParameters().indexOf(variable.asElement()) : -1;
+                    if (position < 0 || agreed >= 0 && position != agreed) { agreed = -1; break; }
+                    agreed = position;
+                }
+                found.add(agreed < 0 ? -1 : agreed);
             }
             return List.copyOf(found);
         } catch (RuntimeException e) {
@@ -761,6 +792,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         JavacTask task = (JavacTask) compiler.getTask(null, files, diagnostic -> {}, options, null, List.of());
         elements = task.getElements();
         types = task.getTypes();
+        preservingTypes = ClassfileTypes.preservingTypes(task);
     }
 
     /** The supertype with, where it is written with a type parameter of the class, the name of that parameter. */

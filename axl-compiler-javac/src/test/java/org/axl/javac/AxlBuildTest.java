@@ -29,6 +29,34 @@ class AxlBuildTest {
                 import org.jspecify.annotations.*;
                 @NullMarked public class CallbackApi {
                  public interface Child<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface NullableChild<T extends @Nullable Object> extends Supplier<@Nullable T> {}
+                 public interface Hop<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface Deep<T extends @Nullable Object> extends Hop<@Nullable T> {}
+                 public interface Flip<A extends @Nullable Object,B extends @Nullable Object> extends Supplier<B> {}
+                 public interface Flipped<T extends @Nullable Object> extends Flip<String,@Nullable T> {}
+                 public interface Strict<T extends @Nullable Object> extends Supplier<@NonNull T> {}
+                 public interface Conflict<T extends @Nullable Object> extends NullableChild<@NonNull T> {}
+                 public interface ConflictReverse<T extends @Nullable Object> extends Strict<@Nullable T> {}
+                 public interface Marker {}
+                 public interface Secondary<T extends @Nullable Object> extends Marker, Supplier<@Nullable T> {}
+                 public interface Left<T extends @Nullable Object> extends Supplier<@Nullable T> {}
+                 public interface Right<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface Diamond<T extends @Nullable Object> extends Left<T>,Right<T> {}
+                 public interface PlainLeft<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface PlainRight<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface PlainDiamond<T extends @Nullable Object> extends PlainLeft<T>,PlainRight<T> {}
+                 public static <R extends @Nullable Object> R plainDiamond(PlainDiamond<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> R raw(NullableChild f) { throw new UnsupportedOperationException(); }
+                 public interface Reversed<T extends @Nullable Object> extends Right<T>,Left<T> {}
+                 public static <R extends @Nullable Object> @Nullable R deep(Deep<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R flipped(Flipped<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @NonNull R strict(Strict<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R conflict(Conflict<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @NonNull R reverse(ConflictReverse<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R secondary(Secondary<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R diamond(Diamond<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R reversed(Reversed<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R inheritedNullable(NullableChild<R> f) { return f.get(); }
                  public interface Maybe<T extends @Nullable Object> { @Nullable T get(); }
                  public static <R extends @Nullable Object> R child(Child<R> f) { return f.get(); }
                  public static <R extends @Nullable Object> @Nullable R maybe(Maybe<R> f) { return f.get(); }
@@ -66,6 +94,17 @@ class AxlBuildTest {
                 new String[] {"second_variable", "ok", "return CallbackApi.second<String,Result<Int,String>>(\"x\", { -> val n = try parse(\"2\"); return Ok(n) })"},
                 new String[] {"nonfunctional_overload", "ok", "return CallbackApi.chosen<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
                 new String[] {"own_function", "ok", "return Main.invoke<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"deep_nullable_sam", "error", "return CallbackApi.deep<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"flipped_nullable_sam", "error", "return CallbackApi.flipped<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"strict_inherited_sam", "ok", "return CallbackApi.strict<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"conflicting_inherited_sam", "error", "return CallbackApi.conflict<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"reverse_conflicting_sam", "error", "return CallbackApi.reverse<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"secondary_nullable_sam", "error", "return CallbackApi.secondary<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"diamond_nullable_sam", "error", "return CallbackApi.diamond<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"reversed_nullable_sam", "error", "return CallbackApi.reversed<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"raw_inherited_sam", "error", "return CallbackApi.raw<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"plain_diamond_sam", "ok", "return CallbackApi.plainDiamond<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"inherited_nullable_sam", "error", "return CallbackApi.inheritedNullable<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
                 new String[] {"nullable_sam", "error", "return CallbackApi.maybe<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
                 new String[] {"nullable_projection", "error", "return CallbackApi.nullable<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
                 new String[] {"overloaded", "error", "return CallbackApi.overloaded<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},

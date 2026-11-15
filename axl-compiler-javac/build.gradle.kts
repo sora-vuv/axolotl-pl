@@ -19,6 +19,12 @@ tasks.compileJava {
     options.compilerArgs.addAll(listOf("api", "code", "processing", "util").map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" })
 }
 
+// Structural metadata tests inspect the same javac views as the diagnostics plugin.
+tasks.compileTestJava {
+    options.release = null as Int?
+    options.compilerArgs.addAll(listOf("api", "code", "util").map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" })
+}
+
 tasks.javadoc {
     (options as StandardJavadocDocletOptions).addMultilineStringsOption("-add-exports").value =
         listOf("api", "code", "processing", "util").map { "jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" }

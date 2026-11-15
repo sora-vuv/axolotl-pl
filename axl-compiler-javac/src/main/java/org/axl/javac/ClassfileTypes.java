@@ -1,5 +1,7 @@
 package org.axl.javac;
 
+import com.sun.source.util.JavacTask;
+import com.sun.tools.javac.api.BasicJavacTask;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.TargetType;
@@ -24,14 +26,17 @@ final class ClassfileTypes {
     private ClassfileTypes() {}
 
     static TypeMirror parameter(ExecutableElement method, int index, Types types) {
-        return memberType(method, method.getParameters().get(index).asType(), TargetType.METHOD_FORMAL_PARAMETER, index, -1, types);
+        TypeMirror declared = method.getParameters().get(index).asType();
+        return available("code", "util") ? memberType(method, declared, TargetType.METHOD_FORMAL_PARAMETER, index, -1, types) : declared;
     }
 
     static TypeMirror returned(ExecutableElement method, Types types) {
-        return memberType(method, method.getReturnType(), TargetType.METHOD_RETURN, -1, -1, types);
+        return available("code", "util") ? memberType(method, method.getReturnType(), TargetType.METHOD_RETURN, -1, -1, types)
+                : method.getReturnType();
     }
 
     static List<? extends TypeMirror> bounds(TypeParameterElement variable, Types types) {
+        if (!available("code", "util")) { return variable.getBounds(); }
         Element owner = variable.getGenericElement();
         List<? extends TypeParameterElement> variables = owner instanceof ExecutableElement method ? method.getTypeParameters()
                 : owner instanceof TypeElement type ? type.getTypeParameters() : List.of();
@@ -47,16 +52,88 @@ final class ClassfileTypes {
         return result;
     }
 
+    /** The public Types facade strips annotations from direct supertypes on JDK 21. */
+    static com.sun.tools.javac.code.Types preservingTypes(JavacTask task) {
+        return available("api", "code", "util") && task instanceof BasicJavacTask basic
+                ? com.sun.tools.javac.code.Types.instance(basic.getContext()) : null;
+    }
+
+    /** Instantiated views with declaration-site CLASS_EXTENDS annotations restored, without changing symbols. */
+    static List<? extends TypeMirror> directSupertypes(DeclaredType actual, Types types,
+                                                       com.sun.tools.javac.code.Types preserving) {
+        if (preserving == null) { return types.directSupertypes(actual); }
+        TypeElement owner = (TypeElement) actual.asElement();
+        List<TypeMirror> result = new ArrayList<>();
+        for (TypeMirror view : preserving.directSupertypes((Type) actual)) {
+            TypeMirror template = null;
+            int index = 65535;
+            if (sameOwner(owner.getSuperclass(), view)) {
+                template = owner.getSuperclass();
+            } else {
+                for (int i = 0; i < owner.getInterfaces().size(); i++) {
+                    if (sameOwner(owner.getInterfaces().get(i), view)) {
+                        template = owner.getInterfaces().get(i);
+                        index = i;
+                        break;
+                    }
+                }
+            }
+            result.add(template == null ? view
+                    : overlay(memberType(owner, template, TargetType.CLASS_EXTENDS, index, -1, types), view, types));
+        }
+        return result;
+    }
+
+    private static boolean sameOwner(TypeMirror first, TypeMirror second) {
+        return first instanceof DeclaredType a && second instanceof DeclaredType b && a.asElement().equals(b.asElement());
+    }
+
+    /** Overlay annotations by template shape, treating a type-variable replacement as one root. */
+    private static TypeMirror overlay(TypeMirror template, TypeMirror actual, Types types) {
+        TypeMirror result = actual;
+        if (template instanceof DeclaredType from && actual instanceof DeclaredType to
+                && from.asElement().equals(to.asElement()) && from.getTypeArguments().size() == to.getTypeArguments().size()) {
+            List<TypeMirror> args = new ArrayList<>();
+            for (int i = 0; i < from.getTypeArguments().size(); i++) {
+                args.add(overlay(from.getTypeArguments().get(i), to.getTypeArguments().get(i), types));
+            }
+            TypeMirror enclosing = from.getEnclosingType() instanceof DeclaredType && to.getEnclosingType() instanceof DeclaredType
+                    ? overlay(from.getEnclosingType(), to.getEnclosingType(), types) : to.getEnclosingType();
+            result = declared(to, enclosing, args, types);
+        } else if (template instanceof ArrayType from && actual instanceof ArrayType to) {
+            result = preserve(types.getArrayType(overlay(from.getComponentType(), to.getComponentType(), types)), actual);
+        } else if (template instanceof WildcardType from && actual instanceof WildcardType to) {
+            TypeMirror upper = from.getExtendsBound() != null && to.getExtendsBound() != null
+                    ? overlay(from.getExtendsBound(), to.getExtendsBound(), types) : to.getExtendsBound();
+            TypeMirror lower = from.getSuperBound() != null && to.getSuperBound() != null
+                    ? overlay(from.getSuperBound(), to.getSuperBound(), types) : to.getSuperBound();
+            result = preserve(types.getWildcardType(upper, lower), actual);
+        }
+        // Conservative union: a restored NonNull cannot erase an observed Nullable.
+        // This helper restores metadata; it does not resolve conflicting nullness projections.
+        var annotations = ((Type) result).getAnnotationMirrors();
+        for (Attribute.TypeCompound annotation : ((Type) template).getAnnotationMirrors()) {
+            if (annotations.stream().noneMatch(existing -> existing.type.tsym.equals(annotation.type.tsym))) {
+                annotations = annotations.append(annotation);
+            }
+        }
+        return replaceAnnotations((Type) result, annotations);
+    }
+
+    private static boolean available(String... packages) {
+        return ModuleLayer.boot().findModule("jdk.compiler")
+                .map(module -> java.util.Arrays.stream(packages).allMatch(name ->
+                        module.isExported("com.sun.tools.javac." + name, ClassfileTypes.class.getModule()))).orElse(false);
+    }
+
     private static TypeMirror memberType(Element member, TypeMirror parameter, TargetType target, int index, int bound, Types types) {
-        boolean available = ModuleLayer.boot().findModule("jdk.compiler")
-                .map(module -> module.isExported("com.sun.tools.javac.code", ClassfileTypes.class.getModule())
-                        && module.isExported("com.sun.tools.javac.util", ClassfileTypes.class.getModule())).orElse(false);
-        if (!available || !(member instanceof Symbol symbol)) {
+        if (!available("code", "util") || !(member instanceof Symbol symbol)) {
             return parameter;
         }
         for (Attribute.TypeCompound annotation : symbol.getRawTypeAttributes()) {
             if (annotation.position.type == target
-                    && (index < 0 || annotation.position.parameter_index == index)
+                    && (target == TargetType.CLASS_EXTENDS ? (annotation.position.type_index & 0xffff) == index
+                            : index < 0 || annotation.position.parameter_index == index)
                     && (bound < 0 || annotation.position.bound_index == bound)) {
                 parameter = annotated(parameter, new ArrayList<>(annotation.position.location), annotation, types);
             }
@@ -110,6 +187,12 @@ final class ClassfileTypes {
     private static TypeMirror declared(DeclaredType original, TypeMirror enclosing, List<? extends TypeMirror> args, Types types) {
         TypeElement owner = (TypeElement) original.asElement();
         TypeMirror[] values = args.toArray(TypeMirror[]::new);
+        // JavacTypes ignores an explicitly supplied non-parameterized owner, losing
+        // its annotations. Rebuild that view directly, leaving the symbol untouched.
+        if (enclosing instanceof DeclaredType outer && !((Type) outer).isParameterized()) {
+            return preserve(new Type.ClassType((Type) outer,
+                    com.sun.tools.javac.util.List.from(args.stream().map(Type.class::cast).toList()), ((Type) original).tsym), original);
+        }
         return preserve(enclosing instanceof DeclaredType outer ? types.getDeclaredType(outer, owner, values)
                 : types.getDeclaredType(owner, values), original);
     }

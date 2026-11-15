@@ -1893,3 +1893,76 @@ passed. All eight application audits passed under
 `round105-retained-applications-final`; the callback audit passed 424 inputs
 across both modes under `round105-callbacks-final`. MkDocs strict build passed.
 The reviewed production blobs are unchanged. No hosted CI result is claimed.
+
+
+## Round 106: retain inherited Java callback result qualifiers
+
+The remaining round-105 mismatch was reproduced in an actual-JAR test:
+NullableChild<X> extends Supplier<@Nullable X>, but the Java metadata query gave
+a non-null result-variable context. Both checking modes consequently accepted
+`try` in a callback that the plain-Result-context policy should reject. The
+retained regression first failed in both modes with no diagnostics.
+
+The loss had two causes. ClassfileTypes did not restore CLASS_EXTENDS attributes
+(superclass index 65535, interfaces indexed from zero). In addition, javac's
+public directSupertypes facade removes argument annotations, and source
+substitution can drop annotations on type-variable occurrences. Reading class
+attributes alone therefore cannot preserve a qualifier across multiple edges.
+
+The callback-context query now walks metadata-preserving internal javac supertype
+views, restores declaration-site annotations and overlays them structurally.
+A substituted type variable is one replacement root, so an inner-class argument's
+root qualifier is not misplaced on its enclosing type. Existing actual metadata
+is retained, including nested qualifiers. Each path is visited separately until
+the SAM's declaring owner; all views must agree before one method-variable index
+is returned. A nullable branch rejects the context regardless of diamond order.
+Root annotation union is deliberately conservative: restored NonNull cannot
+erase observed Nullable, and conflicting projections do not authorize `try`.
+
+The traversal creates new type views without assigning shared symbol, superclass
+or interface fields. Existing Java lambda-input inference retains its original
+descriptor path. No NullChecker, Generator or Axolotl/bootstrap change was made.
+Internal Types access is guarded by api/code/util exports and released with its
+JavacClasses context. The public-API fallback remains available without those
+exports; full inherited annotation recovery uses the supported compiler exports.
+Guards run before referencing internal TargetType enum constants.
+
+A structural regression also exposed an older enclosing-type loss: public
+getDeclaredType ignores a supplied non-parameterized enclosing view. The helper
+now rebuilds that view with an immutable ClassType while retaining root metadata.
+Tests cover non-generic and raw generic owners, the previous parameterized-owner
+case, multiple annotations, nested arguments, repeat stability and unchanged
+original symbols. Structural tests compile with the same javac internal exports
+as the implementation, using the existing JDK 21 toolchain.
+
+The expanded actual-JAR callback-context matrix contains 31 cases/62 builds,
+adding eleven cases/22 builds to the retained round-104 matrix. It covers
+one/two-level nullable inheritance, argument permutation, a secondary interface,
+raw callbacks, both diamond orders, a plain positive diamond, NonNull-only
+positive and conflicting projections. Java-source metadata controls retain
+nullable one/two-level results. A separate child JVM with no inherited compiler
+exports successfully queries an ordinary JDK callback context. Structural tests
+check superclass/interface index separation and root-versus-enclosing placement.
+
+Astra independently confirmed both loss mechanisms, classfile target indexes and
+the non-parameterized enclosing-type defect. Its final installed comparison
+matched all 2,336 JDK queries/190 nonempty contexts and recovered the previously
+missed compiled nullableChild result as negative. All prior fixture controls
+remained stable. A bounded 4/8/12-level diamond probe completed with positive
+contexts; this is a termination control, not a general performance benchmark.
+
+Direct Astra approved final ClassfileTypes blob
+`4f05a4115945cb2a91aad80eef272d441e9c047a` and JavacClasses blob
+`65919df82def6694b43fd659fabbd41d1f37f0d7` after reviewing the exact diff,
+independent probes, restored metadata layouts and final verification. No material
+finding remains. Claude Code integration is unavailable; the round uses the
+user-authorized direct Astra fallback.
+
+Final local `check` passed all 111 tasks in 8m43s (45 executed, 66 up-to-date):
+57 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, including the no-exports child JVM. Bootstrap/fixpoint,
+self-host, IDE integrations, Gradle TestKit, Maven and all five library ports
+passed. All eight application audits passed under
+`round106-retained-applications-final`; the callback audit passed 424 inputs
+across both modes under `round106-callbacks-final`. MkDocs strict build passed.
+Reviewed production blobs are unchanged. No hosted CI result is claimed.
