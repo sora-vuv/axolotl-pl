@@ -2200,3 +2200,87 @@ Direct Astra approved final NullChecker blob
 independent baseline/post-fix probes, positive executions, full suite reports,
 application/callback evidence and complete distribution hash match. No material
 review finding remains. MkDocs strict build passed after the final audit notes.
+
+## Round 110: conditional nested callback inputs
+
+The round initially investigated lifting round 108's callable-result recovery
+guard after round 109 repaired mutable assignments. Independent Astra challenge
+found a different, pre-existing default-mode hole: selecting a nullable-input
+callback List on one branch and a strict-input List on the other, then invoking
+the selected callback with null. Shape::or retained permission from one branch.
+The same issue affected callbacks returned by Supplier, Java callback arrays,
+concrete callback classes and functional intersection bounds. Actual JAR/default
+programs compiled and threw NPE. Guard removal was therefore abandoned; the
+round repairs conditional comparison while retaining that guard.
+
+Conditional scanning now compares concrete callable contracts before the ordinary
+value shapes merge. Concrete arms of nested conditionals are inspected separately
+under their branch flow state, avoiding an intermediate OR that could erase the
+comparison evidence. Each arm is projected to a common owner while retaining its
+actual instantiated type arguments for recursive comparison. Intersection bounds
+are checked separately. A functional whole-expression root retains the existing
+contextual input checker, while its nested callable result is compared here;
+functional bounds inside an intersection receive the whole-contract comparison.
+Lambda and method-reference parameter inference stays on its existing path.
+
+Stable inferred aliases recover only new binary qualifier differences, retaining
+the alias's declaration-time inference and root nullable/platform flags. Recovery
+requires the same erased initializer layout and does not reinterpret written
+alias types. A typed List alias of a class with reordered generic arguments must
+not acquire an unused type argument's callback permission. Mutable inferred aliases
+and stable chains reaching them defer rather than treating erased annotations as
+proof of a strict input. Existing array qualifier recovery is unchanged.
+
+The retained matrix has 22 cases/88 source/JAR builds across both modes. Nine
+negative cases cover both branch orders, stable aliases, returned callbacks,
+arrays, concrete callbacks, unrelated container implementations, functional
+intersections and a nested conditional tree. Safe controls cover compatible
+contracts, scalar nullable results, ordinary nullable data, typed/reordered
+aliases, direct reordered classes, mutable aliases and a null arm. Seven safe
+controls preserve their baseline binary supplemental rejection rather than
+claiming new callback metadata recovery. All 45 accepted builds execute with
+both flag values (90 executions). Existing root contextual callback suites also
+pass in the focused run.
+
+Astra identified two candidate false-positive risks before final verification:
+positional annotation recovery through a written alias with reordered arguments,
+and asymmetric recovery of a mutable alias whose input contract did not change.
+The dedicated stable-inferred recovery path addresses both; the original array
+helper remains unchanged. A separate pre-existing ordinary conditional value-shape
+issue rejects a reordered-class result passed to an otherwise safe strict
+consumer. It reproduces on the baseline compiler and is outside this contract
+comparison change; the retained safe control invokes the callback directly,
+matching the independently accepted baseline path.
+
+The comparison uses the existing returnedCallableMismatch recursion boundary.
+Generic-bound callback layouts and mutable inferred alias recovery remain
+explicitly deferred; the round does not claim complete conditional source/JAR
+parity. General binary recovery still excludes callable-containing return types.
+Claude Code integration is unavailable; this round uses the user-authorized
+direct Astra advisor fallback.
+
+Astra independently compared 124 paired baseline/candidate source/JAR/mode
+builds. Exactly 26 variants changed from acceptance to rejection across eight
+unsafe layouts; no previously rejected program became accepted, and every safe
+baseline outcome was preserved. All 57 accepted safe variants executed with
+their expected result. Each of the eight repaired actual-JAR/default layouts
+was separately executed on the baseline compiler and threw a callback NPE.
+The independent matrix retains generic-bound and mutable-alias negative
+boundaries unchanged, rather than counting them as repaired.
+
+Final local `check` passed all 111 tasks in 10m46s (42 executed, 69 up-to-date):
+61 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round110-retained-applications-final`; the callback audit passed
+424 inputs under `round110-callbacks-final`. All 33 files in installDist match
+the independently reviewed and audited `round110-cli-candidate` by SHA-256.
+No hosted CI result is claimed.
+
+Direct Astra approved final NullChecker blob
+`b188e14b5bd8e460971307be0a6999a01a131b91` after reviewing the exact diff,
+independent paired probes and baseline NPEs, positive executions, full-suite
+reports, application/callback evidence and complete distribution hash match.
+The alias-layout and mutable-alias review findings were addressed without
+broadening binary recovery. No material review finding remains in the scoped
+implementation. MkDocs strict build passed after the final audit notes.

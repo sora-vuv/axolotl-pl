@@ -80,6 +80,7 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -1419,6 +1420,7 @@ final class NullChecker implements TaskListener {
                 checkPromotedBranch(conditional.getFalseExpression());
             }
             state = before;
+            checkConditionalCallableResults(conditional);
             if (declaredBound(typeOf(conditional)) instanceof DeclaredType functional && functional.asElement() instanceof TypeElement iface
                     && elements.isFunctionalInterface(iface)) {
                 ExecutableType sam = (ExecutableType) types.asMemberOf(functional, functionalMethod(iface));
@@ -1428,6 +1430,97 @@ final class NullChecker implements TaskListener {
                 }
             }
             return null;
+        }
+
+        private record ConditionalCallableView(Shape shape, TypeMirror type) {}
+
+        /** Nested callable inputs cannot acquire permission from only one conditional branch. */
+        private void checkConditionalCallableResults(ConditionalExpressionTree conditional) {
+            ExpressionTree left = conditional.getTrueExpression();
+            ExpressionTree right = conditional.getFalseExpression();
+            // The contextual callback checker owns lambda and method-reference parameter inference.
+            if (callbackExpression(left) || callbackExpression(right)
+                    || typeOf(left) == null || typeOf(right) == null
+                    || typeOf(left).getKind() == TypeKind.NULL || typeOf(right).getKind() == TypeKind.NULL) { return; }
+            TypeMirror common = declaredBound(typeOf(conditional));
+            if (!(common instanceof DeclaredType) && !(common instanceof ArrayType)
+                    && !(common instanceof IntersectionType)) { return; }
+            List<ConditionalArm> leftArms = inBranch(conditional.getCondition(), true, () -> conditionalArms(left));
+            List<ConditionalArm> rightArms = inBranch(conditional.getCondition(), false, () -> conditionalArms(right));
+            if (leftArms == null || rightArms == null) { return; }
+            boolean contextualRoot = common instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner
+                    && elements.isFunctionalInterface(owner);
+            List<? extends TypeMirror> views = common instanceof IntersectionType intersection ? intersection.getBounds() : List.of(common);
+            for (TypeMirror view : views) {
+                for (ConditionalArm leftArm : leftArms) {
+                    for (ConditionalArm rightArm : rightArms) {
+                        ConditionalCallableView supplied = conditionalCallableView(leftArm.expression(), leftArm.shape(), view, contextualRoot);
+                        ConditionalCallableView required = conditionalCallableView(rightArm.expression(), rightArm.shape(), view, contextualRoot);
+                        if (supplied == null || required == null) { continue; }
+                        if (returnedCallableMismatch(supplied.shape(), supplied.type(), required.shape(), required.type(), new HashSet<>())
+                                || returnedCallableMismatch(required.shape(), required.type(), supplied.shape(), supplied.type(), new HashSet<>())) {
+                            report(conditional, Origin.HIDDEN, false,
+                                    "the conditional values change nested callback input nullability; keep compatible callback input contracts");
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        private record ConditionalArm(ExpressionTree expression, Shape shape) {}
+
+        private List<ConditionalArm> conditionalArms(ExpressionTree expression) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree conditional) {
+                List<ConditionalArm> left = inBranch(conditional.getCondition(), true, () -> conditionalArms(conditional.getTrueExpression()));
+                List<ConditionalArm> right = inBranch(conditional.getCondition(), false, () -> conditionalArms(conditional.getFalseExpression()));
+                if (left == null || right == null) { return null; }
+                List<ConditionalArm> all = new ArrayList<>(left);
+                all.addAll(right);
+                return all;
+            }
+            if (typeOf(value) == null || typeOf(value).getKind() == TypeKind.NULL) { return List.of(); }
+            Shape shape = conditionalBranchShape(value, new HashSet<>());
+            return shape == null ? null : List.of(new ConditionalArm(value, shape));
+        }
+
+
+        /** Recover stable inferred aliases without changing their declaration-time inference or layout. */
+        private Shape conditionalBranchShape(ExpressionTree expression, Set<Element> seen) {
+            Shape given = callbackValueShape(expression, false);
+            ExpressionTree value = unwrap(expression);
+            Element local = element(value);
+            if (!(value instanceof IdentifierTree) || !inferredLocals.contains(local) || !initializers.containsKey(local)) { return given; }
+            // Erased callback qualifiers cannot establish every write to a mutable binary value.
+            if (reassigned.contains(local) || !seen.add(local)) { return null; }
+            ExpressionTree initial = initializers.get(local);
+            TypeMirror initialType = typeOf(initial);
+            TypeMirror aliasType = typeOf(value);
+            if (initialType == null || aliasType == null
+                    || !types.isSameType(types.erasure(initialType), types.erasure(aliasType))) { return given; }
+            Shape before = shape(initial);
+            Shape after = conditionalBranchShape(initial, seen);
+            if (after == null) { return null; }
+            Shape restored = given.restoredQualifiers(before, after);
+            return new Shape(given.nullable(), given.fromJava(), restored.args());
+        }
+
+        private ConditionalCallableView conditionalCallableView(ExpressionTree value, Shape shape, TypeMirror common, boolean contextualRoot) {
+            TypeMirror actual = declaredBound(typeOf(value));
+            if (common instanceof ArrayType) { return new ConditionalCallableView(shape, actual); }
+            if (!(common instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement owner)) { return null; }
+            DeclaredType viewed = asSuper(actual, owner);
+            if (viewed == null) { return null; }
+            Shape projected = shapeAs(shape, actual, owner);
+            projected = new Shape(shape.nullable(), shape.fromJava(), projected.args());
+            if (!contextualRoot || !elements.isFunctionalInterface(owner)) { return new ConditionalCallableView(projected, viewed); }
+            // Root SAM inputs retain their existing contextual rules; inspect only callable results here.
+            ExecutableElement sam = functionalMethod(owner);
+            ExecutableType supplied = (ExecutableType) types.asMemberOf(viewed, sam);
+            TypeMirror returned = trees.getPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
+            Shape result = shapeOf(returned, callableMemberBindings(owner, projected, sam));
+            return new ConditionalCallableView(result, supplied.getReturnType());
         }
 
         /** Fixed functional values must satisfy the same joint call constraints as callback expressions. */

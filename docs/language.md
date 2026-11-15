@@ -363,6 +363,11 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   Same-input callbacks may be reassigned. Ordinary value nullability and callback result
   nullability still follow the values assigned; the default Java checker also enforces its
   existing generic assignment rules.
+- Conditional values compare concrete nested callback input contracts across branches before
+  combining nullability. This includes callbacks inside containers or arrays and callbacks
+  returned by callbacks. Direct values and stable inferred aliases participate; mutable alias
+  recovery and unresolved generic bounds keep their existing checks. Lambda and method-reference
+  parameter inference keeps its contextual rules.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.
