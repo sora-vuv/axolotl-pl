@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70, 71, 76, 78, 82 and 104. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71, 76, 78, 82, 104, 116 and 126. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -232,3 +232,42 @@ run. A deliberately invalid callback can never pass merely because it compiles.
 On round 115 the summary is 28 builds, 16 strict rejections, 6 successful safe
 executions and 6 conservative rejections. This is a selected generic-bound
 interop audit, not a replacement for NullAway or an exhaustive callback proof.
+
+## Wildcard callback bounds (round 126)
+
+```sh
+python3 audits/wildcard_callbacks.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl \
+  --output-dir build/audits/wildcard-callbacks
+```
+
+This audit distinguishes a nullable wildcard upper bound from a nullable exact
+result type and a misplaced annotation on the wildcard itself. Under
+[JSpecify 1.0](https://jspecify.dev/docs/spec/#recognized-locations-for-type-use-annotations),
+annotations on wildcard bounds are recognized; annotations on `?` have no
+meaning. The Java fixtures use unchecked casts to isolate those declarations.
+Safe executions check the specific inferred F, not the soundness of a factory
+for all possible F. A nullable upper bound permits a narrower non-null F.
+
+Nine scenarios produce 36 source/JAR and default/supplemental builds. Accepted
+safe controls must execute with exact output; written F must work in all four
+modes. Known nullable exact results must reject at a non-null boundary. Only
+the specific old input-proof diagnostic is allowed for conservative JAR
+supplemental refusals, and those are counted separately from result-root
+proofs. Every error line must match the permitted diagnostic category.
+
+Two deliberately bad Java factories exercise external contract violations.
+One ignores its recognized non-null upper bound through an unchecked F cast;
+the other breaks the narrower F selected for that call. Admitted executions
+must reproduce an NPE at the expected consumer boundary. Such an observed NPE
+is recorded as `external_unchecked_contract_npe`, never as a safe execution or
+a compiler fix. A successful audit therefore includes these expected runtime
+failure observations; consult the separate verdict counts in `evidence.json`.
+
+The script requires Python 3.10+, a full JDK 21 or newer, an installed CLI with
+one JSpecify JAR, and a new evidence directory. It invokes no Gradle or network
+services. Logs retain every command and result, exact javap annotation paths,
+fixture/JAR/class/wrapper/runtime artifacts and source/runner/33-file CLI hashes.
+Processes have timeouts; setup errors, unrelated diagnostics, unexpected output
+or changed inputs fail the audit. This is a selected interop boundary audit,
+not an exhaustive null-safety test or a general JSpecify conformance claim.

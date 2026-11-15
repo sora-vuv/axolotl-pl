@@ -78,6 +78,22 @@ current type location. Root qualifiers, unrelated type-use annotations, nested
 arguments, owner/member qualifiers, array levels and wildcard bounds are kept
 separately. Repeated restoration leaves the original javac symbol types intact.
 
+For Java wildcard declarations, `? extends @Nullable List<T>` permits an inferred
+callback type F with a non-null List result; the upper bound does not fix F's
+result to its own nullability. An exact `@Nullable List<T>` callback result keeps its written
+nullable contract at a known non-null consumer boundary. JSpecify recognizes
+annotations on wildcard bounds, while an annotation on the `?` itself, such as
+`@Nullable ? extends @NonNull List<T>`, has no defined JSpecify meaning. Place
+the annotation on the type whose nullness you intend to describe; see
+[recognized annotation locations](https://jspecify.dev/docs/spec/#recognized-locations-for-type-use-annotations).
+
+These comparisons do not establish that an unchecked Java factory honors every
+type argument inferred for its return type. A factory that casts a callback
+returning null to a non-null-result F can still fail when invoked. The retained
+[wildcard audit](audits.md#round-126-wildcard-annotation-locations-and-external-factory-contracts) records
+safe narrowing controls and these external contract violations separately.
+It does not establish complete JSpecify conformance.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

@@ -3310,8 +3310,10 @@ Independent comparison covers 104 paired source/JAR/default/supplemental cells:
 16 baseline NPE admissions now fail with the exact result-root diagnostic,
 59 safe executions retain identical output and 26 prior refusals retain
 identical normalized diagnostics. All nineteen baseline runtime failures were
-verified as NPE. Three actual nullable-wildcard producer NPEs remain unchanged;
-that return category is outside the declared/array fallback. Four unwitnessed
+verified as NPE. Three wildcard-annotation producer NPE observations remain
+unchanged; round 126 below classifies their annotation locations and unchecked
+factory trust boundary. That return category is outside the declared/array
+fallback. Four unwitnessed
 recursive-array cases remain Java inference refusals and are not counted as
 nullness fixes. No unexpected acceptance, safe-case refusal or other status
 change was observed. The strengthened tracked 96-build matrix passed in 40s.
@@ -3336,3 +3338,79 @@ and test identities, 104 paired comparisons, full-suite and retained-audit
 evidence, complete distribution identity and these notes. No material finding
 remains in the stated scope. Strict MkDocs and git diff checks accompany the
 final review before commit.
+
+
+## Round 126: wildcard annotation locations and external factory contracts
+
+The three wildcard-producer NPE admissions recorded in round 125 required a
+semantic check before any further recovery change. JSpecify 1.0's
+[recognized annotation locations](https://jspecify.dev/docs/spec/#recognized-locations-for-type-use-annotations)
+include wildcard bounds and exclude the wildcard itself. Therefore, the
+`@Nullable` in `@Nullable ? extends @NonNull List<G>` supplies no JSpecify
+nullable-result contract; the recognized List bound is non-null. The synthetic
+factory casts a callback returning null to F, breaking that bound. The runtime
+failure is real, but it is not evidence that a recognized nullable result
+annotation was lost.
+
+A separate `? extends @Nullable List<G>` bound permits the caller to select a
+narrower non-null-result F. An unchecked factory can violate that selected F
+even though its wildcard upper bound permits nullable results. Rejecting all
+such calls merely because the upper bound is nullable would reject the retained
+safe narrowing controls. These particular executions do not prove that an
+unchecked generic factory is sound for every F. No compiler or language-test
+source changes are made in this round, and no runtime NPE is claimed fixed.
+Existing handling of wildcard annotations elsewhere is not claimed fully
+JSpecify-conformant.
+
+A portable audit is retained in `audits/wildcard_callbacks.py` with Java fixtures
+under `audits/wildcard-callbacks/` and replay instructions in `audits/README.md`.
+Nine scenarios cover 36 source/JAR/default/supplemental builds: safe narrowing,
+a safe misplaced annotation, both bad factory bodies, a recognized exact
+nullable result, matching nullable consumers, written F and argument-bound F.
+The null-producing lambdas themselves use a recognized nullable List result;
+the incompatible unchecked F boundary is isolated from an incidental non-null
+lambda result target.
+
+Every accepted build executes. Safe output, expected consumer NPE stack frames,
+exact bound annotation paths in javap, structured per-error diagnostics,
+command results, source/JAR/class/runner hashes and the complete CLI distribution
+are checked and retained. Conservative JAR supplemental input-proof refusals are
+counted separately from nullable-result refusals; every error line must belong
+to the permitted diagnostic category. Setup errors, unrelated errors, changed
+inputs and unexpected runtime results fail the audit. The audit contacts no
+network services and starts no Gradle build.
+
+Claude Code and the local advisor-plugin transport are unavailable. The
+user-authorized direct Astra advisor independently consulted the specification
+and ran 24 separate cells against its own immutable CLI snapshot: ten safe
+executions, three recognized result-root refusals, five prior input-proof
+refusals and six external NPE observations. Only three of those six reproduce
+the original round 125 cases; three additional nullable-upper-bound controls
+expose the selected-F trust boundary. All six are external contract probes,
+not new compiler regressions or fixes. Astra's evidence-classification finding
+was addressed by separating old input refusals from result-root proof and
+requiring the expected message on every error line.
+
+
+Final retained execution under `round126-wildcard-callbacks-v3-final` passed
+all 36 builds: nineteen exact safe executions, three recognized result-root
+refusals, eight conservative input-proof refusals and six expected external
+contract NPE observations. Both initial audit-classification findings were
+corrected, and the final nullable-lambda fixture change preserved these counts.
+The independent advisor reviewed the final runner and exact annotation paths.
+All 33 installed files, the round 126 frozen CLI and round 125 candidate remain
+identical by SHA-256; final evidence also matches the runner and fixture hashes.
+
+This audit/documentation-only round runs Python syntax compilation, its complete
+36-cell audit, strict MkDocs and diff checks. The full 111-task check is the
+already recorded round 125 result (13m43s, 75 AxlBuild tests and 763 conformance
+cases); it was not rerun or claimed as a new round 126 execution. Compiler and
+language-test sources and all distribution artifacts are unchanged from that
+validated revision. No hosted CI result is claimed.
+
+Final runner SHA-256 is `2f04288bebd1020771cbbd9b8f0c3261afdca1e9c75ec4558f5364096aba9f19`;
+Probe fixture SHA-256 is `56e371e96918199c67c579e547cb9cf8f14a3e56b271c27f075dfb8066deb1cc`.
+Direct Astra's completion review verifies these sources, final retained and
+independent comparisons, historical same-source suite evidence, unchanged CLI
+identity, annotation-location references and final documentation before commit.
+No material finding remains within this audit's stated scope.
