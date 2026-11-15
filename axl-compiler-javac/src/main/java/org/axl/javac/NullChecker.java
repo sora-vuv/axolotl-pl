@@ -1933,14 +1933,29 @@ final class NullChecker implements TaskListener {
             TypeMirror resultTemplate = trees.getPath(descriptor) == null
                     ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
             Shape result = shapeOf(resultTemplate, callableMemberBindings(iface, shapeOf(functional, Map.of()), descriptor));
+            // An unmarked factory can still write a complete scalar result contract. Do not
+            // infer that promise from a bare result, raw generic type or different SAM owner.
+            boolean explicitScalarResult = nonGenericTopLevelType(sam.getReturnType())
+                    && explicitCallbackResultRoot(functional, iface)
+                    && sam.getParameterTypes().stream().allMatch(input ->
+                            (nullableAnnotated(input) || nonNullAnnotated(input))
+                            && (input instanceof TypeVariable || nonGenericTopLevelType(input)))
+                    && declaredBound(typeOf(call)) instanceof DeclaredType actual
+                    && actual.asElement().equals(iface);
             // Result variables and higher-order callbacks need their own proof; input evidence alone
             // must not turn a conservative rejection into an unchecked returned callback.
-            if (!isNullMarked(method) || containsResultVariable(sam.getReturnType())
+            if ((!isNullMarked(method) && !explicitScalarResult) || containsResultVariable(sam.getReturnType())
                     || containsFunctionalType(sam.getReturnType()) || nullableCallbackResult(result)
                     || sam.getParameterTypes().stream().anyMatch(t -> containsBoundFunctionalType(t, new HashSet<>()))) {
                 return observed;
             }
             return conditionalBoundContracts(call, method, observed);
+        }
+
+        private boolean nonGenericTopLevelType(TypeMirror type) {
+            return type instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner
+                    && owner.getTypeParameters().isEmpty() && declared.getTypeArguments().isEmpty()
+                    && !(declared.getEnclosingType() instanceof DeclaredType);
         }
 
         /** A restored bound may disprove a reference result root contract without granting input permission. */

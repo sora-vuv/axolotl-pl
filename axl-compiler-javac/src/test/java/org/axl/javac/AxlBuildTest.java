@@ -19,6 +19,112 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void unmarkedCallbackFactoriesKeepExplicitScalarResults(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.function.Function;
+                import java.util.List;
+                import org.jspecify.annotations.*;
+                @NullUnmarked @SuppressWarnings({"unchecked","rawtypes"}) public class Probe {
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@NonNull String>> F explicit(T seed) { return (F)(Function<T,@NonNull String>)x->"safe"; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> F bare(T seed) { return (F)(Function<T,String>)x->"safe"; }
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@Nullable String>> F nullable(T seed) { return (F)(Function<T,@Nullable String>)x->null; }
+                 public static <T extends @Nullable Object,F extends Function<T,@NonNull String>> F unknownInput(T seed) { return (F)(Function<T,@NonNull String>)x->"safe"; }
+                 @NullMarked public static String take(Function<@Nullable String,String> f) { return f.apply(null); }
+                 @NullMarked public static String takeNullable(Function<@Nullable String,@Nullable String> f) { return f.apply(null)==null ? "safe":"bad"; }
+
+                 public static <T extends @Nullable Object,F extends Function<@Nullable T,@NonNull String>> @NonNull F rooted(T seed) { return (F)(Function<T,@NonNull String>)x->"safe"; }
+                 public static <F extends Function<@Nullable String,@NonNull String>> F fixed() { return (F)(Function<String,@NonNull String>)x->"safe"; }
+                 public static <T extends @Nullable Object,F extends Function<@NonNull T,@NonNull String>> F strict(T seed) { return (F)(Function<T,@NonNull String>)x->x.toString(); }
+                 public static <F extends Function<@Nullable String,@NonNull String>> F preserve(F f) { return f; }
+                 public static Function<@NonNull String,@NonNull String> narrow() { return x->x.trim(); }
+                 public static <F extends Function<@Nullable String,@NonNull String>> F written() { return (F)(Function<String,@NonNull String>)x->"safe"; }
+                 @NullMarked public static <T extends @Nullable Object,F extends Function<@Nullable T,String>> F marked(T seed) { return (F)(Function<T,String>)x->"safe"; }
+                 public interface NNOverride<T extends @Nullable Object> extends Function<@Nullable T,@Nullable String> { @Override @NonNull String apply(@Nullable T x); }
+                 public static <T extends @Nullable Object,F extends NNOverride<T>> F override(T seed) { return (F)(NNOverride<T>)x->"safe"; }
+                 public interface NullableOverride<T extends @Nullable Object> extends Function<@Nullable T,@NonNull String> { @Override @Nullable String apply(@Nullable T x); }
+                 public static <T extends @Nullable Object,F extends NullableOverride<T>> F nullableOverride(T seed) { return (F)(NullableOverride<T>)x->null; }
+                 public static <F extends Function<@Nullable String,@NonNull List>> F rawRows() { return (F)(Function<String,List>)x->List.of(); }
+                 @NullMarked public static String takeRows(Function<@Nullable String,List> f) { f.apply(null).size(); return "safe"; }
+                 public static <F extends Function<@Nullable List<@Nullable String>,@NonNull String>> F nested() { return (F)(Function<List<@Nullable String>,@NonNull String>)x->"safe"; }
+                 @NullMarked public static String takeNested(Function<@Nullable List<@Nullable String>,String> f) { return f.apply(null); }
+                 @NullUnmarked public static class Use { public Use(Function<@Nullable String,@NonNull String> f) { f.apply(null).length(); } }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"asserted", "ok", "return Probe.take(Probe.explicit(\"seed\")!!)!!"},
+                new String[] {"rooted", "ok", "return Probe.take(Probe.rooted(\"seed\")!!)!!"},
+                new String[] {"fixed", "ok", "return Probe.take(Probe.fixed()!!)!!"},
+                new String[] {"typed", "ok", "val f: Function<String?,String> = Probe.explicit(\"seed\")!!; return Probe.take(f)!!"},
+                new String[] {"typed_assignment", "ok", "var f: Function<String?,String> = Probe.explicit(\"seed\")!!; f = Probe.explicit(\"other\")!!; return Probe.take(f)!!"},
+                new String[] {"marked", "ok", "return Probe.take(Probe.marked(\"seed\"))!!"},
+                new String[] {"constructor", "ok", "val use = Probe.Use(Probe.explicit(\"seed\")!!); return \"safe\""},
+                new String[] {"written_nullable", "ok", "return Probe.take(Probe.written<Function<String?,String>>()!!)!!"},
+                new String[] {"raw_result", "supported_ok", "return Probe.takeRows(Probe.rawRows()!!)!!"},
+                new String[] {"nested_input", "supported_ok", "return Probe.takeNested(Probe.nested()!!)!!"},
+                new String[] {"bare", "supported_ok", "return Probe.take(Probe.bare(\"seed\")!!)!!"},
+                new String[] {"nullable", "supported_ok", "return Probe.takeNullable(Probe.nullable(\"seed\")!!)!!"},
+                new String[] {"unknown_input", "supported_ok", "return Probe.take(Probe.unknownInput(\"seed\")!!)!!"},
+                new String[] {"strict", "error", "return Probe.take(Probe.strict(\"seed\")!!)!!"},
+                new String[] {"argument_f", "error", "return Probe.take(Probe.preserve(Probe.narrow())!!)!!"},
+                new String[] {"written_nonnull", "error", "return Probe.take(Probe.written<Function<String,String>>()!!)!!"},
+                new String[] {"unknown_callback_root", "jar_error", "return Probe.take(Probe.explicit(\"seed\"))!!"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.function.Supplier\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean optional = test[1].equals("supported_ok") && binary && !nullAway
+                            || test[1].equals("jar_supplemental_ok") && (!binary || nullAway);
+                    boolean accepted = test[1].equals("ok") || test[1].equals("supported_ok")
+                            || test[1].equals("jar_error") && !binary;
+                    if (!optional && result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (optional && !result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.message().contains("the stored callback cannot accept the consumer's input nullability"))) {
+                        failures.add(label + ": expected existing input-proof refusal, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void openCallbackContainersKeepExplicitNullableRoots(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

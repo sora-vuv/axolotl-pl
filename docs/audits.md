@@ -3414,3 +3414,82 @@ Direct Astra's completion review verifies these sources, final retained and
 independent comparisons, historical same-source suite evidence, unchanged CLI
 identity, annotation-location references and final documentation before commit.
 No material finding remains within this audit's stated scope.
+
+
+## Round 127: explicit scalar callback contracts from unmarked factories
+
+A Java factory outside a null-marked scope can explicitly declare both the
+callback input and its non-null scalar result. Its method-owned F bound kept
+that declaration in source/default checking, but the conservative factory
+comparison refused a safe nullable-input callback in JAR supplemental mode.
+A separate written-non-null input probe admitted three NPE executions because
+contextual inference erased the callback's input restriction. Both cases use a
+known Java consumer; passing through an Axolotl consumer follows a different
+existing inference path.
+
+The comparison now admits a narrow declaration-proven exception to the factory
+null-marked guard. Its effective SAM result must be an explicitly non-null,
+non-generic top-level declared type. Raw generic declarations are excluded even
+when their mirror has no type arguments. Every input root must be explicitly
+nullable or non-null, and its layout must be a direct type variable or a
+non-generic top-level declared type. The attributed callback owner must match
+the declared bound owner. Existing result-variable, higher-order, nullable-result
+and functional-input vetoes remain. Value, receiver and written F bindings keep
+their existing authority; runtime helpers and closed-layout recovery are
+unchanged. Recovered shapes remain local to the existing comparison.
+
+This restores declared nullable input permission and enforces declared non-null
+input restrictions without making unknown input roots newly strict. An initial
+candidate lacking this input-provenance requirement caused an unwanted refusal
+of a previously accepted unknown-input control; it was corrected before the
+final focused run. No ordinary callback-object root or arbitrary nested result
+is made non-null. Existing assertions remain necessary where the Java callback
+object's own nullness is unknown.
+
+The tracked matrix covers seventeen scenarios and 68 source/JAR/default/
+supplemental builds: asserted and explicitly rooted callbacks, fixed and
+value-dependent inputs, typed initialization/assignment, marked-factory control,
+constructor use, authoritative F, bare and nullable result controls, unknown
+inputs, written-non-null inputs, raw generic results and nested data inputs.
+Successful builds execute both flag values with exact output. Optional safe
+JAR supplemental refusals require the specific old input-proof diagnostic.
+The final focused matrix passed in 13s. Existing conditional/fixed-input and
+inherited-override limitations remain independently observed controls rather
+than being counted as this round's fixes.
+
+Claude Code and the local advisor-plugin transport are unavailable. Review uses
+the user-authorized direct Astra advisor. Its initial recommendation was
+refined after comparing the actual Java-consumer counterexample, excluding raw
+generic declarations and requiring explicit, simple input contracts. Independent
+before/after comparison contains 84 cells: two former false refusals now execute
+safely and three written-non-null-input NPE admissions now fail compilation.
+The other 79 cells are unchanged. Counts move from 38 refusals, 27 safe
+executions and nineteen admitted NPEs to 39 refusals, 29 safe executions and
+sixteen unchanged existing NPE observations. There are no new NPE admissions or
+safe-case refusals. Those sixteen existing failures remain explicitly outside
+this round's narrow fix; no complete callback-safety claim is made. Independent
+review found no material implementation issue at the final source identities.
+
+
+Final local `check` passed all 111 tasks in 13m49s (42 executed, 69 up-to-date):
+76 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round127-retained-applications-final`,
+as did 424 typed callback inputs under `round127-callbacks-final` and the 28-cell
+direct-consumer audit under `round127-direct-callbacks-final` (six safe executions,
+sixteen strict refusals, six conservative refusals). The new wildcard audit
+under `round127-wildcard-callbacks-final` retains its 36-cell counts unchanged:
+nineteen safe executions, three recognized result-root refusals, eight old
+input-proof refusals and six external unchecked-contract NPE observations.
+All 33 installDist files match immutable `round127-cli-v1-candidate` by SHA-256.
+No hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `98ca18f746d7c17aea003d132a115c5abfe8def7`,
+compiler SHA-256 `40b8ae82c5ce6a5e1812d94b7b17d6d63a4a5956a8c127566eec3a2078003aa0`
+and test SHA-256 `10b71fdd1cc791a4e29a858db7a7876c1aeeed86d6195afb81bb74b10ad94cda`.
+Its completion review covers these identities, the exact five intended deltas
+in 84 paired cells, preserved existing failures, complete suite/audit evidence,
+all 33 distribution hashes and these notes. No material finding remains within
+this bounded scope. Strict MkDocs and git diff checks accompany the final review
+before commit.
