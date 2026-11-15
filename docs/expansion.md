@@ -52,6 +52,7 @@ always gives byte-for-byte the same output.
 | `val x: T = a ?: try r` | `@Nullable T $t1 = a; if (java.util.Objects.isNull($t1)) { ...; $t1 = Attempts.unwrap($t2); } final T x = $t1;` (`var $t1` without a written type) |
 | `while (try r) { ... }` | `while (true) { ...; if (!(Attempts.unwrap($t1))) break; ... }` |
 | `Ok(x)` / `Err(x)` | `new Ok<>(x)` / `new Err<>(x)` |
+| `Factory.make<T>(x)`, `value?.convert<R>(x)` | `Factory.<T>make(x)`, `Nulls.map(value, $n1 -> $n1.<R>convert(x))`; explicit method arguments survive chain and `try` lowering. |
 | `Foo(x)`, `Foo<T>(x)` | `new Foo(x)`, `new Foo<T>(x)` |
 | `println(x)` | `System.out.println(x)` |
 | A conditional callback argument of a confirmed local Axolotl callee whose formal SAM matches the written named branches (or one named branch and a lambda), without parent interfaces | `Nulls.<Function<@Nullable String, String>>box((flag ? callback : (x -> ...)))` for that known type; the identity preserves conditional targeting without an allocation. Unknown, inherited, wildcard and Axolotl source SAM targets retain the usual conditional. |

@@ -4,16 +4,17 @@ import java.util.ArrayList
 import java.util.List
 import java.util.function.Predicate
 import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.TypeRef
 
 /* A run of member accesses and calls such as `a?.b().c`, seen from its base outwards. */
 
 /** args is null for a field access. */
-data class Step(val name: String, val args: List<Expr>?, val safe: Boolean, val line: Int)
+data class Step(val name: String, val args: List<Expr>?, val safe: Boolean, val line: Int, val typeArgs: List<TypeRef>)
 
 data class Chain(val base: Expr, val steps: List<Step>)
 
 fn flatten(expr: Expr) -> Chain = when (expr) {
-    is Expr.Member -> extend(flatten(expr.target), Step(expr.name, null, expr.safe, expr.pos.line))
+    is Expr.Member -> extend(flatten(expr.target), Step(expr.name, null, expr.safe, expr.pos.line, List.of()))
     is Expr.Call -> ofCall(expr)
     else -> Chain(expr, ArrayList<Step>())
 }
@@ -23,20 +24,20 @@ private fn ofCall(call: Expr.Call) -> Chain {
     if (target == null) {
         return Chain(call, ArrayList<Step>())
     }
-    return extend(flatten(target), Step(call.name, call.args, call.safe, call.pos.line))
+    return extend(flatten(target), Step(call.name, call.args, call.safe, call.pos.line, call.typeArgs))
 }
 
 /** As flatten, with `p.name` read through its accessor, `p.name()`, where accessor says so. */
 fn flattenReading(expr: Expr, accessor: Predicate<Expr.Member>) -> Chain {
     if (expr is Expr.Member) {
         val args: List<Expr>? = if (accessor.test(expr)) List.of() else null
-        return extend(flattenReading(expr.target, accessor), Step(expr.name, args, expr.safe, expr.pos.line))
+        return extend(flattenReading(expr.target, accessor), Step(expr.name, args, expr.safe, expr.pos.line, List.of()))
     }
     val target = if (expr is Expr.Call) expr.target else null
     if (expr !is Expr.Call || target == null) {
         return Chain(expr, ArrayList<Step>())
     }
-    return extend(flattenReading(target, accessor), Step(expr.name, expr.args, expr.safe, expr.pos.line))
+    return extend(flattenReading(target, accessor), Step(expr.name, expr.args, expr.safe, expr.pos.line, expr.typeArgs))
 }
 
 private fn extend(chain: Chain, step: Step) -> Chain {

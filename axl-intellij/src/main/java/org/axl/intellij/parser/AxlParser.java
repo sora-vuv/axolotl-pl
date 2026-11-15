@@ -1017,8 +1017,16 @@ public final class AxlParser implements PsiParser {
                 b.advanceLexer();
                 expect(IDENTIFIER, "name expected");
                 expr.done(AxlElementTypes.REFERENCE);
-            } else if (at(LPAREN) && !newlineBefore()) {
+            } else if (at(LPAREN) && !newlineBefore() || at(LT) && methodTypeArgumentsAhead()) {
                 expr = expr.precede();
+                if (at(LT)) {
+                    PsiBuilder.Marker types = b.mark();
+                    b.advanceLexer();
+                    type();
+                    while (consume(COMMA)) { type(); }
+                    expect(GT, "`>` expected");
+                    types.done(AxlElementTypes.TYPE_ARGUMENTS);
+                }
                 arguments();
                 expr.done(AxlElementTypes.CALL);
             } else if (at(COLONCOLON)) {
@@ -1275,6 +1283,45 @@ public final class AxlParser implements PsiParser {
                     if (depth < 2 || !argumentStart || (next != AxlTokenTypes.of(GT) && next != AxlTokenTypes.of(COMMA))) {
                         return false;
                     }
+                } else if (!at(DOT) && !at(COMMA) && !at(QUESTION)) {
+                    return false;
+                }
+                argumentStart = opens;
+                b.advanceLexer();
+            }
+            return false;
+        } finally {
+            probe.rollbackTo();
+        }
+    }
+
+    /** As the grammar's nonempty method witness, preserving comparison and newline boundaries. */
+    private boolean methodTypeArgumentsAhead() {
+        if (!at(LT) || newlineBefore()) { return false; }
+        PsiBuilder.Marker probe = b.mark();
+        try {
+            b.advanceLexer();
+            if (at(GT)) { return false; }
+            int depth = 1;
+            boolean argumentStart = true;
+            while (!b.eof()) {
+                boolean opens = at(LT) || at(COMMA);
+                if (at(LT)) {
+                    depth++;
+                } else if (at(GT)) {
+                    if (--depth == 0) {
+                        b.advanceLexer();
+                        return at(LPAREN) && !newlineBefore();
+                    }
+                } else if (at(IDENTIFIER)) {
+                    String name = b.getTokenText();
+                    b.advanceLexer();
+                    if (!at(DOT) && (name == null || !Character.isUpperCase(name.charAt(0)))) { return false; }
+                    argumentStart = false;
+                    continue;
+                } else if (at(STAR)) {
+                    IElementType next = b.lookAhead(1);
+                    if (depth < 2 || !argumentStart || (next != AxlTokenTypes.of(GT) && next != AxlTokenTypes.of(COMMA))) { return false; }
                 } else if (!at(DOT) && !at(COMMA) && !at(QUESTION)) {
                     return false;
                 }

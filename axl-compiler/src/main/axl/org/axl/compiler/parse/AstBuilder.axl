@@ -668,7 +668,7 @@ private fn buildPostfix(ctx: PostfixExpressionContext) -> Expr {
             val memberPos = pos(suffix.identifier().start)
             val safe = suffix.SAFE_DOT() != null
             if (call != null) {
-                current = Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call))
+                current = Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call), callTypeArguments(call))
                 i += 1
             } else {
                 current = Member(memberPos, current, member, safe)
@@ -700,11 +700,19 @@ private fn callAfter(suffixes: List<PostfixSuffixContext>, index: Int) -> CallSu
     return null
 }
 
+private fn callTypeArguments(call: CallSuffixContext) -> List<TypeRef> {
+    val args = call.typeArgs()
+    return if (args == null) List.of() else args.type() |> map { t -> buildType(t) }
+}
+
 private fn namedCall(target: Expr, call: CallSuffixContext) -> Expr {
+    if (call.typeArgs() != null) {
+        throw Rejected(pos(call.start), "explicit method type arguments need a qualified call; write `Owner.name<Type>(...)` or `receiver.name<Type>(...)`")
+    }
     if (target !is Expr.Name) {
         throw Rejected(pos(call.start), "only a named function can be called")
     }
-    return Call(target.pos, null, target.name, callArguments(call), false, call.spread() != null, callLabels(call))
+    return Call(target.pos, null, target.name, callArguments(call), false, call.spread() != null, callLabels(call), callTypeArguments(call))
 }
 
 /** The label of each argument of a call, null for one without; the list after `*` has none. */

@@ -453,6 +453,10 @@ final class JavaModel {
      * their parameters: `List.of(p)` gives a `List<Person>`.
      */
     TypeMirror memberType(SourceFile file, TypeMirror receiver, String name, List<String> arguments) {
+        return memberType(file, receiver, name, arguments, List.of());
+    }
+
+    TypeMirror memberType(SourceFile file, TypeMirror receiver, String name, List<String> arguments, List<TypeRef> written) {
         TypeElement type = elementOf(receiver);
         Element member = type == null ? null : member(file, type, name, arguments);
         if (member == null) {
@@ -463,12 +467,18 @@ final class JavaModel {
             return memberType;
         }
         TypeMirror result = ((ExecutableType) memberType).getReturnType();
-        return file == null ? result : inferred(file, (ExecutableElement) member, arguments, result);
+        return file == null ? result : inferred(file, (ExecutableElement) member, arguments, result, written);
     }
 
     /** A result type with the method's type variables that parameters have as their type replaced by the arguments' types. */
-    private TypeMirror inferred(SourceFile file, ExecutableElement method, List<String> arguments, TypeMirror result) {
+    private TypeMirror inferred(SourceFile file, ExecutableElement method, List<String> arguments, TypeMirror result, List<TypeRef> written) {
         Map<Element, TypeMirror> found = new HashMap<>();
+        if (written.size() == method.getTypeParameters().size()) {
+            for (int i = 0; i < written.size(); i++) {
+                TypeMirror explicit = typeOf(file, written.get(i));
+                if (explicit != null) { found.put(method.getTypeParameters().get(i), explicit); }
+            }
+        }
         for (int i = 0; i < arguments.size(); i++) {
             TypeMirror argument = arguments.get(i) == null ? null : typeOf(file, new TypeRef(new Pos(0, 0), arguments.get(i), List.of(), false, List.of()));
             if (argument != null) {

@@ -90,7 +90,7 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return Nulls.or(known.get(expr$7.name()), () -> topLevelValue(expr$7.name()));
             }
             case Expr.Call expr$8 -> {
-                return (expr$8.target() == null ? call(expr$8) : Nulls.<@Nullable TypeRef>or(siblingCall(expr$8), () -> member(expr$8)));
+                return (!expr$8.typeArgs().isEmpty() ? explicitCall(expr$8) : (expr$8.target() == null ? call(expr$8) : Nulls.<@Nullable TypeRef>or(siblingCall(expr$8), () -> member(expr$8))));
             }
             case Expr.Member expr$9 -> {
                 return field(expr$9);
@@ -206,6 +206,24 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         }
         final var right = of(e.right());
         return (right != null && left != null && sameType(left, right) ? right : null);
+    }
+    /** Unique classpath static signatures can retain written nested qualifiers before probing Java. */
+    private @Nullable TypeRef explicitCall(Expr.Call c) {
+        final var target = c.target();
+        final var owner = (target == null ? null : Expr.pathName(target));
+        final var own = ((file.packageName() == null ? "" : file.packageName() + ".")) + file.className();
+        if (owner == null || known.containsKey(owner.substring(0, (owner.contains(".") ? owner.indexOf('.') : owner.length()))) ||
+                typeNamed(owner) != null ||
+                java.util.Objects.equals(owner, file.className()) ||
+                java.util.Objects.equals(owner, own) ||
+                (siblings.stream().anyMatch(s -> java.util.Objects.equals(owner, s.className()) || java.util.Objects.equals(owner, ((s.packageName() == null ? "" : s.packageName() + ".")) + s.className())))) {
+            return null;
+        }
+        final var available = Nulls.or(classes, () -> creations);
+        final var library = (available == null ? null : Libraries.classNamed(file, available, owner));
+        final var modeled = library != null && java.util.Objects.equals(library.name(), "java.util.Collections") &&
+                List.of("emptyList", "emptySet", "emptyMap", "singletonList", "singleton", "singletonMap").contains(c.name());
+        return (available == null || library == null || !modeled ? null : staticResult(available, library, c));
     }
     private @Nullable TypeRef call(Expr.Call c) {
         final var creates = Character.isUpperCase(c.name().charAt(0)) && typeNamed(c.name()) != null;
@@ -642,6 +660,9 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         final var generic = known.staticResultTerm(library.name(), c.name(), c.args().size());
         if (generic == null) {
             return null;
+        }
+        if (!c.typeArgs().isEmpty()) {
+            return (c.typeArgs().size() == generic.typeParameters() ? told(generic.result(), c.typeArgs(), c.pos()) : null);
         }
         final var bound = new ArrayList<TypeRef>();
         final var $t1 = Nulls.bound(generic.typeParameters());

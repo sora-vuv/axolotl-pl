@@ -25,6 +25,36 @@ class TranslatorTest {
             """;
 
     @Test
+    void qualifiedMethodWitnessesKeepNestedTypesAndComparisons() {
+        Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                import java.util.Collections
+                import java.util.List
+                class Api { fn convert<T>() -> T? = null }
+                fn plain() -> List<String> = Collections.emptyList<String>()
+                fn safe(api: Api?) -> List<String?>? = api?.convert<List<String?>>()
+                fn choose(a: Boolean, b: Boolean) -> Boolean = a && b
+                fn compare(a: Int, b: Int, c: Int, d: Int) -> Boolean = choose(a < b, c > (d))
+                """);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertTrue(java.contains("Collections.<String>emptyList()"), java);
+        assertTrue(java.contains(".<List<@Nullable String>>convert()"), java);
+        assertTrue(java.contains("choose(a < b, c > (d))"), java);
+    }
+
+    @Test
+    void methodWitnessesNeedQualifiedCallsAndStayOnTheCallLine() {
+        Translator.Result bare = Translator.translate("Main.axl", "Main.axl", "fn f() = id<String>(\"x\")\n");
+        assertTrue(bare.hasErrors());
+        assertTrue(bare.diagnostics().stream().anyMatch(d -> d.message().contains("qualified call")), bare.diagnostics().toString());
+        for (String call : List.of("Api.id<>(1)", "Api.id<*>(1)", "Api.id<String>\n(1)", "Api.id\n<String>(1)")) {
+            Translator.Result result = Translator.translate("Main.axl", "Main.axl", "fn f() = " + call + "\n");
+            assertTrue(result.hasErrors(), call);
+        }
+    }
+
+    @Test
     void outputIsDeterministic() {
         String first = Translator.translate("util/Parse.axl", "Parse.axl", PARSE).unit().javaSource();
         String second = Translator.translate("util/Parse.axl", "Parse.axl", PARSE).unit().javaSource();

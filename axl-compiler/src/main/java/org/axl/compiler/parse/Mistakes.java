@@ -78,6 +78,10 @@ final class Mistakes {
         if (previous == null) {
             return null;
         }
+        if (at.getType() == AxolotlLexer.LT && previous.getType() == AxolotlLexer.IDENTIFIER) {
+            String hint = typeArgumentCall(tokens, previous, previous, at, true);
+            if (hint != null && hint.startsWith("a type argument cannot be")) { return new Placed(previous, hint); }
+        }
         // The parser gives up after the `>` of `is List<String>`, at the `>` of `is List<*>`, or at the `*`;
         // in a `when` branch it gives up at the `<`.
         Token close = previous.getType() == AxolotlLexer.GT ? previous : at.getType() == AxolotlLexer.GT ? at
@@ -244,6 +248,16 @@ final class Mistakes {
      * Entry > (json)`, whose operands the checker would report as an unknown field and name. Without arguments, as in
      * {@code Collections.emptyList<String>()}, the parser stops at the {@code )} and identifier() explains it.
      */
+    static Placed typedCollectionFunction(CommonTokenStream tokens, AxolotlParser.CallSuffixContext call) {
+        if (call.typeArgs() == null) { return null; }
+        Token name = before(tokens, call.getStart());
+        Token qualifier = before(tokens, name);
+        String collection = name == null ? null : COLLECTION_FUNCTIONS.get(name.getText());
+        if (collection == null || type(qualifier) == AxolotlLexer.DOT || type(qualifier) == AxolotlLexer.SAFE_DOT) { return null; }
+        String arguments = call.typeArgs().type().stream().map(t -> tokens.getText(t)).collect(java.util.stream.Collectors.joining(", "));
+        return new Placed(name, "unknown function `" + name.getText() + "`; write `" + collection + "<" + arguments + ">()`");
+    }
+
     static Placed typeArgumentComparison(CommonTokenStream tokens, AxolotlParser.ComparisonContext comparison) {
         var operands = comparison.isCheck();
         for (int i = 0; i + 2 < operands.size(); i++) {
@@ -282,8 +296,7 @@ final class Mistakes {
 
     /**
      * {@code mutableListOf<String>()}, {@code ArrayList<int>()} and {@code Function.identity<String>()}, which the parser
-     * reads as comparisons; first is the start of the chain that ends in the name. A call takes type
-     * arguments only when it creates an object of a generic class. whole: the call is the whole value,
+     * reads as comparisons; first is the start of the chain that ends in the name. Qualified method witnesses must stay on the call line. whole: the call is the whole value,
      * which its example then stores in the name of the {@code val}.
      */
     private static String typeArgumentCall(CommonTokenStream tokens, Token first, Token name, Token open, boolean whole) {
@@ -310,34 +323,10 @@ final class Mistakes {
         if (!Character.isLowerCase(name.getText().charAt(0))) {
             return null;
         }
-        // The type comes from the value the call is stored in, so the example gives it one.
-        Token receiver = first == name ? null : before(tokens, before(tokens, name));
-        boolean empty = SourceParser.nextToken(tokens, SourceParser.nextToken(tokens, t)).getType() == AxolotlLexer.RPAREN;
-        String call = tokens.getText(first, name) + (empty ? "()" : "(...)");
-        return "Axolotl has no type arguments on calls; remove `<" + arguments + ">` and give the type to the value instead: `val "
-                + (whole ? declaredName(tokens, first) : "v") + ": " + typeExample(receiver == null ? "" : receiver.getText(), name.getText(), arguments.toString())
-                + " = " + call + "`";
-    }
-
-    /** The type a call with these type arguments gives, for the JDK's generic factories. */
-    private static String typeExample(String receiver, String method, String arguments) {
-        return switch (method) {
-            case "identity" -> "Function<" + arguments + ", " + arguments + ">";
-            case "emptyList" -> "List<" + arguments + ">";
-            case "emptySet" -> "Set<" + arguments + ">";
-            case "emptyMap" -> "Map<" + arguments + ">";
-            default -> receiver.isEmpty() || !Character.isUpperCase(receiver.charAt(0)) ? "Type" : receiver + "<" + arguments + ">";
-        };
-    }
-
-    /** `f` of `val f = ` before the token, or `v`. */
-    private static String declaredName(CommonTokenStream tokens, Token value) {
-        Token assign = before(tokens, value);
-        Token name = before(tokens, assign);
-        int keyword = type(before(tokens, name));
-        boolean declared = type(assign) == AxolotlLexer.ASSIGN && type(name) == AxolotlLexer.IDENTIFIER
-                && (keyword == AxolotlLexer.VAL || keyword == AxolotlLexer.VAR);
-        return declared ? name.getText() : "v";
+        String call = tokens.getText(first, name) + "<" + arguments + ">(...)";
+        return first == name
+                ? "explicit method type arguments need a qualified call; write `Owner." + call + "` or `receiver." + call + "`"
+                : "keep the method name, type arguments and call parentheses together: `" + call + "`";
     }
 
     /** An unclosed `if` or `attempt` on the line before, or a declaration there without a value. */

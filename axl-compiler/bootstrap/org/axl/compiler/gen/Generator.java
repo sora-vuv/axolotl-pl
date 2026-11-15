@@ -3327,7 +3327,7 @@ import org.axl.compiler.check.Whens;
     }
     private String callExpr(Expr.Call call, boolean inLambda) {
         final var c = (call.target() == null && !functionInScope(call.name()) && narrowedThisHas(call.name(), call.args().size()) ?
-                new Expr.Call(call.pos(), new Name(call.pos(), "this"), call.name(), call.args(), call.safe(), call.spread(), call.labels()) : call);
+                new Expr.Call(call.pos(), new Name(call.pos(), "this"), call.name(), call.args(), call.safe(), call.spread(), call.labels(), call.typeArgs()) : call);
         final var target = c.target();
         if (target != null && isPath(target) && isTypeName(c.name())) {
             final var path = Expr.pathName(target);
@@ -3370,7 +3370,7 @@ import org.axl.compiler.check.Whens;
         }
         final var first = steps.getFirst();
         final var args = first.args();
-        if (!first.name().equals("of") || args == null || args.size() < 2 || first.safe()) {
+        if (!first.typeArgs().isEmpty() || !first.name().equals("of") || args == null || args.size() < 2 || first.safe()) {
             return null;
         }
         final var types = new HashSet<String>();
@@ -5041,7 +5041,7 @@ import org.axl.compiler.check.Whens;
         final var args = mapping.args();
         final var lambda = (args == null || args.size() != 1 || mapping.safe() ? null : withoutParens(args.getFirst()));
         final var value = (lambda instanceof Expr.Lambda lambda$1 ? lambdaExpression(lambda$1.body()) : null);
-        if (mapping.name().equals("map") && value != null && buildsResult(value)) {
+        if (mapping.typeArgs().isEmpty() && mapping.name().equals("map") && value != null && buildsResult(value)) {
             typedSteps.put(mapping, boxedType(stored));
         }
     }
@@ -5089,9 +5089,14 @@ import org.axl.compiler.check.Whens;
         if (args == null) {
             return "." + step.name();
         }
-        final var typeArgument = typedSteps.get(step);
-        final var name = (typeArgument == null ? step.name() : "<" + typeArgument + ">" + step.name());
-        return "." + name + "(" + argsCode(args, inLambda, step.line()) + ")";
+        return "." + methodName(step) + "(" + argsCode(args, inLambda, step.line()) + ")";
+    }
+    private String methodName(Chains.Step step) {
+        return methodName(step.name(), step.typeArgs(), typedSteps.get(step));
+    }
+    private String methodName(String name, List<TypeRef> arguments, @Nullable String inferred) {
+        final var witness = (arguments.isEmpty() ? inferred : String.join(", ", arguments.stream().map(Nulls.nonNull(t -> boxedType(t))).toList()));
+        return (witness == null ? name : "<" + witness + ">" + name);
     }
     private String argsCode(List<Expr> args, boolean inLambda, int line) {
         final var codes = args.stream().map(Nulls.asGiven(a -> argument(a, inLambda))).toList();
@@ -5230,7 +5235,9 @@ import org.axl.compiler.check.Whens;
         if (e instanceof Expr.Call e$1) {
             final var target = e$1.target();
             if (target != null) {
-                typeCallLambdas(e$1.name(), e$1.args(), target);
+                if (e$1.typeArgs().isEmpty()) {
+                    typeCallLambdas(e$1.name(), e$1.args(), target);
+                }
                 typeJavaLambdas(target);
             }
         } else if (e instanceof Expr.Member e$2) {
@@ -5670,6 +5677,9 @@ import org.axl.compiler.check.Whens;
      */
     private boolean takesTypeFromTarget(Expr e) {
         if (e instanceof Expr.Call e$1) {
+            if (!e$1.typeArgs().isEmpty()) {
+                return false;
+            }
             final var target = e$1.target();
             if (target == null) {
                 return e$1.name().equals("Ok") || e$1.name().equals("Err");
@@ -5713,7 +5723,7 @@ import org.axl.compiler.check.Whens;
             if (target == null) {
                 return callCode(e$1, argsText);
             }
-            return heldQualifier(target, e$1.name(), expr(target)) + "." + e$1.name() + "(" + argsText + ")";
+            return heldQualifier(target, e$1.name(), expr(target)) + "." + methodName(e$1.name(), e$1.typeArgs(), null) + "(" + argsText + ")";
         }
         if (e instanceof Expr.GenericNew e$2) {
             return genericNew(e$2, argsText);
@@ -5860,7 +5870,7 @@ import org.axl.compiler.check.Whens;
                     current = temp;
                 }
                 final var argsText = (hoisted ? codes(operands(line, stepArgs)) : plainArgs(stepArgs));
-                current += "." + step.name() + "(" + argsText + ")";
+                current += "." + methodName(step) + "(" + argsText + ")";
                 fixed = false;
                 typeOrPackage = false;
             }

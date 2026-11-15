@@ -100,6 +100,50 @@ class TypeParametersTest {
     }
 
     @Test
+    void explicitMethodWitnessesDriveTypedChainCompletion() throws Exception {
+        assertMembers("package app\nimport java.util.Collections\nfn main() { Collections.emptyList<String>().getFirst().tr }\n",
+                "getFirst().tr|", "trim");
+        assertMembers("package app\nimport java.util.Collections\nimport java.util.List\nfn main() { Collections.emptyList<List<String>>().getFirst().getFirst().tr }\n",
+                "getFirst().getFirst().tr|", "trim");
+        assertMembers("package app\nimport java.util.Collections\nfn main() { Collections.singletonList<Int>(1).getFirst().intV }\n",
+                "getFirst().intV|", "intValue");
+        assertMembers("package app\nimport java.util.Collections\nfn f<T : CharSequence>(value: T) { Collections.singletonList<T>(value).getFirst().le }\n",
+                "getFirst().le|", "length");
+        String text = "package app\nimport java.util.Collections\nfn main() { Collections.singletonList<Object>(\"text\").getFirst().tr }\n";
+        String uri = open("Generics.axl", text);
+        assertTrue(itemsAt(uri, text, "getFirst().tr|").stream().noneMatch(i -> i.getInsertText().equals("trim")));
+    }
+
+    @Test
+    void nestedWitnessCommasDoNotSplitOuterArguments() throws Exception {
+        String text = "package app\nimport java.util.Collections\nfn outer(first: Object, second: Int) {}\nfn main() { outer(Collections.emptyMap<String,Int>(), 1) }\n";
+        String uri = open("Generics.axl", text);
+        int[] position = at(text, "emptyMap<String,Int>(), |1)");
+        var help = new SignatureHelps(workspace).help(uri, position[0], position[1]);
+        assertTrue(help != null && !help.getSignatures().isEmpty());
+        assertEquals(1, help.getActiveParameter());
+        Document document = workspace.document(uri);
+        var token = document.tokens.stream().filter(t -> t.getText().equals("outer")).reduce((a, b) -> b).orElseThrow();
+        assertEquals(2, document.arguments(token).list().size());
+        String comparisons = "package app\nfn outer(first: Boolean, second: Boolean) {}\nfn main(a: Int, b: Int, c: Int, d: Int) { outer(a < b, c > (d)) }\n";
+        uri = open("Generics.axl", comparisons);
+        position = at(comparisons, "outer(a < b, |c > (d))");
+        help = new SignatureHelps(workspace).help(uri, position[0], position[1]);
+        assertTrue(help != null && !help.getSignatures().isEmpty());
+        assertEquals(1, help.getActiveParameter());
+    }
+
+    @Test
+    void signatureHelpSkipsWitnessCommas() throws Exception {
+        String text = "package app\nimport java.util.Collections\nfn main() { Collections.singletonMap<String,Int>(\"n\", 1) }\n";
+        String uri = open("Generics.axl", text);
+        int[] position = at(text, "singletonMap<String,Int>(\"n\", |1)");
+        var help = new SignatureHelps(workspace).help(uri, position[0], position[1]);
+        assertTrue(help != null && !help.getSignatures().isEmpty());
+        assertEquals(1, help.getActiveParameter());
+    }
+
+    @Test
     void hoversDeclarationsWithTheirTypeParameters() throws Exception {
         String uri = open("Generics.axl", GENERICS);
         assertContains(hoverAt(uri, GENERICS, "data class |Pair<A, B>"), "data class Pair<A, B>(val first: A, val second: B)");

@@ -327,7 +327,8 @@ public final class SourceParser {
     /** {@code reader.readValues<Entry>(json)}, Java's {@code reader.<Entry>readValues(json)}, which parses as comparisons. */
     private static void typeArgumentCalls(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
         Mistakes.Placed found = node instanceof AxolotlParser.ComparisonContext comparison
-                ? Mistakes.typeArgumentComparison(tokens, comparison) : null;
+                ? Mistakes.typeArgumentComparison(tokens, comparison)
+                : node instanceof AxolotlParser.CallSuffixContext call ? Mistakes.typedCollectionFunction(tokens, call) : null;
         if (found != null) {
             diagnostics.add(error(path, found.at(), found.message()));
         }

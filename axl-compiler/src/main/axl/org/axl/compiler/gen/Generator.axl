@@ -3440,7 +3440,7 @@ class Generator(
     private fn callExpr(call: Expr.Call, inLambda: Boolean) -> String {
         // `area()` in the branch of `this is Circle` is `this.area()` of the `Circle`, unless the code's own type has it.
         val c = if (call.target == null && !functionInScope(call.name) && narrowedThisHas(call.name, call.args.size()))
-            Expr.Call(call.pos, Name(call.pos, "this"), call.name, call.args, call.safe, call.spread, call.labels) else call
+            Expr.Call(call.pos, Name(call.pos, "this"), call.name, call.args, call.safe, call.spread, call.labels, call.typeArgs) else call
         val target = c.target
         // `java.sql.Timestamp(1L)` and `Shapes.Circle(1.0)` create objects of a class named by its path.
         if (target != null && isPath(target) && isTypeName(c.name)) {
@@ -3484,7 +3484,7 @@ class Generator(
         }
         val first = steps.getFirst()
         val args = first.args
-        if (first.name != "of" || args == null || args.size() < 2 || first.safe) {
+        if (!first.typeArgs.isEmpty() || first.name != "of" || args == null || args.size() < 2 || first.safe) {
             return null
         }
         val types = HashSet<String>()
@@ -5216,7 +5216,7 @@ class Generator(
         val args = mapping.args
         val lambda = if (args == null || args.size() != 1 || mapping.safe) null else withoutParens(args.getFirst())
         val value = if (lambda is Expr.Lambda) lambdaExpression(lambda.body) else null
-        if (mapping.name == "map" && value != null && buildsResult(value)) {
+        if (mapping.typeArgs.isEmpty() && mapping.name == "map" && value != null && buildsResult(value)) {
             typedSteps.put(mapping, boxedType(stored))
         }
     }
@@ -5269,9 +5269,16 @@ class Generator(
         if (args == null) {
             return "." + step.name
         }
-        val typeArgument = typedSteps.get(step)
-        val name = if (typeArgument == null) step.name else "<" + typeArgument + ">" + step.name
-        return "." + name + "(" + argsCode(args, inLambda, step.line) + ")"
+        return "." + methodName(step) + "(" + argsCode(args, inLambda, step.line) + ")"
+    }
+
+    private fn methodName(step: Chains.Step) -> String {
+        return methodName(step.name, step.typeArgs, typedSteps.get(step))
+    }
+
+    private fn methodName(name: String, arguments: List<TypeRef>, inferred: String?) -> String {
+        val witness = if (arguments.isEmpty()) inferred else String.join(", ", arguments |> map { t -> boxedType(t) })
+        return if (witness == null) name else "<" + witness + ">" + name
     }
 
     private fn argsCode(args: List<Expr>, inLambda: Boolean, line: Int) -> String {
@@ -5412,7 +5419,7 @@ class Generator(
         if (e is Expr.Call) {
             val target = e.target
             if (target != null) {
-                typeCallLambdas(e.name, e.args, target)
+                if (e.typeArgs.isEmpty()) { typeCallLambdas(e.name, e.args, target) }
                 typeJavaLambdas(target)
             }
         } else if (e is Expr.Member) {
@@ -5853,6 +5860,7 @@ class Generator(
      */
     private fn takesTypeFromTarget(e: Expr) -> Boolean {
         if (e is Expr.Call) {
+            if (!e.typeArgs.isEmpty()) { return false; }
             val target = e.target
             if (target == null) {
                 return e.name == "Ok" || e.name == "Err"
@@ -5900,7 +5908,7 @@ class Generator(
             if (target == null) {
                 return callCode(e, argsText)
             }
-            return heldQualifier(target, e.name, expr(target)) + "." + e.name + "(" + argsText + ")"
+            return heldQualifier(target, e.name, expr(target)) + "." + methodName(e.name, e.typeArgs, null) + "(" + argsText + ")"
         }
         if (e is Expr.GenericNew) {
             return genericNew(e, argsText)
@@ -6036,7 +6044,7 @@ class Generator(
                     current = temp
                 }
                 val argsText = if (hoisted) codes(operands(line, stepArgs)) else plainArgs(stepArgs)
-                current += "." + step.name + "(" + argsText + ")"
+                current += "." + methodName(step) + "(" + argsText + ")"
                 fixed = false
                 typeOrPackage = false
             }

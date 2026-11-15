@@ -1408,7 +1408,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return imported;
         }
         if (!(target instanceof Expr.Name target$1)) {
-            return List.of();
+            final var path = writtenPath(target);
+            return (path == null ? List.of() : functionsOfFile(path, c));
         }
         final var symbol = scope.lookup(target$1.name());
         if (symbol == null) {
@@ -1440,6 +1441,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var dot = name.lastIndexOf('.');
         final var packageName = (dot < 0 ? file.packageName() : name.substring(0, dot));
         final var className = name.substring(dot + 1);
+        final var ownPackage = (packageName == null ? file.packageName() == null : java.util.Objects.equals(packageName, file.packageName()));
+        if (ownPackage && className.equals(file.className())) {
+            return functionsNamed(functionsIn(file.decls()), c);
+        }
         for (final var sibling : siblings) {
             final var theirs = sibling.packageName();
             final var same = (packageName == null ? theirs == null : java.util.Objects.equals(packageName, theirs));
@@ -1751,6 +1756,9 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
     }
     private void call(Expr.Call e) {
+        for (final var argument : e.typeArgs()) {
+            writtenType(argument, false);
+        }
         final var target = e.target();
         final var init = initOf;
         if (init != null && target == null && ((init.methods().stream().anyMatch(m -> m.name().equals(e.name()))) ||
@@ -2081,7 +2089,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     /** The labels of {@code Box<String>(value = x)}, as those of the call of a constructor. */
     private void newLabels(Expr.GenericNew e) {
-        checkLabels(new Expr.Call(e.pos(), null, e.type(), e.args(), false, false, e.labels()));
+        checkLabels(new Expr.Call(e.pos(), null, e.type(), e.args(), false, false, e.labels(), List.of()));
     }
     /** One of the functions a call may run takes the labels; otherwise the first label that does not name its parameter is wrong. */
     private void compareLabels(String name, List<Expr.@Nullable Label> labels, List<LabelTarget> targets) {
@@ -2447,7 +2455,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var outer = typeParamsOf(found.decl());
             final var bound = receiverBindings(outer, written);
             final var result = new ArrayList<Callee>(functionsNamed(methods, c).stream().map(Nulls.nonNull(f ->
-                    new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file(), bound))).toList());
+                    new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file(), methodBindings(f, c, bound)))).toList());
             if (type instanceof Decl.DataClass type$6 && arity == 1) {
                 for (final var field : type$6.fields()) {
                     if (java.util.Objects.equals(Decl.witherName(field.name()), c.name())) {
@@ -2457,7 +2465,19 @@ import static org.axl.compiler.check.Implementations.erasedName;
             }
             return result;
         }
-        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f), Map.of()))).toList();
+        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of())))).toList();
+    }
+    /** Written method arguments precede value inference and do not consume receiver parameters. */
+    private Map<String, TypeRef> methodBindings(Decl.Function f, Expr.Call call, Map<String, TypeRef> receiver) {
+        final var bound = new HashMap<String, TypeRef>(receiver);
+        if (!call.typeArgs().isEmpty() && call.typeArgs().size() == f.typeParams().size()) {
+            var i = 0;
+            while (i < call.typeArgs().size()) {
+                bound.put(f.typeParams().get(i).name(), call.typeArgs().get(i));
+                i += 1;
+            }
+        }
+        return bound;
     }
     /** The type arguments of a value's written type, by the type parameters of its class. */
     private Map<String, TypeRef> receiverBindings(List<String> names, @Nullable TypeRef receiver) {
@@ -3198,11 +3218,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var simple = (result == null ? "Type" : result.substring(result.lastIndexOf(".") + 1));
             final var generic = resultShape != null && resultShape.typeParameters().size() == e.typeArgs().size();
             final var call = e.type() + ((e.args().isEmpty() ? "()" : "(...)"));
-            error(e.pos(), ErrorCode.SYNTAX, "`" + method + "` is a method of `" + e.type().substring(0, dot) + "`, and Axolotl has no " +
-                    "type arguments on calls; remove `<" +
-                    arguments +
-                    ">` and give the type to the value instead: `val v: " +
-                    simple +
+            error(e.pos(), ErrorCode.SYNTAX, "`" + method + "` is a method of `" + e.type().substring(0, dot) + "`, and uppercase call names keep constructor syntax; remove `<" + arguments + ">` and give the type to the value instead: `val v: " + simple +
                     ((generic ? "<" + arguments + ">" : "")) +
                     " = " +
                     call +

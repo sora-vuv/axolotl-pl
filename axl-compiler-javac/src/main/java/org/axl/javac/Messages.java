@@ -2935,7 +2935,7 @@ final class Messages {
         boolean object = wantedArguments.size() == givenArguments.size() && IntStream.range(0, givenArguments.size())
                 .anyMatch(i -> givenArguments.get(i).equals("Object") && !wantedArguments.get(i).equals("Object"));
         return !object ? "" : "; Java takes `Object` for a type argument that the arguments of a generic call do not give, "
-                + "and Axolotl writes no type arguments on calls: put that call in a `val` with its type written, such as "
+                + "write explicit type arguments on a qualified call, or put that call in a `val` with its type written, such as "
                 + "`val builder: Builder<" + String.join(", ", wantedArguments) + "> = Builder.create(...)`, and go on from it";
     }
 

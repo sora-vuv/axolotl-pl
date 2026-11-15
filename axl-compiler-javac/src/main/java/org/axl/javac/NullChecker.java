@@ -27,6 +27,7 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.PatternCaseLabelTree;
@@ -1067,8 +1068,9 @@ final class NullChecker implements TaskListener {
             if (!(element(call) instanceof ExecutableElement method)) {
                 return null;
             }
+            checkWrittenArguments(call, method);
             if (isAxolotlCode(method)) {
-                checkArguments(method, call.getArguments());
+                checkArguments(method, call.getArguments(), writtenMethodRoots(call, method));
                 checkStoredCallbacks(method, call.getArguments());
             } else {
                 checkPrimitiveArguments(method, call.getArguments());
@@ -1492,10 +1494,14 @@ final class NullChecker implements TaskListener {
 
         /** A concrete consumer may call with null; an unknown Java input is no proof of acceptance. */
         private void checkConcreteCallbackInputs(ExpressionTree expression, DeclaredType formal) {
+            checkConcreteCallbackInputs(expression, formal, shapeOf(formal, Map.of()));
+        }
+
+        private void checkConcreteCallbackInputs(ExpressionTree expression, DeclaredType formal, Shape formalShape) {
             ExpressionTree value = unwrap(expression);
             if (value instanceof ConditionalExpressionTree condition) {
-                inBranch(condition.getCondition(), true, () -> { checkConcreteCallbackInputs(condition.getTrueExpression(), formal); return null; });
-                inBranch(condition.getCondition(), false, () -> { checkConcreteCallbackInputs(condition.getFalseExpression(), formal); return null; });
+                inBranch(condition.getCondition(), true, () -> { checkConcreteCallbackInputs(condition.getTrueExpression(), formal, formalShape); return null; });
+                inBranch(condition.getCondition(), false, () -> { checkConcreteCallbackInputs(condition.getFalseExpression(), formal, formalShape); return null; });
                 return;
             }
             if (callbackExpression(value) || !(declaredBound(typeOf(value)) instanceof DeclaredType functional)
@@ -1506,7 +1512,9 @@ final class NullChecker implements TaskListener {
             ExecutableType actualSam = (ExecutableType) types.asMemberOf(viewed, functionalMethod(iface));
             Shape functionShape = shapeAs(callbackValueShape(value), functional, iface);
             List<Shape> given = parameterShapes(iface.asType(), typeBindings(iface, functionShape));
-            List<Shape> required = parameterShapes(formal, Map.of());
+            Map<Element, Shape> expectedBindings = typeBindings(iface, formalShape);
+            ExecutableType expectedTemplate = (ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface));
+            List<Shape> required = parameterShapes(iface.asType(), expectedBindings);
             CallbackModel model = callbackModel(value);
             for (int i = 0; i < required.size() && i < given.size(); i++) {
                 TypeMirror layout = callbackInputBound(expectedSam.getParameterTypes().get(i));
@@ -1526,7 +1534,7 @@ final class NullChecker implements TaskListener {
                     }
                 }
                 if (model == CallbackModel.IDENTITY || model == CallbackModel.EQUALITY) { actual = wanted; }
-                Shape returned = shapeOf(expectedSam.getReturnType(), Map.of());
+                Shape returned = shapeOf(expectedTemplate.getReturnType(), expectedBindings);
                 Shape identityInput = required.get(i);
                 if (declaredBound(expectedSam.getReturnType()) instanceof DeclaredType target
                         && target.asElement() instanceof TypeElement owner
@@ -1549,7 +1557,7 @@ final class NullChecker implements TaskListener {
             if (genericCallbackResult(value, iface, new HashSet<>())) { return; }
             ExecutableType template = (ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface));
             Shape result = shapeOf(template.getReturnType(), typeBindings(iface, functionShape));
-            Shape wantedResult = shapeOf(expectedSam.getReturnType(), Map.of());
+            Shape wantedResult = shapeOf(expectedTemplate.getReturnType(), expectedBindings);
             if (returnedCallableMismatch(result, actualSam.getReturnType(), wantedResult, expectedSam.getReturnType(), new HashSet<>())) {
                 report(value, Origin.HIDDEN, false, "the stored callback returns a callable with incompatible input nullability; "
                         + "keep compatible returned callback contracts");
@@ -2329,6 +2337,10 @@ final class NullChecker implements TaskListener {
             if (!(trees.getElement(parent) instanceof ExecutableElement callee)) {
                 return List.of();
             }
+            if (parent.getLeaf() instanceof MethodInvocationTree call && !isRuntime(callee)) {
+                fixed = new HashMap<>(fixed);
+                fixed.putAll(writtenMethodBindings(call, callee));
+            }
             // A pipe's `map` wraps its lambda in `Nulls.nonNull`, `Nulls.nullable` or `Nulls.asGiven`; the elements
             // come from the stream it is passed to.
             if (PIPE_MAPS.contains(callee.getSimpleName().toString()) && declaredIn(callee, "axl.lang.Nulls")) {
@@ -2563,6 +2575,31 @@ final class NullChecker implements TaskListener {
             }
             ExecutableElement callee = parent.getLeaf() instanceof MethodInvocationTree
                     && trees.getElement(parent) instanceof ExecutableElement e ? e : null;
+            TreePath child = lambda;
+            TreePath writtenParent = child.getParentPath();
+            while (writtenParent.getLeaf() instanceof ParenthesizedTree || writtenParent.getLeaf() instanceof ConditionalExpressionTree condition
+                    && condition.getCondition() != child.getLeaf()) {
+                child = writtenParent;
+                writtenParent = writtenParent.getParentPath();
+            }
+            if (writtenParent.getLeaf() instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement writtenCallee
+                    && !isRuntime(writtenCallee)) {
+                Map<Element, Shape> fixed = new HashMap<>(writtenMethodBindings(call, writtenCallee));
+                int index = call.getArguments().indexOf(child.getLeaf());
+                if (!fixed.isEmpty() && index >= 0 && !writtenCallee.getParameters().isEmpty()) {
+                    if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
+                        fixed.putAll(receiverBindings(select.getExpression(), writtenCallee));
+                    }
+                    int slot = Math.min(index, writtenCallee.getParameters().size() - 1);
+                    TypeMirror parameter = trees.getPath(writtenCallee) == null ? ClassfileTypes.parameter(writtenCallee, slot, types)
+                            : writtenCallee.getParameters().get(slot).asType();
+                    if (writtenCallee.isVarArgs() && index >= writtenCallee.getParameters().size() - 1 && parameter instanceof ArrayType array) {
+                        parameter = array.getComponentType();
+                    }
+                    TypeMirror result = functionResult(parameter);
+                    if (result != null && shapeOf(result, fixed).nullable()) { return true; }
+                }
+            }
             if (isNullMarked(iface)) {
                 if (!(method.getReturnType() instanceof TypeVariable variable) || !nullableBound(variable)) {
                     return false;
@@ -2804,8 +2841,13 @@ final class NullChecker implements TaskListener {
                         fixed.putAll(receiverBindings(select.getExpression(), method));
                     }
                     List<? extends TypeParameterElement> parameters = method.getTypeParameters();
-                    for (int i = 0; i < Math.min(parameters.size(), call.getTypeArguments().size()); i++) {
-                        fixed.put(parameters.get(i), shapeOf(call.getTypeArguments().get(i)));
+                    Map<Element, Shape> closed = writtenMethodBindings(call, method);
+                    if (!isRuntime(method) && closed.size() == parameters.size()) {
+                        fixed.putAll(closed);
+                    } else if (isRuntime(method)) {
+                        for (int i = 0; i < Math.min(parameters.size(), call.getTypeArguments().size()); i++) {
+                            fixed.put(parameters.get(i), shapeOf(call.getTypeArguments().get(i)));
+                        }
                     }
                     Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
                     Shape declared = shapeOf(method.getReturnType(), bound);
@@ -2893,6 +2935,11 @@ final class NullChecker implements TaskListener {
                 inputLayouts.forEach(layouts::putIfAbsent);
             }
             variables.forEach(variable -> inferenceLimit((TypeParameterElement) variable, variables, layouts, available));
+            if (parent.getLeaf() instanceof MethodInvocationTree call && !isRuntime(method)) {
+                Map<Element, Shape> written = writtenMethodBindings(call, method);
+                data.putAll(written);
+                available.putAll(written);
+            }
             TypeMirror result = template.getReturnType();
             Shape written = shapeOf(result, data);
             Shape open = shapeOf(result, available);
@@ -3356,7 +3403,307 @@ final class NullChecker implements TaskListener {
             }
         }
 
+        private Map<Element, Shape> writtenMethodBindings(MethodInvocationTree call, ExecutableElement method) {
+            Map<Element, Shape> written = new HashMap<>();
+            if (call.getTypeArguments().size() != method.getTypeParameters().size()) { return written; }
+            for (Tree argument : call.getTypeArguments()) {
+                // Open caller variables and wildcard witnesses retain the existing inference path.
+                TypeMirror layout = trees.getTypeMirror(TreePath.getPath(unit, argument));
+                if (layout == null || layout.getKind() == TypeKind.ERROR) { return Map.of(); }
+            }
+            for (int i = 0; i < call.getTypeArguments().size(); i++) {
+                Tree argument = call.getTypeArguments().get(i);
+                if (closedWrittenType(trees.getTypeMirror(TreePath.getPath(unit, argument)))) {
+                    written.put(method.getTypeParameters().get(i), shapeOf(argument));
+                }
+            }
+            return written;
+        }
+
+        private boolean closedWrittenType(TypeMirror type) {
+            if (type instanceof TypeVariable || type instanceof WildcardType) { return false; }
+            if (type instanceof DeclaredType declared) {
+                if (declared.getTypeArguments().isEmpty() && declared.asElement() instanceof TypeElement owner
+                        && !owner.getTypeParameters().isEmpty()) { return false; }
+                return declared.getTypeArguments().stream().allMatch(this::closedWrittenType);
+            }
+            return !(type instanceof ArrayType array) || closedWrittenType(array.getComponentType());
+        }
+
+        /** A named witness root is known even when its nested arguments remain open. */
+        private Map<Element, Shape> writtenMethodRoots(MethodInvocationTree call, ExecutableElement method) {
+            Map<Element, Shape> roots = new HashMap<>();
+            if (call.getTypeArguments().size() != method.getTypeParameters().size()) { return roots; }
+            for (int i = 0; i < call.getTypeArguments().size(); i++) {
+                Tree argument = call.getTypeArguments().get(i);
+                TypeMirror type = trees.getTypeMirror(TreePath.getPath(unit, argument));
+                if (type == null || type.getKind() == TypeKind.ERROR) { return Map.of(); }
+                roots.put(method.getTypeParameters().get(i), new Shape(annotatedNullable(argument) || openTypeVariable(type), List.of()));
+            }
+            return roots;
+        }
+
+        /** Written method arguments are constraints, not fresh inference variables. */
+        private void checkWrittenArguments(MethodInvocationTree call, ExecutableElement method) {
+            Map<Element, Shape> written = writtenMethodBindings(call, method);
+            Map<Element, Shape> roots = writtenMethodRoots(call, method);
+            if (roots.isEmpty() || isRuntime(method)
+                    || !(typeOf(call.getMethodSelect()) instanceof ExecutableType invocation)) { return; }
+            Map<Element, Shape> fixed = new HashMap<>();
+            if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
+                fixed.putAll(receiverBindings(select.getExpression(), method));
+            }
+            Map<Element, Shape> rootContext = new HashMap<>(fixed);
+            rootContext.putAll(roots);
+            fixed.putAll(written);
+            Set<Element> deferred = new HashSet<>(roots.keySet());
+            deferred.removeAll(written.keySet());
+            List<? extends ExpressionTree> args = call.getArguments();
+            for (int i = 0; i < args.size() && !method.getParameters().isEmpty(); i++) {
+                if (i >= method.getParameters().size() && !method.isVarArgs()) { break; }
+                int slot = Math.min(i, method.getParameters().size() - 1);
+                TypeMirror raw = trees.getPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
+                        : method.getParameters().get(slot).asType();
+                TypeMirror layout = invocation.getParameterTypes().get(slot);
+                ExpressionTree arg = args.get(i);
+                if (method.isVarArgs() && slot == method.getParameters().size() - 1
+                        && (args.size() != method.getParameters().size() || typeOf(arg) == null
+                        || !types.isAssignable(typeOf(arg), layout))) {
+                    if (raw instanceof ArrayType array) { raw = array.getComponentType(); }
+                    if (layout instanceof ArrayType array) { layout = array.getComponentType(); }
+                }
+                if (!dependsOnCallVariables(raw, roots.keySet())) { continue; }
+                Shape wanted = shapeOf(raw, fixed);
+                boolean rootNullable = shapeOf(raw, rootContext).nullable();
+                if (i == 0 && (isRequireNonNull(method)
+                        || declaredIn(method, "java.util.Objects") && (method.getSimpleName().contentEquals("requireNonNullElse")
+                        || method.getSimpleName().contentEquals("requireNonNullElseGet"))
+                        || method.getSimpleName().contentEquals("ofNullable") && (declaredIn(method, "java.util.Optional")
+                        || declaredIn(method, "java.util.stream.Stream")))) {
+                    wanted = new Shape(true, wanted.fromJava(), wanted.args());
+                    rootNullable = true;
+                }
+                Shape arrayCopy = writtenArrayCopy(arg);
+                Shape value = arrayCopy == null ? valueShape(arg) : arrayCopy;
+                if (layout instanceof ArrayType && arrayCopy == null) {
+                    value = writtenArrayQualifiers(arg, value, new HashSet<>());
+                }
+                boolean fixedRoot = raw instanceof TypeVariable || nonNullParameter(method.getParameters().get(slot));
+                if (fixedRoot && !rootNullable && (value.nullable() || value.fromJava() || origin(arg) == Origin.OPEN)) {
+                    report(arg, value.fromJava() ? Origin.PLATFORM : Origin.HIDDEN, false,
+                            "the argument may be null, but the written method type argument does not allow null here; " + FIX);
+                }
+                if (dependsOnCallVariables(raw, deferred)) { continue; }
+                if (layout instanceof DeclaredType formal && formal.asElement() instanceof TypeElement owner) {
+                    if (elements.isFunctionalInterface(owner)) {
+                        checkConcreteCallbackInputs(arg, formal, wanted);
+                        checkWrittenLambdaInputs(arg, owner, wanted);
+                        TypeMirror rawResult = functionResult(raw);
+                        if (rawResult != null && dependsOnCallVariables(rawResult, written.keySet())) {
+                            checkWrittenCallbackResult(arg, formal, wanted);
+                        }
+                    } else if (typeOf(arg) != null && typeOf(arg).getKind() != TypeKind.NULL) {
+                        Shape given = shapeAs(value, typeOf(arg), owner);
+                        Shape requirements = nullableRequirements(layout, wanted).fixedParts(inferredParts(arg, owner, 0));
+                        if (given.losesQuestionMark(wanted) || given.lacksQuestionMark(requirements, true)
+                                || given.losesJavaArgument(wanted)) {
+                            report(arg, Origin.HIDDEN, false,
+                                    "the argument changes nested nullability fixed by written method type arguments; keep the same type arguments");
+                        }
+                    }
+                } else if (layout instanceof ArrayType && (value.losesQuestionMark(wanted)
+                        || value.lacksQuestionMark(nullableRequirements(layout, wanted).fixedParts(arrayCopy == null ? Shape.NONE
+                        : new Shape(false, List.of(new Shape(true, List.of())))), true)
+                        || value.losesJavaArgument(wanted))) {
+                    report(arg, Origin.HIDDEN, false,
+                            "the array elements change nullability fixed by written method type arguments; keep the same element type");
+                }
+            }
+        }
+
+        /** A fresh array copied for a spread retains the collection's element qualifiers. */
+        private Shape writtenArrayCopy(ExpressionTree expression) {
+            ExpressionTree value = unwrap(expression);
+            if (!(value instanceof MethodInvocationTree call) || !(typeOf(call) instanceof ArrayType)
+                    || !(element(call) instanceof ExecutableElement method)) { return null; }
+            ExpressionTree input;
+            if (declaredIn(method, "axl.lang.Nulls") && (method.getSimpleName().contentEquals("spread")
+                    || method.getSimpleName().contentEquals("arrayOf")) && !call.getArguments().isEmpty()) {
+                input = call.getArguments().getFirst();
+            } else {
+                if (!(call.getMethodSelect() instanceof MemberSelectTree select) || !select.getIdentifier().contentEquals("toArray")
+                        || !call.getArguments().isEmpty() && (call.getArguments().size() != 1
+                        || !(unwrap(call.getArguments().getFirst()) instanceof NewArrayTree array)
+                        || array.getDimensions().size() != 1 || !(unwrap(array.getDimensions().getFirst()) instanceof LiteralTree length)
+                        || !(length.getValue() instanceof Number size) || size.intValue() != 0)) { return null; }
+                input = select.getExpression();
+                TypeElement collection = elements.getTypeElement("java.util.Collection");
+                if (collection == null || !(method.getEnclosingElement() instanceof TypeElement owner)) { return null; }
+                boolean contract = ElementFilter.methodsIn(collection.getEnclosedElements()).stream()
+                        .filter(m -> m.getSimpleName().contentEquals("toArray") && m.getParameters().size() == call.getArguments().size())
+                        .filter(m -> m.getParameters().isEmpty() || m.getParameters().getFirst().asType() instanceof ArrayType)
+                        .anyMatch(m -> method.equals(m) || elements.overrides(method, m, owner));
+                if (!contract) { return null; }
+            }
+            TypeElement collection = elements.getTypeElement("java.util.Collection");
+            TypeMirror receiver = declaredBound(typeOf(input));
+            if (collection == null || asSuper(receiver, collection) == null) { return null; }
+            Shape restored = writtenArrayQualifiers(input, shape(input), new HashSet<>());
+            Shape elements = shapeAs(restored, receiver, collection);
+            DeclaredType view = asSuper(receiver, collection);
+            Shape element = elements.arg(0);
+            if (view.getTypeArguments().isEmpty()) {
+                element = new Shape(false, true, element.args());
+            } else if (openTypeVariable(view.getTypeArguments().getFirst())) {
+                element = new Shape(true, element.fromJava(), element.args());
+            }
+            return valueShape(expression).withArg(0, element);
+        }
+
+        /** Restore only array contents; this must not manufacture a non-null/platform root proof. */
+        private Shape writtenArrayQualifiers(ExpressionTree expression, Shape given, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            Element local = element(value);
+            if (value instanceof IdentifierTree && initializers.containsKey(local)) {
+                if (reassigned.contains(local) || !seen.add(local)) { return given; }
+                return writtenArrayQualifiers(initializers.get(local), given, seen);
+            }
+            if (value instanceof ConditionalExpressionTree condition) {
+                return writtenArrayQualifiers(condition.getTrueExpression(), given, new HashSet<>(seen))
+                        .or(writtenArrayQualifiers(condition.getFalseExpression(), given, new HashSet<>(seen)));
+            }
+            if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
+                if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                    return writtenArrayQualifiers(call.getArguments().getFirst(), given, seen);
+                }
+                if (trees.getPath(method) == null) {
+                    Map<Element, Shape> fixed = new HashMap<>(writtenMethodBindings(call, method));
+                    if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
+                        fixed.putAll(receiverBindings(select.getExpression(), method));
+                    }
+                    Map<Element, Shape> bound = bindings(fixed, method, call.getArguments(), true);
+                    Shape restored = given.restoredQualifiers(shapeOf(method.getReturnType(), bound),
+                            shapeOf(ClassfileTypes.returned(method, types), bound));
+                    return new Shape(given.nullable(), given.fromJava(), restored.args());
+                }
+            }
+            return given;
+        }
+
+        private void checkWrittenCallbackResult(ExpressionTree expression, DeclaredType formal, Shape expected) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                checkWrittenCallbackResult(condition.getTrueExpression(), formal, expected);
+                checkWrittenCallbackResult(condition.getFalseExpression(), formal, expected);
+                return;
+            }
+            if (value instanceof LambdaExpressionTree || !(formal.asElement() instanceof TypeElement iface)) { return; }
+            ExecutableElement sam = functionalMethod(iface);
+            TypeMirror returned = trees.getPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
+            Shape wanted = shapeOf(returned, callableMemberBindings(iface, expected, sam));
+            if (wanted.nullable() || returned.getKind() == TypeKind.VOID || returned.getKind().isPrimitive()) { return; }
+            Shape given;
+            TypeMirror layout;
+            boolean promised;
+            if (value instanceof MemberReferenceTree reference && element(reference) instanceof ExecutableElement referenced) {
+                ReferenceTypes view = referenceTypes(reference, referenced);
+                if (view == null) { return; }
+                given = view.result();
+                // Class.cast returns null exactly when its input is null; an unannotated
+                // JDK signature must not erase the input proof of a narrowing pipe.
+                if (declaredIn(referenced, "java.lang.Class") && referenced.getSimpleName().contentEquals("cast")
+                        && !isTypeName(reference.getQualifierExpression()) && view.arguments().size() == 1) {
+                    Shape input = view.arguments().getFirst();
+                    List<Shape> passed = passedShapes(TreePath.getPath(unit, reference));
+                    if (passed.size() == 1) { input = input.or(passed.getFirst()); }
+                    boolean open = openTypeVariable(view.descriptor().getParameterTypes().getFirst());
+                    given = new Shape(input.nullable() || open, input.fromJava(), given.args());
+                }
+                layout = view.layout();
+                if (layout instanceof TypeVariable variable) { layout = view.layouts().getOrDefault(variable.asElement(), layout); }
+                TypeMirror declared = trees.getPath(referenced) == null ? ClassfileTypes.returned(referenced, types) : referenced.getReturnType();
+                promised = nonNullAnnotated(declared) || isRequireNonNull(referenced);
+                if (layout instanceof TypeVariable variable && view.variables().contains(variable.asElement())) { return; }
+            } else {
+                TypeMirror actual = declaredBound(typeOf(value));
+                DeclaredType viewed = asSuper(actual, iface);
+                if (viewed == null) { return; }
+                layout = ((ExecutableType) types.asMemberOf(viewed, sam)).getReturnType();
+                Shape parts = shapeAs(callbackValueShape(value), actual, iface);
+                given = shapeOf(returned, callableMemberBindings(iface, parts, sam));
+                promised = nonNullCallbackResult(value, iface, new HashSet<>());
+            }
+            if (given.nullable() || given.fromJava() || openTypeVariable(layout) && !nonNullAnnotated(layout) && !promised) {
+                report(value, given.fromJava() ? Origin.PLATFORM : Origin.HIDDEN, false,
+                        "the callback may return null, but the written method result argument does not allow null; use a nullable result or check the callback result");
+            }
+        }
+
+        private boolean nonNullCallbackResult(ExpressionTree expression, TypeElement iface, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            Element symbol = element(value);
+            if (value instanceof IdentifierTree && initializers.containsKey(symbol)) {
+                return !reassigned.contains(symbol) && seen.add(symbol) && nonNullCallbackResult(initializers.get(symbol), iface, seen);
+            }
+            if (value instanceof ConditionalExpressionTree condition) {
+                return nonNullCallbackResult(condition.getTrueExpression(), iface, new HashSet<>(seen))
+                        && nonNullCallbackResult(condition.getFalseExpression(), iface, new HashSet<>(seen));
+            }
+            if (declaredBound(typeOf(value)) instanceof DeclaredType actual && actual.asElement() instanceof TypeElement owner
+                    && elements.isFunctionalInterface(owner)) {
+                ExecutableElement method = functionalMethod(owner);
+                TypeMirror result = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+                if (nonNullAnnotated(result) || nonNullCallbackArgument(actual, iface)) { return true; }
+            }
+            if (value instanceof MethodInvocationTree call && symbol instanceof ExecutableElement factory) {
+                if (isRequireNonNull(factory) && !call.getArguments().isEmpty()) {
+                    return nonNullCallbackResult(call.getArguments().getFirst(), iface, seen);
+                }
+                TypeMirror returned = trees.getPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
+                return returned instanceof DeclaredType declared && nonNullCallbackArgument(declared, iface);
+            }
+            return false;
+        }
+
+        private boolean nonNullCallbackArgument(DeclaredType declared, TypeElement iface) {
+            if (!declared.asElement().equals(iface)) { return false; }
+            TypeMirror result = functionalMethod(iface).getReturnType();
+            int index = result instanceof TypeVariable variable ? iface.getTypeParameters().indexOf(variable.asElement()) : -1;
+            if (index < 0 || index >= declared.getTypeArguments().size()) { return false; }
+            TypeMirror argument = declared.getTypeArguments().get(index);
+            if (argument instanceof WildcardType wildcard) { argument = wildcard.getExtendsBound(); }
+            return argument != null && nonNullAnnotated(argument);
+        }
+
+        private void checkWrittenLambdaInputs(ExpressionTree expression, TypeElement iface, Shape expected) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                checkWrittenLambdaInputs(condition.getTrueExpression(), iface, expected);
+                checkWrittenLambdaInputs(condition.getFalseExpression(), iface, expected);
+                return;
+            }
+            if (!(value instanceof LambdaExpressionTree lambda)) { return; }
+            List<Shape> inputs = parameterShapes(iface.asType(), typeBindings(iface, expected));
+            for (int i = 0; i < lambda.getParameters().size() && i < inputs.size(); i++) {
+                VariableTree parameter = lambda.getParameters().get(i);
+                TypeMirror parameterType = trees.getTypeMirror(TreePath.getPath(unit, parameter));
+                if (!writtenType(parameter) || parameterType == null || parameterType.getKind().isPrimitive()
+                        || !concreteCallbackType(parameterType)) { continue; }
+                Shape accepted = shapeOf(parameter.getType());
+                Shape required = inputs.get(i);
+                if (required.nullable() && !accepted.nullable() || accepted.losesQuestionMark(required)
+                        || accepted.lacksQuestionMark(required) || accepted.losesJavaArgument(required)) {
+                    report(parameter, Origin.HIDDEN, false,
+                            "the lambda parameter cannot accept nullability fixed by written method type arguments");
+                }
+            }
+        }
+
         private void checkArguments(ExecutableElement method, List<? extends ExpressionTree> args) {
+            checkArguments(method, args, Map.of());
+        }
+
+        private void checkArguments(ExecutableElement method, List<? extends ExpressionTree> args, Map<Element, Shape> writtenRoots) {
             if (isEquals(method)) {
                 // `a.equals(null)` is false, never an error; the JDK leaves the parameter unannotated.
                 return;
@@ -3367,7 +3714,14 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < Math.min(checkedCount, args.size()); i++) {
                 VariableElement param = params.get(i);
                 TypeMirror type = restoredFixedParameterType(method, i, args.get(i));
+                boolean nullableWitness = type instanceof TypeVariable variable && writtenRoots.containsKey(variable.asElement())
+                        && shapeOf(type, writtenRoots).nullable() && !nonNullAnnotated(type)
+                        && (nullableAnnotated(type) || variable.asElement() instanceof TypeParameterElement parameter
+                        && !ClassfileTypes.bounds(parameter, types).isEmpty()
+                        && ClassfileTypes.bounds(parameter, types).stream().allMatch(NullChecker::nullableAnnotated));
+                if (!nullableWitness) {
                 checkValue(args.get(i), type, param, true, "the parameter `" + param.getSimpleName() + "` does not accept null");
+                }
                 // javac infers `Arrays.asList("a", null)` from the parameter, which drops the `?` NullAway would see.
                 checkTypeArguments(args.get(i), type, open, "the parameter `" + param.getSimpleName() + "`");
             }
@@ -4408,8 +4762,13 @@ final class NullChecker implements TaskListener {
             }
             Map<Element, Shape> fixed = new HashMap<>(receiver == null ? Map.of() : receiverBindings(receiver, method));
             List<? extends Tree> written = call.getTypeArguments();
-            for (int i = 0; i < written.size() && i < method.getTypeParameters().size(); i++) {
-                fixed.put(method.getTypeParameters().get(i), shapeOf(written.get(i)));
+            Map<Element, Shape> closed = writtenMethodBindings(call, method);
+            if (!isRuntime(method) && closed.size() == method.getTypeParameters().size()) {
+                fixed.putAll(closed);
+            } else if (isRuntime(method)) {
+                for (int i = 0; i < written.size() && i < method.getTypeParameters().size(); i++) {
+                    fixed.put(method.getTypeParameters().get(i), shapeOf(written.get(i)));
+                }
             }
             Shape result = declaredShape(method, method.getReturnType(), bindings(fixed, method, args, true));
             if (method.getSimpleName().contentEquals("ofNullable") || receiver != null && filtersNulls(call, method)) {

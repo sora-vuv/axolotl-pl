@@ -30,6 +30,23 @@ class FormatterTest {
     }
 
     @Test
+    void formatsMethodWitnessesAsTypesAndKeepsComparisons() {
+        formats("""
+                package app
+
+                fn f(xs: Api?) = xs?.convert < List < String ? > >( )
+                fn g() = java.util.Map.of < String,Int >("n",1)
+                fn compare(a: Int, b: Int) = choose(a<b, b>(a))
+                """, """
+                package app
+
+                fn f(xs: Api?) = xs?.convert<List<String?>>()
+                fn g() = java.util.Map.of<String, Int>("n", 1)
+                fn compare(a: Int, b: Int) = choose(a < b, b > (a))
+                """);
+    }
+
+    @Test
     void indentsBlocksByFourSpaces() {
         formats("""
                 package app

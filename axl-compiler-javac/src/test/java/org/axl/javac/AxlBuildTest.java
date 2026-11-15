@@ -19,6 +19,180 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void explicitMethodArgumentsReachJavaWithoutLosingContracts(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("GenericApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.*;
+                import java.util.function.*;
+                import org.jspecify.annotations.*;
+                @NullMarked public class GenericApi<A> {
+                 public static <T extends @Nullable Object> T id(T value) { return value; }
+                 public static <T extends Number> T number(T value) { return value; }
+                 public static String fixed() { return "ok"; }
+                 public static <T extends @Nullable Object> String permits(@Nullable T value) { return "ok"; }
+                 public static <T extends @Nullable Object> String rejects(@NonNull T value) { return value.toString(); }
+                 @SafeVarargs public static <T extends @Nullable Object> List<T> pack(T... values) { return Arrays.asList(values); }
+                 public static GenericApi<Integer> instance() { return new GenericApi<>(); }
+                 public <R> String transform(R value, Function<R,String> action) { return action.apply(value); }
+                 public <A> String shadow(A value, Function<A,String> action) { return action.apply(value); }
+                 public static <R extends @Nullable Object> R from(Supplier<R> source) { return source.get(); }
+                 public static @Nullable String[] nullableArray() { return new String[]{null}; }
+                 public static String[] strictArray() { return new String[]{"x"}; }
+                 public static <T extends @Nullable Object> List<T> pass(List<T> values) { return values; }
+                 public static <X extends @Nullable Object,Y> Y pair(X first, Y second) { return second; }
+                 @NullUnmarked public static <T> String maybeList(List<T> values) { return "ok"; }
+                 public static <T> String maybeArray(T @Nullable [] values) { return "ok"; }
+                 public static <R extends @Nullable Object> R covariant(Supplier<? extends R> source) { return source.get(); }
+                 public static class Holder<T extends @Nullable Object> {
+                  private final T value;
+                  public Holder(T value) { this.value = value; }
+                  public T read() { return value; }
+                 }
+                 public static <U extends @Nullable Object> Supplier<@NonNull U> projected(U value) { return () -> Objects.requireNonNull(value); }
+                 public static <R extends @Nullable Object> R intFrom(IntFunction<R> source) { return source.apply(1); }
+                 public static <T extends @Nullable Object> String apply(T input, Function<? super T,String> f) { return f.apply(input); }
+                 @NullUnmarked public static <T> List<T> opaque() { return null; }
+                 public static <T> List<@Nullable String> fixedNulls() { return Arrays.asList((String)null); }
+                }
+                """);
+        String classpath = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", classpath, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("generics.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"empty", "ok", "return Collections.emptyList<String>()"},
+                new String[] {"widen", "ok", "val values: List<Object> = List.of<Object>(\"text\"); return values"},
+                new String[] {"nested", "ok", "return Collections.emptyList<List<String?>>()"},
+                new String[] {"nested_field", "ok", "return nested", "val nested = Collections.emptyList<List<String?>>()"},
+                new String[] {"wildcard_field", "ok", "return tokens", "val tokens = Collections.emptyList<Class<*>>()"},
+                new String[] {"boxed", "ok", "return GenericApi.id<Int>(1)"},
+                new String[] {"nullable", "ok", "return GenericApi.id<String?>(input)"},
+                new String[] {"nullable_null", "ok", "return GenericApi.id<String?>(null)"},
+                new String[] {"strict_nullable", "error", "return GenericApi.id<String>(input)"},
+                new String[] {"strict_null", "error", "return GenericApi.id<String>(null)"},
+                new String[] {"wrong_count", "error", "return GenericApi.id<String,Int>(\"text\")"},
+                new String[] {"wrong_type", "error", "return GenericApi.id<Int>(\"text\")"},
+                new String[] {"wrong_bound", "error", "return GenericApi.number<String>(\"text\")"},
+                new String[] {"unknown_type", "error", "return GenericApi.id<Missing>(\"text\")"},
+                new String[] {"nongeneric", "own_only", "return GenericApi.fixed<String>()"},
+                new String[] {"method_lambda", "ok", "return GenericApi.instance().transform<String>(\"text\", { it.trim() })"},
+                new String[] {"method_lambda_chain", "ok", "return GenericApi.instance().transform<String>(\"text\", { it.trim() }).toUpperCase()"},
+                new String[] {"method_shadow", "ok", "return GenericApi.instance().shadow<String>(\"text\", { it.trim() })"},
+                new String[] {"supplier", "ok", "return GenericApi.from<String>({ \"text\" })"},
+                new String[] {"borrowed", "error", "val values = ArrayList<String>(); return GenericApi.id<List<String?>>(values)"},
+                new String[] {"callback_safe", "ok", "val cb: Function<String?,String> = { ignored -> \"ok\" }; return GenericApi.apply<String?>(input, cb)"},
+                new String[] {"callback_strict", "error", "val cb: Function<String,String> = { it.trim() }; return GenericApi.apply<String?>(input, cb)"},
+                new String[] {"own_qualified", "ok", "return Main.identity<String>(\"text\")"},
+                new String[] {"own_fully_qualified", "ok", "return app.Main.identity<String>(\"text\")"},
+                new String[] {"fresh_collection", "ok", "return GenericApi.id<List<String?>>(List.of(\"text\"))"},
+                new String[] {"permits_null", "ok", "return GenericApi.permits<String>(null)"},
+                new String[] {"rejects_null", "error", "return GenericApi.rejects<String?>(input)"},
+                new String[] {"callback_lambda_safe", "ok", "return GenericApi.apply<String?>(input, { ignored -> \"ok\" })"},
+                new String[] {"callback_lambda_strict", "error", "return GenericApi.apply<String?>(input, { it.trim() })"},
+                new String[] {"callback_lambda_written", "error", "return GenericApi.apply<String?>(input, { value: String -> \"ok\" })"},
+                new String[] {"callback_reference", "error", "return GenericApi.apply<String?>(input, String::trim)"},
+                new String[] {"callback_alias", "error", "val cb: Function<String,String> = { it.trim() }; val alias = cb; return GenericApi.apply<String?>(input, alias)"},
+                new String[] {"callback_conditional", "error", "val cb: Function<String,String> = { it.trim() }; val safe: Function<String?,String> = { ignored -> \"ok\" }; return GenericApi.apply<String?>(input, if (input == null) cb else safe)"},
+                new String[] {"forward", "ok", "return Main.forward<String?>(input)", "fn forward<T>(value: T) -> T = Main.identity<T>(value)"},
+                new String[] {"forward_bound", "ok", "return Main.forward<String>(\"text\")", "fn forward<T : Object>(value: T) -> T = Main.identity<T>(value)"},
+                new String[] {"forward_nested", "ok", "val values: List<String?> = ArrayList<String?>(); return Main.forward<String?>(values)", "fn forward<T>(value: List<T>) -> List<T> = Main.identity<List<T>>(value)"},
+                new String[] {"varargs_nullable", "ok", "return GenericApi.pack<String?>(input, \"text\")"},
+                new String[] {"varargs_strict", "error", "return GenericApi.pack<String>(input, \"text\")"},
+                new String[] {"spread_nullable", "ok", "val values: List<String?> = ArrayList<String?>(); return GenericApi.pack<String?>(*values)"},
+                new String[] {"spread_strict", "error", "val values: List<String?> = ArrayList<String?>(); return GenericApi.pack<String>(*values)"},
+                new String[] {"varargs_null_array", "error", "return GenericApi.pack<String?>(null)"},
+                new String[] {"array_nullable", "ok", "return GenericApi.pack<String?>(GenericApi.nullableArray())"},
+                new String[] {"array_strict", "error", "return GenericApi.pack<String>(GenericApi.nullableArray())"},
+                new String[] {"array_nullable_alias", "ok", "val values = GenericApi.nullableArray(); return GenericApi.pack<String?>(values)"},
+                new String[] {"array_strict_alias", "error", "val values = GenericApi.nullableArray(); return GenericApi.pack<String>(values)"},
+                new String[] {"array_strict_positive", "ok", "return GenericApi.pack<String>(GenericApi.strictArray())"},
+                new String[] {"primitive_array_element", "ok", "return GenericApi.pack<Object>(ByteArray(2))"},
+                new String[] {"spread_widen_root", "ok", "return GenericApi.pack<String?>(*List.of(\"text\"))"},
+                new String[] {"fresh_outer_borrowed", "error", "val inner = ArrayList<String>(); return GenericApi.pass<List<String?>>(List.of(inner))"},
+                new String[] {"fresh_outer_safe", "ok", "val inner = ArrayList<String?>(); return GenericApi.pass<List<String?>>(List.of(inner))"},
+                new String[] {"fresh_nested", "ok", "return GenericApi.pass<List<String?>>(List.of(ArrayList()))"},
+                new String[] {"supplier_strict_result", "error", "val source: Supplier<String?> = { null }; return GenericApi.from<String>(source)"},
+                new String[] {"supplier_nullable_result", "ok", "val source: Supplier<String?> = { null }; return GenericApi.from<String?>(source)"},
+                new String[] {"lambda_strict_result", "error", "return GenericApi.from<String>({ input })"},
+                new String[] {"lambda_nullable_result", "ok", "return GenericApi.from<String?>({ input })"},
+                new String[] {"primitive_lambda", "ok", "return GenericApi.intFrom<String>({ value: Int -> String.valueOf(value) })"},
+                new String[] {"optional_nullable", "ok", "return Optional.ofNullable<String>(input)"},
+                new String[] {"stream_nullable", "ok", "return Stream.ofNullable<String>(input)"},
+                new String[] {"assert_nullable", "ok", "return Objects.requireNonNull<String>(input)"},
+                new String[] {"assert_else_nullable", "ok", "return Objects.requireNonNullElse<String>(input, \"fallback\")"},
+                new String[] {"mixed_open_closed", "ok", "return Main.mixed<String?>(input)", "fn mixed<T>(value: T) -> String = GenericApi.pair<T,String>(value, \"text\")"},
+                new String[] {"unknown_parameter_root", "ok", "return GenericApi.maybeList<String>(null)"},
+                new String[] {"nullable_array_root", "ok", "return GenericApi.maybeArray<String>(null)"},
+                new String[] {"wildcard_null", "error", "return Collections.singletonList<Class<*>>(null)"},
+                new String[] {"wildcard_nullable", "error", "val token: Class<*>? = null; return Collections.singletonList<Class<*>>(token)"},
+                new String[] {"wildcard_safe", "ok", "return Collections.singletonList<Class<*>>(String.class)"},
+                new String[] {"wildcard_nullable_root", "ok", "return Collections.singletonList<Class<*>?>(null)"},
+                new String[] {"wildcard_nested_borrowed", "error", "val values = ArrayList<Class<*>?>(); values.add(null); val view: List<Class<*>> = GenericApi.id<List<Class<*>>>(values); return view.getFirst().getName()"},
+                new String[] {"raw_nested_borrowed", "error", "val values = ArrayList<String?>(); values.add(null); val view: List<String> = GenericApi.id<List>(values); return view.getFirst().trim()"},
+                new String[] {"mixed_closed_null", "error", "return GenericApi.pair<Class<*>,String>(String.class, null)"},
+                new String[] {"mixed_closed_nullable", "error", "return Main.bad<Class<*>>(input)", "fn bad<U>(value: String?) -> String = GenericApi.pair<U,String>(null, value)"},
+                new String[] {"lambda_paren_nullable", "ok", "return GenericApi.from<String?>(({ input }))"},
+                new String[] {"lambda_conditional_nullable", "ok", "return GenericApi.from<String?>(if (input == null) ({ null }) else ({ input }))"},
+                new String[] {"lambda_conditional_strict", "error", "return GenericApi.from<String>(if (input == null) ({ null }) else ({ input }))"},
+                new String[] {"nullable_bound_scalar", "error", "return Main.bounded<CharSequence?>(input)", "fn bounded<U : CharSequence?>(value: U) -> Object? = Collections.singletonList<CharSequence>(value)"},
+                new String[] {"nullable_bound_guarded", "ok", "return Main.bounded<CharSequence?>(input)", "fn bounded<U : CharSequence?>(value: U) -> Object? = Collections.singletonList<CharSequence>(value!!)"},
+                new String[] {"nullable_bound_spread", "error", "val values: List<CharSequence?> = ArrayList<CharSequence?>(); return Main.bounded<CharSequence?>(values)", "fn bounded<U : CharSequence?>(values: List<U>) -> Object? = GenericApi.pack<CharSequence>(*values)"},
+                new String[] {"nullable_bound_supplier", "error", "val source: Supplier<CharSequence?> = { null }; return Main.bounded<CharSequence?>(source)", "fn bounded<U : CharSequence?>(source: Supplier<U>) -> CharSequence = GenericApi.covariant<CharSequence>(source)"},
+                new String[] {"nonnull_bound_supplier", "ok", "val source: Supplier<CharSequence> = { \"text\" }; return Main.bounded<CharSequence>(source)", "fn bounded<U : CharSequence>(source: Supplier<U>) -> CharSequence = GenericApi.covariant<CharSequence>(source)"},
+                new String[] {"projected_supplier", "ok", "return Main.bounded<CharSequence?>(input)", "fn bounded<U : CharSequence?>(value: U) -> CharSequence = GenericApi.covariant<CharSequence>(GenericApi.projected<U>(value))"},
+                new String[] {"nullable_bound_reference", "error", "return Main.bounded<CharSequence?>(input)", "fn bounded<U : CharSequence?>(value: U) -> CharSequence { val holder = GenericApi.Holder<U>(value); return GenericApi.covariant<CharSequence>(holder::read) }"},
+                new String[] {"nonnull_bound_reference", "ok", "return Main.bounded<CharSequence>(\"text\")", "fn bounded<U : CharSequence>(value: U) -> CharSequence { val holder = GenericApi.Holder<U>(value); return GenericApi.covariant<CharSequence>(holder::read) }"},
+                new String[] {"class_cast_nonnull", "ok", "return List.of(\"text\").stream().map<CharSequence>(CharSequence.class::cast).toList()"},
+                new String[] {"class_cast_nullable", "error", "return Collections.singletonList<Object?>(null).stream().map<String>(String.class::cast).toList()"},
+                new String[] {"class_cast_nullable_result", "ok", "return Collections.singletonList<Object?>(null).stream().map<String?>(String.class::cast).toList()"},
+                new String[] {"class_cast_nullable_bound", "error", "return Main.bounded<CharSequence?>(input)", "fn bounded<U : CharSequence?>(value: U) -> Object? = Collections.singletonList<U>(value).stream().map<CharSequence>(CharSequence.class::cast).toList()"},
+                new String[] {"constructor", "ok", "return ArrayList<String>()"},
+                new String[] {"opaque_field", "error", "return opaque.size()", "val opaque = GenericApi.opaque<String>()"},
+                new String[] {"fixed_nullable_field", "error", "return nulls.getFirst().trim()", "val nulls = GenericApi.fixedNulls<String>()"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.GenericApi
+                        import java.util.ArrayList
+                        import java.util.Collections
+                        import java.util.List
+                        import java.util.Objects
+                        import java.util.Optional
+                        import java.util.stream.Stream
+                        import java.util.function.Function
+                        import java.util.function.Supplier
+                        """ + (test.length > 3 ? test[3] + "\n" : "") + """
+                        fn identity<T>(value: T) -> T = value
+                        fn value(input: String?) -> Object? {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                boolean accepts = test[1].equals("ok") || test[1].equals("default_only") && nullAway
+                        || test[1].equals("own_only") && !nullAway;
+                if (result.success() != accepts) { failures.add(test[0] + "-" + nullAway + ": " + result.diagnostics()); }
+                if (!accepts && result.diagnostics().stream().noneMatch(d -> d.isError() &&
+                        (d.code().id().equals("AXL102") || d.code().id().equals("AXL104") || d.code().name().equals("JAVAC")))) {
+                    failures.add(test[0] + "-" + nullAway + ": expected Java/nullness diagnostics, got " + result.diagnostics());
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void returnedCallablesKeepTheirInputContracts(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("CallbackApi.java");

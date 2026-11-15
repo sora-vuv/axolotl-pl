@@ -61,7 +61,7 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         is Expr.Elvis -> elvis(expr)
         is Expr.Is -> simple("Boolean", expr.pos)
         is Expr.Name -> known.get(expr.name) ?: topLevelValue(expr.name)
-        is Expr.Call -> if (expr.target == null) call(expr) else (siblingCall(expr) ?: member(expr))
+        is Expr.Call -> if (!expr.typeArgs.isEmpty()) explicitCall(expr) else if (expr.target == null) call(expr) else (siblingCall(expr) ?: member(expr))
         is Expr.Member -> field(expr)
         is Expr.GenericNew -> if (expr.typeArgs.isEmpty()) null else TypeRef(expr.pos, expr.type, expr.typeArgs, false, List.of())
         is Expr.NotNull -> nonNull(of(expr.target))
@@ -164,6 +164,23 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         }
         val right = of(e.right)
         return if (right != null && left != null && sameType(left, right)) right else null
+    }
+
+    /** Unique classpath static signatures can retain written nested qualifiers before probing Java. */
+    private fn explicitCall(c: Expr.Call) -> TypeRef? {
+        val target = c.target
+        val owner = if (target == null) null else Expr.pathName(target)
+        val own = (if (file.packageName == null) "" else file.packageName + ".") + file.className
+        if (owner == null || known.containsKey(owner.substring(0, if (owner.contains(".")) owner.indexOf('.') else owner.length()))
+                || typeNamed(owner) != null || owner == file.className || owner == own
+                || (siblings |> anyMatch { s -> owner == s.className || owner == (if (s.packageName == null) "" else s.packageName + ".") + s.className })) {
+            return null
+        }
+        val available = classes ?: creations
+        val library = if (available == null) null else Libraries.classNamed(file, available, owner)
+        val modeled = library != null && library.name == "java.util.Collections"
+                && List.of("emptyList", "emptySet", "emptyMap", "singletonList", "singleton", "singletonMap").contains(c.name)
+        return if (available == null || library == null || !modeled) null else staticResult(available, library, c)
     }
 
     private fn call(c: Expr.Call) -> TypeRef? {
@@ -628,6 +645,9 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         val generic = known.staticResultTerm(library.name, c.name, c.args.size())
         if (generic == null) {
             return null
+        }
+        if (!c.typeArgs.isEmpty()) {
+            return if (c.typeArgs.size() == generic.typeParameters) told(generic.result, c.typeArgs, c.pos) else null
         }
         // A type parameter that no argument tells stays `*`.
         val bound = ArrayList<TypeRef>()

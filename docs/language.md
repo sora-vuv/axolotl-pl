@@ -117,6 +117,29 @@ body that returns with `return`. Without `-> Result` a function returns nothing 
 written `name: Type`, cannot be assigned (copy one into a `var` to change it) and have no default values (write an
 overload). Calls of generic functions need no type arguments: `largest(numbers)`.
 
+Qualified calls can supply method type arguments: `Collections.emptyList<String>()`,
+`reader.convert<Result<Item, String>>()` or `FileName.identity<String?>(value)`.
+They become Java's `Collections.<String>emptyList()` and corresponding receiver
+calls. Explicit arguments take precedence over inference, including in chains
+and safe calls such as `reader?.convert<Item>(source)`. `Int` is boxed in a type
+argument, and nested types and nullable arguments keep their qualifiers.
+
+Keep `<` on the method name's line and `(` on the closing `>`'s line; the type list
+itself may span lines. Supply a nonempty list; a top-level `*` is not a method
+argument, though nested `Class<*>` is allowed. Use a qualified call for explicit
+arguments; `identity<String>(value)` is not supported. Names starting with an
+uppercase letter retain constructor syntax. Method references and pipe stages
+still infer their method arguments. Java checks the selected method's arguments
+and bounds. Closed method arguments also constrain nullness without allowing
+borrowed mutable containers to change nested qualifiers. Known root nullability
+is checked even when a witness contains a wildcard; independently concrete
+arguments of a mixed list are still checked. Deeper contracts involving an open
+type variable, wildcard or raw type retain the existing checking path and do not
+replace observed nullability with a fixed non-null result. When a property needs
+nested nullable qualifiers that Java's inferred
+type omits, write the property type, for example
+`val items: List<String?> = factory.make<String?>()`.
+
 Values and functions may share a name: `add(x)` always calls the function or method `add`, also where a local
 `add` is in scope, because Axolotl never calls a value with `(...)`.
 

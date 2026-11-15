@@ -702,7 +702,7 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
                 final var memberPos = pos(suffix$1.identifier().start);
                 final var safe = suffix$1.SAFE_DOT() != null;
                 if (call != null) {
-                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call));
+                    current = new Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call), callTypeArguments(call));
                     i += 1;
                 } else {
                     current = new Member(memberPos, current, member, safe);
@@ -732,11 +732,18 @@ import org.axl.compiler.parse.AxolotlParser.WhileStatementContext;
         }
         return null;
     }
+    private static List<TypeRef> callTypeArguments(CallSuffixContext call) {
+        final var args = call.typeArgs();
+        return (args == null ? List.of() : Nulls.stream(args.type()).map(Nulls.nonNull(t -> buildType(t))).toList());
+    }
     private static Expr namedCall(Expr target, CallSuffixContext call) {
+        if (call.typeArgs() != null) {
+            throw new Rejected(pos(call.start), "explicit method type arguments need a qualified call; write `Owner.name<Type>(...)` or `receiver.name<Type>(...)`");
+        }
         if (!(target instanceof Expr.Name target$1)) {
             throw new Rejected(pos(call.start), "only a named function can be called");
         }
-        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null, callLabels(call));
+        return new Call(target$1.pos(), null, target$1.name(), callArguments(call), false, call.spread() != null, callLabels(call), callTypeArguments(call));
     }
     /** The label of each argument of a call, null for one without; the list after `*` has none. */
     private static List<Expr.@Nullable Label> callLabels(CallSuffixContext call) {

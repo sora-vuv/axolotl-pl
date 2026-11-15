@@ -1,0 +1,16 @@
+0
+String
+0
+4
+chain
+TEST
+label
+2
+Ok[value=mapped]
+none
+arg
+2:1
+true
+left;right;
+Ok[value=right]
+right;

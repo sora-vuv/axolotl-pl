@@ -1500,7 +1500,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             return imported
         }
         if (target !is Expr.Name) {
-            return List.of()
+            val path = writtenPath(target)
+            return if (path == null) List.of() else functionsOfFile(path, c)
         }
         val symbol = scope.lookup(target.name)
         if (symbol == null) {
@@ -1524,6 +1525,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val dot = name.lastIndexOf('.')
         val packageName = if (dot < 0) file.packageName else name.substring(0, dot)
         val className = name.substring(dot + 1)
+        val ownPackage = if (packageName == null) file.packageName == null else packageName == file.packageName
+        if (ownPackage && className == file.className) {
+            return functionsNamed(functionsIn(file.decls), c)
+        }
         for (sibling in siblings) {
             val theirs = sibling.packageName
             val same = if (packageName == null) theirs == null else packageName == theirs
@@ -1824,6 +1829,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     }
 
     private fn call(e: Expr.Call) {
+        for (argument in e.typeArgs) { writtenType(argument, false) }
         val target = e.target
         val init = initOf
         if (init != null && target == null && ((init.methods |> anyMatch { m -> m.name == e.name }) ||
@@ -2161,7 +2167,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     /** The labels of {@code Box<String>(value = x)}, as those of the call of a constructor. */
     private fn newLabels(e: Expr.GenericNew) {
-        checkLabels(Expr.Call(e.pos, null, e.type, e.args, false, false, e.labels))
+        checkLabels(Expr.Call(e.pos, null, e.type, e.args, false, false, e.labels, List.of()))
     }
 
     /** One of the functions a call may run takes the labels; otherwise the first label that does not name its parameter is wrong. */
@@ -2529,7 +2535,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val outer = typeParamsOf(found.decl)
             val bound = receiverBindings(outer, written)
             val result = ArrayList<Callee>(functionsNamed(methods, c) |> map { f ->
-                Callee(f.params, f.vararg, typeParamNames(f, outer), found.file, bound) })
+                Callee(f.params, f.vararg, typeParamNames(f, outer), found.file, methodBindings(f, c, bound)) })
             if (type is Decl.DataClass && arity == 1) {
                 for (field in type.fields) {
                     if (Decl.witherName(field.name) == c.name) {
@@ -2539,7 +2545,20 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             }
             return result
         }
-        return calledFunctions(c) |> map { f -> Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), Map.of()) }
+        return calledFunctions(c) |> map { f -> Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of())) }
+    }
+
+    /** Written method arguments precede value inference and do not consume receiver parameters. */
+    private fn methodBindings(f: Decl.Function, call: Expr.Call, receiver: Map<String, TypeRef>) -> Map<String, TypeRef> {
+        val bound = HashMap<String, TypeRef>(receiver)
+        if (!call.typeArgs.isEmpty() && call.typeArgs.size() == f.typeParams.size()) {
+            var i = 0
+            while (i < call.typeArgs.size()) {
+                bound.put(f.typeParams.get(i).name, call.typeArgs.get(i))
+                i += 1
+            }
+        }
+        return bound
     }
 
     /** The type arguments of a value's written type, by the type parameters of its class. */
@@ -3309,8 +3328,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val simple = if (result == null) "Type" else result.substring(result.lastIndexOf(".") + 1)
             val generic = resultShape != null && resultShape.typeParameters().size() == e.typeArgs.size()
             val call = e.type + (if (e.args.isEmpty()) "()" else "(...)")
-            error(e.pos, ErrorCode.SYNTAX, "`" + method + "` is a method of `" + e.type.substring(0, dot) + "`, and Axolotl has no " +
-                "type arguments on calls; remove `<" + arguments + ">` and give the type to the value instead: `val v: " + simple +
+            error(e.pos, ErrorCode.SYNTAX, "`" + method + "` is a method of `" + e.type.substring(0, dot) + "`, and uppercase call names keep constructor syntax; remove `<" + arguments + ">` and give the type to the value instead: `val v: " + simple +
                 (if (generic) "<" + arguments + ">" else "") + " = " + call + "`")
         }
         if (e.args |> anyMatch { a -> unparenthesized(a) is Expr.Lambda }) {

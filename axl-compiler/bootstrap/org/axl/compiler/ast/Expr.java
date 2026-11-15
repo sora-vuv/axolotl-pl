@@ -160,6 +160,7 @@ import java.util.List;
     /**
      * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is
      * `*xs`, whose elements are the values of a `vararg` parameter. labels: for each argument, the `name =` before it, or null.
+     * typeArgs: the written method arguments of a qualified call, empty when Java infers them.
      */
     public record Call(
             Pos pos,
@@ -168,13 +169,15 @@ import java.util.List;
             List<Expr> args,
             boolean safe,
             boolean spread,
-            List<@Nullable Label> labels) implements Expr {
+            List<@Nullable Label> labels,
+            List<TypeRef> typeArgs) implements Expr {
         /** Creates the record, checking the values of its fields. */
         public Call {
             Nulls.param(pos, "pos");
             Nulls.param(name, "name");
             Nulls.elements(args, "args");
             Nulls.param(labels, "labels");
+            Nulls.elements(typeArgs, "typeArgs");
         }
         /**
          * Returns a copy with {@code pos} set to the given value.
@@ -183,7 +186,7 @@ import java.util.List;
          * @return the copy
          */
         public Call withPos(Pos pos) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
         /**
          * Returns a copy with {@code target} set to the given value.
@@ -192,7 +195,7 @@ import java.util.List;
          * @return the copy
          */
         public Call withTarget(@Nullable Expr target) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
         /**
          * Returns a copy with {@code name} set to the given value.
@@ -201,7 +204,7 @@ import java.util.List;
          * @return the copy
          */
         public Call withName(String name) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
         /**
          * Returns a copy with {@code args} set to the given value.
@@ -210,7 +213,7 @@ import java.util.List;
          * @return the copy
          */
         public Call withArgs(List<Expr> args) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
         /**
          * Returns a copy with {@code safe} set to the given value.
@@ -219,7 +222,7 @@ import java.util.List;
          * @return the copy
          */
         public Call withSafe(boolean safe) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
         /**
          * Returns a copy with {@code spread} set to the given value.
@@ -228,7 +231,7 @@ import java.util.List;
          * @return the copy
          */
         public Call withSpread(boolean spread) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
         /**
          * Returns a copy with {@code labels} set to the given value.
@@ -237,7 +240,16 @@ import java.util.List;
          * @return the copy
          */
         public Call withLabels(List<@Nullable Label> labels) {
-            return new Call(pos, target, name, args, safe, spread, labels);
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
+        }
+        /**
+         * Returns a copy with {@code typeArgs} set to the given value.
+         *
+         * @param typeArgs the new value
+         * @return the copy
+         */
+        public Call withTypeArgs(List<TypeRef> typeArgs) {
+            return new Call(pos, target, name, args, safe, spread, labels, typeArgs);
         }
     }
     /** `customer =` before an argument: the name of the parameter its value goes to, which the checker compares. */

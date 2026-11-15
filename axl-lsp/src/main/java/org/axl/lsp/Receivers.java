@@ -10,13 +10,16 @@ import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.parse.AxolotlLexer;
 
 /** The type of what stands before a dot, such as `a.b().c` in `a.b().c.d`. */
 final class Receivers {
 
     /** A name or a call in a receiver; arguments as {@link Document#argumentTypes} gives them, null for a name. */
-    record Step(String name, List<String> arguments) {}
+    record Step(String name, List<String> arguments, List<TypeRef> typeArguments) {
+        Step(String name, List<String> arguments) { this(name, arguments, List.of()); }
+    }
 
     /**
      * How the types of the arguments in a receiver are found: of a name, and of an expression of several tokens; either
@@ -52,7 +55,7 @@ final class Receivers {
             List<String> arguments = null;
             if (token != null && token.getType() == AxolotlLexer.RPAREN) {
                 Token open = openingParenthesis(document, token);
-                token = open == null ? null : document.previous(open);
+                token = open == null ? null : document.callName(open);
                 arguments = token == null ? null : document.argumentTypes(token, typing.name(), typing.expression());
                 if (arguments == null) {
                     return null;
@@ -61,7 +64,9 @@ final class Receivers {
             if (token == null || token.getType() != AxolotlLexer.IDENTIFIER) {
                 return null;
             }
-            steps.addFirst(new Step(token.getText(), arguments));
+            List<TypeRef> witness = arguments == null ? List.of() : document.methodTypeArguments(token);
+            if (witness == null) { return null; }
+            steps.addFirst(new Step(token.getText(), arguments, witness));
             Token name = token;
             token = document.previous(token);
             if (token != null && token.getLine() < name.getLine()) {
@@ -85,6 +90,13 @@ final class Receivers {
                 return null;
             }
             List<String> arguments = null;
+            List<TypeRef> witness = List.of();
+            if (i < expression.size() && expression.get(i).getType() == AxolotlLexer.LT) {
+                Token open = document.callOpen(name);
+                witness = document.methodTypeArguments(name);
+                if (open == null || witness == null) { return null; }
+                while (i < expression.size() && expression.get(i).getTokenIndex() < open.getTokenIndex()) { i++; }
+            }
             if (i < expression.size() && expression.get(i).getType() == AxolotlLexer.LPAREN) {
                 arguments = document.argumentTypes(name, typing.name(), typing.expression());
                 int depth = 0;
@@ -96,7 +108,7 @@ final class Receivers {
                     return null;
                 }
             }
-            steps.add(new Step(name.getText(), arguments));
+            steps.add(new Step(name.getText(), arguments, witness));
             if (i < expression.size()) {
                 int dot = expression.get(i++).getType();
                 if (dot != AxolotlLexer.DOT && dot != AxolotlLexer.SAFE_DOT || i == expression.size()) {
@@ -136,7 +148,7 @@ final class Receivers {
                 statics = step.arguments() == null;
                 continue;
             }
-            type = java.memberType(ast, type, step.name(), step.arguments());
+            type = java.memberType(ast, type, step.name(), step.arguments(), step.typeArguments());
             statics = false;
         }
         return new Receiver(type, statics);

@@ -55,6 +55,36 @@ tokens { BLOCK_START }
         }
     }
 
+    /** A method witness is a nonempty, type-looking list on the call's line. */
+    private boolean methodTypeArguments() {
+        if (!sameLine() || _input.LT(1).getType() != LT || _input.LT(2).getType() == GT) {
+            return false;
+        }
+        int depth = 0;
+        for (int i = 1; ; i++) {
+            Token t = _input.LT(i);
+            switch (t.getType()) {
+                case LT -> depth++;
+                case GT -> {
+                    if (--depth == 0) {
+                        Token next = _input.LT(i + 1);
+                        return next.getType() == LPAREN && t.getLine() == next.getLine();
+                    }
+                }
+                case IDENTIFIER -> {
+                    if (_input.LT(i + 1).getType() != DOT && !startsUpper(t)) { return false; }
+                }
+                case DOT, COMMA, QUESTION -> { }
+                case STAR -> {
+                    int before = _input.LT(i - 1).getType();
+                    int after = _input.LT(i + 1).getType();
+                    if (depth < 2 || (before != LT && before != COMMA) || (after != GT && after != COMMA)) { return false; }
+                }
+                default -> { return false; }
+            }
+        }
+    }
+
     // Where a statement may stand, `if (c) { ... }` is a statement; elsewhere, as in `val x = if (c) { 1 } else { 2 }`,
     // it gives a value. Telling them apart by the token after the condition keeps the parser from reading a whole `if`
     // as both to find out.
@@ -368,7 +398,7 @@ postfixExpression
     ;
 
 postfixSuffix
-    : {sameLine()}? LPAREN ((arguments (COMMA spread)? | spread) COMMA?)? RPAREN   # callSuffix
+    : ({methodTypeArguments()}? typeArgs)? {sameLine()}? LPAREN ((arguments (COMMA spread)? | spread) COMMA?)? RPAREN   # callSuffix
     | (DOT | SAFE_DOT) identifier                           # memberSuffix
     | DOT CLASS                                             # classSuffix
     | COLONCOLON identifier                                 # methodRefSuffix

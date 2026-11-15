@@ -18,8 +18,11 @@ import org.axl.compiler.Options;
 import org.axl.compiler.SamePackage;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.Decl;
+import org.axl.compiler.ast.Expr;
+import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
+import org.axl.compiler.ast.TypeRef;
 import org.axl.compiler.parse.AxolotlLexer;
 import org.axl.compiler.parse.SourceParser;
 import org.axl.javac.JavacClasses;
@@ -383,19 +386,23 @@ final class Document {
 
     /** The arguments of a call of a name, which an empty argument before a comma or the end leaves out; null when it is not called. */
     Arguments arguments(Token name) {
-        Token open = next(name);
-        if (open == null || open.getType() != AxolotlLexer.LPAREN || open.getLine() != name.getLine()) {
-            return null;
-        }
+        Token open = callOpen(name);
+        if (open == null) { return null; }
         List<List<Token>> arguments = new ArrayList<>();
         List<Token> argument = new ArrayList<>();
         boolean closed = false;
         int depth = 0;
+        int witnessEnd = -1;
         for (Token token : tokens.subList(open.getTokenIndex() + 1, tokens.size())) {
             if (token.getChannel() != Token.DEFAULT_CHANNEL) {
                 continue;
             }
             int type = token.getType();
+            if (type == AxolotlLexer.LT) {
+                Token close = witnessClose(token);
+                if (close != null) { witnessEnd = close.getTokenIndex(); }
+            }
+            if (token.getTokenIndex() <= witnessEnd) { argument.add(token); continue; }
             if (depth == 0 && (type == AxolotlLexer.COMMA || type == AxolotlLexer.RPAREN)) {
                 if (!argument.isEmpty()) {
                     arguments.add(argument);
@@ -415,6 +422,76 @@ final class Document {
             argument.add(token);
         }
         return new Arguments(arguments, closed);
+    }
+
+    /** The opening parenthesis after a method name and its optional written witness. */
+    Token callOpen(Token name) {
+        Token token = next(name);
+        if (token == null || token.getLine() != name.getLine()) { return null; }
+        if (token.getType() == AxolotlLexer.LT) {
+            int depth = 0;
+            do {
+                if (token.getType() == AxolotlLexer.LT) { depth++; }
+                else if (token.getType() == AxolotlLexer.GT) { depth--; }
+                Token before = token;
+                token = next(token);
+                if (depth == 0 && (token == null || token.getLine() != before.getLine())) { return null; }
+            } while (depth > 0 && token != null);
+            if (depth != 0) { return null; }
+        }
+        return token != null && token.getType() == AxolotlLexer.LPAREN ? token : null;
+    }
+
+    Token callName(Token open) {
+        Token token = previous(open);
+        if (token != null && token.getType() == AxolotlLexer.GT) {
+            int depth = 0;
+            do {
+                if (token.getType() == AxolotlLexer.GT) { depth++; }
+                else if (token.getType() == AxolotlLexer.LT) { depth--; }
+                token = previous(token);
+            } while (depth > 0 && token != null);
+            if (depth != 0) { return null; }
+        }
+        return token != null && token.getType() == AxolotlLexer.IDENTIFIER ? token : null;
+    }
+
+    /** Parse witness types with the compiler's type grammar, including nested/nullable arguments. */
+    List<TypeRef> methodTypeArguments(Token name) {
+        Token start = next(name);
+        if (start == null || start.getType() != AxolotlLexer.LT) { return List.of(); }
+        Token open = callOpen(name);
+        if (open == null) { return null; }
+        StringBuilder text = new StringBuilder("fn witness() { receiver.method");
+        for (Token token = start; token != null && token != open; token = next(token)) { text.append(token.getText()); }
+        SourceParser.Result parsed = SourceParser.parse(uri, "Witness", text.append("() }\n").toString());
+        if (parsed.file() == null || parsed.file().decls().isEmpty()
+                || !(parsed.file().decls().getFirst() instanceof Decl.Function function)
+                || function.body() == null || function.body().statements().size() != 1
+                || !(function.body().statements().getFirst() instanceof Stmt.ExprStmt statement)
+                || !(statement.expr() instanceof Expr.Call call)) { return null; }
+        return call.typeArgs().stream().map(t -> witnessPosition(t, start(name))).toList();
+    }
+
+    private static TypeRef witnessPosition(TypeRef type, Pos pos) {
+        return new TypeRef(pos, type.name(), type.args().stream().map(t -> witnessPosition(t, pos)).toList(),
+                type.nullable(), type.annotations());
+    }
+
+    Token witnessClose(Token start) {
+        Token name = previous(start);
+        if (name == null || name.getType() != AxolotlLexer.IDENTIFIER) { return null; }
+        Token open = callOpen(name);
+        List<TypeRef> args = open == null ? null : methodTypeArguments(name);
+        return args == null || args.isEmpty() ? null : previous(open);
+    }
+
+    Token witnessStart(Token close) {
+        Token open = next(close);
+        if (open == null || open.getType() != AxolotlLexer.LPAREN) { return null; }
+        Token name = callName(open);
+        Token start = name == null ? null : next(name);
+        return start != null && start.getType() == AxolotlLexer.LT && witnessClose(start) == close ? start : null;
     }
 
     private static String argumentType(List<Token> argument, Function<Token, String> nameType, Function<List<Token>, String> expression) {

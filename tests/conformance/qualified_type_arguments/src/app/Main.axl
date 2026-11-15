@@ -1,0 +1,53 @@
+package app
+
+import java.util.Collections
+import java.util.List
+import java.util.Map
+import java.util.Optional
+import java.util.function.Function
+
+val empty = Collections.emptyList<String>()
+val wide = List.of<Object>("text")
+val nested = Collections.emptyList<List<String?>>()
+val tokens = Collections.emptyList<Class<*>>()
+val result: Result<String,String> = Optional.of<String>("mapped")
+    .map<Result<String,String>>({ Ok(it) }).orElse(Err("bad"))
+
+class Converter<T> {
+    fn map<R>(value: R, action: Function<R,String>) -> String = action.apply(value)
+}
+
+fn first<T>(value: T) -> T = value
+fn count<T>(vararg items: T) -> Int = items.size()
+fn pair(values: List<Object>, value: String) -> String = values.getFirst().toString() + value
+fn load(fail: Boolean) -> Result<String,String> {
+    val value = GenericApi.mark("right")
+    return if (fail) Err("bad") else Ok(value)
+}
+fn sequence(fail: Boolean) -> Result<String,String> = Ok(pair(List.of<Object>(GenericApi.mark("left")), try load(fail)))
+fn lifted() -> Result<String,String> {
+    val value = GenericApi.instance().maybeIdentity<String>(try load(false))?.trim() ?: "none"
+    return Ok(value)
+}
+
+fn main() {
+    println(empty.size())
+    println(wide.getFirst().getClass().getSimpleName())
+    println(nested.size() + tokens.size())
+    println(List.of<Int>(1, 2).getFirst() + Map.of<String,Int>("n", 3).get("n")!!)
+    println(java.util.Collections.singletonList<String>(" chain ").getFirst().trim())
+    println(Converter<Int>().map<String>("test", { it.toUpperCase() }))
+    println(Main.first<String>(value = "label"))
+    println(Main.count<String>(*List.of("a", "b")))
+    println(result)
+    GenericApi.reset()
+    println(GenericApi.receiver(false)?.id<String>(GenericApi.argument()) ?: "none")
+    println(GenericApi.receiver(true)?.id<String>(GenericApi.argument())?.trim() ?: "none")
+    println(GenericApi.counts())
+    GenericApi.reset()
+    println(sequence(true).isErr())
+    println(GenericApi.events())
+    GenericApi.reset()
+    println(lifted())
+    println(GenericApi.events())
+}

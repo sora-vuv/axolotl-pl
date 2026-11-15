@@ -155,6 +155,10 @@ final class SignatureHelps {
             if (token.getChannel() != Token.DEFAULT_CHANNEL) {
                 continue;
             }
+            if (token.getType() == AxolotlLexer.GT) {
+                Token start = document.witnessStart(token);
+                if (start != null) { i = start.getTokenIndex(); continue; }
+            }
             switch (token.getType()) {
                 case AxolotlLexer.RPAREN, AxolotlLexer.RBRACE -> depth++;
                 case AxolotlLexer.LBRACE -> {

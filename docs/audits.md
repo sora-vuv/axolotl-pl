@@ -1620,7 +1620,7 @@ factory is retained as a positive regression.
 Arbitrary expanding or rotating recursive proof, generic result/consumer bounds
 and fresh lambda/method-reference results retain the previous checking path. Supplemental checking is not a complete replacement for NullAway.
 
-Direct Astra approved final NullChecker blob
+Direct Astra approved the final NullChecker blob
 `649bb96263b2d651561790819c0a97b451105098`. Its independent final CLI suite
 matched all 36 expected outcomes: eight bounded-factory positives, eight marked
 nested/Comparable controls, fourteen inherited-SAM/array/rotation cases, and six
@@ -1638,3 +1638,95 @@ passed with the final CLI under `round102-retained-applications-final`; the
 standalone actual-JAR runtime fixture matched four lines in both modes. The
 reviewed source blob is unchanged. MkDocs strict build passed. No hosted CI
 result is claimed.
+
+
+## Round 103: explicit type arguments on qualified method calls
+
+Qualified calls now accept written method arguments, for example
+`Collections.emptyList<String>()`, `reader.convert<Result<Item,String>>()`
+and `reader?.convert<Item>(source)`. The AST retains these arguments through
+normal chains, safe calls, inline calls and `try` lowering. Generated Java uses
+`receiver.<Type>method(...)`; written arguments take precedence over inferred
+witnesses and generated lambda parameter typing. Java still resolves overloads,
+checks ordinary type compatibility and enforces bounds.
+
+The syntax requires a qualifier and a nonempty type list. The method name and
+`<` share a line, as do `>` and `(`; the list may span lines. Nested wildcard
+arguments remain valid, while a top-level wildcard is not a method argument.
+Uppercase call names retain constructor syntax. Bare calls, method references
+and pipe stages keep their existing inference. Parser diagnostics, formatting,
+IntelliJ parsing, LSP member completion and signature help follow this syntax,
+including nested witness commas and ordinary comparison controls.
+
+Early property inference recovers fully written arguments for six resolved
+`java.util.Collections` factories with uniform results: emptyList, emptySet,
+emptyMap, singletonList, singleton and singletonMap. Arbitrary Java methods keep
+the javac inference path. If that inferred type omits nested nullable qualifiers,
+write the property type; written arguments do not justify assuming an unmarked
+Java factory's result is non-null.
+
+The actual-JAR integration matrix contains 89 cases/178 builds in both checker
+modes, bringing focused callback/Result matrices to 1,391 builds. Cases cover
+boxing, nullable and nested arguments, inferred properties, static and instance
+methods, receiver/method variable shadowing, Axolotl wrappers, Java bounds and
+wrong arity, lambdas and stored callbacks, generic forwarding, arrays, varargs,
+spread, assertions and mixed open/closed argument lists. The retained executable
+fixture checks sixteen output lines in each mode, including safe-call argument
+skipping and evaluation order across `try`.
+
+Supplemental checking binds independently concrete written arguments before
+value inference. It checks callback inputs and results and keeps borrowed nested
+container qualifiers invariant. Fresh outer containers do not make their borrowed
+inner containers fresh. Root nullability remains checked for wildcard-containing
+arguments and independently closed arguments in mixed lists. Open, wildcard and
+raw arguments do not overwrite observed result nullability with non-null proof;
+deeper contracts involving them keep the existing path. Ordinary declared
+nullable roots still rely on NullAway where the supplemental checker already
+did so; `--no-null-checks` is not a complete replacement.
+
+Astra's review found material gaps in hard callback binding, null-array versus
+expanded varargs, binary array component qualifiers, nested borrowed containers,
+wrapped nullable lambdas, wildcard-containing root arguments and nullable caller
+bounds. The retained regressions cover each correction. Scalar and spread
+arguments with nullable upper bounds cannot satisfy a closed non-null witness;
+covariant stored callback results receive the same check. Explicit NonNull
+result projections, non-null upper bounds and checked scalar values remain
+positive controls. The local array-copy recovery preserves root uncertainty and
+only recognizes exact fresh copies, rather than padding arrays or arbitrary
+similarly named methods.
+
+Direct Astra approved the final NullChecker blob
+`c5614f8624748537f74df7d5a98c8c85701ff403`, TypeInference blob
+`830fdc1e1d8caacbffe74c1550cddd113bd9b26d` and Generator blob
+`6ebfcb192dbac989b99f13ad3307e5bbff986c45`. Its final independent
+13-case/26-build bounded matrix closed all three nullable-bound paths in both
+modes, including a previously accepted covariant Supplier that failed at runtime.
+Assertions, non-null bounds and direct/aliased NonNull projections compile and
+run with expected output; no-witness controls retain their intended outcomes.
+Earlier independent actual-JAR suites covered wildcard roots, wrapped lambdas,
+borrowed containers and generic forwarding. Claude Code integration is
+unavailable, so each review uses the authorized direct Astra fallback.
+
+The first full check exposed four positive conformance regressions and the same
+failure in the jsemver port: a generated type-filter pipe passes `Class::cast` to
+an explicitly typed Stream.map. Treating the unannotated cast result as unknown
+lost the established input proof. The local reference check now preserves the
+sole input's root nullability and platform uncertainty, retaining nested result
+qualifiers and nullable-bound checks. New tests keep non-null input and nullable
+output positive while rejecting nullable inputs with non-null output witnesses.
+Bounded method references also retain explicit positive/negative regressions.
+The earlier approval was held until this required-check finding was resolved.
+The superseding review independently built and ran all four affected conformance
+programs in both modes with exact output matches. Six additional reference builds
+retained nullable-input rejection, non-null-input acceptance and nullable-bound
+method-reference rejection. Astra approved the corrected exact blob with no
+unresolved material finding.
+
+Final local `check` passed all 111 tasks in 8m47s: 56 AxlBuild tests,
+762 conformance cases, bootstrap/fixpoint and self-host checks, IDE integrations,
+Gradle TestKit, Maven and all five library ports. The compiler, LSP and IntelliJ
+suites passed 129, 277 and 266 tests respectively. All eight application audits
+passed again with the corrected final CLI under
+`round103-retained-applications-cast-final`; the executable actual-JAR fixture
+matched sixteen output lines in both modes. MkDocs strict build passed. The
+reviewed source blobs are unchanged. No hosted CI result is claimed.

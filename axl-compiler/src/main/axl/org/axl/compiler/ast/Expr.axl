@@ -50,6 +50,7 @@ fn integerValue(e: Expr) -> BigInteger? {
 /**
  * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is
  * `*xs`, whose elements are the values of a `vararg` parameter. labels: for each argument, the `name =` before it, or null.
+ * typeArgs: the written method arguments of a qualified call, empty when Java infers them.
  */
 data class Call(
     val pos: Pos,
@@ -58,7 +59,8 @@ data class Call(
     val args: List<Expr>,
     val safe: Boolean,
     val spread: Boolean,
-    val labels: List<Label?>
+    val labels: List<Label?>,
+    val typeArgs: List<TypeRef>
 ) : Expr
 
 /** `customer =` before an argument: the name of the parameter its value goes to, which the checker compares. */

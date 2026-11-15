@@ -25,6 +25,21 @@ import org.axl.intellij.psi.AxlVariable;
 /** Syntax errors in IntelliJ are the ones the compiler reports. */
 public class AxlParserTest extends BasePlatformTestCase {
 
+    public void testQualifiedMethodWitnessesMatchCompilerBoundaries() {
+        for (String call : List.of("Collections.emptyList<String>()", "api?.convert<List<String?>>()",
+                "java.util.Map.of<String, Int>(\"n\", 1)", "api.token<Class<*>>()", "api.convert<\nString\n>()",
+                "choose(a < b, c > (d))", "Box<String>()")) {
+            assertNoErrors("fn f() = " + call + "\n");
+        }
+        for (String call : List.of("api.convert<>()", "api.convert<*>()")) {
+            assertErrors("fn f() = " + call + "\n");
+        }
+        for (String call : List.of("api.convert<String>\n(1)", "api.convert\n<String>(1)")) {
+            myFixture.configureByText("Boundary.axl", "package app\nclass Api { fn convert<T>(value: T) -> T = value }\nfn f(api: Api) = " + call + "\n");
+            assertTrue(call, myFixture.doHighlighting().stream().anyMatch(h -> h.getSeverity() == HighlightSeverity.ERROR));
+        }
+    }
+
     public void testRejectsTrailingCommasOutsideParentheses() {
         assertErrors("fn f() = { a, -> a }\n");
         assertErrors("fn f() = Box<String,>(1)\n");
