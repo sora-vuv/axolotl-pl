@@ -94,6 +94,27 @@ returning null to a non-null-result F can still fail when invoked. The retained
 safe narrowing controls and these external contract violations separately.
 It does not establish complete JSpecify conformance.
 
+## Java field contracts
+
+An explicit `@NonNull` field rejects simple assignments of null or a nullable
+value, including a field of type `@NonNull T` when the receiver's actual T is
+nullable. `@Nullable` takes priority if both qualifiers appear. An unannotated
+field keeps its existing assignment rules.
+
+Reading restored binary field metadata currently has a narrower proof: scalar
+nongeneric, nonfunctional types without an enclosing instance owner and whose
+hierarchy has no generic owner except `Comparable<Self>`, and one-dimensional
+primitive arrays. A non-null array,
+List or callback root does not prove its elements or results non-null. Compound
+binary fields can therefore retain an unknown-Java-root refusal with
+`--no-null-checks`, even when a root-only operation is safe. Explicit assertions
+do not repair all existing nested-metadata limitations.
+
+The [field audit](audits.md#round-130-reproducible-field-contract-audit) compares
+source and actual-JAR declarations in both modes, executes safe controls and
+requires nullable child/result negatives to reject. It permits a future safe
+improvement to the conservative cases without treating a runtime NPE as a pass.
+
 ## JDK methods that may return null
 
 These methods are nullable in both null modes, so their results need `?.`, `?:`, a null check or `!!`. A top-level

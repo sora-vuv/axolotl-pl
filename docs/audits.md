@@ -3688,3 +3688,65 @@ corrected first-candidate regressions, tracked 184-build and metadata verificati
 final full-suite and retained-audit results, complete distribution identity and
 these notes. No material finding remains within the bounded read/store scope.
 Strict MkDocs and git diff checks accompany final review before commit.
+
+## Round 130: reproducible field-contract audit
+
+The bounded field fix now has a standalone replay under
+`audits/field_contracts.py` with retained Java fixtures in `audits/field-contracts`.
+Its 26 scenarios compare source and an independently compiled annotated JAR in
+both default and supplemental checking: 104 builds. Scalar reads cover a
+nullable actual generic argument, an inferred alias, a NullMarked owner and
+Comparable<Self>. Primitive-array roots are distinct from reference arrays.
+Strict negatives cover nullable roots, non-null stores for scalar/generic/
+marked/array/List/callback fields, nullable RHS values and direct nullable
+List elements and callback results. Nullable, unknown and conflicting qualifier
+stores remain safe controls. Unknown binary roots retain their strict refusal;
+source inputs retain the existing own-Java trust policy.
+
+Four safe compound JAR supplemental controls permit either the exact previous
+AXL104 root-provenance refusal or compilation followed by exact safe execution.
+These are array length, List size, callback toString and size on a nongeneric
+ArrayList subclass. The nullable List/callback child negatives independently
+prevent the broad root-recovery regressions exposed in round 129. Every accepted
+build executes, including strict negatives (which always fail the audit if
+accepted) and any future conservative positive admission. No NPE is an expected
+successful outcome. This audit does not claim to repair existing asserted-root,
+array-child or other nested-metadata limitations.
+
+The runner checks per-field javap FIELD annotations at the root and ARRAY or
+TYPE_ARGUMENT paths, plus the nested NullMarked owner. Each rejected build must
+have only its permitted error code, message family and field/operation subject.
+Unformatted or unrelated errors, compiler crashes, setup failures, runtime
+exceptions or unexpected output fail. Commands and logs, generated artifacts,
+fixture/JAR/class hashes, JDK identity and complete installed CLI hashes remain
+in a new evidence directory; runner, fixtures and CLI hashes must not change
+during execution. Processes have timeouts and no network or Gradle dependency.
+
+Compiler and backend test sources are unchanged from round 129. Its 111-task
+full check (12m50s), 184-build tracked field matrix, metadata tests and retained
+application/callback audits remain historical evidence for that exact code;
+they are not represented as new full-suite runs in this audit-only round.
+
+Direct Astra reviewed the case policies, exact diagnostic subjects and metadata
+paths and independently replayed the finite matrix using a frozen CLI copy.
+Simulated subprocess fault probes found that an error printed with exit status
+zero could bypass the initial runner's rejection branch. The final runner
+explicitly fails this inconsistent success report, as well as crash markers
+regardless of exit status. Those injected subprocess results are tests of the
+audit's failure handling, not observed compiler failures. Both full matrix
+replays use the corrected runner before completion review. Claude Code and the
+local advisor-plugin transport remain unavailable; this is the authorized
+direct Astra fallback.
+
+Final root replay under `round130-fields-v2-final` and Astra's independent replay
+both pass all 104 builds: 50 exact-output safe executions, 50 strict rejections
+and four separately counted conservative root refusals. The corrected runner's
+seven simulated subprocess scenarios all have their expected outcomes,
+including rejection of zero-exit errors and accepted conservative NPEs, while
+future safe conservative acceptance remains permitted. All 33 installed CLI
+files match round 129 by SHA-256; the four relevant compiler/backend-test source
+files match commit `9017f04e` byte for byte. Python compilation, strict MkDocs
+and git diff checks pass. Direct Astra's completion review pins the final
+runner, both fixtures and all three documentation files and records no remaining
+material finding within this audit's scope. No new compiler fix or hosted CI
+result is claimed in this round.

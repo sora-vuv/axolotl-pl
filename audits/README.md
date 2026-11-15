@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70, 71, 76, 78, 82, 104, 116 and 126. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71, 76, 78, 82, 104, 116, 126 and 130. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -271,3 +271,40 @@ fixture/JAR/class/wrapper/runtime artifacts and source/runner/33-file CLI hashes
 Processes have timeouts; setup errors, unrelated diagnostics, unexpected output
 or changed inputs fail the audit. This is a selected interop boundary audit,
 not an exhaustive null-safety test or a general JSpecify conformance claim.
+
+## Java field contracts (round 130)
+
+```sh
+python3 audits/field_contracts.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl \
+  --output-dir build/audits/field-contracts
+```
+
+Twenty-six scenarios produce 104 source/JAR and default/supplemental builds.
+Scalar non-null reads include a nullable actual type argument, an inferred
+alias, a NullMarked owner and Comparable<Self>; one-dimensional primitive
+arrays have a separate positive control. Non-null stores reject null or a
+nullable RHS for static, generic, marked, reference-array, List and callback
+fields. Nullable, unknown and conflicting Nullable/NonNull fields keep their
+permitted null stores. Nullable roots and direct nullable List/callback results
+must reject. Unknown-root reads reject only in JAR mode; own Java source uses
+the language's existing source trust policy.
+
+Four compound positive scenarios retain conservative JAR supplemental checking:
+reference-array length, List size, callback toString and size on a nongeneric
+subclass of ArrayList. Each may reject only with the specific AXL104 Java-root
+provenance diagnostic or compile and execute with exact `safe` output. Other
+safe cells must compile. Every accepted build executes, including a newly
+accepted conservative control. A strict negative that compiles always fails the
+audit. Runtime exceptions are failures; this runner has no expected-NPE policy.
+
+The standalone script requires Python 3.10+, a full JDK 21 or newer, one
+JSpecify JAR in the installed CLI and a new output directory. It needs no
+Gradle or network service. It creates an actual annotated JAR, verifies exact
+per-field FIELD annotation paths (root, ARRAY and TYPE_ARGUMENT), and retains
+commands, logs and fixture/JAR/class hashes. Runner, fixture and complete CLI
+hashes must stay unchanged during execution. Processes have timeouts; every
+error line must match its case's nullness category and subject. Unrelated
+errors, compiler crashes, setup failures and unexpected runtime output fail.
+This selected boundary audit does not cover all nested field contracts or
+establish equivalence between the supplemental checker and NullAway.
