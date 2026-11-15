@@ -2,14 +2,16 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70, 71, 76, 78 and 82. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71, 76, 78, 82 and 104. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
 checkout being tested. No extra Python packages are required. All output paths
 below are relative to the repository root; each must be a **new directory**.
 The scripts refuse to overwrite existing evidence. They do not edit repository
-sources, fetch Git history, publish artifacts or turn off compiler checks.
+sources, fetch Git history or publish artifacts. The application runner uses normal
+strict checks; the callback audit explicitly compares default and supplemental
+checking, keeping strict null mode enabled in both.
 
 ## Statistics, gzip, shortest paths and HTTP (rounds 60–61, 68, 70)
 
@@ -172,3 +174,28 @@ This is a linkage and selected-behavior check, not a complete ABI verifier or
 proof of every historical compiler output. Generic/annotation metadata,
 reflection, serialization, module resolution and Java/Kotlin source compatibility
 need separate checks. Deprecated Result delegates remain until at least 0.5.
+
+
+## Explicit asynchronous Result callbacks (round 104)
+
+```sh
+python3 audits/callbacks.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl \
+  --output-dir build/audits/typed-callbacks
+```
+
+This builds the retained `explicit_result_callbacks` conformance application in
+default mode and with `--no-null-checks` (supplemental checking alone). Each mode
+runs four deterministic batches with 212 inputs, using explicit generic arguments
+on CompletableFuture factories, thenApply, thenCompose and handle. Python's
+unbounded integers and ASCII parse rules predict each ordered result, signed Int
+parse/multiply overflow, and exact counts of workers, transforms, flattening and
+exception recovery. Domain Err propagation must skip later transform work.
+
+A separate pair of controlled futures completes second before first while
+retaining first/second result order, without timing assertions. handle checks a
+normal value, a nullable completion and an exceptional completion. All batch
+workers must be virtual threads, and their executor is closed. Commands, JDK
+identity, source/CLI hashes, expected output and actual logs stay in the output
+directory. This checks the listed callback paths and input corpus, not arbitrary
+async scheduling, cancellation, timeouts or a complete replacement for NullAway.

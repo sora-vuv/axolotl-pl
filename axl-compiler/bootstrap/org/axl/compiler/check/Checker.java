@@ -59,6 +59,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public List<String> enclosingTypeParams;
     public @Nullable Stmt lastInLambda;
     public final HashMap<Pos, String> createdTypes;
+    public final HashMap<Pos, String> callbackOwners;
     public final HashSet<Pos> collections;
     public int lambdaDepth;
     public final Set<Expr.Lambda> resultLambdas;
@@ -114,6 +115,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.enclosingTypeParams = List.of();
         this.lastInLambda = null;
         this.createdTypes = new HashMap<Pos, String>();
+        this.callbackOwners = new HashMap<Pos, String>();
         this.collections = new HashSet<Pos>();
         this.lambdaDepth = 0;
         this.resultLambdas = Collections.newSetFromMap(new IdentityHashMap<Expr.Lambda, Boolean>());
@@ -1229,9 +1231,15 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 inferred.put(stmt.namePos(), told);
             }
         }
+        final var callbackSource = (init instanceof Expr.Name init$4 ? scope.lookup(init$4.name()) : null);
+        final var callbackOwner = (init instanceof Expr.Call init$5 ? resultClass(init$5) : Nulls.box((callbackSource == null ? null :
+                Nulls.box(Nulls.or(Nulls.map(callbackSource.type(), $n1 -> $n1.name()), () -> Nulls.<@Nullable String>or(Nulls.map(inferred.get(callbackSource.pos()), $n2 -> $n2.name()), () -> callbackOwners.get(callbackSource.pos())))))));
+        if (type == null && callbackOwner != null) {
+            callbackOwners.put(stmt.namePos(), callbackOwner);
+        }
         declare(stmt.namePos(), stmt.name(), kind, type);
-        if (type == null && init instanceof Expr.Call init$4 && init$4.target() == null && typeOfBuild(init$4.name()) != null) {
-            createdTypes.put(stmt.namePos(), init$4.name());
+        if (type == null && init instanceof Expr.Call init$6 && init$6.target() == null && typeOfBuild(init$6.name()) != null) {
+            createdTypes.put(stmt.namePos(), init$6.name());
         }
         if (type == null && !stmt.mutable() && isCollection(init)) {
             collections.add(stmt.namePos());
@@ -1812,7 +1820,36 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (c.args().stream().noneMatch(a -> unparenthesized(a) instanceof Expr.Lambda)) {
             return;
         }
-        typeLambdaArguments(c.args(), callees(c));
+        final var build = callees(c);
+        typeLambdaArguments(c.args(), build);
+        if (build.isEmpty() && !c.typeArgs().isEmpty()) {
+            writtenJavaLambdaResults(c);
+        }
+    }
+    /** A written Java method variable can identify a Result-returning callback before javac runs. */
+    private void writtenJavaLambdaResults(Expr.Call c) {
+        final var target = (c.target() == null ? null : unparenthesized(Nulls.sure(c.target())));
+        final var symbol = (target instanceof Expr.Name target$1 ? scope.lookup(target$1.name()) : null);
+        final var told = Nulls.or(Nulls.map(symbol, $n1 -> $n1.type()), () -> ((symbol == null ? null : inferred.get(symbol.pos()))));
+        final var localOwner = (symbol == null ? null : callbackOwners.get(symbol.pos()));
+        final var owner = (told != null ? Nulls.box(told.name()) : Nulls.box((localOwner != null ? Nulls.box(localOwner) : Nulls.box((target instanceof Expr.Call target$2 ? resultClass(target$2) :
+                Nulls.box((target instanceof Expr.GenericNew target$3 ? target$3.type() : Nulls.box((target == null ? null : libraryClass(target))))))))));
+        final var library = (owner == null ? null : Libraries.classNamed(file, classes, owner));
+        if (library == null) {
+            return;
+        }
+        var i = 0;
+        while (i < c.args().size()) {
+            final var lambda = unparenthesized(c.args().get(i));
+            if (lambda instanceof Expr.Lambda lambda$4) {
+                final var count = (!lambda$4.arrow() && localLookup("it") == null && mentionsIt(lambda$4.body()) ? 1 : lambda$4.params().size());
+                final var positions = classes.lambdaResultTypeParameters(library.name(), c.name(), c.args().size(), i, count, c.typeArgs().size());
+                if (!positions.isEmpty() && (Nulls.stream(positions).allMatch(p -> p >= 0 && p < c.typeArgs().size() && isPlainResult(c.typeArgs().get(p))))) {
+                    resultLambdas.add(lambda$4);
+                }
+            }
+            i += 1;
+        }
     }
     private void typeLambdaArguments(List<Expr> args, List<Callee> callees) {
         if (callees.isEmpty()) {
@@ -1838,7 +1875,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private boolean givesResultAt(Callee k, int index) {
         final var type = functionTypeOf(k, index);
-        return type != null && lambdaGivesResult(type, k.file());
+        return type != null && lambdaGivesResult(substituted(type, k.bindings()), k.file());
     }
     private @Nullable TypeRef functionTypeOf(Callee k, int index) {
         final var written = (index < k.params().size() && !(k.vararg() && index == k.params().size() - 1) ? k.params().get(index).type() : null);

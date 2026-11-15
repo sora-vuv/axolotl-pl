@@ -53,6 +53,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, List<MethodShape>> methods = new HashMap<>();
     private final Map<String, List<Signature>> signatures = new HashMap<>();
     private final Map<String, List<List<TypeTerm>>> lambdaParameters = new HashMap<>();
+    private final Map<String, List<Integer>> lambdaResultTypeParameters = new HashMap<>();
     private final Map<String, TypeTerm> resultTerms = new HashMap<>();
     private final Map<String, GenericResult> staticResultTerms = new HashMap<>();
     private final Map<String, String> results = new HashMap<>();
@@ -131,6 +132,14 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             lambdaParameters.put(key, readLambdaParameters(qualifiedName, name, arity, index, count));
         }
         return lambdaParameters.get(key);
+    }
+
+    @Override
+    public synchronized List<Integer> lambdaResultTypeParameters(String qualifiedName, String name, int arity,
+                                                               int index, int count, int typeArguments) {
+        String key = qualifiedName + "#" + name + "#" + arity + "#" + index + "#" + count + "#" + typeArguments;
+        return lambdaResultTypeParameters.computeIfAbsent(key,
+                unused -> readLambdaResultTypeParameters(qualifiedName, name, arity, index, count, typeArguments));
     }
 
     @Override
@@ -350,8 +359,10 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         }
     }
 
-    /** The parameters of the one abstract method of a functional interface, or null when the type is not one that has count. */
-    private List<TypeTerm> functionParameters(TypeMirror functional, TypeElement owner, int count) {
+    private record FunctionType(ExecutableElement method, ExecutableType type) {}
+
+    /** The descriptor of the one abstract method, with wildcard arguments replaced by their bounds. */
+    private FunctionType functionType(TypeMirror functional, int count) {
         if (!(functional instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement element)
                 || !element.getKind().isInterface()) {
             return null;
@@ -376,8 +387,44 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         if (function == null || function.getParameters().size() != count || !function.getTypeParameters().isEmpty()) {
             return null;
         }
-        ExecutableType seen = (ExecutableType) types.asMemberOf(plain, function);
-        return seen.getParameterTypes().stream().map(t -> term(t, owner.getTypeParameters())).toList();
+        return new FunctionType(function, (ExecutableType) types.asMemberOf(plain, function));
+    }
+
+    /** The parameters of the one abstract method of a functional interface, or null when the type is not one that has count. */
+    private List<TypeTerm> functionParameters(TypeMirror functional, TypeElement owner, int count) {
+        FunctionType function = functionType(functional, count);
+        return function == null ? null : function.type().getParameterTypes().stream()
+                .map(t -> term(t, owner.getTypeParameters())).toList();
+    }
+
+    private List<Integer> readLambdaResultTypeParameters(String qualifiedName, String name, int arity,
+                                                        int index, int count, int typeArguments) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null || index < 0 || index >= arity || typeArguments <= 0) { return List.of(); }
+            List<Integer> found = new ArrayList<>();
+            for (Element member : elements.getAllMembers(type)) {
+                if (!(member instanceof ExecutableElement method) || method.getKind() != ElementKind.METHOD
+                        || !method.getModifiers().contains(Modifier.PUBLIC) || method.isVarArgs()
+                        || !method.getSimpleName().contentEquals(name) || method.getParameters().size() != arity
+                        || method.getTypeParameters().size() != typeArguments) { continue; }
+                // Only method variables are recovered, so receiver substitutions are deliberately unknown.
+                FunctionType function = functionType(ClassfileTypes.parameter(method, index, types), count);
+                if (function == null) { continue; }
+                TypeMirror result = function.type().getReturnType();
+                TypeMirror declared = ClassfileTypes.returned(function.method(), types);
+                boolean nullable = annotated(function.method(), declared, Set.of("Nullable", "CheckForNull"))
+                        || annotated(function.method(), result, Set.of("Nullable", "CheckForNull"));
+                int position = !nullable && result instanceof TypeVariable variable
+                        ? method.getTypeParameters().indexOf(variable.asElement()) : -1;
+                found.add(position);
+            }
+            return List.copyOf(found);
+        } catch (RuntimeException e) {
+            return List.of();
+        } finally {
+            release();
+        }
     }
 
     /** `Comparator.equals(Object)` is abstract but not what a lambda implements. */

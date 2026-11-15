@@ -10,7 +10,7 @@ end it with the code, so that it can be looked up here. (Maven's compile output 
 | AXL003 | `$` in a name; it is reserved for generated names. |
 | AXL004 | A local variable or parameter shadows another one. |
 | AXL005 | `return try e`; write `return e`. |
-| AXL006 | `try` or `mapResult` inside a lambda or `attempt`, or after `?.`. |
+| AXL006 | `try` inside a lambda whose own non-null `Result` result is not established, `mapResult` inside a lambda, or either inside `attempt` or after `?.`. |
 | AXL007 | `try` or `mapResult` outside a function that returns `Result`. |
 | AXL008 | Assignment to a `val` or a parameter. |
 | AXL009 | A missing type: a top-level `val` or a class property whose type cannot be inferred, also with the compiler, a local initialized with `null` or a lambda, or the element type of `mapResult`. |

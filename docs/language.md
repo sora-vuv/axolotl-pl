@@ -284,8 +284,27 @@ that nothing tells leaves the parameter untyped. `_` names a parameter that the 
 
 `try` in a lambda returns the `Err` from the lambda. It is allowed where the lambda's own result is a `Result`, as the
 type it is passed to in Axolotl code or stored as tells: `val f: Function<Int, Result<Int, String>> = { n -> val h = try
-half(n); return half(h) }`. In other lambdas, and in those passed to Java methods, use a function that returns `Result`
-or `|> mapResult`.
+half(n); return half(h) }`. Explicit method arguments can also establish this context:
+
+```axl
+fn half(n: Int) -> Result<Int, String> = if (n % 2 == 0) Ok(n / 2) else Err("odd")
+
+val parsed = CompletableFuture.completedFuture<Int>(8)
+    .thenApply<Result<Int, String>>({ n ->
+        val h = try half(n)
+        return half(h)
+    })
+```
+
+For a Java method the callback must return a method type variable directly, fixed
+by a written non-null `Result` argument. Public non-vararg methods and inherited
+functional interfaces are recognized; matching overloads must all agree. A
+nullable callback result, an unknown result or a callback returning a wrapper
+such as `CompletionStage<Result<...>>` keeps the previous restriction. In
+particular, `thenCompose<Result<...>>` does not make its lambda return `Result`.
+The `Err` leaves the callback only; it does not complete the future exceptionally.
+For contexts the compiler cannot establish, store the callback with a written
+functional type, use a function returning `Result`, or use `|> mapResult`.
 
 A lambda cannot use a `var` that changes, also not inside a `?:`, `?.` or `attempt` in it; copy the `var` to a `val`
 first. Where Java cannot tell a parameter's type, as in `Comparator.comparing({ p -> p.city() }).thenComparing(...)`,

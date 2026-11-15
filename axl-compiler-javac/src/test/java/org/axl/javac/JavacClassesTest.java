@@ -130,6 +130,54 @@ class JavacClassesTest {
     }
 
     @Test
+    void readsWrittenMethodVariablesReturnedByCallbacks() throws Exception {
+        try (var classes = new JavacClasses(List.of(), List.of())) {
+            String futures = "java.util.concurrent.CompletableFuture";
+            assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "supplyAsync", 1, 0, 0, 1));
+            assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 1, 1));
+            assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "handle", 1, 0, 2, 1));
+            assertEquals(List.of(1), classes.lambdaResultTypeParameters(futures, "thenCombine", 2, 1, 2, 2));
+            assertEquals(List.of(-1), classes.lambdaResultTypeParameters(futures, "thenCompose", 1, 0, 1, 1));
+            assertEquals(List.of(-1), classes.lambdaResultTypeParameters("java.util.Collections", "sort", 2, 1, 2, 1));
+            assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 0, 1));
+            assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 1, 2));
+            assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, -1, 1, 1));
+            assertEquals(List.of(), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 1, 1, 1));
+            assertEquals(List.of(), classes.lambdaResultTypeParameters("missing.Type", "run", 1, 0, 0, 1));
+            // Cached answers remain usable after releasing the compiler.
+            classes.close();
+            assertEquals(List.of(0), classes.lambdaResultTypeParameters(futures, "thenApply", 1, 0, 1, 1));
+        }
+    }
+
+    @Test
+    void keepsUnknownAndNullableCallbackResultsFromJavaSources(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("sample"));
+        Files.writeString(src.resolve("Callbacks.java"), """
+                package sample;
+                import java.util.function.Supplier;
+                import java.util.concurrent.Callable;
+                import java.lang.annotation.*;
+                @Target({ElementType.TYPE_USE, ElementType.METHOD}) @interface Nullable {}
+                public class Callbacks {
+                 public interface Child<T> extends Supplier<T> {}
+                 public interface Maybe<T> { @Nullable T get(); }
+                 public static <R> R child(Child<R> f) { return f.get(); }
+                 public static <R> R maybe(Maybe<R> f) { return f.get(); }
+                 public static <R> R nullable(Supplier<@Nullable R> f) { return f.get(); }
+                 public static <R> R overloaded(Supplier<R> f) { return f.get(); }
+                 public static <R> R overloaded(Callable<String> f) { return null; }
+                }
+                """);
+        try (var classes = new JavacClasses(List.of(), List.of(tmp))) {
+            assertEquals(List.of(0), classes.lambdaResultTypeParameters("sample.Callbacks", "child", 1, 0, 0, 1));
+            assertEquals(List.of(-1), classes.lambdaResultTypeParameters("sample.Callbacks", "maybe", 1, 0, 0, 1));
+            assertEquals(List.of(-1), classes.lambdaResultTypeParameters("sample.Callbacks", "nullable", 1, 0, 0, 1));
+            assertEquals(List.of(-1, 0), classes.lambdaResultTypeParameters("sample.Callbacks", "overloaded", 1, 0, 0, 1).stream().sorted().toList());
+        }
+    }
+
+    @Test
     void readsTheResultsOfMethodsInTermsOfTheTypeParameters() throws Exception {
         try (var classes = new JavacClasses(List.of(), List.of())) {
             var key = new JavaClasses.TypeTerm("", 0, List.of());

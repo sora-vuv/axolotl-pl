@@ -130,6 +130,19 @@ public interface JavaClasses {
     }
 
     /**
+     * For each matching public non-vararg method, the index of the method type parameter
+     * returned directly by the SAM at argument {@code index}, or -1 when its result is
+     * unknown, nullable, or not a method type parameter. Methods must have the given
+     * argument, SAM parameter and explicit method type-argument counts. Both static
+     * and instance methods participate; nonfunctional parameters are not candidates.
+     * This describes a lambda context only, not a nullness or overload-resolution proof.
+     */
+    default List<Integer> lambdaResultTypeParameters(String qualifiedName, String name, int arity,
+                                                     int index, int count, int typeArguments) {
+        return List.of();
+    }
+
+    /**
      * The result of a static generic method and the types of its parameters, in terms of the type parameters of the method:
      * the type parameter at that position when {@link TypeTerm#parameter} is not negative.
      *

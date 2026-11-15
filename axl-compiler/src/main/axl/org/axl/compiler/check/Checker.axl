@@ -211,6 +211,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     var lastInLambda: Stmt? = null
     // The class of the build that an untyped local was created as, `val bank = Bank(log)`, by where its name is.
     val createdTypes: HashMap<Pos, String> = HashMap<Pos, String>()
+    // Raw owners used only to recognize written Java callback results; never a nullness/type proof.
+    val callbackOwners: HashMap<Pos, String> = HashMap<Pos, String>()
     // Untyped `val`s set from `List.of(...)` or a new collection, by where their name is.
     val collections: HashSet<Pos> = HashSet<Pos>()
     var lambdaDepth: Int = 0
@@ -1312,6 +1314,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 inferred.put(stmt.namePos, told)
             }
         }
+        val callbackSource = if (init is Expr.Name) scope.lookup(init.name) else null
+        val callbackOwner = if (init is Expr.Call) resultClass(init) else if (callbackSource == null) null
+            else callbackSource.type?.name ?: inferred.get(callbackSource.pos)?.name ?: callbackOwners.get(callbackSource.pos)
+        if (type == null && callbackOwner != null) { callbackOwners.put(stmt.namePos, callbackOwner) }
         declare(stmt.namePos, stmt.name, kind, type)
         if (type == null && init is Expr.Call && init.target == null && typeOfBuild(init.name) != null) {
             createdTypes.put(stmt.namePos, init.name)
@@ -1881,7 +1887,33 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         if (c.args |> noneMatch { a -> unparenthesized(a) is Expr.Lambda }) {
             return
         }
-        typeLambdaArguments(c.args, callees(c))
+        val build = callees(c)
+        typeLambdaArguments(c.args, build)
+        if (build.isEmpty() && !c.typeArgs.isEmpty()) { writtenJavaLambdaResults(c) }
+    }
+
+    /** A written Java method variable can identify a Result-returning callback before javac runs. */
+    private fn writtenJavaLambdaResults(c: Expr.Call) {
+        val target = if (c.target == null) null else unparenthesized(c.target!!)
+        val symbol = if (target is Expr.Name) scope.lookup(target.name) else null
+        val told = symbol?.type ?: (if (symbol == null) null else inferred.get(symbol.pos))
+        val localOwner = if (symbol == null) null else callbackOwners.get(symbol.pos)
+        val owner = if (told != null) told.name else if (localOwner != null) localOwner else if (target is Expr.Call) resultClass(target)
+            else if (target is Expr.GenericNew) target.type else if (target == null) null else libraryClass(target)
+        val library = if (owner == null) null else Libraries.classNamed(file, classes, owner)
+        if (library == null) { return }
+        var i = 0
+        while (i < c.args.size()) {
+            val lambda = unparenthesized(c.args.get(i))
+            if (lambda is Expr.Lambda) {
+                val count = if (!lambda.arrow && localLookup("it") == null && mentionsIt(lambda.body)) 1 else lambda.params.size()
+                val positions = classes.lambdaResultTypeParameters(library.name, c.name, c.args.size(), i, count, c.typeArgs.size())
+                if (!positions.isEmpty() && (positions |> allMatch { p -> p >= 0 && p < c.typeArgs.size() && isPlainResult(c.typeArgs.get(p)) })) {
+                    resultLambdas.add(lambda)
+                }
+            }
+            i += 1
+        }
     }
 
     private fn typeLambdaArguments(args: List<Expr>, callees: List<Callee>) {
@@ -1910,7 +1942,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
 
     private fn givesResultAt(k: Callee, index: Int) -> Boolean {
         val type = functionTypeOf(k, index)
-        return type != null && lambdaGivesResult(type, k.file)
+        return type != null && lambdaGivesResult(substituted(type, k.bindings), k.file)
     }
 
     private fn functionTypeOf(k: Callee, index: Int) -> TypeRef? {

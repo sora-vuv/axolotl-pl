@@ -1730,3 +1730,91 @@ passed again with the corrected final CLI under
 `round103-retained-applications-cast-final`; the executable actual-JAR fixture
 matched sixteen output lines in both modes. MkDocs strict build passed. The
 reviewed source blobs are unchanged. No hosted CI result is claimed.
+
+
+## Round 104: Result context for explicitly typed Java callbacks
+
+A practical asynchronous batch used qualified method arguments to compose
+CompletableFuture factories, thenApply, thenCompose and handle. The chain worked
+without `try`, and an equivalent callback stored as a typed Function worked with
+it. But `thenApply<Result<Int,String>>({ text -> val n = try parse(text); ... })`
+reported AXL006 despite its explicit callback result. Astra independently
+reproduced this boundary before implementation.
+
+The checker now asks Java metadata which method type variable the functional
+argument returns directly. The query handles public non-vararg methods, static
+and instance calls, inherited SAMs and the written method generic arity. Each
+matching functional candidate contributes an index or a negative unknown; all
+must identify a written plain Result before the lambda can propagate Err.
+Nullable SAM returns and projections, nonmethod variables, nested wrappers and
+unknown results do not establish that context. A Result witness on thenCompose
+does not change its callback's CompletionStage result into Result.
+
+The shared descriptor lookup retains the existing lambda-input model. This change
+neither infers new Java lambda input types nor establishes non-null trust.
+Receiver-class-only callback results and unsupported metadata keep the old
+restriction. Raw owner names remembered for inferred factory locals and aliases
+are used only for this callback-context query, not as inferred type/nullness
+proof. Generic Axolotl callees substitute their existing written/receiver bindings
+when determining whether a callback returns Result, without adding value-based
+inference to that decision. Bootstrap Java was regenerated from Axolotl sources.
+
+The retained actual-JAR matrix has 20 cases/40 builds, including inherited and
+second method variables, inferred factory/constructor receivers, aliases,
+parentheses, implicit it, arrowless Suppliers and outer-it capture. Negative
+cases require AXL006 for nullable SAM returns/projections, nullable witnesses,
+conflicting functional overloads, ordinary results and thenCompose. Source and
+binary metadata tests retain nullable and unknown alternatives; JDK descriptor
+and cached-answer checks pass. This brings focused callback/Result matrices to
+1,431 builds.
+
+The executable conformance application records virtual-worker execution, domain
+errors, exceptions, transform/flatten/recovery counts and ordered results. Two
+controlled futures complete in reverse order without timing assumptions. A
+normal, null and exceptional handle input exercise callback-local propagation.
+The retained Python audit models four batches of 212 inputs in each checker
+mode, 424 inputs in total, using independent integer parse/overflow rules and
+exact callback counts. Both modes keep strict null checking enabled; the
+supplemental mode alone is not a complete replacement for NullAway.
+
+Root review found an incorrect assumption that every arrowless lambda had one
+implicit parameter. The callback count now follows the existing declareIt rule:
+create it only when the body mentions it and no outer local it exists. Arrowless
+Suppliers and captured outer it are retained positives. The initial full check
+was stopped before completion to apply this correction and regenerate bootstrap;
+no successful full result is claimed for that intermediate code.
+
+The first completed full check passed all compiler, conformance and integration
+checks except the new documentation example, which referenced half without its
+definition. The example now includes the helper and compiles independently;
+this correction changes documentation only. The clean rerun below verifies it.
+
+Direct Astra reviewed the bounded metadata design and independently reproduced
+the original failure and typed-Function control. Its actual-JAR controls cover
+a two-level inherited SAM with correct Ok/Err output and a conflicting inherited
+functional overload that retains AXL006. It built and ran the retained twelve-line
+conformance scenario in both modes. After the count correction, independent
+runtime controls cover arrowless Supplier success/short-circuit, captured outer
+it and ordinary implicit-it thenApply in both modes, without the unreachable
+marker. No material finding remains in the reviewed implementation.
+
+The reviewed final Checker source blob is
+`298209083c05e2dc30610e0408f5ead52dcd5b43`, generated bootstrap blob
+`2844aa5618deb4c587133792366ed94326e9e504`, JavacClasses blob
+`9c334d2ab87c0f1b815b85a526fa35a611b70ad0` and JavaClasses blob
+`0e5658f3ffeeb629da7204a4b277c041526f3d43`. Claude Code integration is
+unavailable; this uses the user-authorized direct Astra fallback for the round.
+
+Astra issued final round approval after independently confirming the successful
+full check and unchanged reviewed blobs. The approval supersedes the earlier
+provisional reviews and covers the arrowless-lambda correction, fixture, audit
+runner and self-contained documentation example. No material finding remains.
+
+Final local `check` passed all 111 tasks in 3m39s (28 executed, 83 up-to-date):
+57 AxlBuild tests, 763 conformance cases, ten JavacClasses tests and all eight
+documentation-example pages. Bootstrap/fixpoint, self-host, IDE integrations,
+Gradle TestKit, Maven and all five library ports passed across the completed
+checks. All eight application audits passed with the final CLI under
+`round104-retained-applications-count-final`; the four-batch callback audit passed
+424 inputs across both modes under `round104-callbacks-count-final`. MkDocs
+strict build passed. No hosted CI result is claimed.

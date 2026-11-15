@@ -19,6 +19,86 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void writtenResultArgumentsEnableTryOnlyInResultCallbacks(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("CallbackApi.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.function.*;
+                import java.util.concurrent.*;
+                import org.jspecify.annotations.*;
+                @NullMarked public class CallbackApi {
+                 public interface Child<T extends @Nullable Object> extends Supplier<T> {}
+                 public interface Maybe<T extends @Nullable Object> { @Nullable T get(); }
+                 public static <R extends @Nullable Object> R child(Child<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R maybe(Maybe<R> f) { return f.get(); }
+                 public static <R extends @Nullable Object> @Nullable R nullable(Supplier<@Nullable R> f) { return f.get(); }
+                 public static <T,R> R second(T value, Supplier<R> f) { return f.get(); }
+                 public static <R> R overloaded(Supplier<R> f) { return f.get(); }
+                 public static <R> R overloaded(Callable<String> f) { throw new UnsupportedOperationException(); }
+                 public static <R> R chosen(Supplier<R> f) { return f.get(); }
+                 public static <R> R chosen(String value) { throw new UnsupportedOperationException(); }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-classpath", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("callbacks.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"static_supplier", "ok", "return CompletableFuture.supplyAsync<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) }).join()"},
+                new String[] {"supplier_without_arrow", "ok", "return CompletableFuture.supplyAsync<Result<Int,String>>({ val n = try parse(\"2\"); return Ok(n) }).join()"},
+                new String[] {"supplier_captured_it", "ok", "return List.of(\"2\") |> map { CompletableFuture.supplyAsync<Result<Int,String>>({ val n = try parse(it); return Ok(n) }).join() }"},
+                new String[] {"instance_function", "ok", "return CompletableFuture.completedFuture<String>(\"2\").thenApply<Result<Int,String>>({ text -> val n = try parse(text); return Ok(n) }).join()"},
+                new String[] {"implicit_function", "ok", "return CompletableFuture.completedFuture<String>(\"2\").thenApply<Result<Int,String>>({ Ok(try parse(it)) }).join()"},
+                new String[] {"handle", "ok", "return CompletableFuture.completedFuture<String>(\"2\").handle<Result<Int,String>>({ text, error -> val n = try parse(text ?: \"bad\"); return Ok(n) }).join()"},
+                new String[] {"created_local", "ok", "val future = CompletableFuture<String>(); return future.thenApply<Result<Int,String>>({ text -> val n = try parse(text); return Ok(n) })"},
+                new String[] {"factory_local", "ok", "val future = CompletableFuture.completedFuture<String>(\"2\"); return future.thenApply<Result<Int,String>>({ text -> val n = try parse(text); return Ok(n) }).join()"},
+                new String[] {"factory_alias", "ok", "val future = CompletableFuture.completedFuture<String>(\"2\"); val alias = future; return (alias).thenApply<Result<Int,String>>({ text -> val n = try parse(text); return Ok(n) }).join()"},
+                new String[] {"created_expression", "ok", "return CompletableFuture<String>().thenApply<Result<Int,String>>({ text -> val n = try parse(text); return Ok(n) })"},
+                new String[] {"inherited_sam", "ok", "return CallbackApi.child<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"second_variable", "ok", "return CallbackApi.second<String,Result<Int,String>>(\"x\", { -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"nonfunctional_overload", "ok", "return CallbackApi.chosen<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"own_function", "ok", "return Main.invoke<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"nullable_sam", "error", "return CallbackApi.maybe<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"nullable_projection", "error", "return CallbackApi.nullable<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"overloaded", "error", "return CallbackApi.overloaded<Result<Int,String>>({ -> val n = try parse(\"2\"); return Ok(n) })"},
+                new String[] {"nullable_witness", "error", "return CompletableFuture.completedFuture<String>(\"2\").thenApply<Result<Int,String>?>({ text -> val n = try parse(text); return Ok(n) }).join()"},
+                new String[] {"nested_future", "error", "return CompletableFuture.completedFuture<String>(\"2\").thenCompose<Result<Int,String>>({ text -> val n = try parse(text); return CompletableFuture.completedFuture<Result<Int,String>>(Ok(n)) }).join()"},
+                new String[] {"ordinary_result", "error", "return CompletableFuture.completedFuture<String>(\"2\").thenApply<Int>({ text -> val n = try parse(text); return n }).join()"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean nullAway : List.of(false, true)) {
+                Path work = tmp.resolve(test[0] + "-" + nullAway);
+                Path src = Files.createDirectories(work.resolve("src/app"));
+                Files.writeString(src.resolve("Main.axl"), """
+                        package app
+                        import foreign.CallbackApi
+                        import java.util.concurrent.CompletableFuture
+                        import java.util.function.Supplier
+                        import java.util.List
+                        fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "bad"
+                        fn invoke<R>(f: Supplier<R>) -> R = f.get()
+                        fn run() -> Object? {
+                        """ + test[2] + "\n}\n");
+                AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                        .classpath(List.of(library)).nullChecks(nullAway).run();
+                if (result.success() != test[1].equals("ok")) { failures.add(test[0] + "-" + nullAway + ": " + result.diagnostics()); }
+                if (test[1].equals("error") && result.diagnostics().stream().noneMatch(d -> d.isError() && d.code().id().equals("AXL006"))) {
+                    failures.add(test[0] + "-" + nullAway + ": expected AXL006, got " + result.diagnostics());
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void explicitMethodArgumentsReachJavaWithoutLosingContracts(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("GenericApi.java");
