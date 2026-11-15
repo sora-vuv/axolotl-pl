@@ -3931,3 +3931,63 @@ documentation files, full check, 112 independent paired cases and retained
 audits. No material finding remains within the explicit non-null component
 store scope. No hosted CI result, complete field compatibility or general
 mutable-array soundness claim is made.
+
+## Round 133: reproducible array-field store audit
+
+`audits/array_stores.py` and retained fixtures under `audits/array-stores` make
+the explicit array-store fix replayable without Gradle or network services.
+Twenty-six scenarios produce 104 source/JAR/default/supplemental builds. They
+cover static/aliased/conditional and generic assignments, marked owners,
+nullable roots and children, conflicting qualifiers, target-directed Object[]
+covariance, nested rows/leaves and primitive int[][] row contracts. The primitive
+row controls extend the standalone audit; round 132 covered them through its
+independent twelve-cell comparison, not its tracked 112-build matrix.
+
+Each strict negative must reject with the precise AXL102 array-field write
+message and expected field subject, or its distinct root-null message.
+Marked-owner default checking may report its earlier exact String[] versus
+String?[] NullAway mismatch before the supplemental checker runs. Every error
+line must match the case policy; no generic nullness failure is sufficient.
+Most negatives return after the assignment so a later read cannot satisfy the
+write proof. Safe targets and covariance depth-stop controls must compile.
+Every accepted cell executes both flag values with exact output and empty
+stderr. A negative that compiles always fails; the runner has no expected-NPE
+policy and makes no complete mutable-array safety claim.
+
+The script verifies exact per-field javap FIELD root and ARRAY paths, including
+two array levels, primitive row references versus primitive leaves, generic
+T[] signatures, the factory's nullable actual type argument and a nested
+NullMarked owner. It retains commands, logs, generated classes, JAR and hashes;
+runner, fixture and complete CLI identities must not change during execution.
+Processes have timeouts; setup failures, compiler crashes, unrelated or
+unformatted diagnostics, zero-exit error reports and unexpected runtime output
+fail rather than being counted as a refusal.
+
+Compiler and backend tests are unchanged from commit `bd4db705`. Its full
+111-task check (15m43s), tracked 112-build matrix, independent 112 paired cells
+and retained application/callback/field audits remain evidence for that exact
+code. No new full-suite run is claimed for this audit-only round. Existing bare,
+implicit-default, unknown-child and alias-mutation boundaries are unchanged.
+
+Direct Astra reviewed the finite policies and exact fixtures, then independently
+replayed the audit using its own frozen 33-file CLI copy. Thirteen injected
+subprocess fault/control scenarios have their expected outcomes: unrelated,
+wrong-subject and unformatted errors, status-zero error reports, compiler crash
+markers at either exit status, setup failure, timeout with retained partial
+output, runtime NPE and status-zero stderr exception all fail. Valid safe output
+and a precise write refusal pass; a compiled strict negative fails. Additional
+diagnostic-policy checks reject the old marked-owner mismatch in supplemental
+mode and wrong codes/fields. A deliberately wrong primitive-row metadata depth
+is rejected. These simulations verify the audit's failure handling; they are
+not observed failures in the production compiler. Claude Code and the local
+advisor-plugin transport remain unavailable, so this is the authorized direct
+Astra fallback.
+
+Final root and independent Astra replays both pass all 104 builds: 56 accepted
+safe cells execute both flags with exact output and empty stderr, and 48 strict
+negatives reject. All 33 installed CLI files match round 132 by SHA-256; compiler
+and backend test sources remain byte-identical to `bd4db705`. Python compilation,
+strict MkDocs and git diff checks pass. Direct Astra's completion review pins
+the final runner, both fixtures and all three documentation files and records
+no material finding within this standalone replay's scope. No new compiler fix,
+full Gradle run or hosted CI result is claimed in this round.

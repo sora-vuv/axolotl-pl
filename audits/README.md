@@ -2,7 +2,7 @@
 
 These are focused development audits, separate from the full Gradle check and
 application corpus. They retain the applications and verification code behind
-rounds 60, 61, 64, 68, 70, 71, 76, 78, 82, 104, 116, 126 and 130. Results and limits are summarized in
+rounds 60, 61, 64, 68, 70, 71, 76, 78, 82, 104, 116, 126, 130 and 133. Results and limits are summarized in
 [the audit record](../docs/audits.md).
 
 Use Python 3.10+ without `-O`, a JDK 21 and an installed CLI built from the
@@ -308,3 +308,36 @@ error line must match its case's nullness category and subject. Unrelated
 errors, compiler crashes, setup failures and unexpected runtime output fail.
 This selected boundary audit does not cover all nested field contracts or
 establish equivalence between the supplemental checker and NullAway.
+
+## Explicit array-field stores (round 133)
+
+```sh
+python3 audits/array_stores.py --jdk "$JAVA_HOME" \
+  --cli-home axl-cli/build/install/axl \
+  --output-dir build/audits/array-stores
+```
+
+Twenty-six scenarios produce 104 source/JAR and default/supplemental builds.
+Negative assignments require the specific AXL102 array-field write diagnostic;
+root-null writes have their separate field-root diagnostic. Marked-owner default
+checking may instead emit its precise earlier NullAway array type-mismatch
+message. Every error line must match the case's permitted category. Accepted
+strict negatives always fail the audit, even if execution would succeed.
+
+Safe controls cover nullable targets, Nullable-over-NonNull priority, generic
+T[] with a nullable actual T, marked owners, target-directed array covariance,
+multidimensional reference and primitive rows, and primitive annotation misuse.
+Every accepted cell runs both flag values, requiring exact `safe` output twice
+and empty stderr. Runtime exceptions never count as successful observations in
+this runner. Unknown/bare target contracts and mutable-array alias invariance
+are outside this selected explicit non-null store audit.
+
+The Python 3.10+ runner needs a full JDK 21 or newer, one JSpecify JAR in an
+installed CLI and a new output directory. It invokes no Gradle or network
+service. It separately compiles the annotated fixture JAR and verifies exact
+per-field root/ARRAY paths, including two array levels and generic T[] signatures,
+the factory's nullable actual type argument and a nested NullMarked owner.
+It retains commands, logs and generated artifacts with fixture/JAR/class hashes.
+Runner, fixture and all CLI file hashes must remain unchanged. Timeouts, setup
+failures, unrelated/unformatted diagnostics, compiler crash markers, errors
+reported with exit status zero and unexpected runtime output all fail closed.

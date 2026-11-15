@@ -119,6 +119,8 @@ if both qualifiers appear. Bare/implicit target components and unknown child
 provenance keep their existing checking paths. This does not enforce full
 mutable-array invariance or prevent every unsafe alias mutation; see the
 [array-store audit](audits.md#round-132-explicit-non-null-array-field-stores).
+The [standalone store replay](audits.md#round-133-reproducible-array-field-store-audit)
+checks source and actual-JAR declarations in both modes without running Gradle.
 
 Binary array fields also retain explicit `@Nullable` qualifiers along array
 levels and at the element root. This negative evidence follows ordinary generic
