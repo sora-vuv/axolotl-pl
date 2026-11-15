@@ -2046,3 +2046,86 @@ Approved production blobs: NullChecker
 `b25788b4c5ae5942140a6ea31ccb3c171260a3d8` and ClassfileTypes
 `d6216a4a90591a194545e09f0277b127721ee603`. No material review finding remains.
 MkDocs strict build passed after the final audit notes.
+
+## Round 108: binary Java method result qualifiers
+
+Round 107 recorded a separate gap before the generic value comparison: a Java
+JAR method returning `List<List<@Nullable String>>` lost its deep qualifier in
+the general method-result shape. Passing it directly to a non-null consumer or
+a lower-wildcard target compiled without NullAway. Default checking and Java
+source controls rejected it. An explicitly typed nullable local exposed the
+expected constraint and had served as round 107's comparison-only control.
+
+The general call-shape path now reads ClassfileTypes.returned for binary methods,
+then applies the existing declaredShape analysis with the existing receiver and
+method bindings. Source methods keep their source mirrors. This reuses the
+metadata recovery already used by callback-specific analysis. Strict provenance
+for unannotated Java and the existing runtime/JDK models remain in their existing
+paths; no blanket conversion from unknown Java data to non-null data is added.
+
+A retained source/JAR matrix has eleven cases/44 builds across default and
+supplemental-only checking. Seven unsafe cases cover direct consumers, lower
+bounds, typed stores, aliases, occurrence-annotated generic returns, inherited
+receiver bindings and nullable arrays. All seven binary supplemental controls
+compiled before the fix. A valid `@NonNull T` projection with a nullable written
+method argument was falsely rejected in the same mode and now compiles.
+Four safe cases execute in all variants (16 runs), checking non-null data,
+nullable data with a fallback, an upper-wildcard view and the non-null projection.
+
+Callable-containing return types keep the existing callback-specific recovery
+path. Their input permissions require variance-aware analysis and cannot be
+joined as ordinary produced values. Round 107's direct nullable-root delegation
+control therefore retains its existing expectations. Supplemental checking is
+not a replacement for NullAway. No runtime descriptors, Axolotl compiler sources or bootstrap changed.
+Claude Code is unavailable; the round uses the user-authorized direct Astra
+advisor fallback.
+
+Astra independently compared 68 baseline builds with 68 post-fix builds, using
+source/JAR variants in both modes. Exactly ten acceptance changes were observed,
+all in binary supplemental mode: nine unsafe paths now reject and one valid
+explicit NonNull projection now accepts. Its probes also cover generic identity
+forwarding, an upper-wildcard dereference, requireNonNull preserving nested data,
+unknown Java provenance and existing JDK behavior. All source/default outcomes
+were stable. Twenty-four accepted post-fix controls executed with the expected
+result. A baseline unsafe consumer was separately executed and threw NPE, proving
+the lost annotation could reach a failing program.
+
+The first full run found a mutable-callback regression from applying restored
+qualifiers to every general result shape. Nullable input permission from an
+initializer survived an assignment of a strict-input callback because ordinary
+value shapes join with OR. Astra reproduced a runtime NPE for both a direct
+callback and a callback nested in a returned List, showing that excluding only
+functional roots would be insufficient. General recovery now excludes return
+types containing functional interfaces, recursively through declared arguments,
+arrays and wildcard bounds, using the existing containsFunctionalType helper.
+The established callback path remains responsible for those contracts. The old
+direct reassignment negative and a new nested-list reassignment negative must
+both reject. A general mutable callback variance redesign is outside this round.
+
+Additional baseline source controls show that direct and List-nested callback
+reassignment already compiled without NullAway before this round; default mode
+rejects the unsafe assignment. The guard preserves existing binary callback
+behavior and does not repair this separate source supplemental gap. It is
+retained for follow-up rather than claiming callback source/JAR parity.
+
+Astra reran all 68 ordinary-result cases on the final guarded CLI, plus eight
+source/JAR/mode mutable callback cases. All outcomes matched the scoped change;
+both direct and nested binary reassignment controls reject in both modes. The
+same 24 safe final executions returned their expected result. Earlier unguarded
+verification is superseded by these final guarded runs.
+
+Final local `check` passed all 111 tasks in 9m46s (44 executed, 67 up-to-date):
+59 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round108-retained-applications-verified`; the callback audit passed
+424 inputs under `round108-callbacks-verified`. All 33 files in the final
+installDist match the audited `round108-cli-verified` by SHA-256. No hosted CI
+result is claimed.
+
+Direct Astra approved final NullChecker blob
+`c2282a523b6c26c86f36bf0128e99d5d50898327` after reviewing the guarded diff,
+independent final probes, full-check reports and distribution/audit hash match.
+The material mutable-callback finding was addressed by the scoped guard and
+retained nested regression. No material review finding remains. MkDocs strict
+build passed after the final audit notes.

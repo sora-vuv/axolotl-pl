@@ -352,6 +352,11 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   `Supplier<String>`, even when its own argument is `String`. Nullable branches in a diamond
   are checked in either declaration order. A non-null projection changes only its replacement
   root; nullable elements of a nested container still require nullable element types.
+- Java method results retain nested type-use annotations from JARs as well as source.
+  A `List<List<@Nullable String>>` result requires nullable inner elements at an explicit
+  target, including when reached through a generic or inherited method. Results containing
+  functional interfaces use the separate callback contract analysis. `@NonNull T`
+  projects a non-null replacement root while preserving qualifiers inside T.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.

@@ -4768,7 +4768,12 @@ final class NullChecker implements TaskListener {
                     fixed.put(method.getTypeParameters().get(i), shapeOf(written.get(i)));
                 }
             }
-            Shape result = declaredShape(method, method.getReturnType(), bindings(fixed, method, args, true));
+            TypeMirror returned = method.getReturnType();
+            // Callback input permissions keep their separate contract path, including nested callbacks.
+            if (trees.getPath(method) == null && !containsFunctionalType(returned)) {
+                returned = ClassfileTypes.returned(method, types);
+            }
+            Shape result = declaredShape(method, returned, bindings(fixed, method, args, true));
             if (method.getSimpleName().contentEquals("ofNullable") || receiver != null && filtersNulls(call, method)) {
                 result = result.withArg(0, result.arg(0).nonNull());
             }
