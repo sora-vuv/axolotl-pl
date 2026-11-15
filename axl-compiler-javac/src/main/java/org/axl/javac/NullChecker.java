@@ -1975,7 +1975,9 @@ final class NullChecker implements TaskListener {
             // Existing argument, receiver and written bindings remain authoritative. NONE identity
             // distinguishes absent evidence from a recovered contract with no nullable positions.
             Shape recovered = conditionalBoundContracts(call, method, Shape.NONE);
-            if (recovered == Shape.NONE) { return false; }
+            if (recovered == Shape.NONE) {
+                return nullableOpenFactoryResult(call, method, variable, bound, owner, iface);
+            }
             Shape viewed = shapeAs(recovered, declaredBound(typeOf(call)), iface);
             ExecutableElement target = functionalMethod(iface);
             TypeMirror result = trees.getPath(target) == null ? ClassfileTypes.returned(target, types) : target.getReturnType();

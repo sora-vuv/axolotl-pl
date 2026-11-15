@@ -3274,3 +3274,65 @@ The independent completion review covers the final source/test identity,
 92-cell comparison, full-suite evidence, retained audits, distribution identity
 and these audit notes. No material finding remains within the stated scope.
 Strict MkDocs and git diff checks accompany the final review before commit.
+
+
+## Round 125: nullable container roots with open element variables
+
+Round 124's independent audit retained six runtime NPE admissions for callback
+results G[] and List<G> whose outer reference was explicitly nullable but whose
+G could not be fully substituted. The complete-layout comparison returned no
+contract and skipped the result-root contradiction. Nullability of the outer
+reference does not depend on closing the element variable.
+
+When closed reference-result recovery returns no evidence, the comparison now
+falls back to the existing explicit nullable-root proof. That proof retains
+runtime exclusion, argument/receiver/written F authority, same nominal owner,
+effective producer SAM override and consumer projection checks. It reads only
+written nullable requirements; wildcard upper bounds remain conservative. No
+new value shape, element promise or callback-input permission is published.
+The previously working closed comparison and type-variable-result path are
+unchanged.
+
+The tracked matrix contains 24 scenarios and 96 source/JAR/default/supplemental
+builds: array/List roots at marked, explicit, generic and upper-wildcard
+consumers; stable aliases, assertions, conditionals and constructors; nullable
+array/List elements; nullable and unknown consumer roots; authoritative F;
+and effective/non-null target subtype overrides. Every successful build executes
+both flag values and checks exact output. Four safe JAR supplemental controls
+may retain their old input-proof refusal; their tests require that specific
+diagnostic rather than accepting an arbitrary nullness rejection. The two
+nullable-root target refusals were separately reproduced with the immutable
+round 124 CLI.
+
+Claude Code and the local advisor-plugin transport are unavailable. The
+repository-required review uses the user-authorized direct Astra advisor.
+Independent comparison covers 104 paired source/JAR/default/supplemental cells:
+16 baseline NPE admissions now fail with the exact result-root diagnostic,
+59 safe executions retain identical output and 26 prior refusals retain
+identical normalized diagnostics. All nineteen baseline runtime failures were
+verified as NPE. Three actual nullable-wildcard producer NPEs remain unchanged;
+that return category is outside the declared/array fallback. Four unwitnessed
+recursive-array cases remain Java inference refusals and are not counted as
+nullness fixes. No unexpected acceptance, safe-case refusal or other status
+change was observed. The strengthened tracked 96-build matrix passed in 40s.
+
+
+Final local `check` passed all 111 tasks in 13m43s (42 executed, 69 up-to-date):
+75 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round125-retained-applications-final`,
+as did 424 typed callback inputs under `round125-callbacks-final` and the 28-cell
+direct-consumer audit under `round125-direct-callbacks-final` (six safe executions,
+sixteen strict refusals, six conservative refusals). All 33 installDist files
+match immutable `round125-cli-v1-candidate` by SHA-256. No hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `deb83a61cfd13ffe595adf7aa4acf63f2e77063c`,
+compiler SHA-256 `03032274109f1ccfe328efaac0eff12b12a558455a20ad1b2f094c23adeeb80b`
+and test SHA-256 `188d792db0e279ae62c320ccd3c1b4699c5ce450217f7a04dcef2fd5a1aa7066`.
+Its test-strengthening recommendation was adopted: optional safe refusals now
+require the old input-proof diagnostic. Final completion review covers source
+and test identities, 104 paired comparisons, full-suite and retained-audit
+evidence, complete distribution identity and these notes. No material finding
+remains in the stated scope. Strict MkDocs and git diff checks accompany the
+final review before commit.
