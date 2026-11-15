@@ -157,6 +157,122 @@ class AxlBuildTest {
     }
 
     @Test
+    void arrayFieldStoresKeepExplicitNonNullComponents(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import org.jspecify.annotations.*;
+                @NullUnmarked public class Probe<T extends @Nullable Object> {
+                 public static @NonNull String @NonNull [] strict = new String[]{"safe"};
+                 public static @NonNull String @NonNull [] source = new String[]{"safe"};
+                 public static @Nullable String @NonNull [] nullable = new String[]{null};
+                 public static @Nullable String @NonNull [] nullableSource = new String[]{null};
+                 public static @NonNull String @Nullable [] nullableRoot = new String[]{"safe"};
+                 public static String @NonNull [] bare = new String[]{"safe"};
+                 public static String @NonNull [] unknown = new String[]{null};
+                 public static @Nullable @NonNull String @NonNull [] conflict = new String[]{null};
+                 public static @Nullable @NonNull String @NonNull [] conflictSource = new String[]{null};
+                 public static @NonNull Object @NonNull [] objects = new Object[]{"safe"};
+                 public static @NonNull Object @NonNull [] @NonNull [] strictDeep = new Object[][]{{"safe"}};
+                 public static @Nullable String @NonNull [] @NonNull [] nullableDeep = new String[][]{{null}};
+                 public static @Nullable String @NonNull [] @NonNull [] deepSource = new String[][]{{null}};
+                 public static @NonNull String @NonNull [] @Nullable [] nullableRows = new String[][]{null};
+                 public static @NonNull String @NonNull [] @Nullable [] rowSource = new String[][]{null};
+                 public static int @NonNull [] primitive = new int[]{1};
+                 public static int @NonNull [] primitiveSource = new int[]{1};
+                 public static @Nullable @NonNull int @NonNull [] primitiveMisuse = new int[]{1};
+                 public @NonNull T @NonNull [] item;
+                 public @Nullable T @NonNull [] maybe;
+                 public T @NonNull [] bareItem;
+                 public Probe(@NonNull T[] safe, @Nullable T[] nullable) { item = safe; maybe = nullable; bareItem = safe; }
+                 public static @NonNull Probe<@Nullable String> box() { return new Probe<>(new String[]{"safe"}, new String[]{null}); }
+                 @NullMarked public static class Marked {
+                  public @NonNull String[] item = new String[]{"safe"};
+                  public @Nullable String[] maybe = new String[]{null};
+                 }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"static_bad", "array_error", "Probe.strict = Probe.nullable!!; return Arrays.asList(Probe.strict!!).get(0).trim()"},
+                new String[] {"alias_bad", "array_error", "val xs = Probe.nullable!!; Probe.strict = xs; return \"safe\""},
+                new String[] {"chain_bad", "array_error", "val xs = Probe.nullable!!; val ys = xs; Probe.strict = ys; return \"safe\""},
+                new String[] {"conditional_bad", "array_error", "val xs = if (flag) Probe.nullable!! else Probe.source!!; Probe.strict = xs; return \"safe\""},
+                new String[] {"static_safe", "ok", "Probe.strict = Probe.source!!; return Arrays.asList(Probe.strict!!).get(0).trim()"},
+                new String[] {"nullable_target_safe", "ok", "Probe.nullable = Probe.source!!; return Arrays.asList(Probe.nullable!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"nullable_elements_safe", "ok", "Probe.nullable = Probe.nullableSource!!; return Arrays.asList(Probe.nullable!!).get(0)?.trim() ?: \"safe\""},
+                new String[] {"root_null_bad", "root_error", "Probe.strict = null; return \"safe\""},
+                new String[] {"root_null_allowed", "ok", "Probe.nullableRoot = null; return \"safe\""},
+                new String[] {"nullable_root_child_bad", "array_error", "Probe.nullableRoot = Probe.nullable!!; return \"safe\""},
+                new String[] {"bare_target_retained", "ok", "Probe.bare = Probe.nullable!!; return \"safe\""},
+                new String[] {"conflicting_target", "ok", "Probe.conflict = Probe.nullable!!; return \"safe\""},
+                new String[] {"covariant_bad", "array_error", "Probe.objects = Probe.nullable!!; return \"safe\""},
+                new String[] {"depth_stop_safe", "ok", "Probe.objects = Probe.deepSource!!; return if (Arrays.asList(Probe.objects!!).get(0)!!.getClass().isArray()) \"safe\" else \"bad\""},
+                new String[] {"nested_leaf_bad", "array_error", "Probe.strictDeep = Probe.deepSource!!; return \"safe\""},
+                new String[] {"nested_row_bad", "array_error", "Probe.strictDeep = Probe.rowSource!!; return \"safe\""},
+                new String[] {"nested_nullable_row", "ok", "Probe.nullableRows = Probe.rowSource!!; return if (Probe.nullableRows!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"nested_nullable_leaf", "ok", "Probe.nullableDeep = Probe.deepSource!!; return if (Probe.nullableDeep!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"primitive", "ok", "Probe.primitive = Probe.primitiveSource!!; return if (Probe.primitive.length == 1) \"safe\" else \"bad\""},
+                new String[] {"primitive_annotation_misuse", "ok", "Probe.primitiveMisuse = Probe.primitiveSource!!; return if (Probe.primitiveMisuse.length == 1) \"safe\" else \"bad\""},
+                new String[] {"generic_bad", "array_error", "val p = Probe.box(); p.item = p.maybe!!; return \"safe\""},
+                new String[] {"generic_safe", "ok", "val p = Probe.box(); p.item = Probe.source!!; return if (p.item!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"generic_bare_retained", "ok", "val p = Probe.box(); p.bareItem = p.maybe!!; return \"safe\""},
+                new String[] {"marked_bad", "marked_error", "val p = Probe.Marked(); p.item = Probe.nullable!!; return \"safe\""},
+                new String[] {"marked_safe", "ok", "val p = Probe.Marked(); p.item = Probe.source!!; return if (p.item!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"marked_nullable", "ok", "val p = Probe.Marked(); p.maybe = Probe.nullable!!; return if (p.maybe!!.length == 1) \"safe\" else \"bad\""},
+                new String[] {"conflicting_source_bad", "array_error", "Probe.strict = Probe.conflictSource!!; return \"safe\""},
+                new String[] {"unknown_rhs_retained", "ok", "Probe.strict = Probe.unknown!!; return \"safe\""});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.Arrays\nimport java.util.function.Supplier\n" + (test.length > 3 ? test[3] + "\n" : "") + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = test[1].equals("ok");
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if ((test[1].equals("array_error") || test[1].equals("marked_error") && !nullAway) && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL102") && d.message().contains("requires a non-null element at this array level"))) {
+                        failures.add(label + ": expected the array-field write diagnostic, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), library.toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void arrayFieldChildrenRetainNullableEvidence(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

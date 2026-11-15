@@ -3838,3 +3838,96 @@ Astra's completion review cover the exact final production, test and two
 documentation files, full check, independent paired comparisons and retained
 audits. No material finding remains within this bounded array-read scope.
 No hosted CI result or general nested-field safety claim is made.
+
+## Round 132: explicit non-null array-field stores
+
+The previous read overlay intentionally left nested FIELD assignments alone.
+A fresh actual-JAR/source replay confirmed that assigning a nullable-element
+String[] into a field declaring non-null elements could compile in both default
+and supplemental checking, then fail when the target field was read. A root
+assertion says nothing about element contracts. Static explicit non-null child
+stores reproduced NPEs in all four baseline modes.
+
+Simple FIELD assignments now have an independent explicit array-component
+check, in addition to the existing field-root validation. It applies only when
+the declaration and actual RHS are arrays, restores binary target FIELD
+metadata, and walks the target's ARRAY edges. At each component root, an
+explicit NonNull qualifier without Nullable rejects a nullable RHS shape bit.
+Primitive leaves are ignored; row references of primitive arrays remain
+checkable. The walk stops at the target's leaf even if the actual value has
+more dimensions: Object[] can safely hold String[] objects whose own elements
+are nullable. No generic or functional leaf arguments are entered, no positive
+permission is inferred and no Java provenance bit is cleared.
+
+This is a one-way preservation check for explicit non-null component promises.
+Bare target children, receiver-bound bare T[], implicit NullMarked defaults and
+unknown RHS child provenance retain their previous paths. Assigning a non-null
+element array to a nullable-element alias and subsequently mutating that alias
+can still break the original array contract. Full mutable-array invariance,
+array element writes and general field compatibility are not claimed fixed.
+Nullable takes priority over a conflicting NonNull qualifier at a component.
+A nullable array root can still require non-null children when an array value
+is stored; assigning null to that nullable root remains permitted.
+
+The tracked matrix has 28 scenarios and 112 source/JAR/default/supplemental
+builds, executing both flag values for every accepted final cell. Assignment-only
+negatives require the new write-specific AXL102 diagnostic so a later read
+barrier cannot masquerade as write coverage. The marked-owner default cases
+retain their earlier NullAway type-mismatch refusal; supplemental marked cases
+require the new write diagnostic. An inferred alias around a conditional avoids
+an earlier contextual NullAway rejection and isolates conditional shape
+propagation. The final focused matrix passed in 40s.
+
+Controls include static/instance/generic and NullMarked fields, aliases and
+conditional joins, nullable roots and children, covariant Object[] storage,
+multidimensional leaf/row contracts, primitive annotation misuse, conflicting
+qualifiers, bare target components and unknown RHS provenance. The static
+post-store read reproduces the original NPE boundary; most other negatives
+return immediately after the assignment to prove checking occurs at the write.
+Retained bare/unknown controls only establish unchanged acceptance for those
+specific programs, not safety of future reads or alias mutation.
+
+Claude Code and the local advisor-plugin transport remain unavailable. The
+authorized direct Astra advisor independently reproduced the store gap,
+reviewed the target-directed boundary and exact production patch, and checked
+that primitive leaf exclusion does not disable non-null int[] row contracts.
+
+The independent main replay pairs one hundred valid cells with exact client
+sources and byte-identical fixture classes: baseline eight refusals, thirty-nine
+safe executions and fifty-three NPEs become forty-seven refusals, the same
+thirty-nine safe executions and fourteen unchanged NPEs. Thirty-nine baseline
+NPE cells are closed, with no new admission, NPE or safe refusal. A disjoint
+twelve-cell primitive-row comparison adds four closed NPEs and eight unchanged
+safe controls. Thus the 112 independent paired cells close 43 NPE admissions;
+this selection is separate from the tracked 112-build matrix.
+
+The fourteen remaining main-replay failures are four bare receiver-bound T[]
+targets, two implicit NullMarked child-default supplemental cells, four bare/
+unannotated RHS compatibility cells and four nullable-target covariance alias
+mutations. The bare-source fixture's Java initialization does not violate an
+annotated Java contract; these are existing checker boundaries, not external
+contract violations or new regressions. Prior self-assignment/lint controls
+are replaced by exact-source valid reruns before classification. Every accepted
+baseline and candidate cell executes, and no unrelated diagnostic or setup
+failure is counted as a nullness refusal.
+
+Final local `check` passed all 111 tasks in 15m43s (42 executed, 69 up-to-date).
+All thirteen backend suites have zero failures or errors, including 80 AxlBuild
+tests, 763 conformance cases, two ClassfileTypes tests and eleven JavacClasses
+tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle TestKit, Maven
+and configured library ports passed. All eight application audits and 424
+typed callback inputs passed. Retained field (104: fifty safe, fifty strict,
+four conservative), direct callback (28: six safe, sixteen strict, six
+conservative) and wildcard (36: nineteen safe, three recognized result-root
+refusals, eight prior input refusals, six separately classified external
+unchecked-contract NPE observations) audits passed with unchanged expectations.
+Those six deliberate external wildcard observations are distinct from the
+fourteen retained array compatibility/alias failures in this round's replay.
+
+The installed CLI matches all 33 files of immutable
+`round132-cli-v1-candidate` by SHA-256. Strict MkDocs, git diff checks and direct
+Astra's completion review cover the exact final production, test and two
+documentation files, full check, 112 independent paired cases and retained
+audits. No material finding remains within the explicit non-null component
+store scope. No hosted CI result, complete field compatibility or general
+mutable-array soundness claim is made.

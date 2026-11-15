@@ -818,10 +818,12 @@ final class NullChecker implements TaskListener {
             if (target == null) {
                 return null;
             }
-            if (target instanceof VariableElement field && field.getKind() == ElementKind.FIELD
-                    && fieldRootOrigin(field) == Origin.NONE) {
-                reportValue(assignment.getExpression(), assignment.getExpression(), false,
-                        ", but Java field `" + field.getSimpleName() + "` requires a non-null value");
+            if (target instanceof VariableElement field && field.getKind() == ElementKind.FIELD) {
+                if (fieldRootOrigin(field) == Origin.NONE) {
+                    reportValue(assignment.getExpression(), assignment.getExpression(), false,
+                            ", but Java field `" + field.getSimpleName() + "` requires a non-null value");
+                }
+                checkArrayFieldAssignment(field, assignment.getExpression());
             }
             if (inferredLocals.contains(target) && initialShapes.containsKey(target)) {
                 checkFrozenAssignment(assignment.getExpression(), target);
@@ -5232,6 +5234,24 @@ final class NullChecker implements TaskListener {
                 return Origin.OPEN;
             }
             return strict && PlatformValues.isPlatform(element, trusted, elements) ? Origin.PLATFORM : Origin.NONE;
+        }
+
+        /** Preserve explicit non-null array components without inferring promises for bare Java types. */
+        private void checkArrayFieldAssignment(VariableElement field, ExpressionTree value) {
+            if (!(field.asType() instanceof ArrayType) || !(typeOf(value) instanceof ArrayType)) { return; }
+            TypeMirror target = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
+            Shape given = shape(value);
+            while (target instanceof ArrayType array) {
+                target = array.getComponentType();
+                given = given.arg(0);
+                if (!target.getKind().isPrimitive() && !nullableAnnotated(target)
+                        && nonNullAnnotated(target) && given.nullable()) {
+                    report(value, Origin.HIDDEN, false,
+                            "an array element may be null, but Java field `" + field.getSimpleName()
+                            + "` requires a non-null element at this array level");
+                    return;
+                }
+            }
         }
 
         /** Field root contracts do not grant permissions to the field's nested types. */

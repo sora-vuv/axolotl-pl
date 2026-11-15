@@ -110,6 +110,16 @@ binary fields can therefore retain an unknown-Java-root refusal with
 `--no-null-checks`, even when a root-only operation is safe. Explicit assertions
 do not repair all existing nested-metadata limitations.
 
+Simple assignments to an array field also preserve explicit `@NonNull`
+component roots: a nullable element or inner row cannot be stored where that
+array level explicitly requires non-null. The check follows the target's array
+levels and stops at its leaf, so storing String[] objects in Object[] does not
+impose a contract on the Strings inside those objects. Nullable has priority
+if both qualifiers appear. Bare/implicit target components and unknown child
+provenance keep their existing checking paths. This does not enforce full
+mutable-array invariance or prevent every unsafe alias mutation; see the
+[array-store audit](audits.md#round-132-explicit-non-null-array-field-stores).
+
 Binary array fields also retain explicit `@Nullable` qualifiers along array
 levels and at the element root. This negative evidence follows ordinary generic
 conversions and inferred aliases; asserting the array root with `!!` does not
