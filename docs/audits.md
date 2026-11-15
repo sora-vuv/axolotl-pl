@@ -3087,3 +3087,62 @@ deferred failures, final full-suite evidence and complete distribution identity.
 No material finding remains within the stated scope. MkDocs strict and git diff
 checks passed after these notes; the independent completion review is retained
 with the round's local evidence before commit.
+
+
+## Round 122: explicit non-null upper wildcard result roots
+
+The preceding checker admitted concrete data results and explicitly non-null
+result variables, but not a wildcard result layout. Independent Astra probes
+reproduced nullable data results reaching `? extends NonNull R`, including
+object/primitive arrays, concrete data upper bounds and Supplier. Aliases and
+conditionals contributed only their accepted baseline cells to the closure count.
+
+The expected-layout gate now also admits a WildcardType with an extends bound
+when the existing explicit non-null root proof applies. It does not admit a
+super or unbounded wildcard through this new gate. The expected nullable and
+unknown-Java vetoes remain unchanged, as do actual data-bound negative proof,
+authoritative F bindings, subtype projection, input contracts, value shapes and
+positive recovery. A bare upper bound, nullable upper bound or non-null descendant
+is not promoted to a root promise. A nullable wildcard root and a nullable SAM
+result override retain their veto even with a non-null upper bound. Functional
+actual result layouts remain outside the existing data-bound proof.
+
+The new matrix covers 34 scenarios and 136 source/JAR/default/supplemental
+builds: direct, aliased, asserted and conditional values; scalar/List, object
+and primitive arrays, concrete upper bounds and Supplier; written R and F;
+bare/nullable/unbounded and descendant-only controls; unmarked inputs; explicit
+nullable wildcard and generic SAM overrides; and bad/good generic constructors.
+Every accepted build executes both branch values with exact expected output.
+The matrix passed with the preceding 128-build explicit-R matrix.
+
+Claude Code is unavailable; independent review uses the user-authorized direct
+Astra advisor. It compared 132 baseline and 132 candidate builds: main 120 and
+extra 12. Thirty-eight accepted baseline NPE cells now reject with the specific
+callback result-root diagnostic. All 72 safe cells retain successful runtime
+output and all 22 prior refusals remain refused. The extra controls include eight
+safe nullable-wildcard-root veto cases and four existing lower-wildcard AXL100
+refusals; those refusals are compatibility evidence rather than nullness fixes.
+No unexpected status delta, widened acceptance or safe regression was observed.
+This does not claim to repair previously documented inconsistent Java nullness
+hierarchies or higher-order contracts. Final suite and artifact validation follow.
+
+
+Final local `check` passed all 111 tasks in 11m24s (42 executed, 69 up-to-date):
+72 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round122-retained-applications-final`,
+as did 424 callback inputs under `round122-callbacks-final` and the retained
+28-cell direct-consumer audit under `round122-direct-callbacks-final` (six safe
+executions, sixteen strict rejections, six conservative refusals). All 33
+installDist files match immutable `round122-cli-v1-candidate` by SHA-256. No
+hosted CI result is claimed.
+
+Direct Astra reviewed compiler blob `8d31062f1e73f6360193490ffdec70082763f56d`,
+compiler SHA-256 `f52f861a39c760d9a75b36b880bf13a8bb969d7ec979651198d72df5334500eb`
+and test SHA-256 `56e20224b59de68a5758c430be733f80440a55ea600f5186e522b7e81864c14d`,
+including 132 paired comparisons, exact new rejection diagnostics, safe nullable
+veto controls, final suite evidence and complete distribution identity. No
+material finding remains within the stated scope. MkDocs strict and git diff
+checks passed after the final notes; the independent completion review is
+retained with the round's local evidence before commit.
