@@ -2947,3 +2947,77 @@ suite evidence, audited CLI hashes and complete distribution identity. No
 material finding remains in scope. MkDocs strict and git diff checks passed
 after the final notes; the independent completion review is retained with the
 round's local evidence before commit.
+
+
+## Round 120: explicit callback result promises on unmarked Java APIs
+
+A Java API without NullMarked can still require an explicitly NonNull callback
+result. The preceding routing skipped such methods entirely. Independent Astra
+probes reproduced null List/array/Supplier results reaching those promises;
+outer result assertions isolated the callback failure from the separate unknown
+String return of an unmarked consumer.
+
+The existing negative result-root comparison is extracted into a boolean helper.
+Marked callbacks keep their previous known-result flag, ordering and early exit.
+A separate route invokes only that result check for unmarked Java method and
+constructor arguments with an explicit non-null result root. Generic and input
+callback validation keep their existing routing; the new route neither grants
+nor checks unspecified Java input contracts. Runtime helpers are excluded.
+
+Explicit proof comes from the restored SAM's own result declaration or the
+direct SAM result argument at that exact root (including Function/Supplier).
+NonNull on a List
+element or array element is not proof about the container. Inherited argument
+annotations without a direct proof remain deferred; a most-specific nullable
+SAM override is not overwritten by a non-null supertype argument. Existing
+negative bound recovery, F authority, subtype projection and data-layout limits
+remain unchanged. An unresolved generic result R still stays outside the data
+layout predicate even when its use is NonNull; four independently reproduced
+baseline NPE cells remain deferred and are not counted as safe executions.
+
+The first candidate placed the route inside checkStoredCallbacks and was
+unreachable behind the visitor's outer marked-code guard. Astra's v1 replay
+caught unchanged NPEs. The corrected route enters directly from unmarked method
+and constructor visitor branches, without enabling their old generic/input
+checks. The stopped v1 main replay retained only 29 rows and is investigation
+evidence, not completed validation.
+
+The final matrix covers 29 scenarios and 116 source/JAR/default/supplemental
+builds: direct values, aliases, assertions and conditionals; scalar, List, object
+and primitive array and Supplier results; unknown/nullable/element-only target
+controls; nullable nested inputs; explicit and argument-bound F; non-null and
+nullable SAM overrides; and bad/good/nullable constructor callbacks. Every
+accepted cell executes both branch flags with exact expected output. The new
+matrix passed with the preceding 128-build data-root and 136-build scalar-result
+matrices. The full check rebuilt the final test source.
+
+Claude Code remains unavailable; independent review uses the user-authorized
+direct Astra advisor. Its completed comparison includes 92 baseline and 92
+candidate builds: main 76, stronger input-preservation four and constructor
+twelve. Twenty-five baseline NPE accepts now reject with the specific callback
+result-root AXL102. Three prior alias refusals remain refused; all sixty safe
+cells execute successfully. Four unresolved-R NPE controls remain unchanged.
+No unexpected status delta or safe regression was observed. Final suite,
+distribution and documentation validation follow below.
+
+
+Final local `check` passed all 111 tasks in 10m14s (43 executed, 68 up-to-date):
+70 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests, with zero failures or errors. Bootstrap/fixpoint, self-host,
+IDE integrations, Gradle TestKit, Maven and configured library ports passed.
+All eight application audits passed under `round120-retained-applications-final`,
+as did 424 callback inputs under `round120-callbacks-final` and the retained
+28-cell direct-consumer audit under `round120-direct-callbacks-final` (six safe
+executions, sixteen strict rejections, six conservative refusals). All 33
+installDist files match immutable `round120-cli-v2-candidate` by SHA-256;
+independent evidence manifests match their JAR/distribution subsets. No hosted
+CI result is claimed.
+
+Direct Astra reviewed compiler blob `36c68b5b21923e5d4f33382877c6a6cb83e9025c`,
+compiler SHA-256 `135205755efaefc2beebd8f4af0edada1ffd7bf15c8f4dc03c20a4689bdca4fc`
+and test SHA-256 `e8c2146074596d248ab8203a4de717cce73cdc3630b82592b41c6a48d9f1cb69`,
+including the unreachable-candidate finding and corrected visitor routing,
+92 paired comparisons, final suite evidence and complete distribution identity.
+No material finding remains within the stated scope. MkDocs strict and git diff
+checks passed after these notes; the independent completion review is retained
+with the round's local evidence before commit.

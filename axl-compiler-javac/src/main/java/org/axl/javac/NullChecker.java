@@ -1159,6 +1159,7 @@ final class NullChecker implements TaskListener {
                 checkPrimitiveArguments(method, call.getArguments());
                 checkNullRejecting(call, method);
                 checkFunctionArguments(call, method);
+                checkExplicitCallbackResults(method, call.getArguments());
             }
             if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
                 ExpressionTree receiver = select.getExpression();
@@ -1230,6 +1231,7 @@ final class NullChecker implements TaskListener {
                 checkPrimitiveArguments(constructor, newClass.getArguments());
                 checkNullRejecting(constructor, newClass.getArguments(),
                         rejectedCount(created.getQualifiedName() + ".new", constructor));
+                checkExplicitCallbackResults(constructor, newClass.getArguments());
             }
             if (newClass.getIdentifier() instanceof ParameterizedTypeTree generic && !generic.getTypeArguments().isEmpty()
                     && typeOf(newClass) instanceof DeclaredType createdType) {
@@ -1814,6 +1816,18 @@ final class NullChecker implements TaskListener {
             return new ConditionalCallableView(result, supplied.getReturnType());
         }
 
+        /** Result promises on unmarked Java APIs do not specify callback input contracts. */
+        private void checkExplicitCallbackResults(ExecutableElement method, List<? extends ExpressionTree> arguments) {
+            if (isNullMarked(method) || isRuntime(method)) { return; }
+            for (int i = 0; i < arguments.size(); i++) {
+                TypeMirror parameter = restoredElementParameterType(method, i, arguments);
+                if (parameter instanceof DeclaredType formal && formal.asElement() instanceof TypeElement iface
+                        && elements.isFunctionalInterface(iface) && explicitCallbackResultRoot(formal, iface)) {
+                    checkCallbackResultRoot(arguments.get(i), formal, shapeOf(formal, Map.of()));
+                }
+            }
+        }
+
         /** Fixed functional values must satisfy the same joint call constraints as callback expressions. */
         private void checkStoredCallbacks(ExecutableElement method, List<? extends ExpressionTree> arguments) {
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
@@ -2027,6 +2041,38 @@ final class NullChecker implements TaskListener {
                     .getParameterTypes().stream().anyMatch(input -> dependsOnCallVariables(input, variables));
         }
 
+        private boolean explicitCallbackResultRoot(DeclaredType formal, TypeElement iface) {
+            ExecutableElement descriptor = functionalMethod(iface);
+            TypeMirror result = trees.getPath(descriptor) == null
+                    ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
+            return nonNullAnnotated(result) || nonNullCallbackArgument(formal, iface);
+        }
+
+        /** Validate only a promised result root; unmarked Java inputs keep their existing rules. */
+        private boolean checkCallbackResultRoot(ExpressionTree expression, DeclaredType formal, Shape formalShape) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree condition) {
+                boolean yes = inBranch(condition.getCondition(), true,
+                        () -> checkCallbackResultRoot(condition.getTrueExpression(), formal, formalShape));
+                boolean no = inBranch(condition.getCondition(), false,
+                        () -> checkCallbackResultRoot(condition.getFalseExpression(), formal, formalShape));
+                return yes || no;
+            }
+            if (callbackExpression(value) || !(formal.asElement() instanceof TypeElement iface)) { return false; }
+            ExecutableElement descriptor = functionalMethod(iface);
+            ExecutableType expectedSam = (ExecutableType) types.asMemberOf(formal, descriptor);
+            TypeMirror declaredResult = trees.getPath(descriptor) == null
+                    ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
+            Shape expectedResult = shapeOf(declaredResult, callableMemberBindings(iface, formalShape, descriptor));
+            if (dataCallbackResult(expectedSam.getReturnType()) && !expectedResult.nullable() && !expectedResult.fromJava()
+                    && nullableFactoryCallbackResult(value, iface, new HashSet<>())) {
+                report(value, Origin.HIDDEN, false, "the stored callback may return null, but the consumer requires a non-null result; "
+                        + "keep a nullable callback result or handle it before this boundary");
+                return true;
+            }
+            return false;
+        }
+
         /** A concrete consumer may call with null; an unknown Java input is no proof of acceptance. */
         private void checkConcreteCallbackInputs(ExpressionTree expression, DeclaredType formal) {
             checkConcreteCallbackInputs(expression, formal, shapeOf(formal, Map.of()));
@@ -2095,16 +2141,7 @@ final class NullChecker implements TaskListener {
                     return;
                 }
             }
-            ExecutableElement descriptor = functionalMethod(iface);
-            TypeMirror declaredResult = trees.getPath(descriptor) == null
-                    ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
-            Shape expectedResult = shapeOf(declaredResult, callableMemberBindings(iface, formalShape, descriptor));
-            if (knownResultContract && dataCallbackResult(expectedSam.getReturnType()) && !expectedResult.nullable() && !expectedResult.fromJava()
-                    && nullableFactoryCallbackResult(value, iface, new HashSet<>())) {
-                report(value, Origin.HIDDEN, false, "the stored callback may return null, but the consumer requires a non-null result; "
-                        + "keep a nullable callback result or handle it before this boundary");
-                return;
-            }
+            if (knownResultContract && checkCallbackResultRoot(value, formal, formalShape)) { return; }
             if (genericCallbackResult(value, iface, new HashSet<>())) { return; }
             ExecutableType template = (ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface));
             Shape result = shapeOf(template.getReturnType(), typeBindings(iface, functionShape));
