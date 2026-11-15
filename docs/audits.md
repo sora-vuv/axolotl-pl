@@ -2507,3 +2507,65 @@ runtime comparison, full-suite reports, application/callback results and complet
 distribution hash match. No material review finding remains in the scoped change.
 The existing mutable generic-alias gap remains explicitly deferred. MkDocs strict
 build passed after the final audit notes.
+
+## Round 114: frozen closed bounds on mutable callback locals
+
+The round-113 independent audit retained a concrete existing NPE: an inferred
+local initialized by genericNullable(), then reassigned genericStrict(), was
+selected against a nullable-input callback list. Source builds in both modes
+and JAR/default compiled and threw NPE on the strict branch; JAR/supplemental
+rejected at the eventual consumer. Astra independently reproduced all four
+baseline outcomes against preserved round 113.
+
+Frozen input-contract snapshots now recover the same single explicit closed
+method-variable bounds used in round 113's comparison. Stable aliases, root
+assertions and conditional initializers retain this metadata only in frozen
+comparison state. Ordinary mutable value shapes, shapeOf, callShape and the
+binary callable-return guard remain unchanged. Intersection assignments retain
+their existing round-112 metadata projection.
+
+Each possible conditional write is checked separately against the original
+snapshot in both directions before any shape join. A successful requireNonNull
+wrapper is peeled for input-contract comparison, so it cannot hide conditional
+branches. A target's identity assignment keeps its contract without recovering
+initializers through arbitrary reassigned aliases. Both narrowing and widening
+input changes reject, even if the value is never called. Output-only nullability
+changes remain allowed.
+
+The retained 26-case matrix has 104 source/JAR builds across both checking modes;
+all 56 accepted programs execute with both flag values (112 executions). It
+covers the original NPE, unused unsafe writes, stable and asserted aliases,
+conditional initializers and writes, nested containers, loop scans, identity
+writes and their conditional/asserted forms, safe same-contract writes and both
+output-only directions. Plain and asserted self-assignment retain the existing
+Error Prone default diagnostic; those exact controls accept in supplemental
+mode. Diagnostics for rejected unsafe writes must be AXL102 or AXL104; only the
+two identity controls accept the specific existing self-assignment AXL100.
+
+Astra found two material candidate regressions: conditional self-assignment
+falsely rejected, and a root assertion hid that conditional from branch splitting.
+Both were corrected and retained as positive controls beside unsafe mixed-arm
+negatives. An earlier broad check was intentionally interrupted for the wrapper
+fix and is not claimed as verification of the final code.
+
+Claude Code is unavailable; this round uses the user-authorized direct Astra
+advisor. Its final independent v4 matrix matched all sixteen expected build
+outcomes: the original unsafe write and asserted strict conditional reject in
+all four cells; asserted conditional self/matching writes accept in all four
+and pass all sixteen runtime executions. The final source SHA-256 is
+`c46dd9ebe821987606ae76d5205729051b56cc59249dc8f12d0585545afe7bf7`.
+
+Final local `check` passed all 111 tasks in 11m54s (42 executed, 69 up-to-date):
+65 AxlBuild tests, 763 conformance cases, two ClassfileTypes tests and eleven
+JavacClasses tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle
+TestKit, Maven and all five library ports passed. All eight application audits
+passed under `round114-retained-applications-final`; the callback audit passed
+424 inputs under `round114-callbacks-final`. All 33 files in installDist match
+the reviewed and audited `round114-cli-v4-candidate` by SHA-256. No hosted CI
+result is claimed.
+
+Direct Astra approved final NullChecker blob
+`71b508fbae32998e3928e982a39acca21b0a8f77` after reviewing the exact implementation,
+independent runtime probes, full-suite reports and complete distribution hash
+match. Both material candidate findings were corrected; none remains in scope.
+MkDocs strict build passed after these final audit notes.

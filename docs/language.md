@@ -360,7 +360,10 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - Reassigning an inferred `var` keeps the input-nullability contract of any concrete
   callbacks in its first value, including callbacks inside containers or returned by callbacks.
   This applies in either direction: a later assignment cannot change which inputs may be null.
-  Same-input callbacks may be reassigned. Ordinary value nullability and callback result
+  Frozen input contracts also retain a Java method variable's single closed explicit bound,
+  through stable aliases and root assertions. Conditional writes check each possible value
+  before joining input permissions; identity assignments retain their contract. Same-input
+  callbacks may be reassigned. Ordinary value nullability and callback result
   nullability still follow the values assigned; the default Java checker also enforces its
   existing generic assignment rules.
 - Conditional values compare concrete nested callback input contracts across branches before

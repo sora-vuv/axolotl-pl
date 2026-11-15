@@ -790,8 +790,7 @@ final class NullChecker implements TaskListener {
                     nonNullLocals.add(element);
                 }
                 shapes.put(element, shape(init).nonNull());
-                initialShapes.putIfAbsent(element, element.asType() instanceof IntersectionType
-                        ? intersectionCallableShape(init) : shapes.get(element));
+                initialShapes.putIfAbsent(element, frozenCallableShape(init, new HashSet<>()));
                 if (!reassigned.contains(element) && declaredBound(element.asType()) instanceof DeclaredType functional
                         && functional.asElement() instanceof TypeElement iface && elements.isFunctionalInterface(iface)) {
                     Shape recovered = callbackValueShape(init, false);
@@ -819,21 +818,7 @@ final class NullChecker implements TaskListener {
                 return null;
             }
             if (inferredLocals.contains(target) && initialShapes.containsKey(target)) {
-                Shape initial = initialShapes.get(target);
-                Shape assigned = shape(assignment.getExpression()).nonNull();
-                TypeMirror actual = typeOf(assignment.getExpression());
-                TypeMirror declared = target.asType();
-                if (declared instanceof IntersectionType) {
-                    Shape projected = projectConditionalShape(intersectionCallableShape(assignment.getExpression()), actual, declared, new HashSet<>());
-                    if (projected == null) { projectionFailure(assignment.getExpression(), target); }
-                    else { assigned = projected.nonNull(); actual = declared; }
-                }
-                if (returnedCallableMismatch(assigned, actual, initial, declared, new HashSet<>())
-                        || returnedCallableMismatch(initial, declared, assigned, actual, new HashSet<>())) {
-                    report(assignment.getExpression(), Origin.HIDDEN, false,
-                            "the reassigned value changes callback input nullability inferred for `"
-                            + target.getSimpleName() + "`; keep the same callback input contract");
-                }
+                checkFrozenAssignment(assignment.getExpression(), target);
             }
             if (inferredLocals.contains(target) && target.asType().getKind().isPrimitive()) {
                 checkUnboxing(assignment.getExpression(), true);
@@ -1562,6 +1547,72 @@ final class NullChecker implements TaskListener {
             if (typeOf(value) == null || typeOf(value).getKind() == TypeKind.NULL) { return List.of(); }
             Shape shape = conditionalBranchShape(value, new HashSet<>());
             return shape == null ? null : List.of(new ConditionalArm(value, shape));
+        }
+
+        /** Check every possible write before a conditional can merge input permissions. */
+        private void checkFrozenAssignment(ExpressionTree value, Element target) {
+            ExpressionTree expression = unwrap(value);
+            if (expression instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
+                    && isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                checkFrozenAssignment(call.getArguments().getFirst(), target);
+                return;
+            }
+            if (expression instanceof ConditionalExpressionTree conditional) {
+                inBranch(conditional.getCondition(), true, () -> { checkFrozenAssignment(conditional.getTrueExpression(), target); return null; });
+                inBranch(conditional.getCondition(), false, () -> { checkFrozenAssignment(conditional.getFalseExpression(), target); return null; });
+                return;
+            }
+            if (sameFrozenValue(value, target)) { return; }
+            Shape initial = initialShapes.get(target);
+            Shape assigned = frozenCallableShape(value, new HashSet<>());
+            TypeMirror actual = typeOf(value);
+            TypeMirror declared = target.asType();
+            if (declared instanceof IntersectionType) {
+                Shape projected = projectConditionalShape(intersectionCallableShape(value), actual, declared, new HashSet<>());
+                if (projected == null) { projectionFailure(value, target); }
+                else { assigned = projected.nonNull(); actual = declared; }
+            }
+            if (returnedCallableMismatch(assigned, actual, initial, declared, new HashSet<>())
+                    || returnedCallableMismatch(initial, declared, assigned, actual, new HashSet<>())) {
+                report(value, Origin.HIDDEN, false,
+                        "the reassigned value changes callback input nullability inferred for `"
+                        + target.getSimpleName() + "`; keep the same callback input contract");
+            }
+        }
+
+        /** Identity assignments cannot change an input contract, including successful root assertions. */
+        private boolean sameFrozenValue(ExpressionTree expression, Element target) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof IdentifierTree && target.equals(element(value))) { return true; }
+            return value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method
+                    && isRequireNonNull(method) && !call.getArguments().isEmpty()
+                    && sameFrozenValue(call.getArguments().getFirst(), target);
+        }
+
+        /** Closed callback bounds belong to frozen input contracts, not mutable value shapes. */
+        private Shape frozenCallableShape(ExpressionTree expression, Set<Element> seen) {
+            ExpressionTree value = unwrap(expression);
+            if (typeOf(value) instanceof IntersectionType) { return intersectionCallableShape(value); }
+            Shape given = shape(value).nonNull();
+            Element local = element(value);
+            if (value instanceof IdentifierTree && !reassigned.contains(local) && seen.add(local)
+                    && initialShapes.containsKey(local)) { return initialShapes.get(local).nonNull(); }
+            if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement method) {
+                if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                    return frozenCallableShape(call.getArguments().getFirst(), seen).nonNull();
+                }
+                return conditionalBoundContracts(call, method, given).nonNull();
+            }
+            if (value instanceof ConditionalExpressionTree conditional) {
+                Shape left = inBranch(conditional.getCondition(), true,
+                        () -> frozenCallableShape(conditional.getTrueExpression(), new HashSet<>(seen)));
+                Shape right = inBranch(conditional.getCondition(), false,
+                        () -> frozenCallableShape(conditional.getFalseExpression(), new HashSet<>(seen)));
+                left = projectConditionalShape(left, typeOf(conditional.getTrueExpression()), typeOf(value), new HashSet<>());
+                right = projectConditionalShape(right, typeOf(conditional.getFalseExpression()), typeOf(value), new HashSet<>());
+                if (left != null && right != null) { return left.or(right).nonNull(); }
+            }
+            return given;
         }
 
         /** Frozen intersection callback contracts are separate from mutable value-shape recovery. */
