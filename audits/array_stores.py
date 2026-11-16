@@ -61,6 +61,28 @@ CASES += [
     ('identity_foreign_factory', 'Probe.strict = Probe.RuntimeLookalike.typed(Probe.unknown!!).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
     ('identity_package_impostor', 'Probe.strict = axl.lang.Impostor.box(Probe.unknown!!)!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
 ]
+# A stable record wrapper retains the same array; preserve its source/JAR
+# contract distinction even when the accessor receiver is a local alias.
+for identity in ('typed', 'inferred'):
+    for spelling in ('Nulls', 'axl.lang.Nulls'):
+        for source, expectation in (('unknown', 'jar_unknown'), ('unknownSafe', 'jar_unknown'),
+                                    ('source', 'ok'), ('nullable', 'array_error')):
+            result = 'Arrays.asList(Probe.strict!!).get(0).trim()' if source == 'source' else '"safe"'
+            CASES.append((f'identity_wrapper_{identity}_{spelling.replace(".", "_")}_{source}',
+                          f'val w = {spelling}.{identity}(Probe.{source}!!); '
+                          f'Probe.strict = w.value()!!; return {result}', expectation))
+CASES += [
+    ('identity_wrapper_typed_chain', 'val a = Nulls.typed(Probe.unknown!!); val b = a; val c = b; Probe.strict = c.value()!!; return "safe"', 'jar_unknown'),
+    ('identity_wrapper_inferred_chain', 'val a = Nulls.inferred(Probe.unknown!!); val b = a; val c = b; Probe.strict = c.value()!!; return "safe"', 'jar_unknown'),
+    ('identity_wrapper_array_alias', 'val w = Nulls.typed(Probe.unknown!!); val xs = w.value()!!; Probe.strict = xs; return "safe"', 'jar_unknown'),
+    ('identity_wrapper_stable_var', 'var w = Nulls.typed(Probe.unknown!!); Probe.strict = w.value()!!; return "safe"', 'jar_unknown'),
+    ('identity_wrapper_parenthesized', 'val w = (Nulls.inferred(Probe.unknown!!)); Probe.strict = (w).value()!!; return "safe"', 'jar_unknown'),
+    ('identity_wrapper_nested', 'val w = Nulls.typed(Probe.unknown!!); val v = Nulls.inferred(w.value()!!); Probe.strict = v.value()!!; return "safe"', 'jar_unknown'),
+    ('identity_wrapper_foreign_factory', 'val w = Probe.RuntimeLookalike.typed(Probe.unknown!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_wrapper_reassigned', 'var w = Nulls.typed(Probe.unknown!!); w = Nulls.typed(Probe.source!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_wrapper_asserted', 'val w = Nulls.typed(Probe.unknownSafe!!); Probe.strict = w!!.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_wrapper_present', 'val w = Nulls.present(Probe.unknownSafe!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+]
 NULLNESS = {'AXL102', 'AXL104'}
 ERROR_LINE = re.compile(r'^.*: error:.*\[(AXL\d+)\]\s*$', re.MULTILINE)
 

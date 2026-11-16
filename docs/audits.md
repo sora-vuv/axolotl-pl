@@ -4494,3 +4494,48 @@ audits and installed 33-file identity. Claude Code/local advisor transport
 remain unavailable; direct Astra is the authorized fallback. No material
 finding remains within this stable inferred-wrapper writer provenance scope.
 No hosted CI result or general array/value-flow soundness claim is made.
+
+## Round 140: retained stable-wrapper array-store audit
+
+The standalone array-store runner now retains round 139's stable wrapper
+provenance without changing compiler code, compiler tests, Java fixtures or
+its diagnostic/runtime/metadata oracles. The previous 58 scenario tuples and
+their order remain exact. Sixteen added scenarios cross typed/inferred,
+qualified/unqualified factories and UNKNOWN null-filled, UNKNOWN safe-content,
+explicit NonNull and explicit Nullable elements. Ten focused controls add
+wrapper chains, wrapper-to-array aliases, stable var, parentheses, nested
+wrappers, a foreign factory returning the actual runtime Typed record,
+reassignment to a safe wrapper, an asserted receiver and a Present wrapper.
+This yields 84 scenarios and 336 source/JAR × default/supplemental builds.
+
+UNKNOWN writes must reject with the exact writer-local AXL104 only for an
+external JAR; owned source remains accepted. Explicit Nullable writes require
+exact AXL102. Accepted null-filled UNKNOWN source controls store and return
+safe without unsafe element reads; NN/sanitizer/safe-boundary controls really
+dereference stored elements. Safe-content UNKNOWN assertions and Present
+controls preserve opaque boundaries and make no new element-contract claim.
+Each admitted cell executes both flag values with exact safe output and empty
+stderr. Runtime NPEs and accepted strict negatives fail the audit. Existing
+exact metadata and complete runner/fixture/CLI hash guards remain unchanged.
+
+Final root and independent direct Astra replays both passed all 336 builds:
+146 exact refusals (88 AXL102, 58 AXL104) and 190 safe executions, with 380 flag
+invocations per replay. Previous 232 cells retain 102 strict refusals and 130
+safe executions; the added 104 cells contribute forty-four refusals and sixty
+safe executions. All 336 paired cell outcomes, source trees, generated Java
+sets and class trees match, as do fixture metadata/classes and all 33 CLI files.
+Astra's fourteen isolated new-wrapper runner controls behaved as expected:
+three valid controls passed, eleven injected defects failed, including inverted
+source/JAR policies, wrong code/field/message, safe-control over-refusal,
+runtime NPE, and zero-exit compiler errors/crashes. There is no material finding.
+
+The installed CLI matches the immutable round 139 candidate, and compiler
+production/test hashes match that round exactly. Round 139's 111-task check in
+25m53s is historical verification for this unchanged compiler, not a new full
+check in round 140. Other unchanged application/callback/field audits also retain
+their historical results. This round freshly runs the expanded audit twice,
+checks its new policy failure handling, builds strict MkDocs and checks the diff.
+Direct Astra's completion review covers the exact final three runner/documentation
+files and complete installed identity. Claude Code/local advisor transport remain
+unavailable; direct Astra is the authorized fallback. No hosted CI result or
+general array/value-flow soundness guarantee is claimed.

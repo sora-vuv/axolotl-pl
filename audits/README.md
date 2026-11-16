@@ -309,7 +309,7 @@ errors, compiler crashes, setup failures and unexpected runtime output fail.
 This selected boundary audit does not cover all nested field contracts or
 establish equivalence between the supplemental checker and NullAway.
 
-## Array-field stores and runtime identities (rounds 133, 138)
+## Array-field stores and runtime identities (rounds 133, 138, 140)
 
 ```sh
 python3 audits/array_stores.py --jdk "$JAVA_HOME" \
@@ -317,11 +317,13 @@ python3 audits/array_stores.py --jdk "$JAVA_HOME" \
   --output-dir build/audits/array-stores
 ```
 
-Fifty-eight scenarios produce 232 source/JAR and default/supplemental builds.
-The original twenty-six scenarios remain intact. The added thirty-two retain
+Eighty-four scenarios produce 336 source/JAR and default/supplemental builds.
+The original twenty-six scenarios remain intact. Thirty-two retain
 runtime identity provenance from round 137, including qualified/unqualified
 `Nulls.box`, `Nulls.typed(...).value()` and `Nulls.inferred(...).value()` with
 unknown, explicitly non-null and explicitly nullable source elements.
+Twenty-six more retain round 139's stable Typed/Inferred wrapper aliases,
+including both spellings and the same four element-contract categories.
 Negative assignments require the specific AXL102 array-field write diagnostic;
 root-null writes have their separate field-root diagnostic. Marked-owner default
 checking may instead emit its precise earlier NullAway array type-mismatch
@@ -343,6 +345,12 @@ identities, target-directed depth, a nullable destination, and three sanitizers:
 a foreign accessor, a foreign factory returning the actual runtime Typed record,
 and an `axl.lang` box lookalike. The sanitizers produce and dereference fresh
 non-null contents, checking that names/package alone do not imply identity.
+Wrapper controls cover chained aliases, wrapper-to-array aliases, stable var,
+parentheses and nested wrappers. A foreign factory returning the actual runtime
+Typed record must remain a safe sanitizer after aliasing. Reassignment to a
+known safe wrapper, an asserted wrapper receiver and a Present wrapper retain
+their existing paths and execute safe element reads; the latter two use
+safe-content UNKNOWN inputs rather than claiming new component proof.
 Unknown/bare target contracts and mutable-array alias invariance
 are outside this selected explicit non-null store audit.
 
