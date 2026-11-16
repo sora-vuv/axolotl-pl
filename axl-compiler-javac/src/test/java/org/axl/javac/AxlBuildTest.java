@@ -313,6 +313,12 @@ class AxlBuildTest {
                         @org.jspecify.annotations.NullMarked @org.jspecify.annotations.NullUnmarked
                         public class Dual { public static String[] target = new String[]{"safe"}; }
                         """),
+                java.util.Map.entry("foreign/custom/KotlinUnmarked.java", """
+                        package foreign.custom;
+                        @kotlin.Metadata public class KotlinUnmarked {
+                         public static String[] source = new String[]{"safe"};
+                        }
+                        """),
                 java.util.Map.entry("foreign/custom/Dual.java", """
                         package foreign.custom;
                         @org.jspecify.annotations.NullMarked @org.jspecify.annotations.NullUnmarked
@@ -359,6 +365,7 @@ class AxlBuildTest {
                 new String[] {"dual_under_unmarked_package", "ok", "foreign.custom.Dual.target = Probe.nullable!!; return \"safe\""},
                 new String[] {"unmarked_overrides_package", "ok", "foreign.scopes.Unmarked.target = Probe.nullable!!; return \"safe\""},
                 new String[] {"parent_package_not_inherited", "ok", "foreign.scopes.child.UnmarkedByParent.target = Probe.nullable!!; return \"safe\""},
+                new String[] {"kotlin_source_trust_retained", "ok", "foreign.scopes.Plain.target = foreign.custom.KotlinUnmarked.source!!; return \"safe\""},
                 new String[] {"explicit_component_in_metadata", "marked_error", "foreign.scopes.KotlinLike.explicit = Probe.nullable!!; return \"safe\""});
         java.util.ArrayList<String> failures = new java.util.ArrayList<>();
         for (String[] test : cases) {
@@ -521,6 +528,124 @@ class AxlBuildTest {
     }
 
     @Test
+    void externalArrayFieldUnknownsStayLocalToWrites(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import java.util.*;
+                import java.util.function.Function;
+                import org.jspecify.annotations.*;
+                @NullUnmarked @SuppressWarnings({"unchecked","rawtypes"}) public class Probe<T extends @Nullable Object> {
+                 public static @NonNull String @NonNull [] nn = new String[]{"safe"};
+                 public static @NonNull String @NonNull [] source = new String[]{"safe"};
+                 public static String @NonNull [] unknown = new String[]{null};
+                 public static String[] bareRoot = new String[]{null};
+                 public static String @NonNull [] unknownSafe = new String[]{"safe"};
+                 public static @Nullable String @NonNull [] nullable = new String[]{null};
+                 public static @Nullable String @NonNull [] maybe = new String[]{null};
+                 public String @NonNull [] instanceUnknown = new String[]{null};
+                 public @NonNull String[] instanceNN = new String[]{"safe"};
+                 public static @NonNull String @NonNull [] @NonNull [] matrix = new String[][]{{"safe"}};
+                 public static String @NonNull [] @NonNull [] unknownLeaf = new String[][]{{null}};
+                 public static @NonNull String @NonNull [] [] unknownRows = new String[][]{null};
+                 public static @Nullable String @NonNull [] @NonNull [] nonnullRows = new String[][]{{null}};
+                 public static @NonNull Object @NonNull [] objects = new Object[]{"safe"};
+                 public static int @NonNull [] ints = new int[]{1};
+                 public static int @NonNull [] intSource = new int[]{1};
+                 public static @NonNull List<@Nullable String> @NonNull [] lists = new List[]{Arrays.asList((String)null)};
+                 public static List<@Nullable String> @NonNull [] unknownLists = new List[]{Arrays.asList((String)null)};
+                 public static @NonNull Function<@NonNull String,@NonNull String> @NonNull [] functions = new Function[]{(Function<String,String>)x->x.trim()};
+                 public @NonNull T @NonNull [] genericNN = (T[])new String[]{"safe"};
+                 @NullMarked public static class Marked { public static String[] source = new String[]{"safe"}; }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"root_nn_unknown", "jar_unknown", "Probe.nn = Probe.unknown!!; return \"safe\"", "normal"},
+                new String[] {"bare_root_unknown", "jar_unknown", "Probe.nn = Probe.bareRoot!!; return \"safe\"", "normal"},
+                new String[] {"instance_unknown", "jar_unknown", "val p = Probe<String>(); Probe.nn = p.instanceUnknown!!; return \"safe\"", "normal"},
+                new String[] {"stable_alias_unknown", "jar_unknown", "val xs = Probe.unknown!!; Probe.nn = xs; return \"safe\"", "normal"},
+                new String[] {"alias_chain_unknown", "jar_unknown", "val xs = Probe.unknown!!; val ys = xs; Probe.nn = ys; return \"safe\"", "normal"},
+                new String[] {"require_nonnull_unknown", "jar_unknown", "Probe.nn = java.util.Objects.requireNonNull(Probe.unknown); return \"safe\"", "normal"},
+                new String[] {"explicit_nn_static", "ok", "Probe.nn = Probe.source!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"explicit_nn_instance", "ok", "val p = Probe<String>(); Probe.nn = p.instanceNN!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"marked_default_source", "ok", "Probe.nn = Probe.Marked.source!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"known_nullable", "nullable_error", "Probe.nn = Probe.nullable!!; return \"safe\"", "normal"},
+                new String[] {"nullable_target", "ok", "Probe.maybe = Probe.unknown!!; return Arrays.asList(Probe.maybe!!).get(0)?.trim() ?: \"safe\"", "normal"},
+                new String[] {"unknown_leaf", "jar_unknown", "Probe.matrix = Probe.unknownLeaf!!; return \"safe\"", "normal"},
+                new String[] {"unknown_row", "jar_unknown", "Probe.matrix = Probe.unknownRows!!; return \"safe\"", "normal"},
+                new String[] {"primitive_leaf", "ok", "Probe.ints = Probe.intSource!!; return if (Probe.ints.length == 1) \"safe\" else \"bad\"", "normal"},
+                new String[] {"covariance_depth_stop", "ok", "Probe.objects = Probe.nonnullRows!!; return \"safe\"", "normal"},
+                new String[] {"nonnull_generic_leaf_root", "ok", "Probe.objects = Probe.lists!!; return \"safe\"", "normal"},
+                new String[] {"unknown_generic_leaf_root", "jar_unknown", "Probe.objects = Probe.unknownLists!!; return \"safe\"", "normal"},
+                new String[] {"nonnull_callback_leaf_root", "ok", "Probe.objects = Probe.functions!!; return \"safe\"", "normal"},
+                new String[] {"reassigned_alias_safe", "ok", "var xs = Probe.unknown!!; xs = Probe.source!!; Probe.nn = xs; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"opaque_witness_retained", "ok", "Probe.nn = Nulls.typed(Probe.unknownSafe).value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"generic_binding_retained", "ok", "val p = Probe<String>(); Probe.nn = p.genericNN!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"relaxed_unknown", "ok", "Probe.nn = Probe.unknown!!; return \"safe\"", "relaxed"},
+                new String[] {"trusted_unknown", "ok", "Probe.nn = Probe.unknown!!; return \"safe\"", "trust"},
+                new String[] {"class_directory_owned", "ok", "Probe.nn = Probe.unknown!!; return \"safe\"", "classdir"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.Arrays\nimport java.util.function.Supplier\n" + "import axl.lang.Nulls\n" + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                    }
+                    String mode = test[3];
+                    boolean strictMode = !mode.equals("relaxed");
+                    boolean unknownRejected = test[1].equals("jar_unknown") && binary && strictMode;
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(mode.equals("classdir") ? classes : library) : List.of())
+                            .strictNull(strictMode).trust(mode.equals("trust") ? List.of("foreign") : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = !unknownRejected && !test[1].equals("nullable_error");
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (unknownRejected && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL104")
+                            && d.message().startsWith("an array element comes from Java code without nullness annotations, but Java field `")
+                            && d.message().endsWith("requires a non-null element at this array level"))) {
+                        failures.add(label + ": expected writer-local UNKNOWN diagnostic, got " + result.diagnostics());
+                    }
+                    if (test[1].equals("nullable_error") && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL102") && d.message().contains("an array element may be null"))) {
+                        failures.add(label + ": expected retained Nullable diagnostic, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), (mode.equals("classdir") ? classes : library).toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
     void arrayFieldStoresKeepExplicitNonNullComponents(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");
@@ -596,7 +721,7 @@ class AxlBuildTest {
                 new String[] {"marked_safe", "ok", "val p = Probe.Marked(); p.item = Probe.source!!; return if (p.item!!.length == 1) \"safe\" else \"bad\""},
                 new String[] {"marked_nullable", "ok", "val p = Probe.Marked(); p.maybe = Probe.nullable!!; return if (p.maybe!!.length == 1) \"safe\" else \"bad\""},
                 new String[] {"conflicting_source_bad", "array_error", "Probe.strict = Probe.conflictSource!!; return \"safe\""},
-                new String[] {"unknown_rhs_retained", "ok", "Probe.strict = Probe.unknown!!; return \"safe\""});
+                new String[] {"unknown_rhs_strict_jar", "jar_unknown", "Probe.strict = Probe.unknown!!; return \"safe\""});
         java.util.ArrayList<String> failures = new java.util.ArrayList<>();
         for (String[] test : cases) {
             for (boolean binary : List.of(false, true)) {
@@ -611,11 +736,15 @@ class AxlBuildTest {
                     AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
                             .classpath(binary ? List.of(library) : List.of()).nullChecks(nullAway).run();
                     String label = test[0] + "-" + binary + "-" + nullAway;
-                    boolean accepted = test[1].equals("ok");
+                    boolean accepted = test[1].equals("ok") || test[1].equals("jar_unknown") && !binary;
                     if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
                     if ((test[1].equals("array_error") || test[1].equals("marked_error") && !nullAway) && result.diagnostics().stream().noneMatch(d -> d.isError()
                             && d.code().id().equals("AXL102") && d.message().contains("requires a non-null element at this array level"))) {
                         failures.add(label + ": expected the array-field write diagnostic, got " + result.diagnostics());
+                    }
+                    if (test[1].equals("jar_unknown") && binary && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL104") && d.message().contains("an array element comes from Java code"))) {
+                        failures.add(label + ": expected strict JAR element provenance, got " + result.diagnostics());
                     }
                     if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
                             && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {

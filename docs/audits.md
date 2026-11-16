@@ -4184,3 +4184,92 @@ Claude Code and the local advisor transport remain unavailable; direct Astra
 is the authorized fallback. No material finding remains within this scoped
 concrete-component default proof. No hosted CI result or general Kotlin,
 generic-array or mutable-alias soundness claim is made.
+
+## Round 136: writer-local UNKNOWN Java array components
+
+Fresh strict source/JAR probes reproduced an unannotated String component
+stored into a Java field requiring non-null elements. A NonNull array root
+and `!!` on that root do not establish an element contract. Both JAR modes
+could admit the store and later throw. Owned source also admits it under the
+existing explicit own-code trust policy, which this round preserves.
+
+The array-field writer now computes separate negative UNKNOWN evidence in
+strict mode. It follows parentheses, known root-only requireNonNull operations
+and stable inferred local aliases, then inspects a resolved external Java FIELD
+array declaration. Recovered FIELD metadata classifies each ARRAY component
+root. Unannotated concrete declared/array roots are UNKNOWN unless their own
+qualifier or qualified marked default supplies a contract. TypeVariable roots
+and generic/SAM leaf arguments remain on their existing paths. Explicit Nullable
+keeps the known-nullability AXL102 diagnostic; missing child information at a
+non-null target gets a distinct writer AXL104. The target's explicit/default/
+constructor authority is unchanged, as is target-directed covariance depth.
+
+This mask is local to the assignment check: it is never merged into general
+value shapes, reads or callback permissions. Root-sensitive isPlatform cannot
+be its gate because a root NonNull annotation would hide unspecified children.
+Conversely, the existing generic fromJava flag can be true for explicitly
+NonNull children, so it is not used as UNKNOWN proof. Explicit/default component
+contracts are checked directly from recovered declaration metadata.
+
+The trust gate ignores root qualifiers while preserving owned source/class
+paths, configured package/class/member trust, existing library and JDK models
+and metadata-bearing Kotlin declarations. Kotlin exclusion preserves existing
+API behavior; it is not a claim of non-null Kotlin elements. Relaxed mode is
+unchanged. Arbitrary calls, typed witnesses, reassigned aliases and unresolved
+bindings are outside the new origin trace. Unknown provenance elsewhere,
+owned/trusted/relaxed failures and mutable-array alias invariance remain known
+boundaries rather than repaired cases.
+
+Astra found that the initial tracer's element() lookup silently unwrapped a
+Nulls.typed(...).value() expression despite parentheses-only traversal. The
+final tracer requires direct Identifier/MemberSelect syntax before that lookup
+and resolves requireNonNull from the actual method-select node. This restores
+the opaque-witness controls instead of borrowing a deferred origin. A permanent
+witness regression verifies the boundary; actual Kotlin-compiled controls also
+preserve their prior safe and failure outcomes.
+
+Tracked verification adds 24 four-mode scenarios (96 builds), extending the
+metadata oracle to fifteen supplemental source/JAR scenarios (30 builds) with
+a Kotlin-marked source in an otherwise unmarked package. The older 112-build
+array-store matrix changes only its two strict-JAR UNKNOWN expectations to the
+new AXL104; owned-source cells remain accepted. All three matrices together
+passed 238 builds in 24s. Every admitted tracked program runs both flag values;
+owned/trusted/relaxed compatibility controls return safely after the store and
+do not prove future reads safe. The tests distinguish UNKNOWN AXL104 from
+retained Nullable AXL102, and cover actual explicit NonNull roots despite an
+imprecise generic fromJava flag, primitive components, generic/callback leaf
+roots, covariance depth, trust/class directories, reassignment and witnesses.
+
+Independent direct Astra verification pairs 142 valid cells. Baseline eighteen
+refusals, seventy-four safe executions and fifty NPE observations become
+thirty-eight refusals, sixty-four safe executions and forty unchanged NPEs.
+Exactly twenty intended strict-JAR writes now refuse: ten NPE admissions close
+and ten runtime-safe writes also refuse because their declarations supply no
+non-null component contract. These are intended strict-policy refusals, not
+demonstrated crashes. Ordinary safe controls and all prior refusals remain
+unchanged, with no unrelated admission/refusal/NPE. All eight witness cells
+return to baseline behavior; Kotlin, configured trust, own-code/class-directory
+and relaxed boundaries are preserved. Sources, generated Java and fixture class
+identities match across compiler phases; admitted runtime output is checked.
+Two unrelated self-assignment/lint controls are excluded from the valid count.
+
+Final local `check` passed all 111 tasks in 16m16s (42 executed, 69 up-to-date).
+All thirteen backend suites have zero failures or errors, including 84 AxlBuild
+tests, 763 conformance cases, two ClassfileTypes tests and eleven JavacClasses
+tests. Bootstrap/fixpoint, self-host, IDE integrations, Gradle TestKit, Maven
+and configured library ports passed. All eight applications and 424 typed
+callback inputs passed. Retained field (104: fifty safe, fifty strict, four
+conservative), direct (28: six safe, sixteen strict, six conservative), wildcard
+(36: nineteen safe, three recognized result-root refusals, eight prior input
+refusals, six distinct external unchecked-contract NPE observations) and
+array-store (104: fifty-six safe, forty-eight strict) audits passed unchanged.
+
+The installed CLI matches all 33 files of immutable
+`round136-cli-v2-candidate` by SHA-256. Strict MkDocs, git diff checks and direct
+Astra's completion review cover the exact final two production files, test and
+two documentation files, completed full check, 142 valid paired cases,
+corrected opaque-witness origin trace and retained audits. Claude Code and the
+local advisor transport remain unavailable; direct Astra is the authorized
+fallback. No material finding remains within this writer-local strict Java
+FIELD provenance scope. No hosted CI result or general array/value-flow
+soundness claim is made.

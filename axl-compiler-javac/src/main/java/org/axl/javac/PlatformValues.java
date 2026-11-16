@@ -61,6 +61,17 @@ final class PlatformValues {
                 && !annotated(element, type, List.of("NonNull", "NotNull", "Nonnull", "Nullable"));
     }
 
+    /** Component trust is independent of an array field's root qualifier. Kotlin metadata is outside this Java-only proof. */
+    static boolean untrustedArrayComponents(VariableElement field, Collection<String> names, Elements elements) {
+        if (ownCode(field, elements) || trusted(field) || trustedLibrary(field) || argumentMatcher(field)
+                || named(names, field) || isJdk(field)) { return false; }
+        for (Element declaration = field.getEnclosingElement(); declaration != null; declaration = declaration.getEnclosingElement()) {
+            if (declaration instanceof TypeElement
+                    && hasQualified(declaration.getAnnotationMirrors(), "kotlin.Metadata")) { return false; }
+        }
+        return true;
+    }
+
     /**
      * Whether strict mode trusts what a method passes to the functions it is given, as it trusts what a method
      * returns: code in a `@NullMarked` scope and the other declarations of {@link #trusted}, what the build trusts,

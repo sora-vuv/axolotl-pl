@@ -131,6 +131,17 @@ make bare T non-null. These checks use the field declaration's scope and retain
 their existing unknown-child and alias-mutation limits; see the
 [scoped-default audit](audits.md#round-135-scoped-defaults-for-concrete-array-components).
 
+In strict mode, writing an external Java FIELD array with unspecified concrete
+component nullability into a known non-null component target is an AXL104 error.
+A non-null array root or root `!!` does not certify elements. The writer follows
+stable inferred aliases and root assertions, without changing read or callback
+permissions. Owned source/class directories, configured trust, existing library
+models, Kotlin declarations and relaxed mode keep their prior policies.
+Explicit non-null/default component contracts and primitive leaves are distinct
+from UNKNOWN. Arbitrary calls, type witnesses, reassigned aliases and unresolved
+T bindings remain outside this selected provenance trace; see the
+[UNKNOWN array-write audit](audits.md#round-136-writer-local-unknown-java-array-components).
+
 A bare class-owned `T[]` field can also require non-null elements when its
 receiver comes from a constructor with an explicitly written non-null type
 argument, such as `Probe<String>(...)`. Stable inferred local aliases retain

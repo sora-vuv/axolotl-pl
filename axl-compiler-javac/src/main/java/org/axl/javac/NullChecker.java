@@ -5242,19 +5242,58 @@ final class NullChecker implements TaskListener {
             TypeMirror target = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
             boolean marked = markedArrayComponents(field);
             Shape given = shape(value);
+            Shape unknown = strict ? arrayFieldUnknowns(value, new HashSet<>()) : Shape.NONE;
             while (target instanceof ArrayType array) {
                 target = array.getComponentType();
                 given = given.arg(0);
+                unknown = unknown.arg(0);
                 if (!target.getKind().isPrimitive() && !nullableAnnotated(target)
                         && (nonNullAnnotated(target) || marked && (target instanceof DeclaredType || target instanceof ArrayType)
                             || target instanceof TypeVariable variable
-                            && constructorArrayArgument(field, destination, variable)) && given.nullable()) {
-                    report(value, Origin.HIDDEN, false,
-                            "an array element may be null, but Java field `" + field.getSimpleName()
-                            + "` requires a non-null element at this array level");
-                    return;
+                            && constructorArrayArgument(field, destination, variable))) {
+                    if (given.nullable()) {
+                        report(value, Origin.HIDDEN, false,
+                                "an array element may be null, but Java field `" + field.getSimpleName()
+                                + "` requires a non-null element at this array level");
+                        return;
+                    }
+                    if (unknown.fromJava()) {
+                        report(value, Origin.PLATFORM, false,
+                                "an array element comes from Java code without nullness annotations, but Java field `"
+                                + field.getSimpleName() + "` requires a non-null element at this array level");
+                        return;
+                    }
                 }
             }
+        }
+
+        /** Negative evidence used only for array writes, never as a read or callback permission. */
+        private Shape arrayFieldUnknowns(ExpressionTree expression, Set<Element> seen) {
+            ExpressionTree value = expression;
+            while (value instanceof ParenthesizedTree parenthesized) { value = parenthesized.getExpression(); }
+            if (value instanceof MethodInvocationTree call && element(call.getMethodSelect()) instanceof ExecutableElement method
+                    && isRequireNonNull(method) && !call.getArguments().isEmpty()) {
+                return arrayFieldUnknowns(call.getArguments().getFirst(), seen);
+            }
+            if (!(value instanceof IdentifierTree) && !(value instanceof MemberSelectTree)) { return Shape.NONE; }
+            Element source = element(value);
+            if (value instanceof IdentifierTree && inferredLocals.contains(source) && !reassigned.contains(source)
+                    && initializers.containsKey(source) && seen.add(source)) {
+                return arrayFieldUnknowns(initializers.get(source), seen);
+            }
+            if (!(source instanceof VariableElement field) || field.getKind() != ElementKind.FIELD
+                    || !(field.asType() instanceof ArrayType)
+                    || !PlatformValues.untrustedArrayComponents(field, trusted, elements)) { return Shape.NONE; }
+            TypeMirror declared = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
+            return arrayComponentUnknowns(declared, markedArrayComponents(field)).nonNull();
+        }
+
+        private static Shape arrayComponentUnknowns(TypeMirror type, boolean marked) {
+            boolean concrete = type instanceof DeclaredType || type instanceof ArrayType;
+            boolean unknown = concrete && !marked && !nullableAnnotated(type) && !nonNullAnnotated(type);
+            List<Shape> children = type instanceof ArrayType array
+                    ? List.of(arrayComponentUnknowns(array.getComponentType(), marked)) : List.of();
+            return new Shape(false, unknown, children);
         }
 
         /** JSpecify defaults stop at Kotlin top-level metadata unless a nearer explicit scope wins. */
