@@ -138,9 +138,18 @@ stable inferred aliases and root assertions, without changing read or callback
 permissions. Owned source/class directories, configured trust, existing library
 models, Kotlin declarations and relaxed mode keep their prior policies.
 Explicit non-null/default component contracts and primitive leaves are distinct
-from UNKNOWN. Arbitrary calls, type witnesses, reassigned aliases and unresolved
+from UNKNOWN. Other arbitrary calls and witnesses, reassigned aliases and unresolved
 T bindings remain outside this selected provenance trace; see the
 [UNKNOWN array-write audit](audits.md#round-136-writer-local-unknown-java-array-components).
+
+The writer also retains UNKNOWN through the exact runtime identity operations
+`Nulls.box`, `Nulls.typed(...).value()` and `Nulls.inferred(...).value()`: they
+preserve the reference without checking elements. Qualification does not alter
+that behavior. This negative evidence supplies no read/callback permission and
+no positive constructor-binding proof. Only the matched declarations and
+direct factory/accessor pairs are recognized; wrapper aliases and other
+lookalikes keep their prior paths. See the
+[identity-provenance audit](audits.md#round-137-explicit-runtime-identity-provenance-for-array-writes).
 
 A bare class-owned `T[]` field can also require non-null elements when its
 receiver comes from a constructor with an explicitly written non-null type

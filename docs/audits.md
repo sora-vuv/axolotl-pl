@@ -4273,3 +4273,77 @@ local advisor transport remain unavailable; direct Astra is the authorized
 fallback. No material finding remains within this writer-local strict Java
 FIELD provenance scope. No hosted CI result or general array/value-flow
 soundness claim is made.
+
+## Round 137: explicit runtime identity provenance for array writes
+
+Round 136 deliberately stopped UNKNOWN tracing at type-witness calls instead
+of relying on generic element()/typedValue unwrapping. This round adds an
+explicit negative-evidence model for three proven runtime operations:
+Nulls.box returns its argument, while Nulls.typed and Nulls.inferred only store
+the argument in their Typed/Inferred records and value() returns that same
+reference. Independent runtime and javap checks confirm no array element is
+validated or copied. Packaging alone therefore supplies no missing non-null
+component contract.
+
+Only the array writer's UNKNOWN origin trace changes. Calls must resolve by
+method-select symbols to the exact axl.lang.Nulls declaration and name, with
+one argument, with an array operand and array result for the recognized
+identity expression. Typed/Inferred additionally require the
+exact matching record value accessor, zero accessor arguments and a direct
+factory receiver (parentheses are transparent). Qualified and unqualified
+spellings behave identically. Array rank need not match under legal covariance;
+the existing target-directed component walk still stops at target depth.
+
+No global shape/read/callback model or positive constructor-origin authority
+changes. Factories/accessors with matching names but different owners remain
+opaque, including sanitizers in axl.lang.Impostor and a foreign typed factory
+that returns the actual Runtime Typed record. present, wrapper aliases,
+reassigned wrappers and arbitrary calls remain outside this first identity
+slice; stable aliases of the resulting array use the existing origin trace.
+Owned code, class directories, configured trust, relaxed mode, Kotlin, explicit
+NN/Nullable and qualified defaults keep their existing policies.
+
+Independent direct Astra verification pairs 248 valid cells: baseline 36
+refusals, 120 safe executions and 92 NPE observations become 66 refusals, 108
+safe executions and 74 unchanged NPEs. Exactly thirty intended strict-JAR writes
+now refuse: eighteen NPE admissions close and twelve runtime-safe UNKNOWN
+writes lack a declared non-null component contract. There is no unrelated
+admission/refusal/NPE. Sources, generated Java and fixture classes match across
+compiler phases; seven separately compiled fixture sets and 103 comparable
+emitted-source sets match. Every admitted runtime outcome is checked. Four
+attempts to import a foreign Nulls under the reserved unqualified name fail
+AXL011; they are excluded and replaced by valid fully qualified lookalikes.
+
+The tracked matrix adds 45 four-mode scenarios (180 builds), covering
+qualified/unqualified typed, inferred and box; unknown unsafe/safe, explicit
+NN, Nullable and marked-default sources; root assertions, parentheses, nested
+identities and array-result aliases; covariance; exact owner/accessor/factory
+controls; and trust/class-directory/relaxed boundaries. Both flags execute for
+every admitted cell. The earlier 96-build field matrix changes its safe
+UNKNOWN typed-witness case to the intentional strict-JAR AXL104 expectation,
+preserving own-source execution. Both matrices passed together: 276 builds in
+32s. An initial plain-Java fixture setup error from annotating a qualified
+scoping construct was corrected with a simple imported type before this run;
+it is not counted as a nullness refusal. The implementation and test boundaries
+are independently reviewed; present/wrapper aliases/constructor witnesses remain
+unchanged in the larger comparison.
+
+Final verification passed on these production and test sources: the full
+111-task check in 17m47s (42 executed, 69 up-to-date), including all thirteen
+backend suites with zero failures/errors: 85 AxlBuildTest, 763 Conformance,
+two ClassfileTypes and eleven JavacClasses tests. Bootstrap/fixpoint, self-host,
+IDE/LSP, build integrations and configured ports passed. All eight retained
+application audits and 424 typed-callback inputs passed, alongside field
+contracts (104: fifty safe, fifty strict, four conservative), direct callbacks
+(28: six safe, sixteen strict, six conservative), wildcard callbacks
+(36: nineteen safe, three result-contract refusals, eight prior input refusals,
+six external unchecked-contract NPE observations) and array stores
+(104: fifty-six safe, forty-eight strict).
+
+The installed CLI matches all 33 files of immutable
+`round137-cli-v1-candidate` by SHA-256. Strict MkDocs and git diff checks,
+followed by independent direct Astra completion review, cover the exact final
+production, test and two documentation files, full check and retained audits.
+Claude Code and the local advisor transport remain unavailable; direct Astra
+is the authorized fallback. No hosted CI result or general array/value-flow
+soundness claim is made.

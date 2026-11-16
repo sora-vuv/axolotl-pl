@@ -5275,6 +5275,8 @@ final class NullChecker implements TaskListener {
                     && isRequireNonNull(method) && !call.getArguments().isEmpty()) {
                 return arrayFieldUnknowns(call.getArguments().getFirst(), seen);
             }
+            ExpressionTree identity = arrayIdentityInput(value);
+            if (identity != null) { return arrayFieldUnknowns(identity, seen); }
             if (!(value instanceof IdentifierTree) && !(value instanceof MemberSelectTree)) { return Shape.NONE; }
             Element source = element(value);
             if (value instanceof IdentifierTree && inferredLocals.contains(source) && !reassigned.contains(source)
@@ -5286,6 +5288,29 @@ final class NullChecker implements TaskListener {
                     || !PlatformValues.untrustedArrayComponents(field, trusted, elements)) { return Shape.NONE; }
             TypeMirror declared = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
             return arrayComponentUnknowns(declared, markedArrayComponents(field)).nonNull();
+        }
+
+        /** Only these exact runtime operations preserve the array reference without validating elements. */
+        private ExpressionTree arrayIdentityInput(ExpressionTree expression) {
+            if (!(expression instanceof MethodInvocationTree call) || !(typeOf(call) instanceof ArrayType)
+                    || !(element(call.getMethodSelect()) instanceof ExecutableElement method)) { return null; }
+            if (declaredIn(method, "axl.lang.Nulls") && method.getSimpleName().contentEquals("box")
+                    && call.getArguments().size() == 1 && typeOf(call.getArguments().getFirst()) instanceof ArrayType) {
+                return call.getArguments().getFirst();
+            }
+            if (!method.getSimpleName().contentEquals("value") || !call.getArguments().isEmpty()
+                    || !(call.getMethodSelect() instanceof MemberSelectTree select)) { return null; }
+            String factoryName = declaredIn(method, "axl.lang.Nulls.Typed") ? "typed"
+                    : declaredIn(method, "axl.lang.Nulls.Inferred") ? "inferred" : null;
+            ExpressionTree receiver = select.getExpression();
+            while (receiver instanceof ParenthesizedTree parenthesized) { receiver = parenthesized.getExpression(); }
+            if (factoryName != null && receiver instanceof MethodInvocationTree factory && factory.getArguments().size() == 1
+                    && element(factory.getMethodSelect()) instanceof ExecutableElement creator
+                    && declaredIn(creator, "axl.lang.Nulls") && creator.getSimpleName().contentEquals(factoryName)
+                    && typeOf(factory.getArguments().getFirst()) instanceof ArrayType) {
+                return factory.getArguments().getFirst();
+            }
+            return null;
         }
 
         private static Shape arrayComponentUnknowns(TypeMirror type, boolean marked) {
