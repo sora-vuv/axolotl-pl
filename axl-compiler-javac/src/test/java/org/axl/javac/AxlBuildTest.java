@@ -613,11 +613,155 @@ class AxlBuildTest {
                 new String[] {"parenthesized_factory", "jar_unknown", "Probe.nn = (Nulls.typed(Probe.unknown!!)).value()!!; return \"safe\"", "normal"},
                 new String[] {"nested_identities", "jar_unknown", "Probe.nn = Nulls.box(Nulls.inferred(Nulls.typed(Probe.unknown!!).value()!!).value()!!)!!; return \"safe\"", "normal"},
                 new String[] {"covariant_depth_stop", "ok", "Probe.objects = Nulls.box(Probe.rows!!)!!; return \"safe\"", "normal"},
-                new String[] {"wrapper_alias_deferred", "ok", "val wrapper = Nulls.typed(Probe.unknown!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"wrapper_alias_strict_jar", "jar_unknown", "val wrapper = Nulls.typed(Probe.unknown!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
                 new String[] {"present_deferred", "ok", "Probe.nn = Nulls.present(Probe.unknown!!).value()!!; return \"safe\"", "normal"},
                 new String[] {"foreign_factory_sanitizer", "ok", "Probe.nn = Probe.typed(Probe.unknown!!).value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
                 new String[] {"runtime_accessor_wrong_factory", "ok", "Probe.nn = Probe.RuntimeLookalike.typed(Probe.unknown!!).value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
                 new String[] {"runtime_package_impostor", "ok", "Probe.nn = axl.lang.Impostor.box(Probe.unknown!!)!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"});
+        java.util.ArrayList<String> failures = new java.util.ArrayList<>();
+        for (String[] test : cases) {
+            for (boolean binary : List.of(false, true)) {
+                for (boolean nullAway : List.of(false, true)) {
+                    Path work = tmp.resolve(test[0] + "-" + binary + "-" + nullAway);
+                    Path src = Files.createDirectories(work.resolve("src/app"));
+                    Files.writeString(src.resolve("Main.axl"), "package app\nimport foreign.Probe\nimport java.util.function.Function\nimport java.util.List\nimport java.util.Arrays\nimport java.util.function.Supplier\n" + "import axl.lang.Nulls\n" + "fn value(flag: Boolean) -> String {\n" + test[2] + "\n}\n");
+                    if (!binary) {
+                        Path foreign = Files.createDirectories(work.resolve("src/foreign"));
+                        Files.copy(api, foreign.resolve("Probe.java"));
+                        Path runtimePackage = Files.createDirectories(work.resolve("src/axl/lang"));
+                        Files.copy(impostor, runtimePackage.resolve("Impostor.java"));
+                    }
+                    String mode = test[3];
+                    boolean strictMode = !mode.equals("relaxed");
+                    boolean unknownRejected = test[1].equals("jar_unknown") && binary && strictMode;
+                    AxlBuild.Result result = new AxlBuild(work.resolve("src"), work.resolve("generated"), work.resolve("classes"))
+                            .classpath(binary ? List.of(mode.equals("classdir") ? classes : library) : List.of())
+                            .strictNull(strictMode).trust(mode.equals("trust") ? List.of("foreign") : List.of()).nullChecks(nullAway).run();
+                    String label = test[0] + "-" + binary + "-" + nullAway;
+                    boolean accepted = !unknownRejected && !test[1].equals("nullable_error");
+                    if (result.success() != accepted) { failures.add(label + ": " + result.diagnostics()); }
+                    if (unknownRejected && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL104")
+                            && d.message().startsWith("an array element comes from Java code without nullness annotations, but Java field `")
+                            && d.message().endsWith("requires a non-null element at this array level"))) {
+                        failures.add(label + ": expected writer-local UNKNOWN diagnostic, got " + result.diagnostics());
+                    }
+                    if (test[1].equals("nullable_error") && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && d.code().id().equals("AXL102") && d.message().contains("an array element may be null"))) {
+                        failures.add(label + ": expected retained Nullable diagnostic, got " + result.diagnostics());
+                    }
+                    if (!result.success() && result.diagnostics().stream().noneMatch(d -> d.isError()
+                            && (d.code().id().equals("AXL102") || d.code().id().equals("AXL104")))) {
+                        failures.add(label + ": expected nullness error, got " + result.diagnostics());
+                    }
+                    if (result.success()) {
+                        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                                work.resolve("classes").toUri().toURL(), (mode.equals("classdir") ? classes : library).toUri().toURL()}, getClass().getClassLoader())) {
+                            for (boolean flag : List.of(false, true)) {
+                                Object actual = loader.loadClass("app.Main").getMethod("value", boolean.class).invoke(null, flag);
+                                assertEquals("safe", actual, label + "-" + flag);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
+    void stableRuntimeWrapperAliasesKeepWriterUnknownEvidence(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Probe.java");
+        Files.writeString(api, """
+                package foreign;
+                import org.jspecify.annotations.*;
+                import axl.lang.Nulls.Typed;
+                @NullUnmarked public class Probe {
+                 public static @NonNull String @NonNull [] nn = new String[]{"safe"};
+                 public static @NonNull String @NonNull [] source = new String[]{"safe"};
+                 public static String @NonNull [] unknown = new String[]{null};
+                 public static String @NonNull [] unknownSafe = new String[]{"safe"};
+                 public static @Nullable String @NonNull [] nullable = new String[]{null};
+                 public static @NonNull Object @NonNull [] objects = new Object[]{"safe"};
+                 public static @Nullable String @NonNull [] @NonNull [] rows = new String[][]{{null}};
+                 @NullMarked public static class Marked { public static String[] source = new String[]{"safe"}; }
+                 @NullMarked public static class Validated { public String[] value() { return new String[]{"safe"}; } }
+                 public static @NonNull Validated typed(String[] ignored) { return new Validated(); }
+                 public static class RuntimeLookalike {
+                  public static @NonNull Typed<@NonNull String @NonNull []> typed(String[] ignored) {
+                   return axl.lang.Nulls.typed(new String[]{"safe"});
+                  }
+                 }
+                }
+                """);
+        Path impostor = tmp.resolve("Impostor.java");
+        Files.writeString(impostor, """
+                package axl.lang;
+                import org.jspecify.annotations.*;
+                @NullMarked public class Impostor {
+                 public static String[] box(String[] ignored) { return new String[]{"safe"}; }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString(), impostor.toString()));
+        Path library = tmp.resolve("mutable.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library)); var files = Files.walk(classes)) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                jar.putNextEntry(new JarEntry(classes.relativize(file).toString().replace('\\', '/')));
+                Files.copy(file, jar);
+                jar.closeEntry();
+            }
+        }
+        List<String[]> cases = List.of(
+                new String[] {"typed_Nulls_unknown", "jar_unknown", "val wrapper = Nulls.typed(Probe.unknown!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_Nulls_unknownSafe", "jar_unknown", "val wrapper = Nulls.typed(Probe.unknownSafe!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_Nulls_source", "ok", "val wrapper = Nulls.typed(Probe.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_Nulls_nullable", "nullable_error", "val wrapper = Nulls.typed(Probe.nullable!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_Nulls_Marked_source", "ok", "val wrapper = Nulls.typed(Probe.Marked.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_axl_lang_Nulls_unknown", "jar_unknown", "val wrapper = axl.lang.Nulls.typed(Probe.unknown!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_axl_lang_Nulls_unknownSafe", "jar_unknown", "val wrapper = axl.lang.Nulls.typed(Probe.unknownSafe!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_axl_lang_Nulls_source", "ok", "val wrapper = axl.lang.Nulls.typed(Probe.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_axl_lang_Nulls_nullable", "nullable_error", "val wrapper = axl.lang.Nulls.typed(Probe.nullable!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_axl_lang_Nulls_Marked_source", "ok", "val wrapper = axl.lang.Nulls.typed(Probe.Marked.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_Nulls_unknown", "jar_unknown", "val wrapper = Nulls.inferred(Probe.unknown!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_Nulls_unknownSafe", "jar_unknown", "val wrapper = Nulls.inferred(Probe.unknownSafe!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_Nulls_source", "ok", "val wrapper = Nulls.inferred(Probe.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_Nulls_nullable", "nullable_error", "val wrapper = Nulls.inferred(Probe.nullable!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_Nulls_Marked_source", "ok", "val wrapper = Nulls.inferred(Probe.Marked.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_axl_lang_Nulls_unknown", "jar_unknown", "val wrapper = axl.lang.Nulls.inferred(Probe.unknown!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_axl_lang_Nulls_unknownSafe", "jar_unknown", "val wrapper = axl.lang.Nulls.inferred(Probe.unknownSafe!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_axl_lang_Nulls_source", "ok", "val wrapper = axl.lang.Nulls.inferred(Probe.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_axl_lang_Nulls_nullable", "nullable_error", "val wrapper = axl.lang.Nulls.inferred(Probe.nullable!!); Probe.nn = wrapper.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_axl_lang_Nulls_Marked_source", "ok", "val wrapper = axl.lang.Nulls.inferred(Probe.Marked.source!!); Probe.nn = wrapper.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_alias_chain", "jar_unknown", "val a = Nulls.typed(Probe.unknown!!); val b = a; val c = b; Probe.nn = c.value()!!; return \"safe\"", "normal"},
+                new String[] {"typed_reassigned", "ok", "var w = Nulls.typed(Probe.unknown!!); w = Nulls.typed(Probe.source!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_asserted_receiver", "ok", "val w = Nulls.typed(Probe.unknownSafe!!); Probe.nn = w!!.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_trust", "ok", "val w = Nulls.typed(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "trust"},
+                new String[] {"typed_classdir", "ok", "val w = Nulls.typed(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "classdir"},
+                new String[] {"typed_relaxed", "ok", "val w = Nulls.typed(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "relaxed"},
+                new String[] {"inferred_alias_chain", "jar_unknown", "val a = Nulls.inferred(Probe.unknown!!); val b = a; val c = b; Probe.nn = c.value()!!; return \"safe\"", "normal"},
+                new String[] {"inferred_reassigned", "ok", "var w = Nulls.inferred(Probe.unknown!!); w = Nulls.inferred(Probe.source!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_asserted_receiver", "ok", "val w = Nulls.inferred(Probe.unknownSafe!!); Probe.nn = w!!.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_trust", "ok", "val w = Nulls.inferred(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "trust"},
+                new String[] {"inferred_classdir", "ok", "val w = Nulls.inferred(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "classdir"},
+                new String[] {"inferred_relaxed", "ok", "val w = Nulls.inferred(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "relaxed"},
+                new String[] {"wrapper_array_alias", "jar_unknown", "val w = Nulls.typed(Probe.unknown!!); val xs = w.value()!!; Probe.nn = xs; return \"safe\"", "normal"},
+                new String[] {"mutable_unassigned", "jar_unknown", "var w = Nulls.typed(Probe.unknown!!); Probe.nn = w.value()!!; return \"safe\"", "normal"},
+                new String[] {"parenthesized_initializer", "jar_unknown", "val w = (Nulls.typed(Probe.unknown!!)); Probe.nn = w.value()!!; return \"safe\"", "normal"},
+                new String[] {"parenthesized_receiver", "jar_unknown", "val w = Nulls.inferred(Probe.unknown!!); Probe.nn = (w).value()!!; return \"safe\"", "normal"},
+                new String[] {"array_input_alias", "jar_unknown", "val xs = Probe.unknown!!; val w = Nulls.typed(xs); Probe.nn = w.value()!!; return \"safe\"", "normal"},
+                new String[] {"nested_array_identity", "jar_unknown", "val w = Nulls.typed(Nulls.box(Probe.unknown!!)!!); Probe.nn = w.value()!!; return \"safe\"", "normal"},
+                new String[] {"wrapper_chain", "jar_unknown", "val w = Nulls.typed(Probe.unknown!!); val v = Nulls.inferred(w.value()!!); Probe.nn = v.value()!!; return \"safe\"", "normal"},
+                new String[] {"nested_value_box", "jar_unknown", "val w = Nulls.inferred(Probe.unknown!!); Probe.nn = Nulls.box(w.value()!!)!!; return \"safe\"", "normal"},
+                new String[] {"covariant_depth_stop", "ok", "val w = Nulls.typed(Probe.rows!!); Probe.objects = w.value()!!; return \"safe\"", "normal"},
+                new String[] {"foreign_accessor", "ok", "val w = Probe.typed(Probe.unknown!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"foreign_factory", "ok", "val w = Probe.RuntimeLookalike.typed(Probe.unknown!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"conditional_wrapper", "ok", "val w = if (flag) Nulls.typed(Probe.unknownSafe!!) else Nulls.typed(Probe.source!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"present_wrapper", "ok", "val w = Nulls.present(Probe.unknownSafe!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"typed_constructor", "ok", "val w = Nulls.Typed(Probe.unknownSafe!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"},
+                new String[] {"inferred_constructor", "ok", "val w = Nulls.Inferred(Probe.unknownSafe!!); Probe.nn = w.value()!!; return Arrays.asList(Probe.nn!!).get(0).trim()", "normal"});
         java.util.ArrayList<String> failures = new java.util.ArrayList<>();
         for (String[] test : cases) {
             for (boolean binary : List.of(false, true)) {

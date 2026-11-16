@@ -4412,3 +4412,85 @@ MkDocs, git diff checks and direct Astra's final completion review cover the
 exact five final audit/fixture/documentation files. Claude Code/local advisor
 transport remain unavailable; direct Astra is the authorized fallback. No
 hosted CI result or general array/value-flow soundness guarantee is claimed.
+
+## Round 139: stable runtime wrapper alias provenance
+
+Round 137 recognized only direct Typed/Inferred factory/accessor pairs. Storing
+that immutable runtime record in a stable inferred local retained the same
+array reference, yet hid UNKNOWN component evidence from a later Java FIELD
+write. This round resolves such receiver aliases back to the exact factory.
+The accessor must still resolve to the corresponding axl.lang.Nulls.Typed or
+Inferred declaration; the factory must resolve by its method-select symbol to
+the matching typed/inferred declaration on axl.lang.Nulls, take one array
+argument and produce an array through the recognized accessor expression.
+
+Only parentheses and inferred local identifier initializers are followed, with
+no reassignment and a shared visited-element set across array and wrapper
+traces. This supplies negative evidence for the array writer, not a positive
+constructor binding, read permission or callback contract. Stable var locals
+without a subsequent assignment are eligible, as are chains of wrappers and
+resulting arrays. Reassigned locals, constructors, asserted wrapper receivers,
+conditionals and arbitrary calls remain opaque. Exact factory/accessor owner
+checks keep sanitizing lookalikes outside the trace. Owned Java source/class
+directories, configured trust, Kotlin and relaxed mode preserve their policies.
+
+The tracked matrix adds 47 scenarios (188 source/JAR × default/supplemental
+builds): typed/inferred, qualified/unqualified, UNKNOWN null-filled and safe
+contents, explicit NN and Nullable, marked defaults, chains, parentheses,
+nested identities, stable var, target-directed covariance, sanitizer and opaque
+receiver controls, and trust/class-directory/relaxed boundaries. Every admitted
+cell executes both flag values. Null-filled UNKNOWN source controls deliberately
+return safe after storing, without claiming safe element dereference. The
+previous direct-identity matrix changes only its intentionally deferred wrapper
+alias expectation to strict-JAR AXL104. That matrix, the prior field UNKNOWN
+matrix and the new matrix passed together: 464 builds, three JUnit tests,
+zero failures/errors, full focused invocation 3m13s.
+
+Independent direct Astra replay pairs 208 valid cells. Baseline 20 refusals,
+96 safe executions and 92 NPE observations become 44 refusals, 90 safe
+executions and 74 unchanged NPE observations. Exactly twenty-four intended
+strict-JAR writes change: eighteen demonstrated NPE admissions close and six
+runtime-safe UNKNOWN writes refuse because their component contract is missing.
+There is no unrelated admission, refusal or runtime change. All 208 generated
+Java sets match; source and fixture class hashes also match for their respective
+comparisons. Only the compiler-javac JAR differs across the complete 33-file
+baseline/candidate distributions.
+
+The primary 160-cell matrix covers unsafe actual dereferences separately from
+safe-content contract refusals, deep arrays, stable and reassigned aliases,
+asserted/requireNonNull wrapper boundaries, constructors, Present, arbitrary
+wrapper passthroughs and sanitizers, trust/class-directory/relaxed modes, and a
+legal explicitly typed Typed<ByteArray> local. Axolotl has no written String[]
+source type; unsupported array type syntax is not counted as boundary evidence.
+Forty constructor-authority cells retain twelve established AXL102 refusals
+and twenty-eight safe executions, including raw/nullable witness controls and
+an actually generic T[] field signature. Eight fresh real Kotlin JAR cells,
+compiled under a NullMarked package with actual kotlin.Metadata, retain four
+safe executions and four NPE observations. The remaining seventy-four NPE
+observations belong to documented unchanged boundaries, not successful safe
+controls or fixed cases.
+
+The exact final production/test sources passed the complete 111-task check in
+25m53s (42 executed, 69 up-to-date). All thirteen backend suites have zero
+failures/errors, including 86 AxlBuildTest, 763 Conformance, two ClassfileTypes
+and eleven JavacClasses tests. Bootstrap/fixpoint, self-host, IDE/LSP, Gradle
+functional integration, Maven and all configured corpus ports passed. Serial
+installDist passed and all 33 installed CLI files match the immutable
+round139-cli-v1-candidate by SHA-256.
+
+All retained audits passed on that immutable candidate: eight applications,
+424 typed-callback inputs, field contracts (104: fifty safe, fifty strict,
+four conservative), direct callbacks (28: six safe, sixteen strict, six
+conservative), wildcard callbacks (36: nineteen safe, three recognized result
+refusals, eight prior input refusals, six external unchecked-contract NPE
+observations) and the expanded array-store audit (232: 130 safe, 102 strict).
+The array-store runner requires exact safe output for both flags in every
+accepted cell and treats runtime exceptions as failures.
+
+Strict MkDocs and git diff checks, followed by direct Astra's final completion
+review, cover the exact final production, test and two documentation files,
+464 focused builds, 208 independent paired cells, terminal full check, retained
+audits and installed 33-file identity. Claude Code/local advisor transport
+remain unavailable; direct Astra is the authorized fallback. No material
+finding remains within this stable inferred-wrapper writer provenance scope.
+No hosted CI result or general array/value-flow soundness claim is made.

@@ -5275,7 +5275,7 @@ final class NullChecker implements TaskListener {
                     && isRequireNonNull(method) && !call.getArguments().isEmpty()) {
                 return arrayFieldUnknowns(call.getArguments().getFirst(), seen);
             }
-            ExpressionTree identity = arrayIdentityInput(value);
+            ExpressionTree identity = arrayIdentityInput(value, seen);
             if (identity != null) { return arrayFieldUnknowns(identity, seen); }
             if (!(value instanceof IdentifierTree) && !(value instanceof MemberSelectTree)) { return Shape.NONE; }
             Element source = element(value);
@@ -5291,7 +5291,7 @@ final class NullChecker implements TaskListener {
         }
 
         /** Only these exact runtime operations preserve the array reference without validating elements. */
-        private ExpressionTree arrayIdentityInput(ExpressionTree expression) {
+        private ExpressionTree arrayIdentityInput(ExpressionTree expression, Set<Element> seen) {
             if (!(expression instanceof MethodInvocationTree call) || !(typeOf(call) instanceof ArrayType)
                     || !(element(call.getMethodSelect()) instanceof ExecutableElement method)) { return null; }
             if (declaredIn(method, "axl.lang.Nulls") && method.getSimpleName().contentEquals("box")
@@ -5302,9 +5302,21 @@ final class NullChecker implements TaskListener {
                     || !(call.getMethodSelect() instanceof MemberSelectTree select)) { return null; }
             String factoryName = declaredIn(method, "axl.lang.Nulls.Typed") ? "typed"
                     : declaredIn(method, "axl.lang.Nulls.Inferred") ? "inferred" : null;
-            ExpressionTree receiver = select.getExpression();
+            return factoryName == null ? null : arrayWrapperInput(select.getExpression(), factoryName, seen);
+        }
+
+        /** Inferred, unreassigned wrapper aliases retain the exact factory's array reference. */
+        private ExpressionTree arrayWrapperInput(ExpressionTree expression, String factoryName, Set<Element> seen) {
+            ExpressionTree receiver = expression;
             while (receiver instanceof ParenthesizedTree parenthesized) { receiver = parenthesized.getExpression(); }
-            if (factoryName != null && receiver instanceof MethodInvocationTree factory && factory.getArguments().size() == 1
+            if (receiver instanceof IdentifierTree) {
+                Element local = element(receiver);
+                if (inferredLocals.contains(local) && !reassigned.contains(local)
+                        && initializers.containsKey(local) && seen.add(local)) {
+                    return arrayWrapperInput(initializers.get(local), factoryName, seen);
+                }
+            }
+            if (receiver instanceof MethodInvocationTree factory && factory.getArguments().size() == 1
                     && element(factory.getMethodSelect()) instanceof ExecutableElement creator
                     && declaredIn(creator, "axl.lang.Nulls") && creator.getSimpleName().contentEquals(factoryName)
                     && typeOf(factory.getArguments().getFirst()) instanceof ArrayType) {

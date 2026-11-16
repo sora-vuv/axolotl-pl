@@ -147,9 +147,15 @@ The writer also retains UNKNOWN through the exact runtime identity operations
 preserve the reference without checking elements. Qualification does not alter
 that behavior. This negative evidence supplies no read/callback permission and
 no positive constructor-binding proof. Only the matched declarations and
-direct factory/accessor pairs are recognized; wrapper aliases and other
-lookalikes keep their prior paths. See the
+factory/accessor pairs are recognized. The writer also follows stable inferred
+local aliases of Typed/Inferred wrappers back to that exact factory, retaining
+the same negative evidence through chains of wrapper and array aliases.
+Reassigned wrappers, asserted wrapper receivers, constructors and arbitrary
+wrapper-producing calls retain their prior paths; this trace does not infer
+contracts from names or casts. See the
 [identity-provenance audit](audits.md#round-137-explicit-runtime-identity-provenance-for-array-writes).
+The [wrapper-alias audit](audits.md#round-139-stable-runtime-wrapper-alias-provenance)
+records the selected extension and its remaining boundaries.
 
 A bare class-owned `T[]` field can also require non-null elements when its
 receiver comes from a constructor with an explicitly written non-null type
