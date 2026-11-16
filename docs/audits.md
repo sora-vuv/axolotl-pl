@@ -4632,3 +4632,65 @@ the exact six final production/test/audit/documentation files, 620 focused build
 direct Astra is the authorized fallback. No material finding remains within
 this root-asserted wrapper writer provenance scope. No hosted CI result or
 general array/value-flow soundness guarantee is claimed.
+
+## Round 142: retained root-asserted wrapper audit
+
+The standalone array-store runner now retains round 141's root-assertion
+provenance, preserving all previous 84 scenario tuples and their order. It adds
+48 scenarios crossing Typed/Inferred, !!/Nulls.sure/Objects.requireNonNull,
+receiver/initializer positions, UNKNOWN null-filled, UNKNOWN safe-content,
+explicit NonNull and explicit Nullable sources. Ten focused controls cover
+stacked assertion/alias chains, resulting array aliases, the two-argument
+Objects message overload, reassignment, Present, and foreign/same-package
+root sanitizers. This yields 142 scenarios and 568 source/JAR ×
+default/supplemental builds.
+
+The new Java sanitizers in foreign.Probe.RootLookalike and axl.lang.Impostor
+return fresh safe actual runtime Typed/Inferred records. Exact javap descriptors
+and generic signatures must identify those records containing String[]. Three
+exact METHOD_RETURN NonNull paths are required: record root, TYPE_ARGUMENT(0)
+array root and TYPE_ARGUMENT(0),ARRAY element. Missing NonNull or added Nullable
+qualifiers fail fixture setup. This prevents a foreign accessor or weaker
+component contract from impersonating the intended same-name root-call control.
+Existing per-field/default/generic metadata checks and old field/box definitions
+remain intact. The new method fixtures necessarily change their containing
+class bytes; prior scenario tuple preservation does not imply unchanged fixture
+class files across historical rounds.
+
+Only exact AXL104 writer refusals satisfy external-JAR UNKNOWN cases; owned
+source retains its existing acceptance. Explicit Nullable writes require exact
+AXL102. Accepted null-filled UNKNOWN source controls store and return safe,
+without unsafe element reads. NN, sanitized and safe-content opaque controls
+read actual stored contents. Every admitted cell executes both flags with
+exact safe output and empty stderr; runtime NPEs and accepted strict negatives
+fail. Root assertions supply no positive component or constructor proof.
+The exact diagnostic matcher, process handling and complete runner/fixture/CLI
+hash guards retain their prior behavior.
+
+The compiler production/test hashes match round 141 exactly, and all 33
+installed CLI files match its immutable candidate. That round's 111-task check
+in 23m49s is historical verification for this same compiler, not a new full
+check in round 142. Other unchanged application/callback/field audits retain
+their historical results as well. This round executes the expanded array audit
+and its own fixture/oracle failure controls without Gradle or network services.
+
+Final root and independent direct Astra replays both passed all 568 builds:
+252 exact refusals (136 AXL102, 116 AXL104) and 316 safe executions, with 632
+flag invocations per replay. The preserved 336 cells retain 148 refusals and
+188 safe executions; the added 232 cells contribute 104 refusals and 128 safe
+executions. All 568 paired outcomes, source trees, generated Java sets and class
+trees match, alongside fixture metadata/classes and all 33 CLI files.
+
+Astra's twenty-five isolated runner controls produced their expected outcomes:
+six valid controls passed, nineteen injected defects failed. Wrong runtime
+record descriptors, missing/wrong generic signatures, missing ARRAY NonNull and
+added Nullable are refused during fixture setup before any Axl build cell.
+Policy inversions, safe-content UNKNOWN admission, wrong diagnostic
+code/subject/message, runtime NPE, zero-exit errors and crashes also fail closed.
+The exact diagnostic/runtime oracles and complete hash guards remain intact.
+
+Strict MkDocs, git diff checks and direct Astra's final completion review cover
+the exact five final runner/fixture/documentation files and fresh replay/guard
+results. Claude Code/local advisor transport remain unavailable; direct Astra
+is the authorized fallback. No material finding remains. No hosted CI result
+or general array/value-flow soundness guarantee is claimed.

@@ -309,7 +309,7 @@ errors, compiler crashes, setup failures and unexpected runtime output fail.
 This selected boundary audit does not cover all nested field contracts or
 establish equivalence between the supplemental checker and NullAway.
 
-## Array-field stores and runtime identities (rounds 133, 138, 140, 141)
+## Array-field stores and runtime identities (rounds 133, 138, 140–142)
 
 ```sh
 python3 audits/array_stores.py --jdk "$JAVA_HOME" \
@@ -317,13 +317,18 @@ python3 audits/array_stores.py --jdk "$JAVA_HOME" \
   --output-dir build/audits/array-stores
 ```
 
-Eighty-four scenarios produce 336 source/JAR and default/supplemental builds.
+142 scenarios produce 568 source/JAR and default/supplemental builds.
 The original twenty-six scenarios remain intact. Thirty-two retain
 runtime identity provenance from round 137, including qualified/unqualified
 `Nulls.box`, `Nulls.typed(...).value()` and `Nulls.inferred(...).value()` with
 unknown, explicitly non-null and explicitly nullable source elements.
 Twenty-six more retain round 139's stable Typed/Inferred wrapper aliases,
 including both spellings and the same four element-contract categories.
+Forty-eight root-assertion scenarios cross Typed/Inferred, `!!`, `Nulls.sure`
+and `Objects.requireNonNull`, receiver/initializer positions and those same
+four categories. Ten further controls retain stacked assertions, resulting
+array aliases, the two-argument Objects message overload, safe reassignment,
+Present and foreign/same-package sanitizers.
 Negative assignments require the specific AXL102 array-field write diagnostic;
 root-null writes have their separate field-root diagnostic. Marked-owner default
 checking may instead emit its precise earlier NullAway array type-mismatch
@@ -353,6 +358,9 @@ execute safe element reads. The asserted-wrapper receiver instead retains
 UNKNOWN evidence after round 141: its safe-content UNKNOWN input requires
 the strict-JAR AXL104, while the owned-source control executes its safe element
 read. Asserting the wrapper root supplies no component proof.
+Foreign and `axl.lang` same-name root sanitizers return fresh safe actual
+Typed/Inferred records. Their callers dereference stored contents, so package
+or method names must not make them transparent root assertions.
 Unknown/bare target contracts and mutable-array alias invariance
 are outside this selected explicit non-null store audit.
 
@@ -364,6 +372,10 @@ the factory's nullable actual type argument and a nested NullMarked owner.
 UNKNOWN source fields must have only their root NonNull annotation, no ARRAY
 annotation, and a NullUnmarked declaration owner. Fixture compilation also uses
 the installed Axl runtime JAR to exercise the actual Typed record accessor.
+The root sanitizers must have exact runtime-record descriptors and generic
+signatures returning String[] inside Typed/Inferred; METHOD_RETURN paths must
+contain exactly the record-root, type-argument array-root and ARRAY element
+NonNull annotations, with no added Nullable qualifiers.
 It retains commands, logs and generated artifacts with fixture/JAR/class hashes.
 Runner, fixture and all CLI file hashes must remain unchanged. Timeouts, setup
 failures, unrelated/unformatted diagnostics, compiler crash markers, errors

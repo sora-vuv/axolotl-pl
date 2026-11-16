@@ -1,6 +1,7 @@
 package foreign;
 import org.jspecify.annotations.*;
 import axl.lang.Nulls.Typed;
+import axl.lang.Nulls.Inferred;
 @NullUnmarked public class Probe<T extends @Nullable Object> {
  public static @NonNull String @NonNull [] strict = new String[]{"safe"};
  public static @NonNull String @NonNull [] source = new String[]{"safe"};
@@ -32,6 +33,14 @@ import axl.lang.Nulls.Typed;
  public static class RuntimeLookalike {
   public static @NonNull Typed<@NonNull String @NonNull []> typed(String[] ignored) {
    return axl.lang.Nulls.typed(new String[]{"safe"});
+  }
+ }
+ public static class RootLookalike {
+  public static @NonNull Typed<@NonNull String @NonNull []> requireNonNull(Typed<?> ignored) {
+   return axl.lang.Nulls.typed(new String[]{"safe"});
+  }
+  public static @NonNull Inferred<@NonNull String @NonNull []> sure(Inferred<?> ignored) {
+   return axl.lang.Nulls.inferred(new String[]{"safe"});
   }
  }
  @NullMarked public static class Marked {

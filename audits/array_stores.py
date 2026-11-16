@@ -83,6 +83,36 @@ CASES += [
     ('identity_wrapper_asserted', 'val w = Nulls.typed(Probe.unknownSafe!!); Probe.strict = w!!.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'jar_unknown'),
     ('identity_wrapper_present', 'val w = Nulls.present(Probe.unknownSafe!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
 ]
+
+
+def root_assertion(kind, value):
+    return {'bang': f'({value})!!', 'sure': f'Nulls.sure({value})',
+            'objects': f'java.util.Objects.requireNonNull({value})'}[kind]
+
+
+for identity in ('typed', 'inferred'):
+    for assertion in ('bang', 'sure', 'objects'):
+        for position in ('receiver', 'initializer'):
+            for source, expectation in (('unknown', 'jar_unknown'), ('unknownSafe', 'jar_unknown'),
+                                        ('source', 'ok'), ('nullable', 'array_error')):
+                factory = f'Nulls.{identity}(Probe.{source}!!)'
+                initializer = root_assertion(assertion, factory) if position == 'initializer' else factory
+                receiver = root_assertion(assertion, 'w') if position == 'receiver' else 'w'
+                result = 'Arrays.asList(Probe.strict!!).get(0).trim()' if source == 'source' else '"safe"'
+                CASES.append((f'identity_assert_{identity}_{assertion}_{position}_{source}',
+                              f'val w = {initializer}; Probe.strict = {receiver}.value()!!; return {result}', expectation))
+CASES += [
+    ('identity_assert_typed_chain', 'val a = Nulls.typed(Probe.unknown!!); val b = Nulls.sure(a); Probe.strict = java.util.Objects.requireNonNull(b).value()!!; return "safe"', 'jar_unknown'),
+    ('identity_assert_inferred_chain', 'val a = Nulls.inferred(Probe.unknown!!); val b = Nulls.sure(a); Probe.strict = java.util.Objects.requireNonNull(b).value()!!; return "safe"', 'jar_unknown'),
+    ('identity_assert_array_alias', 'val w = Nulls.typed(Probe.unknown!!); val xs = w!!.value()!!; Probe.strict = xs; return "safe"', 'jar_unknown'),
+    ('identity_assert_message_initializer', 'val w = java.util.Objects.requireNonNull(Nulls.typed(Probe.unknown!!), "wrapper"); Probe.strict = w.value()!!; return "safe"', 'jar_unknown'),
+    ('identity_assert_foreign_require', 'val w = Nulls.typed(Probe.unknown!!); Probe.strict = Probe.RootLookalike.requireNonNull(w).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_assert_foreign_sure', 'val w = Nulls.inferred(Probe.unknown!!); Probe.strict = Probe.RootLookalike.sure(w).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_assert_package_require', 'val w = Nulls.typed(Probe.unknown!!); Probe.strict = axl.lang.Impostor.requireNonNull(w).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_assert_package_sure', 'val w = Nulls.inferred(Probe.unknown!!); Probe.strict = axl.lang.Impostor.sure(w).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_assert_reassigned', 'var w = Nulls.typed(Probe.unknown!!); w = Nulls.typed(Probe.source!!); Probe.strict = w!!.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_assert_present', 'val w = Nulls.present(Probe.unknownSafe!!); Probe.strict = w!!.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+]
 NULLNESS = {'AXL102', 'AXL104'}
 ERROR_LINE = re.compile(r'^.*: error:.*\[(AXL\d+)\]\s*$', re.MULTILINE)
 
@@ -143,6 +173,34 @@ def field_metadata(javap_text, expected_fields):
         observed[field] = annotations
         if sorted(annotations) != sorted(expected):
             raise RuntimeError(f'Unexpected FIELD annotation paths for {field}: {annotations}')
+    return observed
+
+
+def sanitizer_metadata(javap_text):
+    observed = {}
+    for method, wrapper in (('requireNonNull', 'Typed'), ('sure', 'Inferred')):
+        block = re.search(r'^  public static [^\n]*\b' + method
+                          + r'\([^\n]*\);\n(.*?)(?=^  (?:public|private|protected)|^})',
+                          javap_text, re.MULTILINE | re.DOTALL)
+        if not block:
+            raise RuntimeError(f'Missing root sanitizer: {method}')
+        record = f'Laxl/lang/Nulls${wrapper}'
+        descriptor = re.search(r'^\s+descriptor: ([^\n]+)$', block[1], re.MULTILINE)
+        signature = re.search(r'Signature: #\d+\s+// ([^\n]+)', block[1])
+        expected_descriptor = f'({record};){record};'
+        expected_signature = f'({record}<*>;){record}<[Ljava/lang/String;>;'
+        if not descriptor or descriptor[1] != expected_descriptor:
+            raise RuntimeError(f'Unexpected runtime wrapper descriptor for {method}')
+        if not signature or signature[1] != expected_signature:
+            raise RuntimeError(f'Unexpected runtime wrapper generic signature for {method}')
+        annotations = re.findall(
+            r'\d+: #\d+\(\): METHOD_RETURN(?:, location=\[([^\]]+)\])?\n'
+            r'\s+org\.jspecify\.annotations\.(NonNull|Nullable)', block[1])
+        expected = [('', 'NonNull'), ('TYPE_ARGUMENT(0)', 'NonNull'),
+                    ('TYPE_ARGUMENT(0), ARRAY', 'NonNull')]
+        if sorted(annotations) != sorted(expected):
+            raise RuntimeError(f'Unexpected runtime wrapper return qualifiers for {method}: {annotations}')
+        observed[method] = {'descriptor': descriptor[1], 'signature': signature[1], 'annotations': annotations}
     return observed
 
 
@@ -248,6 +306,12 @@ def main():
             'maybe': [('', 'NonNull'), ('ARRAY', 'Nullable')],
         }
         evidence['field_metadata'] = field_metadata(metadata.stdout, expected_fields)
+        evidence['root_sanitizer_metadata'] = {}
+        for index, owner in enumerate(('foreign.Probe$RootLookalike', 'axl.lang.Impostor')):
+            details = execute([javap, '-v', '-p', '-classpath', api_jar, owner],
+                              output/f'javap-root-sanitizer-{index}.log', 'javap-root-sanitizer')
+            require_success(details, 'Root sanitizer metadata inspection')
+            evidence['root_sanitizer_metadata'][owner] = sanitizer_metadata(details.stdout)
         if not re.search(r'RuntimeVisibleAnnotations:\n\s+\d+: #\d+\(\)\n'
                          r'\s+org\.jspecify\.annotations\.NullUnmarked', metadata.stdout):
             raise RuntimeError('Missing NullUnmarked fixture owner annotation')
