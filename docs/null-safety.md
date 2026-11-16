@@ -150,12 +150,17 @@ no positive constructor-binding proof. Only the matched declarations and
 factory/accessor pairs are recognized. The writer also follows stable inferred
 local aliases of Typed/Inferred wrappers back to that exact factory, retaining
 the same negative evidence through chains of wrapper and array aliases.
-Reassigned wrappers, asserted wrapper receivers, constructors and arbitrary
-wrapper-producing calls retain their prior paths; this trace does not infer
+Known root assertions (`!!`, `Nulls.sure` and `Objects.requireNonNull`) on
+wrapper receivers or initializers preserve that UNKNOWN evidence: they check
+the wrapper reference, not its array elements. Reassigned wrappers,
+constructors and arbitrary wrapper-producing calls retain their prior paths;
+this trace does not infer
 contracts from names or casts. See the
 [identity-provenance audit](audits.md#round-137-explicit-runtime-identity-provenance-for-array-writes).
 The [wrapper-alias audit](audits.md#round-139-stable-runtime-wrapper-alias-provenance)
 records the selected extension and its remaining boundaries.
+The [asserted-wrapper audit](audits.md#round-141-root-assertions-preserve-wrapper-array-provenance)
+records the root-assertion extension and exact declaration controls.
 
 A bare class-owned `T[]` field can also require non-null elements when its
 receiver comes from a constructor with an explicitly written non-null type

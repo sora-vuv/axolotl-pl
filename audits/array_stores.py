@@ -80,7 +80,7 @@ CASES += [
     ('identity_wrapper_nested', 'val w = Nulls.typed(Probe.unknown!!); val v = Nulls.inferred(w.value()!!); Probe.strict = v.value()!!; return "safe"', 'jar_unknown'),
     ('identity_wrapper_foreign_factory', 'val w = Probe.RuntimeLookalike.typed(Probe.unknown!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
     ('identity_wrapper_reassigned', 'var w = Nulls.typed(Probe.unknown!!); w = Nulls.typed(Probe.source!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
-    ('identity_wrapper_asserted', 'val w = Nulls.typed(Probe.unknownSafe!!); Probe.strict = w!!.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_wrapper_asserted', 'val w = Nulls.typed(Probe.unknownSafe!!); Probe.strict = w!!.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'jar_unknown'),
     ('identity_wrapper_present', 'val w = Nulls.present(Probe.unknownSafe!!); Probe.strict = w.value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
 ]
 NULLNESS = {'AXL102', 'AXL104'}

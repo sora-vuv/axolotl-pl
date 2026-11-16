@@ -5309,6 +5309,10 @@ final class NullChecker implements TaskListener {
         private ExpressionTree arrayWrapperInput(ExpressionTree expression, String factoryName, Set<Element> seen) {
             ExpressionTree receiver = expression;
             while (receiver instanceof ParenthesizedTree parenthesized) { receiver = parenthesized.getExpression(); }
+            if (receiver instanceof MethodInvocationTree call && !call.getArguments().isEmpty()
+                    && element(call.getMethodSelect()) instanceof ExecutableElement method && isRequireNonNull(method)) {
+                return arrayWrapperInput(call.getArguments().getFirst(), factoryName, seen);
+            }
             if (receiver instanceof IdentifierTree) {
                 Element local = element(receiver);
                 if (inferredLocals.contains(local) && !reassigned.contains(local)

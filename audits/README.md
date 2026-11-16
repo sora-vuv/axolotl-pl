@@ -309,7 +309,7 @@ errors, compiler crashes, setup failures and unexpected runtime output fail.
 This selected boundary audit does not cover all nested field contracts or
 establish equivalence between the supplemental checker and NullAway.
 
-## Array-field stores and runtime identities (rounds 133, 138, 140)
+## Array-field stores and runtime identities (rounds 133, 138, 140, 141)
 
 ```sh
 python3 audits/array_stores.py --jdk "$JAVA_HOME" \
@@ -348,9 +348,11 @@ non-null contents, checking that names/package alone do not imply identity.
 Wrapper controls cover chained aliases, wrapper-to-array aliases, stable var,
 parentheses and nested wrappers. A foreign factory returning the actual runtime
 Typed record must remain a safe sanitizer after aliasing. Reassignment to a
-known safe wrapper, an asserted wrapper receiver and a Present wrapper retain
-their existing paths and execute safe element reads; the latter two use
-safe-content UNKNOWN inputs rather than claiming new component proof.
+known safe wrapper and a Present wrapper retain their existing paths and
+execute safe element reads. The asserted-wrapper receiver instead retains
+UNKNOWN evidence after round 141: its safe-content UNKNOWN input requires
+the strict-JAR AXL104, while the owned-source control executes its safe element
+read. Asserting the wrapper root supplies no component proof.
 Unknown/bare target contracts and mutable-array alias invariance
 are outside this selected explicit non-null store audit.
 

@@ -4539,3 +4539,96 @@ Direct Astra's completion review covers the exact final three runner/documentati
 files and complete installed identity. Claude Code/local advisor transport remain
 unavailable; direct Astra is the authorized fallback. No hosted CI result or
 general array/value-flow soundness guarantee is claimed.
+
+## Round 141: root assertions preserve wrapper array provenance
+
+A root assertion checks the wrapper object, not the array elements in that
+record. The writer-local negative UNKNOWN trace now follows exactly resolved
+java.util.Objects.requireNonNull and axl.lang.Nulls.sure (the runtime operation
+used by !!) through the first argument of a wrapper receiver or initializer.
+Both preserve the argument reference. The existing exact Typed/Inferred
+accessor and matching typed/inferred factory checks, array operand/result gates,
+stable inferred aliases, reassignment exclusion and shared cycle guard remain.
+Only parentheses and these known root operations are transparent; global
+unwrap, shapes, reads, callback contracts and constructor-positive authority
+are unchanged. Arbitrary or same-name calls remain opaque, as do reassigned
+wrappers, Present, constructors and conditional wrapper origins.
+
+The tracked matrix adds 63 scenarios (252 source/JAR × default/supplemental
+builds): typed/inferred, !!/sure/Objects root assertions, receiver and initializer
+positions, UNKNOWN null-filled/safe contents, explicit NN/Nullable, the two-argument
+Objects message overload, stacked assertions and resulting array aliases,
+qualified factories, covariance, marked defaults, trust/class-directory/relaxed
+boundaries, and actual foreign same-name requireNonNull/sure sanitizers returning
+fresh safe runtime records. Every accepted cell executes both flag values.
+Two earlier asserted-receiver safe-content controls intentionally change to
+strict-JAR UNKNOWN refusal. The retained standalone runner changes only the
+corresponding asserted-receiver case policy: it remains 84 scenarios/336 builds,
+now expecting 148 strict refusals and 188 safe executions. Safe runtime contents
+are distinguished from a declared component nullness contract.
+
+The new matrix, stable-wrapper matrix and direct-identity matrix passed together:
+620 builds, three JUnit tests, zero failures/errors, full focused invocation
+2m1s. The known Nullable and explicit NN paths remain distinct from UNKNOWN;
+foreign requireNonNull/sure sanitizers really dereference their fresh safe array
+contents after writing, rather than succeeding only by avoiding the value.
+
+The exact final production/test sources passed the full 111-task check in
+23m49s (42 executed, 69 up-to-date). All thirteen backend suites have zero
+failures/errors, including 87 AxlBuildTest, 763 Conformance, two ClassfileTypes
+and eleven JavacClasses tests. Bootstrap/fixpoint, self-host, IDE/LSP, Gradle
+functional integration, Maven and all configured corpus ports passed. All
+69 module test XML suites have zero failures/errors. Serial installDist passed;
+all 33 installed CLI files match immutable round141-cli-v1-candidate by SHA-256.
+
+Independent direct Astra's primary 204-cell pair passes: baseline eight
+refusals, eighty-four safe executions and 112 caught NPE observations become
+fifty-eight refusals, eighty safe executions and sixty-six caught NPEs. Exactly
+fifty intended strict-JAR writes change: forty-six demonstrated NPE admissions
+close and four runtime-safe UNKNOWN writes refuse for missing component
+contracts. There is no unrelated outcome or diagnostic change. All 204
+generated Java sets and separately compiled fixture classes match; only the
+compiler-javac JAR differs across the complete 33-file distributions.
+
+An advisor-only orchestration script initially shadowed Python's stdlib queue
+module before any candidate cells executed. Renaming that script corrected the
+setup; the aborted setup artifacts are retained and excluded from nullness and
+runtime outcome counts. Production code and frozen fixture/case inputs were
+unchanged by that correction.
+
+All retained audits passed on that immutable candidate: eight applications,
+424 typed-callback inputs, field contracts (104: fifty safe, fifty strict,
+four conservative), direct callbacks (28: six safe, sixteen strict, six
+conservative), wildcard callbacks (36: nineteen safe, three recognized result
+refusals, eight prior input refusals, six external unchecked-contract NPE
+observations) and array stores (336: 188 safe, 148 strict; 88 exact AXL102 and
+sixty exact AXL104). Each accepted array-store cell executes both flag values
+with exact safe output and empty stderr; runtime NPEs fail that runner.
+
+The complete independent aggregate pairs 276 cells: baseline twenty-eight
+refusals, 132 safe executions and 116 caught NPE observations become seventy-eight
+refusals, 128 safe executions and seventy unchanged caught NPEs. The fifty
+intended changes are confined to the primary strict-JAR matrix described above.
+Forty-eight constructor-authority cells retain twenty refusals and twenty-eight
+safe executions. Sixteen same-package axl.lang.Impostor sure/requireNonNull
+sanitizer cells remain safe, proving that a matching package and method name
+alone do not imply root identity. Eight fresh real Kotlin JAR cells retain four
+safe executions and four NPE observations under the explicit existing Kotlin
+metadata exclusion. All 276 generated Java sets and separately compiled fixture
+classes match; all eleven frozen advisor fixture/runner artifacts remain unchanged.
+
+The advisor's first aggregate comparator incorrectly expected new Kotlin
+refusals. Its expectation was corrected to the already documented Java-only
+scope and the existing explicit kotlin.Metadata exclusion in
+PlatformValues.untrustedArrayComponents. The initial failed comparison and the
+correction are retained; no fixture, execution result, production or test code
+changed. The corrected comparison has no faults. The seventy remaining NPE
+observations are documented unchanged boundaries, not new safe-control successes.
+
+Strict MkDocs, git diff checks and direct Astra's final completion review cover
+the exact six final production/test/audit/documentation files, 620 focused builds,
+276 independent paired cells, terminal full check, retained audits and complete
+33-file installed identity. Claude Code/local advisor transport remain unavailable;
+direct Astra is the authorized fallback. No material finding remains within
+this root-asserted wrapper writer provenance scope. No hosted CI result or
+general array/value-flow soundness guarantee is claimed.
