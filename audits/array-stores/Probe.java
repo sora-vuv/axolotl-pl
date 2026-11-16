@@ -1,8 +1,11 @@
 package foreign;
 import org.jspecify.annotations.*;
+import axl.lang.Nulls.Typed;
 @NullUnmarked public class Probe<T extends @Nullable Object> {
  public static @NonNull String @NonNull [] strict = new String[]{"safe"};
  public static @NonNull String @NonNull [] source = new String[]{"safe"};
+ public static String @NonNull [] unknown = new String[]{null};
+ public static String @NonNull [] unknownSafe = new String[]{"safe"};
  public static @Nullable String @NonNull [] nullable = new String[]{null};
  public static @Nullable String @NonNull [] nullableSource = new String[]{null};
  public static @NonNull String @Nullable [] nullableRoot = new String[]{"safe"};
@@ -24,6 +27,13 @@ import org.jspecify.annotations.*;
  public @Nullable T @NonNull [] maybe;
  public Probe(@NonNull T[] safe, @Nullable T[] nullable) { item = safe; maybe = nullable; }
  public static @NonNull Probe<@Nullable String> box() { return new Probe<>(new String[]{"safe"}, new String[]{null}); }
+ @NullMarked public static class Validated { public String[] value() { return new String[]{"safe"}; } }
+ public static @NonNull Validated typed(String[] ignored) { return new Validated(); }
+ public static class RuntimeLookalike {
+  public static @NonNull Typed<@NonNull String @NonNull []> typed(String[] ignored) {
+   return axl.lang.Nulls.typed(new String[]{"safe"});
+  }
+ }
  @NullMarked public static class Marked {
   public @NonNull String[] item = new String[]{"safe"};
   public @Nullable String[] maybe = new String[]{null};

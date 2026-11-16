@@ -309,7 +309,7 @@ errors, compiler crashes, setup failures and unexpected runtime output fail.
 This selected boundary audit does not cover all nested field contracts or
 establish equivalence between the supplemental checker and NullAway.
 
-## Explicit array-field stores (round 133)
+## Array-field stores and runtime identities (rounds 133, 138)
 
 ```sh
 python3 audits/array_stores.py --jdk "$JAVA_HOME" \
@@ -317,19 +317,33 @@ python3 audits/array_stores.py --jdk "$JAVA_HOME" \
   --output-dir build/audits/array-stores
 ```
 
-Twenty-six scenarios produce 104 source/JAR and default/supplemental builds.
+Fifty-eight scenarios produce 232 source/JAR and default/supplemental builds.
+The original twenty-six scenarios remain intact. The added thirty-two retain
+runtime identity provenance from round 137, including qualified/unqualified
+`Nulls.box`, `Nulls.typed(...).value()` and `Nulls.inferred(...).value()` with
+unknown, explicitly non-null and explicitly nullable source elements.
 Negative assignments require the specific AXL102 array-field write diagnostic;
 root-null writes have their separate field-root diagnostic. Marked-owner default
 checking may instead emit its precise earlier NullAway array type-mismatch
 message. Every error line must match the case's permitted category. Accepted
 strict negatives always fail the audit, even if execution would succeed.
+UNKNOWN elements instead require the exact writer-local AXL104 diagnostic for
+strict external JARs; owned Java sources retain their existing acceptance.
+Both null-filled and safe-content UNKNOWN arrays exercise this contract rule.
+Accepted null-filled owned-source controls return `safe` after the write;
+they make no claim that dereferencing their elements would be safe.
 
 Safe controls cover nullable targets, Nullable-over-NonNull priority, generic
 T[] with a nullable actual T, marked owners, target-directed array covariance,
 multidimensional reference and primitive rows, and primitive annotation misuse.
 Every accepted cell runs both flag values, requiring exact `safe` output twice
 and empty stderr. Runtime exceptions never count as successful observations in
-this runner. Unknown/bare target contracts and mutable-array alias invariance
+this runner. Added controls cover array-result aliases, parenthesized and nested
+identities, target-directed depth, a nullable destination, and three sanitizers:
+a foreign accessor, a foreign factory returning the actual runtime Typed record,
+and an `axl.lang` box lookalike. The sanitizers produce and dereference fresh
+non-null contents, checking that names/package alone do not imply identity.
+Unknown/bare target contracts and mutable-array alias invariance
 are outside this selected explicit non-null store audit.
 
 The Python 3.10+ runner needs a full JDK 21 or newer, one JSpecify JAR in an
@@ -337,6 +351,9 @@ installed CLI and a new output directory. It invokes no Gradle or network
 service. It separately compiles the annotated fixture JAR and verifies exact
 per-field root/ARRAY paths, including two array levels and generic T[] signatures,
 the factory's nullable actual type argument and a nested NullMarked owner.
+UNKNOWN source fields must have only their root NonNull annotation, no ARRAY
+annotation, and a NullUnmarked declaration owner. Fixture compilation also uses
+the installed Axl runtime JAR to exercise the actual Typed record accessor.
 It retains commands, logs and generated artifacts with fixture/JAR/class hashes.
 Runner, fixture and all CLI file hashes must remain unchanged. Timeouts, setup
 failures, unrelated/unformatted diagnostics, compiler crash markers, errors

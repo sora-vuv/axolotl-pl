@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit explicit Java array-field stores with source/JAR and both checking modes."""
+"""Audit Java array-field stores and runtime identities in source/JAR checking modes."""
 import argparse
 import hashlib
 import json
@@ -39,6 +39,28 @@ CASES = [
     ('primitive_row_safe', 'Probe.strictInts = Probe.sourceInts!!; return if (Probe.strictInts!!.length == 1) "safe" else "bad"', 'ok'),
     ('primitive_nullable_row', 'Probe.nullableIntTarget = Probe.nullableIntSource!!; return if (Probe.nullableIntTarget!!.length == 1) "safe" else "bad"', 'ok'),
 ]
+# Preserve the original explicit-Nullable matrix above. UNKNOWN refusal is a
+# strict external-JAR policy, not a claim about runtime contents or owned code.
+for identity in ('typed', 'inferred', 'box'):
+    for spelling in ('Nulls', 'axl.lang.Nulls'):
+        for source, expectation in (('unknown', 'jar_unknown'), ('unknownSafe', 'jar_unknown'),
+                                    ('source', 'ok'), ('nullable', 'array_error')):
+            value = f'{spelling}.{identity}(Probe.{source}!!)'
+            if identity != 'box':
+                value += '.value()'
+            result = 'Arrays.asList(Probe.strict!!).get(0).trim()' if source == 'source' else '"safe"'
+            CASES.append((f'identity_{identity}_{spelling.replace(".", "_")}_{source}',
+                          f'Probe.strict = {value}!!; return {result}', expectation))
+CASES += [
+    ('identity_array_alias', 'val xs = Nulls.typed(Probe.unknown!!).value()!!; Probe.strict = xs; return "safe"', 'jar_unknown'),
+    ('identity_parenthesized', 'Probe.strict = (Nulls.inferred(Probe.unknown!!)).value()!!; return "safe"', 'jar_unknown'),
+    ('identity_nested', 'Probe.strict = Nulls.box(Nulls.typed(Probe.unknown!!).value()!!)!!; return "safe"', 'jar_unknown'),
+    ('identity_depth_stop', 'Probe.objects = Nulls.box(Probe.deepSource!!)!!; return if (Arrays.asList(Probe.objects!!).get(0)!!.getClass().isArray()) "safe" else "bad"', 'ok'),
+    ('identity_nullable_target', 'Probe.nullable = Nulls.typed(Probe.unknown!!).value()!!; return Arrays.asList(Probe.nullable!!).get(0)?.trim() ?: "safe"', 'ok'),
+    ('identity_foreign_accessor', 'Probe.strict = Probe.typed(Probe.unknown!!).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_foreign_factory', 'Probe.strict = Probe.RuntimeLookalike.typed(Probe.unknown!!).value()!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+    ('identity_package_impostor', 'Probe.strict = axl.lang.Impostor.box(Probe.unknown!!)!!; return Arrays.asList(Probe.strict!!).get(0).trim()', 'ok'),
+]
 NULLNESS = {'AXL102', 'AXL104'}
 ERROR_LINE = re.compile(r'^.*: error:.*\[(AXL\d+)\]\s*$', re.MULTILINE)
 
@@ -53,13 +75,23 @@ def hashes(root):
 
 
 def expected_error(name, mode, line):
-    if '[AXL102]' not in line:
+    expectation = next(policy for case, _, policy in CASES if case == name)
+    diagnostic = re.search(r'(?:^|\s)error:\s*(.*?)\s*\[(AXL\d+)\]\s*$', line)
+    if not diagnostic:
+        return False
+    message, code = diagnostic.groups()
+    if expectation == 'jar_unknown':
+        return (code == 'AXL104' and message ==
+                'an array element comes from Java code without nullness annotations, but Java field `strict` '
+                'requires a non-null element at this array level')
+    if code != 'AXL102':
         return False
     if name == 'root_null_bad':
-        return ('the value is `null`, but Java field `strict` requires a non-null value' in line)
+        return message == ('the value is `null`, but Java field `strict` requires a non-null value; '
+                           'use `?.`, `?:`, a null check or `!!`')
     if name == 'marked_bad' and mode == 'default':
         # NullAway can reject this write before the supplemental checker runs.
-        if 'type mismatch: expected `String []`, found `String? []`' in line:
+        if message == 'type mismatch: expected `String []`, found `String? []`':
             return True
     targets = {
         'static_bad': 'strict', 'alias_bad': 'strict', 'conditional_bad': 'strict',
@@ -68,9 +100,11 @@ def expected_error(name, mode, line):
         'generic_bad': 'item', 'marked_bad': 'item',
         'conflicting_source_bad': 'strict', 'primitive_row_bad': 'strictInts',
     }
-    return name in targets and (
+    if name.startswith('identity_') and expectation == 'array_error':
+        targets[name] = 'strict'
+    return name in targets and message == (
         f'an array element may be null, but Java field `{targets[name]}` '
-        'requires a non-null element at this array level' in line)
+        'requires a non-null element at this array level')
 
 
 def field_metadata(javap_text, expected_fields):
@@ -134,6 +168,11 @@ def main():
         evidence['fixture_sha256'] = hashes(fixtures)
         evidence['runner_sha256'] = digest(Path(__file__).resolve())
         evidence['cli_sha256'] = hashes(cli)
+        if len({name for name, _, _ in CASES}) != len(CASES):
+            raise RuntimeError('Duplicate audit case name')
+        if any(policy not in {'ok', 'array_error', 'marked_error', 'root_error', 'jar_unknown'}
+               for _, _, policy in CASES):
+            raise RuntimeError('Unknown audit expectation')
         suffix = '.exe' if os.name == 'nt' else ''
         java, javac, jar, javap = [jdk/'bin'/(name + suffix) for name in ('java', 'javac', 'jar', 'javap')]
         launcher = cli/'bin'/('axl.bat' if os.name == 'nt' else 'axl')
@@ -143,11 +182,15 @@ def main():
         jspecify = sorted((cli/'lib').glob('jspecify-*.jar'))
         if len(jspecify) != 1:
             raise RuntimeError(f'Expected one JSpecify jar in {cli / "lib"}, found {len(jspecify)}')
+        runtime_jars = sorted((cli/'lib').glob('axl-runtime-*.jar'))
+        if len(runtime_jars) != 1:
+            raise RuntimeError('Expected one Axl runtime jar')
+        fixture_cp = os.pathsep.join(map(str, [jspecify[0], runtime_jars[0]]))
         require_success(execute([java, '-version'], output/'jdk.log', 'jdk'), 'JDK identity')
         library = output/'library'
         library.mkdir()
-        require_success(execute([javac, '--release', '21', '-proc:none', '-cp', jspecify[0],
-                                 '-d', library, fixtures/'Probe.java'], output/'library-javac.log',
+        require_success(execute([javac, '--release', '21', '-proc:none', '-cp', fixture_cp,
+                                 '-d', library, fixtures/'Probe.java', fixtures/'axl/lang/Impostor.java'], output/'library-javac.log',
                                 'library-javac'), 'Java fixture compilation')
         api_jar = output/'probe.jar'
         require_success(execute([jar, '--create', '--file', api_jar, '-C', library, '.'],
@@ -160,6 +203,8 @@ def main():
         expected_fields = {
             'strict': [('', 'NonNull'), ('ARRAY', 'NonNull')],
             'source': [('', 'NonNull'), ('ARRAY', 'NonNull')],
+            'unknown': [('', 'NonNull')],
+            'unknownSafe': [('', 'NonNull')],
             'nullable': [('', 'NonNull'), ('ARRAY', 'Nullable')],
             'nullableSource': [('', 'NonNull'), ('ARRAY', 'Nullable')],
             'nullableRoot': [('', 'Nullable'), ('ARRAY', 'NonNull')],
@@ -181,6 +226,9 @@ def main():
             'maybe': [('', 'NonNull'), ('ARRAY', 'Nullable')],
         }
         evidence['field_metadata'] = field_metadata(metadata.stdout, expected_fields)
+        if not re.search(r'RuntimeVisibleAnnotations:\n\s+\d+: #\d+\(\)\n'
+                         r'\s+org\.jspecify\.annotations\.NullUnmarked', metadata.stdout):
+            raise RuntimeError('Missing NullUnmarked fixture owner annotation')
         marked = execute([javap, '-v', '-p', '-classpath', api_jar, 'foreign.Probe$Marked'],
                          output/'javap-marked.log', 'javap-marked')
         require_success(marked, 'Marked field metadata inspection')
@@ -208,14 +256,17 @@ def main():
                     src = work/'src'
                     (src/'app').mkdir(parents=True)
                     (src/'app'/'Main.axl').write_text(
-                        'package app\nimport foreign.Probe\nimport java.util.Arrays\nfn value(flag: Boolean) -> String {\n'
+                        'package app\nimport foreign.Probe\nimport java.util.Arrays\nimport axl.lang.Nulls\nfn value(flag: Boolean) -> String {\n'
                         f'    {body}\n}}\n', encoding='utf-8')
                     if not binary:
                         (src/'foreign').mkdir()
                         shutil.copyfile(fixtures/'Probe.java', src/'foreign'/'Probe.java')
-                    negative = expectation != 'ok'
+                        (src/'axl/lang').mkdir(parents=True)
+                        shutil.copyfile(fixtures/'axl/lang/Impostor.java', src/'axl/lang/Impostor.java')
+                    negative = binary if expectation == 'jar_unknown' else expectation != 'ok'
                     policy = 'must_reject' if negative else 'must_accept'
-                    cell = {'case': name, 'binary': binary, 'mode': mode, 'policy': policy}
+                    cell = {'case': name, 'binary': binary, 'mode': mode, 'policy': policy,
+                            'expectation': expectation}
                     evidence['cells'].append(cell)
                     command = [launcher, '--no-daemon', 'build', src, '-d', work/'classes', '-s', work/'generated']
                     if binary:

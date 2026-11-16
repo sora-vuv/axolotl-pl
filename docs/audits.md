@@ -4347,3 +4347,68 @@ production, test and two documentation files, full check and retained audits.
 Claude Code and the local advisor transport remain unavailable; direct Astra
 is the authorized fallback. No hosted CI result or general array/value-flow
 soundness claim is made.
+
+## Round 138: retained runtime array-identity audit
+
+The standalone array-store audit now retains round 137's runtime identity
+boundary. Its original twenty-six scenarios remain intact. Thirty-two added
+scenarios bring the matrix to 58 cases and 232 source/JAR ×
+default/supplemental builds: typed/inferred/box, qualified and unqualified,
+each with UNKNOWN null-filled, UNKNOWN safe-content, explicit NonNull and
+explicit Nullable elements; plus array-result aliases, parentheses, nested
+identities, covariance depth, nullable destinations and three sanitizers.
+
+UNKNOWN components require the exact writer-local AXL104 for external JARs;
+owned-source acceptance remains deliberate. Accepted null-filled source
+controls only store the array and return safe: this audit does not claim their
+subsequent element reads would be safe. Explicit Nullable writes require the
+precise AXL102; known NonNull and sanitizer controls dereference their stored
+contents. Every admitted cell executes both flag values with exact safe output
+and empty stderr. An accepted strict negative always fails, even if runtime
+contents happen to be safe. Runtime NPEs are failures, never expected outcomes.
+
+The Java fixture now includes root-only NonNull UNKNOWN fields and sanitizers
+with a foreign accessor, a foreign factory returning the actual runtime Typed
+record, and an axl.lang.Impostor.box. The latter two isolate exact factory
+owner identity from matching accessor and package/name. The fixture is compiled
+into an actual JAR using the installed runtime; javap checks UNKNOWN fields
+have no ARRAY annotations and the declaration has qualified NullUnmarked,
+alongside all retained per-field paths, generic signatures and marked-owner
+checks. Runner, fixture and all CLI file hashes must remain stable throughout.
+
+Astra's initial review identified substring diagnostic matching as a potential
+false positive. The runner now parses the terminal diagnostic code and compares
+the whole substantive message, including the exact field, for both new and
+legacy expectations. The two initial full replays were intentionally stopped
+before this revision and are retained as interrupted, not passing evidence.
+The advisor's initial JRE-only setup attempt also failed before compiling any
+fixture and is excluded from validation counts.
+The first exact-message revision then exposed four root-null oracle failures:
+the existing diagnostic includes a recovery-hint suffix, omitted from the
+expected string. Both replays were stopped again; the runner was corrected to
+match the complete existing message. Replaying all previous round 137 rejection
+messages confirmed that only these four root-null cells needed this adjustment.
+These interrupted runs are not counted as final passes.
+
+Final v3 replay and independent direct Astra replay both passed all 232 builds:
+102 strict refusals (72 exact AXL102, 30 exact AXL104) and 130 safe executions,
+with 260 flag invocations per replay. The original 104 cells retain their
+48-refusal/56-safe split. Astra's 25 isolated runner controls passed their
+expected outcomes: four valid controls accepted and twenty-one deliberately
+invalid controls rejected, including wrong code/subject, embedded diagnostic
+codes, extra message text, malformed/unrelated errors, exit-zero errors, crashes,
+timeouts, NPE/stderr, invalid policies, duplicate names and unexpected ARRAY
+metadata. Three additional isolated runner/fixture/CLI mutations were refused
+by the retained hash guards. Full root-null messages pass; truncated or modified
+recovery hints fail. No material finding remains after the oracle corrections.
+
+The complete 33-file installed CLI, immutable round 137 candidate and both
+replay manifests are identical. Compiler production sources and tracked compiler
+tests are unchanged: round 137's successful 111-task check in 17m47s is historical
+evidence for that exact compiler, not a new round 138 full check. This round
+runs the expanded audit twice and checks its own failure handling; unchanged
+application/callback/field audit results remain historical as well. Strict
+MkDocs, git diff checks and direct Astra's final completion review cover the
+exact five final audit/fixture/documentation files. Claude Code/local advisor
+transport remain unavailable; direct Astra is the authorized fallback. No
+hosted CI result or general array/value-flow soundness guarantee is claimed.
