@@ -67,7 +67,8 @@ import static app.Views.view;
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<String>unwrap($t1));
         }
-        final List<String> titles = $p1;
+        final java.util.List<String> $p2 = java.util.Collections.unmodifiableList($p1);
+        final List<String> titles = $p2;
         return new Ok<>(titles);
     }
     public static void main(String[] args) {

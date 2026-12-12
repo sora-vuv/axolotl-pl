@@ -2011,7 +2011,7 @@ import org.axl.compiler.check.Whens;
             final var chain = flattened(e);
             withCopiesOf(line, Captures.inStatementChain(chain, analysis), () -> safeChainStatement(line, chain));
         } else if (Lifts.needed(e)) {
-            withCopies(line, e, () -> liftedStatement(line, e, lifted(line, e)));
+            withCopies(line, e, () -> liftedStatement(line, e));
         } else {
             withCopies(line, e, () -> em.line(line, expr(e) + ";"));
         }
@@ -2744,7 +2744,8 @@ import org.axl.compiler.check.Whens;
         smart = outer;
     }
     /** What is left of a lifted statement may not be a Java statement: `$p1`, `$t1 + 1`, `(f())`. */
-    private void liftedStatement(int line, Expr rest, Lifted left) {
+    private void liftedStatement(int line, Expr rest) {
+        final var left = (rest instanceof Expr.Pipe rest$1 ? pipeLifted(line, rest$1, true) : lifted(line, rest));
         var code = left.code();
         while (code.startsWith("(") && code.endsWith(")") && closingParen(code) == code.length() - 1) {
             code = code.substring(1, code.length() - 1);
@@ -2753,7 +2754,7 @@ import org.axl.compiler.check.Whens;
             return;
         }
         final var e = withoutParens(rest);
-        final var call = (e instanceof Expr.Call e$1 || e instanceof Expr.GenericNew e$2 || e instanceof Expr.Try e$3 || e instanceof Expr.Pipe e$4) && code.endsWith(")");
+        final var call = (e instanceof Expr.Call e$2 || e instanceof Expr.GenericNew e$3 || e instanceof Expr.Try e$4 || e instanceof Expr.Pipe e$5) && code.endsWith(")");
         em.line(line, (call ? code + ";" : "final var " + newTemp() + " = " + code + ";"));
     }
     /**
@@ -5523,7 +5524,7 @@ import org.axl.compiler.check.Whens;
                 return new Lifted("java.util.Objects.requireNonNull(" + lifted(line, e$12.target()).code() + ")", false);
             }
             case Expr.Pipe e$13 -> {
-                return pipeLifted(line, e$13);
+                return pipeLifted(line, e$13, false);
             }
             case Expr.Conditional e$14 -> {
                 final var thrown = Lifts.thrownBranch(e$14);
@@ -5886,7 +5887,7 @@ import org.axl.compiler.check.Whens;
         return e instanceof Expr.Name e$1 && !e$1.name().equals("this") && analysis.staticNames().contains(e$1);
     }
     /** `xs |> ... |> mapResult { f(it) } |> ...`: a loop that returns the first `Err` from the function. */
-    private Lifted pipeLifted(int line, Expr.Pipe pipe) {
+    private Lifted pipeLifted(int line, Expr.Pipe pipe, boolean discard) {
         final var stages = pipe.stages();
         var mapResult = 0;
         while (mapResult < stages.size() && !stages.get(mapResult).name().equals("mapResult")) {
@@ -5916,15 +5917,15 @@ import org.axl.compiler.check.Whens;
                 (mapResult == 0 ? parenthesized(ops.getFirst().code(), pipe.source()) :
                 pipeCode(ops.getFirst().code(), pipe.source(), stages.subList(0, mapResult), argOf, null, false, false))));
         final var before = (mapResult == 0 ? sourceType : pipeType(new Pipe(pipe.pos(), pipe.source(), stages.subList(0, mapResult))));
-        final var list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before));
         final var rest = stages.subList(mapResult + 1, stages.size());
+        final var list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before), rest.isEmpty() && !discard);
         if (rest.isEmpty()) {
             return new Lifted(list, true);
         }
-        return pipeLifted(line, new Pipe(pipe.pos(), new Name(pipe.pos(), list), rest));
+        return pipeLifted(line, new Pipe(pipe.pos(), new Name(pipe.pos(), list), rest), discard);
     }
     /** The loop of one `mapResult` stage over items of the element type, when known; returns the name of the list it fills. */
-    private String mapResultLoop(int line, Expr.Stage stage, String items, @Nullable TypeRef item) {
+    private String mapResultLoop(int line, Expr.Stage stage, String items, @Nullable TypeRef item, boolean readOnly) {
         final var lambda = stageLambda(stage);
         final var param = (lambda.params().isEmpty() ? "it" : lambda.params().getFirst().name());
         final var body = firstExpression(lambda.body());
@@ -5944,6 +5945,11 @@ import org.axl.compiler.check.Whens;
         em.line(bodyLine, list + ".add(Attempts.<" + element + ">unwrap(" + temp + "));");
         em.dedent();
         em.line(line, "}");
+        if (readOnly) {
+            final var view = newList();
+            em.line(line, "final java.util.List<" + element + "> " + view + " = java.util.Collections.unmodifiableList(" + list + ");");
+            return view;
+        }
         return list;
     }
     private Expr.Lambda stageLambda(Expr.Stage stage) {

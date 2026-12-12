@@ -21,7 +21,8 @@ import java.util.List;
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>unwrap($t1));
         }
-        final List<Integer> ys = $p1;
+        final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
+        final List<Integer> ys = $p2;
         return new Ok<>(ys);
     }
     public static void main(String[] args) {

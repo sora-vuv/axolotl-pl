@@ -32,7 +32,8 @@ import org.jspecify.annotations.*;
                 if ($t1.isErr()) return Attempts.propagate($t1);
                 $p1.add(Attempts.<Integer>unwrap($t1));
             }
-            final var sizes = $p1;
+            final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
+            final var sizes = $p2;
             return new Ok<>(sizes);
         }
         public Result<Integer, String> item(String s) {

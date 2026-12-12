@@ -76,7 +76,8 @@ import java.util.List;
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<LocalDate>unwrap($t1));
         }
-        final var parsed = $p1;
+        final java.util.List<LocalDate> $p2 = java.util.Collections.unmodifiableList($p1);
+        final var parsed = $p2;
         return new Ok<>(parsed);
     }
     public static Result<Integer, Object> widened(String text) {

@@ -16,7 +16,8 @@ import java.util.List;
             final var $t1 = new Ok<>(Nulls.stream(row).map(Nulls.nonNull(it -> it.length())).toList());
             $p1.add(Attempts.<List<Integer>>unwrap($t1));
         }
-        final List<List<Integer>> r = $p1;
+        final java.util.List<List<Integer>> $p2 = java.util.Collections.unmodifiableList($p1);
+        final List<List<Integer>> r = $p2;
         return new Ok<>(r);
     }
     public static void main(String[] args) {

@@ -20,7 +20,8 @@ import java.util.stream.Stream;
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>unwrap($t1));
         }
-        final var parsed = $p1;
+        final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
+        final var parsed = $p2;
         var sum = 0;
         for (final var n : parsed) {
             sum += n;
@@ -38,7 +39,8 @@ import java.util.stream.Stream;
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>unwrap($t1));
         }
-        final var numbers = $p1;
+        final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
+        final var numbers = $p2;
         return new Ok<>(numbers);
     }
     public static void main(String[] args) {

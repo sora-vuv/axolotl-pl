@@ -4694,3 +4694,44 @@ the exact five final runner/fixture/documentation files and fresh replay/guard
 results. Claude Code/local advisor transport remain unavailable; direct Astra
 is the authorized fallback. No material finding remains. No hosted CI result
 or general array/value-flow soundness guarantee is claimed.
+
+## Round 143: protect the list produced by mapResult
+
+A Java client could change a list of parsed order IDs after a successful
+`mapResult`. On `9477b248`, adding, setting and removing through a sublist
+changed `[11, 12]` to `[12, 99]`. Ordinary list-producing pipes already return
+unmodifiable lists. The new `map_result_read_only` conformance case failed
+on that compiler at the first attempted addition.
+
+A final `mapResult` used as a value now exposes a typed
+`Collections.unmodifiableList` view of its private buffer. This keeps nullable
+elements and avoids copying the list. The element objects themselves can still
+be mutable. Intermediate stages of the same pipe and a discarded statement
+use the buffer directly. An inner pipe written as a separate parenthesized
+source can have its own view. The runtime API is unchanged.
+
+The Java client now sees `UnsupportedOperationException` for all five probes,
+including adding to an empty result and removing a nullable element. The test
+also checks a mutable copy, an ordered list with a null element after two
+`mapResult` stages and the first error on bad input. All nine existing executable
+cases containing `mapResult` kept their output. Seven expected Java files
+changed only at the eight sites where a list escapes.
+
+A separate negative control checked an unsafe read and a nullable mapper
+feeding a non-null list. The original and rebuilt compilers emitted the same
+AXL102 diagnostics. With NullAway enabled both were rejected. With
+`--no-null-checks` only the unsafe read was caught. An isolated store then
+read through the non-null return type still produced an NPE in that mode on
+both compilers. The existing unused-buffer warning for a discarded result
+also remains.
+
+On Temurin 21.0.13.1, the three module checks for the compiler, runtime and
+SMAP passed (184 tests). Both `verifyBootstrap` and `compileCompilerSources`
+passed after `updateBootstrap`. All 764 conformance cases and eight
+documentation example groups passed with no skips. These are targeted local
+results. The full multi-project check is separate.
+
+Claude Code was unavailable. Direct Astra reviewed the implementation, the
+generated Java and before/after test evidence and found no blocking issue.
+The reviewer confirmed the view counts for chained and discarded stages
+and noted the extra view for a separately parenthesized pipe.

@@ -2098,7 +2098,7 @@ class Generator(
             val chain = flattened(e)
             withCopiesOf(line, Captures.inStatementChain(chain, analysis), { -> safeChainStatement(line, chain) })
         } else if (Lifts.needed(e)) {
-            withCopies(line, e, { -> liftedStatement(line, e, lifted(line, e)) })
+            withCopies(line, e, { -> liftedStatement(line, e) })
         } else {
             withCopies(line, e, { -> em.line(line, expr(e) + ";") })
         }
@@ -2862,7 +2862,8 @@ class Generator(
     }
 
     /** What is left of a lifted statement may not be a Java statement: `$p1`, `$t1 + 1`, `(f())`. */
-    private fn liftedStatement(line: Int, rest: Expr, left: Lifted) {
+    private fn liftedStatement(line: Int, rest: Expr) {
+        val left = if (rest is Expr.Pipe) pipeLifted(line, rest, true) else lifted(line, rest)
         var code = left.code
         while (code.startsWith("(") && code.endsWith(")") && closingParen(code) == code.length() - 1) {
             code = code.substring(1, code.length() - 1)
@@ -5700,7 +5701,7 @@ class Generator(
             is Expr.MethodRef -> Lifted(heldQualifier(e.target, e.name, lifted(line, e.target).code) + "::" + e.name, false)
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
             is Expr.NotNull -> Lifted("java.util.Objects.requireNonNull(" + lifted(line, e.target).code + ")", false)
-            is Expr.Pipe -> pipeLifted(line, e)
+            is Expr.Pipe -> pipeLifted(line, e, false)
             is Expr.Conditional -> {
                 val thrown = Lifts.thrownBranch(e)
                 if (thrown != null) liftedThrowing(line, e, thrown)
@@ -6061,7 +6062,7 @@ class Generator(
     private fn isStaticName(e: Expr) -> Boolean = e is Expr.Name && e.name != "this" && analysis.staticNames.contains(e)
 
     /** `xs |> ... |> mapResult { f(it) } |> ...`: a loop that returns the first `Err` from the function. */
-    private fn pipeLifted(line: Int, pipe: Expr.Pipe) -> Lifted {
+    private fn pipeLifted(line: Int, pipe: Expr.Pipe, discard: Boolean) -> Lifted {
         val stages = pipe.stages
         var mapResult = 0
         while (mapResult < stages.size() && stages.get(mapResult).name != "mapResult") {
@@ -6091,16 +6092,16 @@ class Generator(
             else if (mapResult == 0) parenthesized(ops.getFirst().code, pipe.source)
             else pipeCode(ops.getFirst().code, pipe.source, stages.subList(0, mapResult), argOf, null, false, false)
         val before = if (mapResult == 0) sourceType else pipeType(Pipe(pipe.pos, pipe.source, stages.subList(0, mapResult)))
-        val list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before))
         val rest = stages.subList(mapResult + 1, stages.size())
+        val list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before), rest.isEmpty() && !discard)
         if (rest.isEmpty()) {
             return Lifted(list, true)
         }
-        return pipeLifted(line, Pipe(pipe.pos, Name(pipe.pos, list), rest))
+        return pipeLifted(line, Pipe(pipe.pos, Name(pipe.pos, list), rest), discard)
     }
 
     /** The loop of one `mapResult` stage over items of the element type, when known; returns the name of the list it fills. */
-    private fn mapResultLoop(line: Int, stage: Expr.Stage, items: String, item: TypeRef?) -> String {
+    private fn mapResultLoop(line: Int, stage: Expr.Stage, items: String, item: TypeRef?, readOnly: Boolean) -> String {
         val lambda = stageLambda(stage)
         val param = if (lambda.params.isEmpty()) "it" else lambda.params.getFirst().name
         val body = firstExpression(lambda.body)
@@ -6121,6 +6122,12 @@ class Generator(
         em.line(bodyLine, list + ".add(Attempts.<" + element + ">unwrap(" + temp + "));")
         em.dedent()
         em.line(line, "}")
+        // Only the final list escapes. Its private builder can hold nulls, which List.copyOf would reject.
+        if (readOnly) {
+            val view = newList()
+            em.line(line, "final java.util.List<" + element + "> " + view + " = java.util.Collections.unmodifiableList(" + list + ");")
+            return view
+        }
         return list
     }
 

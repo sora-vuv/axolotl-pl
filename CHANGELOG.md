@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- A pipe ending in `mapResult` now returns an unmodifiable list, as specified for list-producing pipes. The old translation exposed its mutable buffer. Nullable elements are preserved. Code that mutates the result needs an explicit copy with `ArrayList(result)`.
+
 - Restoring binary Java type-use annotations no longer crashes when a root qualifier follows nested qualifiers or multiple annotations share a location. Root metadata is replaced without stripping nested types; invalid callback contracts produce diagnostics instead of AssertionError.
 
 - Concrete lower-bound Java SAM inputs enforce nullable roots and invariant nested qualifiers, including Object/Iterable supertypes, constructors and expanded varargs. Identity preserves input/result qualifiers together; natural/reverse order comparators explicitly reject null. Unsupported generic provenance, callback containers and wildcard results keep their previous path.

@@ -928,8 +928,10 @@ numbers |> forEach { println(it) }
 | `groupBy { }` | Ends the pipe with a `Map<K, List<T>>` in element order. |
 | `sum` | Ends the pipe with the sum of `Int`, `Long` or `Double` elements, 0 for none: `orders \|> map { it.total } \|> sum`. |
 
-Without an ending stage the result is a `List` that cannot be changed, Java's `Stream.toList()`: `add` on it throws
-`UnsupportedOperationException`. Copy it to change it: `val xs: ArrayList<Int> = ArrayList(numbers |> map { it * 2 })`.
+Without an ending stage the result is an unmodifiable `List`. This includes a pipe whose last stage is `mapResult`.
+The list keeps every successful value in order, including null when the element type allows it. Calling `add` or
+`set` on the result throws `UnsupportedOperationException`. To change the list, make a copy with
+`val xs: ArrayList<Int> = ArrayList(numbers |> map { it * 2 })`.
 Other stream operations, such as `max` or `reduce`, are called on `xs.stream()` as in Java.
 
 `filter { it is Circle }` keeps the circles and the elements after it are `Circle`s: `shapes |> filter { it is

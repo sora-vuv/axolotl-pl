@@ -1,0 +1,18 @@
+package app
+
+import java.util.List
+
+fn id(text: String) -> Result<Int, String> =
+    attempt Integer.parseInt(text) else "bad id " + text
+
+fn ids(rows: List<String>) -> Result<List<Int>, String> {
+    val parsed = rows |> mapResult { id(it) }
+    return Ok(parsed)
+}
+
+fn label(n: Int) -> Result<String?, String> = if (n == 0) Ok(null) else Ok("id " + n)
+
+fn labels(rows: List<String>) -> Result<List<String?>, String> {
+    val names: List<String?> = rows |> mapResult { id(it) } |> mapResult { label(it) }
+    return Ok(names)
+}
