@@ -5073,3 +5073,73 @@ the final Gradle run passed 344 tests without skips across the CLI
 (156, including local and daemon runs), SMAP (21), compiler (131)
 and runtime (36). The SMAP Javadoc build, `compileCompilerSources`,
 `verifyBootstrap` and `mkdocs build --strict` passed.
+
+## Round 150: reject nulls inside nested collections on record construction
+
+A Java service read an Axolotl `Manifest` with Jackson 2.17.0 and called
+its `dispatch` method. The stop names were a `List<List<String>>` and the
+zones a `Map<String, List<String>>`. On `653f9214`, Jackson rejected
+`[null]` for stops. It accepted `[[null]]` and a null name inside one
+zone. The service then failed calling `toUpperCase` on a string whose
+type excluded null. Its test driver printed 500 instead of the 400 it
+printed for a mapping error. Direct construction from Java, without
+Jackson, also admitted the bad values.
+
+Public data class constructors now follow the declared collection and
+map types inside one another. The generator keeps the original calls
+for shallow checks, including a `List<List<String?>>`. For nested checks
+it describes the non-null positions to the runtime. A nullable collection
+may be absent and still require non-null contents when present. Stars
+and unbounded parameters allow null. A `T : Object` element is checked.
+Validation ends where the declared collection types end. It does not
+inspect arbitrary objects, copy the contents or guard subsequent mutations.
+
+The runtime assembles the path only on failure. A nested null in a map
+key uses the key's position in iteration order. A null key keeps the
+previous message. The first implementation forced a lazy map value when
+only the key needed a check. A Java map with a throwing `getValue`
+reproduced this. The revised traversal skips the unused side, and the
+runtime tests cover that map and a key whose `toString` must not run
+during successful validation.
+
+Both bad JSON requests now fail in the constructor at `stops[0][0]` and
+`zones[south][0]`. The six requests gave two successes, four mapping
+errors and no late failures. The direct Java client had nine bad nested
+inputs, five valid inputs including nullable cells and absent rows, and
+three existing outer errors. All nine were previously accepted. Each
+now fails with the expected field path and the constructor's Axolotl
+line. The other eight outcomes stayed the same. The installed CLI
+produced identical output with NullAway enabled and disabled. With
+`--no-param-checks` the Java and output matched the old build byte for
+byte. The new executable conformance case and two existing cases matched
+their output, with a single line changed in the existing Java fixtures.
+
+Claude Code was unavailable. The direct Astra reviewer approved the
+implementation and controls. The review also identified a separate
+order dependency in the generator's handling of a bound that names
+another type parameter. The old and new builds with `--check-java`
+gave the same six NullAway errors for explicit nullable arguments to
+`T : U`, in either order. Without that check the generated parameter
+checks can differ between `<T : U, U>` and `<U, T : U>`. This also
+applies to ordinary functions. That bound needs a separate decision
+across the compiler and the Java signatures.
+
+The extra cost depends on the contents. In a small allocation probe on
+Temurin 21, a manifest reused a list of one row and a map of one zone.
+After warmup the thread allocation counter measured 32 bytes per record
+before the nested traversal and 200 with it. A Java experiment moving
+the check descriptions to static fields used 104. This measures one
+input and JVM, with a volatile result to keep the records alive. It
+suggests a way to avoid allocating descriptions for each new record.
+
+The clean full Gradle check of `78d7e20e` from round 148 passed 5,797
+tests with 76 skipped in ported libraries. The Maven plugin passed 21
+unit and 14 integration tests. The generated archetype built successfully.
+
+Gradle regenerated the bootstrap in two passes. The second added the
+nested check to the enum arguments in `Decl`. Both `verifyBootstrap`
+and `compileCompilerSources` passed. On Temurin 21.0.13.1 the final
+targeted run passed 1,148 tests with no skips, comprising 132 compiler,
+38 runtime, 21 SMAP, 156 CLI and 801 javac tests. These included 772
+conformance cases and eight documentation groups. The documentation
+built with `mkdocs build --strict`.

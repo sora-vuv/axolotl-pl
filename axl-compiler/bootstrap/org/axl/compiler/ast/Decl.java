@@ -867,7 +867,7 @@ import java.util.List;
             Nulls.elements(constants, "constants");
             Nulls.elements(annotations, "annotations");
             Nulls.elements(fields, "fields");
-            Nulls.elements(arguments, "arguments");
+            Nulls.nested(arguments, "arguments", Nulls.collectionOf(Nulls.collectionOf(Nulls.REQUIRED)));
             Nulls.elements(supertypes, "supertypes");
             Nulls.elements(methods, "methods");
             Nulls.elements(constantPositions, "constantPositions");

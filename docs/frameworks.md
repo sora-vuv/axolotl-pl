@@ -94,6 +94,12 @@ through this constructor, so `["a", null]` for a `List<String>` and a missing `S
 `parameter tags[1] of the Request constructor must not be null`; Spring answers 400. Java would build the record with
 a null list without a word.
 
+The checks also reach nested collections. For a field `val zones: Map<String, List<String>>`,
+the JSON `{"zones":{"south":["Cork",null]}}` fails in the constructor at `zones[south][1]`.
+Use `Map<String, List<String?>>` if null is a meaningful entry. This check runs when a library
+constructs a public Axolotl record. Reading a bare list with Jackson's `TypeReference` bypasses
+that constructor, so check for null elements yourself if the input can contain them.
+
 The frameworks answer such a failure with a generic 400 that does not name the field (Quarkus REST with an empty body),
 and Bean Validation never runs, so `@NotNull` on a field without `?` can never report. For request bodies whose errors
 the client should see by field, declare the required fields with `?` and a constraint, `@NotNull val title: String?`,

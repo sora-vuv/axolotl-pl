@@ -202,6 +202,81 @@ import org.jspecify.annotations.Nullable;
             }
         }
     }
+    // A nested collection in a public record has a finite shape known at compile time.
+    // A leaf checks only the value itself. A collection has items, and a map also has keys.
+    public static final class Check {
+        private final boolean nullable;
+        private final @Nullable Check keys;
+        private final @Nullable Check items;
+        private Check(boolean nullable, @Nullable Check keys, @Nullable Check items) {
+            this.nullable = nullable;
+            this.keys = keys;
+            this.items = items;
+        }
+    }
+    public static final Check REQUIRED = new Check(false, null, null);
+    public static final Check ANY = new Check(true, null, null);
+    public static Check collectionOf(Check items) {
+        return new Check(false, null, items);
+    }
+    public static Check mapOf(Check keys, Check items) {
+        return new Check(false, keys, items);
+    }
+    public static Check orNull(Check check) {
+        return new Check(true, check.keys, check.items);
+    }
+    public static void nested(@Nullable Object value, String name, Check check) {
+        Violation bad = violation(value, check);
+        if (bad == null) {
+            return;
+        }
+        if (bad.key) {
+            throw nullFailure("parameter " + name + bad.path + " of ", " must not have a null key");
+        }
+        throw nullParameter(name + bad.path);
+    }
+    // Build the path only on failure. In particular, a successful check never formats a map key.
+    private record Violation(String path, boolean key) {
+        Violation under(String prefix) {
+            return new Violation(prefix + path, key);
+        }
+    }
+    private static @Nullable Violation violation(@Nullable Object value, Check check) {
+        if (value == null) {
+            return check.nullable ? null : new Violation("", false);
+        }
+        if (check.items == null) {
+            return null;
+        }
+        int i = 0;
+        if (check.keys == null) {
+            for (Object item : (Collection<?>) value) {
+                Violation bad = violation(item, check.items);
+                if (bad != null) {
+                    return bad.under("[" + i + "]");
+                }
+                i++;
+            }
+        } else {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                if (check.keys != ANY) {
+                    Object key = entry.getKey();
+                    Violation bad = violation(key, check.keys);
+                    if (bad != null) {
+                        return key == null ? new Violation("", true) : bad.under(".keys[" + i + "]");
+                    }
+                }
+                if (check.items != ANY) {
+                    Violation bad = violation(entry.getValue(), check.items);
+                    if (bad != null) {
+                        return bad.under("[" + entry.getKey() + "]");
+                    }
+                }
+                i++;
+            }
+        }
+        return null;
+    }
     private static NullPointerException nullParameter(String name) {
         return nullFailure("parameter " + name + " of ", " must not be null");
     }

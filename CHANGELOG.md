@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Public data class constructors now detect nulls inside nested collections passed by Java or a deserializer. A `Map<String, List<String>>` can report the exact entry, such as `zones[south][1]`. Use the [matching runtime](docs/upgrading.md#generated-java-and-runtime). These checks read nested contents during construction and can be disabled with `--no-param-checks`.
+
 - `axl run` now prints a circular chain of causes without hanging. Its stack traces keep reflective calls made by the program and omit launcher frames from suppressed exceptions.
 
 - `axl build` now takes multiple source directories, just like `axl check`. With `axl run --source-dir src/main/java src/main/axl/app/Main.axl`, Java and Axolotl can call each other across separate source trees. Repeat `--source-dir` to add more directories.

@@ -173,7 +173,7 @@ class Visits {
 | A method that overrides a Java method has `@Override`; a method used only as a method reference where Java declares checked exceptions has a `throws` clause | Nothing, unless Java code or a `-Werror` build depends on it |
 | A `vararg` parameter is `tasks` in Java, not `tasks$` | Change `@param tasks$` in its doc comment to `@param tasks` |
 | The private types of an interface's file are in the package-private `File$Private`, not in the public `File.Private$` | Nothing, unless Java code named them |
-| The constructor of a public data class checks the elements of its `List`, `Set` and `Map` fields whose types take no null | Nothing; Jackson now rejects `"tags": ["a", null]` for a `List<String>` while it builds the record. Give the type `?` where nulls are allowed |
+| The constructor of a public data class checks non-null elements, keys and values, including those of [nested collections](language.md#java-code-calling-axolotl) | Use the matching runtime. Jackson now rejects `"rows": [["a", null]]` for a `List<List<String>>` while it builds the record. Write `List<List<String?>>` to allow null cells. Checks read nested collections during construction, which can trigger loading of lazy data |
 | A class with parameters that carries `@Entity`, `@Embeddable` or `@MappedSuperclass` gets a protected constructor without parameters for JPA | Nothing |
 | Classes built by an earlier version that use a data class with a nullable type argument, such as `data class Box(val items: List<String?>)`, can give a false AXL102 | Compile them again |
 

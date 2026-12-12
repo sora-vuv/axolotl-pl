@@ -25,6 +25,34 @@ class TranslatorTest {
             """;
 
     @Test
+    void checksOnlyKnownNonNullPartsOfNestedDataClassFields() {
+        String source = """
+                package app
+                import java.util.List
+                import java.util.Map
+                import java.util.Set
+
+                data class View<T>(val rows: List<List<T>>, val unknown: List<List<*>>,
+                                   val notes: Set<List<String?>?>?, val flags: java.util.List<java.util.Map<String, String?>>)
+                data class Strict<T : Object>(val rows: List<List<T>>)
+                data class Index(val keys: Map<Set<String>, List<Int>?>)
+                """;
+        Translator.Result checked = Translator.translate("app/Model.axl", "Model.axl", source);
+        assertFalse(checked.hasErrors(), checked.diagnostics().toString());
+        String java = checked.unit().javaSource();
+        assertTrue(java.contains("Nulls.elements(rows, \"rows\");"), java);
+        assertTrue(java.contains("Nulls.elements(unknown, \"unknown\");"), java);
+        assertFalse(java.contains("\"notes\""), java);
+        assertTrue(java.contains("Nulls.collectionOf(Nulls.mapOf(Nulls.REQUIRED, Nulls.ANY))"), java);
+        assertTrue(java.contains("Nulls.collectionOf(Nulls.collectionOf(Nulls.REQUIRED))"), java);
+        assertTrue(java.contains("Nulls.mapOf(Nulls.collectionOf(Nulls.REQUIRED), "
+                + "Nulls.orNull(Nulls.collectionOf(Nulls.REQUIRED)))"), java);
+        Translator.Result unchecked = Translator.translate("app/Model.axl", "Model.axl", source, new Options(false, false));
+        assertFalse(unchecked.hasErrors(), unchecked.diagnostics().toString());
+        assertFalse(unchecked.unit().javaSource().contains("Nulls."), unchecked.unit().javaSource());
+    }
+
+    @Test
     void qualifiedMethodWitnessesKeepNestedTypesAndComparisons() {
         Translator.Result result = Translator.translate("app/Main.axl", "Main.axl", """
                 package app

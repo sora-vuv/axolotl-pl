@@ -8,7 +8,7 @@ import java.util.Map;
     /** Creates the record, checking the values of its fields. */
     public Row {
         Nulls.elements(tags, "tags");
-        Nulls.entries(counts, "counts", true, true);
+        Nulls.nested(counts, "counts", Nulls.mapOf(Nulls.REQUIRED, Nulls.collectionOf(Nulls.REQUIRED)));
     }
     /**
      * Returns a copy with {@code tags} set to the given value.

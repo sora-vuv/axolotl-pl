@@ -1011,22 +1011,48 @@ import org.axl.compiler.check.Whens;
                 .map(Nulls.nonNull(f -> f.name())).toList();
     }
     /**
-     * The check of a list, set or map field whose elements may not be null, for a library that builds the record, as
-     * Jackson does from JSON with `[null]`; null for another field. It reads every element, a cost that `--no-param-checks`
-     * leaves out with the other checks.
+     * A field gets a call to the runtime. Inside a collection (name is null), return the check
+     * its parent needs for each element. No check means that the contents may all be null.
      */
-    private @Nullable String elementCheck(TypeRef type, String name, Set<String> variables) {
+    private @Nullable String elementCheck(TypeRef type, @Nullable String name, Set<String> variables) {
         final var args = type.args();
-        final var written = "\"" + name + "\"";
-        if (args.size() == 1 && isJavaUtil(type.name(), COLLECTION_TYPES) && nonNullElement(args.getFirst(), variables)) {
-            return "Nulls.elements(" + name + ", " + written + ")";
+        if (args.size() == 1 && isJavaUtil(type.name(), COLLECTION_TYPES)) {
+            final var item = args.getFirst();
+            final var nested = elementCheck(item, null, variables);
+            if (nested == null) {
+                if (!nonNullElement(item, variables)) {
+                    return null;
+                }
+                if (name != null) {
+                    return "Nulls.elements(" + name + ", \"" + name + "\")";
+                }
+            }
+            return contentsCheck(name, type.nullable(), "Nulls.collectionOf(" + Nulls.<String>or(nested, () -> "Nulls.REQUIRED") + ")");
         }
         if (args.size() == 2 && isJavaUtil(type.name(), Set.of("Map"))) {
             final var keys = nonNullElement(args.getFirst(), variables);
             final var values = nonNullElement(args.getLast(), variables);
-            return (keys || values ? "Nulls.entries(" + name + ", " + written + ", " + keys + ", " + values + ")" : null);
+            final var keyCheck = elementCheck(args.getFirst(), null, variables);
+            final var valueCheck = elementCheck(args.getLast(), null, variables);
+            if (keyCheck == null && valueCheck == null) {
+                if (!keys && !values) {
+                    return null;
+                }
+                if (name != null) {
+                    return "Nulls.entries(" + name + ", \"" + name + "\", " + keys + ", " + values + ")";
+                }
+            }
+            final var key = Nulls.<String>or(keyCheck, () -> ((keys ? "Nulls.REQUIRED" : "Nulls.ANY")));
+            final var value = Nulls.<String>or(valueCheck, () -> ((values ? "Nulls.REQUIRED" : "Nulls.ANY")));
+            return contentsCheck(name, type.nullable(), "Nulls.mapOf(" + key + ", " + value + ")");
         }
         return null;
+    }
+    private String contentsCheck(@Nullable String name, boolean nullable, String check) {
+        if (name != null) {
+            return "Nulls.nested(" + name + ", \"" + name + "\", " + check + ")";
+        }
+        return (nullable ? "Nulls.orNull(" + check + ")" : check);
     }
     /** `java.util.List` as written, or `List` that the file imports from java.util. */
     private boolean isJavaUtil(String name, Set<String> names) {

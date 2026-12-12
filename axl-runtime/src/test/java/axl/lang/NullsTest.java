@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.AbstractMap;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -138,6 +141,45 @@ class NullsTest {
         var key = assertThrows(NullPointerException.class, () -> Nulls.entries(nullKey, "scores", true, true));
         assertTrue(key.getMessage().startsWith("parameter scores of ") && key.getMessage().endsWith(" must not have a null key"),
                 key.getMessage());
+    }
+
+    @Test
+    void nestedChecksReadOnlyTheDeclaredLevelsAndBuildPathsOnFailure() {
+        var rows = Nulls.collectionOf(Nulls.REQUIRED);
+        var groups = Nulls.collectionOf(Nulls.orNull(Nulls.mapOf(Nulls.REQUIRED, Nulls.orNull(rows))));
+        Map<String, List<String>> allowed = new HashMap<>();
+        allowed.put("A", null);
+        Nulls.nested(Arrays.asList(null, allowed), "groups", groups);
+        var invalid = Map.of("A", Arrays.asList("ok", null));
+        var item = assertThrows(NullPointerException.class,
+                () -> Nulls.nested(Arrays.asList(null, invalid), "groups", groups));
+        assertTrue(item.getMessage().startsWith("parameter groups[1][A][1] of "), item.getMessage());
+        assertEquals(getClass().getName(), item.getStackTrace()[0].getClassName());
+        allowed.put(null, List.of());
+        var key = assertThrows(NullPointerException.class, () -> Nulls.nested(List.of(allowed), "groups", groups));
+        assertTrue(key.getMessage().startsWith("parameter groups[0] of ") && key.getMessage().endsWith(" must not have a null key"),
+                key.getMessage());
+        var keys = Nulls.mapOf(rows, Nulls.ANY);
+        var insideKey = assertThrows(NullPointerException.class,
+                () -> Nulls.nested(Map.of(Arrays.asList("ok", null), 1), "labels", keys));
+        assertTrue(insideKey.getMessage().startsWith("parameter labels.keys[0][1] of "), insideKey.getMessage());
+
+        var unprintable = new Object() {
+            @Override public String toString() { throw new AssertionError("formatted a key on the success path"); }
+        };
+        Nulls.nested(Map.of(unprintable, List.of(Arrays.asList("ok", null))), "values", Nulls.mapOf(Nulls.REQUIRED, rows));
+    }
+
+    @Test
+    void nestedKeysDoNotForceUncheckedValues() {
+        var source = new AbstractMap<List<String>, Object>() {
+            @Override public Set<Entry<List<String>, Object>> entrySet() {
+                return Collections.singleton(new SimpleEntry<>(List.of("key"), new Object()) {
+                    @Override public Object getValue() { throw new AssertionError("loaded unchecked value"); }
+                });
+            }
+        };
+        Nulls.nested(source, "index", Nulls.mapOf(Nulls.collectionOf(Nulls.REQUIRED), Nulls.ANY));
     }
 
     @Test

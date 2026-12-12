@@ -481,11 +481,18 @@ may call it: `parameter s of a lambda in Main.main must not be null`. In a lambd
 the parameter is checked.
 `--no-param-checks`, or `paramChecks = false` in the Gradle and Maven plugins, leaves the checks out.
 
-The constructor of a public data class also checks the elements of its `List`, `Set` and `Collection` fields and the
-keys and values of its `Map` fields whose types do not take null, also for a nullable collection field when it is
-there: `parameter tags[1] of the Request constructor must not be null`. Nested collections are not scanned. This is
-what makes a deserializer that builds the record fail early; see
-[Frameworks](frameworks.md#json-jackson-and-micronaut-serialization).
+The constructor of a public data class also checks elements of `java.util.List`, `Set`, `SortedSet`, `NavigableSet`
+and `Collection` fields and the keys and values of `java.util.Map` fields. It follows these types inside one another.
+For a `Map<String, List<String>>` a null in the second position of the list for `south` gives
+`parameter zones[south][1] of the Manifest constructor must not be null`. A collection used as a map key is
+identified by its position in iteration order, as in `labels.keys[0][1]`.
+
+Each `?` applies at its own level. A `List<List<String?>?>` can contain a null row and a null string in a row.
+For a `List<List<String>?>`, the constructor checks every string in each row that is present. A star or an
+unbounded type parameter permits null. The checks follow the declared types, so a collection stored as
+`Object` gets no element check. Construction reads the checked contents once per occurrence. It leaves the
+collections themselves alone, and later mutations can still introduce null. See
+[Frameworks](frameworks.md#json-jackson-and-micronaut-serialization) for deserialization.
 
 A body that begins by passing a parameter to a validator checks it itself, with the library's own
 exception and message, and gets no generated check for it. A validator is a function whose parameter there takes null
