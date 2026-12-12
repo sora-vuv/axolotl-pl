@@ -186,4 +186,12 @@ class Visits {
 | `axl run` runs the program with the JDK, the Axolotl runtime and `-cp` only; the compiler's own Guava and protobuf no longer stand in | Put the libraries the program needs on `-cp` |
 | javac's errors are no longer cut off at 100 | Nothing |
 
+If you build with generated Java inside a source tree (for example,
+`axl build . -d out`), the first build after upgrading can report AXL015
+even if you have never edited the generated Java. Older `.axlmap` files
+have no checksum to confirm that the Java is unchanged. Check the files
+named in the errors for edits and move the old generated files out of the
+source tree once. Keep handwritten Java in a source directory. For future
+builds, use separate paths such as `axl build src -d out`.
+
 The [stability page](stability.md) says what else may still change before 1.0.

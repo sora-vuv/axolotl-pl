@@ -9,14 +9,14 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.ParentCommand;
 
-@Command(name = "build", description = "Translate and compile a source directory with .axl and .java files.")
+@Command(name = "build", description = "Translate and compile source directories with .axl and .java files.")
 final class BuildCommand implements Callable<Integer> {
 
     @ParentCommand
     Main main;
 
-    @Parameters(index = "0", description = "Source directory.")
-    Path sourceDir;
+    @Parameters(arity = "1..*", description = "Source directories.")
+    List<Path> sourceDirs = new ArrayList<>();
 
     @Option(names = "-d", required = true, description = "Output directory for classes.")
     Path classesDir;
@@ -72,15 +72,15 @@ final class BuildCommand implements Callable<Integer> {
 
     @Override
     public Integer call() throws Exception {
-        if (!Paths.isDirectory(sourceDir) || !Paths.haveSources(List.of(sourceDir))) {
+        if (!sourceDirs.stream().allMatch(Paths::isDirectory) || !Paths.haveSources(sourceDirs)) {
             return 2;
         }
         Paths.warnAboutMissingEntries(classpath);
         Paths.warnAboutMissingEntries(processorPath);
         Paths.warnAboutProcessors(classpath, processorPath);
-        Paths.warnAboutTooDeep(List.of(sourceDir));
+        Paths.warnAboutTooDeep(sourceDirs);
         Path generated = generatedDir != null ? generatedDir : classesDir;
-        var job = new CompileJob(CompileJob.Kind.BUILD, List.of(sourceDir), null, generated, classesDir, classpath, processorPath,
+        var job = new CompileJob(CompileJob.Kind.BUILD, sourceDirs, null, generated, classesDir, classpath, processorPath,
                 !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, trusted, !noSmap,
                 Paths.workingDirectory());
         return main.compiler().compile(job).success() ? 0 : 1;

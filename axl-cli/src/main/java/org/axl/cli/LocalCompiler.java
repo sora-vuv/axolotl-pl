@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
@@ -43,17 +45,23 @@ final class LocalCompiler implements Compiler {
     }
 
     private static CompileJob.Result build(CompileJob job) throws IOException {
-        Path sourceDir = job.workingDirectory().resolve(job.sourceDirs().getFirst());
-        StaleOutputs.remove(sourceDir, job.generatedDir(), job.classesDir());
-        AxlBuild.Result result = configure(new AxlBuild(sourceDir, job.generatedDir(), job.classesDir()), job)
+        List<Path> roots = sourceRoots(job.resolve(job.sourceDirs()).stream());
+        var outputs = new StaleOutputs(roots, job.generatedDir());
+        outputs.remove(job.classesDir());
+        AxlBuild.Result result = configure(new AxlBuild(roots, job.generatedDir(), job.classesDir()), job)
                 .display(job::display)
                 .run();
         report(result.diagnostics());
-        StaleOutputs.record(sourceDir, job.generatedDir());
+        outputs.record(result);
         if (result.success() && job.smap()) {
             SmapInjector.inject(job.classesDir(), job.generatedDir());
         }
         return new CompileJob.Result(result.success(), null);
+    }
+
+    /** AxlBuild takes relative source paths from the first matching root. Prefer the most specific one. */
+    private static List<Path> sourceRoots(Stream<Path> roots) {
+        return roots.map(Path::normalize).distinct().sorted(Comparator.comparingInt(Path::getNameCount).reversed()).toList();
     }
 
     /** The command has checked that the file is UTF-8 text with the .axl extension. */
@@ -64,13 +72,15 @@ final class LocalCompiler implements Compiler {
         SourceFile parsed = SourceParser.parse(file.toString(), className, text).file();
         String packageName = parsed != null && parsed.packageName() != null ? parsed.packageName() : "";
         Path root = RunCommand.sourceRoot(file, packageName);
-        Set<Path> otherTrees = Paths.otherSourceTrees(root, file);
-        AxlBuild.Result result = configure(new AxlBuild(root, job.generatedDir(), job.classesDir()), job)
+        List<Path> extra = job.resolve(job.sourceDirs());
+        List<Path> roots = sourceRoots(Stream.concat(Stream.of(root), extra.stream()));
+        Set<Path> otherTrees = Paths.otherSourceTrees(root, file, extra);
+        AxlBuild.Result result = configure(new AxlBuild(roots, job.generatedDir(), job.classesDir()), job)
                 .display(job::display)
                 .skip(p -> Paths.isInWorkDirectory(p) || otherTrees.contains(p.toAbsolutePath().normalize()))
                 .run();
         report(result.diagnostics());
-        if (!result.success() && parsed != null) {
+        if (!result.success() && parsed != null && roots.size() == 1) {
             noteUnusedFiles(result.diagnostics(), job, file, root, parsed);
         }
         return new CompileJob.Result(result.success(), packageName.isEmpty() ? className : packageName + "." + className);

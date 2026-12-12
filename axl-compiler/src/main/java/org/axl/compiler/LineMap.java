@@ -1,6 +1,9 @@
 package org.axl.compiler;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,14 +17,21 @@ public final class LineMap {
 
     private static final Pattern SOURCE = Pattern.compile("\"source\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
     private static final Pattern LINES = Pattern.compile("\"lines\"\\s*:\\s*\\[([^\\]]*)]");
+    private static final Pattern JAVA_HASH = Pattern.compile("\"javaSha256\"\\s*:\\s*\"([0-9a-f]{64})\"");
 
     private final String source;
     private final int[] lines;
+    private final String javaHash;
 
     /** lines[i] is the .axl line of .java line i + 1, or 0 when it has none. */
     public LineMap(String source, int[] lines) {
+        this(source, lines, null);
+    }
+
+    private LineMap(String source, int[] lines, String javaHash) {
         this.source = source;
         this.lines = lines.clone();
+        this.javaHash = javaHash;
     }
 
     public String source() {
@@ -48,13 +58,42 @@ public final class LineMap {
     }
 
     public String toJson() {
+        return toJson(javaHash);
+    }
+
+    /** The bytes are those written alongside this map, including their line endings. */
+    String forJava(byte[] content) {
+        return toJson(digest(content));
+    }
+
+    /** Older maps describe source lines only. */
+    public boolean hasJavaHash() {
+        return javaHash != null;
+    }
+
+    /** Whether this map identifies the exact Java file that was generated. */
+    public boolean matchesJava(byte[] content) {
+        return javaHash != null && javaHash.equals(digest(content));
+    }
+
+    private static String digest(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private String toJson(String hash) {
         StringBuilder sb = new StringBuilder();
         sb.append("{\n  \"version\": ").append(VERSION).append(",\n  \"source\": \"")
                 .append(source.replace("\\", "\\\\").replace("\"", "\\\"")).append("\",\n  \"lines\": [");
         for (int i = 0; i < lines.length; i++) {
             sb.append(i == 0 ? "" : ", ").append(lines[i]);
         }
-        return sb.append("]\n}\n").toString();
+        sb.append("]");
+        if (hash != null) { sb.append(",\n  \"javaSha256\": \"").append(hash).append("\""); }
+        return sb.append("\n}\n").toString();
     }
 
     public static LineMap fromJson(String json) {
@@ -67,6 +106,7 @@ public final class LineMap {
         int[] values = body.isEmpty() ? new int[0]
                 : Arrays.stream(body.split(",")).map(String::trim).mapToInt(Integer::parseInt).toArray();
         String path = source.group(1).replace("\\\"", "\"").replace("\\\\", "\\");
-        return new LineMap(path, values);
+        Matcher hash = JAVA_HASH.matcher(json);
+        return new LineMap(path, values, hash.find() ? hash.group(1) : null);
     }
 }

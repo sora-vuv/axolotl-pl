@@ -35,6 +35,10 @@ final class RunCommand implements Callable<Integer> {
     @Parameters(index = "1..*", description = "Arguments for the program, passed unchanged, options included.")
     List<String> args = new ArrayList<>();
 
+    @Option(names = "--source-dir", paramLabel = "<dir>",
+            description = "Compile an additional directory of .axl and .java sources with the program. Repeatable.")
+    List<Path> sourceDirs = new ArrayList<>();
+
     @Option(names = {"-cp", "--classpath"}, split = "${sys:path.separator}",
             description = "Jars and class directories the code uses, separated by `${sys:path.separator}`; repeatable.")
     List<Path> classpath = new ArrayList<>();
@@ -91,6 +95,10 @@ final class RunCommand implements Callable<Integer> {
         } catch (CharacterCodingException e) {
             throw new IOException(file + " is not UTF-8 text", e);
         }
+        if (!sourceDirs.stream().allMatch(Paths::isDirectory)) {
+            return 2;
+        }
+        Paths.warnAboutTooDeep(sourceDirs);
         Paths.warnAboutMissingEntries(classpath);
         Paths.warnAboutMissingEntries(processorPath);
         Paths.warnAboutProcessors(classpath, processorPath);
@@ -98,7 +106,7 @@ final class RunCommand implements Callable<Integer> {
             noteOtherSourceTrees();
         }
         Path work = WorkDirectories.create(WorkDirectories.RUN);
-        var job = new CompileJob(CompileJob.Kind.RUN, List.of(), file, work.resolve("generated"), work.resolve("classes"),
+        var job = new CompileJob(CompileJob.Kind.RUN, sourceDirs, file, work.resolve("generated"), work.resolve("classes"),
                 classpath, processorPath, !noNullChecks, checkJava, strictNull, inlineElvis, !noParamChecks, allOpen, trusted, false,
                 Paths.workingDirectory());
         CompileJob.Result result = main.compiler().compile(job);
@@ -115,9 +123,9 @@ final class RunCommand implements Callable<Integer> {
         Path absolute = cwd.resolve(file).normalize();
         String declared = Paths.declaredPackage(absolute);
         Path root = sourceRoot(absolute, declared == null ? "" : declared);
-        boolean writtenAbsolute = file.isAbsolute();
+        boolean writtenAbsolute = file.isAbsolute() || sourceDirs.stream().anyMatch(Path::isAbsolute);
         String shownRoot = Paths.display(cwd, root, writtenAbsolute).isEmpty() ? "." : Paths.display(cwd, root, writtenAbsolute);
-        for (Path other : Paths.otherSourceTrees(root, absolute)) {
+        for (Path other : Paths.otherSourceTrees(root, absolute, sourceDirs.stream().map(cwd::resolve).toList())) {
             System.err.println("axl: not compiled: " + Paths.display(cwd, other, writtenAbsolute) + " is in package `" + Paths.declaredPackage(other)
                     + "`, which is not its directory under " + shownRoot + ", so it belongs to another source tree");
         }

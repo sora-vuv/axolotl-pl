@@ -68,12 +68,14 @@ final class Paths {
      * directory: the sources of another tree, such as a vendored library, whose classes would shadow
      * those of the classpath. Absolute and normalized.
      */
-    static Set<Path> otherSourceTrees(Path root, Path runFile) throws IOException {
+    static Set<Path> otherSourceTrees(Path root, Path runFile, List<Path> extra) throws IOException {
         Path start = root.toAbsolutePath().normalize();
         Path run = runFile.toAbsolutePath().normalize();
+        List<Path> nested = extra.stream().map(Path::normalize).filter(p -> p.startsWith(start) && !p.equals(start)).toList();
         Set<Path> others = new TreeSet<>();
         try (Stream<Path> walk = Files.walk(start)) {
             for (Path file : walk.filter(p -> p.toString().endsWith(".axl") && Files.isRegularFile(p) && !p.equals(run)).toList()) {
+                if (nested.stream().anyMatch(file::startsWith)) { continue; }
                 Path dir = start.relativize(file).getParent();
                 String declared = declaredPackage(file);
                 if (declared != null && !declared.equals(dir == null ? "" : dir.toString().replace(File.separatorChar, '.'))) {

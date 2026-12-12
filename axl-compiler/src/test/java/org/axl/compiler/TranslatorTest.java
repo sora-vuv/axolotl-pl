@@ -187,7 +187,22 @@ class TranslatorTest {
         LineMap map = new LineMap("a/B \"x\".axl", new int[] {1, 0, 3});
         LineMap read = LineMap.fromJson(map.toJson());
         assertEquals(map.source(), read.source());
+        assertFalse(read.hasJavaHash());
         assertArrayEquals(new int[] {1, 0, 3}, new int[] {read.axlLine(1), read.axlLine(2), read.axlLine(3)});
+    }
+
+    @Test
+    void generatedMapIdentifiesTheExactJavaBytes() {
+        LineMap map = new LineMap("app/A.axl", new int[] {1, 0});
+        byte[] java = {97, 98, 99};
+        String json = map.forJava(java);
+        assertTrue(json.contains("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        LineMap read = LineMap.fromJson(json);
+        assertTrue(read.hasJavaHash());
+        assertTrue(read.matchesJava(java));
+        assertFalse(read.matchesJava(new byte[]{97, 98, 99, 10}));
+        assertEquals(json, read.toJson());
+        assertEquals(1, read.nearestAxlLine(2));
     }
 
     @Test

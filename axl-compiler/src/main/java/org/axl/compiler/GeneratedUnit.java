@@ -64,8 +64,9 @@ public record GeneratedUnit(String sourcePath, String packageName, String classN
     public Path writeTo(Path outputRoot) throws IOException {
         Path java = outputRoot.resolve(javaPath());
         Files.createDirectories(java.getParent());
-        Files.writeString(java, javaSource, StandardCharsets.UTF_8);
-        Files.writeString(outputRoot.resolve(mapPath()), lineMap.toJson(), StandardCharsets.UTF_8);
+        byte[] bytes = javaSource.getBytes(StandardCharsets.UTF_8);
+        Files.write(java, bytes);
+        Files.writeString(outputRoot.resolve(mapPath()), lineMap.forJava(bytes), StandardCharsets.UTF_8);
         return java;
     }
 }

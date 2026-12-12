@@ -19,7 +19,7 @@ end it with the code, so that it can be looked up here. (Maven's compile output 
 | AXL012 | The file name is not a valid class name. |
 | AXL013 | An unknown pipe stage, wrong arguments of a stage, or an ending stage that is not last. |
 | AXL014 | Warning: the package does not match the file's directory. |
-| AXL015 | Two files declare the same class. |
+| AXL015 | Two files declare the same class, or generating Java would overwrite a source, an edited output or a symbolic link. See [upgrading](upgrading.md#build-and-tools) for outputs from older builds. |
 | AXL016 | A top-level value or a property of a class reads one declared after it, directly or through a function, lambda or value of the file or a function of another file, or values of two files read each other. |
 | AXL017 | A data class or class does not give a value that an interface of the file requires, or gives it with a type that does not fit, such as `String?` for `String`; a data class field gives a method without parameters of its name. A method of the name with other parameter types is an overload when another method implements the interface's. |
 | AXL018 | Warning: code that has no effect, such as `!!`, `?.`, `?:` or a comparison with `null` on a name whose written type is not nullable, `?:` after an operator's result or a literal, which is never null, `null!!`, or a `var` that is never assigned again; or a call on a line of its own whose `Result` is dropped (handle the `Err` with `try` or `if (r is Err)`, or keep it with `val unused = ...`). |

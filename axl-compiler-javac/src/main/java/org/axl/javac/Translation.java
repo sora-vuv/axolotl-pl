@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.ErrorCode;
 import org.axl.compiler.LargeStack;
+import org.axl.compiler.LineMap;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
@@ -178,6 +179,26 @@ public final class Translation {
         }
     }
 
+    /** Check the file that would be replaced, independently of which source roots the caller supplied. */
+    private static boolean wouldOverwriteJava(Path java, Path map, List<Path> roots) throws IOException {
+        if (Files.isSymbolicLink(java) || Files.isSymbolicLink(map)) { return true; }
+        if (!Files.isRegularFile(java)) { return false; }
+        if (Files.isRegularFile(map)) {
+            try {
+                LineMap previous = LineMap.fromJson(Files.readString(map));
+                if (previous.hasJavaHash()) { return !previous.matchesJava(Files.readAllBytes(java)); }
+            } catch (IllegalArgumentException e) {
+                // An unrecognized map cannot establish ownership of a source file.
+            }
+        }
+        Path real = java.toRealPath();
+        for (Path root : roots) {
+            if (java.toAbsolutePath().normalize().startsWith(root.toAbsolutePath().normalize())
+                    || Files.isDirectory(root) && real.startsWith(root.toRealPath())) { return true; }
+        }
+        return false;
+    }
+
     private static List<Translator.Result> translate(List<Input> inputs, List<Input> context, Options options,
                                                      List<Path> classpath, List<Path> javaRoots, Path outputDir,
                                                      boolean strictNull, List<String> trusted,
@@ -197,7 +218,16 @@ public final class Translation {
             Translator.Result result = Translator.translate(input.sourcePath(), input.displayPath(), input.text(),
                     parsed.get(i), withSiblings(options, parsed, i).asDraft());
             if (result.unit() != null) {
-                result.unit().writeTo(outputDir);
+                Path java = outputDir.resolve(result.unit().javaPath());
+                if (wouldOverwriteJava(java, outputDir.resolve(result.unit().mapPath()), javaRoots)) {
+                    List<AxlDiagnostic> diagnostics = new ArrayList<>(result.diagnostics());
+                    diagnostics.add(AxlDiagnostic.error(input.displayPath(), 1, 1, ErrorCode.DUPLICATE_CLASS,
+                            "generating `" + result.unit().javaPath() + "` would overwrite an existing Java source or a symbolic link. "
+                                    + "Use a separate directory for generated sources"));
+                    result = new Translator.Result(null, diagnostics, false);
+                } else {
+                    result.unit().writeTo(outputDir);
+                }
             }
             results.add(result);
         }

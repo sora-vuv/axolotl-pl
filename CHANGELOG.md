@@ -384,6 +384,10 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `axl build` now takes multiple source directories, just like `axl check`. With `axl run --source-dir src/main/java src/main/axl/app/Main.axl`, Java and Axolotl can call each other across separate source trees. Repeat `--source-dir` to add more directories.
+
+- Generating Java over a handwritten source in an input directory, an edited output or a symbolic link now reports AXL015. A new optional `javaSha256` field in `.axlmap` files lets `axl build` preserve edits when cleaning up deleted sources. See [upgrading](docs/upgrading.md#build-and-tools) if you keep generated Java under a source directory.
+
 - A written `List<Object>` or `Map<Object, Object>` can now supply the type arguments of `ArrayList()` or `HashMap()`. This also fixes a spurious AXL100 for `mapResult` into a list of objects. An unbounded Java `Result<?, E>` may hold null, so the destination must accept null even with NullAway disabled.
 
 - Constructor checks now follow nullability through a fixed type argument, including a shared `List<T>` or `Supplier<T>`. For example, copying a `List<*>` into a new `List<Object>` is rejected even with NullAway disabled. Use `List<Object?>` to keep null elements.

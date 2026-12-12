@@ -705,6 +705,173 @@ class CliTest {
     }
 
     @Test
+    void buildsAndRunsMutuallyDependentSourceTrees(@TempDir Path tmp) throws Exception {
+        Path axlRoot = Files.createDirectories(tmp.resolve("src/main/axl"));
+        Path javaRoot = Files.createDirectories(tmp.resolve("src/main/java"));
+        Path common = Files.createDirectories(tmp.resolve("shared sources"));
+        Path program = Files.createDirectories(axlRoot.resolve("billing")).resolve("Invoice.axl");
+        Files.writeString(program, """
+                package billing
+
+                fn total(cents: Int, count: Int) -> Int = cents * count
+
+                fn main() {
+                    println(Receipt.render(125, 3))
+                    println(java.util.Arrays.toString(args))
+                }
+                """);
+        Files.writeString(Files.createDirectories(common.resolve("billing")).resolve("Units.axl"),
+                "package billing\n\nfn unit() -> String = \"cents\"\n");
+        Files.writeString(Files.createDirectories(javaRoot.resolve("billing")).resolve("Receipt.java"), """
+                package billing;
+                import org.jspecify.annotations.NullMarked;
+                @NullMarked public final class Receipt {
+                    public static String render(int price, int count) {
+                        return "total " + Invoice.total(price, count) + " " + Units.unit();
+                    }
+                }
+                """);
+        Path generated = tmp.resolve("generated");
+        Path classes = tmp.resolve("classes");
+        assertEquals(0, axl("build", axlRoot.toString(), javaRoot.toString(), common.toString(), "-s", generated.toString(),
+                "-d", classes.toString()), err.toString());
+        for (String name : List.of("Invoice", "Receipt", "Units")) {
+            assertTrue(Files.isRegularFile(classes.resolve("billing/" + name + ".class")), name);
+        }
+        assertEquals("billing/Units.axl", LineMap.fromJson(Files.readString(generated.resolve("billing/Units.axlmap"))).source());
+        assertEquals(0, axl("run", "--source-dir", javaRoot.toString(), "--source-dir", common.toString(),
+                program.toString(), "--source-dir", "test", "--", "--currency", "EUR"), err.toString());
+        assertEquals("total 375 cents\n[--source-dir, test, --, --currency, EUR]\n", out.toString().replace("\r\n", "\n"));
+        assertFalse(err.toString().contains("AXL014"), err.toString());
+    }
+
+    @Test
+    void runsAnExplicitNestedSourceTree(@TempDir Path tmp) throws Exception {
+        Path root = Files.createDirectories(tmp.resolve("src"));
+        Path more = Files.createDirectories(root.resolve("extras"));
+        Path program = Files.createDirectories(root.resolve("app")).resolve("Main.axl");
+        Files.writeString(program, "package app\n\nfn main() { println(Helper.message()) }\n");
+        Files.writeString(Files.createDirectories(more.resolve("app")).resolve("Helper.axl"),
+                "package app\n\nfn message() -> String = \"two roots\"\n");
+        assertEquals(0, axl("run", "--verbose", "--source-dir", more.toString(), program.toString()), err.toString());
+        assertEquals("two roots", out.toString().strip());
+        assertFalse(err.toString().contains("not compiled"), err.toString());
+        assertFalse(err.toString().contains("AXL014"), err.toString());
+    }
+
+    @Test
+    void reportsMissingAdditionalSourceDirectories(@TempDir Path tmp) throws Exception {
+        Path main = tmp.resolve("Main.axl");
+        Files.writeString(main, "fn main() { println(1) }\n");
+        String missing = tmp.resolve("missing").toString();
+        assertEquals(2, axl("run", "--source-dir", missing, main.toString()));
+        assertTrue(err.toString().contains("no such directory: " + missing), err.toString());
+        err.reset();
+        assertEquals(2, axl("build", tmp.toString(), missing, "-d", tmp.resolve("classes").toString()));
+        assertTrue(err.toString().contains("no such directory: " + missing), err.toString());
+        assertTrue(Files.notExists(tmp.resolve("classes")));
+    }
+
+    @Test
+    void buildTracksTheSameRootsInEitherOrder(@TempDir Path tmp) throws Exception {
+        Path one = Files.createDirectories(tmp.resolve("one/app"));
+        Path two = Files.createDirectories(tmp.resolve("two/app"));
+        Path old = two.resolve("Old.axl");
+        Files.writeString(one.resolve("Main.axl"), "package app\n\nfn main() { println(1) }\n");
+        Files.writeString(old, "package app\n\nclass Box(val v: Int)\n");
+        Path out = tmp.resolve("out");
+        String first = one.getParent().toString();
+        String second = two.getParent().toString();
+        assertEquals(0, axl("build", first, second, "-d", out.toString()), err.toString());
+        assertTrue(Files.exists(out.resolve("app/Old$Box.class")));
+        Files.move(old, one.resolve("Old.axl"));
+        assertEquals(0, axl("build", second, first, "-d", out.toString()), err.toString());
+        assertTrue(Files.exists(out.resolve("app/Old$Box.class")));
+        Files.delete(one.resolve("Old.axl"));
+        assertEquals(0, axl("build", first, second, first, "-d", out.toString()), err.toString());
+        for (String name : List.of("Old.class", "Old$Box.class", "Old.java", "Old.axlmap")) {
+            assertTrue(Files.notExists(out.resolve("app").resolve(name)), name);
+        }
+        assertTrue(Files.exists(out.resolve("app/Main.class")));
+    }
+
+    @Test
+    void buildProtectsJavaWhenGeneratingIntoAnotherRoot(@TempDir Path tmp) throws Exception {
+        Path axl = Files.createDirectories(tmp.resolve("axl/app"));
+        Path java = Files.createDirectories(tmp.resolve("java/app"));
+        String[] build = {"build", axl.getParent().toString(), java.getParent().toString(),
+                "-s", java.getParent().toString(), "-d", tmp.resolve("classes").toString()};
+        String original = "package app;\npublic class Bill { public static int original() { return 23; } }\n";
+        Path bill = java.resolve("Bill.java");
+        Files.writeString(bill, original);
+        Files.writeString(axl.resolve("Bill.axl"), "package app\n\nfn total() -> Int = 24\n");
+        assertEquals(1, axl(build));
+        assertTrue(err.toString().contains("AXL015"), err.toString());
+        assertEquals(original, Files.readString(bill));
+        assertTrue(Files.notExists(java.resolve("Bill.axlmap")));
+
+        Files.delete(bill);
+        Files.writeString(axl.resolve("Old.axl"), "package app\n\nfn previous() -> Int = 23\n");
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.exists(java.resolve("Old.java")));
+        Files.writeString(bill, original);
+        assertEquals(1, axl(build));
+        assertEquals(original, Files.readString(bill));
+        Path added = Files.createDirectories(tmp.resolve("empty"));
+        assertEquals(1, axl("build", axl.getParent().toString(), java.getParent().toString(), added.toString(),
+                "-s", java.getParent().toString(), "-d", tmp.resolve("classes").toString()));
+        assertEquals(original, Files.readString(bill));
+        Files.delete(axl.resolve("Old.axl"));
+        Files.delete(axl.resolve("Bill.axl"));
+        assertEquals(0, axl("build", axl.getParent().toString(), java.getParent().toString(), added.toString(),
+                "-s", java.getParent().toString(), "-d", tmp.resolve("classes").toString()), err.toString());
+        assertEquals(original, Files.readString(bill));
+        assertTrue(Files.notExists(java.resolve("Bill.axlmap")));
+        assertTrue(Files.notExists(java.resolve("Old.java")));
+        assertTrue(Files.notExists(tmp.resolve("classes/app/Old.class")));
+    }
+
+    @Test
+    void buildProtectsEditsUnderANestedOutputDirectory(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("axl/app"));
+        Path other = Files.createDirectories(tmp.resolve("java"));
+        Path generated = other.resolve("gen");
+        String[] build = {"build", src.getParent().toString(), other.toString(),
+                "-s", generated.toString(), "-d", tmp.resolve("classes").toString()};
+        Files.writeString(src.resolve("Main.axl"), "package app\n\nfn main() { println(1) }\n");
+        Files.writeString(src.resolve("Bill.axl"), "package app\n\nfn total() -> Int = 24\n");
+        assertEquals(0, axl(build), err.toString());
+        Path bill = generated.resolve("app/Bill.java");
+        String original = "package app;\npublic class Bill {}\n";
+        Files.writeString(bill, original);
+        Files.delete(src.resolve("Bill.axl"));
+        assertEquals(0, axl(build), err.toString());
+        assertEquals(original, Files.readString(bill));
+        assertTrue(Files.notExists(generated.resolve("app/Bill.axlmap")));
+        assertTrue(Files.notExists(tmp.resolve("classes/app/Bill.class")));
+    }
+
+    @Test
+    void buildProtectsTheTargetOfAJavaSymlink(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("axl/app"));
+        Path other = Files.createDirectories(tmp.resolve("java/app"));
+        Path original = tmp.resolve("Original.java");
+        String text = "package app;\npublic class Bill {}\n";
+        Files.writeString(original, text);
+        try {
+            Files.createSymbolicLink(other.resolve("Bill.java"), original);
+        } catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
+            org.junit.jupiter.api.Assumptions.abort("Cannot create a symbolic link on this filesystem: " + e.getMessage());
+        }
+        Files.writeString(src.resolve("Bill.axl"), "package app\n\nfn total() -> Int = 24\n");
+        assertEquals(1, axl("build", src.getParent().toString(), other.getParent().toString(),
+                "-s", other.getParent().toString(), "-d", tmp.resolve("classes").toString()));
+        assertTrue(err.toString().contains("AXL015"), err.toString());
+        assertEquals(text, Files.readString(original));
+        assertTrue(Files.isSymbolicLink(other.resolve("Bill.java")));
+    }
+
+    @Test
     void buildIgnoresOutputsInsideTheSourceDirectory(@TempDir Path tmp) throws Exception {
         Path app = Files.createDirectories(tmp.resolve("app"));
         Files.writeString(app.resolve("Main.axl"), "package app\n\nfn main() {\n    println(1)\n}\n");

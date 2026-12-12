@@ -116,6 +116,19 @@ axl fix src -cp ...                      # rewrite code the language has moved o
 axl retrace trace.txt -m out/classes     # rewrite an old stack trace (.java lines) to .axl lines
 ```
 
+For a project with separate Java and Axolotl sources, pass both directories to
+`build`. Each directory starts at the top of its package tree. The two languages
+can call each other in the same build.
+
+```
+axl build src/main/axl src/main/java -d out/classes -s out/generated
+axl run --source-dir src/main/java src/main/axl/app/Main.axl --currency EUR
+```
+
+`run` finds the source directory of `Main.axl` from its package. Add each other
+directory with `--source-dir` before the file name. Here `main` receives
+`--currency` and `EUR`. Precompiled libraries still go on `-cp`.
+
 Libraries besides the Axolotl runtime go on `-cp` (or `--classpath`): jars and class directories
 separated by `:` (`;` on Windows), repeatable. `axl run`, `axl check` and `axl build` take it alike;
 `axl run` has the libraries on the classpath both when it compiles the program and when it runs it.
@@ -123,8 +136,16 @@ Paths in messages take the form of the arguments: absolute for an absolute sourc
 relative to the working directory.
 
 `axl build` removes the `.java`, `.axlmap` and `.class` files it generated for `.axl` files that
-were deleted since its previous run with the same source directory; it keeps a list of them in
-`.axl-build` in the directory of the generated sources. Its classes run with a `java` of your own,
+were deleted since its previous run with the same set of source directories.
+Their order does not matter. The list is in `.axl-build` in the generated source directory.
+Use a separate directory for generated Java. Each new `.axlmap` records a
+checksum of the generated Java. This lets the compiler detect edits even if the
+list of input directories changes. It reports AXL015 before overwriting an
+edited file. If you replace an Axolotl class with a Java class, remove the
+`.axl` file and put the Java source in a source directory. When you rebuild
+with the same directories, cleanup leaves the edited Java file in place.
+
+The classes run with a `java` of your own,
 which needs the Axolotl runtime and the libraries of `-cp` on its classpath:
 
 ```
@@ -153,8 +174,10 @@ Exit codes: 0 on success; 1 when the sources have errors, or when the program th
 started throws; 2 for a wrong command line or a file that cannot be read. A program that calls
 `System.exit` sets the code itself.
 
-`axl run` compiles the source tree that the file's package starts at; `.axl` files below it whose package is not their
-directory belong to another source tree and are left out (`--verbose` names them).
+`axl run` compiles the source tree that the file's package starts at. Files
+below it whose package does not match their directory belong to another source
+tree. The compiler leaves those `.axl` files out unless you include that tree
+with `--source-dir`. The `--verbose` option names the files left out.
 
 ### Compiler daemon
 

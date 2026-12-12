@@ -4966,3 +4966,66 @@ the constructor and mapper regressions, diagnostic tests and binary
 annotation checks. Gradle regenerated the bootstrap, and separate tasks
 passed `verifyBootstrap` and `compileCompilerSources`. The documentation
 built with `mkdocs build --strict`.
+
+## Round 148: build and run a project with separate Java and Axolotl sources
+
+In a billing program, `Invoice.axl` called `Receipt.render` and the Java
+class called back into `Invoice.total`. On `9b397487` the command
+`axl check src/main/axl src/main/java` passed. With the same directories
+`build` exited 2 on the second argument. Running the program failed with
+AXL100 on `Receipt`. Building all of `src/main` gave a misleading package
+warning (AXL014) and a different path to the source.
+
+`build` now takes the directories together. For `run` the program's package
+still determines its source root. Repeat `--source-dir` before the program
+for other roots. Every argument after it goes to `main`. Local and daemon
+compilation use the existing list in the job. Of overlapping roots the
+most specific one supplies the relative path. An explicitly included
+nested tree no longer appears on the list of skipped files.
+
+The single-root `.axl-build` header stays as it was. Multiple roots are
+stored in sorted order without repeats. A build removes obsolete outputs
+only for the same set of roots, when the source is gone from all of them
+and the map still identifies it. Moving a source between roots keeps its
+outputs. After a failed build the manifest also accounts for maps left
+over from earlier translations of the current sources.
+
+Using another input directory as the destination for generated Java
+exposed an overwrite of a handwritten `Bill.java`. The compiler now checks
+before writing even the draft. Claude Code was unavailable. The direct
+Astra reviewer found three more ways to lose edits in the first fix.
+Cleanup removed an edited file in a nested output directory, a different
+set of roots lost the record of edits, and writing through a symbolic
+link changed a file outside the project. Each has a regression test.
+The revised compiler refuses symbolic links at the Java and map paths.
+The new optional `javaSha256` in a version 1 map identifies the exact
+bytes of the generated Java across changes of roots. Cleanup leaves
+edited Java in place. Astra reproduced all three fixes independently
+and found no remaining blocker.
+
+An installed CLI ran the billing example and a plain Java launcher gave
+identical output, including `total 375 cents` and `[--currency, EUR]`.
+`javap` showed `Invoice.axl` and the map named `billing/Invoice.axl`.
+Other runs checked reordered and repeated roots, a missing directory,
+two declarations of one class, a source path with spaces, an error in
+an extra root and option-like program arguments.
+
+The previous CLI retraced a new map to `Crash.axl:4`. A new build over
+the older CLI's output passed with separate directories. As Astra also
+confirmed, inside a source directory an old map without a checksum can
+give AXL015 even for unchanged Java. Moving the verified old generated
+files out of the source tree once is documented in the upgrade guide.
+Keep generated outputs separate, especially when upgrading. Legacy
+files outside the input trees retain the old overwrite behavior.
+
+The clean full Gradle check of the preceding commit `9b397487` passed
+5,782 tests with 76 skipped in ported libraries. The Maven plugin
+passed 21 unit and 14 integration tests. The generated archetype build
+also succeeded.
+
+On Temurin 21.0.13.1 the revised implementation passed 18 focused CLI
+tests locally and with the daemon combined, also in a clean copy. The
+expanded run passed 1,136 tests without skips. These were 150 CLI,
+131 compiler, 36 runtime, 20 SMAP and 799 javac tests, including 771
+conformance cases and eight documentation groups. Both bootstrap checks
+passed, and the documentation built with `mkdocs build --strict`.
