@@ -22,6 +22,14 @@ can make reads unsafe. Storing a `List<String>` as a `List<String?>` would let
 a caller write null into a list whose original owner expects non-null strings.
 Keep the inner element type unchanged or copy and convert the inner list.
 
+The compiler compares the successful value as the type the output list will hold.
+For example, if a Java library declares `Aliases extends ArrayList<@Nullable String>`,
+its aliases can go into a `List<List<String?>>`. A `List<List<String>>` would lose
+the element's `@Nullable`. This check follows type parameters of an enclosing
+class too. In strict mode an unmarked library class that extends `ArrayList<String>`
+without any nullness contract can also contain nulls. Mark the class
+`@NullMarked` or the element `@NonNull` if the library guarantees non-null names.
+
 ## Stored callbacks in generic calls
 
 A stored function keeps the nullability of its inputs and results when passed to

@@ -40,7 +40,7 @@ final class Messages {
     private static final Pattern TRY_CHECK = Pattern.compile("^if \\((\\$t\\d+)\\.isErr\\(\\)\\) return Attempts\\.propagate\\(\\1\\);$");
     private static final Pattern NO_IS_ERR = Pattern.compile("^cannot find symbol; symbol: method isErr\\(\\); location: variable \\$t\\d+ of type (.+)$");
     private static final Pattern MAP_RESULT_ELEMENT = Pattern.compile(
-            "^incompatible types: (?:axl\\.lang\\.)?Result<(.+?),.+> cannot be converted to (?:axl\\.lang\\.)?Result<(.+),\\?>$");
+            "^incompatible types: (?:axl\\.lang\\.)?(?:Result|Ok)<(.+)> cannot be converted to (?:axl\\.lang\\.)?Result<(?:\\? extends )?(.+),\\?>$");
     private static final Pattern METHOD = Pattern.compile(
             "^(?:@\\w+ )*(?:(?:public|private|protected|static|final|default) )+(?!(?:record|class|interface|enum) )([^=]+?) [\\w$]+\\(.*\\) \\{$");
     // javac reports a second assignment of a final field both ways, once from the plugin's own pass.
@@ -1233,7 +1233,7 @@ final class Messages {
         if (plain.startsWith("unboxing of a @Nullable value") || plain.startsWith("unboxing of a @Nullable expression")) {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, unboxing(plain, text));
         }
-        if (plain.startsWith("incompatible types: ") && text.contains(">unwrap(")) {
+        if (plain.startsWith("incompatible types: ") && (text.contains(">mappedValue(") || text.contains(">unwrap("))) {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, NULLABLE_MAP_RESULT);
         }
         return new Translated(plain.startsWith("incompatible types: ") ? ErrorCode.NULLABLE_DEREFERENCE : ErrorCode.JAVAC,
@@ -3145,7 +3145,7 @@ final class Messages {
         }
         Matcher element = MAP_RESULT_ELEMENT.matcher(message);
         if (text.contains(".add(Attempts.<") && element.find()) {
-            return new Translated(ErrorCode.JAVAC, "`mapResult` gives `" + axlType(element.group(1))
+            return new Translated(ErrorCode.JAVAC, "`mapResult` gives `" + axlType(splitTopLevel(element.group(1)).getFirst())
                     + "` values here, but the list holds `" + axlType(element.group(2)) + "`");
         }
         String found = check ? checkedType(message) : null;

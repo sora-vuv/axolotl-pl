@@ -30,7 +30,7 @@ import org.jspecify.annotations.*;
             for (final var it : xs) {
                 final var $t1 = item(it);
                 if ($t1.isErr()) return Attempts.propagate($t1);
-                $p1.add(Attempts.<Integer>unwrap($t1));
+                $p1.add(Attempts.<Integer>mappedValue($t1));
             }
             final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
             final var sizes = $p2;

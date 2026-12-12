@@ -60,7 +60,7 @@ always gives byte-for-byte the same output.
 | `xs \|> filter { it > 0 } \|> map { it * 2 }` | `xs.stream().filter(it -> it > 0).map(Nulls.nonNull(it -> it * 2)).toList()`; `Nulls.nonNull` makes NullAway reject a `map` that may produce null |
 | `xs \|> filter { it != null }` | `Nulls.nonNulls(xs.stream().filter(it -> it != null)).toList()`; `Nulls.nonNulls` tells NullAway that the elements are not null, so the result fits a `List<String>` |
 | `xs \|> first` | `Nulls.first(xs.stream().iterator())`, which gives `null` for an empty pipe and for a null first element |
-| `xs \|> mapResult { f(it) }` | `final java.util.List<T> $p1 = new java.util.ArrayList<>(); for (final var it : xs) { final var $t1 = f(it); if ($t1.isErr()) return Attempts.propagate($t1); $p1.add(Attempts.<T>unwrap($t1)); }` |
+| `xs \|> mapResult { f(it) }` | `final java.util.List<T> $p1 = new java.util.ArrayList<>(); for (final var it : xs) { final var $t1 = f(it); if ($t1.isErr()) return Attempts.propagate($t1); $p1.add(Attempts.<T>mappedValue($t1)); }` |
 | `stream \|> mapResult { f(it) }` | `for (final var it : Nulls.once(stream)) { ... }` with the same loop body. Stages before `mapResult` feed this loop through the same single-use `Iterable`. |
 | The list returned by a final `mapResult` | `final java.util.List<T> $p2 = java.util.Collections.unmodifiableList($p1);` when the list is used as a value. Further stages read `$p1` directly. |
 | `ByteArray(n)`, `CharArray(n)` | `new byte[n]`, `new char[n]` |

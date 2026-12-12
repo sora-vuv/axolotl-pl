@@ -6120,7 +6120,7 @@ class Generator(
         if (!isOkCall(body)) {
             em.line(bodyLine, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");")
         }
-        em.line(bodyLine, list + ".add(Attempts.<" + element + ">unwrap(" + temp + "));")
+        em.line(bodyLine, list + ".add(Attempts.<" + element + ">mappedValue(" + temp + "));")
         em.dedent()
         em.line(line, "}")
         // Only the final list escapes. Its private builder can hold nulls, which List.copyOf would reject.

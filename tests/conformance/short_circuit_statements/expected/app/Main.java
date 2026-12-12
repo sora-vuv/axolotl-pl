@@ -20,7 +20,7 @@ import java.util.List;
         for (final var it : xs) {
             final var $t1 = p(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         Nulls.stream($p1).forEach(it -> System.out.println(it));
         return new Ok<>(0);

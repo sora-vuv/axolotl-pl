@@ -74,7 +74,7 @@ import java.util.List;
         for (final var it : texts) {
             final var $t1 = parseDate(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<LocalDate>unwrap($t1));
+            $p1.add(Attempts.<LocalDate>mappedValue($t1));
         }
         final java.util.List<LocalDate> $p2 = java.util.Collections.unmodifiableList($p1);
         final var parsed = $p2;

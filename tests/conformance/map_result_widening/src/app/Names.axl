@@ -1,0 +1,35 @@
+package app
+
+import java.util.List
+
+fn name(n: Int) -> Result<String, String> = Ok("item " + n)
+
+fn names(ids: List<Int>) -> Result<List<String?>, String> {
+    val values: List<String?> = ids |> mapResult { name(it) }
+    return Ok(values)
+}
+
+fn copy(rows: List<String>) -> Result<List<String?>, String> {
+    val values: List<String?> = rows |> mapResult { Ok(it) }
+    return Ok(values)
+}
+
+fn checked(rows: List<String?>) -> Result<List<String>, String> {
+    val values: List<String> = rows |> mapResult { Ok(it!!) }
+    return Ok(values)
+}
+
+fn id(row: String) -> Result<Int, String> = attempt Integer.parseInt(row) else "bad id " + row
+
+fn numbers(rows: List<String>) -> Result<List<Number>, String> {
+    val values: List<Number> = rows |> mapResult { id(it) }
+    return Ok(values)
+}
+
+fn main() {
+    println(names(List.of(1, 2)))
+    println(copy(List.of("alpha")))
+    println(checked(java.util.Arrays.asList("safe")))
+    println(numbers(List.of("3", "5")))
+    println(numbers(List.of("7", "bad", "8")))
+}

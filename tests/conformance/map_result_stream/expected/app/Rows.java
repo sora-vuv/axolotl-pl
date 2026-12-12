@@ -16,7 +16,7 @@ import java.util.stream.Stream;
         for (final var it : Nulls.once(rows)) {
             final var $t1 = id(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
         final var ids = $p2;
@@ -31,7 +31,7 @@ import java.util.stream.Stream;
                     .filter(it -> !it.isEmpty()))) {
                 final var $t1 = id(row);
                 if ($t1.isErr()) return Attempts.propagate($t1);
-                $p1.add(Attempts.<Integer>unwrap($t1));
+                $p1.add(Attempts.<Integer>mappedValue($t1));
             }
             final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
             final var ids = $p2;
@@ -47,7 +47,7 @@ import java.util.stream.Stream;
         for (final var it : Nulls.once(rows.stream().map(Nulls.nonNull(it -> Client.read(it))))) {
             final var $t1 = id(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         final var ids = Nulls.sum(Nulls.stream($p1).reduce(Nulls::plus), 0);
         return new Ok<>(ids);

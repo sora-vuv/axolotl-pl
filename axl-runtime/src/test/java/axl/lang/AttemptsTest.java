@@ -1,6 +1,7 @@
 package axl.lang;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -74,6 +75,14 @@ class AttemptsTest {
                 InterruptedException.class);
         assertTrue(slept.isErr());
         assertTrue(Thread.interrupted());
+    }
+
+    @Test
+    void mappedValueReadsSubtypesAndKeepsNulls() {
+        Result<Integer, String> item = new Ok<>(42);
+        assertEquals(42, Attempts.<Number>mappedValue(item));
+        assertNull(Attempts.<String>mappedValue(new Ok<String, String>(null)));
+        assertThrows(IllegalStateException.class, () -> Attempts.mappedValue(new Err<Integer, String>("bad")));
     }
 
     @Test

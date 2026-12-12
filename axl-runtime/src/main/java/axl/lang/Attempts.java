@@ -52,6 +52,11 @@ public final class Attempts {
         if (r instanceof Ok<T, ?>(var v)) return v;
         throw new IllegalStateException("unwrap on Err");
     }
+    // mapResult writes to a list whose element type can be wider than the mapper's value.
+    // Ordinary try keeps the exact T in unwrap so inferred locals retain its nullness.
+    public static <T extends @Nullable Object> T mappedValue(Result<? extends T, ?> r) {
+        return unwrap(r);
+    }
     // for `r.error()` after `if (r is Ok) { return }`: the error from Err
     public static <E extends @Nullable Object> E unwrapError(Result<?, E> r) {
         if (r instanceof Err<?, E>(var e)) return e;

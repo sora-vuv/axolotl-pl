@@ -20,7 +20,7 @@ import java.util.List;
         for (final var it : xs) {
             final var $t1 = check(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<String>unwrap($t1));
+            $p1.add(Attempts.<String>mappedValue($t1));
         }
         if (go) {
             final var $t2 = act();

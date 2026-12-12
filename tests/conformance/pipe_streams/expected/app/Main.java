@@ -18,7 +18,7 @@ import java.util.stream.Stream;
         for (final var it : Nulls.once(numbers)) {
             final var $t1 = parse(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
         final var parsed = $p2;
@@ -37,7 +37,7 @@ import java.util.stream.Stream;
         for (final var it : Nulls.once(Nulls.stream(bag.items.stream()))) {
             final var $t1 = parse(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
         final var numbers = $p2;

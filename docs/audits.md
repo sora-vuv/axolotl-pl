@@ -4837,3 +4837,62 @@ XML reports counted 5,842 tests, with 76 skipped in the library ports and
 no failures. Maven also passed 21 plugin tests, 14 integration projects
 and the generated quickstart project. These full-build counts apply to
 round 143 only.
+
+## Round 146: widen successful mapResult values safely
+
+On `b2b400a9` a mapper returning `Result<Int, String>` failed with AXL100
+when the list was declared as `List<Number>`. Three smaller examples got
+AXL102 with NullAway enabled. A named non-null result and a direct `Ok(it)`
+could not fill a `List<String?>`, and `Ok(it!!)` over nullable strings
+could not fill a `List<String>`.
+
+Changing the signature of `Attempts.unwrap` in a scratch runtime let the
+examples compile. It also lost the error on `name.length()` after
+`val name = try maybe()`, where `maybe` returns `Result<String?, String>`.
+The new helper `Attempts.mappedValue` accepts a subtype of the list element
+type only in the generated loop. The old helper keeps its exact type.
+Both modes gave the original diagnostics on the separate ordinary `try`
+examples. The new executable case prints the widened lists and propagates
+the first bad ID. A type error involving `Map<String, Int>` now prints
+the entire type, including the part after the comma.
+
+The supplemental checker views a successful value as the list's element
+type before comparing nested nullness. This matters for a subclass with a
+fixed element type and a map subclass that reverses the order of its type
+parameters. An unmarked subclass can also introduce a concrete type with
+no nullness contract. The check distinguishes that case from an explicitly
+non-null argument and from a type variable supplied by the caller.
+
+Claude Code was unavailable. Direct Astra reproduced a crash in the first
+draft. A Java `Outer<@Nullable String>.Inner` extended `ArrayList<T>`, where
+`T` belonged to `Outer`. The checker lost the enclosing argument and let
+an Axolotl caller read a null string as non-null. Type argument shapes now
+keep the enclosing arguments after the inner class's own arguments. Astra
+retested the example and a nullable wildcard in both modes and approved
+the revision.
+
+The separate Java library test covers fourteen stores. With and without
+NullAway the CLI reported five AXL102 errors and one AXL104, accepting
+the eight safe stores. The unmarked case also passed separately with
+package trust or relaxed mode in both configurations. The runtime
+compatibility probe executed 84 assertions in an unchanged client and
+checked the public descriptors of 14 legacy classes.
+
+The general diamond check still flags `ArrayList()` for an explicit
+`List<Object>`, including the buffer in this loop. Removing that diagnostic
+will also require checking an unbounded `Result<?, String>` whose upper
+bound loses its nullness on javac 21 without NullAway. The conditional
+nested-list limitation recorded in round 145 remains.
+
+A separate direct assignment and return of the inner class as a list
+gave the same two AXL102 errors with NullAway before and after this change.
+The supplemental checker alone missed both on the baseline and now catches
+them, while both safe controls still pass.
+
+A clean copy of the revised sources passed 976 tests on Temurin 21.0.13.1,
+with no skips. These include 130 compiler, 36 runtime, 20 SMAP and 790 javac
+tests. The latter include 769 conformance cases, eight documentation example
+groups, diagnostic tests, the focused mapper build test and two binary
+annotation tests. Gradle regenerated the bootstrap, and separate builds
+passed `verifyBootstrap` and `compileCompilerSources`. The installed CLI
+libraries matched byte for byte between the checkout and the clean build.

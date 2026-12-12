@@ -936,6 +936,12 @@ to close it on both success and failure. Earlier operations can still buffer inp
 can also cause `flatMap` to process a whole inner collection, including downstream operations such as
 `map`. Each `mapResult` finishes before the next stage begins.
 
+A mapper returning `Result<Int, String>` can fill a `List<Number>`. For example,
+`val ids: List<Number> = rows |> mapResult { parseId(it) }` keeps the parsed integers
+and passes on the first error. A non-null string can likewise go into a `List<String?>`.
+The [nullability of nested type arguments](null-safety.md#successful-values-in-mapresult)
+still matters, since the mapper can return a list shared with another caller.
+
 Without an ending stage the result is an unmodifiable `List`. This includes a pipe whose last stage is `mapResult`.
 The list keeps every successful value in order, including null when the element type allows it. Calling `add` or
 `set` on the result throws `UnsupportedOperationException`. To change the list, make a copy with

@@ -65,7 +65,7 @@ import static app.Views.view;
         for (final var it : inputs) {
             final Result<String, String> $t1 = (it.title() == null ? new Err<>("no title") : new Ok<>(it.title()));
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<String>unwrap($t1));
+            $p1.add(Attempts.<String>mappedValue($t1));
         }
         final java.util.List<String> $p2 = java.util.Collections.unmodifiableList($p1);
         final List<String> titles = $p2;

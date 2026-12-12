@@ -14,7 +14,7 @@ import java.util.List;
         final java.util.List<List<Integer>> $p1 = new java.util.ArrayList<>();
         for (final var row : xss) {
             final var $t1 = new Ok<>(Nulls.stream(row).map(Nulls.nonNull(it -> it.length())).toList());
-            $p1.add(Attempts.<List<Integer>>unwrap($t1));
+            $p1.add(Attempts.<List<Integer>>mappedValue($t1));
         }
         final java.util.List<List<Integer>> $p2 = java.util.Collections.unmodifiableList($p1);
         final List<List<Integer>> r = $p2;

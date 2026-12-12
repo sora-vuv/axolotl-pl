@@ -1,0 +1,6 @@
+AXL102 app/People.axl:8:5: error: `mapResult` changes the nullability of a nested type argument. Keep the same `?` annotations inside the list element type as in the successful value
+AXL102 app/People.axl:18:5: error: `mapResult` changes the nullability of a nested type argument. Keep the same `?` annotations inside the list element type as in the successful value
+AXL102 app/People.axl:28:5: error: `mapResult` changes the nullability of a nested type argument. Keep the same `?` annotations inside the list element type as in the successful value
+AXL102 app/People.axl:38:5: error: `mapResult` changes the nullability of a nested type argument. Keep the same `?` annotations inside the list element type as in the successful value
+AXL102 app/People.axl:48:5: error: `mapResult` changes the nullability of a nested type argument. Keep the same `?` annotations inside the list element type as in the successful value
+AXL104 app/People.axl:58:5: error: the successful value of `mapResult` comes from Java without nullness annotations and may contain null where the list requires a non-null value. Check the value in the mapper or annotate the Java type arguments

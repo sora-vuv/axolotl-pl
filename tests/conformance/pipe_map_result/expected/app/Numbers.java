@@ -16,7 +16,7 @@ import java.util.List;
         for (final var it : Nulls.once(texts.stream().filter(it -> !it.isEmpty()))) {
             final var $t1 = parse(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         final var numbers = Nulls.stream($p1).map(Nulls.nonNull(it -> it * 2)).toList();
         return new Ok<>(numbers);
@@ -27,7 +27,7 @@ import java.util.List;
         for (final var t : texts) {
             final var $t1 = Attempts.attempt(() -> t.length(), $ex1 -> "never");
             if ($t1.isErr()) return Attempts.propagate($t1);
-            $p1.add(Attempts.<Integer>unwrap($t1));
+            $p1.add(Attempts.<Integer>mappedValue($t1));
         }
         final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
         final List<Integer> sizes = $p2;

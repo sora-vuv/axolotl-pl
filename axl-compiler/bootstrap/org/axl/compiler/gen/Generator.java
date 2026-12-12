@@ -5942,7 +5942,7 @@ import org.axl.compiler.check.Whens;
         if (!isOkCall(body)) {
             em.line(bodyLine, "if (" + temp + ".isErr()) return Attempts.propagate(" + temp + ");");
         }
-        em.line(bodyLine, list + ".add(Attempts.<" + element + ">unwrap(" + temp + "));");
+        em.line(bodyLine, list + ".add(Attempts.<" + element + ">mappedValue(" + temp + "));");
         em.dedent();
         em.line(line, "}");
         if (readOnly) {

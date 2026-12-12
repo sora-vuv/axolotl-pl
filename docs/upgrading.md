@@ -110,8 +110,14 @@ When a mapper returns an `Err`, `mapResult` stops asking the input stream for el
 the remaining rows. If every row must be cleaned first, split the pipe at that point. Store
 `val cleaned = rows |> map { clean(it) }`, then apply `mapResult` to `cleaned`.
 
-Generated Java that reads a stream this way calls `Nulls.once`. If you manage the runtime separately,
-update `axl-runtime` together with the compiler.
+Generated Java uses `Attempts.mappedValue` to read a successful value as the list's element type
+and `Nulls.once` to read a stream. If you manage the runtime separately, update `axl-runtime`
+together with the compiler.
+
+When a Java inner class uses a type parameter of its enclosing class in a supertype,
+the null checker now follows that parameter. For example, if `Outer<T>.Names` extends
+`ArrayList<T>` and a library uses `Outer<@Nullable String>`, read those names as
+`List<String?>`. To get a `List<String>`, check the entries and copy them first.
 
 ### Other errors and renames
 

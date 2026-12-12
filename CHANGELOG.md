@@ -384,6 +384,10 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `mapResult` can now store a successful value in a wider list element type, including `Int` in `List<Number>` and `String` in `List<String?>`. Nested type arguments still have to match after conversion to a supertype. Generated Java calls the new `Attempts.mappedValue` helper in the matching runtime.
+
+- The null checker now follows type arguments of a Java enclosing class through inherited types. This can reject code that lost a `@Nullable` annotation when reading an inner class as a supertype.
+
 - `mapResult` now checks the successful value before storing it in the output list. Strict mode rejects unannotated Java library results that could introduce nulls, including inside a nested list (AXL104). Applying `!!` to the `Result` checks only the wrapper. The compiler also checks nullable payloads and nested type arguments when NullAway is disabled (AXL102).
 
 - `mapResult` now pulls from a Java stream up to the first `Err`. Previously a later read failure could hide that error. Preceding stream operations such as `filter`, `map` and `peek` can now run interleaved with the mapper. Code that needs to finish those operations first can store the preceding pipe in a separate list. The generated Java calls the new `Nulls.once` helper, so use the matching `axl-runtime`.

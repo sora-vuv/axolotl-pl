@@ -30,3 +30,10 @@ fn mapResults(xs: List<String>) -> Result<Int, String> {
     val b: List<String> = xs |> mapResult { p(it) }
     return Ok(a.size() + b.size())
 }
+
+fn fields(s: String) -> Result<java.util.Map<String, Int>, String> = Ok(java.util.Map.of(s, 1))
+
+fn wrongFields(xs: List<String>) -> Result<List<String>, String> {
+    val values: List<String> = xs |> mapResult { fields(it) }
+    return Ok(values)
+}
