@@ -337,6 +337,9 @@ import org.jspecify.annotations.Nullable;
     // Java picks the overload, so a stream is not streamed again.
     public static <T extends @Nullable Object> Stream<T> stream(Collection<T> items) { return items.stream(); }
     public static <T extends @Nullable Object> Stream<T> stream(Stream<T> items) { return items; }
+    // A single enhanced for loop for mapResult keeps T's nullness even when the type is inferred.
+    // The caller still owns the stream.
+    public static <T extends @Nullable Object> Iterable<T> once(Stream<T> items) { return items::iterator; }
     // A list passed where Java takes an array of a generic class, `Map.ofEntries(entries)`: unlike
     // `entries.toArray(new Map.Entry[0])`, the array gets its type arguments from the list.
     @SuppressWarnings("unchecked")

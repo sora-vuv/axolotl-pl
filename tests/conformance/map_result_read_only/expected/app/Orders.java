@@ -33,7 +33,7 @@ import java.util.List;
             $p1.add(Attempts.<Integer>unwrap($t1));
         }
         final java.util.List<@Nullable String> $p2 = new java.util.ArrayList<>();
-        for (final var it : Nulls.stream($p1).toList()) {
+        for (final var it : Nulls.once(Nulls.stream($p1))) {
             final var $t2 = label(it);
             if ($t2.isErr()) return Attempts.propagate($t2);
             $p2.add(Attempts.<@Nullable String>unwrap($t2));

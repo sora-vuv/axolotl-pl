@@ -15,7 +15,7 @@ import java.util.stream.Stream;
     public static Result<Integer, String> total(Stream<String> numbers) {
         Nulls.param(numbers, "numbers");
         final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
-        for (final var it : numbers.toList()) {
+        for (final var it : Nulls.once(numbers)) {
             final var $t1 = parse(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>unwrap($t1));
@@ -34,7 +34,7 @@ import java.util.stream.Stream;
     public static Result<List<Integer>, String> parsedAll(Bag bag) {
         Nulls.param(bag, "bag");
         final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
-        for (final var it : Nulls.stream(bag.items.stream()).toList()) {
+        for (final var it : Nulls.once(Nulls.stream(bag.items.stream()))) {
             final var $t1 = parse(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>unwrap($t1));

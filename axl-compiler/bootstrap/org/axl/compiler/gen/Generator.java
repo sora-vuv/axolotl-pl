@@ -5912,11 +5912,11 @@ import org.axl.compiler.check.Whens;
             return new Lifted(pipeCode(ops.getFirst().code(), pipe.source(), stages, argOf, null, false, false), false);
         }
         final var sourceType = typeOf(pipe.source());
-        final var items = (mapResult == 0 && sourceType == null ? "Nulls.stream(" + ops.getFirst().code() + ").toList()" :
-                (mapResult == 0 && isStream(sourceType) ? parenthesized(ops.getFirst().code(), pipe.source()) + ".toList()" :
-                (mapResult == 0 ? parenthesized(ops.getFirst().code(), pipe.source()) :
-                pipeCode(ops.getFirst().code(), pipe.source(), stages.subList(0, mapResult), argOf, null, false, false))));
-        final var before = (mapResult == 0 ? sourceType : pipeType(new Pipe(pipe.pos(), pipe.source(), stages.subList(0, mapResult))));
+        final var prefix = stages.subList(0, mapResult);
+        final var direct = prefix.isEmpty() && sourceType != null && !isStream(sourceType);
+        final var items = (direct ? parenthesized(ops.getFirst().code(), pipe.source()) :
+                "Nulls.once(" + streamCode(ops.getFirst().code(), pipe.source(), prefix, argOf, null, false, false) + ")");
+        final var before = (prefix.isEmpty() ? sourceType : pipeType(new Pipe(pipe.pos(), pipe.source(), prefix)));
         final var rest = stages.subList(mapResult + 1, stages.size());
         final var list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before), rest.isEmpty() && !discard);
         if (rest.isEmpty()) {
@@ -5974,12 +5974,18 @@ import org.axl.compiler.check.Whens;
         }
         return type;
     }
+    /** A complete pipe collects its values into a list unless its last stage already consumes the stream. */
+    private String pipeCode(String source, Expr sourceExpr, List<Expr.Stage> stages, Function<Expr, String> arg, @Nullable TypeRef target,
+            boolean whole, boolean local) {
+        final var code = streamCode(source, sourceExpr, stages, arg, target, whole, local);
+        return (Checker.TERMINAL_STAGES.contains(stages.getLast().name()) ? code : code + ".toList()");
+    }
     /**
-     * Pipe stages as a Java stream; without a terminal stage the result is a List.
+     * The Java stream operations of a complete pipe or of the stages before a mapResult.
      * target: the written type the pipe's list goes to, whose element type a narrowing `filter` keeps and,
      * when the pipe is the whole value stored (whole), a `map` gives.
      */
-    private String pipeCode(String source, Expr sourceExpr, List<Expr.Stage> stages, Function<Expr, String> arg, @Nullable TypeRef target,
+    private String streamCode(String source, Expr sourceExpr, List<Expr.Stage> stages, Function<Expr, String> arg, @Nullable TypeRef target,
             boolean whole, boolean local) {
         final var sourceType = typeOf(sourceExpr);
         final var sb = (sourceType == null ? new StringBuilder("Nulls.stream(").append(source).append(")") :
@@ -5987,7 +5993,6 @@ import org.axl.compiler.check.Whens;
         if (sourceType != null && !isStream(sourceType)) {
             sb.append(".stream()");
         }
-        var terminal = false;
         var previousLine = startLine(sourceExpr);
         var index = 0;
         var element = elementTypeOf(sourceType);
@@ -6037,11 +6042,8 @@ import org.axl.compiler.check.Whens;
                 read = Nulls.or(keptElement(stage, element, written), () -> $c4);
             }
             index += 1;
-            if (Checker.TERMINAL_STAGES.contains(stage.name())) {
-                terminal = true;
-            }
         }
-        return (terminal ? sb.toString() : sb.append(".toList()").toString());
+        return sb.toString();
     }
     /** Whether later stages can read primitive numbers without changing object operations on their parameters. */
     private boolean primitiveMapTail(List<Expr.Stage> stages, TypeRef input) {

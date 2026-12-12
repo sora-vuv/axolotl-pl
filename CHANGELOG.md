@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `mapResult` now pulls from a Java stream up to the first `Err`. Previously a later read failure could hide that error. Preceding stream operations such as `filter`, `map` and `peek` can now run interleaved with the mapper. Code that needs to finish those operations first can store the preceding pipe in a separate list. The generated Java calls the new `Nulls.once` helper, so use the matching `axl-runtime`.
+
 - A pipe ending in `mapResult` now returns an unmodifiable list, as specified for list-producing pipes. The old translation exposed its mutable buffer. Nullable elements are preserved. Code that mutates the result needs an explicit copy with `ArrayList(result)`.
 
 - Restoring binary Java type-use annotations no longer crashes when a root qualifier follows nested qualifiers or multiple annotations share a location. Root metadata is replaced without stripping nested types; invalid callback contracts produce diagnostics instead of AssertionError.

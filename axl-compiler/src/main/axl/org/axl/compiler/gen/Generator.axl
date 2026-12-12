@@ -6087,11 +6087,12 @@ class Generator(
             return Lifted(pipeCode(ops.getFirst().code, pipe.source, stages, argOf, null, false, false), false)
         }
         val sourceType = typeOf(pipe.source)
-        val items = if (mapResult == 0 && sourceType == null) "Nulls.stream(" + ops.getFirst().code + ").toList()"
-            else if (mapResult == 0 && isStream(sourceType)) parenthesized(ops.getFirst().code, pipe.source) + ".toList()"
-            else if (mapResult == 0) parenthesized(ops.getFirst().code, pipe.source)
-            else pipeCode(ops.getFirst().code, pipe.source, stages.subList(0, mapResult), argOf, null, false, false)
-        val before = if (mapResult == 0) sourceType else pipeType(Pipe(pipe.pos, pipe.source, stages.subList(0, mapResult)))
+        val prefix = stages.subList(0, mapResult)
+        val direct = prefix.isEmpty() && sourceType != null && !isStream(sourceType)
+        // Collecting a stream first can hide an Err behind a later read failure.
+        val items = if (direct) parenthesized(ops.getFirst().code, pipe.source)
+            else "Nulls.once(" + streamCode(ops.getFirst().code, pipe.source, prefix, argOf, null, false, false) + ")"
+        val before = if (prefix.isEmpty()) sourceType else pipeType(Pipe(pipe.pos, pipe.source, prefix))
         val rest = stages.subList(mapResult + 1, stages.size())
         val list = mapResultLoop(line, stages.get(mapResult), items, elementTypeOf(before), rest.isEmpty() && !discard)
         if (rest.isEmpty()) {
@@ -6156,13 +6157,20 @@ class Generator(
         return type
     }
 
+    /** A complete pipe collects its values into a list unless its last stage already consumes the stream. */
+    private fn pipeCode(source: String, sourceExpr: Expr, stages: List<Expr.Stage>, arg: Function<Expr, String>, target: TypeRef?,
+                        whole: Boolean, local: Boolean) -> String {
+        val code = streamCode(source, sourceExpr, stages, arg, target, whole, local)
+        return if (Checker.TERMINAL_STAGES.contains(stages.getLast().name)) code else code + ".toList()"
+    }
+
     /**
-     * Pipe stages as a Java stream; without a terminal stage the result is a List.
+     * The Java stream operations of a complete pipe or of the stages before a mapResult.
      * target: the written type the pipe's list goes to, whose element type a narrowing `filter` keeps and,
      * when the pipe is the whole value stored (whole), a `map` gives.
      */
-    private fn pipeCode(source: String, sourceExpr: Expr, stages: List<Expr.Stage>, arg: Function<Expr, String>, target: TypeRef?,
-                        whole: Boolean, local: Boolean) -> String {
+    private fn streamCode(source: String, sourceExpr: Expr, stages: List<Expr.Stage>, arg: Function<Expr, String>, target: TypeRef?,
+                          whole: Boolean, local: Boolean) -> String {
         val sourceType = typeOf(sourceExpr)
         // A source of unknown type may be a collection or a stream; Java picks the overload of Nulls.stream.
         val sb = if (sourceType == null) StringBuilder("Nulls.stream(").append(source).append(")")
@@ -6170,7 +6178,6 @@ class Generator(
         if (sourceType != null && !isStream(sourceType)) {
             sb.append(".stream()")
         }
-        var terminal = false
         var previousLine = startLine(sourceExpr)
         var index = 0
         // The type of the elements, as far as the source and the `map` stages tell.
@@ -6222,11 +6229,8 @@ class Generator(
                 read = keptElement(stage, element, written) ?: read
             }
             index += 1
-            if (Checker.TERMINAL_STAGES.contains(stage.name)) {
-                terminal = true
-            }
         }
-        return if (terminal) sb.toString() else sb.append(".toList()").toString()
+        return sb.toString()
     }
 
     /** Whether later stages can read primitive numbers without changing object operations on their parameters. */

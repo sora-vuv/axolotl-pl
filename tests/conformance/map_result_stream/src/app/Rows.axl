@@ -1,0 +1,26 @@
+package app
+
+import java.util.List
+import java.util.stream.Stream
+
+fn id(row: String) -> Result<Int, String> = attempt Integer.parseInt(row) else "invalid " + row
+
+fn direct(rows: Stream<String>) -> Result<List<Int>, String> {
+    val ids = rows |> mapResult { id(it) }
+    return Ok(ids)
+}
+
+fn cleaned(rows: Stream<String>) -> Result<List<Int>, String> {
+    use (val lines = rows) {
+        val ids = lines
+            |> map { it.trim() }
+            |> filter { !it.isEmpty() }
+            |> mapResult { row -> id(row) }
+        return Ok(ids)
+    } else e -> return Err("read failed")
+}
+
+fn fromList(rows: List<String>) -> Result<Int, String> {
+    val ids = rows |> map { Client.read(it) } |> mapResult { id(it) } |> sum
+    return Ok(ids)
+}

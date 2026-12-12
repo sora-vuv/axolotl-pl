@@ -928,6 +928,14 @@ numbers |> forEach { println(it) }
 | `groupBy { }` | Ends the pipe with a `Map<K, List<T>>` in element order. |
 | `sum` | Ends the pipe with the sum of `Int`, `Long` or `Double` elements, 0 for none: `orders \|> map { it.total } \|> sum`. |
 
+`mapResult` takes one element at a time from its input. For example, when reading a file through
+`lines |> filter { !it.isBlank() } |> mapResult { parse(it) }`, a parse error returns the first `Err`
+without asking the iterator for another line. Enclose a file stream in [`use`](#resources-with-use)
+to close it on both success and failure. Earlier operations can still buffer input. For example,
+`sorted` needs all the elements before it can supply the first one. On JDK 21, one iterator request
+can also cause `flatMap` to process a whole inner collection, including downstream operations such as
+`map`. Each `mapResult` finishes before the next stage begins.
+
 Without an ending stage the result is an unmodifiable `List`. This includes a pipe whose last stage is `mapResult`.
 The list keeps every successful value in order, including null when the element type allows it. Calling `add` or
 `set` on the result throws `UnsupportedOperationException`. To change the list, make a copy with

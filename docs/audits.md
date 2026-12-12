@@ -4735,3 +4735,48 @@ Claude Code was unavailable. Direct Astra reviewed the implementation, the
 generated Java and before/after test evidence and found no blocking issue.
 The reviewer confirmed the view counts for chained and discarded stages
 and noted the extra view for a separately parenthesized pipe.
+
+## Round 144: stop reading a stream on the first mapResult error
+
+A Java feed produced the rows `"1"`, `"oops"` and a read failure. On
+`3f99c912`, both direct parsing and parsing after `map` and `filter`
+raised the read failure. A `toList()` before the mapper drained the
+stream. Both functions now return `Err[error=invalid: oops]`.
+
+The generator emits the stream operations separately from the terminal
+collection. A generated enhanced `for` consumes a stream through
+`Nulls.once`, a one-use `Iterable<T>` that retains the element's nullness.
+A known collection with no earlier stages still goes straight into the
+loop. The stream stays the caller's responsibility. The loop makes no
+further iterator request after an error. Earlier operations can still
+buffer input. On JDK 21 this includes an entire inner group of a `flatMap`.
+A successful `mapResult` still builds its list before later stages start.
+
+The new Java client covers a failure on a later read, an earlier read
+failure, filtering, a list prefix, a following `sum`, empty input and
+closing with `use`. A runtime test checks lazy traversal including null,
+single use and closing. With a 24 MiB heap, direct and transformed
+`Stream.generate` inputs stopped at exactly 1, 2, 37 and 25,000 calls
+when the indicated row was invalid. Five existing programs kept their
+output, including the earlier unused-buffer warning on a discarded pipe.
+The runtime compatibility audit ran the same compiled client against the
+release-preparation sources at `e8a8454a` and the new jar. All 84 checks
+passed and all observed public descriptors of 14 previous classes remained.
+New generated stream loops require the matching runtime.
+
+Claude Code was unavailable. Direct Astra rejected a draft using a
+`var` local assigned from `Iterator.next()`. It accepted `Ok(it)` from
+`Stream<Int?>` into `List<Int>`, and rejected the safe `List<Int?>` form.
+The revised enhanced loop restores the baseline diagnostics byte for byte
+in both modes on the new negative fixture. With NullAway disabled the
+existing gap on the unsafe list store remains. Astra independently verified
+the default rejection and ran the nullable control with a null element,
+then approved the revision.
+
+On Temurin 21.0.13.1 the compiler, runtime and SMAP checks passed
+(185 tests), as did all 766 conformance cases and eight documentation
+example groups. An earlier run read the runtime jar while a concurrent
+build was replacing it. Both affected cases passed on the separate rerun.
+Gradle regenerated the bootstrap and passed `verifyBootstrap` and
+`compileCompilerSources`. These are targeted checks. The multi-project
+build runs separately on the previous commit.

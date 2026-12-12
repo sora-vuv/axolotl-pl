@@ -93,6 +93,19 @@ class Money(val cents: Long) {
 }
 ```
 
+### Pipes with `mapResult`
+
+A pipe ending in `mapResult` now gives an unmodifiable list, like one ending in `map`. If you append
+or replace items, make a copy with `ArrayList(ids)`.
+
+When a mapper returns an `Err`, `mapResult` stops asking the input stream for elements. For example,
+`rows |> map { clean(it) } |> mapResult { parse(it) }` can return an error before `clean` runs on
+the remaining rows. If every row must be cleaned first, split the pipe at that point. Store
+`val cleaned = rows |> map { clean(it) }`, then apply `mapResult` to `cleaned`.
+
+Generated Java that reads a stream this way calls `Nulls.once`. If you manage the runtime separately,
+update `axl-runtime` together with the compiler.
+
 ### Other errors and renames
 
 | You see | What to do |

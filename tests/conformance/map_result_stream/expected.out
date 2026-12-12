@@ -1,0 +1,12 @@
+Err[error=invalid bad]
+closed
+closed
+Err[error=invalid bad]
+closed
+Err[error=read failed]
+closed
+Ok[value=[4, 2]]
+closed
+Ok[value=[]]
+Err[error=invalid bad]
+Ok[value=5]

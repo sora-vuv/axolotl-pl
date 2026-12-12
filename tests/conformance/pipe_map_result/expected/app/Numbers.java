@@ -13,7 +13,7 @@ import java.util.List;
     public static Result<List<Integer>, String> doubled(List<String> texts) {
         Nulls.param(texts, "texts");
         final java.util.List<Integer> $p1 = new java.util.ArrayList<>();
-        for (final var it : texts.stream().filter(it -> !it.isEmpty()).toList()) {
+        for (final var it : Nulls.once(texts.stream().filter(it -> !it.isEmpty()))) {
             final var $t1 = parse(it);
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>unwrap($t1));

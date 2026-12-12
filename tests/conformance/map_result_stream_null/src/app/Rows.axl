@@ -1,0 +1,31 @@
+package app
+
+import java.util.List
+import java.util.stream.Stream
+
+fn size(text: String) -> Result<Int, String> = Ok(text.length())
+
+fn bad(rows: Stream<String?>) -> Result<List<Int>, String> {
+    val ids = rows |> mapResult { size(it) }
+    return Ok(ids)
+}
+
+fn badReceiver(rows: Stream<String?>) -> Result<List<Int>, String> {
+    val ids: List<Int> = rows |> mapResult { Ok(it.length()) }
+    return Ok(ids)
+}
+
+fn safe(rows: Stream<String?>) -> Result<List<Int>, String> {
+    val ids = rows |> filter { it != null } |> mapResult { size(it) }
+    return Ok(ids)
+}
+
+fn cannotDropNulls(input: Stream<Int?>) -> Result<List<Int>, String> {
+    val xs: List<Int> = input |> mapResult { Ok(it) }
+    return Ok(xs)
+}
+
+fn preservesNulls(input: Stream<Int?>) -> Result<List<Int?>, String> {
+    val xs: List<Int?> = input |> mapResult { Ok(it) }
+    return Ok(xs)
+}

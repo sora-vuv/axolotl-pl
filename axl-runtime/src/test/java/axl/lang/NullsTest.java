@@ -66,6 +66,23 @@ class NullsTest {
     }
 
     @Test
+    void oncePullsOnlyRequestedElementsAndLeavesClosingToTheCaller() {
+        var reads = new AtomicInteger();
+        var closes = new AtomicInteger();
+        try (var rows = Stream.of("a", null, "b").peek(row -> reads.incrementAndGet()).onClose(closes::incrementAndGet)) {
+            var items = Nulls.once(rows);
+            var it = items.iterator();
+            assertEquals(0, reads.get());
+            assertEquals("a", it.next());
+            assertNull(it.next());
+            assertEquals(2, reads.get());
+            assertThrows(IllegalStateException.class, items::iterator);
+            assertEquals(0, closes.get());
+        }
+        assertEquals(1, closes.get());
+    }
+
+    @Test
     void arrayOfKeepsTheElementClass() {
         Map.Entry<String, Integer>[] entries = Nulls.arrayOf(List.of(Map.entry("a", 1)), Map.Entry.class);
         assertEquals(Map.Entry.class, entries.getClass().getComponentType());
