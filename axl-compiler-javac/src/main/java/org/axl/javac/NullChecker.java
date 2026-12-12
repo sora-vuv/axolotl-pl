@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -1216,7 +1217,18 @@ final class NullChecker implements TaskListener {
             TypeMirror type = typeOf(call);
             DeclaredType producer = asSuper(source, resultClass);
             if (producer != null && producer.getTypeArguments().size() == 2) {
-                payload = resultPart(payload, producer.getTypeArguments().getFirst(), type, SupertypeView.MAPPED_VALUE);
+                TypeMirror value = producer.getTypeArguments().getFirst();
+                payload = resultPart(payload, value, type, SupertypeView.MAPPED_VALUE);
+                // Without NullAway javac 21 can lose @Nullable on the upper bound of
+                // the capture of Result<?, E>. The temporary still has the wildcard.
+                if (captured(value) && element(result) instanceof VariableElement local) {
+                    DeclaredType declared = asSuper(declaredBound(local.asType()), resultClass);
+                    if (declared != null && !declared.getTypeArguments().isEmpty()
+                            && declared.getTypeArguments().getFirst() instanceof WildcardType wildcard
+                            && wildcard.getExtendsBound() == null) {
+                        payload = payload.withRoot(true, false);
+                    }
+                }
             }
             Shape written = shapeOf(call.getTypeArguments().getFirst()).or(shapeOf(type, Map.of()));
             Shape wanted = openWildcards(type, written);
@@ -1279,10 +1291,15 @@ final class NullChecker implements TaskListener {
                         rejectedCount(created.getQualifiedName() + ".new", constructor));
                 checkExplicitCallbackResults(constructor, newClass.getArguments());
             }
-            if (newClass.getIdentifier() instanceof ParameterizedTypeTree generic && !generic.getTypeArguments().isEmpty()
+            if (newClass.getIdentifier() instanceof ParameterizedTypeTree generic && !newClass.getArguments().isEmpty()
                     && typeOf(newClass) instanceof DeclaredType createdType) {
-                checkTypeArgumentParameters(typeBindings(created, shapeOf(generic)), createdType, constructor,
-                        newClass.getArguments());
+                if (!generic.getTypeArguments().isEmpty()) {
+                    checkTypeArgumentParameters(typeBindings(created, shapeOf(generic)), createdType, constructor, newClass.getArguments());
+                }
+                Map<Element, Shape> fixed = constructorBindings(getCurrentPath(), created, generic, createdType);
+                if (!fixed.isEmpty()) {
+                    checkConstructorVariables(newClass, created, fixed, constructor, !generic.getTypeArguments().isEmpty());
+                }
             }
             String owner = created.getQualifiedName().toString();
             if ((owner.equals("axl.lang.Ok") || owner.equals("axl.lang.Err")) && newClass.getArguments().size() == 1) {
@@ -1293,6 +1310,130 @@ final class NullChecker implements TaskListener {
                 }
             }
             return null;
+        }
+
+        /** Only closed arguments constrain a constructor call. A diamond can get them from its target. */
+        private Map<Element, Shape> constructorBindings(TreePath path, TypeElement created, ParameterizedTypeTree generic,
+                                                        DeclaredType createdType) {
+            Map<Element, Shape> fixed = new HashMap<>();
+            if (!generic.getTypeArguments().isEmpty()) {
+                Map<Element, Shape> bindings = typeBindings(created, shapeOf(generic));
+                for (TypeParameterElement variable : created.getTypeParameters()) {
+                    TypeMirror argument = writtenType(created, createdType, (TypeVariable) variable.asType());
+                    if (argument != null && closedWrittenType(argument)) { fixed.put(variable, bindings.get(variable)); }
+                }
+            } else if (!createdType.getTypeArguments().isEmpty()
+                    && createdType.getTypeArguments().stream().allMatch(RawTypes::isObject)
+                    && targetType(path) instanceof DeclaredType target) {
+                RawTypes.objectArguments(types, created, target).forEach((variable, argument) ->
+                        fixed.put(variable, shapeOf(argument, Map.of())));
+            }
+            return fixed;
+        }
+
+        /** A constructor's fixed class arguments constrain both a bare T and a container such as List<T>. */
+        private void checkConstructorVariables(NewClassTree creation, TypeElement created, Map<Element, Shape> fixed,
+                                               ExecutableElement constructor, boolean explicit) {
+            List<? extends ExpressionTree> args = creation.getArguments();
+            Set<Element> open = openTypeVariables(constructor).keySet();
+            open.removeAll(fixed.keySet());
+            for (int i = 0; i < args.size(); i++) {
+                TypeMirror parameter = restoredElementParameterType(constructor, i, args);
+                if (!dependsOnCallVariables(parameter, fixed.keySet()) || dependsOnCallVariables(parameter, open)) { continue; }
+                Shape wanted = shapeOf(parameter, fixed);
+                ExpressionTree value = args.get(i);
+                // Report at the same expression as the existing diamond inference or written argument check.
+                Tree at = explicit || isRuntime(constructor) ? value : creation;
+                if (parameter instanceof TypeVariable variable && !wanted.nullable() && (!explicit || isNullMarked(constructor))) {
+                    VariableElement slot = constructor.getParameters().get(Math.min(i, constructor.getParameters().size() - 1));
+                    if (!PlatformValues.isNullable(slot, parameter)) {
+                        reportValue(at, value, false, ", but the type argument for `" + variable.asElement().getSimpleName()
+                                + "` in `" + created.getSimpleName() + "` does not accept null");
+                    }
+                }
+                if (parameter instanceof DeclaredType declared) {
+                    constructorInputs(value, false, new HashSet<>(), (arm, stored) ->
+                            checkConstructorInput(arm, stored, at, created, declared, wanted, fixed.keySet()));
+                }
+            }
+        }
+
+        /** A constructor can keep either branch. Joining their shapes first would hide an unsafe write. */
+        private void constructorInputs(ExpressionTree expression, boolean stored, Set<Element> seen,
+                                       BiConsumer<ExpressionTree, Boolean> check) {
+            ExpressionTree value = unwrap(expression);
+            if (value instanceof ConditionalExpressionTree choice) {
+                inBranch(choice.getCondition(), true, () -> {
+                    constructorInputs(choice.getTrueExpression(), stored, seen, check);
+                    return null;
+                });
+                inBranch(choice.getCondition(), false, () -> {
+                    constructorInputs(choice.getFalseExpression(), stored, seen, check);
+                    return null;
+                });
+            } else if (value instanceof SwitchExpressionTree choice) {
+                yielded(choice).forEach(arm -> constructorInputs(arm, stored, seen, check));
+            } else {
+                // A when expression can be lifted into a final var before the constructor call.
+                Element local = value instanceof IdentifierTree ? element(value) : null;
+                if (inferredLocals.contains(local) && !reassigned.contains(local) && initializers.containsKey(local)) {
+                    ExpressionTree init = unwrap(initializers.get(local));
+                    if (init instanceof ConditionalExpressionTree || init instanceof SwitchExpressionTree || init instanceof IdentifierTree) {
+                        if (seen.add(local)) { constructorInputs(init, true, seen, check); }
+                        return;
+                    }
+                }
+                check.accept(value, stored);
+            }
+        }
+
+        private void checkConstructorInput(ExpressionTree value, boolean stored, Tree at, TypeElement created,
+                                           DeclaredType parameter, Shape wanted, Set<Element> fixed) {
+            if (!(parameter.asElement() instanceof TypeElement type)
+                    || typeOf(value) == null || typeOf(value).getKind() == TypeKind.NULL) { return; }
+            if (value instanceof LambdaExpressionTree || value instanceof MemberReferenceTree) {
+                if (elements.isFunctionalInterface(type)) {
+                    checkWrittenLambdaInputs(value, type, wanted);
+                    if (dependsOnCallVariables(functionResult(parameter), fixed)) {
+                        checkWrittenCallbackResult(value, parameter, wanted);
+                    }
+                }
+                return;
+            }
+            Shape given = constructorInput(value, type);
+            Shape required = nullableRequirements(parameter, wanted);
+            if (given.losesQuestionMark(lowerWildcardValues(parameter, openWildcards(parameter, wanted)))) {
+                report(at, Origin.HIDDEN, false, "a type argument of the value may be null, but `"
+                        + created.getSimpleName() + "` needs a non-null type argument there; add `?` to the target type argument");
+            } else if (given.lacksQuestionMark(required, true)
+                    && (stored || given.lacksQuestionMark(required.fixedParts(inferredParts(value, type, 0)), true))) {
+                report(at, Origin.HIDDEN, false, "`" + created.getSimpleName()
+                        + "` could store null through this argument; keep the same type argument nullability");
+            }
+        }
+
+        /** Keep the bounds of a constructor input before javac widens it to the formal parameter type. */
+        private Shape constructorInput(ExpressionTree value, TypeElement target) {
+            TypeMirror layout = declaredBound(typeOf(value));
+            Shape result = shape(value).or(shapeOf(layout, Map.of()));
+            if (layout instanceof DeclaredType type && type.asElement() instanceof TypeElement owner) {
+                for (int i = 0; i < type.getTypeArguments().size(); i++) {
+                    TypeMirror part = type.getTypeArguments().get(i);
+                    if (nonNullAnnotated(part)) { continue; }
+                    boolean capture = captured(part);
+                    WildcardType wildcard = part instanceof WildcardType w ? w : capture ? ClassfileTypes.wildcard(part) : null;
+                    boolean nullable = openTypeVariable(part);
+                    // Without javac exports, an Object upper bound alone cannot rule out an unbounded wildcard.
+                    boolean unbounded = wildcard != null ? wildcard.getExtendsBound() == null
+                            : capture && RawTypes.isObject(((TypeVariable) part).getUpperBound());
+                    if (unbounded && i < owner.getTypeParameters().size()) {
+                        nullable |= !isNullMarked(owner) || ClassfileTypes.bounds(owner.getTypeParameters().get(i), types)
+                                .stream().allMatch(NullChecker::nullableAnnotated);
+                    }
+                    if (nullable) { result = result.withArg(i, result.arg(i).withRoot(true, false)); }
+                }
+            }
+            return shapeAs(result, layout, target);
         }
 
         @Override
@@ -3279,6 +3420,17 @@ final class NullChecker implements TaskListener {
                     && condition.getCondition() != child.getLeaf()) {
                 child = writtenParent;
                 writtenParent = writtenParent.getParentPath();
+            }
+            if (writtenParent.getLeaf() instanceof NewClassTree call && element(call) instanceof ExecutableElement constructor
+                    && call.getIdentifier() instanceof ParameterizedTypeTree generic && typeOf(call) instanceof DeclaredType type
+                    && constructor.getEnclosingElement() instanceof TypeElement created) {
+                int index = call.getArguments().indexOf(child.getLeaf());
+                if (index >= 0) {
+                    TypeMirror parameter = restoredElementParameterType(constructor, index, call.getArguments());
+                    TypeMirror result = functionResult(parameter);
+                    Map<Element, Shape> fixed = constructorBindings(writtenParent, created, generic, type);
+                    if (dependsOnCallVariables(result, fixed.keySet()) && shapeOf(result, fixed).nullable()) { return true; }
+                }
             }
             if (writtenParent.getLeaf() instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement writtenCallee
                     && !isRuntime(writtenCallee)) {
@@ -6667,11 +6819,15 @@ final class NullChecker implements TaskListener {
         return false;
     }
 
-    /** The supertype of the type that the target class declares, with its type arguments, or null. */
     private DeclaredType asSuper(TypeMirror type, TypeElement target) {
+        return asSuper(types, type, target);
+    }
+
+    /** The supertype of the type that the target class declares, with its type arguments, or null. */
+    static DeclaredType asSuper(Types types, TypeMirror type, TypeElement target) {
         if (type instanceof IntersectionType intersection) {
             for (TypeMirror bound : intersection.getBounds()) {
-                DeclaredType found = asSuper(bound, target);
+                DeclaredType found = asSuper(types, bound, target);
                 if (found != null) { return found; }
             }
             return null;
@@ -6683,7 +6839,7 @@ final class NullChecker implements TaskListener {
             return declared;
         }
         for (TypeMirror parent : types.directSupertypes(type)) {
-            DeclaredType found = asSuper(parent, target);
+            DeclaredType found = asSuper(types, parent, target);
             if (found != null) {
                 return found;
             }

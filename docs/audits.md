@@ -4896,3 +4896,73 @@ groups, diagnostic tests, the focused mapper build test and two binary
 annotation tests. Gradle regenerated the bootstrap, and separate builds
 passed `verifyBootstrap` and `compileCompilerSources`. The installed CLI
 libraries matched byte for byte between the checkout and the clean build.
+
+## Round 147: use an explicit Object target for a generic constructor
+
+On `a711fb91`, assembling a request with a name and a numeric ID gave
+eight AXL100 errors in both modes. The compiler suggested adding a type
+to declarations that already had one, including
+`val values: List<Object> = ArrayList()`. The same check rejected the
+generated buffer for a `mapResult` into `List<Object>`.
+
+A diamond inferred entirely as `Object` now follows the matching type
+parameters from a declared variable, assignment or return type. A
+`List<Object>` determines only A for `Extra<A, B> : ArrayList<A>`. The
+diagnostic names B. Neither a scalar `Object` nor a star determines E for
+`ArrayList<E>`. Untyped locals and inferred fields keep their previous
+diagnostic. A field always needs a type in Java, so for the same class
+the generator repeats a deliberate choice of `Object` on the constructor.
+The check still applies to other contexts such as an unconstrained
+constructor passed as a call argument.
+
+The new executable case builds a mixed argument list, fills fields,
+reassigns a list and maps a result. Both modes produced the same Java and
+output, including `[Ada, 7]` and `Ok[value=[A, B]]`. The negative case keeps
+five AXL100 errors. Separate runs copied `[null, ok]` into a nullable
+destination through a local, a reassignment and a field.
+
+Removing AXL100 also exposed unsafe copies. In a Java library,
+`Result<?, String>` and `Result<? super String, String>` can carry null.
+The original wildcard is still on the generated temporary when javac 21
+drops the annotation on its capture. Reading a Java list through `subList`
+can hide the wildcard of the source declaration too. With javac exports
+the checker reads the captured wildcard. Without exports it takes a
+capture with an Object upper bound conservatively. An early change to
+all captures replaced two specific `try` diagnostics with generic ones.
+Keeping this recovery on constructor inputs preserved both messages.
+
+Claude Code was unavailable. The direct Astra reviewer reproduced null
+dereferences through a shared `List<T>`, a generic argument viewed through
+a supertype, a bounded input and a stored `Supplier<T>`. Checks now
+follow the fixed constructor arguments and the bounds of their inputs.
+They also cover a direct lambda and a method reference. The last review
+case selected one of two lists. An alias that could write null through
+either branch must respect both lists. A fresh copy into `List<Object?>`
+remains valid. The checker follows both branches through stable inferred
+locals, including a lifted `when`, and NullAway's conditional mismatch is
+reported as AXL102 with both Axolotl types. On the last pass Astra
+independently confirmed the six expected AXL102 locations in both modes
+and the safe copy, with no outstanding blockers.
+
+The earlier conditional limitation for nested payloads in `mapResult`
+from round 145 is separate. This change does not infer arbitrary constructor
+arguments from surrounding expressions or track all aliases after mutation.
+
+Clean full Gradle checks also finished for `b2b400a9` and `a711fb91`.
+The first passed 5,771 tests and the second 5,774, with 76 skipped in
+ported libraries on each run. Both passed 21 Maven unit tests and 14
+integration tests, and the generated archetype build exited successfully.
+
+The installed CLI ran 16 small programs in each mode. In each run the
+44 expected errors had the right codes and source lines. The generated
+request class, its output and the five missing-argument diagnostics matched
+the fixtures exactly. The CLI also ran the deprecated diamond with its
+warning and a nested superclass with a qualified constructor.
+
+On Temurin 21.0.13.1 the final targeted Gradle checks passed 985 tests
+without skips. They covered 130 compiler, 36 runtime, 20 SMAP and 799
+javac tests, including 771 conformance cases, eight documentation groups,
+the constructor and mapper regressions, diagnostic tests and binary
+annotation checks. Gradle regenerated the bootstrap, and separate tasks
+passed `verifyBootstrap` and `compileCompilerSources`. The documentation
+built with `mkdocs build --strict`.

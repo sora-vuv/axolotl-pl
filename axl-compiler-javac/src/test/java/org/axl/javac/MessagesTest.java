@@ -7,6 +7,16 @@ import org.junit.jupiter.api.Test;
 class MessagesTest {
 
     @Test
+    void showsBothTypesOfABranchWithDifferentNullability() {
+        String message = Messages.translate("[NullAway] Conditional expression must have type List<@Nullable Object>"
+                        + " but the sub-expression has type List<Object>, which has mismatched nullability of type parameters",
+                new String[]{"return new Bag<@Nullable Object>(flag ? left : right);"}, 1, -1,
+                "return Bag(if (flag) left else right)").message();
+        assertEquals("this branch gives `List<Object>`, but the expression needs `List<Object?>`. "
+                + "Keep the same nullability in the type arguments of both branches", message);
+    }
+
+    @Test
     void asksForTheTypeOfALocalWhoseFilterDoesNotNarrow() {
         String[] javaLines = {
                 "package app;",

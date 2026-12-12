@@ -384,6 +384,10 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- A written `List<Object>` or `Map<Object, Object>` can now supply the type arguments of `ArrayList()` or `HashMap()`. This also fixes a spurious AXL100 for `mapResult` into a list of objects. An unbounded Java `Result<?, E>` may hold null, so the destination must accept null even with NullAway disabled.
+
+- Constructor checks now follow nullability through a fixed type argument, including a shared `List<T>` or `Supplier<T>`. For example, copying a `List<*>` into a new `List<Object>` is rejected even with NullAway disabled. Use `List<Object?>` to keep null elements.
+
 - `mapResult` can now store a successful value in a wider list element type, including `Int` in `List<Number>` and `String` in `List<String?>`. Nested type arguments still have to match after conversion to a supertype. Generated Java calls the new `Attempts.mappedValue` helper in the matching runtime.
 
 - The null checker now follows type arguments of a Java enclosing class through inherited types. This can reject code that lost a `@Nullable` annotation when reading an inner class as a supertype.

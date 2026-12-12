@@ -10,7 +10,11 @@ explains why.
 For a mapper returning `Result<T, E>`, the output list must accept the values of `T`.
 For example, `Result<String?, String>` requires a list that can hold null names.
 The check follows bounds such as `R : Result<String?, String>` and also runs when
-NullAway is disabled.
+NullAway is disabled. If a Java method returns `Result<?, String>` or
+`Result<? super String, String>`, its successful value can be null.
+Use `List<Object?>` to keep those values. A method returning
+`Result<? extends String, String>` in a `@NullMarked` scope can fill a
+`List<Object>`.
 
 In strict mode, a Java library method with no nullness annotations can return
 a non-null `Result` containing a null name. Applying `!!` to that result

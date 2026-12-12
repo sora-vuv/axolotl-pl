@@ -26,6 +26,11 @@ import javax.lang.model.util.Types;
 final class ClassfileTypes {
     private ClassfileTypes() {}
 
+    /** Capture conversion hides the wildcard of, for example, the result of list.subList(...). */
+    static WildcardType wildcard(TypeMirror type) {
+        return available("code") && type instanceof Type.CapturedType captured ? captured.wildcard : null;
+    }
+
     static TypeMirror parameter(ExecutableElement method, int index, Types types) {
         TypeMirror declared = method.getParameters().get(index).asType();
         return available("code", "util") ? memberType(method, declared, TargetType.METHOD_FORMAL_PARAMETER, index, -1, types) : declared;

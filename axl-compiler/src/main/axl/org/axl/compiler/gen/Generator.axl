@@ -3446,7 +3446,7 @@ class Generator(
         // `java.sql.Timestamp(1L)` and `Shapes.Circle(1.0)` create objects of a class named by its path.
         if (target != null && isPath(target) && isTypeName(c.name)) {
             val path = Expr.pathName(target)
-            val generic = if (path == null) "" else diamond(path + "." + c.name)
+            val generic = if (path == null) "" else diamond(path + "." + c.name, c)
             return "new " + exprIn(target, inLambda) + "." + c.name + generic + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
         }
         if (target != null) {
@@ -4902,7 +4902,28 @@ class Generator(
     }
 
     /** {@code Box(x)} creates a {@code Box<>(x)} when the class has type parameters, whose arguments Java takes from the arguments or the type it is stored as. */
-    private fn diamond(name: String) -> String = if (typeParameterCount(name) > 0) "<>" else ""
+    private fn diamond(name: String, creation: Expr?) -> String =
+        if (typeParameterCount(name) == 0) "" else if (creation == null) "<>" else constructorArguments(name, creation)
+
+    /**
+     * Java fields always have a type, even for an inferred top-level val or property.
+     * Keep a deliberate {@code ArrayList<Object>} distinguishable from the fallback type of
+     * `val xs = ArrayList()` when the diamond check sees the generated Java.
+     */
+    private fn constructorArguments(name: String, creation: Expr) -> String {
+        val target = storedType
+        if (target == null || target.args.isEmpty() || creation !== storedValue ||
+                (target.args |> anyMatch { it.name != "Object" && it.name != "java.lang.Object" })) {
+            return "<>"
+        }
+        if (!sameType(name, target.name)) {
+            val actual = Libraries.classNamed(file, options.classes, name)
+            if (actual == null || !Objects.equals(actual.name, Libraries.classNamed(file, options.classes, target.name)?.name)) {
+                return "<>"
+            }
+        }
+        return "<" + String.join(", ", target.args |> map { boxedType(it) }) + ">"
+    }
 
     /** The type parameters of a class of the build or the classpath; 0 for one this translator does not know. */
     private fn typeParameterCount(name: String) -> Int {
@@ -5081,8 +5102,9 @@ class Generator(
     }
 
     private fn genericNew(g: Expr.GenericNew, args: String) -> String {
-        val typeArgs = g.typeArgs |> map { t -> boxedType(t) }
-        return "new " + g.type + "<" + String.join(", ", typeArgs) + ">(" + args + ")" + (if (g.anonymous) " {}" else "")
+        val typeArgs = if (g.typeArgs.isEmpty()) constructorArguments(g.type, g)
+            else "<" + String.join(", ", g.typeArgs |> map { boxedType(it) }) + ">"
+        return "new " + g.type + typeArgs + "(" + args + ")" + (if (g.anonymous) " {}" else "")
     }
 
     private fn callCode(c: Expr.Call, args: String) -> String {
@@ -5096,7 +5118,7 @@ class Generator(
             return "Console.readLine()"
         }
         if (c.name == "Ok" || c.name == "Err") {
-            return "new " + c.name + "<>(" + args + ")"
+            return "new " + c.name + constructorArguments(c.name, c) + "(" + args + ")"
         }
         val array = ARRAY_NAMES.get(c.name)
         if (array != null && c.args.size() == 1 && !declaredFunctions.contains(c.name)) {
@@ -5107,7 +5129,7 @@ class Generator(
             return "Nulls.toChar(" + args + ")"
         }
         if (Character.isUpperCase(c.name.charAt(0)) && !declaredFunctions.contains(c.name) && !callsMethod(c.name)) {
-            return "new " + c.name + diamond(c.name) + "(" + args + ")"
+            return "new " + c.name + diamond(c.name, c) + "(" + args + ")"
         }
         if (callsHiddenFunction(c)) {
             return file.className + "." + c.name + "(" + args + ")"
@@ -5199,7 +5221,8 @@ class Generator(
         }
         val step = steps.get(created)
         val args = argsCode(step.args ?: List.of(), inLambda, step.line)
-        val prefix = "new " + path + "." + step.name + diamond(path + "." + step.name) + "(" + args + ")"
+        val generic = diamond(path + "." + step.name, null)
+        val prefix = "new " + path + "." + step.name + generic + "(" + args + ")"
         return chainFrom(prefix, steps, created + 1, inLambda, startLine(chain.base))
     }
 

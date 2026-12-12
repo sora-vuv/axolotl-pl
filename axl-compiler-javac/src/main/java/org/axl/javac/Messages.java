@@ -58,6 +58,8 @@ final class Messages {
     private static final Pattern THROWS_LIST = Pattern.compile("@Throws\\(\\s*[\\w.$]+\\.class\\s*,");
     private static final Pattern OVERRIDE_TYPE_ARGUMENTS = Pattern.compile("^(?:Method returns (.+), but overridden method returns (.+)"
             + "|Parameter has type (.+), but overridden method has parameter type (.+)), which has mismatched type parameter nullability");
+    private static final Pattern CONDITIONAL_TYPE_ARGUMENTS = Pattern.compile("^Conditional expression must have type (.+)"
+            + " but the sub-expression has type (.+), which has mismatched nullability of type parameters");
     private static final Pattern NULLABLE_ARGUMENT = Pattern.compile("^\\[NullAway] passing @Nullable parameter '(.+?)' where @NonNull is required");
     private static final Pattern LAMBDA_RETURN = Pattern.compile("^incompatible types: bad return type in lambda expression; (.+) cannot be converted to (.+)$");
     // In the reason of a candidate, the parenthesis that closes the reason ends the message.
@@ -1226,6 +1228,13 @@ final class Messages {
         Matcher override = OVERRIDE_TYPE_ARGUMENTS.matcher(plain);
         if (override.find()) {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, overrideTypeArguments(override));
+        }
+        Matcher conditional = CONDITIONAL_TYPE_ARGUMENTS.matcher(plain);
+        if (conditional.find()) {
+            String expected = simpleNames(axlType(conditional.group(1)));
+            String actual = simpleNames(axlType(conditional.group(2)));
+            return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "this branch gives `" + actual + "`, but the expression needs `"
+                    + expected + "`. Keep the same nullability in the type arguments of both branches");
         }
         if (plain.startsWith("assigning @Nullable expression to @NonNull field")) {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, nullableToField(text, javaLines));

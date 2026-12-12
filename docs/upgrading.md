@@ -61,15 +61,30 @@ To keep the old behavior for a project that moves over in steps, turn strict mod
 `axl { strictNull = false }` in Gradle, `-Daxl.strictNull=false` in Maven or `"strictNull": false` in `axl.json`. Generated
 Java does not change either way.
 
+### Constructor arguments
+
+When a constructor takes a parameter of type `T`, a call such as `Box<Object>(text)`
+requires a non-null value. This check also runs without NullAway. If `text` may
+be null, use `Box<Object?>` or supply a fallback. A constructor that declares
+the parameter as `T?` still accepts null.
+
+A constructor can keep a reference to a mutable list. For example, given
+`data class Bag<T>(val items: List<T>)`, pass a `List<Object?>` to
+`Bag<Object?>` and a `List<Object>` to `Bag<Object>`. Otherwise a caller could
+read a null through a non-null type or write null into a list that promises
+non-null elements.
+
 ### Wildcard element types
 
 `*` includes nullable type arguments, even when it is written in Axolotl. A `List<*>` can hold a `List<String?>`,
 so copying it into `List<Object>` would promise too much. Keep the nullable element type:
 
 ```axl
-fn copyUnknown(values: List<*>) -> List<Object?> = ArrayList<Object?>(values)
+fn copyUnknown(values: List<*>) -> List<Object?> = ArrayList(values)
 ```
 
+The same rule applies to Java `List<?>` and `List<? super String>`. If the
+input is `List<T>`, use `T : Object` when you need to rule null out.
 Check or replace null before using an element where a non-null value is needed. For a generic type with a
 non-null bound, such as `class Box<T : Object>`, `Box<*>` keeps the non-null bound. This wildcard rule also
 applies with strict null mode disabled.

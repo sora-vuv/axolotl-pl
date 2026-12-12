@@ -3332,7 +3332,7 @@ import org.axl.compiler.check.Whens;
         final var target = c.target();
         if (target != null && isPath(target) && isTypeName(c.name())) {
             final var path = Expr.pathName(target);
-            final var generic = (path == null ? "" : diamond(path + "." + c.name()));
+            final var generic = (path == null ? "" : diamond(path + "." + c.name(), c));
             return "new " + exprIn(target, inLambda) + "." + c.name() + generic + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
         }
         if (target != null) {
@@ -4716,8 +4716,32 @@ import org.axl.compiler.check.Whens;
         return (arity == 0 ? type : type + "<" + String.join(", ", Collections.nCopies(arity, "?")) + ">");
     }
     /** {@code Box(x)} creates a {@code Box<>(x)} when the class has type parameters, whose arguments Java takes from the arguments or the type it is stored as. */
-    private String diamond(String name) {
-        return (typeParameterCount(name) > 0 ? "<>" : "");
+    private String diamond(String name, @Nullable Expr creation) {
+        return (typeParameterCount(name) == 0 ? "" : (creation == null ? "<>" : constructorArguments(name, creation)));
+    }
+    /**
+     * Java fields always have a type, even for an inferred top-level val or property.
+     * Keep a deliberate {@code ArrayList<Object>} distinguishable from the fallback type of
+     * `val xs = ArrayList()` when the diamond check sees the generated Java.
+     */
+    private String constructorArguments(String name, Expr creation) {
+        final var target = storedType;
+        if (target == null || target.args().isEmpty() || !Nulls.identical(creation, storedValue) ||
+                (target.args().stream().anyMatch(it -> !it.name().equals("Object") && !it.name().equals("java.lang.Object")))) {
+            return "<>";
+        }
+        if (!sameType(name, target.name())) {
+            final var actual = Libraries.classNamed(file, options.classes(), name);
+            if (actual == null) {
+                return "<>";
+            }
+            final var $t1 = actual.name();
+            final var $t2 = Nulls.map(Libraries.classNamed(file, options.classes(), target.name()), $n1 -> $n1.name());
+            if (!Objects.equals($t1, $t2)) {
+                return "<>";
+            }
+        }
+        return "<" + String.join(", ", target.args().stream().map(Nulls.nonNull(it -> boxedType(it))).toList()) + ">";
     }
     /** The type parameters of a class of the build or the classpath; 0 for one this translator does not know. */
     private int typeParameterCount(String name) {
@@ -4914,8 +4938,9 @@ import org.axl.compiler.check.Whens;
         smart = outer;
     }
     private String genericNew(Expr.GenericNew g, String args) {
-        final var typeArgs = g.typeArgs().stream().map(Nulls.asGiven(t -> boxedType(t))).toList();
-        return "new " + g.type() + "<" + String.join(", ", typeArgs) + ">(" + args + ")" + ((g.anonymous() ? " {}" : ""));
+        final var typeArgs = (g.typeArgs().isEmpty() ? constructorArguments(g.type(), g) :
+                "<" + String.join(", ", g.typeArgs().stream().map(Nulls.nonNull(it -> boxedType(it))).toList()) + ">");
+        return "new " + g.type() + typeArgs + "(" + args + ")" + ((g.anonymous() ? " {}" : ""));
     }
     private String callCode(Expr.Call c, String args) {
         if (c.name().equals("println") && !functionInScope("println")) {
@@ -4928,7 +4953,7 @@ import org.axl.compiler.check.Whens;
             return "Console.readLine()";
         }
         if (c.name().equals("Ok") || c.name().equals("Err")) {
-            return "new " + c.name() + "<>(" + args + ")";
+            return "new " + c.name() + constructorArguments(c.name(), c) + "(" + args + ")";
         }
         final var array = ARRAY_NAMES.get(c.name());
         if (array != null && c.args().size() == 1 && !declaredFunctions.contains(c.name())) {
@@ -4938,7 +4963,7 @@ import org.axl.compiler.check.Whens;
             return "Nulls.toChar(" + args + ")";
         }
         if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && !callsMethod(c.name())) {
-            return "new " + c.name() + diamond(c.name()) + "(" + args + ")";
+            return "new " + c.name() + diamond(c.name(), c) + "(" + args + ")";
         }
         if (callsHiddenFunction(c)) {
             return file.className() + "." + c.name() + "(" + args + ")";
@@ -5025,7 +5050,8 @@ import org.axl.compiler.check.Whens;
         }
         final var step = steps.get(created);
         final var args = argsCode(Nulls.<List<Expr>>or(step.args(), () -> List.of()), inLambda, step.line());
-        final var prefix = "new " + path + "." + step.name() + diamond(path + "." + step.name()) + "(" + args + ")";
+        final var generic = diamond(path + "." + step.name(), null);
+        final var prefix = "new " + path + "." + step.name() + generic + "(" + args + ")";
         return chainFrom(prefix, steps, created + 1, inLambda, startLine(chain.base()));
     }
     /**

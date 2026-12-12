@@ -201,10 +201,15 @@ fn largest<T : Comparable<T>>(xs: List<T>) -> T? {
 }
 ```
 
-An object of a generic class is created with its arguments, `Pair("age", 41)`, or with the type it is stored as,
-`val xs: List<String> = ArrayList()`; where nothing tells the type arguments, as in `val xs = ArrayList()`, write them,
-`ArrayList<String>()`. `Pair<>(...)` still works but is deprecated and goes in 0.5; `axl fix` rewrites it. `T : Object` takes every type without null, and `T : Comparable<T>` the
-types with an order; a type argument outside the bound, `Sorted<Object>`, is an error.
+The arguments of `Pair("age", 41)` tell the compiler the two types. A variable or
+return type can also supply them. For example, `val params: List<Object> = ArrayList()`
+creates a list that can hold a name and a number. Use `List<Object?>` if a parameter
+can be null. The declaration `val xs = ArrayList()` leaves the element type open.
+Write `val xs: List<String> = ArrayList()` or `val xs = ArrayList<String>()`.
+
+`Pair<>(...)` still works but is deprecated and goes in 0.5. `axl fix` rewrites it.
+`T : Object` takes every type without null, and `T : Comparable<T>` takes types with
+an order. A type argument outside the bound, such as `Sorted<Object>`, is an error.
 
 `T` on its own stands for any type, nullable ones included, so `Pair<String, Int?>` is allowed and a `T` value may
 be null inside the declaration: it is used like a `String?`, with `?.`, `?:` or a null check. `x.toString()` on it

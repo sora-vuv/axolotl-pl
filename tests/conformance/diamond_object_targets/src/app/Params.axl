@@ -1,0 +1,50 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collection
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+
+val defaults: ArrayList<Object> = ArrayList()
+val headers: List<Object> = ArrayList()
+
+class Request(val method: String) {
+    val values: ArrayList<Object> = java.util.ArrayList()
+    val attributes: Map<Object, Object> = HashMap()
+}
+
+fn params(name: String, id: Int) -> List<Object> {
+    val values: List<Object> = ArrayList()
+    values.add(name)
+    values.add(id)
+    return values
+}
+
+fn empty() -> Collection<Object> = ArrayList()
+
+fn loaded(key: String) -> Result<String, String> = Ok(key)
+
+fn mapped(rows: List<String>) -> Result<List<Object>, String> {
+    val names: List<Object> = rows |> mapResult { loaded(it) }
+    return Ok(names)
+}
+
+fn main() {
+    val request = Request("GET")
+    request.values.add(request.method)
+    request.attributes.put("id", 5)
+    headers.add("version")
+    headers.add(2)
+    println(params("Ada", 7))
+    println(empty())
+    println(request.values)
+    println(request.attributes)
+    println(headers)
+    var options: List<Object> = defaults
+    println(options)
+    options = ArrayList()
+    options.add(1)
+    println(options)
+    println(mapped(List.of("A", "B")))
+}

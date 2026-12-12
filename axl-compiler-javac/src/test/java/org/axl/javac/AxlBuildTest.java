@@ -19,6 +19,198 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void objectTargetsKeepNullableElementsWhenCopying(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Copies.axl"), """
+                package app
+                import java.util.ArrayList
+                import java.util.List
+
+                fn unknown(rows: List<*>) -> List<Object> = ArrayList(rows)
+                fn explicit(rows: List<*>) -> List<Object> = ArrayList<Object>(rows)
+                fn nullable(rows: List<String?>) -> List<Object> = ArrayList(rows)
+                fn first(rows: List<*>) -> Int {
+                    val xs: List<Object> = ArrayList(rows)
+                    return xs.get(0).hashCode()
+                }
+                fn good(rows: List<*>) -> List<Object?> = ArrayList(rows)
+                fn keep(rows: List<String?>) -> ArrayList<Object?> = ArrayList(rows)
+                fn known(rows: List<String>) -> List<Object> = ArrayList(rows)
+                fn open<T>(rows: List<T>) -> List<Object> = ArrayList(rows)
+                fn exact<T>(rows: List<T>) -> ArrayList<Object> = ArrayList(rows)
+                fn safe<T>(rows: List<T>) -> List<Object?> = ArrayList(rows)
+                fn closed<T : Object>(rows: List<T>) -> List<Object> = ArrayList(rows)
+                fn nested(rows: List<List<String?>>) -> List<Object> = ArrayList(rows)
+                fn generic<T, X : List<T>>(rows: X) -> List<Object> = ArrayList(rows)
+                fn star<X : List<*>>(rows: X) -> List<Object> = ArrayList(rows)
+                fn closedBound<T : Object, X : List<T>>(rows: X) -> List<Object> = ArrayList(rows)
+                """);
+        assertNullabilityErrors(tmp, List.of(), 5, 6, 7, 9, 15, 16, 20, 21);
+    }
+
+    @Test
+    void objectTargetsKeepConstructorNullChecks(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Boxes.axl"), """
+                package app
+                import java.util.List
+
+                data class Box<T>(val item: T)
+                data class Maybe<T>(val item: T?)
+                data class Bag<T>(val items: List<T>)
+                interface Payload<T> { fn value() -> T }
+                class Holder<T>(val item: T) : Payload<T> {
+                    fn value() -> T = item
+                }
+
+                fn bad(text: String?) -> Box<Object> = Box(text)
+                fn explicit(text: String?) -> Box<Object> = Box<Object>(text)
+                fn good(text: String?) -> Box<Object?> = Box(text)
+                fn optional(text: String?) -> Maybe<Object> = Maybe(text)
+                fn open<T>(text: T) -> Box<T> = Box<T>(text)
+                fn read(items: List<Object?>) -> Bag<Object> = Bag(items)
+                fn write(items: List<Object>) -> Bag<Object?> = Bag(items)
+                fn allowed(items: List<Object?>) -> Bag<Object?> = Bag(items)
+                fn viaSuper<T>(value: T) -> Payload<Object> = Holder(value)
+                fn nullable<T>(value: T) -> Payload<Object?> = Holder(value)
+                fn closed<T : Object>(value: T) -> Payload<Object> = Holder(value)
+                """);
+        assertNullabilityErrors(tmp, List.of(), 12, 13, 17, 18, 20);
+    }
+
+    @Test
+    void objectTargetsCheckEachListBeforeSharingIt(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Choice.axl"), """
+                package app
+                import java.util.List
+                import java.util.ArrayList
+
+                data class Bag<T>(val items: List<T>)
+                fn choose(flag: Boolean, left: List<Object>, right: List<Object?>) {
+                    val direct: Bag<Object?> = Bag(if (flag) left else right)
+                    val selected = if (flag) right else left
+                    val local: Bag<Object?> = Bag(selected)
+                    val copy: List<Object?> = ArrayList(if (flag) left else right)
+                    println(direct)
+                    println(local)
+                    println(copy)
+                }
+                fn pick(n: Int, left: List<Object>, right: List<Object?>) -> List<Object> = ArrayList(when (n) {
+                    0 -> left
+                    else -> right
+                })
+                """);
+        assertNullabilityErrors(tmp, List.of(), 7, 9, 15);
+    }
+
+    @Test
+    void objectTargetsCheckStoredAndInlineSuppliers(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Callback.axl"), """
+                package app
+                import java.util.function.Supplier
+
+                data class Store<T>(val read: Supplier<T>)
+                fn load() -> Object? = null
+                fn unsafe(source: Supplier<Object?>) -> Store<Object> = Store(source)
+                fn direct() -> Store<Object> = Store({ -> null })
+                fn reference() -> Store<Object> = Store(Callback::load)
+                fn safe(source: Supplier<Object?>) -> Store<Object?> = Store(source)
+                fn directGood() -> Store<Object?> = Store({ -> null })
+                fn optionalReference() -> Store<Object?> = Store(Callback::load)
+                fn known(source: Supplier<Object>) -> Store<Object> = Store(source)
+                """);
+        assertNullabilityErrors(tmp, List.of(), 6, 7, 8);
+    }
+
+    @Test
+    void mapResultChecksWildcardPayloadsAtObjectTargets(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        Path api = tmp.resolve("Queries.java");
+        Files.writeString(api, """
+                package legacy;
+                import axl.lang.Ok;
+                import axl.lang.Result;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.Nullable;
+
+                @NullMarked public class Queries {
+                    public static Result<?, String> unknown() {
+                        return new Ok<@Nullable String, String>(null);
+                    }
+                    public static Result<? super String, String> lower() {
+                        return new Ok<@Nullable Object, String>(null);
+                    }
+                    public static Result<? extends @Nullable String, String> nullable() {
+                        return new Ok<@Nullable String, String>(null);
+                    }
+                    public static Result<? extends String, String> known() {
+                        return new Ok<String, String>("known");
+                    }
+                    public static java.util.List<?> objects() {
+                        return java.util.Collections.singletonList(null);
+                    }
+                    public static java.util.List<? super String> strings() {
+                        return java.util.Collections.singletonList(null);
+                    }
+                    public static java.util.List<? extends String> names() {
+                        return java.util.List.of("known");
+                    }
+                }
+                """);
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("queries.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library))) {
+            jar.putNextEntry(new JarEntry("legacy/Queries.class"));
+            Files.copy(classes.resolve("legacy/Queries.class"), jar);
+            jar.closeEntry();
+        }
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Names.axl"), """
+                package app
+                import java.util.List
+                import legacy.Queries
+
+                fn values(rows: List<String>) -> Result<List<Object>, String> {
+                    val unknown: List<Object> = rows |> mapResult { Queries.unknown() }
+                    val lower: List<Object> = rows |> mapResult { Queries.lower() }
+                    val nullable: List<Object> = rows |> mapResult { Queries.nullable() }
+                    val allowed: List<Object?> = rows |> mapResult { Queries.unknown() }
+                    val known: List<Object> = rows |> mapResult { Queries.known() }
+                    return Ok(known)
+                }
+                fn copy() -> List<Object> = java.util.ArrayList(Queries.objects())
+                fn copyLower() -> List<Object> = java.util.ArrayList(Queries.strings())
+                fn copyViaLocal() -> List<Object> {
+                    val rows = Queries.objects()
+                    return java.util.ArrayList(rows)
+                }
+                fn keep() -> List<Object?> = java.util.ArrayList(Queries.objects())
+                fn names() -> List<Object> = java.util.ArrayList(Queries.names())
+                fn slice() -> List<Object> = java.util.ArrayList(Queries.objects().subList(0, 1))
+                fn choose(flag: Boolean) -> List<Object> =
+                    java.util.ArrayList(if (flag) Queries.objects() else Queries.strings())
+                fn safeSlice() -> List<Object> = java.util.ArrayList(Queries.names().subList(0, 1))
+                """);
+        assertNullabilityErrors(tmp, List.of(library), 6, 7, 8, 13, 14, 17, 21, 23);
+    }
+
+    private static void assertNullabilityErrors(Path tmp, List<Path> classpath, Integer... lines) throws java.io.IOException {
+        for (boolean nullAway : List.of(false, true)) {
+            Path out = tmp.resolve("out-" + nullAway);
+            AxlBuild.Result result = new AxlBuild(tmp.resolve("src"), out.resolve("generated"), out.resolve("classes"))
+                    .classpath(classpath).nullChecks(nullAway).run();
+            assertFalse(result.success());
+            var errors = result.diagnostics().stream().filter(AxlDiagnostic::isError).toList();
+            assertEquals(List.of(lines), errors.stream().map(AxlDiagnostic::line).toList(), errors::toString);
+            assertTrue(errors.stream().allMatch(d -> d.code().id().equals("AXL102")), errors::toString);
+        }
+    }
+
+    @Test
     void mapResultChecksStoredPayloadsEvenWithoutNullAway(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Rows.axl"), """

@@ -2,12 +2,14 @@ package org.axl.javac;
 
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.BindingPatternTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
@@ -19,12 +21,17 @@ import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 
 /**
@@ -38,11 +45,13 @@ final class RawTypes implements TaskListener {
     static final String PREFIX = "raw type: ";
 
     private final Trees trees;
+    private final Types types;
     // Printed once every class is analyzed: Error Prone skips a class that already has an error.
     private final List<Runnable> found = new ArrayList<>();
 
     RawTypes(JavacTask task) {
         this.trees = Trees.instance(task);
+        this.types = task.getTypes();
     }
 
     @Override
@@ -81,7 +90,7 @@ final class RawTypes implements TaskListener {
         return String.join(", ", types.subList(0, Math.min(arity, types.size())));
     }
 
-    private static boolean isObject(TypeMirror type) {
+    static boolean isObject(TypeMirror type) {
         return type instanceof DeclaredType declared
                 && ((TypeElement) declared.asElement()).getQualifiedName().contentEquals("java.lang.Object");
     }
@@ -94,6 +103,25 @@ final class RawTypes implements TaskListener {
 
     static String stars(String raw, int arity) {
         return raw + "<" + String.join(", ", Collections.nCopies(arity, "*")) + ">";
+    }
+
+    /** Object slots fixed by a target, with the target's own nullness annotations. */
+    static Map<Element, TypeMirror> objectArguments(Types types, TypeElement created, DeclaredType target) {
+        Map<Element, TypeMirror> fixed = new HashMap<>();
+        matchObjectArguments(NullChecker.asSuper(types, created.asType(), (TypeElement) target.asElement()), target, fixed);
+        return fixed;
+    }
+
+    /** For {@code Extra<A, B>} extending {@code ArrayList<A>}, a {@code List<Object>} leaves B open. */
+    private static void matchObjectArguments(TypeMirror parameter, TypeMirror actual, Map<Element, TypeMirror> fixed) {
+        if (parameter instanceof TypeVariable variable && isObject(actual)) {
+            fixed.put(variable.asElement(), actual);
+        } else if (parameter instanceof DeclaredType from && actual instanceof DeclaredType to
+                && from.asElement().equals(to.asElement()) && from.getTypeArguments().size() == to.getTypeArguments().size()) {
+            for (int i = 0; i < from.getTypeArguments().size(); i++) {
+                matchObjectArguments(from.getTypeArguments().get(i), to.getTypeArguments().get(i), fixed);
+            }
+        }
     }
 
     private final class Scanner extends TreePathScanner<Void, Void> {
@@ -119,11 +147,52 @@ final class RawTypes implements TaskListener {
                 return;
             }
             String name = type.asElement().getSimpleName().toString();
+            List<TypeParameterElement> missing = missingArguments((TypeElement) type.asElement());
+            if (missing != null) {
+                if (!missing.isEmpty()) {
+                    String parameters = String.join("`, `", missing.stream().map(p -> p.getSimpleName().toString()).toList());
+                    String message = PREFIX + "the declared type does not determine `" + parameters + "` for `" + name
+                            + "()`; write the type arguments on `" + name + "`";
+                    found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, creation, unit));
+                }
+                return;
+            }
             String example = name + "<" + example(type.getTypeArguments().size()) + ">";
             String message = PREFIX + "`" + name + "()` takes its type arguments from the type it is stored as, and "
                     + "here there is none, so any value could go in; write the type arguments, `" + example
                     + "()`, or the type of the `val`, `val v: " + example + " = " + name + "()`";
             found.add(() -> trees.printMessage(Diagnostic.Kind.ERROR, message, creation, unit));
+        }
+
+        /** Parameters left open by a written target, or null if there is no such target. */
+        private List<TypeParameterElement> missingArguments(TypeElement created) {
+            TreePath parent = getCurrentPath().getParentPath();
+            while (parent.getLeaf() instanceof ParenthesizedTree) { parent = parent.getParentPath(); }
+            Tree wanted;
+            boolean fieldInitializer = false;
+            if (parent.getLeaf() instanceof VariableTree variable) {
+                wanted = variable.getType();
+                // javac synthesizes a type tree without a source position for var.
+                if (wanted == null || trees.getSourcePositions().getStartPosition(unit, wanted) < 0) { return null; }
+                fieldInitializer = parent.getParentPath().getLeaf() instanceof ClassTree;
+            } else if (parent.getLeaf() instanceof ReturnTree && enclosingFunction() instanceof MethodTree method) {
+                wanted = method.getReturnType();
+            } else if (parent.getLeaf() instanceof AssignmentTree assignment) {
+                wanted = assignment.getVariable();
+                Element assigned = trees.getElement(new TreePath(parent, wanted));
+                fieldInitializer = assigned != null && assigned.getKind() == ElementKind.FIELD
+                        && enclosingFunction() instanceof MethodTree method && method.getReturnType() == null;
+            } else {
+                return null;
+            }
+            if (wanted == null || !(type(wanted) instanceof DeclaredType target)
+                    || !(target.asElement() instanceof TypeElement owner)) { return null; }
+            // An inferred field repeats the constructor's type in Java. For the same class with
+            // explicit Object arguments the generator writes them on the constructor as well.
+            if (fieldInitializer && owner.equals(created)) { return null; }
+            List<TypeParameterElement> open = new ArrayList<>(created.getTypeParameters());
+            open.removeAll(objectArguments(types, created, target).keySet());
+            return open;
         }
 
         @Override
