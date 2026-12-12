@@ -5,6 +5,23 @@ that those rules treat specially. The lists are kept in the compiler as tables (
 because Java's documentation, not its types, says which methods give or reject null; [Decisions](decisions.md)
 explains why.
 
+## Successful values in `mapResult`
+
+For a mapper returning `Result<T, E>`, the output list must accept the values of `T`.
+For example, `Result<String?, String>` requires a list that can hold null names.
+The check follows bounds such as `R : Result<String?, String>` and also runs when
+NullAway is disabled.
+
+In strict mode, a Java library method with no nullness annotations can return
+a non-null `Result` containing a null name. Applying `!!` to that result
+checks only the wrapper. Give the Java method a nullness contract or validate
+the value inside the mapper.
+
+Nested collections can be shared. Storing a `List<String?>` as a `List<String>`
+can make reads unsafe. Storing a `List<String>` as a `List<String?>` would let
+a caller write null into a list whose original owner expects non-null strings.
+Keep the inner element type unchanged or copy and convert the inner list.
+
 ## Stored callbacks in generic calls
 
 A stored function keeps the nullability of its inputs and results when passed to

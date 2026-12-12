@@ -173,6 +173,8 @@ final class Messages {
     private static final Pattern BOXED_PARAMETER = Pattern.compile("^(?:java\\.lang\\.)?(Integer|Long|Float|Double|Boolean|Character|Short|Byte)$");
     private static final Pattern BOXED_NUMBER = Pattern.compile("(?:^|,)\\s*java\\.lang\\.(Long|Float|Double|Boolean)\\s*(?=,|$)");
     private static final String GENERIC_INTERFACE = "a Java generic interface takes and gives `Integer`, the class behind `Int`";
+    static final String NULLABLE_MAP_RESULT = "`mapResult` may produce null values here, but the list "
+            + "it builds cannot hold nulls; add `?` to the element type or return values that are not null";
     static final String OVERRIDES_NOTHING = "this method overrides no method of a supertype: methods override by name and "
             + "parameter types, so check both against the method it should replace";
     private static final Pattern METHOD_DECLARATION = Pattern.compile(
@@ -1232,8 +1234,7 @@ final class Messages {
             return new Translated(ErrorCode.NULLABLE_DEREFERENCE, unboxing(plain, text));
         }
         if (plain.startsWith("incompatible types: ") && text.contains(">unwrap(")) {
-            return new Translated(ErrorCode.NULLABLE_DEREFERENCE, "`mapResult` may produce null values here, but the list "
-                    + "it builds cannot hold nulls; add `?` to the element type or return values that are not null");
+            return new Translated(ErrorCode.NULLABLE_DEREFERENCE, NULLABLE_MAP_RESULT);
         }
         return new Translated(plain.startsWith("incompatible types: ") ? ErrorCode.NULLABLE_DEREFERENCE : ErrorCode.JAVAC,
                 javacMessage(plain, text, javaLines, javaColumn));

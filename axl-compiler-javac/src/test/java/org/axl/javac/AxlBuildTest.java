@@ -19,6 +19,75 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void mapResultChecksStoredPayloadsEvenWithoutNullAway(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.List
+                import java.util.stream.Stream
+
+                fn label(n: Int) -> Result<String?, String> = Ok(null)
+
+                fn bad(ids: List<Int>) -> Result<List<String>, String> {
+                    val labels: List<String> = ids |> mapResult { label(it) }
+                    return Ok(labels)
+                }
+
+                fn copy(input: Stream<Int?>) -> Result<List<Int>, String> {
+                    val xs: List<Int> = input |> mapResult { Ok(it) }
+                    return Ok(xs)
+                }
+
+                fn nested(rows: List<List<String?>>) -> Result<List<List<String>>, String> {
+                    val xs: List<List<String>> = rows |> mapResult { Ok(it) }
+                    return Ok(xs)
+                }
+
+                fn wider(rows: List<List<String>>) -> Result<List<List<String?>>, String> {
+                    val xs: List<List<String?>> = rows |> mapResult { Ok(it) }
+                    return Ok(xs)
+                }
+
+                fn safe(ids: List<Int>) -> Result<List<String?>, String> {
+                    val labels: List<String?> = ids |> mapResult { label(it) }
+                    return Ok(labels)
+                }
+
+                fn filtered(input: Stream<Int?>) -> Result<List<Int>, String> {
+                    val xs: List<Int> = input |> filter { it != null } |> mapResult { Ok(it) }
+                    return Ok(xs)
+                }
+
+                fn bounded<R : Result<String?, String>>(rows: List<R>) -> Result<List<String>, String> {
+                    val xs: List<String> = rows |> mapResult { it }
+                    return Ok(xs)
+                }
+
+                fn matching<R : Result<List<String?>, String>>(rows: List<R>) -> Result<List<List<String?>>, String> {
+                    val xs: List<List<String?>> = rows |> mapResult { it }
+                    return Ok(xs)
+                }
+
+                fn mismatched<R : Result<List<String?>, String>>(rows: List<R>) -> Result<List<List<String>>, String> {
+                    val xs: List<List<String>> = rows |> mapResult { it }
+                    return Ok(xs)
+                }
+                """);
+        for (boolean nullAway : List.of(false, true)) {
+            Path out = tmp.resolve("out-" + nullAway);
+            AxlBuild.Result result = new AxlBuild(tmp.resolve("src"), out.resolve("generated"), out.resolve("classes"))
+                    .nullChecks(nullAway).run();
+            assertFalse(result.success());
+            var errors = result.diagnostics().stream().filter(AxlDiagnostic::isError).toList();
+            // NullAway also reports the propagation of the bounded R on line 39.
+            assertEquals(List.of(9, 14, 19, 24, 39, 49),
+                    errors.stream().map(AxlDiagnostic::line).distinct().toList(), errors::toString);
+            assertTrue(errors.stream().allMatch(d -> d.code().id().equals("AXL102")), errors::toString);
+        }
+    }
+
+    @Test
     void methodReturnRootsKeepBinaryAnnotations(@TempDir Path tmp) throws Exception {
         Path classes = Files.createDirectories(tmp.resolve("library"));
         Path api = tmp.resolve("Probe.java");

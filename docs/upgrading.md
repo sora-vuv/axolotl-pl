@@ -95,6 +95,13 @@ class Money(val cents: Long) {
 
 ### Pipes with `mapResult`
 
+If `keys |> mapResult { Lookup.name(it)!! }` now reports AXL104, the Java library can still return
+`Ok(null)`. The assertion checks only the `Result` object. Check the successful value before
+putting it in the list, or supply an accurate JSpecify contract in the library or a Java adapter.
+For a nullable name, a `@NullMarked` method returning `Result<@Nullable String, String>` matches
+`List<String?>`. Keep the same nullability on nested type arguments, including when you build
+with NullAway disabled.
+
 A pipe ending in `mapResult` now gives an unmodifiable list, like one ending in `map`. If you append
 or replace items, make a copy with `ArrayList(ids)`.
 

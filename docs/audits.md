@@ -4780,3 +4780,60 @@ build was replacing it. Both affected cases passed on the separate rerun.
 Gradle regenerated the bootstrap and passed `verifyBootstrap` and
 `compileCompilerSources`. These are targeted checks. The multi-project
 build runs separately on the previous commit.
+
+## Round 145: check the value of a mapResult before storing it
+
+A Java library in a separate jar returned `Ok(null)` and `Ok(["ok", null])`
+from methods with no nullness annotations. On `025f57a5`, applying `!!` to
+each `Result` let a mapper store the payload in a `List<String>` or a
+`List<List<String>>`. Both builds, with and without NullAway, printed
+the nulls and threw an NPE on each unchecked `length()` in Axolotl.
+The assertion checks only the object holding the result.
+
+The type argument in `Attempts.<T>unwrap($t1)` describes the list the
+compiler is filling. The supplemental checker now compares the successful
+type of the mapper with that destination, following the source's declared
+bound and viewing it as a `Result`. This includes both directions of a
+nested change such as `List<String>` to `List<String?>`, since another
+reference could still write to the inner list. Other `try` unwraps have
+no generated type argument or use an expression in place of that temporary.
+
+The new `map_result_java_null` library fixture compiled on the old CLI.
+Both modes now report AXL104 on its two unannotated producers and accept
+the matching JSpecify declarations. The separate crashing example also
+gets two AXL104 errors. The library fixture still builds with explicit
+package trust or relaxed mode in both configurations. The project treats
+classes in a classpath directory as owned code, so these checks used a jar.
+
+The focused build test failed on the baseline with NullAway disabled.
+It now checks six invalid and three valid stores with each setting of
+NullAway. Direct `Ok`, stream elements, a filter, nested references and
+bounded result types are included. The default checker also reports a
+separate error on propagation of a nullable bounded type in one case.
+A conditional that selects between differently qualified nested lists in
+a typed `Ok` can still hide a mismatch with NullAway disabled. The default
+checker still rejects some safe conversions, including mapping a non-null
+string into a list that allows nulls.
+
+Claude Code was unavailable. Direct Astra found that an early draft lost
+qualifiers when the mapper returned a type parameter bounded by `Result`.
+It rejected a safe nested list and missed an unsafe store with NullAway
+off. The revised check resolves the bound before inspecting its type
+arguments. Astra independently checked the reproduction and chained bounds
+and approved the revision.
+
+On Temurin 21.0.13.1 the compiler check passed (130 tests). The javac
+run passed 786 tests with no skips, including all 767 conformance cases,
+eight documentation example groups, message and plugin tests and the
+new focused build test. `verifyBootstrap` and `compileCompilerSources`
+also passed. The earlier 144 checks used this same JDK.
+
+A separate clean archive of `3f99c912` passed the full multi-project
+`check` on retry. The first run could not resolve the Gradle 8.5 and
+IntelliJ test dependencies, and the Maven proxy settings displaced the
+archetype's own test repository. The retry used cached, verified artifacts
+and global Maven proxy settings that preserved the test profile. Gradle
+XML reports counted 5,842 tests, with 76 skipped in the library ports and
+no failures. Maven also passed 21 plugin tests, 14 integration projects
+and the generated quickstart project. These full-build counts apply to
+round 143 only.

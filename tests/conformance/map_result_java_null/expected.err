@@ -1,0 +1,2 @@
+AXL104 app/Names.axl:7:5: error: the successful value of `mapResult` comes from Java without nullness annotations and may contain null where the list requires a non-null value. Check the value in the mapper or annotate the Java type arguments
+AXL104 app/Names.axl:12:5: error: the successful value of `mapResult` comes from Java without nullness annotations and may contain null where the list requires a non-null value. Check the value in the mapper or annotate the Java type arguments

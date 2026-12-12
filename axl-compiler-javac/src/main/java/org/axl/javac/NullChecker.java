@@ -1159,6 +1159,7 @@ final class NullChecker implements TaskListener {
                 return null;
             }
             checkWrittenArguments(call, method);
+            checkMapResult(call, method);
             if (isAxolotlCode(method)) {
                 checkArguments(method, call.getArguments(), writtenMethodRoots(call, method));
                 checkStoredCallbacks(method, call.getArguments());
@@ -1195,6 +1196,40 @@ final class NullChecker implements TaskListener {
                 markNonNull(call.getArguments().getFirst());
             }
             return null;
+        }
+
+        /**
+         * In {@code $p1.add(Attempts.<T>unwrap($t1))}, T describes the destination. Check the
+         * mapper's successful value before the generated type argument fixes the result of unwrap.
+         * Other unwraps omit the type argument or pass a checked expression instead of a temporary.
+         */
+        private void checkMapResult(MethodInvocationTree call, ExecutableElement method) {
+            if (!method.getSimpleName().contentEquals("unwrap") || call.getTypeArguments().size() != 1
+                    || call.getArguments().size() != 1 || !declaredIn(method, "axl.lang.Attempts")
+                    || !(call.getArguments().getFirst() instanceof IdentifierTree result)
+                    || !result.getName().toString().startsWith("$t")) {
+                return;
+            }
+            TypeMirror source = declaredBound(typeOf(result));
+            Shape payload = shapeAs(shape(result).or(shapeOf(source, Map.of())), source,
+                    elements.getTypeElement("axl.lang.Result")).arg(0);
+            TypeMirror type = typeOf(call);
+            Shape written = shapeOf(call.getTypeArguments().getFirst()).or(shapeOf(type, Map.of()));
+            Shape wanted = openWildcards(type, written);
+            boolean losesNulls = payload.losesQuestionMark(wanted);
+            if (payload.nullable() && !wanted.nullable()) {
+                report(call, Origin.HIDDEN, false, Messages.NULLABLE_MAP_RESULT);
+            } else if (losesNulls || payload.lacksQuestionMark(nullableRequirements(type, written), true)) {
+                // NullAway can diagnose the argument of a fresh Ok directly on the previous line.
+                ExpressionTree mapper = tried(call);
+                Tree at = losesNulls && mapper instanceof NewClassTree ? mapper : call;
+                report(at, Origin.HIDDEN, false, "`mapResult` changes the nullability of a nested type argument. "
+                        + "Keep the same `?` annotations inside the list element type as in the successful value");
+            } else if (payload.fromJava() && !wanted.nullable() || payload.losesJavaArgument(wanted)) {
+                report(call, Origin.PLATFORM, false, "the successful value of `mapResult` comes from Java without nullness "
+                        + "annotations and may contain null where the list requires a non-null value. "
+                        + "Check the value in the mapper or annotate the Java type arguments");
+            }
         }
 
         private void reportElements(MethodInvocationTree call, Shape elements, String problem) {
