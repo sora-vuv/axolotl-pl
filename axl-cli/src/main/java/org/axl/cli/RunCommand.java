@@ -199,16 +199,22 @@ final class RunCommand implements Callable<Integer> {
 
     /** The program's stack trace at .axl lines, without the frames of this tool below its main. */
     private static void report(Throwable failure, Path generated) {
-        Retracer.of(List.of(generated), List.of()).retrace(failure);
-        for (Throwable t = failure; t != null; t = t.getCause()) {
-            StackTraceElement[] frames = t.getStackTrace();
-            int end = 0;
-            while (end < frames.length && !frames[end].getClassName().startsWith("jdk.internal.reflect.")
-                    && !frames[end].getClassName().equals("java.lang.reflect.Method")) {
-                end++;
-            }
-            t.setStackTrace(Arrays.copyOf(frames, end));
-        }
+        Retracer.of(List.of(generated), List.of()).retrace(failure, RunCommand::withoutLauncher);
         failure.printStackTrace();
+    }
+
+    /** Remove only the reflection used to invoke main. The program may use reflection itself. */
+    private static StackTraceElement[] withoutLauncher(StackTraceElement[] frames) {
+        for (int end = frames.length - 1; end >= 0; end--) {
+            if (!frames[end].getClassName().equals(RunCommand.class.getName()) || !frames[end].getMethodName().equals("runMain")) {
+                continue;
+            }
+            while (end > 0 && (frames[end - 1].getClassName().startsWith("jdk.internal.reflect.")
+                    || frames[end - 1].getClassName().equals("java.lang.reflect.Method"))) {
+                end--;
+            }
+            return Arrays.copyOf(frames, end);
+        }
+        return frames;
     }
 }

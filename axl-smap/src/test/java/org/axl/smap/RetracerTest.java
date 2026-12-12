@@ -7,6 +7,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.axl.compiler.LineMap;
@@ -30,6 +31,36 @@ class RetracerTest {
         assertTrue(retraced.contains("at java.base/java.lang.Integer.parseInt(Integer.java:661)"), retraced);
         assertTrue(retraced.contains("at app.Main.parse(Main.axl:3)"), retraced);
         assertTrue(retraced.contains("at app//app.Main.main(Main.axl:15)"), retraced);
+    }
+
+    @Test
+    void filtersOncePerThrowableBeforeLookingUpFrames() {
+        var outer = new IllegalStateException("publish");
+        var cause = new IllegalArgumentException("payload", outer);
+        outer.initCause(cause);
+        outer.addSuppressed(cause);
+        cause.addSuppressed(new Exception("close"));
+        for (Throwable error : List.of(outer, cause, cause.getSuppressed()[0])) {
+            error.setStackTrace(new StackTraceElement[] {
+                    new StackTraceElement("app.Main", error.getMessage(), "Main.java", 2),
+                    new StackTraceElement("Launcher", "run", "Launcher.java", 7)
+            });
+        }
+        var retracer = new Retracer(List.of(name -> {
+            assertEquals("app.Main", name);
+            return Smap.of(new LineMap("app/Main.axl", new int[] {0, 4}), "Main.java");
+        }));
+        List<String> visited = new ArrayList<>();
+        retracer.retrace(outer, frames -> {
+            visited.add(frames[0].getMethodName());
+            return Arrays.copyOf(frames, 1);
+        });
+        assertEquals(List.of("publish", "payload", "close"), visited);
+        for (Throwable error : List.of(outer, cause, cause.getSuppressed()[0])) {
+            assertEquals(1, error.getStackTrace().length);
+            assertEquals("Main.axl", error.getStackTrace()[0].getFileName());
+            assertEquals(4, error.getStackTrace()[0].getLineNumber());
+        }
     }
 
     @Test

@@ -441,6 +441,97 @@ class CliTest {
     }
 
     @Test
+    void runReportsCircularCauses(@TempDir Path tmp) throws Exception {
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path main = Files.writeString(app.resolve("Main.axl"), "package app\n\nfn main() { Events.publish() }\n");
+        Files.writeString(app.resolve("Events.java"), """
+                package app;
+                public class Events {
+                    public static void publish() {
+                        var failure = new IllegalStateException("publish failed") {
+                            private int reads;
+                            @Override public Throwable getCause() {
+                                // Bound the test even if the launcher loops again.
+                                if (++reads > 10) throw new AssertionError("cause loop");
+                                return super.getCause();
+                            }
+                        };
+                        failure.initCause(new IllegalArgumentException("bad event", failure));
+                        throw failure;
+                    }
+                }
+                """);
+        assertEquals(1, axl("run", main.toString()), err.toString());
+        String trace = err.toString(StandardCharsets.UTF_8);
+        assertTrue(trace.contains("at app.Main.main(Main.axl:3)"), trace);
+        assertTrue(trace.contains("Caused by: java.lang.IllegalArgumentException: bad event"), trace);
+        assertTrue(trace.contains("[CIRCULAR REFERENCE:"), trace);
+        assertFalse(trace.contains("RunCommand") || trace.contains("picocli"), trace);
+    }
+
+    @Test
+    void runKeepsProgramReflectionAndTrimsSuppressedExceptions(@TempDir Path tmp) throws Exception {
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path main = Files.writeString(app.resolve("Main.axl"), """
+                package app
+
+                fn main() { Events.publish() }
+                fn listener() { println(Integer.parseInt("bad event")) }
+                """);
+        Files.writeString(app.resolve("Events.java"), """
+                package app;
+                public class Events implements AutoCloseable {
+                    public static void publish() {
+                        try (var events = new Events()) {
+                            Main.class.getMethod("listener").invoke(null);
+                        } catch (ReflectiveOperationException e) {
+                            throw new IllegalStateException("publish failed", e);
+                        }
+                    }
+                    public void close() { throw new IllegalStateException("close failed"); }
+                }
+                """);
+        assertEquals(1, axl("run", main.toString()), err.toString());
+        String trace = err.toString(StandardCharsets.UTF_8);
+        assertTrue(trace.contains("at app.Main.main(Main.axl:3)"), trace);
+        assertTrue(trace.contains("at app.Main.listener(Main.axl:4)"), trace);
+        assertTrue(trace.contains("Suppressed: java.lang.IllegalStateException: close failed"), trace);
+        assertTrue(trace.contains("at app.Events.close(Events.java:"), trace);
+        assertTrue(trace.contains("java.lang.reflect.Method.invoke("), trace);
+        assertTrue(trace.contains("at app.Events.publish(Events.java:5)"), trace);
+        assertFalse(trace.contains("RunCommand") || trace.contains("picocli"), trace);
+    }
+
+    @Test
+    void runKeepsReflectionOnAWorkerWithoutLauncherFrames(@TempDir Path tmp) throws Exception {
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Path main = Files.writeString(app.resolve("Main.axl"), """
+                package app
+
+                fn main() { Dispatch.run() }
+                fn consume() { println(Integer.parseInt("missing")) }
+                """);
+        Files.writeString(app.resolve("Dispatch.java"), """
+                package app;
+                import java.util.concurrent.FutureTask;
+                public class Dispatch {
+                    public static void run() {
+                        var job = new FutureTask<>(() -> Main.class.getMethod("consume").invoke(null));
+                        Thread.ofPlatform().start(job);
+                        try { job.get(); }
+                        catch (Exception e) { throw new IllegalStateException("job failed", e); }
+                    }
+                }
+                """);
+        assertEquals(1, axl("run", main.toString()), err.toString());
+        String trace = err.toString(StandardCharsets.UTF_8);
+        assertTrue(trace.contains("at app.Main.consume(Main.axl:4)"), trace);
+        assertTrue(trace.contains("java.lang.reflect.Method.invoke("), trace);
+        assertTrue(trace.contains("java.util.concurrent.FutureTask.run("), trace);
+        assertFalse(trace.contains("RunCommand") || trace.contains("picocli"), trace);
+    }
+
+    @Test
     void buildMakesPlainStackTracesNameAxlFilesAndLines(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Main.axl"),

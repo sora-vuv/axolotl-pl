@@ -74,6 +74,8 @@ What else is there:
 
 - `axl run` prints exceptions from `main` with `.axl` lines. It builds into a work directory and
   retraces the exception with the `.axlmap` files, so it works with or without the rewrite.
+  This includes causes and suppressed exceptions such as a failure while closing a resource.
+  The launcher removes its own frames and keeps reflective calls made by the program.
 - `axl retrace` rewrites a saved trace that still names generated `.java` files: traces recorded
   before the rewrite existed, and traces of classes built with the SMAP switched off. Frames that
   already name an `.axl` file are left as they are.

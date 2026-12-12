@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -96,6 +97,14 @@ public final class Retracer {
 
     /** Rewrites a throwable, its causes and suppressed exceptions in place. */
     public void retrace(Throwable throwable) {
+        retrace(throwable, UnaryOperator.identity());
+    }
+
+    /**
+     * Filters each stack trace before mapping its lines. The filter runs once per distinct throwable,
+     * even when several exceptions share a cause or there is a cycle.
+     */
+    public void retrace(Throwable throwable, UnaryOperator<StackTraceElement[]> filter) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         ArrayDeque<Throwable> queue = new ArrayDeque<>(List.of(throwable));
         while (!queue.isEmpty()) {
@@ -103,13 +112,14 @@ public final class Retracer {
             if (!seen.add(t)) {
                 continue;
             }
-            StackTraceElement[] trace = t.getStackTrace();
+            StackTraceElement[] trace = filter.apply(t.getStackTrace());
             for (int i = 0; i < trace.length; i++) {
                 trace[i] = retrace(trace[i]);
             }
             t.setStackTrace(trace);
-            if (t.getCause() != null) {
-                queue.add(t.getCause());
+            Throwable cause = t.getCause();
+            if (cause != null) {
+                queue.add(cause);
             }
             queue.addAll(List.of(t.getSuppressed()));
         }

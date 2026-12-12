@@ -5029,3 +5029,47 @@ expanded run passed 1,136 tests without skips. These were 150 CLI,
 131 compiler, 36 runtime, 20 SMAP and 799 javac tests, including 771
 conformance cases and eight documentation groups. Both bootstrap checks
 passed, and the documentation built with `mkdocs build --strict`.
+
+## Round 149: keep program frames when reporting exceptions
+
+A Java event dispatcher called an Axolotl listener by reflection. With
+`78d7e20e` the listener's exception stopped at `Main.axl:8`. The frame
+in the dispatcher that had invoked it was gone. An exception suppressed
+during cleanup had the opposite problem. Its trace included the launcher
+and picocli. With two exceptions referring to each other as their cause,
+the program reached the throw, but `axl run` printed no error and had to
+be stopped after 12 seconds. Plain Java reported the cycle immediately.
+
+The retracer already visits causes and suppressed exceptions once per
+object. The launcher had a second loop over causes that could run forever.
+It now supplies a stack filter to that same traversal. The filter looks
+for the call from `RunCommand.runMain` and removes the launcher and its
+adjacent reflection frames. A trace from a worker thread can have no
+such call. It keeps all of its frames. Other retracer clients still use
+the one-argument method, which maps lines without filtering frames.
+
+The two CLI regressions failed locally and with the daemon on the old
+implementation. The exception in the cycle test limits calls to its
+`getCause` so a regression fails the test without hanging the build.
+The initial narrow selection also fell short of the daemon suite's
+job count assertion. Running all the launch tests exercises that check.
+A separate SMAP test covers a shared cause, a cycle and a suppressed
+exception, and checks that filtering runs before source lookup.
+
+The installed CLI exited 1 on the cycle, the suppressed exception and
+the reflective listener. One more program dispatched the listener on
+a separate thread with `FutureTask`. After stripping the Java launcher's
+thread heading, a compiler warning and the VM option notices, each of
+the four traces matched the plain Java trace exactly.
+
+Claude Code was unavailable. The direct Astra reviewer checked the
+three original traces and also ran a stackless exception, a suppressed
+cycle and reflection on a worker thread. There were no blocking findings.
+The worker case is now in the CLI tests as well.
+
+Astra also reviewed the worker regression against the traces and
+confirmed that it checks the two missing frames. On Temurin 21.0.13.1
+the final Gradle run passed 344 tests without skips across the CLI
+(156, including local and daemon runs), SMAP (21), compiler (131)
+and runtime (36). The SMAP Javadoc build, `compileCompilerSources`,
+`verifyBootstrap` and `mkdocs build --strict` passed.

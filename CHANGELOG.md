@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `axl run` now prints a circular chain of causes without hanging. Its stack traces keep reflective calls made by the program and omit launcher frames from suppressed exceptions.
+
 - `axl build` now takes multiple source directories, just like `axl check`. With `axl run --source-dir src/main/java src/main/axl/app/Main.axl`, Java and Axolotl can call each other across separate source trees. Repeat `--source-dir` to add more directories.
 
 - Generating Java over a handwritten source in an input directory, an edited output or a symbolic link now reports AXL015. A new optional `javaSha256` field in `.axlmap` files lets `axl build` preserve edits when cleaning up deleted sources. See [upgrading](docs/upgrading.md#build-and-tools) if you keep generated Java under a source directory.
