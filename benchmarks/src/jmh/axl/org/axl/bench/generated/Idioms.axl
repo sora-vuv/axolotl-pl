@@ -3,6 +3,9 @@ package org.axl.bench.generated
 import java.util.List
 import java.util.Map
 
+data class Manifest(val route: String, val stops: List<List<String>>,
+                    val zones: Map<String, List<String>>, val notes: List<List<String?>>?)
+
 fn sumDoubled(xs: List<Int>) -> Int = xs |> map { it * 2 } |> sum
 
 fn sumChained(xs: List<Int>) -> Int = xs |> map { it * 2 } |> map { it + 1 } |> sum

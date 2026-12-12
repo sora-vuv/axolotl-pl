@@ -25,6 +25,29 @@ class TranslatorTest {
             """;
 
     @Test
+    void nestedChecksAreSharedAndShallowChecksStayInline() {
+        String source = """
+                package app
+                import java.util.List
+                data class Grid(val cells: List<List<String>>, val labels: List<List<Int>?>?,
+                                val comments: List<List<String?>>)
+                """;
+        Translator.Result result = Translator.translate("app/Grid.axl", "Grid.axl", source);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertEquals(1, java.lines().filter(line -> line.contains("private static final class Checks$Grid")).count(), java);
+        assertEquals(2, java.lines().filter(line -> line.contains("static final Nulls.Check ")).count(), java);
+        String constructor = java.substring(java.indexOf("public Grid {"));
+        assertFalse(constructor.contains("Nulls.collectionOf("), java);
+        assertTrue(constructor.contains("Nulls.nested(cells, \"cells\", Checks$Grid.cells);"), java);
+        assertTrue(constructor.contains("Nulls.nested(labels, \"labels\", Checks$Grid.labels);"), java);
+        assertTrue(constructor.contains("Nulls.elements(comments, \"comments\");"), java);
+        Translator.Result unchecked = Translator.translate("app/Grid.axl", "Grid.axl", source, new Options(false, false));
+        assertFalse(unchecked.hasErrors(), unchecked.diagnostics().toString());
+        assertFalse(unchecked.unit().javaSource().contains("Checks$"), unchecked.unit().javaSource());
+    }
+
+    @Test
     void checksOnlyKnownNonNullPartsOfNestedDataClassFields() {
         String source = """
                 package app

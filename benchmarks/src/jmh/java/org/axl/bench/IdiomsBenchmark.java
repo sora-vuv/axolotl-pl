@@ -1,5 +1,6 @@
 package org.axl.bench;
 
+import axl.lang.Nulls;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -32,6 +33,31 @@ public class IdiomsBenchmark {
     private List<String> keys;
     private List<String> numbers;
     private List<List<Integer>> rows;
+    private final List<List<String>> stops = List.of(List.of("Erin"));
+    private final Map<String, List<String>> zones = Map.of("south", List.of("Cork"));
+
+    /** Same record and traversal, with the checks built in each constructor call as before. */
+    private record InlineManifest(String route, List<List<String>> stops, Map<String, List<String>> zones,
+                                  List<List<String>> notes) {
+        InlineManifest {
+            Nulls.param(route, "route");
+            Nulls.nested(stops, "stops", Nulls.collectionOf(Nulls.collectionOf(Nulls.REQUIRED)));
+            Nulls.nested(zones, "zones", Nulls.mapOf(Nulls.REQUIRED, Nulls.collectionOf(Nulls.REQUIRED)));
+            if (notes != null) {
+                Nulls.elements(notes, "notes");
+            }
+        }
+    }
+
+    @Benchmark
+    public Object nestedChecksBefore() {
+        return new InlineManifest("R1", stops, zones, null);
+    }
+
+    @Benchmark
+    public Object nestedChecksAxolotl() {
+        return new org.axl.bench.generated.Idioms.Manifest("R1", stops, zones, null);
+    }
 
     @Setup
     public void setUp() {

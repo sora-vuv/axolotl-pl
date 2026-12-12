@@ -5,10 +5,13 @@ import java.util.List;
 import java.util.Map;
 
 @NullMarked public record Row(List<String> tags, Map<String, List<Integer>> counts) {
+    private static final class Checks$Row {
+        static final Nulls.Check counts = Nulls.mapOf(Nulls.REQUIRED, Nulls.collectionOf(Nulls.REQUIRED));
+    }
     /** Creates the record, checking the values of its fields. */
     public Row {
         Nulls.elements(tags, "tags");
-        Nulls.nested(counts, "counts", Nulls.mapOf(Nulls.REQUIRED, Nulls.collectionOf(Nulls.REQUIRED)));
+        Nulls.nested(counts, "counts", Checks$Row.counts);
     }
     /**
      * Returns a copy with {@code tags} set to the given value.

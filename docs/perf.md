@@ -56,6 +56,31 @@ Single constructs (`IdiomsBenchmark`):
 Loops, `when`, `try`, `use`, `?:` and `?.`, `late`, data classes and counting loops generate the Java a developer
 writes; the parameter checks of data class constructors showed no cost in binary-trees.
 
+## Checking nested collections
+
+A public data class with a field of type `List<List<String>>` checks the rows and
+their strings every time it is constructed, including when a wither creates a
+copy. Each record class shares the description of those checks across instances.
+The checks still read the current contents. A field of type `List<String>`
+continues to use the direct element check.
+
+Measure the allocation per record with JMH and its GC profiler.
+
+```sh
+./gradlew :benchmarks:jmh -PjmhInclude=IdiomsBenchmark.nestedChecks -PjmhArgs="-prof gc"
+```
+
+The benchmark uses one row of stops and one zone with one name, reusing the
+same input collections for each call. Both methods return a new record.
+`nestedChecksBefore` builds the check descriptions in the constructor.
+`nestedChecksAxolotl` calls the record compiled from `Idioms.axl`.
+
+On Temurin 21.0.13.1 the GC profiler reported 200 bytes per operation
+with inline descriptions and 104 with shared descriptions. JMH 1.37 ran
+two forks with three warmup and four measurement iterations of 500 ms
+each, one thread and a 192 MiB maximum heap. This comparison concerns
+allocation for this input. The timing intervals overlapped.
+
 ## Mapping directly to a primitive sum
 
 `xs |> map { it * 2 } |> sum` now generates `xs.stream().mapToInt(it -> it * 2).sum()` instead of

@@ -859,6 +859,9 @@ import java.util.List;
             List<TypeRef> supertypes,
             List<Function> methods,
             List<Pos> constantPositions) implements Decl {
+        private static final class Checks$EnumDecl {
+            static final Nulls.Check arguments = Nulls.collectionOf(Nulls.collectionOf(Nulls.REQUIRED));
+        }
         /** Creates the record, checking the values of its fields. */
         public EnumDecl {
             Nulls.param(pos, "pos");
@@ -867,7 +870,7 @@ import java.util.List;
             Nulls.elements(constants, "constants");
             Nulls.elements(annotations, "annotations");
             Nulls.elements(fields, "fields");
-            Nulls.nested(arguments, "arguments", Nulls.collectionOf(Nulls.collectionOf(Nulls.REQUIRED)));
+            Nulls.nested(arguments, "arguments", Checks$EnumDecl.arguments);
             Nulls.elements(supertypes, "supertypes");
             Nulls.elements(methods, "methods");
             Nulls.elements(constantPositions, "constantPositions");

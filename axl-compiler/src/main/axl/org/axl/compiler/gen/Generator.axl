@@ -7,6 +7,7 @@ import java.util.Collections
 import java.util.HashMap
 import java.util.HashSet
 import java.util.IdentityHashMap
+import java.util.LinkedHashMap
 import java.util.LinkedHashSet
 import java.util.List
 import java.util.Locale
@@ -53,6 +54,9 @@ import org.axl.compiler.check.Overrides
 import org.axl.compiler.check.Overrides.JavaMethod
 import org.axl.compiler.check.TypeInference
 import org.axl.compiler.check.Whens
+
+/** A call in the compact constructor, or the initializer of a shared check for nested contents. */
+private data class FieldCheck(val code: String, val nested: Boolean)
 
 private val PRIMITIVE_NAMES: Map<String, String> = Map.of("Int", "int", "Long", "long", "Boolean", "boolean",
     "Double", "double", "Float", "float")
@@ -1062,22 +1066,30 @@ class Generator(
      * The fields a Java caller of a public data class's constructor could pass null for, and the nullable collections it
      * could pass a null element in.
      */
-    private fn checkedFields(dataClass: Decl.DataClass) -> List<String> {
-        if (dataClass.isPrivate) {
-            return List.of()
+    private fn checkedFields(dataClass: Decl.DataClass) -> Map<String, FieldCheck> {
+        if (dataClass.isPrivate || !options.paramChecks) {
+            return Map.of()
         }
         val variables = nullableVariablesOf(dataClass.typeParams, Set.of())
         val boxed = boxedFieldsOf(dataClass)
-        return dataClass.fields |> filter { f -> isChecked(memberType(f), boxed.contains(f.name), variables) ||
-            (options.paramChecks && memberType(f).nullable && elementCheck(memberType(f), f.name, variables) != null) } |>
-            map { f -> f.name }
+        val checks = LinkedHashMap<String, FieldCheck>()
+        for (f in dataClass.fields) {
+            val type = memberType(f)
+            val elements = elementCheck(type, f.name, variables)
+            if (elements != null) {
+                checks.put(f.name, elements)
+            } else if (isChecked(type, boxed.contains(f.name), variables)) {
+                checks.put(f.name, FieldCheck(paramCheck(f.name), false))
+            }
+        }
+        return checks
     }
 
     /**
      * A field gets a call to the runtime. Inside a collection (name is null), return the check
      * its parent needs for each element. No check means that the contents may all be null.
      */
-    private fn elementCheck(type: TypeRef, name: String?, variables: Set<String>) -> String? {
+    private fn elementCheck(type: TypeRef, name: String?, variables: Set<String>) -> FieldCheck? {
         val args = type.args
         if (args.size() == 1 && isJavaUtil(type.name, COLLECTION_TYPES)) {
             val item = args.getFirst()
@@ -1087,10 +1099,10 @@ class Generator(
                     return null
                 }
                 if (name != null) {
-                    return "Nulls.elements(" + name + ", \"" + name + "\")"
+                    return FieldCheck("Nulls.elements(" + name + ", \"" + name + "\")", false)
                 }
             }
-            return contentsCheck(name, type.nullable, "Nulls.collectionOf(" + (nested ?: "Nulls.REQUIRED") + ")")
+            return contentsCheck(name, type.nullable, "Nulls.collectionOf(" + (nested?.code ?: "Nulls.REQUIRED") + ")")
         }
         if (args.size() == 2 && isJavaUtil(type.name, Set.of("Map"))) {
             val keys = nonNullElement(args.getFirst(), variables)
@@ -1102,22 +1114,18 @@ class Generator(
                     return null
                 }
                 if (name != null) {
-                    return "Nulls.entries(" + name + ", \"" + name + "\", " + keys + ", " + values + ")"
+                    return FieldCheck("Nulls.entries(" + name + ", \"" + name + "\", " + keys + ", " + values + ")", false)
                 }
             }
-            val key = keyCheck ?: (if (keys) "Nulls.REQUIRED" else "Nulls.ANY")
-            val value = valueCheck ?: (if (values) "Nulls.REQUIRED" else "Nulls.ANY")
+            val key = keyCheck?.code ?: (if (keys) "Nulls.REQUIRED" else "Nulls.ANY")
+            val value = valueCheck?.code ?: (if (values) "Nulls.REQUIRED" else "Nulls.ANY")
             return contentsCheck(name, type.nullable, "Nulls.mapOf(" + key + ", " + value + ")")
         }
         return null
     }
 
-    private fn contentsCheck(name: String?, nullable: Boolean, check: String) -> String {
-        if (name != null) {
-            return "Nulls.nested(" + name + ", \"" + name + "\", " + check + ")"
-        }
-        return if (nullable) "Nulls.orNull(" + check + ")" else check
-    }
+    private fn contentsCheck(name: String?, nullable: Boolean, check: String) -> FieldCheck =
+        FieldCheck(if (name == null && nullable) "Nulls.orNull(" + check + ")" else check, true)
 
     /** `java.util.List` as written, or `List` that the file imports from java.util. */
     private fn isJavaUtil(name: String, names: Set<String>) -> Boolean {
@@ -1142,21 +1150,37 @@ class Generator(
         val init = dataClass.init
         if (!checked.isEmpty() || init != null) {
             val line = dataClass.pos.line
-            val variables = nullableVariablesOf(dataClass.typeParams, Set.of())
+            // An interface initializer may call the constructor before the record's static fields are initialized.
+            // Put the immutable checks in a separate class so the first constructor call always sees them.
+            val holder = "Checks$" + dataClass.name
+            if (checked.values() |> anyMatch { c -> c.nested }) {
+                em.line(line, "private static final class " + holder + " {")
+                em.indent()
+                for (entry in checked.entrySet()) {
+                    val check = entry.getValue()
+                    if (check.nested) {
+                        em.line(line, "static final Nulls.Check " + entry.getKey() + " = " + check.code + ";")
+                    }
+                }
+                em.dedent()
+                em.line(line, "}")
+            }
             em.line(line, "/** Creates the record, checking the values of its fields. */")
             em.line(line, "public " + dataClass.name + " {")
             em.indent()
             for (f in dataClass.fields) {
-                if (checked.contains(f.name)) {
-                    val elements = elementCheck(memberType(f), f.name, variables)
-                    if (elements != null && memberType(f).nullable) {
+                val check = checked.get(f.name)
+                if (check != null) {
+                    val call = if (check.nested) "Nulls.nested(" + f.name + ", \"" + f.name + "\", " + holder + "." +
+                        f.name + ")" else check.code
+                    if (memberType(f).nullable) {
                         em.line(line, "if (" + f.name + " != null) {")
                         em.indent()
-                        em.line(line, elements + ";")
+                        em.line(line, call + ";")
                         em.dedent()
                         em.line(line, "}")
                     } else {
-                        em.line(line, (elements ?: paramCheck(f.name)) + ";")
+                        em.line(line, call + ";")
                     }
                 }
             }

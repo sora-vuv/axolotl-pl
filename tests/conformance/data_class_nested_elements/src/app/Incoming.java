@@ -8,6 +8,8 @@ import java.util.function.Supplier;
 
 public final class Incoming {
     public static void check() {
+        var grid = new Grid(List.of(List.of("main")));
+        System.out.println(grid + " " + Grid.basic + " " + grid.summary());
         var manifest = new Main.Manifest(List.of(List.of("Erin")), Map.of("south", List.of("Cork")), null);
         List<String> missing = Arrays.asList("Erin", null);
         receive(() -> manifest.withNotes(Arrays.asList(null, Collections.singletonMap("A", null))));

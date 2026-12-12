@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -1000,21 +1001,29 @@ import org.axl.compiler.check.Whens;
      * The fields a Java caller of a public data class's constructor could pass null for, and the nullable collections it
      * could pass a null element in.
      */
-    private List<String> checkedFields(Decl.DataClass dataClass) {
-        if (dataClass.isPrivate()) {
-            return List.of();
+    private Map<String, FieldCheck> checkedFields(Decl.DataClass dataClass) {
+        if (dataClass.isPrivate() || !options.paramChecks()) {
+            return Map.of();
         }
         final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
         final var boxed = boxedFieldsOf(dataClass);
-        return dataClass.fields().stream().filter(f -> isChecked(memberType(f), boxed.contains(f.name()), variables) ||
-                (options.paramChecks() && memberType(f).nullable() && elementCheck(memberType(f), f.name(), variables) != null))
-                .map(Nulls.nonNull(f -> f.name())).toList();
+        final var checks = new LinkedHashMap<String, FieldCheck>();
+        for (final var f : dataClass.fields()) {
+            final var type = memberType(f);
+            final var elements = elementCheck(type, f.name(), variables);
+            if (elements != null) {
+                checks.put(f.name(), elements);
+            } else if (isChecked(type, boxed.contains(f.name()), variables)) {
+                checks.put(f.name(), new FieldCheck(paramCheck(f.name()), false));
+            }
+        }
+        return checks;
     }
     /**
      * A field gets a call to the runtime. Inside a collection (name is null), return the check
      * its parent needs for each element. No check means that the contents may all be null.
      */
-    private @Nullable String elementCheck(TypeRef type, @Nullable String name, Set<String> variables) {
+    private @Nullable FieldCheck elementCheck(TypeRef type, @Nullable String name, Set<String> variables) {
         final var args = type.args();
         if (args.size() == 1 && isJavaUtil(type.name(), COLLECTION_TYPES)) {
             final var item = args.getFirst();
@@ -1024,10 +1033,10 @@ import org.axl.compiler.check.Whens;
                     return null;
                 }
                 if (name != null) {
-                    return "Nulls.elements(" + name + ", \"" + name + "\")";
+                    return new FieldCheck("Nulls.elements(" + name + ", \"" + name + "\")", false);
                 }
             }
-            return contentsCheck(name, type.nullable(), "Nulls.collectionOf(" + Nulls.<String>or(nested, () -> "Nulls.REQUIRED") + ")");
+            return contentsCheck(name, type.nullable(), "Nulls.collectionOf(" + Nulls.<String>or(Nulls.map(nested, $n1 -> $n1.code()), () -> "Nulls.REQUIRED") + ")");
         }
         if (args.size() == 2 && isJavaUtil(type.name(), Set.of("Map"))) {
             final var keys = nonNullElement(args.getFirst(), variables);
@@ -1039,20 +1048,17 @@ import org.axl.compiler.check.Whens;
                     return null;
                 }
                 if (name != null) {
-                    return "Nulls.entries(" + name + ", \"" + name + "\", " + keys + ", " + values + ")";
+                    return new FieldCheck("Nulls.entries(" + name + ", \"" + name + "\", " + keys + ", " + values + ")", false);
                 }
             }
-            final var key = Nulls.<String>or(keyCheck, () -> ((keys ? "Nulls.REQUIRED" : "Nulls.ANY")));
-            final var value = Nulls.<String>or(valueCheck, () -> ((values ? "Nulls.REQUIRED" : "Nulls.ANY")));
+            final var key = Nulls.<String>or(Nulls.map(keyCheck, $n2 -> $n2.code()), () -> ((keys ? "Nulls.REQUIRED" : "Nulls.ANY")));
+            final var value = Nulls.<String>or(Nulls.map(valueCheck, $n3 -> $n3.code()), () -> ((values ? "Nulls.REQUIRED" : "Nulls.ANY")));
             return contentsCheck(name, type.nullable(), "Nulls.mapOf(" + key + ", " + value + ")");
         }
         return null;
     }
-    private String contentsCheck(@Nullable String name, boolean nullable, String check) {
-        if (name != null) {
-            return "Nulls.nested(" + name + ", \"" + name + "\", " + check + ")";
-        }
-        return (nullable ? "Nulls.orNull(" + check + ")" : check);
+    private FieldCheck contentsCheck(@Nullable String name, boolean nullable, String check) {
+        return new FieldCheck((name == null && nullable ? "Nulls.orNull(" + check + ")" : check), true);
     }
     /** `java.util.List` as written, or `List` that the file imports from java.util. */
     private boolean isJavaUtil(String name, Set<String> names) {
@@ -1076,21 +1082,37 @@ import org.axl.compiler.check.Whens;
         final var init = dataClass.init();
         if (!checked.isEmpty() || init != null) {
             final var line = dataClass.pos().line();
-            final var variables = nullableVariablesOf(dataClass.typeParams(), Set.of());
+            final var holder = "Checks$" + dataClass.name();
+            if (checked.values().stream().anyMatch(c -> c.nested())) {
+                em.line(line, "private static final class " + holder + " {");
+                em.indent();
+                for (final var entry : checked.entrySet()) {
+                    final var check = entry.getValue();
+                    if (check.nested()) {
+                        em.line(line, "static final Nulls.Check " + entry.getKey() + " = " + check.code() + ";");
+                    }
+                }
+                em.dedent();
+                em.line(line, "}");
+            }
             em.line(line, "/** Creates the record, checking the values of its fields. */");
             em.line(line, "public " + dataClass.name() + " {");
             em.indent();
             for (final var f : dataClass.fields()) {
-                if (checked.contains(f.name())) {
-                    final var elements = elementCheck(memberType(f), f.name(), variables);
-                    if (elements != null && memberType(f).nullable()) {
+                final var check = checked.get(f.name());
+                if (check != null) {
+                    final var call = (check.nested() ? "Nulls.nested(" + f.name() + ", \"" + f.name() + "\", " + holder + "." +
+                            f.name() +
+                            ")" :
+                            check.code());
+                    if (memberType(f).nullable()) {
                         em.line(line, "if (" + f.name() + " != null) {");
                         em.indent();
-                        em.line(line, elements + ";");
+                        em.line(line, call + ";");
                         em.dedent();
                         em.line(line, "}");
                     } else {
-                        em.line(line, Nulls.<String>or(elements, () -> paramCheck(f.name())) + ";");
+                        em.line(line, call + ";");
                     }
                 }
             }
@@ -6376,6 +6398,8 @@ import org.axl.compiler.check.Whens;
         }
         return c.pos().line();
     }
+    /** A call in the compact constructor, or the initializer of a shared check for nested contents. */
+    @SuppressWarnings("EffectivelyPrivate") private record FieldCheck(String code, boolean nested) {}
     private static final Map<String, String> PRIMITIVE_NAMES = Map.of("Int", "int", "Long", "long", "Boolean", "boolean",
             "Double", "double", "Float", "float");
     private static final String LATE_INIT = "NullAway.Init";

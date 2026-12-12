@@ -5143,3 +5143,59 @@ targeted run passed 1,148 tests with no skips, comprising 132 compiler,
 38 runtime, 21 SMAP, 156 CLI and 801 javac tests. These included 772
 conformance cases and eight documentation groups. The documentation
 built with `mkdocs build --strict`.
+
+## Round 151: share the checks of a record's nested collections
+
+The manifest from round 150 allocated a fresh description of the same
+two checks on every constructor call. The generated record now keeps
+immutable descriptions in a private nested class. Its constructor still
+visits the actual values on each call, including calls from withers.
+Shallow checks keep their direct runtime calls. A record that needs
+none of the nested checks gets no extra class.
+
+An early version put static fields directly on the record. The JVM
+initializes an interface with a default method before the implementing
+class. When the interface initialized a constant with a call to the
+record constructor, the fields were still null. A valid `Grid` failed
+with `ExceptionInInitializerError`. The new conformance test reproduces
+this cycle. Initializing the checks on first use in a nested class
+fixed it. Giving all such classes the same name then tripped Error
+Prone's `SameNameButDifferent` in a file with two records. The name
+now includes the record name. The fixture builds with `-Werror`.
+
+The installed CLI matched the Java and output of three conformance
+cases. A Java client saw one record component on `Grid` and got the
+expected result for 1,000 calls to `withCells` on four threads. Half
+were valid copies and half had a null cell at `cells[0][1]`. The six
+Jackson requests and the 17 Java examples from round 150 gave the same
+output as before with the default settings, with `--no-null-checks`
+and with `--no-param-checks`. The last option also kept the generated
+Java byte for byte. In `javap -c` only the nested class built checks.
+The constructor still called `Nulls.nested` for both fields.
+
+The allocation counter on Temurin 21.0.13.1 went from 200 to 104 bytes
+per record after warmup. A new JMH benchmark compares the previous
+constructor with the record built by the current compiler, reusing the
+same collections. With two forks, three warmup and four measurement
+iterations of 500 ms each, one thread and a 192 MiB heap limit, the GC
+profiler measured 200.000 and 104.001 bytes per operation. Timing
+intervals overlapped. See [performance](perf.md#checking-nested-collections)
+for the command and workload.
+
+Claude Code was unavailable. The direct Astra reviewer checked the diff,
+the regenerated bootstrap and the test evidence, including the two
+failed designs and the allocation comparison. No blocking issues were
+found. The final JMH run above repeated the measurement after the name
+change.
+
+The full Gradle check on a clean copy of `b9117204` from round 150
+passed 5,808 tests with 76 skipped in ported libraries. The Maven plugin
+passed 21 unit tests and 14 integration tests. The generated archetype
+built successfully.
+
+Gradle regenerated the bootstrap, including the holder for the nested
+arguments of `EnumDecl`. Both `verifyBootstrap` and `compileCompilerSources`
+passed. The targeted run on Temurin 21.0.13.1 passed 1,149 tests with
+no skips, comprising 133 compiler, 38 runtime, 21 SMAP, 156 CLI and 801
+javac tests. These included 772 conformance cases and eight documentation
+groups. The documentation built with `mkdocs build --strict`.

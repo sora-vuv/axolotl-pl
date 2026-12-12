@@ -1,5 +1,20 @@
 # Performance measurements
 
+## Nested data class checks
+
+Compare allocation per record with the earlier inline check construction.
+Both benchmarks reuse the input collections and return the new record.
+
+```sh
+./gradlew :benchmarks:jmh -PjmhInclude=IdiomsBenchmark.nestedChecks -PjmhArgs="-prof gc"
+```
+
+Read `gc.alloc.rate.norm` in bytes per operation. Both versions validate the
+same list of rows and the same map of lists. The Axolotl version uses the
+compiler from this checkout.
+
+## Edit and compile
+
 `edit_loop.py` measures normal Gradle edit/compile latency against the current checkout. It copies the commons-cli port's main Axolotl and Java sources into a standalone scratch project; it never edits the corpus. Python 3.9+ and JDK 21 are required. From the checkout:
 
 ```sh
