@@ -5583,3 +5583,37 @@ label error remained. Renaming the method brought back AXL100 and
 restoring it cleared the error again. The import quick fix still
 produced a runnable program and checking tests still preserved main
 Java diagnostics until the main source was fixed.
+
+## Round 163: keep nullable elements through flatMap
+
+A pipe that counted the characters in a list of rows failed at
+`it.length()` when a row contained null. The lambda passed through
+`Nulls.flat` had lost the type arguments of the stream feeding it.
+There was a second way to miss a nullable element. In a chain ending
+with `.get(0).length()`, the checker tested the receiver before it
+had visited the lambda that produced the list.
+
+The checker now takes the input of the wrapped lambda from the stream
+and visits a receiver before testing its use. This also covers ordinary
+Java Stream calls. Claude Code was unavailable. The direct Astra
+reviewer approved the changes. Following the results of explicit
+`return` statements in a block lambda is separate work.
+
+Before the fix only one of the nine unsafe lines in the new regression
+test received AXL102. All nine now do, with no extra errors in either
+mode. Gradle passed 24 targeted tests. A separate run of the isolated
+patch passed 205 conformance cases.
+
+A Java 21 JAR returned rows containing nulls with JSpecify annotations.
+The previous CLI built all five reads and the Java caller caught a null
+pointer exception at each one. The revised distribution reported AXL102
+at those same five lines, both by default and with `--no-null-checks`.
+The safe program kept the nulls in the flattened list, filtered them
+before counting ten characters, and used a fallback for a missing value.
+Its five outputs matched before and after the change in both modes.
+
+The separate full `check` of a clean archive of round 154
+(`4e3a784f`) also finished. The Gradle XML reports contained
+5,811 passes and 76 skips with no failures or errors. The Maven
+plugin passed 23 unit tests, 14 integration projects and its
+archetype check. That archive predates the changes in rounds 155–163.

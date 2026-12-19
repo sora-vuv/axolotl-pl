@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- A pipe's `flatMap` keeps the nullability of its input and the elements of each inner collection. Direct reads from `map` and `flatMap` chains can now get AXL102. Check nullable elements or use `filter { it != null }` before reading them.
+
 - Saving a corrected function in the language server now clears stale argument label errors in other files, even across packages. A separate error in the caller can stay visible while other files use the repaired function.
 
 - Null checking now follows assignments through `break`, `continue` and repeated loop tests. Code that relies on a `for` body running at least once or a `while` condition being false after `break` can now get AXL102. Check the value after the loop or supply a fallback with `?:`.

@@ -468,6 +468,45 @@ class AxlBuildTest {
     }
 
     @Test
+    void flatMapChecksItsInputAndFlattenedElements(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.List
+                import java.util.stream.Stream
+
+                fn flattened(rows: List<List<String?>>) -> Int =
+                    rows |> flatMap { it } |> map { it.length() } |> sum
+                fn inside(rows: List<String?>) -> Int =
+                    rows |> flatMap { List.of(it.length()) } |> sum
+                fn local(rows: List<List<String?>>) -> Int {
+                    val words = rows |> flatMap { it }
+                    return words.get(0).length()
+                }
+                fn stored(rows: List<List<String?>>) -> List<String> = rows |> flatMap { it }
+                fn keep(rows: List<List<String?>>) -> List<String?> = rows |> flatMap { it }
+                fn drop(rows: List<List<String?>>) -> Int =
+                    rows |> flatMap { it } |> filter { it != null } |> map { it.length() } |> sum
+                fn stream(rows: Stream<List<String?>>) -> Int =
+                    rows |> flatMap { it } |> map { it.length() } |> sum
+                fn safe(items: List<String?>) -> Int =
+                    items |> flatMap { List.of(it?.length() ?: 0) } |> sum
+                fn direct(rows: List<List<String?>>) -> Int =
+                    (rows |> flatMap { it }).get(0).length()
+                fn javaFlatMap(rows: List<List<String?>>) -> Int =
+                    rows.stream().flatMap({ it.stream() }).toList().get(0).length()
+                fn javaMap(rows: List<List<String?>>) -> Int =
+                    rows.stream().map({ row -> row }).toList().get(0).get(0).length()
+                fn nullableCollection(rows: List<List<String>?>) -> List<String> =
+                    rows |> flatMap { it }
+                fn names(rows: List<List<String>>) -> Int =
+                    (rows |> flatMap { it }).get(0).length()
+                """);
+        assertNullabilityErrors(tmp, List.of(), 7, 9, 12, 14, 19, 23, 25, 27, 29);
+    }
+
+    @Test
     void mapResultChecksStoredPayloadsEvenWithoutNullAway(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Rows.axl"), """

@@ -5,6 +5,18 @@ that those rules treat specially. The lists are kept in the compiler as tables (
 because Java's documentation, not its types, says which methods give or reject null; [Decisions](decisions.md)
 explains why.
 
+## Nullable elements in `flatMap`
+
+For `rows: List<List<String?>>`, the result of `rows |> flatMap { it }`
+is a `List<String?>`. To count characters in the strings that are present,
+write `rows |> flatMap { it } |> filter { it != null } |> map { it.length() } |> sum`.
+To keep a position for each element, use `map { it?.length() ?: 0 }`
+after flattening.
+
+The input to the mapper can itself be nullable. With
+`rows: List<List<String>?>`, filter out null rows **before** `flatMap`
+or supply an empty list for each missing row.
+
 ## Successful values in `mapResult`
 
 For a mapper returning `Result<T, E>`, the output list must accept the values of `T`.

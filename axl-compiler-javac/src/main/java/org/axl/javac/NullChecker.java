@@ -131,8 +131,8 @@ final class NullChecker implements TaskListener {
             "java.lang.Boolean", "java.lang.Character", "java.lang.Short", "java.lang.Byte", "java.lang.Float");
     /** The runtime methods whose `.value()` only gives their argument a type of its own. */
     private static final Set<String> TYPING_CALLS = Set.of("typed", "inferred", "present");
-    /** The runtime methods that wrap the lambda of a pipe's `map`. */
-    private static final Set<String> PIPE_MAPS = Set.of("nonNull", "nullable", "asGiven");
+    /** The runtime methods that wrap the lambda of a pipe's `map` or `flatMap`. */
+    private static final Set<String> PIPE_MAPS = Set.of("nonNull", "nullable", "asGiven", "flat");
     // JDK methods whose function argument may return null: Java documents what null means for them.
     // The Map methods then store or return null, so they allow it only for a value type with `?`.
     private static final Set<String> NULL_RESULT_ALLOWED = Set.of("java.util.Optional.map");
@@ -1161,6 +1161,8 @@ final class NullChecker implements TaskListener {
 
         @Override
         public Void visitMemberSelect(MemberSelectTree select, Void unused) {
+            // A chain may read the result of a lambda in its receiver before any local stores it.
+            super.visitMemberSelect(select, unused);
             ExpressionTree target = select.getExpression();
             Element targetElement = element(target);
             boolean isTypeOrPackage = targetElement != null
@@ -1174,7 +1176,7 @@ final class NullChecker implements TaskListener {
             } else if (!isTypeOrPackage) {
                 reportValue(select, target, true, "");
             }
-            return super.visitMemberSelect(select, unused);
+            return null;
         }
 
         @Override
@@ -3326,8 +3328,7 @@ final class NullChecker implements TaskListener {
                 fixed = new HashMap<>(fixed);
                 fixed.putAll(writtenMethodBindings(call, callee));
             }
-            // A pipe's `map` wraps its lambda in `Nulls.nonNull`, `Nulls.nullable` or `Nulls.asGiven`; the elements
-            // come from the stream it is passed to.
+            // The input of a wrapped map or flatMap lambda comes from the enclosing stream.
             if (PIPE_MAPS.contains(callee.getSimpleName().toString()) && declaredIn(callee, "axl.lang.Nulls")) {
                 return passedShapes(parent);
             }
