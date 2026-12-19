@@ -48,6 +48,30 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         return JAVA_21;
     }
 
+    public void testComparesFloatingPointFieldsAsNumbers() {
+        myFixture.addFileToProject("sample/Api.java", """
+                package sample;
+                public class Api<T> {
+                    public double value;
+                    public Float boxed;
+                    public T variable;
+                    private double hidden;
+                }
+                """);
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", """
+                package app
+                import sample.Api
+                fn same(x: Double?, a: Api<String>) -> Boolean = x == a.value
+                """);
+        JavaClasses classes = PsiJavaClasses.of(file);
+        assertEquals("double", classes.fieldType("sample.Api", "value"));
+        assertEquals("java.lang.Float", classes.fieldType("sample.Api", "boxed"));
+        assertNull(classes.fieldType("sample.Api", "variable"));
+        assertNull(classes.fieldType("sample.Api", "hidden"));
+        String java = translation(file);
+        assertTrue(java, java.contains("return Nulls.same(x, a.value);"));
+    }
+
     public void testConfirmsFunctionalInterfacesWithDefaultsAndInheritedMethods() {
         myFixture.addFileToProject("sample/Api.java", """
                 package sample;

@@ -235,6 +235,19 @@ public final class ReflectedClasses implements JavaClasses {
     }
 
     @Override
+    public String fieldType(String qualifiedName, String name) {
+        Class<?> type = load(qualifiedName);
+        if (type == null) { return null; }
+        try {
+            var field = type.getDeclaredField(name);
+            if (field.isEnumConstant() || !Modifier.isPublic(field.getModifiers())) { return null; }
+            return field.getGenericType() instanceof TypeVariable<?> ? null : field.getType().getCanonicalName();
+        } catch (NoSuchFieldException | LinkageError | TypeNotPresentException | java.lang.reflect.MalformedParameterizedTypeException e) {
+            return null;
+        }
+    }
+
+    @Override
     public String result(String qualifiedName, String name, int arity) {
         Class<?> type = load(qualifiedName);
         if (type == null) {

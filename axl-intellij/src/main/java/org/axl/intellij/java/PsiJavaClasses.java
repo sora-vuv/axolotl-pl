@@ -83,6 +83,7 @@ public final class PsiJavaClasses implements JavaClasses {
     private final Map<String, Optional<List<Integer>>> lambdaResultTypeParameters = new ConcurrentHashMap<>();
     private final Map<String, Optional<TypeTerm>> resultTerms = new ConcurrentHashMap<>();
     private final Map<String, Optional<GenericResult>> staticResultTerms = new ConcurrentHashMap<>();
+    private final Map<String, Optional<String>> fields = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> results = new ConcurrentHashMap<>();
     private final Map<String, Optional<String>> validated = new ConcurrentHashMap<>();
     private final Map<String, Optional<List<String>>> annotations = new ConcurrentHashMap<>();
@@ -159,6 +160,17 @@ public final class PsiJavaClasses implements JavaClasses {
     public @Nullable GenericResult staticResultTerm(String qualifiedName, String name, int arity) {
         return answer(staticResultTerms, qualifiedName + "#" + name + "#" + arity, qualifiedName, cls -> staticResultTermOf(cls, name, arity),
                 jdk -> jdk.staticResultTerm(qualifiedName, name, arity));
+    }
+
+    @Override
+    public @Nullable String fieldType(String qualifiedName, String name) {
+        return answer(fields, qualifiedName + "#" + name, qualifiedName, cls -> {
+            PsiField field = cls.findFieldByName(name, false);
+            if (field == null || field instanceof PsiEnumConstant || !field.hasModifierProperty(PsiModifier.PUBLIC)) { return null; }
+            PsiType type = field.getType();
+            if (type instanceof PsiClassType ref && ref.resolve() instanceof PsiTypeParameter) { return null; }
+            return erasedName(TypeConversionUtil.erasure(type));
+        }, jdk -> jdk.fieldType(qualifiedName, name));
     }
 
     @Override

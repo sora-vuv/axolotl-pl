@@ -270,8 +270,12 @@ and a to z, digits and `_`.
 
 `==` and `!=` compare values, as in Kotlin: `name == "exit"`, `a == b` on data classes and lists, `m.get("a") == 1`.
 They call `equals`, null-safe, except on numbers, booleans and characters that cannot be null, enum constants and
-`null`, which Java's `==` compares already. Floating point numbers compare as numbers with or without `?` (`NaN` is not
-equal to itself), and a plain number next to a `Long?` or `Double?` takes its type (`l == 3`). `===` and `!==` test
+`null`, which Java's `==` compares already. When both operands are known to be `Double` or both `Float`, with or
+without `?`, `NaN` differs from itself and `0.0` equals `-0.0`. The compiler reads the types of public Java fields
+declared directly on a known class, such as `Double.NaN`. For an inherited field or a field declared with a
+type parameter, assign the value to a typed local first to make the comparison numeric.
+Two nulls are equal. A value typed as `Object` still uses `equals`. A plain number next to a `Long?`, `Float?`
+or `Double?` takes its type (`l == 3`). `===` and `!==` test
 whether two references are the same object, which sentinels need; in `fn equals` write `this === other`, since
 `this == other` would call `equals` again.
 

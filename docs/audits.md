@@ -5993,3 +5993,39 @@ request returned no edits. The formatted program printed `[a, b]`.
 All 47 selected compiler, CLI and language server tests passed.
 Claude Code was unavailable. The direct Astra advisor reviewed
 the change and the test results and found no material issues.
+
+## Round 174: compare floating point fields as numbers
+
+A nullable `Double` holding NaN compared equal to `Double.NaN`
+but unequal to a parameter holding the very same value. A local
+initialized from a Java field had the same problem. The generator
+now uses the field or method result type for floating point
+comparisons, including boxed Java names. It uses the existing
+`Nulls.same` for two known numbers of the same floating point
+type when a box is involved. A value typed as `Object` keeps
+object equality. Reference identity is unchanged.
+
+The optional `JavaClasses.fieldType` query covers public fields
+declared directly on a known owner. Javac, reflection and IntelliJ
+implement it. Inherited fields and type variables still need a
+typed local for reliable numeric comparison. The previous AXL102
+for safe access to a nullable Java field through `Nulls.map` with
+`--no-null-checks` is a separate issue.
+
+Before the fix, 25 of 56 Java client checks gave the wrong answer
+and one more comparison failed to compile. All 57 passed with Java
+sources and with a jar in both null checking modes. Over 32,768
+meter readings the previous compiler disagreed with Java on 1,363
+changes both at a field read and through a local. Both forms and
+the typed control now matched Java on every reading in each mode.
+
+Claude Code was unavailable. The direct Astra advisor checked the
+implementation and evidence and found no material issues. Gradle
+regenerated and verified the bootstrap. The compiler checks and
+selected javac tests passed 186 tests in an isolated build on
+`25ea3393`. The installed CLI passed 66 conformance cases.
+All 20 IntelliJ Java model tests passed. The IDE setup logged a
+descriptor error for the unrelated Database Tools plugin. A
+`JavaClasses` implementation compiled against the older jar ran
+unchanged with the new interface. Typed locals for inherited and
+generic fields passed in both modes. MkDocs built in strict mode.

@@ -2015,7 +2015,7 @@ class Generator(
             writtenLocalTypes.put(local.name, declared)
             return
         }
-        val localType = declared ?: branchType ?: typeOf(init)
+        val localType = declared ?: branchType ?: typeOf(init) ?: floatingType(comparedJavaType(whole))
         val stored = if (declared == null) null else nullableType(declared)
         val tried = if (whole is Expr.Attempt && throwsInHandler(whole)) declared ?: knownType(whole.body) else null
         if (tried != null && whole is Expr.Attempt) {
@@ -3812,28 +3812,38 @@ class Generator(
     }
 
     /**
-     * The type of an operand of `==` or `!=`: what the code tells, or else what the classes of the classpath give as the result
-     * of a call, `Path.getFileName()` or `s.toCharArray()`. Java does not say whether such a result may be null, so it counts as
-     * nullable.
+     * The type of an operand of `==` or `!=`, including fields and results from Java. A Java box compares
+     * as a nullable number, even if written in full, so that `d == 1` also widens the literal.
      */
     private fn comparedType(e: Expr) -> TypeRef? {
-        val known = receiverType(e)
-        val call = withoutParens(e)
-        if (known != null || call !is Expr.Call || call.safe) {
-            return known
-        }
-        val target = call.target
-        if (target == null) {
-            return null
-        }
-        val owner = if (target is Expr.Name && isStaticName(target)) target.name else receiverType(target)?.name
-        val library = if (owner == null) null else Libraries.classNamed(file, options.classes, owner)
-        val result = if (library == null) null else options.classes.result(library.name, call.name, call.args.size())
-        if (result == null || result == "void") {
-            return null
-        }
+        val type = receiverType(e) ?: comparedJavaType(withoutParens(e))
+        return floatingType(type) ?: type
+    }
+
+    private fn floatingType(type: TypeRef?) -> TypeRef? {
+        if (type == null || FLOATING.contains(type.name)) { return type }
+        if (type.name != "java.lang.Float" && type.name != "java.lang.Double") { return null }
+        return TypeRef(type.pos, type.name.substring("java.lang.".length()), List.of(), true, List.of())
+    }
+
+    /** Unknown calls such as `s.toCharArray()`, and floating point fields such as `Double.NaN`. */
+    private fn comparedJavaType(value: Expr) -> TypeRef? {
+        if (value is Expr.NotNull) { return floatingType(comparedType(value.target)) }
+        val target = if (value is Expr.Member) value.target else if (value is Expr.Call) value.target else null
+        if (target == null) { return null }
+        val path = isPath(target)
+        val owner = if (path) Expr.pathName(target) else if (value is Expr.Member) comparedType(target)?.name else receiverType(target)?.name
+        if (owner == null || typeVariableNamed(owner) || buildType(owner) != null) { return null }
+        val library = Libraries.classNamed(file, options.classes, owner)
+        if (library == null) { return null }
+        val result = if (value is Expr.Member) options.classes.fieldType(library.name, value.name)
+            else if (value is Expr.Call) options.classes.result(library.name, value.name, value.args.size()) else null
+        if (result == null || result == "void") { return null }
         val primitive = RESULT_TYPES.get(result)
-        return TypeRef(call.pos, primitive ?: result, List.of(), primitive == null, List.of())
+        val safe = (value is Expr.Member && value.safe) || (value is Expr.Call && value.safe)
+        val type = TypeRef(value.pos, primitive ?: result, List.of(), safe || primitive == null, List.of())
+        // Keep the old fallback for non-floating fields, safe calls and calls qualified by a package.
+        return if (value is Expr.Member || safe || (path && target !is Expr.Name)) floatingType(type) else type
     }
 
     /** `a == b` that calls `equals`, see Equality. */
@@ -3878,7 +3888,7 @@ class Generator(
         val l = nameOf(left)
         val r = nameOf(right)
         val equality = equality()
-        return (FLOATING.contains(l) && (FLOATING.contains(r) || equality.widensTo(b.right, l))) ||
+        return (FLOATING.contains(l) && (l == r || equality.widensTo(b.right, l))) ||
             (FLOATING.contains(r) && equality.widensTo(b.left, r))
     }
 

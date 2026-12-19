@@ -15,6 +15,29 @@ import org.junit.jupiter.api.io.TempDir;
 class JavacClassesTest {
 
     @Test
+    void readsOnlyDeclaredPublicFields(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("sample"));
+        Files.writeString(src.resolve("Api.java"), """
+                package sample;
+                class Parent { public double inherited; }
+                public class Api<T> extends Parent {
+                    public double value;
+                    public Float boxed;
+                    public T variable;
+                    private double hidden;
+                }
+                """);
+        try (var classes = new JavacClasses(List.of(), List.of(tmp))) {
+            assertEquals("double", classes.fieldType("java.lang.Double", "NaN"));
+            assertEquals("double", classes.fieldType("sample.Api", "value"));
+            assertEquals("java.lang.Float", classes.fieldType("sample.Api", "boxed"));
+            for (String name : List.of("inherited", "hidden", "variable", "missing")) {
+                assertNull(classes.fieldType("sample.Api", name), name);
+            }
+        }
+    }
+
+    @Test
     void readsOnlyUnambiguousConcreteParameterTypes(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("sample"));
         Files.writeString(src.resolve("Api.java"), """

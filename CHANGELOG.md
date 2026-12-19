@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- When comparing a nullable `Double` or `Float` with another value of the same numeric type, Java fields and boxed results now follow the same rules as typed parameters. `NaN` differs from itself and opposite signed zeros compare equal. Use `java.util.Objects.equals` for object equality. Compiler integrations can implement the new optional `JavaClasses.fieldType` method. The runtime API and generated Java signatures are unchanged.
+
 - `axl fmt` and editor formatting now move comments directly above the first import with it when sorting. A blank line keeps a file header in place.
 
 - A `use` handler now covers exceptions thrown while evaluating an opening argument containing `try`. A returned `Err` still exits the function before the resource opens. Diagnostics for an exception inside an inline lambda refer to its functional interface.

@@ -38,6 +38,27 @@ class ReflectedClassesTest {
 
     public interface Unconfirmed { String apply(String value); }
 
+    public static class Parent { public double inherited; }
+
+    public static final class Fields<T> extends Parent {
+        static { if (true) { throw new AssertionError("metadata must not initialize a class"); } }
+        public double value;
+        public Float boxed;
+        public T variable;
+        private double hidden;
+    }
+
+    @Test
+    void readsOnlyDeclaredPublicFieldsWithoutInitializingTheClass() {
+        String owner = Fields.class.getCanonicalName();
+        assertEquals("double", classes.fieldType("java.lang.Double", "NaN"));
+        assertEquals("double", classes.fieldType(owner, "value"));
+        assertEquals("java.lang.Float", classes.fieldType(owner, "boxed"));
+        for (String name : List.of("inherited", "hidden", "variable", "missing")) {
+            assertNull(classes.fieldType(owner, name), name);
+        }
+    }
+
     @Test
     void confirmsOnlyValidatedFunctionalInterfacesInReflectionFallback() {
         assertTrue(classes.functionalInterface("java.util.function.Function"));

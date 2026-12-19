@@ -180,6 +180,14 @@ public interface JavaClasses {
     }
 
     /**
+     * The erased canonical type of a public field declared directly by this class, e.g. `double`
+     * for `Double.NaN`. Null for a type variable, an inherited field or missing information.
+     */
+    default String fieldType(String qualifiedName, String name) {
+        return null;
+    }
+
+    /**
      * The result type of the public methods of that name that take that many arguments, as an erased canonical
      * type such as `int` or `java.lang.String`; null when there is none, when they differ, when one is a type
      * variable, or when a method with varargs might take the arguments. The translator types a local set from

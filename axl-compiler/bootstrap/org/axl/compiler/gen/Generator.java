@@ -1934,7 +1934,7 @@ import org.axl.compiler.check.Whens;
             writtenLocalTypes.put(local.name(), declared);
             return;
         }
-        final var localType = Nulls.or(declared, () -> Nulls.or(branchType, () -> typeOf(init)));
+        final var localType = Nulls.or(declared, () -> Nulls.or(branchType, () -> Nulls.or(typeOf(init), () -> floatingType(comparedJavaType(whole)))));
         final var stored = (declared == null ? null : nullableType(declared));
         final var tried = (whole instanceof Expr.Attempt whole$4 && throwsInHandler(whole$4) ? Nulls.<@Nullable TypeRef>or(declared, () -> knownType(whole$4.body())) : null);
         if (tried != null && whole instanceof Expr.Attempt whole$5) {
@@ -3680,28 +3680,49 @@ import org.axl.compiler.check.Whens;
         return new Equality(file, options.siblings(), options.classes(), variables);
     }
     /**
-     * The type of an operand of `==` or `!=`: what the code tells, or else what the classes of the classpath give as the result
-     * of a call, `Path.getFileName()` or `s.toCharArray()`. Java does not say whether such a result may be null, so it counts as
-     * nullable.
+     * The type of an operand of `==` or `!=`, including fields and results from Java. A Java box compares
+     * as a nullable number, even if written in full, so that `d == 1` also widens the literal.
      */
     private @Nullable TypeRef comparedType(Expr e) {
-        final var known = receiverType(e);
-        final var call = withoutParens(e);
-        if (known != null || !(call instanceof Expr.Call call$1) || call$1.safe()) {
-            return known;
+        final var type = Nulls.or(receiverType(e), () -> comparedJavaType(withoutParens(e)));
+        return Nulls.or(floatingType(type), () -> type);
+    }
+    private @Nullable TypeRef floatingType(@Nullable TypeRef type) {
+        if (type == null || FLOATING.contains(type.name())) {
+            return type;
         }
-        final var target = call$1.target();
+        if (!type.name().equals("java.lang.Float") && !type.name().equals("java.lang.Double")) {
+            return null;
+        }
+        return new TypeRef(type.pos(), type.name().substring("java.lang.".length()), List.of(), true, List.of());
+    }
+    /** Unknown calls such as `s.toCharArray()`, and floating point fields such as `Double.NaN`. */
+    private @Nullable TypeRef comparedJavaType(Expr value) {
+        if (value instanceof Expr.NotNull value$1) {
+            return floatingType(comparedType(value$1.target()));
+        }
+        final var target = (value instanceof Expr.Member value$2 ? value$2.target() : Nulls.box((value instanceof Expr.Call value$3 ? value$3.target() : null)));
         if (target == null) {
             return null;
         }
-        final var owner = (target instanceof Expr.Name target$2 && isStaticName(target$2) ? target$2.name() : Nulls.map(receiverType(target), $n1 -> $n1.name()));
-        final var library = (owner == null ? null : Libraries.classNamed(file, options.classes(), owner));
-        final var result = (library == null ? null : options.classes().result(library.name(), call$1.name(), call$1.args().size()));
+        final var path = isPath(target);
+        final var owner = (path ? Nulls.box(Expr.pathName(target)) : (value instanceof Expr.Member value$4 ? Nulls.map(comparedType(target), $n1 -> $n1.name()) : Nulls.map(receiverType(target), $n2 -> $n2.name())));
+        if (owner == null || typeVariableNamed(owner) || buildType(owner) != null) {
+            return null;
+        }
+        final var library = Libraries.classNamed(file, options.classes(), owner);
+        if (library == null) {
+            return null;
+        }
+        final var result = (value instanceof Expr.Member value$5 ? options.classes().fieldType(library.name(), value$5.name()) :
+                (value instanceof Expr.Call value$6 ? options.classes().result(library.name(), value$6.name(), value$6.args().size()) : null));
         if (result == null || java.util.Objects.equals(result, "void")) {
             return null;
         }
         final var primitive = RESULT_TYPES.get(result);
-        return new TypeRef(call$1.pos(), Nulls.or(primitive, () -> result), List.of(), primitive == null, List.of());
+        final var safe = (value instanceof Expr.Member value$7 && value$7.safe()) || (value instanceof Expr.Call value$8 && value$8.safe());
+        final var type = new TypeRef(value.pos(), Nulls.or(primitive, () -> result), List.of(), safe || primitive == null, List.of());
+        return (value instanceof Expr.Member value$9 || safe || (path && !(target instanceof Expr.Name target$10)) ? floatingType(type) : type);
     }
     /** `a == b` that calls `equals`, see Equality. */
     private boolean comparesValues(Expr.Binary b) {
@@ -3743,7 +3764,7 @@ import org.axl.compiler.check.Whens;
         final var l = nameOf(left);
         final var r = nameOf(right);
         final var equality = equality();
-        return (FLOATING.contains(l) && (FLOATING.contains(r) || equality.widensTo(b.right(), l))) ||
+        return (FLOATING.contains(l) && (l.equals(r) || equality.widensTo(b.right(), l))) ||
                 (FLOATING.contains(r) && equality.widensTo(b.left(), r));
     }
     private String comparison(Expr.Binary b, String left, String right) {

@@ -57,6 +57,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, TypeTerm> resultTerms = new HashMap<>();
     private final Map<String, GenericResult> staticResultTerms = new HashMap<>();
     private final Map<String, String> parameterTypes = new HashMap<>();
+    private final Map<String, String> fields = new HashMap<>();
     private final Map<String, String> results = new HashMap<>();
     private final Map<String, String> validated = new HashMap<>();
     private final Map<String, List<String>> annotations = new HashMap<>();
@@ -169,6 +170,15 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             staticResultTerms.put(key, readStaticResultTerm(qualifiedName, name, arity));
         }
         return staticResultTerms.get(key);
+    }
+
+    @Override
+    public synchronized String fieldType(String qualifiedName, String name) {
+        String key = qualifiedName + "#" + name;
+        if (!fields.containsKey(key)) {
+            fields.put(key, readFieldType(qualifiedName, name));
+        }
+        return fields.get(key);
     }
 
     @Override
@@ -601,6 +611,26 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             List<? extends TypeParameterElement> variables = found.getTypeParameters();
             return new GenericResult(term(found.getReturnType(), variables),
                     found.getParameters().stream().map(p -> term(p.asType(), variables)).toList(), variables.size());
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            release();
+        }
+    }
+
+    private String readFieldType(String qualifiedName, String name) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null) { return null; }
+            for (Element field : type.getEnclosedElements()) {
+                if (field.getKind() == ElementKind.FIELD && field.getSimpleName().contentEquals(name)
+                        && field.getModifiers().contains(Modifier.PUBLIC)) {
+                    TypeMirror value = field.asType();
+                    return value instanceof TypeVariable || value.getKind() == TypeKind.ERROR
+                            ? null : erased(types.erasure(value));
+                }
+            }
+            return null;
         } catch (RuntimeException e) {
             return null;
         } finally {
