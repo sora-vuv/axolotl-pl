@@ -202,6 +202,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
             if (duplicates.containsKey(file.getKey())) {
                 if (old != null) {
                     deleteOutputs(output, old);
+                    changedPackages.add(packageOf(old));
                 }
                 diagnostics.add(AxlDiagnostic.error(file.getValue().toString(), 1, 1, ErrorCode.DUPLICATE_CLASS,
                         duplicates.get(file.getKey())));
@@ -213,6 +214,8 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
             }
             if (old != null) {
                 deleteOutputs(output, old);
+                // A file can change its declared package without moving.
+                changedPackages.add(packageOf(old));
             }
             inputs.add(new Translation.Input(file.getKey(), file.getValue().toString(), text));
             hashes.put(file.getKey(), hash);
@@ -314,7 +317,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         return file == null || file.packageName() == null ? "" : file.packageName();
     }
 
-    /** The package of a removed file, from the directory of the Java it generated. */
+    /** The previous package of a source file, from the directory of the Java it generated. */
     private static String packageOf(GenerationState.Entry entry) {
         String java = entry.outputs.isEmpty() ? "" : entry.outputs.getFirst();
         int slash = java.lastIndexOf('/');

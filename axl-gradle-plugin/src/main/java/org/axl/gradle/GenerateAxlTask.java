@@ -137,12 +137,16 @@ public abstract class GenerateAxlTask extends DefaultTask {
             }
             String sourcePath = change.getNormalizedPath().replace('\\', '/');
             List<Path> outputs = outputsBySource.remove(sourcePath);
+            // A modified file can leave its old package without changing its source path.
+            // Several roots can also have different outputs for the same relative path.
+            if (outputs != null) {
+                for (Path output : outputs) {
+                    changedPackages.add(packageOf(out.relativize(output)));
+                }
+            }
             deleteOutputs(outputs);
             if (change.getChangeType() == ChangeType.REMOVED) {
                 removed = true;
-                if (outputs != null) {
-                    changedPackages.add(packageOf(out.relativize(outputs.getFirst())));
-                }
             } else {
                 changed.add(sourcePath);
             }
@@ -207,7 +211,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
         return file == null || file.packageName() == null ? "" : file.packageName();
     }
 
-    /** The package a relative path tells: of a removed file, from the Java it generated, or of a file of another source set. */
+    /** The package of a previous output or of a file of another source set, from its relative path. */
     private static String packageOf(Path relativePath) {
         Path directory = relativePath.getParent();
         return directory == null ? "" : directory.toString().replace('\\', '/').replace('/', '.');

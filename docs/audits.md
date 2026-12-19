@@ -6417,3 +6417,38 @@ this work. Only the old counting loop example failed among 278 tests.
 With the example from round 177, all nine documentation tests and
 144 compiler tests passed, as did bootstrap verification and
 compilation of the compiler sources.
+
+## Round 185: retranslate a package that loses a declaration
+
+A checkout module declared a sealed `Offer` with `Flat` and `Percent`
+in separate files. Moving `Percent` to a new package and dropping
+its implementation of `Offer` without changing the path gave AXL014.
+Gradle translated one file out of five and Maven one out of four.
+Both left `permits Flat, Percent` in the old package, although
+`core/Percent.java` was gone. javac failed. A clean build correctly
+permitted only Flat and compiled.
+
+The plugins already knew the new package from the source. Read the
+previous package from the generated paths for modifications as well
+as deletions. Gradle considers every previous output when two source
+roots share a relative path. Maven also remembers the previous
+package when it discards the output of a duplicate declaration.
+
+A Maven version 3 state file could have all the current source hashes
+and output paths alongside stale Java. A test that restored that pair
+of Java and map files failed even with the new invalidation rule until
+the state version changed. Version 4 forces one regeneration. In an
+existing version 3 build it regenerated four files and the next run
+regenerated none. An independent Astra adviser reviewed the plugin
+changes directly because Claude Code was unavailable and approved
+both the implementation and the additional recovery test.
+
+After the change Gradle translated four of five files and Maven
+three of four. In each project the incremental output matched the
+clean output byte for byte and javac accepted both. Repeating the
+Maven build translated no files. The duplicate declaration still
+reported AXL015 and removing it restored the correct permits list.
+
+Four focused Gradle TestKit tests passed. `:axl-maven-plugin:check`
+passed all 27 unit tests, all 14 Invoker projects and the generated
+quickstart project. The strict documentation build passed.

@@ -290,6 +290,62 @@ class GenerateMojoTest {
         assertEquals("Translated 1 of 2 .axl file(s)", messages.getLast());
     }
 
+    private static Path writeOffers(Path base) throws IOException {
+        Path core = Files.createDirectories(base.resolve("src/main/axl/core"));
+        Files.writeString(core.resolve("Offer.axl"), "package core\n\nsealed interface Offer {}\n");
+        Files.writeString(core.resolve("Flat.axl"), "package core\n\ndata class Flat(val amount: Int) : Offer\n");
+        return Files.writeString(core.resolve("Percent.axl"), "package core\n\ndata class Percent(val rate: Int) : Offer\n");
+    }
+
+    @Test
+    void retranslatesTheOldPackageWhenAFileChangesPackage(@TempDir Path base) throws Exception {
+        Path percent = writeOffers(base);
+        Files.writeString(Files.createDirectories(base.resolve("src/main/axl/other")).resolve("Other.axl"),
+                "package other\n\nfn other() -> Int = 1\n");
+        Path generated = base.resolve("target/generated-sources/axl");
+        Path offer = generated.resolve("core/Offer.java");
+        mojo(base).execute();
+        assertTrue(Files.readString(offer).contains("Percent"));
+
+        Files.writeString(percent, "package pending\n\ndata class Percent(val rate: Int)\n");
+        mojo(base).execute();
+        assertFalse(Files.readString(offer).contains("Percent"));
+        assertTrue(Files.readString(offer).contains("permits Flat"));
+        assertTrue(Files.notExists(generated.resolve("core/Percent.java")));
+        assertTrue(Files.exists(generated.resolve("pending/Percent.java")));
+        assertEquals("Translated 3 of 4 .axl file(s)", messages.getLast());
+
+        mojo(base).execute();
+        assertEquals("Translated 0 of 4 .axl file(s)", messages.getLast());
+    }
+
+    @Test
+    void rebuildsStalePermitsFromVersionThree(@TempDir Path base) throws Exception {
+        Path percent = writeOffers(base);
+        GenerateMojo first = mojo(base);
+        first.execute();
+        Path offer = first.outputDirectory().resolve("core/Offer.java");
+        Path map = first.outputDirectory().resolve("core/Offer.axlmap");
+        String oldOffer = Files.readString(offer);
+        String oldMap = Files.readString(map);
+        assertTrue(oldOffer.contains("Percent"));
+
+        Files.writeString(percent, "package pending\n\ndata class Percent(val rate: Int)\n");
+        mojo(base).execute();
+        // Version 3 recorded the new source hashes and outputs but kept the old permits clause and its map.
+        GenerationState state = GenerationState.read(first.stateFile());
+        state.version = 3;
+        state.write(first.stateFile());
+        Files.writeString(offer, oldOffer);
+        Files.writeString(map, oldMap);
+
+        mojo(base).execute();
+        assertFalse(Files.readString(offer).contains("Percent"));
+        assertEquals("Translated 3 of 3 .axl file(s)", messages.getLast());
+        mojo(base).execute();
+        assertEquals("Translated 0 of 3 .axl file(s)", messages.getLast());
+    }
+
     @Test
     void testSourcesReadTheDeclarationsOfTheMainSources(@TempDir Path base) throws Exception {
         Path options = Files.createDirectories(base.resolve("src/main/axl/app")).resolve("Options.axl");

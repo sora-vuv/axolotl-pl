@@ -28,7 +28,8 @@ final class GenerationState {
 
     // Version 1 could contain generated files from failed translations.
     // Version 2 could retain callers whose argument labels no longer matched.
-    int version = 3;
+    // Version 3 could retain stale declarations when a file changed its package.
+    int version = 4;
     String environment = "";
     List<String> failedPackages = new ArrayList<>();
     Map<String, Entry> files = new TreeMap<>();

@@ -295,6 +295,34 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void movingADeclarationRetranslatesItsPreviousPackage() throws IOException {
+        Path core = project.resolve("core/src/main/axl/core");
+        Path percent = core.resolve("Percent.axl");
+        Files.writeString(core.resolve("Offer.axl"), "package core\n\nsealed interface Offer {\n    val cents: Int\n}\n");
+        Files.writeString(core.resolve("Flat.axl"), "package core\n\ndata class Flat(val cents: Int) : Offer\n");
+        Files.writeString(percent, "package core\n\ndata class Percent(val cents: Int) : Offer\n");
+        Path stock = Files.createDirectories(core.resolveSibling("stock"));
+        Files.writeString(stock.resolve("Stock.axl"), "package stock\n\nfn count() -> Int = 20\n");
+        Path generated = project.resolve("core/build/generated/axl/main");
+        Path offer = generated.resolve("core/Offer.java");
+        gradle(":core:compileJava").build();
+        assertTrue(Files.readString(offer).contains("permits Flat, Percent"));
+
+        // The path has not changed. Only the old outputs still say which package lost a declaration.
+        Files.writeString(percent, "package pending\n\ndata class Percent(val cents: Int)\n");
+        BuildResult moved = gradle(":core:compileJava", "--info").build();
+        assertTrue(moved.getOutput().contains("Translated 4 .axl file(s)"), moved.getOutput());
+        assertTrue(Files.notExists(generated.resolve("core/Percent.java")));
+        assertTrue(Files.exists(generated.resolve("pending/Percent.java")));
+        String updated = Files.readString(offer);
+        assertTrue(updated.contains("permits Flat"));
+        assertFalse(updated.contains("Percent"));
+        assertEquals(TaskOutcome.UP_TO_DATE, gradle(":core:generateAxl").build().task(":core:generateAxl").getOutcome());
+        gradle(":core:clean", ":core:compileJava").build();
+        assertEquals(updated, Files.readString(offer));
+    }
+
+    @Test
     void changingAFileRetranslatesTheFilesOfItsPackageThatNameItsDeclarations() throws IOException {
         Path core = project.resolve("core/src/main/axl/core");
         Path shapes = core.resolve("Shapes.axl");

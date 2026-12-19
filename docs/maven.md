@@ -26,6 +26,9 @@ directory (`generated-sources_axl-from-src_main_axl.state.json`,
 `generated-test-sources_axl-from-src_test_axl.state.json`), stores a SHA-256 of every
 `.axl` file and the files generated from it. A change or removal in the Axolotl sources triggers
 translation of the affected package and any file with inferred top-level types or argument labels.
+Changing a package declaration affects both the old and the new package, even if the file stays
+in the same directory. The first build with the new state format regenerates all files once to
+repair stale declarations such as an outdated list of permitted implementations of a sealed interface.
 Labels must still match the parameters in order, even if a call is in another package.
 The plugin reads the remaining files without rewriting them.
 
