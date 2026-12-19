@@ -5548,3 +5548,38 @@ clean copy. The two new regression tests check the exact error
 lines and the absence of extra errors.
 A separate run passed 44 conformance cases covering loops and
 narrowing. The documentation built with `mkdocs build --strict`.
+
+## Round 162: refresh failed callers when a declaration changes
+
+A caller of `diff(left = 5, right = 2)` kept its label error after
+the author of `diff` put the parameters back in order and saved.
+In another file, `val n = Caller.answer()` kept an error about a
+missing method. Reopening documents to clear these messages could
+cost the user unsaved edits.
+
+When a Java draft changes, the workspace now retries failed translations
+with a parse tree, including those in other packages. It uses the text
+in the editor for open documents. If a draft changes during the pass,
+an earlier document can be retried. The number of failed translations
+bounds the number of passes. This handles chains of callers but does
+not guarantee convergence for a cycle.
+
+Claude Code was unavailable. In successive reviews the direct Astra
+advisor found stale results in closed and open documents, including
+one opened before its dependency. A caller that regained one function
+could still have a separate error. The editor then inferred `int n`
+correctly while the save still published AXL100. The module compiler
+had written the partial Java file too late for type inference. It now
+removes obsolete drafts and supplies the current ones before inference,
+skipping duplicate class names. Astra approved the combined revision.
+
+On Java 21 all 295 Gradle language server tests passed, including
+eight new ones. The installed server was checked over JSON-RPC with
+a Java diagnostic marking the end of each compilation, starting with
+the one on open. Before the fix both label errors and the missing
+method survived the first save after the edit. With the fix the
+corrected call and the missing method cleared on that save. The other
+label error remained. Renaming the method brought back AXL100 and
+restoring it cleared the error again. The import quick fix still
+produced a runnable program and checking tests still preserved main
+Java diagnostics until the main source was fixed.

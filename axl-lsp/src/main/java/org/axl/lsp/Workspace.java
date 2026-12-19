@@ -99,12 +99,14 @@ final class Workspace {
     private final Map<List<Path>, ClassIndex> classIndexes = new HashMap<>();
     // Files that are not open, by path, translated once for each text they have on disk.
     private final Map<Path, Document> closedDocuments = new HashMap<>();
-    // Closed files whose translation may have changed with an edit of another file, translated again when compiled.
+    // Cached translations that an edit of another file may have changed, refreshed before compilation.
     private final Set<Path> outdated = new HashSet<>();
     // Read by close() on the protocol thread too.
     private final Map<Module, Path> drafts = new ConcurrentHashMap<>();
     // The Java file in the drafts directory of each .axl file, deleted when its class or package changes.
     private final Map<Path, Path> draftFiles = new HashMap<>();
+    // A partial draft can regain declarations while another line still has an error.
+    private long draftChanges;
     private ModuleCompiler compiler;
     // Off for a client that shows the translator's diagnostics itself, as the IntelliJ plugin does.
     private boolean translatorDiagnostics = true;
@@ -403,7 +405,7 @@ final class Workspace {
 
     /** Compiles the modules that see a document and publishes the errors. */
     void saved(String uri) throws IOException {
-        Document document = open.get(uri);
+        Document document = retryFailed(open.get(uri));
         if (document == null || document.translation.hasErrors()) {
             return;
         }
@@ -445,7 +447,7 @@ final class Workspace {
      * the document, and skipped when it was compiled already, as for a document being opened.
      */
     void compileLater(String uri, boolean firstOnly) {
-        Document document = open.get(uri);
+        Document document = retryFailed(open.get(uri));
         if (document == null || document.translation.hasErrors()) {
             return;
         }
@@ -689,7 +691,28 @@ final class Workspace {
         return documentsOf(module, true);
     }
 
-    /** current: the files that are not open translated again when an edit of another file may change their translation. */
+    /**
+     * A change to another file can fix a translation error, even across packages. For example, a function's
+     * parameters may now match the caller's argument labels. Recheck before choosing a stand-in for javac
+     * or the stale error will hide the new diagnostics. Keep the editor's text, including unsaved changes.
+     */
+    private Document retryFailed(Document document) {
+        if (document == null || !outdated.contains(document.path) || document.ast == null || !document.translation.hasErrors()) {
+            return document;
+        }
+        if (open.get(document.uri) != document) {
+            return loadCurrent(document.path);
+        }
+        outdated.remove(document.path);
+        // The copy from disk, if any, shared that invalidation.
+        closedDocuments.remove(document.path);
+        Document fresh = new Document(document.uri, document.text, project, this::draftsOf, this::siblingsOf);
+        open.put(document.uri, fresh);
+        rememberParsed(fresh);
+        return fresh;
+    }
+
+    /** current: also refresh closed files and failed translations after edits to other files. */
     private List<Document> documentsOf(Module module, boolean current) {
         List<Document> result = new ArrayList<>();
         try {
@@ -704,6 +727,18 @@ final class Workspace {
         }
         open.values().stream().filter(d -> d.module.equals(module) && result.stream().noneMatch(r -> r.path.equals(d.path)))
                 .forEach(result::add);
+        if (current && !outdated.isEmpty()) {
+            // Retry earlier callers if a draft changed, even a partial one. A chain can be as long
+            // as the failed documents. Bound retries by that count in case of a cycle.
+            long failed = result.stream().filter(d -> d.ast != null && d.translation.hasErrors()).count();
+            for (long pass = 0; pass < failed; pass++) {
+                long before = draftChanges;
+                result.replaceAll(this::retryFailed);
+                if (before == draftChanges) {
+                    break;
+                }
+            }
+        }
         return result;
     }
 
@@ -762,8 +797,14 @@ final class Workspace {
             for (int i = 0; i < results.size(); i++) {
                 Translator.Result result = results.get(i);
                 Translation.Input input = inputs.get(i);
-                GeneratedUnit unit = result.unit() != null || isDuplicate(result) ? result.unit()
-                        : Document.partialUnit(input.sourcePath(), input.displayPath(), input.text(), options, result.diagnostics());
+                boolean duplicate = isDuplicate(result);
+                if (result.hasErrors() && !duplicate) {
+                    // The draft may omit declarations even before a first save caches this document.
+                    outdated.add(files.get(i));
+                }
+                GeneratedUnit unit = result.unit() != null || duplicate ? result.unit()
+                        : Document.partialUnit(input.sourcePath(), input.displayPath(), input.text(),
+                                options.withSiblings(siblingsOf(module, files.get(i))), result.diagnostics());
                 if (unit != null) {
                     draftFiles.put(files.get(i), unit.writeTo(dir));
                 }
@@ -789,10 +830,14 @@ final class Workspace {
             boolean changed = !Files.exists(target) || !Files.readString(target, StandardCharsets.UTF_8).equals(unit.javaSource());
             Path written = unit.writeTo(drafts);
             if (changed) {
+                draftChanges++;
                 // The types of values inferred from the drafts may have changed, and the other files of
                 // the package read the declarations of this one.
                 closedDocuments.values().stream().filter(d -> d != document
                         && (d.infersValueTypes() || d.packageName().equals(document.packageName()))).forEach(d -> outdated.add(d.path));
+                Stream.concat(closedDocuments.values().stream(), open.values().stream())
+                        .filter(d -> d != document && d.ast != null && d.translation.hasErrors())
+                        .forEach(d -> outdated.add(d.path));
             }
             Path old = draftFiles.put(document.path, written);
             if (old != null && !draftFiles.containsValue(old)) {
@@ -1016,9 +1061,14 @@ final class Workspace {
         String text = Files.readString(file, StandardCharsets.UTF_8);
         Document cached = closedDocuments.get(file);
         if (cached == null || !cached.text.equals(text) || current && outdated.contains(file)) {
+            boolean retry = outdated.contains(file) && (cached == null || cached.translation.hasErrors());
             cached = new Document(file.toUri().toString(), text, project, this::draftsOf, this::siblingsOf);
             closedDocuments.put(file, cached);
             outdated.remove(file);
+            if (retry && !isDuplicate(cached.translation)) {
+                // A declaration may be back even if another line still fails. Other files infer types from it.
+                writeDraft(cached);
+            }
         }
         return cached;
     }

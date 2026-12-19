@@ -94,7 +94,7 @@ final class ModuleCompiler {
         Map<String, List<AxlDiagnostic>> result = new HashMap<>();
         Map<String, List<Document>> byClass = new LinkedHashMap<>();
         List<AxlDiagnostic> translated = new ArrayList<>();
-        Map<String, GeneratedUnit> built = translate(state, module, documents, translated);
+        Map<String, GeneratedUnit> built = translate(state, module, documents, standIns, translated);
         List<AxlDiagnostic> own = translatorMessages ? translated : List.of();
         for (Document document : documents) {
             result.put(document.uri, new ArrayList<>());
@@ -281,6 +281,24 @@ final class ModuleCompiler {
             Files.deleteIfExists(generated.resolve(unit.mapPath()));
         }
 
+        /**
+         * Translation.run infers the types of values from this directory before the final javac does.
+         * Remove stale stand-ins and supply the current ones, leaving cached translations and duplicate names alone.
+         */
+        void prepareStandIns(List<Document> documents, Map<String, GeneratedUnit> standIns) throws IOException {
+            deleteUnused(units.keySet());
+            if (standIns.isEmpty()) {
+                return;
+            }
+            Map<String, Long> counts = documents.stream().map(d -> unitOf(d, written, standIns))
+                    .filter(unit -> unit != null).collect(Collectors.groupingBy(GeneratedUnit::qualifiedName, Collectors.counting()));
+            for (var entry : standIns.entrySet()) {
+                if (!written.containsKey(entry.getKey()) && counts.getOrDefault(entry.getValue().qualifiedName(), 0L) == 1) {
+                    write(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+
         /** Deletes the Java of the files that are not compiled any more. */
         void deleteUnused(Set<String> compiled) throws IOException {
             for (var entry : List.copyOf(written.entrySet())) {
@@ -348,7 +366,7 @@ final class ModuleCompiler {
      * the documents may not have shown, to messages.
      */
     private Map<String, GeneratedUnit> translate(Built state, Module module, List<Document> documents,
-                                                 List<AxlDiagnostic> messages) throws IOException {
+                                                 Map<String, GeneratedUnit> standIns, List<AxlDiagnostic> messages) throws IOException {
         Map<String, Translation.Input> all = new LinkedHashMap<>();
         for (Document d : documents) {
             all.put(d.uri, new Translation.Input(d.sourcePath, d.uri, d.text));
@@ -402,6 +420,7 @@ final class ModuleCompiler {
                 context.add(input);
             }
         }
+        state.prepareStandIns(documents, standIns);
         Map<String, GeneratedUnit> units = new HashMap<>(state.units);
         Set<String> edited = inputs.stream().filter(i -> !i.text().equals(state.texts.get(i.displayPath())))
                 .map(Translation.Input::displayPath).collect(Collectors.toSet());

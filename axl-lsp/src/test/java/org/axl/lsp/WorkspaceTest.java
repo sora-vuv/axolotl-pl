@@ -506,6 +506,157 @@ class WorkspaceTest {
     }
 
     @Test
+    void clearsAnOpenCallersLabelErrorWhenTheFunctionIsFixed() throws Exception {
+        Path calc = Files.createDirectories(project.resolve("src/main/axl/util")).resolve("Calc.axl");
+        String uri = calc.toUri().toString();
+        String wrong = "package util\n\nfn diff(right: Int, left: Int) -> Int = left - right\n";
+        Files.writeString(calc, wrong);
+        workspace.update(uri, wrong);
+        String main = open("Main.axl", "package app\n\nfn answer() -> Int = 0\n");
+        String calls = "package app\n\nimport fn util.Calc.diff\n\nfn answer() -> Int = diff(left = 5, right = 2)\n";
+        workspace.update(main, calls);
+        workspace.saved(uri);
+        assertEquals(List.of("AXL001"), published.get(main).stream().map(d -> d.getCode().getLeft()).toList());
+
+        workspace.update(uri, "package util\n\nfn diff(left: Int, right: Int) -> Int = left - right\n");
+        workspace.saved(uri);
+        assertEquals(List.of(), published.get(main));
+        assertEquals(calls, workspace.document(main).text);
+        assertFalse(workspace.document(main).translation.hasErrors());
+
+        workspace.update(uri, wrong);
+        workspace.saved(uri);
+        assertEquals(List.of("AXL001"), published.get(main).stream().map(d -> d.getCode().getLeft()).toList());
+    }
+
+    private static final String DIFF = "package app\n\nfn diff(left: Int, right: Int) -> Int = left - right\n";
+    private static final String SWAPPED_DIFF = "package app\n\nfn diff(right: Int, left: Int) -> Int = left - right\n";
+    private static final String CALLER = "package util\n\nfn answer() -> Int = app.Calc.diff(left = 5, right = 2)\n";
+    private static final String PARTLY_BROKEN_CALLER = CALLER + "fn broken() -> Int = app.Calc.diff(foo = 5, bar = 2)\n";
+
+    private String openUser(Path util) throws Exception {
+        String text = "package util\n\nval n = Caller.answer()\n";
+        String user = Files.writeString(util.resolve("User.axl"), text).toUri().toString();
+        workspace.update(user, text);
+        return user;
+    }
+
+    private void assertInferredAnswer(String user) {
+        assertEquals(List.of(), published.get(user));
+        assertTrue(workspace.generated(user).javaSource().contains("int n"));
+    }
+
+    @Test
+    void showsTheJavaErrorOfAClosedCallerAfterItsLabelsMatch() throws Exception {
+        Path caller = Files.createDirectories(project.resolve("src/main/axl/util")).resolve("Caller.axl");
+        Files.writeString(caller, CALLER + "\nfn bad() -> Int = \"bad\"\n");
+        String uri = caller.toUri().toString();
+        String calc = open("Calc.axl", SWAPPED_DIFF);
+        workspace.saved(calc);
+        assertEquals(List.of("AXL001"), published.get(uri).stream().map(d -> d.getCode().getLeft()).toList());
+
+        workspace.update(calc, DIFF);
+        workspace.saved(calc);
+        assertEquals(List.of("AXL100"), published.get(uri).stream().map(d -> d.getCode().getLeft()).toList());
+        assertEquals(List.of(4), errorLines(uri));
+    }
+
+    @Test
+    void infersFromAClosedCallersDraftAfterItsLabelsMatch() throws Exception {
+        checkRecoveredDraft(true);
+    }
+
+    @Test
+    void infersFromAClosedCallerFixedBeforeItsFirstCompilation() throws Exception {
+        checkRecoveredDraft(false);
+    }
+
+    private void checkRecoveredDraft(boolean compileBeforeFix) throws Exception {
+        Path util = Files.createDirectories(project.resolve("src/main/axl/util"));
+        Path caller = Files.writeString(util.resolve("Caller.axl"), CALLER);
+        String calc = open("Calc.axl", SWAPPED_DIFF);
+        String uri = caller.toUri().toString();
+        if (compileBeforeFix) {
+            workspace.saved(calc);
+            assertEquals(List.of("AXL001"), published.get(uri).stream().map(d -> d.getCode().getLeft()).toList());
+        }
+
+        workspace.update(calc, DIFF);
+        workspace.saved(calc);
+        assertEquals(List.of(), published.getOrDefault(uri, List.of()));
+
+        assertInferredAnswer(openUser(util));
+    }
+
+    @Test
+    void recoversAnOpenValueUsingAClosedCaller() throws Exception {
+        Path util = Files.createDirectories(project.resolve("src/main/axl/util"));
+        Path caller = Files.writeString(util.resolve("Caller.axl"), CALLER);
+        String calc = open("Calc.axl", SWAPPED_DIFF);
+        workspace.saved(calc);
+        String user = openUser(util);
+        assertTrue(workspace.document(user).translation.hasErrors());
+
+        workspace.update(calc, DIFF);
+        workspace.saved(calc);
+        assertEquals(List.of(), published.get(caller.toUri().toString()));
+        assertInferredAnswer(user);
+    }
+
+    @Test
+    void refreshesAClosedDraftWhileAnotherFunctionStillHasAnError() throws Exception {
+        Path util = Files.createDirectories(project.resolve("src/main/axl/util"));
+        Path caller = Files.writeString(util.resolve("Caller.axl"), PARTLY_BROKEN_CALLER);
+        String calc = open("Calc.axl", SWAPPED_DIFF);
+        workspace.saved(calc);
+        String uri = caller.toUri().toString();
+        assertEquals(List.of(2, 3), errorLines(uri));
+
+        workspace.update(calc, DIFF);
+        workspace.saved(calc);
+        assertEquals(List.of(3), errorLines(uri));
+        assertEquals("AXL001", published.get(uri).getFirst().getCode().getLeft());
+
+        assertInferredAnswer(openUser(util));
+    }
+
+    @Test
+    void keepsValidLabeledCallsInTheFirstDraftOfABrokenFile() throws Exception {
+        Path util = Files.createDirectories(project.resolve("src/main/axl/util"));
+        Files.writeString(util.resolve("Caller.axl"), PARTLY_BROKEN_CALLER);
+        String calc = open("Calc.axl", DIFF);
+        String user = openUser(util);
+        assertInferredAnswer(user);
+        workspace.saved(calc);
+        assertInferredAnswer(user);
+    }
+
+    @Test
+    void retriesAnEarlierUserWhenAnOpenDraftRecoversOnlyOneFunction() throws Exception {
+        Path util = Files.createDirectories(project.resolve("src/main/axl/util"));
+        String caller = Files.writeString(util.resolve("Caller.axl"), PARTLY_BROKEN_CALLER).toUri().toString();
+        String calc = open("Calc.axl", SWAPPED_DIFF);
+        workspace.update(caller, PARTLY_BROKEN_CALLER);
+        String text = "package util\n\nval n = Caller.answer()\n";
+        String user = Files.writeString(util.resolve("AUser.axl"), text).toUri().toString();
+        workspace.update(user, text);
+        workspace.saved(calc);
+        assertEquals(List.of(2, 3), errorLines(caller));
+        assertTrue(workspace.document(user).translation.hasErrors());
+
+        workspace.update(calc, DIFF);
+        workspace.saved(calc);
+        assertEquals(List.of(3), errorLines(caller));
+        assertEquals("AXL001", published.get(caller).getFirst().getCode().getLeft());
+        assertFalse(workspace.document(user).translation.hasErrors());
+        assertInferredAnswer(user);
+
+        workspace.update(caller, PARTLY_BROKEN_CALLER.replace("answer", "other"));
+        workspace.saved(calc);
+        assertEquals(List.of("AXL100"), published.get(user).stream().map(d -> d.getCode().getLeft()).toList());
+    }
+
+    @Test
     void translatesAClosedFileAgainWhenAnotherFileOfItsPackageChanges() throws Exception {
         Path terse = Files.writeString(project.resolve("src/main/axl/app/Terse.axl"),
                 "package app\n\nclass Terse : Greeter {\n    val name: String = \"terse\"\n\n    fn greet() -> String = name\n}\n");

@@ -25,6 +25,13 @@ The server can combine consecutive edits to the same document while
 they wait to be processed. A request or save sees the text that preceded
 it. Closing and reopening a document starts a new sequence of edits.
 
+When a declaration changes, the server retries failed translations
+that could now succeed. For example, saving a function with corrected
+parameter names can clear an argument label error in a caller in
+another package. Open files keep their unsaved text. If the caller
+still has an error elsewhere, the server uses the declarations it can
+translate to infer types in other files.
+
 ## Source documentation in hovers
 
 Hover shows the resolved Axolotl declaration's doc comment between its signature
