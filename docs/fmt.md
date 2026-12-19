@@ -13,7 +13,8 @@ There is one style and no options:
 - none before the `(` of a call or declaration, none inside `()` and `<>`, none after a unary `-`, `!` or before `!!` and `?`;
 - at most one blank line in a row, one after the package and after the imports, and one between top-level declarations
   (declarations of one line each may stand together);
-- imports as one group sorted by name, each with the comment lines above it;
+- imports as one group sorted by name, each with the comment lines above it. Leave a blank line after a file header
+  to keep it separate from the first import;
 - no trailing spaces and a final newline.
 
 What the style does not decide stays as written: every line break (a newline ends a statement), the indentation of a line

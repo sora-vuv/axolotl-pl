@@ -670,6 +670,48 @@ class FormatterTest {
     }
 
     @Test
+    void movesCommentsAboveTheFirstImportWithIt() {
+        formats("""
+                package app // The package.
+                // Sorted names.
+                /* A second note
+                   about the set. */
+                import java.util.TreeSet // Keep this too.
+                // In insertion order.
+                import java.util.ArrayList
+                import java.util.List
+
+                // The declaration.
+                fn f() = 1
+                """, """
+                package app // The package.
+
+                // In insertion order.
+                import java.util.ArrayList
+                import java.util.List
+                // Sorted names.
+                /* A second note
+                   about the set. */
+                import java.util.TreeSet // Keep this too.
+
+                // The declaration.
+                fn f() = 1
+                """);
+    }
+
+    @Test
+    void separatesTheFileHeaderFromTheFirstImport() {
+        String names = """
+                // Sorted names.
+                import java.util.TreeSet
+                """;
+        String other = "import java.util.ArrayList\n";
+        for (String header : List.of("", "// File header.\n\n", "package app\n\n// File header.\n\n")) {
+            formats(header + names + other, header + other + names);
+        }
+    }
+
+    @Test
     void removesTrailingSpacesAndEndsWithANewline() {
         assertEquals("package app\n\nfn f() = 1 // one\n", format("package app   \n\nfn f() = 1 // one   "));
     }

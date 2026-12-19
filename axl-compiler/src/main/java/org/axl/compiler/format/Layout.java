@@ -514,7 +514,7 @@ final class Layout {
                 return;
             }
         }
-        // Where each import's lines begin: after the line of the import before it.
+        // Later imports own the comment lines after the previous import.
         List<Integer> starts = new ArrayList<>();
         starts.add(units.getFirst().start);
         for (int i = 1; i < units.size(); i++) {
@@ -534,13 +534,21 @@ final class Layout {
                 to = i;
             }
         }
+        // Include the comments directly above the first import, stopping at a blank line or the package.
+        while (from > 0) {
+            int first = lines.get(from - 1).first;
+            if (first < 0 || firstCode(lineOf[first]) >= 0) {
+                break;
+            }
+            from--;
+        }
         List<List<Line>> groups = new ArrayList<>();
         for (int i = 0; i < units.size(); i++) {
             groups.add(new ArrayList<>());
         }
+        int unit = 0;
         for (int i = from; i <= to; i++) {
             Line line = lines.get(i);
-            int unit = 0;
             while (unit + 1 < starts.size() && line.first >= starts.get(unit + 1)) {
                 unit++;
             }

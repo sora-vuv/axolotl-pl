@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `axl fmt` and editor formatting now move comments directly above the first import with it when sorting. A blank line keeps a file header in place.
+
 - A `use` handler now covers exceptions thrown while evaluating an opening argument containing `try`. A returned `Err` still exits the function before the resource opens. Diagnostics for an exception inside an inline lambda refer to its functional interface.
 
 - `List.of`, `Set.of` and `Map.of` can now report AXL102 when combining shared collections whose elements have different nullability. Copy the mutable elements before combining them or give the original collections a common element type.

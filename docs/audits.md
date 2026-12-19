@@ -5975,3 +5975,21 @@ Java client checks in both modes. The lifted opening now produced
 the same `Err` as the direct form. The three diagnostics for
 exceptions in and around an inline lambda pointed to the right
 handler or interface in both modes. MkDocs built in strict mode.
+
+## Round 173: keep the first import's comments with it
+
+Sorting moved a note about `TreeSet` to `ArrayList`. The formatter
+started the sortable range at the first import token. It now includes
+the comment lines directly above that token, stopping at a blank line
+or code. The scan assigns lines to imports in a single forward pass.
+
+Both new tests failed before the change. Across 768 permutations of
+import order, comments, headers and line endings, 288 outputs had
+misplaced comments. All 768 now match the expected text and remain
+unchanged on a second pass. The installed CLI and the language
+server over JSON-RPC produced the same result. A second formatting
+request returned no edits. The formatted program printed `[a, b]`.
+
+All 47 selected compiler, CLI and language server tests passed.
+Claude Code was unavailable. The direct Astra advisor reviewed
+the change and the test results and found no material issues.
