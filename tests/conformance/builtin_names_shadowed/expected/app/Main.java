@@ -25,6 +25,7 @@ import java.util.List;
                 Attempts.mayThrow(IOException.class);
                 return reader.readLine();
             } catch (IOException e) {
+                if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 throw new UncheckedIOException(e);
             }
         }

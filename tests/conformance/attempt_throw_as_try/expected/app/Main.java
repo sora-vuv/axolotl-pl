@@ -13,6 +13,7 @@ import java.util.function.Supplier;
         try {
             return Integer.parseInt(text);
         } catch (NumberFormatException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalArgumentException("not a digit: " + text, e);
         }
     }
@@ -24,6 +25,7 @@ import java.util.function.Supplier;
             Attempts.mayThrow(IOException.class);
             c = reader.read();
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         return c;
@@ -32,8 +34,8 @@ import java.util.function.Supplier;
         int result;
         try {
             result = check(n);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException("odd " + n);
         }
         result = result / 2;
@@ -52,6 +54,7 @@ import java.util.function.Supplier;
         try {
             return check(n);
         } catch (IllegalArgumentException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException("caught " + n);
         }
     }
@@ -60,8 +63,8 @@ import java.util.function.Supplier;
         final int taken;
         try {
             taken = new LinkedBlockingQueue<Integer>().take();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         return taken;

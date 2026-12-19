@@ -59,8 +59,8 @@ import java.util.Map;
         loud.start();
         try {
             loud.join();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         System.out.println(loud.shouted + " " + loud.getName());

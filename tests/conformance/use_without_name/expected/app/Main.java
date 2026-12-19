@@ -51,14 +51,15 @@ import java.util.concurrent.locks.ReentrantLock;
         System.out.println(use(1));
         try (var $r1 = hold(new ReentrantLock())) {
             throw new IllegalStateException("boom");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("caught " + Nulls.or(e.getMessage(), () -> ""));
         }
         try (var $r2 = new BufferedReader(new StringReader("x"))) {
             Attempts.mayThrow(java.io.IOException.class);
             System.out.println("reading");
         } catch (java.io.IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e);
         }
     }

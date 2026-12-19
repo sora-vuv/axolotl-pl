@@ -10,31 +10,31 @@ import java.util.List;
         xs.stream().forEach(it -> {
             try {
                 Thread.sleep(1L);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 System.out.println("interrupted " + it);
             }
         });
         final var worker = new Thread(() -> {
             try {
                 Thread.sleep(1L);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 System.out.println("interrupted");
             }
         });
         worker.start();
         try {
             worker.join();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         final Runnable task = () -> {
             try {
                 Thread.sleep(1L);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
             }
         };

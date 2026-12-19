@@ -853,8 +853,12 @@ or a `return`. Write `throw AssertionError("...")` instead.
 an `IOException` in the handler, and any other exception is thrown on as it would be without `attempt`, so a checked
 one that the class does not take is an error: `val text = attempt Files.readString(p) else e: IOException -> throw
 UncheckedIOException(e)`. The same holds for the handler and the exits of an `attempt` statement and for the `else` of
-`use`. Without a class, the handler takes any `Exception`. A typed handler catches its class also where the code does
+`use`. Without a class, the handler takes any `java.lang.Exception`. A typed handler catches its class also where the code does
 not declare it, on a line of its own as in a value (see [Checked exceptions](#checked-exceptions)).
+
+When `attempt` or `use` catches a `java.lang.InterruptedException` or a subclass, it restores the current
+thread's interrupt flag before running the handler. This applies even if the handler throws another exception.
+An interruption only in the cause or suppressed exceptions of the caught object does not set the flag.
 
 The handler of an `attempt` statement may also leave the loop or the function: `attempt send(i) else e -> continue`,
 `else e -> break`, `else e -> return -1`, `else return`. It is a `catch` in the generated `try`, so `break` and

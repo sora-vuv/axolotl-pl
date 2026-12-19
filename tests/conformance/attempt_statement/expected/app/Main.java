@@ -24,14 +24,14 @@ import java.util.List;
         Nulls.param(c, "c");
         try {
             c.commit();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("commit failed: " + Nulls.or(e.getMessage(), () -> ""));
         }
         try {
             c.close();
-        } catch (Exception $ex1) {
-            if ($ex1 instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception $ex1) {
+            if ($ex1 instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("close failed");
         }
     }
@@ -39,16 +39,16 @@ import java.util.List;
         Nulls.param(c, "c");
         try {
             c.commit();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException("cannot commit", e);
         }
     }
     public static void pause() {
         try {
             Thread.sleep(1L);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         System.out.println("rested");
@@ -63,8 +63,8 @@ import java.util.List;
         broken.close();
         try {
             mustCommit(broken);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("main: " + Nulls.or(e.getMessage(), () -> ""));
         }
     }

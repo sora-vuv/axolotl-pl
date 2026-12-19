@@ -36,8 +36,8 @@ import java.util.stream.Stream;
             final java.util.List<Integer> $p2 = java.util.Collections.unmodifiableList($p1);
             final var ids = $p2;
             return new Ok<>(ids);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             return new Err<>("read failed");
         }
     }

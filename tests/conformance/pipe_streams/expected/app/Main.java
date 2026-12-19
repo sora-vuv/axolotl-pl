@@ -58,20 +58,20 @@ import java.util.stream.Stream;
         final var file = dir.resolve("lines.txt");
         try {
             Files.writeString(file, "one\ntwo\nthree");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         try (var lines = Files.lines(file)) {
             System.out.println(lines.filter(it -> it.startsWith("t")).toList());
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e.getMessage());
         }
         try (var files = Files.list(dir)) {
             System.out.println(files.map(Nulls.nonNull(it -> java.util.Objects.requireNonNull(it.getFileName()).toString())).toList());
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e.getMessage());
         }
         final var bag = new Bag();

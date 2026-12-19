@@ -12,8 +12,8 @@ import java.util.List;
         for (final var s : words) {
             try {
                 out.add(Integer.parseInt(s));
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             }
         }
         System.out.println(out);
@@ -25,14 +25,14 @@ import java.util.List;
             if (s.startsWith("-")) {
                 try {
                     signs.add("minus " + Integer.parseInt(s.substring(1)));
-                } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                } catch (java.lang.Exception e) {
+                    if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 }
             } else {
                 try {
                     Integer.parseInt(s);
-                } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                } catch (java.lang.Exception e) {
+                    if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                     continue;
                 }
                 signs.add("plus " + s);

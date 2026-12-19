@@ -32,8 +32,8 @@ import java.util.function.Supplier;
         final var command = new Command();
         try {
             System.out.println(command.describe());
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e.getMessage());
         }
         Inject.into(command);
@@ -44,8 +44,8 @@ import java.util.function.Supplier;
         System.out.println(command.describe());
         try {
             System.out.println(command.sameSpec(new Command()));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e.getMessage());
         }
     }

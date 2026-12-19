@@ -25,6 +25,7 @@ import java.util.List;
                 Attempts.mayThrow(IOException.class);
                 return input.read();
             } catch (IOException e) {
+                if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 throw Sneaky.sneaky(e);
             }
         }
@@ -50,6 +51,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             s.read();
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("skipped: " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
@@ -61,6 +63,7 @@ import java.util.List;
                 Attempts.mayThrow(IOException.class);
                 s.read();
             } catch (IOException e) {
+                if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             n += 1;
@@ -77,6 +80,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             System.out.println(s.read());
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("use caught " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
@@ -85,6 +89,7 @@ import java.util.List;
             Attempts.mayThrow(Missing.class);
             Sneaky.sneaky(new Missing());
         } catch (Missing e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("caught " + Nulls.or(e.getMessage(), () -> ""));
         }
     }
@@ -94,6 +99,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             r.read();
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new UncheckedIOException(e);
         }
     }
@@ -102,6 +108,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             Integer.parseInt("x");
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("never");
         }
         return 0;

@@ -28,13 +28,15 @@ final class Columns {
     private static final Pattern JAVA_SIGNATURE = Pattern.compile("^\\s*(?:@[\\w.]+(?:\\([^)]*\\))? )*(?:public|private) (?:static )?(.+?) ([\\w$]+)\\((.*)\\) \\{$");
     private static final Pattern SIGNATURE_START = Pattern.compile("^\\s*(?:@[\\w.]+(?:\\([^)]*\\))? )*(?:public|private) (?:static )?.+? [\\w$]+\\($");
     private static final Pattern AXL_SIGNATURE = Pattern.compile("^\\s*(?:@[\\w.]+(?:\\([^)]*\\))?\\s+)*(?:private\\s+)?fn\\s+[\\w$]+\\s*(?:<[^(]*>\\s*)?\\(");
-    // A `catch (Exception e)` of `else e ->` sets the interrupt flag again: a line the .axl line has no part of.
     // The check of a parameter that Java code may pass null to, which the signature on the .axl line stands for.
     private static final Pattern PARAMETER_CHECK = Pattern.compile("^\\s*Nulls\\.param\\([\\w$]+, \"[\\w$]+\"\\);$");
     // The Javadoc the generator writes from a doc comment, on lines of the declaration's .axl line.
     private static final Pattern JAVADOC = Pattern.compile("^\\s*(?:/\\*\\*(?: .* \\*/)?|\\*(?: .*)?|\\*/)$");
     private static final Pattern ANNOTATION = Pattern.compile("@([\\w.]+)");
-    private static final Pattern KEPT_INTERRUPT = Pattern.compile("^\\s*if \\(\\w+ instanceof InterruptedException\\) Thread\\.currentThread\\(\\)\\.interrupt\\(\\);$");
+    // The check at the start of an attempt or use handler has no source occurrence of the caught name.
+    private static final Pattern KEPT_INTERRUPT = Pattern.compile(
+            "^\\s*if \\((?:\\(java\\.lang\\.Object\\) )?[\\w$]+ instanceof (?:java\\.lang\\.)?InterruptedException\\)"
+                    + " (?:java\\.lang\\.)?Thread\\.currentThread\\(\\)\\.interrupt\\(\\);$");
 
     private Columns() {}
 

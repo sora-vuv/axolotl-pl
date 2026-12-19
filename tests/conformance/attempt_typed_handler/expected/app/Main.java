@@ -16,6 +16,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             return Files.readString(p);
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new UncheckedIOException(e);
         }
     }
@@ -38,6 +39,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             out.append(text);
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new UncheckedIOException(e);
         }
     }
@@ -47,6 +49,7 @@ import java.util.List;
             Attempts.mayThrow(IOException.class);
             return reader.read();
         } catch (IOException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new UncheckedIOException(e);
         }
     }
@@ -58,6 +61,7 @@ import java.util.List;
                 Attempts.mayThrow(IOException.class);
                 Files.delete(p);
             } catch (IOException e) {
+                if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             n += 1;
@@ -69,7 +73,7 @@ import java.util.List;
             Attempts.mayThrow(InterruptedException.class);
             Thread.sleep(1L);
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             return "interrupted";
         }
         return "rested";

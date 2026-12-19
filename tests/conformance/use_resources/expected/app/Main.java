@@ -36,8 +36,8 @@ import java.util.Scanner;
                 out.add(line);
                 line = Attempts.orThrow(() -> reader.readLine(), e -> new IllegalStateException(e));
             }
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("failed: " + Nulls.or(e.getMessage(), () -> ""));
         }
         return out;
@@ -50,8 +50,8 @@ import java.util.Scanner;
                 scanner.next();
                 words += 1;
             }
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("cannot read " + String.valueOf(path.getFileName()) + ": " + e.getClass().getSimpleName());
         }
         return words;
@@ -66,8 +66,8 @@ import java.util.Scanner;
         final var file = Attempts.orThrow(() -> Files.createTempFile("axl", ".txt"), e -> new IllegalStateException(e));
         try {
             Files.writeString(file, "one two three");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         System.out.println(countWords(file));

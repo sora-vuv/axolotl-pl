@@ -39,6 +39,7 @@ import org.junit.jupiter.params.ParameterizedTest;
             Attempts.mayThrow(NoSuchFileException.class);
             Files.readString(Path.of("/no/such/file"));
         } catch (NoSuchFileException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("missing");
         }
         Nulls.late(reader, "reader", "ReaderTest").close();
@@ -46,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
             Attempts.mayThrow(NoSuchFileException.class);
             Nulls.late(reader, "reader", "ReaderTest").readLine();
         } catch (NoSuchFileException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("missing");
         }
     }

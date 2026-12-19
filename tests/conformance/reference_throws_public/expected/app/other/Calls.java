@@ -9,8 +9,8 @@ import app.Controller;
         Nulls.param(controller, "controller");
         try {
             controller.read("x");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("failed: " + e.getClass().getSimpleName());
         }
         controller.plain("direct");

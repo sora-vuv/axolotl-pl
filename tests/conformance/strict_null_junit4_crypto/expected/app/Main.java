@@ -86,8 +86,8 @@ import org.mockito.ArgumentCaptor;
         final PublicKey key;
         try {
             key = publicKey(Nulls.sure(java.util.Objects.requireNonNull(generated.getPublic()).getEncoded()));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         if (key instanceof ECPublicKey key$1) {

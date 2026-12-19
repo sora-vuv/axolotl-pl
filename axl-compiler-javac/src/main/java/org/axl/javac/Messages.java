@@ -251,7 +251,7 @@ final class Messages {
     private static final Pattern USE_HANDLER = Pattern.compile("\\s*}\\s*else\\b");
     // `else e: IOException ->`: the name and the class a handler catches.
     private static final Pattern TYPED_HANDLER = Pattern.compile("\\belse\\s+(\\w+)\\s*:\\s*([\\w.]+)\\s*->");
-    private static final Pattern TYPED_CATCH = Pattern.compile("^\\s*\\} catch \\((?!Exception )([\\w.]+) (\\w+)\\) \\{$");
+    private static final Pattern TYPED_CATCH = Pattern.compile("^\\s*\\} catch \\((?!(?:java\\.lang\\.)?Exception )([\\w.]+) (\\w+)\\) \\{$");
     private static final Pattern SINGLE_FORMAT_VALUE = Pattern.compile(
             "(?:\\.(?:format|printf)\\(\\s*\"(?:[^\"\\\\]|\\\\.)*\"\\s*,|\\.formatted\\()\\s*([A-Za-z_]\\w*)\\s*\\)");
     private static final Pattern COLLECTION_TYPE = Pattern.compile("(?:^|\\.)(?:\\w*List|\\w*Set|Collection)(?:\\.of)?$");

@@ -16,6 +16,7 @@ import java.io.StringReader;
                 Attempts.mayThrow(IOException.class);
                 c = reader.read();
             } catch (IOException e) {
+                if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
             }
             if (c == -1 || c == ',') {

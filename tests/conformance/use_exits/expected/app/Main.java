@@ -26,8 +26,8 @@ import java.util.List;
         Nulls.param(reader, "reader");
         try (var r = new BufferedReader(reader)) {
             return new Ok<>(Nulls.or(r.readLine(), () -> ""));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             return new Err<>("io: " + e.toString());
         }
     }
@@ -39,6 +39,7 @@ import java.util.List;
                 Attempts.mayThrow(IOException.class);
                 total += Nulls.or(r.readLine(), () -> "").length();
             } catch (IOException e) {
+                if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             total += 100;
@@ -51,8 +52,8 @@ import java.util.List;
         while (count < readers.size()) {
             try (var $r1 = readers.get(count)) {
                 readers.get(count).read();
-            } catch (Exception $ex2) {
-                if ($ex2 instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception $ex2) {
+                if ($ex2 instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 break;
             }
             count += 1;

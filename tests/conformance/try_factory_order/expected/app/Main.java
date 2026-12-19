@@ -127,14 +127,14 @@ import java.util.Set;
         System.out.println(new Reader<String>().run(new ArrayList<StringBuilder>()));
         try {
             System.out.println(duplicate(1, 1));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("duplicate");
         }
         try {
             System.out.println(javaDuplicate(1, 1));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("java duplicate");
         }
         System.out.println(duplicate(1, 2));

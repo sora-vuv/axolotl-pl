@@ -22,8 +22,8 @@ import java.util.List;
         for (final var i : List.of(1, 2, 3, 4, 5)) {
             try {
                 send(i);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             System.out.println("sent " + i);
@@ -31,8 +31,8 @@ import java.util.List;
         for (final var i : List.of(1, 2, 3)) {
             try {
                 send(i);
-            } catch (Exception $ex1) {
-                if ($ex1 instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception $ex1) {
+                if ($ex1 instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 break;
             }
             System.out.println("sent " + i);
@@ -43,8 +43,8 @@ import java.util.List;
             final var $c1 = n;
             try {
                 send($c1);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             System.out.print(n + " ");
@@ -54,8 +54,8 @@ import java.util.List;
     public static int first(int i) {
         try {
             send(i);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             return -1;
         }
         return 1;
@@ -64,8 +64,8 @@ import java.util.List;
         Nulls.param(s, "s");
         try {
             parse(s);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             return "bad: " + Nulls.or(e.getMessage(), () -> "");
         }
         return "number";
@@ -73,8 +73,8 @@ import java.util.List;
     public static void quiet(int i) {
         try {
             send(i);
-        } catch (Exception $ex1) {
-            if ($ex1 instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception $ex1) {
+            if ($ex1 instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             return;
         }
         System.out.println("quiet " + i);
@@ -85,16 +85,16 @@ import java.util.List;
             for (final var col : List.of(1, 2, 3)) {
                 try {
                     send(col);
-                } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                } catch (java.lang.Exception e) {
+                    if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                     break;
                 }
                 seen.add(row + ":" + col);
             }
             try {
                 send(row + 1);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             seen.add("row " + row);
@@ -107,8 +107,8 @@ import java.util.List;
                 case 1 -> {
                     try {
                         send(i);
-                    } catch (Exception e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    } catch (java.lang.Exception e) {
+                        if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                         break loop$1;
                     }
                     System.out.println("one");
@@ -116,8 +116,8 @@ import java.util.List;
                 case null, default -> {
                     try {
                         send(i);
-                    } catch (Exception e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    } catch (java.lang.Exception e) {
+                        if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                         continue;
                     }
                     System.out.println("other " + i);
@@ -129,8 +129,8 @@ import java.util.List;
                 case 2 -> {
                     try {
                         send(i);
-                    } catch (Exception e) {
-                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    } catch (java.lang.Exception e) {
+                        if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                         break loop$2;
                     }
                 }
@@ -153,8 +153,8 @@ import java.util.List;
                 }
                 try {
                     send(i);
-                } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                } catch (java.lang.Exception e) {
+                    if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                     break loop$1;
                 }
                 total += i;
@@ -169,8 +169,8 @@ import java.util.List;
             final var $c1 = last;
             try {
                 send($c1);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 return Nulls.or(e.getMessage(), () -> "") + " after " + last;
             }
         }
@@ -180,8 +180,8 @@ import java.util.List;
         List.of(1, 3, 4, 5).stream().forEach(x -> {
             try {
                 send(x);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 return;
             }
             System.out.println("lambda " + x);

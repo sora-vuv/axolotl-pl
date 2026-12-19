@@ -5870,3 +5870,41 @@ Gradle passed 55 targeted tests. In the original example both null
 checking modes had produced a null pointer exception at line 16.
 The integrated CLI now reports AXL102 at the chooser on line 10
 in both modes. The documentation built in strict mode.
+
+## Round 170: restore the interrupt flag for subclasses
+
+A Java worker threw a subclass of `InterruptedException` on
+cancellation. An Axolotl handler naming that subclass observed a
+cleared interrupt flag. The generator had decided whether to
+restore it by matching a short list of class names. A different
+exception with the same simple name could also set the flag.
+
+Handlers for `attempt` and `use` now check the caught object before
+running user code. In a typed handler the check widens the reference
+to `java.lang.Object` so that Java accepts the type test even for an
+unrelated final exception. An untyped handler catches
+`java.lang.Exception`. Passing an exception through without handling
+it does not change the flag. Neither a wrapped cause nor a suppressed
+exception is the object caught by the handler.
+
+The generated check has no corresponding occurrence in the source.
+The diagnostic mapper skips it when locating an argument inside the
+handler. The regression points to column 55 instead of 5. The
+diagnostic for a typed handler also recognizes the qualified default
+catch.
+
+Claude Code was unavailable. The direct Astra advisor found that a
+package defining its own `Exception` and `InterruptedException` could
+make an untyped catch incompatible with the generated test. The
+qualified catch fixed the example. Astra approved the revision.
+
+With a separate Java worker JAR, ten of 21 checks failed on the old
+compiler in each mode. The new distribution passed all 21 with
+NullAway on and off, including handlers that rethrow and a Java
+override passing on a checked exception. The generated client also
+compiled with `javac -Xlint:cast -Werror` and passed all 21 checks.
+Gradle updated and verified the bootstrap. The compiler checks and
+selected javac tests passed 184 tests, including the diagnostic
+plugin tests. All 45 selected conformance cases passed.
+Another 17 conformance cases passed, covering the remaining changed
+fixtures. MkDocs built the documentation in strict mode.

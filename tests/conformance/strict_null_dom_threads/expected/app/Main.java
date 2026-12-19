@@ -29,8 +29,8 @@ import org.xml.sax.InputSource;
         final var thread = Thread.ofVirtual().name("worker").start(() -> System.out.println("running"));
         try {
             thread.join();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("interrupted");
         }
         return thread;

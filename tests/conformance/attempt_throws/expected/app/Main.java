@@ -10,8 +10,8 @@ import java.nio.file.Path;
         Nulls.param(path, "path");
         try {
             return Files.size(Path.of(path));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException("no " + path, e);
         }
     }
@@ -31,16 +31,16 @@ import java.nio.file.Path;
         final int n;
         try {
             n = Integer.parseInt("7");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new RuntimeException(e);
         }
         System.out.println(n + 1);
         final int parsed;
         try {
             parsed = Integer.parseInt("8");
-        } catch (Exception $ex1) {
-            if ($ex1 instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception $ex1) {
+            if ($ex1 instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException("unparsable");
         }
         System.out.println(parsed * 2);

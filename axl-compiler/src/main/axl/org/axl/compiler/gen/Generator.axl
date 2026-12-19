@@ -114,9 +114,6 @@ private val RESULT_TYPES: Map<String, String> = Map.of("int", "Int", "long", "Lo
 private val TARGET_TYPED_FACTORIES: Set<String> = Set.of("of", "copyOf", "ofEntries", "entry", "empty",
     "emptyList", "emptySet", "emptyMap", "naturalOrder", "reverseOrder", "nullsFirst", "nullsLast", "identity")
 
-// The classes a `catch` of which may hold an InterruptedException among others.
-private val INTERRUPT_CATCHERS: Set<String> = Set.of("Exception", "Throwable", "java.lang.Exception", "java.lang.Throwable")
-
 // A `catch` of these classes compiles whatever the code in the `try` declares, and so does one of a subclass of the first two.
 private val UNCHECKED_ROOTS: Set<String> = Set.of("java.lang.RuntimeException", "java.lang.Error")
 private val CATCH_ALL: Set<String> = Set.of("java.lang.Exception", "java.lang.Throwable")
@@ -4486,17 +4483,12 @@ class Generator(
     }
 
     /**
-     * `catch (Exception e)` also catches an InterruptedException, which clears the interrupt flag: it is
-     * set again, so that a loop over `isInterrupted()` ends after `shutdownNow` whatever the handler does.
-     * A `catch` of InterruptedException itself needs no test, and one of an unrelated class cannot hold one.
+     * Restore the flag before the handler runs, also for subclasses defined by the caller.
+     * A typed handler may catch an unrelated class such as IOException. Widen to Object so the test compiles.
      */
     private fn keepInterrupt(line: Int, error: String, caught: TypeRef?) {
-        val name = if (caught == null) "Exception" else caught.name
-        if (name == "InterruptedException" || name == "java.lang.InterruptedException") {
-            em.line(line, "Thread.currentThread().interrupt();")
-        } else if (INTERRUPT_CATCHERS.contains(name)) {
-            em.line(line, "if (" + error + " instanceof InterruptedException) Thread.currentThread().interrupt();")
-        }
+        val value = if (caught == null) error else "(java.lang.Object) " + error
+        em.line(line, "if (" + value + " instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();")
     }
 
     /**
@@ -4542,8 +4534,8 @@ class Generator(
         return true
     }
 
-    /** `Exception` for `else e ->`, the written class for `else e: IOException ->`. */
-    private fn caughtType(caught: TypeRef?) -> String = if (caught == null) "Exception" else javaType(caught)
+    /** A class named Exception in the same package must not narrow an untyped handler. */
+    private fn caughtType(caught: TypeRef?) -> String = if (caught == null) "java.lang.Exception" else javaType(caught)
 
     private fn nextException() -> Int {
         exceptionCount += 1

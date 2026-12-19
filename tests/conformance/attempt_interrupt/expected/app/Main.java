@@ -14,8 +14,8 @@ import java.util.concurrent.TimeUnit;
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(20L);
-                } catch (Exception e) {
-                    if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                } catch (java.lang.Exception e) {
+                    if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                     System.out.print("");
                 }
             }
@@ -28,8 +28,8 @@ import java.util.concurrent.TimeUnit;
         Thread.currentThread().interrupt();
         try {
             Thread.sleep(10000L);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.print("");
         }
         return interrupted();
@@ -42,8 +42,8 @@ import java.util.concurrent.TimeUnit;
     public static int waitLong() {
         try {
             Thread.sleep(10000L);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException("woken");
         }
         return 1;
@@ -68,8 +68,8 @@ import java.util.concurrent.TimeUnit;
             Thread.currentThread().interrupt();
             try {
                 Thread.sleep(10000L);
-            } catch (Exception e) {
-                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            } catch (java.lang.Exception e) {
+                if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
             }
             slept += 1;
@@ -80,8 +80,8 @@ import java.util.concurrent.TimeUnit;
         Thread.currentThread().interrupt();
         try (var reader = new StringReader("x")) {
             Thread.sleep(10000L);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.print("");
         }
         return interrupted();
@@ -97,8 +97,8 @@ import java.util.concurrent.TimeUnit;
         pool.execute(new Worker());
         try {
             Thread.sleep(50L);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         pool.shutdownNow();

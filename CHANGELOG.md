@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `attempt` and `use` restore the thread's interrupt flag before handling any subclass of `java.lang.InterruptedException`. A different exception with the same simple name no longer sets the flag.
+
 - Callbacks with a shared result type parameter now agree on the nullability of nested elements regardless of argument order. Returning shared lists with incompatible element types can now get AXL102 at the call. Copy the elements into lists with a common element type first.
 
 - In a call such as `describe(List.copyOf(xs), try change(xs))`, the copy now sees the list before `change` runs when a single local declaration or a concrete Java parameter supplies its type. A factory with an unresolved target type can still run late. Assign its result to a typed local first if order matters. Compiler integrations can provide the parameter type through the new default method `JavaClasses.parameterType`.

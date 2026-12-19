@@ -75,8 +75,8 @@ import java.util.List;
         Nulls.param(run, "run");
         try {
             run.run();
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(label + " failed: " + Nulls.or(e.getMessage(), () -> ""));
         }
     }

@@ -64,6 +64,7 @@ import org.jspecify.annotations.*;
         try {
             System.out.println(divide(b));
         } catch (ArithmeticException e) {
+            if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println("division failed");
         }
         System.out.println(b.value);

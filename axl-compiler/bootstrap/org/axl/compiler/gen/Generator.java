@@ -4332,17 +4332,12 @@ import org.axl.compiler.check.Whens;
         });
     }
     /**
-     * `catch (Exception e)` also catches an InterruptedException, which clears the interrupt flag: it is
-     * set again, so that a loop over `isInterrupted()` ends after `shutdownNow` whatever the handler does.
-     * A `catch` of InterruptedException itself needs no test, and one of an unrelated class cannot hold one.
+     * Restore the flag before the handler runs, also for subclasses defined by the caller.
+     * A typed handler may catch an unrelated class such as IOException. Widen to Object so the test compiles.
      */
     private void keepInterrupt(int line, String error, @Nullable TypeRef caught) {
-        final var name = (caught == null ? "Exception" : caught.name());
-        if (name.equals("InterruptedException") || name.equals("java.lang.InterruptedException")) {
-            em.line(line, "Thread.currentThread().interrupt();");
-        } else if (INTERRUPT_CATCHERS.contains(name)) {
-            em.line(line, "if (" + error + " instanceof InterruptedException) Thread.currentThread().interrupt();");
-        }
+        final var value = (caught == null ? error : "(java.lang.Object) " + error);
+        em.line(line, "if (" + value + " instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();");
     }
     /**
      * `else e: IOException ->` on a statement catches the exception also where the code does not declare it, as the value
@@ -4384,9 +4379,9 @@ import org.axl.compiler.check.Whens;
         }
         return true;
     }
-    /** `Exception` for `else e ->`, the written class for `else e: IOException ->`. */
+    /** A class named Exception in the same package must not narrow an untyped handler. */
     private String caughtType(@Nullable TypeRef caught) {
-        return (caught == null ? "Exception" : javaType(caught));
+        return (caught == null ? "java.lang.Exception" : javaType(caught));
     }
     private int nextException() {
         exceptionCount += 1;
@@ -6557,7 +6552,6 @@ import org.axl.compiler.check.Whens;
             "boolean", "Boolean", "char", "Character", "short", "Short", "byte", "Byte");
     private static final Set<String> TARGET_TYPED_FACTORIES = Set.of("of", "copyOf", "ofEntries", "entry", "empty",
             "emptyList", "emptySet", "emptyMap", "naturalOrder", "reverseOrder", "nullsFirst", "nullsLast", "identity");
-    private static final Set<String> INTERRUPT_CATCHERS = Set.of("Exception", "Throwable", "java.lang.Exception", "java.lang.Throwable");
     private static final Set<String> UNCHECKED_ROOTS = Set.of("java.lang.RuntimeException", "java.lang.Error");
     private static final Set<String> CATCH_ALL = Set.of("java.lang.Exception", "java.lang.Throwable");
     /**

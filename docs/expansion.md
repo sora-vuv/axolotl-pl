@@ -43,7 +43,7 @@ always gives byte-for-byte the same output.
 | `f(a?.m())` | `final var $t1 = Nulls.map(a, $n1 -> $n1.m()); f($t1)`; where no statement can go, `f(Nulls.typed(Nulls.map(...)).value())` |
 | `a?.m()` as a statement | `final var $n1 = a; if ($n1 != null) { $n1.m(); }` |
 | `attempt X else e -> Y` | `Attempts.attempt(() -> X, e -> Y)`; without a name the parameter is `$ex1` |
-| `attempt X else e -> throw Y` | `Attempts.orThrow(() -> X, e -> Y)`: the value of `X`, or `Y` thrown; in a `return`, `try { return X; } catch (Exception e) { throw Y; }`, and for `val v`, `final T v; try { v = X; } catch ...` when the type of `X` is known |
+| `attempt X else e -> throw Y` | `Attempts.orThrow(() -> X, e -> Y)`: the value of `X`, or `Y` thrown; in a `return`, `try { return X; } catch (java.lang.Exception e) { throw Y; }`, and for `val v`, `final T v; try { v = X; } catch ...` when the type of `X` is known |
 | `val x = try r` | `final var $t1 = r; if ($t1.isErr()) return Attempts.propagate($t1); final var x = Attempts.unwrap($t1);` |
 | `try r` as a statement | the same without the last declaration |
 | `f(a(), try r, b())` | `final var $t1 = a(); final var $t2 = r; if ($t2.isErr()) return Attempts.propagate($t2); f($t1, Attempts.unwrap($t2), b())` |
@@ -66,8 +66,8 @@ always gives byte-for-byte the same output.
 | `ByteArray(n)`, `CharArray(n)` | `new byte[n]`, `new char[n]` |
 | A list passed to a Java array parameter | `xs.toArray(new T[0])` |
 | A `Stream` as the source of `\|>` | the stream as it is, without `.stream()` |
-| The `catch` of `attempt` and `use ... else` | starts with `if (e instanceof InterruptedException) Thread.currentThread().interrupt();` |
-| `attempt X else e -> break` (also `continue`, `return`, `return v`) on a line of its own | `try { X; } catch (Exception e) { break; }`; labeled with the loop name where a `when` or a split `if` needs it |
+| The `catch` of `attempt` and `use ... else` | checks the caught object with `instanceof java.lang.InterruptedException` and restores the thread's interrupt flag on a match. A typed catch widens `e` to `java.lang.Object` for this test. |
+| `attempt X else e -> break` (also `continue`, `return`, `return v`) on a line of its own | `try { X; } catch (java.lang.Exception e) { break; }`; labeled with the loop name where a `when` or a split `if` needs it |
 | A `var` captured by `?:`, `?.` or `attempt` | copied first: `final var $c1 = count;` |
 | `when (x) { 3 -> { break } ... }` in a loop | `loop$1: for (...) { switch (...) { case 3 -> { break loop$1; } ... } }`; a loop that no `break` leaves from inside a `when` has no label |
 | `2 -> continue`, `else -> n += x` in a `when` statement | `case 2 -> { continue; }`, `default -> { n += x; }` |

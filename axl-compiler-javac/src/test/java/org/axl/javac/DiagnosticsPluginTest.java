@@ -34,6 +34,22 @@ class DiagnosticsPluginTest {
     }
 
     @Test
+    void skipsTheInterruptCheckWhenLocatingAHandlerArgument(@TempDir Path tmp) throws Exception {
+        Diagnostic<?> error = firstError(tmp, """
+                package app
+
+                class Cancelled : InterruptedException("cancelled")
+
+                fn fail() -> String {
+                    attempt println("ok") else e: Cancelled -> return e
+                    return ""
+                }
+                """);
+        assertEquals(6, error.getLineNumber());
+        assertEquals(55, error.getColumnNumber());
+    }
+
+    @Test
     void usesTheSimplerErrorJavacWouldShow(@TempDir Path tmp) throws Exception {
         Diagnostic<?> error = firstError(tmp, """
                 package app

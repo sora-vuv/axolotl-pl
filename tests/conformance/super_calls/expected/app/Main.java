@@ -24,6 +24,7 @@ import java.util.Map;
                     Attempts.mayThrow(IOException.class);
                     c = super.read();
                 } catch (IOException e) {
+                    if ((java.lang.Object) e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                     throw new IllegalStateException(e);
                 }
                 if (c == '\n') {

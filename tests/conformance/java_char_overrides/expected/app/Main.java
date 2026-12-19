@@ -109,8 +109,8 @@ import java.util.function.Supplier;
         Nulls.param(recording, "recording");
         try {
             recording.append('a').append("bc").append('d');
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e);
         }
     }
@@ -118,14 +118,14 @@ import java.util.function.Supplier;
         Nulls.param(writer, "writer");
         try {
             writer.write("hello");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e);
         }
         try {
             writer.append('!');
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             System.out.println(e);
         }
     }

@@ -14,22 +14,22 @@ import java.util.List;
         final List<OpenOption> options = List.of(StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         try (var out = Files.newBufferedWriter(file, StandardCharsets.UTF_8, options.toArray(new OpenOption[0]))) {
             out.write("one");
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         final var more = List.of(StandardOpenOption.APPEND);
         try {
             Files.writeString(file, " two", more.toArray(new OpenOption[0]));
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
         System.out.println(Attempts.orThrow(() -> Files.readString(file), e -> new IllegalStateException(e)));
         try {
             Files.delete(file);
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+        } catch (java.lang.Exception e) {
+            if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
     }

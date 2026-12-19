@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
     public static Result<Integer, @Nullable String> parse(@Nullable String text, String digits, AtomicInteger calls) {
         Nulls.param(digits, "digits");
         Nulls.param(calls, "calls");
-        final java.util.function.Function<Exception, @Nullable String> $t1 = $ex1 -> {
+        final java.util.function.Function<java.lang.Exception, @Nullable String> $t1 = $ex1 -> {
             final @Nullable String $t2 = error(text, calls);
             return $t2;
         };
@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
     }
     public static Result<Integer, @Nullable Integer> numeric(@Nullable Integer error, String digits) {
         Nulls.param(digits, "digits");
-        final java.util.function.Function<Exception, @Nullable Integer> $t1 = $ex1 -> {
+        final java.util.function.Function<java.lang.Exception, @Nullable Integer> $t1 = $ex1 -> {
             final @Nullable Integer $t2 = error;
             return $t2;
         };
@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
     }
     public static Result<Integer, @Nullable List<@Nullable String>> nested(@Nullable String text, String digits) {
         Nulls.param(digits, "digits");
-        final java.util.function.Function<Exception, @Nullable List<@Nullable String>> $t1 = $ex1 -> {
+        final java.util.function.Function<java.lang.Exception, @Nullable List<@Nullable String>> $t1 = $ex1 -> {
             final @Nullable List<@Nullable String> $t2 = Collections.singletonList(text);
             return $t2;
         };
@@ -50,7 +50,7 @@ import java.util.concurrent.atomic.AtomicInteger;
     }
     public static <E extends @Nullable Object> Result<Integer, @Nullable E> generic(@Nullable E error, String digits) {
         Nulls.param(digits, "digits");
-        final java.util.function.Function<Exception, @Nullable E> $t1 = $ex1 -> {
+        final java.util.function.Function<java.lang.Exception, @Nullable E> $t1 = $ex1 -> {
             final @Nullable E $t2 = error;
             return $t2;
         };

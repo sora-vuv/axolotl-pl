@@ -1,0 +1,52 @@
+package app
+
+import java.io.StringReader
+
+class Cancelled : java.lang.InterruptedException("cancelled")
+
+@Throws(Cancelled.class)
+fn work() -> Int {
+    if (Thread.interrupted()) {
+        throw Cancelled()
+    }
+    return 1
+}
+
+fn unrelated(fail: Boolean) {
+    if (fail) { throw InterruptedException() }
+}
+
+// Observe the flag in the handler and clear it for the next call.
+fn interrupted() -> Boolean = Thread.interrupted()
+
+fn exit() -> Boolean {
+    attempt work() else e: Cancelled -> return interrupted()
+    return false
+}
+
+fn resource() -> Boolean {
+    use (StringReader("")) {
+        work()
+    } else e: Cancelled -> return interrupted()
+    return false
+}
+
+fn rethrow() -> Int = attempt work() else e: Cancelled -> throw IllegalStateException(e)
+
+fn main() {
+    Thread.currentThread().interrupt()
+    println("exit " + exit())
+    Thread.currentThread().interrupt()
+    println("resource " + resource())
+    Thread.currentThread().interrupt()
+    println(attempt work() else e: Cancelled -> interrupted())
+    Thread.currentThread().interrupt()
+    attempt work() else e: Cancelled -> println("statement " + interrupted())
+    Thread.currentThread().interrupt()
+    attempt work() else e -> println("broad " + interrupted())
+    Thread.currentThread().interrupt()
+    attempt rethrow() else e: IllegalStateException -> println("rethrown " + interrupted())
+    attempt unrelated(true) else e: InterruptedException -> println("unrelated " + interrupted())
+    attempt unrelated(true) else e -> println("other " + interrupted())
+    println("success " + rethrow())
+}
