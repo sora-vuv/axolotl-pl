@@ -15,3 +15,7 @@ parameter label of the Box constructor must not be null, at app.Chunk$Box.<init>
 parameter value of the Ranked constructor must not be null, at app.Chunk$Ranked.<init>
 parameter reason of the Failure constructor must not be null, at app.Patch$Failure.<init>
 parameter reason of the Wrapper constructor must not be null, at app.Patch$Wrapper.<init>
+parameter value of Chunk.key must not be null, at app.Chunk.key
+parameter value of Chunk.reverse must not be null, at app.Chunk.reverse
+parameter keys[0][1] of the Rows constructor must not be null, at app.Chunk$Rows.<init>
+null

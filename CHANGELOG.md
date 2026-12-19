@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- A bound that names another type parameter, such as `Key : Id`, now excludes null in either declaration order. The compiler rejects previously accepted unsafe calls. Use `Key : Id?` to allow nullable keys. The generated Java bound gains a JSpecify `@NonNull` annotation. JVM descriptors stay the same. Rebuild libraries to give callers the corrected nullness information.
+
 - Repeated construction of a data class with nested collection fields now reuses the descriptions of their null checks. Each constructor call still validates the contents.
 
 - Public data class constructors now detect nulls inside nested collections passed by Java or a deserializer. A `Map<String, List<String>>` can report the exact entry, such as `zones[south][1]`. Use the [matching runtime](docs/upgrading.md#generated-java-and-runtime). These checks read nested contents during construction and can be disabled with `--no-param-checks`.

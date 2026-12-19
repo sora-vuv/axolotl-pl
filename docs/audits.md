@@ -5199,3 +5199,41 @@ passed. The targeted run on Temurin 21.0.13.1 passed 1,149 tests with
 no skips, comprising 133 compiler, 38 runtime, 21 SMAP, 156 CLI and 801
 javac tests. These included 772 conformance cases and eight documentation
 groups. The documentation built with `mkdocs build --strict`.
+
+## Round 152: preserve nullness when one type parameter bounds another
+
+A catalog accepted a nullable string for a key declared with `<Id, Key : Id>`.
+The call compiled with and without NullAway, then failed inside
+`key.hashCode()`. Reversing the declaration order added a Java entry
+check, although the same body was legal in both orders.
+
+Only the parameter's own bound now determines whether it can be null.
+A bound naming another type parameter gets a qualified JSpecify
+`@NonNull` in Java unless written with `?`. The supplemental checker
+reads this annotation from sources and class files for fixed parameters,
+including nested lists. Error Prone and NullAway can both report the
+same null literal. Translating both to the same AXL102 keeps one message.
+
+The installed CLI rejected 11 unsafe calls once each in all four
+combinations of source or JAR and NullAway enabled or disabled. The
+13 valid results stayed the same, including a nullable bound, a nullable
+parameter and a narrowed key. A direct Java client got five entry
+failures for two functions and three nested collections, including both
+declaration orders. All five calls succeeded with parameter checks off.
+The Java and output of the expanded parameter check fixture matched.
+
+Claude Code was unavailable. The direct Astra reviewer found no blocking
+issue and checked nullable uses, forwarding and nested arguments. The
+reviewer also confirmed a limitation for varargs. A nullable element
+passed to a vararg of the bounded type gives AXL102 by default but
+can still compile with `--no-null-checks`.
+
+The full Gradle check of round 151 at `e55d2426` passed 5,809 tests with
+76 skipped in library ports. The Maven plugin passed 21 unit and 14
+integration tests and the generated archetype built successfully.
+
+Gradle regenerated the bootstrap. Both `verifyBootstrap` and
+`compileCompilerSources` passed. On Temurin 21 the targeted run passed
+1,151 tests with no skips, comprising 134 compiler, 38 runtime, 21 SMAP,
+156 CLI and 802 javac tests including 772 conformance cases and eight
+documentation groups. The documentation built with `mkdocs build --strict`.

@@ -25,6 +25,39 @@ class TranslatorTest {
             """;
 
     @Test
+    void dependentBoundsKeepTheirOwnNullnessInEitherOrder() {
+        String source = """
+                package app
+                import java.util.List
+                data class Entry<Id, Key : Id>(val key: Key)
+                data class Row<Key : Id, Id>(val keys: List<List<Key>>)
+                data class OptionalRow<Id, Key : Id?>(val keys: List<List<Key>>)
+                interface Index<Id> {
+                    fn find<Key : Id>(key: Key) -> Int
+                    fn code<Key : Id>(key: Key) -> Int = key.hashCode()
+                }
+                fn code<Id, Key : Id>(key: Key) -> Int = key.hashCode()
+                fn reverse<Key : Id, Id>(key: Key) -> Int = key.hashCode()
+                fn size<Id, Key : Id?>(key: Key) -> Int = key?.hashCode() ?: 0
+                """;
+        Translator.Result result = Translator.translate("app/Api.axl", "Api.axl", source);
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertEquals(6, java.lines().filter(line -> line.contains("Key extends @org.jspecify.annotations.NonNull Id")).count(), java);
+        assertEquals(2, java.lines().filter(line -> line.contains("Key extends @Nullable Id")).count(), java);
+        assertEquals(4, java.lines().filter(line -> line.contains("Nulls.param(key, \"key\");")).count(), java);
+        assertTrue(java.contains("Nulls.nested(keys, \"keys\", Checks$Row.keys);"), java);
+        assertTrue(java.contains("Nulls.elements(keys, \"keys\");"), java);
+        Translator.Result unchecked = Translator.translate("app/Api.axl", "Api.axl", source, new Options(false, false));
+        assertFalse(unchecked.hasErrors(), unchecked.diagnostics().toString());
+        String withoutChecks = unchecked.unit().javaSource();
+        assertFalse(withoutChecks.contains("Nulls.param("), withoutChecks);
+        assertFalse(withoutChecks.contains("Nulls.nested("), withoutChecks);
+        assertFalse(withoutChecks.contains("Nulls.elements("), withoutChecks);
+        assertTrue(withoutChecks.contains("Key extends @org.jspecify.annotations.NonNull Id"), withoutChecks);
+    }
+
+    @Test
     void nestedChecksAreSharedAndShallowChecksStayInline() {
         String source = """
                 package app

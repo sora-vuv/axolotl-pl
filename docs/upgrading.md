@@ -31,6 +31,14 @@ except for what strict mode trusts: the build's own Java, `@NullMarked` code, Sp
 JDK and libraries listed in the [null-safety reference](null-safety.md). Expect errors (AXL102, AXL104) where such a
 value is used without a check.
 
+An older compiler could infer a nullable `Key` in `<Id, Key : Id>` even
+though code in the function could call `key.hashCode()`. Such calls can
+now give AXL102. Check the key first, or write `Key : Id?` and handle
+null in the function. Java callers get the same entry checks in either
+declaration order. The generated Java now has `Key extends @NonNull Id`
+with the JSpecify annotation. Rebuild the library before its callers so
+that their compiler sees this bound. Existing binaries still link.
+
 | You see | What to do |
 |---|---|
 | A value from unannotated Java is dereferenced, unboxed, passed, returned or stored where the type has no `?` | `?.`, `?:`, a null check or `!!` where Java may return null; for a library that documents its values as non-null, `--trust <package>` or `trustedPackages` |

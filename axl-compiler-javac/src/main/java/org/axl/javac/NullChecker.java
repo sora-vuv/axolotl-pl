@@ -4606,21 +4606,31 @@ final class NullChecker implements TaskListener {
                         && !ClassfileTypes.bounds(parameter, types).isEmpty()
                         && ClassfileTypes.bounds(parameter, types).stream().allMatch(NullChecker::nullableAnnotated));
                 if (!nullableWitness) {
-                checkValue(args.get(i), type, param, true, "the parameter `" + param.getSimpleName() + "` does not accept null");
+                    boolean constrained = type instanceof TypeVariable variable && Shape.NONE.equals(open.get(variable.asElement()));
+                    checkValue(args.get(i), type, param, !constrained, "the parameter `" + param.getSimpleName() + "` does not accept null");
                 }
                 // javac infers `Arrays.asList("a", null)` from the parameter, which drops the `?` NullAway would see.
                 checkTypeArguments(args.get(i), type, open, "the parameter `" + param.getSimpleName() + "`");
             }
         }
 
-        /** The type variables of a method and of the classes around it, which may stand for types with `?`. */
-        private static Map<Element, Shape> openTypeVariables(ExecutableElement method) {
+        /** The type variables of a method and of the classes around it, before inferring type arguments. */
+        private Map<Element, Shape> openTypeVariables(ExecutableElement method) {
             Map<Element, Shape> open = new HashMap<>();
-            method.getTypeParameters().forEach(v -> open.put(v, Shape.ANY));
+            method.getTypeParameters().forEach(v -> open.put(v, variableShape(v)));
             for (Element e = method.getEnclosingElement(); e instanceof TypeElement type; e = type.getEnclosingElement()) {
-                type.getTypeParameters().forEach(v -> open.put(v, Shape.ANY));
+                type.getTypeParameters().forEach(v -> open.put(v, variableShape(v)));
             }
             return open;
+        }
+
+        /** In `T extends @NonNull U`, even inferring a nullable U cannot make T nullable. */
+        private Shape variableShape(TypeParameterElement variable) {
+            if (variable.asType() instanceof TypeVariable type && type.getUpperBound() instanceof TypeVariable
+                    && ClassfileTypes.bounds(variable, types).stream().anyMatch(NullChecker::nonNullAnnotated)) {
+                return Shape.NONE;
+            }
+            return Shape.ANY;
         }
 
         /** A pipe's `sorted` without a comparator passes Comparator.naturalOrder(). */

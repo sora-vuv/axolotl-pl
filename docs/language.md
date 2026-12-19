@@ -220,6 +220,12 @@ declaration when the values are never null. Passing a value of an unbounded `T` 
 from a `Supplier<T>` lambda or wrapped in `Ok(x)` for a `Result<T, E>`; only uses that need a value that is not null,
 such as a call on it or a parameter of type `Object`, need a check or `T : Object`.
 
+When one type parameter bounds another, each has its own nullability.
+In `fn code<Id, Key : Id>(key: Key) -> Int = key.hashCode()`, `Id` can be
+`String?` and `Key` can be `String`. The key cannot be null. Writing
+`<Key : Id, Id>` has the same effect. Use `Key : Id?` if `Key` itself can
+be nullable, or `key: Key?` if only this parameter accepts null.
+
 The functions of a file whose type has parameters are static and cannot use them; they take their own. Axolotl has no
 bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of numbers is `List<Number>`, or generic,
 `fn sum<T : Number>(xs: List<T>)`; a type argument that is not known is `*`.

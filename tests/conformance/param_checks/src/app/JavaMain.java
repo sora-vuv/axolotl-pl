@@ -1,6 +1,8 @@
 package app;
 
+import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public final class JavaMain {
     public static void main(String[] args) {
@@ -22,6 +24,10 @@ public final class JavaMain {
         expectNull(() -> new Chunk.Ranked<String>(null));
         expectNull(() -> new Patch.Failure(null));
         expectNull(() -> new Patch.Wrapper(null));
+        expectNull(() -> Chunk.key(null));
+        expectNull(() -> Chunk.reverse(null));
+        expectNull(() -> new Chunk.Rows<>(List.of(Arrays.asList("a", null))));
+        System.out.println(Chunk.<String, @Nullable String>optional(null));
     }
 
     private static void expectNull(Runnable call) {

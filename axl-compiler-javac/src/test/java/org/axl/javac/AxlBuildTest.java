@@ -19,6 +19,59 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void dependentBoundsKeepNullOutOfInferredArguments(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Path api = Files.writeString(src.resolve("Catalog.axl"), """
+                package app
+                import java.util.List
+
+                data class Entry<Id, Key : Id>(val key: Key)
+                data class Item<Key : Id, Id>(val key: Key)
+                data class Matrix<Id, Key : Id>(val keys: List<List<Key>>)
+                class Cache<Id>(val fallback: Id) {
+                    fn code<Key : Id>(key: Key) -> Int = key.hashCode()
+                }
+                interface Index<Id> {
+                    fn find<Key : Id>(key: Key) -> Int
+                    fn code<Key : Id>(key: Key) -> Int = key.hashCode()
+                }
+                fn code<Id, Key : Id>(key: Key) -> Int = key.hashCode()
+                fn forward<Key : Id, Id>(key: Key) -> Int = key.hashCode()
+                fn chain<Id, Sub : Id, Key : Sub>(key: Key) -> Int = key.hashCode()
+                fn first<Id, Key : Id>(keys: List<Key>) -> Int = keys.getFirst().hashCode()
+                fn optional<Id, Key : Id?>(key: Key) -> Int = key?.hashCode() ?: 0
+                fn maybe<Id, Key : Id>(key: Key?) -> Int = key?.hashCode() ?: 0
+                """);
+        Path classes = tmp.resolve("api-classes");
+        AxlBuild.Result library = new AxlBuild(tmp.resolve("src"), tmp.resolve("api-java"), classes).run();
+        assertTrue(library.success(), () -> library.diagnostics().toString());
+        Files.writeString(src.resolve("Use.axl"), """
+                package app
+                import java.util.List
+
+                fn key(s: String?) -> Int = Catalog.code(s)
+                fn forward(s: String?) -> Int = Catalog.forward(s)
+                fn chain(s: String?) -> Int = Catalog.chain(s)
+                fn entry(s: String?) -> Int = Catalog.Entry(s).hashCode()
+                fn item(s: String?) -> Int = Catalog.Item(s).hashCode()
+                fn cache(c: Catalog.Cache<String?>, s: String?) -> Int = c.code(s)
+                fn index(i: Catalog.Index<String?>, s: String?) -> Int = i.find(s)
+                fn defaultMethod(i: Catalog.Index<String?>, s: String?) -> Int = i.code(s)
+                fn first(xs: List<String?>) -> Int = Catalog.first(xs)
+                fn matrix(xs: List<List<String?>>) -> Int = Catalog.Matrix(xs).keys().size()
+                fn absent() -> Int = Catalog.code(null)
+                fn checked(s: String?) -> Int = if (s == null) 0 else Catalog.code(s)
+                fn optional(s: String?) -> Int = Catalog.optional(s)
+                fn maybe(s: String?) -> Int = Catalog.maybe(s)
+                fn safe(s: String) -> Int = Catalog.code<String?, String>(s)
+                """);
+        Integer[] lines = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+        assertNullabilityErrors(tmp, List.of(), lines);
+        Files.move(api, tmp.resolve("Catalog.axl"));
+        assertNullabilityErrors(tmp, List.of(classes), lines);
+    }
+
+    @Test
     void objectTargetsKeepNullableElementsWhenCopying(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Copies.axl"), """

@@ -1006,6 +1006,10 @@ final class Messages {
         if (message.startsWith("[NullAway] ")) {
             return nullAway(message, text, javaLines, javaLine, javaColumn, axlText);
         }
+        // Both checks can report the same literal for a parameter with an explicit @NonNull bound.
+        if (message.startsWith("[NullArgumentForNonNullParameter] ")) {
+            return nullArgument(text, javaLines);
+        }
         if (message.startsWith("annotation @axl.lang.Throws is missing a default value")) {
             Matcher classes = THROWS_CLASSES.matcher(axlText);
             return new Translated(ErrorCode.JAVAC, "`@Throws` takes one array of classes: write `@Throws({ "
@@ -1166,10 +1170,7 @@ final class Messages {
                         + "needs `?`" + written);
             }
             if (value.equals("null")) {
-                String parameter = parameterGivenNull(text, javaLines);
-                return new Translated(ErrorCode.NULLABLE_DEREFERENCE, parameter == null
-                        ? "`null` is passed where null is not accepted; make the type nullable with `?`"
-                        : "`null` is passed for `" + parameter + "`, which does not accept null; make its type nullable with `?`");
+                return nullArgument(text, javaLines);
             }
             boolean name = IDENTIFIER.matcher(value).matches() && !GENERATED.matcher(value).find();
             // `a ?: b` and `a?.b()` are passed as the values of `Nulls.or` and `Nulls.map`.
@@ -2710,6 +2711,13 @@ final class Messages {
         }
         String list = "turn it into a list with `List.of(" + (name == null ? "..." : name) + ")`";
         return found + (primitive ? "read its `length`" : list + ", or read its `length`");
+    }
+
+    private static Translated nullArgument(String text, String[] javaLines) {
+        String parameter = parameterGivenNull(text, javaLines);
+        return new Translated(ErrorCode.NULLABLE_DEREFERENCE, parameter == null
+                ? "`null` is passed where null is not accepted; make the type nullable with `?`"
+                : "`null` is passed for `" + parameter + "`, which does not accept null; make its type nullable with `?`");
     }
 
     /** `name` of `P(null)`: the parameter that the call `null` is passed to declares. */

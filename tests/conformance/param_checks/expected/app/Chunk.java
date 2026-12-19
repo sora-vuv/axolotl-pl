@@ -78,6 +78,24 @@ import java.util.List;
             return new Ranked<>(value);
         }
     }
+    public record Rows<Id extends @Nullable Object, Key extends @org.jspecify.annotations.NonNull Id>(List<List<Key>> keys) {
+        private static final class Checks$Rows {
+            static final Nulls.Check keys = Nulls.collectionOf(Nulls.collectionOf(Nulls.REQUIRED));
+        }
+        /** Creates the record, checking the values of its fields. */
+        public Rows {
+            Nulls.nested(keys, "keys", Checks$Rows.keys);
+        }
+        /**
+         * Returns a copy with {@code keys} set to the given value.
+         *
+         * @param keys the new value
+         * @return the copy
+         */
+        public Rows<Id, Key> withKeys(List<List<Key>> keys) {
+            return new Rows<>(keys);
+        }
+    }
     @SuppressWarnings("EffectivelyPrivate") private record Pair(String left, String right) {}
     public static int last(Chunk c) {
         Nulls.param(c, "c");
@@ -91,6 +109,17 @@ import java.util.List;
         Nulls.param(a, "a");
         Nulls.param(b, "b");
         return (a.compareTo(b) >= 0 ? a : b);
+    }
+    public static <Id extends @Nullable Object, Key extends @org.jspecify.annotations.NonNull Id> Key key(Key value) {
+        Nulls.param(value, "value");
+        return value;
+    }
+    public static <Key extends @org.jspecify.annotations.NonNull Id, Id extends @Nullable Object> Key reverse(Key value) {
+        Nulls.param(value, "value");
+        return value;
+    }
+    public static <Id extends @Nullable Object, Key extends @Nullable Id> Key optional(Key value) {
+        return value;
     }
     public static String joined(String a, @Nullable String b, long count, boolean flag, double ratio) {
         Nulls.param(a, "a");

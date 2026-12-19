@@ -1329,7 +1329,7 @@ class Generator(
             if (!Implementations.hasBody(method)) {
                 val rest = if (method.vararg) method.params.getLast().name else null
                 emitDoc(method.pos, List.of())
-                em.line(method.pos.line, annotations(method.annotations) + typeParams(method.typeParams) + resultType + " " +
+                em.line(method.pos.line, annotations(method.annotations) + typeParams(method.typeParams, iface.typeParams) + resultType + " " +
                     method.name + "(" + parameters(method.params, method.pos.line, Set.of(), rest) + ")" +
                     throwsClause(declaredThrows(method.annotations)) + ";")
             }
@@ -1351,9 +1351,11 @@ class Generator(
         val outerVariables = nullableVariables
         val outerMembers = memberTypes
         val outerSupertypes = currentSupertypes
+        val outerTypeParams = currentTypeParams
         overridden = Implementations.overridable(file, options.siblings, iface.supertypes)
         requiredMethods = Implementations.requiredMethods(file, options.siblings, options.classes, iface.supertypes)
         currentSupertypes = iface.supertypes
+        currentTypeParams = iface.typeParams
         currentMethods = iface.methods
         val values = ArrayList<Expr.Param>(iface.members)
         for (inherited in Implementations.requiredValues(file, options.siblings, iface.supertypes)) {
@@ -1373,6 +1375,7 @@ class Generator(
         interfaceValues = List.of()
         inInterface = false
         currentSupertypes = outerSupertypes
+        currentTypeParams = outerTypeParams
         currentMethods = outerMethods
         memberTypes = outerMembers
         overridden = outerOverridden
@@ -1495,8 +1498,9 @@ class Generator(
         val safeVarargs = if (safe) "@SafeVarargs " else ""
         val fixed = if (safe && !isStatic && !f.isPrivate) "final " else ""
         emitDoc(f.pos, List.of())
-        em.line(f.pos.line, override + annotations(f.annotations) + safeVarargs + modifier + fixed + typeParams(f.typeParams) +
-            resultType + " " + f.name + "(" + params + ")" + referenceThrowsOf(f, overrides) + " {")
+        val generics = typeParams(f.typeParams, if (isStatic) List.of() else currentTypeParams)
+        em.line(f.pos.line, override + annotations(f.annotations) + safeVarargs + modifier + fixed + generics + resultType +
+            " " + f.name + "(" + params + ")" + referenceThrowsOf(f, overrides) + " {")
         returnType = if (declaredReturn == null) null else nullableType(declaredReturn)
         resultTypeRef = declaredReturn
         localTypes.clear()
@@ -1731,12 +1735,12 @@ class Generator(
         return (element.args |> allMatch { a -> a.name == TypeRef.ANY }) && !variables.contains(element.name)
     }
 
-    /** {@code T} and {@code U : T?} may be null; {@code T : Comparable<T>} is not, as Java's null-marked {@code T extends Comparable<T>}. */
+    /** Only the variable's own bound matters. In {@code <T, U : T>} a T can be null and a U cannot. */
     private fn nullableVariablesOf(typeParams: List<Decl.TypeParam>, outer: Set<String>) -> Set<String> {
         val result = HashSet<String>(outer)
         for (p in typeParams) {
             val bound = p.bound
-            if (bound == null || bound.nullable || (bound.args.isEmpty() && result.contains(bound.name))) {
+            if (bound == null || bound.nullable) {
                 result.add(p.name)
             }
         }
@@ -6871,27 +6875,35 @@ private fn wildcardArgs(args: List<TypeRef>, bounds: List<String>) -> List<TypeR
 }
 
 /** {@code <T extends @Nullable Object, K extends Comparable<K>>} before a result type, or nothing. */
-private fn typeParams(params: List<Decl.TypeParam>) -> String {
-    val list = typeParamList(params)
+private fn typeParams(params: List<Decl.TypeParam>, outer: List<Decl.TypeParam>) -> String {
+    val list = typeParamList(params, outer)
     return if (list.isEmpty()) "" else list + " "
 }
 
 /** A type parameter without a bound stands for any type, null included, as `T extends @Nullable Object`. */
-private fn typeParamList(params: List<Decl.TypeParam>) -> String {
+private fn typeParamList(params: List<Decl.TypeParam>) -> String = typeParamList(params, List.of())
+
+private fn typeParamList(params: List<Decl.TypeParam>, outer: List<Decl.TypeParam>) -> String {
     if (params.isEmpty()) {
         return ""
     }
-    val texts = params |> map { p -> p.name + boundText(p.bound) }
+    val texts = params |> map { p -> p.name + boundText(p.bound, params, outer) }
     return "<" + String.join(", ", texts) + ">"
 }
 
 /** `T : Object` is Java's plain `T`, which in null-marked code takes no null; Error Prone flags `extends Object`. */
-private fn boundText(bound: TypeRef?) -> String {
+private fn boundText(bound: TypeRef?, params: List<Decl.TypeParam>, outer: List<Decl.TypeParam>) -> String {
     if (bound == null) {
         return " extends @Nullable Object"
     }
     if (bound.name == "Object" && !bound.nullable) {
         return ""
+    }
+    // A bare Java type variable takes the nullness of its argument, even in a @NullMarked scope.
+    // Qualify the annotation since an application can have its own class named NonNull.
+    if (!bound.nullable && bound.args.isEmpty() && ((params |> anyMatch { p -> p.name == bound.name }) ||
+        (outer |> anyMatch { p -> p.name == bound.name }))) {
+        return " extends @org.jspecify.annotations.NonNull " + javaType(bound)
     }
     return " extends " + javaType(bound)
 }

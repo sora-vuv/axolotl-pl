@@ -1257,7 +1257,7 @@ import org.axl.compiler.check.Whens;
             if (!Implementations.hasBody(method)) {
                 final var rest = (method.vararg() ? method.params().getLast().name() : null);
                 emitDoc(method.pos(), List.of());
-                em.line(method.pos().line(), annotations(method.annotations()) + typeParams(method.typeParams()) + resultType + " " +
+                em.line(method.pos().line(), annotations(method.annotations()) + typeParams(method.typeParams(), iface.typeParams()) + resultType + " " +
                         method.name() +
                         "(" +
                         parameters(method.params(), method.pos().line(), Set.of(), rest) +
@@ -1282,9 +1282,11 @@ import org.axl.compiler.check.Whens;
         final var outerVariables = nullableVariables;
         final var outerMembers = memberTypes;
         final var outerSupertypes = currentSupertypes;
+        final var outerTypeParams = currentTypeParams;
         overridden = Implementations.overridable(file, options.siblings(), iface.supertypes());
         requiredMethods = Implementations.requiredMethods(file, options.siblings(), options.classes(), iface.supertypes());
         currentSupertypes = iface.supertypes();
+        currentTypeParams = iface.typeParams();
         currentMethods = iface.methods();
         final var values = new ArrayList<Expr.Param>(iface.members());
         for (final var inherited : Implementations.requiredValues(file, options.siblings(), iface.supertypes())) {
@@ -1304,6 +1306,7 @@ import org.axl.compiler.check.Whens;
         interfaceValues = List.of();
         inInterface = false;
         currentSupertypes = outerSupertypes;
+        currentTypeParams = outerTypeParams;
         currentMethods = outerMethods;
         memberTypes = outerMembers;
         overridden = outerOverridden;
@@ -1416,8 +1419,8 @@ import org.axl.compiler.check.Whens;
         final var safeVarargs = (safe ? "@SafeVarargs " : "");
         final var fixed = (safe && !isStatic && !f.isPrivate() ? "final " : "");
         emitDoc(f.pos(), List.of());
-        em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + typeParams(f.typeParams()) +
-                resultType +
+        final var generics = typeParams(f.typeParams(), (isStatic ? List.of() : currentTypeParams));
+        em.line(f.pos().line(), override + annotations(f.annotations()) + safeVarargs + modifier + fixed + generics + resultType +
                 " " +
                 f.name() +
                 "(" +
@@ -1645,12 +1648,12 @@ import org.axl.compiler.check.Whens;
         }
         return (element.args().stream().allMatch(a -> a.name().equals(TypeRef.ANY))) && !variables.contains(element.name());
     }
-    /** {@code T} and {@code U : T?} may be null; {@code T : Comparable<T>} is not, as Java's null-marked {@code T extends Comparable<T>}. */
+    /** Only the variable's own bound matters. In {@code <T, U : T>} a T can be null and a U cannot. */
     private Set<String> nullableVariablesOf(List<Decl.TypeParam> typeParams, Set<String> outer) {
         final var result = new HashSet<String>(outer);
         for (final var p : typeParams) {
             final var bound = p.bound();
-            if (bound == null || bound.nullable() || (bound.args().isEmpty() && result.contains(bound.name()))) {
+            if (bound == null || bound.nullable()) {
                 result.add(p.name());
             }
         }
@@ -6780,25 +6783,32 @@ import org.axl.compiler.check.Whens;
         return result;
     }
     /** {@code <T extends @Nullable Object, K extends Comparable<K>>} before a result type, or nothing. */
-    private static String typeParams(List<Decl.TypeParam> params) {
-        final var list = typeParamList(params);
+    private static String typeParams(List<Decl.TypeParam> params, List<Decl.TypeParam> outer) {
+        final var list = typeParamList(params, outer);
         return (list.isEmpty() ? "" : list + " ");
     }
     /** A type parameter without a bound stands for any type, null included, as `T extends @Nullable Object`. */
     private static String typeParamList(List<Decl.TypeParam> params) {
+        return typeParamList(params, List.of());
+    }
+    private static String typeParamList(List<Decl.TypeParam> params, List<Decl.TypeParam> outer) {
         if (params.isEmpty()) {
             return "";
         }
-        final var texts = params.stream().map(Nulls.asGiven(p -> p.name() + boundText(p.bound()))).toList();
+        final var texts = params.stream().map(Nulls.asGiven(p -> p.name() + boundText(p.bound(), params, outer))).toList();
         return "<" + String.join(", ", texts) + ">";
     }
     /** `T : Object` is Java's plain `T`, which in null-marked code takes no null; Error Prone flags `extends Object`. */
-    private static String boundText(@Nullable TypeRef bound) {
+    private static String boundText(@Nullable TypeRef bound, List<Decl.TypeParam> params, List<Decl.TypeParam> outer) {
         if (bound == null) {
             return " extends @Nullable Object";
         }
         if (bound.name().equals("Object") && !bound.nullable()) {
             return "";
+        }
+        if (!bound.nullable() && bound.args().isEmpty() && ((params.stream().anyMatch(p -> p.name().equals(bound.name()))) ||
+                (outer.stream().anyMatch(p -> p.name().equals(bound.name()))))) {
+            return " extends @org.jspecify.annotations.NonNull " + javaType(bound);
         }
         return " extends " + javaType(bound);
     }
