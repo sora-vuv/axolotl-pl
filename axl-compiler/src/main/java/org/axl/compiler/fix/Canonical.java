@@ -3,17 +3,48 @@ package org.axl.compiler.fix;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Java code reduced to what it means when `Objects.equals(a, b)` and `a.equals(b)` are the same comparison: the tokens
- * without white space and comments, with the first spelled as the second.
- */
+/** Java tokens used to check which calls an automatic rewrite preserves. */
 final class Canonical {
 
     private Canonical() {}
 
-    /** parenthesized: the first argument of `Objects.equals` gets parentheses when it is more than one token. */
-    static String of(String java, boolean parenthesized) {
-        return String.join(" ", spelled(tokens(java), parenthesized));
+    /**
+     * The generator qualifies an imported `Objects.equals`. A parameter, local or field named `Objects` or `java` could
+     * change what that means. Inherited fields can shadow the import too. In doubt, leave the decision to javac.
+     */
+    static boolean canQualify(String java) {
+        List<String> tokens = tokens(java);
+        boolean imported = false;
+        for (int i = 0; i < tokens.size(); i++) {
+            if (matches(tokens, i, "import", "java", ".", "util", ".", "Objects", ";")) {
+                imported = true;
+                i += 6;
+            } else if (tokens.get(i).equals("extends") || tokens.get(i).equals("implements")
+                    || (tokens.get(i).equals("Objects") || tokens.get(i).equals("java")) && !matches(tokens, i + 1, ".")) {
+                return false;
+            }
+        }
+        return imported;
+    }
+
+    /**
+     * Ignore only the package on the same static call. Switching to `a.equals(b)` can select an overload and calls
+     * `equals` even on identical references. Switching the other way can skip the call.
+     */
+    static List<String> calls(String java, boolean canQualify) {
+        List<String> tokens = tokens(java);
+        if (!canQualify) {
+            return tokens;
+        }
+        List<String> result = new ArrayList<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            if ((i == 0 || !tokens.get(i - 1).equals("."))
+                    && matches(tokens, i, "java", ".", "util", ".", "Objects", ".", "equals", "(")) {
+                i += 4;
+            }
+            result.add(tokens.get(i));
+        }
+        return result;
     }
 
     static List<String> tokens(String java) {
@@ -50,6 +81,11 @@ final class Canonical {
             }
         }
         return tokens;
+    }
+
+    /** Only for calls whose receiver javac has established is a string or a boxed primitive. */
+    static List<String> values(String java, boolean parenthesized) {
+        return spelled(tokens(java), parenthesized);
     }
 
     private static List<String> spelled(List<String> tokens, boolean parenthesized) {

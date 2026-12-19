@@ -21,7 +21,7 @@ What it rewrites:
 
 | Before | After | Where |
 |---|---|---|
-| `a.equals(b)`, `!a.equals(b)` | `a == b`, `a != b` | where `==` compares values for those types |
+| `a.equals(b)`, `!a.equals(b)` | `a == b`, `a != b` | where `==` keeps the same comparison |
 | `Objects.equals(a, b)` | `a == b` | as above |
 | `p.x()` | `p.x` | a data class field, an interface `val` or a component of a Java record of the module's sources or of a class its files import, that the compiler reads as a field there, and `value` and `error` of `Ok` and `Err` in every module |
 | `for (i in a downTo b step s)` | the counting loop the warning shows | for simple decimal `Int` literals with a positive step, a distance and count that fit in `Int`, and a fresh counter name |
@@ -29,11 +29,13 @@ What it rewrites:
 | `Box<>(x)` | `Box(x)` | where the Java stays the same; not for an anonymous `Foo<>() {}` |
 
 Like the [formatter](fmt.md), `axl fix` checks every file. It translates the module with the rewrites and compares the
-Java with what the code generated before: the Java must be the same, or differ only where `==` calls `equals` another
-way (`a.equals(b)` or `Objects.equals(a, b)`, as the compiler writes it), or, for a loop, in the lines of the loop. A
-rewrite that changes anything else is not made. If the rewrites of a file do not hold together, or the code has errors,
-the file is left unchanged and `axl` says why. Comments and layout stay; a call that is split over lines or has a
-comment inside is left alone. The same goes for the header of a counting loop.
+Java with what the code generated before. A comparison must keep the same call. The compiler can qualify an imported
+`Objects.equals` with `java.util.`. Where javac identifies a string or boxed primitive, the check also allows a switch
+between `a.equals(b)` and `Objects.equals(a, b)` if the operands stay the same. For this check javac reads both the
+translated and handwritten Java sources of the module. If a superclass is missing or javac reports an error, changes
+that need this check are left out. For a counting loop the lines of the loop can change. If the rewrites of a file
+do not hold together, or the code has errors, the file is left unchanged and `axl` says why. Comments and layout
+stay. A call that is split over lines or has a comment inside is left alone. The same goes for the header of a counting loop.
 
 When a bound or step can change, `axl fix` leaves the loop in place. The warning describes how to migrate it.
 For example, if the body of `for (i in items.size() downTo 1)` removes items, take the size once before the loop.
@@ -58,6 +60,8 @@ the parentheses and any comments inside them stay in place.
 
 What stays is listed with its reason in the terms of the code (`--explain` also lists calls of a method named like a field):
 
+- `Objects.equals(a, b)` where `a == b` would call `a.equals(b)` on a user-defined type. The latter can select a
+  different overload and calls `equals` even when both operands refer to the same object.
 - a comparison where the compiler knows the type of neither side (such as the result of `Collections.unmodifiableList(xs)`),
   with an enum constant, with `null`, or of floating point numbers, where `==` would not be `equals`;
 - `p.x()` where `x` is a method, or where the compiler does not read `p.x` as the field;

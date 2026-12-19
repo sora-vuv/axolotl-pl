@@ -34,13 +34,17 @@ class FixTest {
             """;
 
     private static List<Fix.FileResult> fix(Path tmp, Set<Integer> targets, String... files) throws IOException {
+        return fix(tmp, targets, Options.DEFAULT, files);
+    }
+
+    private static List<Fix.FileResult> fix(Path tmp, Set<Integer> targets, Options options, String... files) throws IOException {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         List<Translation.Input> inputs = new ArrayList<>();
         for (int i = 0; i < files.length; i += 2) {
             Files.writeString(src.resolve(files[i]), files[i + 1]);
             inputs.add(new Translation.Input("app/" + files[i], "app/" + files[i], files[i + 1]));
         }
-        var settings = new Fix.Settings(List.of(), List.of(tmp.resolve("src")), Options.DEFAULT, true, List.of());
+        var settings = new Fix.Settings(List.of(), List.of(tmp.resolve("src")), options, true, List.of());
         return Fix.run(inputs, targets, settings, Files.createDirectories(tmp.resolve("work")));
     }
 
@@ -212,6 +216,168 @@ class FixTest {
         assertEquals("`==` would not call `equals` there: the compiler does not know the types of `k` and `v`", result.refused().get(1).reason());
         assertEquals("the compiler does not read `xs.size` as a field there: `size` is not a field of the type of `xs`, or the "
                 + "compiler does not know that type", result.refused().get(2).reason());
+    }
+
+    @Test
+    void preservesOverloadsAndTheIdentityShortcutOfObjectsEquals(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                import java.util.Objects
+
+                class Label(val text: String) {
+                    fn hashCode() -> Int = text.hashCode()
+                    fn equals(other: Object?) -> Boolean = other is Label && text == other.text
+                    fn equals(other: Label) -> Boolean = text.equalsIgnoreCase(other.text)
+                }
+
+                class Counted {
+                    fn hashCode() -> Int = 0
+                    fn equals(other: Object?) -> Boolean {
+                        println("called")
+                        return other is Counted
+                    }
+                }
+
+                fn f(a: Label, b: Label, x: Label?, c: Counted, d: Counted, s: String, t: String, item: Item) {
+                    println(Objects.equals(a, b) && a.equals(b)) // the two calls can disagree
+                    println(!java.util.Objects.equals(a, b))
+                    println(Objects.equals(c, d))
+                    println(Objects.equals(x, b))
+                    println(Objects.equals(x /* keep */, b))
+                    println(Objects.equals(s, t))
+                    println(Objects.equals(a, b) && item.name().equals(s))
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertNull(result.failure());
+        assertEquals(main.replace("a.equals(b)", "a == b")
+                .replace("Objects.equals(x, b)", "x == b")
+                .replace("Objects.equals(s, t)", "s == t")
+                .replace("item.name().equals(s)", "item.name == s"), result.text());
+        assertEquals(Map.of(Rewrites.Kind.EQUALS, 2, Rewrites.Kind.OBJECTS, 2, Rewrites.Kind.READ, 1), result.applied());
+        assertEquals(4, result.refused().size());
+        assertEquals(0, fix(tmp, result.text()).get(1).count());
+    }
+
+    @Test
+    void leavesAnImportedNameShadowedByAParameterAlone(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                import java.util.Objects
+
+                class Contrary {
+                    fn equals(a: String?, b: String) -> Boolean = false
+                }
+
+                fn f(Objects: Contrary, a: String?, b: String) -> Boolean = Objects.equals(a, b)
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(1, result.refused().size());
+    }
+
+    @Test
+    void distinguishesAnInheritedFieldFromTheImportedType(@TempDir Path tmp) throws Exception {
+        checkInheritedField(tmp, "src/app");
+        checkInheritedField(tmp.resolve("flat"), "src");
+    }
+
+    private static void checkInheritedField(Path tmp, String directory) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve(directory));
+        Files.writeString(src.resolve("Parent.java"), """
+                package app;
+                public class Parent {
+                    public static final Contrary Objects = new Contrary();
+                    public static class Contrary {
+                        public boolean equals(Object a, Object b) { return false; }
+                    }
+                }
+                """);
+        String main = """
+                package app
+
+                import java.util.Objects
+
+                class Child : Parent() {
+                    fn f(a: String?, b: String) -> Boolean = Objects.equals(a, b)
+                }
+
+                fn safe(a: String?, b: String) -> Boolean = Objects.equals(a, b)
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main.replace("fn safe(a: String?, b: String) -> Boolean = Objects.equals(a, b)",
+                "fn safe(a: String?, b: String) -> Boolean = a == b"), result.text());
+        assertEquals(1, result.refused().size());
+    }
+
+    @Test
+    void followsAJavaSuperclassToAFieldInAnotherAxolotlFile(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Bridge.java"), "package app; public class Bridge extends Parent {}");
+        String parent = """
+                package app
+
+                class Parent {
+                    val Objects: Contrary = Contrary()
+                }
+
+                class Contrary {
+                    fn equals(a: String?, b: String) -> Boolean = false
+                }
+                """;
+        String main = """
+                package app
+
+                import java.util.Objects
+
+                class Child : Bridge() {
+                    fn f(a: String?, b: String) -> Boolean = Objects.equals(a, b)
+                }
+
+                fn safe(a: String?, b: String) -> Boolean = Objects.equals(a, b)
+                """;
+        Fix.FileResult result = fix(tmp, Set.of(1), Options.DEFAULT.withAllOpen(List.of("app.Parent")),
+                "Parent.axl", parent, "Main.axl", main).get(1);
+        assertEquals(main.replace("fn safe(a: String?, b: String) -> Boolean = Objects.equals(a, b)",
+                "fn safe(a: String?, b: String) -> Boolean = a == b"), result.text());
+        assertEquals(1, result.refused().size());
+    }
+
+    @Test
+    void doesNotRelyOnARecoveredBindingWithAMissingSuperclass(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                import java.util.Objects
+
+                class Child : Missing() {
+                    fn f(a: String?, b: String) -> Boolean = Objects.equals(a, b)
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(1, result.refused().size());
+    }
+
+    @Test
+    void doesNotTurnBoxingAndArrayIdentityIntoOtherComparisons(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                import java.util.Objects
+
+                fn f(n: Int, m: Long, x: Double, y: Double, a: ByteArray, b: ByteArray) {
+                    println(Objects.equals(n, m))
+                    println(Objects.equals(x, y))
+                    println(Objects.equals(a, b))
+                    println(java.util.Arrays.equals(a, b))
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(main, result.text());
+        assertEquals(3, result.refused().size());
     }
 
     @Test

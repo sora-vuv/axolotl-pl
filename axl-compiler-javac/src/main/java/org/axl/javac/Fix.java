@@ -102,11 +102,13 @@ public final class Fix {
 
     private final Settings settings;
     private final Path scratch;
+    private final List<Path> javaSources;
     private final Translating translating;
     private int round;
 
-    private Fix(Settings settings, Path scratch, Translating translating) {
+    private Fix(Settings settings, Path scratch, Translating translating) throws IOException {
         this.settings = settings;
+        this.javaSources = JavaRecords.sources(settings.sourceDirs());
         this.scratch = scratch;
         this.translating = translating;
     }
@@ -149,13 +151,14 @@ public final class Fix {
             refused.add(List.of());
             failures.add(null);
         }
-        Set<String> javaNames = JavaRecords.components(classpath(settings), settings.sourceDirs(), importedTypes(current));
+        Set<String> javaNames = JavaRecords.components(classpath(settings), settings.sourceDirs(), javaSources, importedTypes(current));
         List<Translator.Result> first = null;
         List<Translator.Result> before = identity(current, targets, applied);
         // Each accepted rewrite removes a deprecated form. An outer call or loop can hide one more at any depth.
         while (true) {
             before = before != null ? before : translate(current);
             first = first != null ? first : before;
+            ValueCalls beforeCalls = new ValueCalls(before, classpath(settings), javaSources);
             Set<String> readNames = readNames(current);
             readNames.addAll(javaNames);
             List<State> states = new ArrayList<>();
@@ -168,7 +171,7 @@ public final class Fix {
             boolean verified = true;
             for (int confirmation = 1; ; confirmation++) {
                 while (states.stream().anyMatch(s -> !s.pending.isEmpty())) {
-                    roundOf(states, current, before);
+                    roundOf(states, current, before, beforeCalls);
                 }
                 if (states.stream().allMatch(s -> s.accepted.isEmpty())) {
                     break;
@@ -177,13 +180,15 @@ public final class Fix {
                 // together, when one changes what the compiler knows about the code of another. The ones that do not hold
                 // are tried again with the others.
                 after = translate(withRewrites(states, current));
+                ValueCalls afterCalls = new ValueCalls(after, classpath(settings), javaSources);
                 boolean again = false;
                 for (int i = 0; i < count; i++) {
                     State state = states.get(i);
                     if (state.accepted.isEmpty()) {
                         continue;
                     }
-                    Verification.Verdict verdict = Verification.check(state.sitesOf(state.accepted), unit(before.get(i)), unit(after.get(i)));
+                    Verification.Verdict verdict = Verification.check(state.sitesOf(state.accepted), unit(before.get(i)),
+                            unit(after.get(i)), beforeCalls.in(i), afterCalls.in(i));
                     if (verdict.passed()) {
                         continue;
                     }
@@ -270,8 +275,8 @@ public final class Fix {
     }
 
     /** One translation of the module, with one group of rewrites tested per file, or several that touch other lines. */
-    private void roundOf(List<State> states, List<Translation.Input> originals, List<Translator.Result> before)
-            throws IOException {
+    private void roundOf(List<State> states, List<Translation.Input> originals, List<Translator.Result> before,
+                         ValueCalls beforeCalls) throws IOException {
         Map<Integer, List<List<Integer>>> chosen = new LinkedHashMap<>();
         List<Translation.Input> texts = new ArrayList<>();
         for (int i = 0; i < states.size(); i++) {
@@ -285,11 +290,15 @@ public final class Fix {
             texts.add(new Translation.Input(originals.get(i).sourcePath(), originals.get(i).displayPath(), state.rewritten(tested)));
         }
         List<Translator.Result> after = translate(texts);
+        ValueCalls afterCalls = new ValueCalls(after, classpath(settings), javaSources);
         for (var entry : chosen.entrySet()) {
             State state = states.get(entry.getKey());
             Set<Integer> tested = new TreeSet<>(state.accepted);
             entry.getValue().forEach(tested::addAll);
-            judge(state, entry.getValue(), tested, unit(before.get(entry.getKey())), after.get(entry.getKey()));
+            int i = entry.getKey();
+            Verification.Verdict verdict = Verification.check(state.sitesOf(tested), unit(before.get(i)), unit(after.get(i)),
+                    beforeCalls.in(i), afterCalls.in(i));
+            judge(state, entry.getValue(), tested, verdict, after.get(i));
         }
     }
 
@@ -318,11 +327,9 @@ public final class Fix {
         return lines;
     }
 
-    private void judge(State state, List<List<Integer>> groups, Set<Integer> tested, Verification.Unit before,
+    private void judge(State state, List<List<Integer>> groups, Set<Integer> tested, Verification.Verdict verdict,
                        Translator.Result afterResult) {
-        Verification.Unit after = unit(afterResult);
         List<Integer> order = tested.stream().sorted().toList();
-        Verification.Verdict verdict = Verification.check(state.sitesOf(tested), before, after);
         Map<Integer, String> blamed = new LinkedHashMap<>();
         verdict.blamed().forEach((position, reason) -> blamed.put(order.get(position),
                 explained(state, tested, order.get(position), afterResult.unit(), reason)));

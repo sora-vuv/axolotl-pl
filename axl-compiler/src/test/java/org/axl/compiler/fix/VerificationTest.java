@@ -136,10 +136,13 @@ class VerificationTest {
     @Test
     void judgesHunksOfTheSameSiteTogether() {
         List<Rewrites.Site> sites = List.of(new Rewrites.Site(Rewrites.Kind.OBJECTS, "", 1, 1, 0, 0, 1, 3, 1, 0, List.of()));
-        LineMap map = new LineMap("app/Main.axl", new int[] {1, 2, 3});
-        Verification.Unit before = new Verification.Unit("x = a.equals(\nb)\nz", map, List.of());
-        Verification.Unit after = new Verification.Unit("x = java.util.Objects.equals(a,\nb)\nz", map, List.of());
+        LineMap map = new LineMap("app/Main.axl", new int[] {1, 1, 2, 3});
+        String head = "import java.util.Objects;\n";
+        Verification.Unit before = new Verification.Unit(head + "x = Objects.equals(a,\nb)\nz", map, List.of());
+        Verification.Unit after = new Verification.Unit(head + "x = java.util.Objects.equals(a,\nb)\nz", map, List.of());
         assertTrue(Verification.check(sites, before, after).passed());
+        Verification.Unit instance = new Verification.Unit(head + "x = a.equals(\nb)\nz", map, List.of());
+        assertFalse(Verification.check(sites, instance, after).passed());
     }
 
     @Test

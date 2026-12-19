@@ -9,12 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.IntPredicate;
 import org.axl.compiler.AxlDiagnostic;
 import org.axl.compiler.LineMap;
 
 /**
  * Decides whether a file keeps its meaning under some rewrites by what the compiler makes of the two: the Java of the
- * rewritten file must be the Java of the file, except where a comparison now calls `equals` another way, and where a counting
+ * rewritten file must be the Java of the file, except where a comparison keeps its meaning and where a counting
  * loop was rewritten. Whatever else differs is blamed on the rewrites whose lines it is generated for, or on none, when the
  * rewrites do not explain it.
  */
@@ -53,12 +54,17 @@ public final class Verification {
      * @param before the translation of the file as it was
      */
     public static Verdict check(List<Rewrites.Site> tested, Unit before, Unit after) {
+        return check(tested, before, after, line -> false, line -> false);
+    }
+
+    /** The predicates test a Java line for calls to `Objects.equals` or a string or boxed primitive's `equals`. */
+    public static Verdict check(List<Rewrites.Site> tested, Unit before, Unit after, IntPredicate oldCalls, IntPredicate newCalls) {
         Verification verification = new Verification(tested);
-        verification.compare(before, after);
+        verification.compare(before, after, oldCalls, newCalls);
         return new Verdict(verification.blamed, verification.ambiguous, verification.unexplained);
     }
 
-    private void compare(Unit before, Unit after) {
+    private void compare(Unit before, Unit after, IntPredicate oldCalls, IntPredicate newCalls) {
         compareDiagnostics(before, after);
         if (after.java() == null) {
             if (blamed.isEmpty() && unexplained == null) {
@@ -73,6 +79,8 @@ public final class Verification {
             unexplain("the compiler translates the file differently in too many places");
             return;
         }
+        boolean canQualify = tested.stream().anyMatch(site -> site.kind() == Rewrites.Kind.OBJECTS)
+                && Canonical.canQualify(before.java());
         // Hunks that share a site are judged together.
         List<Set<Integer>> clusterSites = new ArrayList<>();
         List<List<int[]>> clusterHunks = new ArrayList<>();
@@ -102,7 +110,7 @@ public final class Verification {
                 was.addAll(Arrays.asList(old).subList(Math.max(0, hunk[0] - CONTEXT_LINES), Math.min(old.length, hunk[1] + CONTEXT_LINES)));
                 is.addAll(Arrays.asList(now).subList(Math.max(0, hunk[2] - CONTEXT_LINES), Math.min(now.length, hunk[3] + CONTEXT_LINES)));
             }
-            if (!holds(clusterSites.get(c), was, is)) {
+            if (!holds(clusterSites.get(c), was, is, canQualify, clusterHunks.get(c), oldCalls, newCalls)) {
                 blame(clusterSites.get(c), was, is);
             }
         }
@@ -166,7 +174,8 @@ public final class Verification {
     }
 
     /** Whether the change of the Java is what the rewrites of those sites mean. */
-    private boolean holds(Set<Integer> sites, List<String> was, List<String> is) {
+    private boolean holds(Set<Integer> sites, List<String> was, List<String> is, boolean canQualify,
+                          List<int[]> hunks, IntPredicate oldCalls, IntPredicate newCalls) {
         Set<Rewrites.Kind> kinds = new LinkedHashSet<>();
         sites.forEach(s -> kinds.add(tested.get(s).kind()));
         if (kinds.equals(Set.of(Rewrites.Kind.COUNT))) {
@@ -175,12 +184,29 @@ public final class Verification {
         if (kinds.contains(Rewrites.Kind.COUNT)) {
             return false;
         }
+        String before = String.join("\n", was);
+        String after = String.join("\n", is);
+        if (Canonical.calls(before, canQualify).equals(Canonical.calls(after, canQualify))) {
+            return true;
+        }
+        if (!kinds.contains(Rewrites.Kind.OBJECTS) && !kinds.contains(Rewrites.Kind.EQUALS)) {
+            return false;
+        }
         for (boolean parenthesized : new boolean[] {false, true}) {
-            if (Canonical.of(String.join("\n", was), parenthesized).equals(Canonical.of(String.join("\n", is), parenthesized))) {
-                return true;
+            if (Canonical.values(before, parenthesized).equals(Canonical.values(after, parenthesized))) {
+                return hunks.stream().allMatch(h -> knownCalls(h[0], h[1], oldCalls) && knownCalls(h[2], h[3], newCalls));
             }
         }
         return false;
+    }
+
+    private static boolean knownCalls(int from, int to, IntPredicate known) {
+        for (int i = from; i < to; i++) {
+            if (!known.test(i + 1)) {
+                return false;
+            }
+        }
+        return from < to;
     }
 
     /** Why a rewrite does not hold, where nothing says more; the code the compiler generates is not quoted. */

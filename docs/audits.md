@@ -6063,3 +6063,33 @@ calculation before and after fixing. Every second `fix --check` was clean.
 The 56 selected IntelliJ tests passed. The migration example in
 the guide removed all three items in an installed CLI run. MkDocs
 built in strict mode.
+
+## Round 176: keep equality dispatch when applying fixes
+
+A class had both `equals(Object?)` and `equals(Label)`. Changing
+`Objects.equals(a, b)` to `a == b` selected the second method and
+changed the program's answer from false to true. The static helper can
+also skip an observable call when both operands are the same object.
+
+The verifier now keeps the call form in its comparison of generated
+Java. To accept a change of form for strings and boxed primitives, or
+to establish that the short name refers to the JDK helper, it asks
+javac to resolve the calls. That analysis runs only on demand and is
+shared by files in a translation. It costs an extra analysis of the
+module when needed. Missing units or attribution errors leave those
+changes out. Rewrites producing identical Java still work.
+
+Claude Code was unavailable. The direct Astra advisor found that
+partial attribution could miss an inherited field named `Objects`.
+The first version changed false to true both for a Java parent outside
+its package directory and for an Axolotl parent behind a Java subclass.
+Using the module's translated units and all its Java sources together
+fixed both cases. Astra approved the revision.
+
+All 175 selected Gradle tests passed. The installed CLI kept the five
+counterexamples unchanged. On a mixed input it applied seven edits and
+preserved all 221 bytes of output. A two-file example with nested loops
+kept the overloaded comparison in place, changed both loops and two
+other comparisons, and printed the same 16 lines. Each final
+`fix --check` was clean.
+MkDocs built in strict mode.
