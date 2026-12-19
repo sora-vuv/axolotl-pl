@@ -6093,3 +6093,17 @@ kept the overloaded comparison in place, changed both loops and two
 other comparisons, and printed the same 16 lines. Each final
 `fix --check` was clean.
 MkDocs built in strict mode.
+
+## Round 177: make the counting loop example self-contained
+
+The documentation test compiled the loop in the migration guide
+inside a function with no parameters. Both uses of `items` produced
+AXL100. The example now declares a function that takes a mutable list
+and removes entries starting at the end. The guide describes when the
+subtraction and the number of iterations fit in an `Int`.
+
+The `fix.md` case in `DocsExamplesTest` passed against the installed
+compiler. A Java caller checked the order of every removal and the
+final size for lists of 0, 1, 3 and 1,024 elements. MkDocs built in
+strict mode. Claude Code was unavailable. The direct Astra advisor
+approved the change and test evidence.

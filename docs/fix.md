@@ -38,14 +38,16 @@ do not hold together, or the code has errors, the file is left unchanged and `ax
 stay. A call that is split over lines or has a comment inside is left alone. The same goes for the header of a counting loop.
 
 When a bound or step can change, `axl fix` leaves the loop in place. The warning describes how to migrate it.
-For example, if the body of `for (i in items.size() downTo 1)` removes items, take the size once before the loop.
+For example, if `for (i in items.size() downTo 1)` removes entries from a mutable list, take the size once before the loop.
 The size is non-negative, so this count fits in an `Int`.
 
 ```axl
-val size = items.size()
-for (j in 0 until size) {
-    val i = size - j
-    items.remove(i - 1)
+fn removeFromEnd(items: java.util.List<String>) {
+    val size = items.size()
+    for (j in 0 until size) {
+        val i = size - j
+        items.remove(i - 1)
+    }
 }
 ```
 
