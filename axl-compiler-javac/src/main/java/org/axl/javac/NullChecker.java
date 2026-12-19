@@ -15,11 +15,14 @@ import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ContinueTree;
 import com.sun.source.tree.DeconstructionPatternTree;
 import com.sun.source.tree.DefaultCaseLabelTree;
+import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
 import com.sun.source.tree.InstanceOfTree;
+import com.sun.source.tree.LabeledStatementTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberReferenceTree;
@@ -75,6 +78,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
@@ -1557,6 +1561,9 @@ final class NullChecker implements TaskListener {
                     result = result == null ? state : merged(result, state);
                 }
             }
+            if (result == null && getCurrentPath().getLeaf() instanceof SwitchTree tree) {
+                noFallThrough.add(tree);
+            }
             state = result == null ? entry : result;
             return null;
         }
@@ -1566,13 +1573,106 @@ final class NullChecker implements TaskListener {
                     .anyMatch(e -> e.getKind() == Tree.Kind.NULL_LITERAL);
         }
 
+        // A switch or a loop may have no ordinary exit, just like an if whose branches both return.
+        private final Set<StatementTree> noFallThrough = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        /** A statement after which control never continues. */
+        private boolean exits(StatementTree statement) {
+            if (statement instanceof LabeledStatementTree labeled) { return exits(labeled.getStatement()); }
+            if (noFallThrough.contains(statement)) { return true; }
+            if (statement instanceof BlockTree block) {
+                List<? extends StatementTree> statements = block.getStatements();
+                return !statements.isEmpty() && exits(statements.getLast());
+            }
+            if (statement instanceof IfTree ifTree) {
+                return ifTree.getElseStatement() != null && exits(ifTree.getThenStatement()) && exits(ifTree.getElseStatement());
+            }
+            return statement instanceof ReturnTree || statement instanceof ThrowTree || statement instanceof BreakTree
+                    || statement instanceof ContinueTree;
+        }
+
+        /** A jump leaves its branch but still contributes to the loop it names. */
+        private static final class Jumps {
+            State breaks;
+            State continues;
+        }
+
+        private final Map<Tree, Jumps> loops = new IdentityHashMap<>();
+
+        private Jumps target(Name label, boolean isBreak) {
+            for (TreePath path = getCurrentPath().getParentPath(); path != null; path = path.getParentPath()) {
+                Tree tree = path.getLeaf();
+                if (label != null) {
+                    if (tree instanceof LabeledStatementTree named && label.equals(named.getLabel())) {
+                        return loops.get(named.getStatement());
+                    }
+                } else {
+                    if (isBreak && tree instanceof SwitchTree) { return null; }
+                    if (loops.containsKey(tree)) { return loops.get(tree); }
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public Void visitBreak(BreakTree jump, Void unused) {
+            Jumps loop = target(jump.getLabel(), true);
+            if (loop != null) { loop.breaks = collect(loop.breaks, state); }
+            return null;
+        }
+
+        @Override
+        public Void visitContinue(ContinueTree jump, Void unused) {
+            Jumps loop = target(jump.getLabel(), false);
+            if (loop != null) { loop.continues = collect(loop.continues, state); }
+            return null;
+        }
+
+        /** Snapshot the first path as the scanner can still write to its locals. */
+        private State collect(State paths, State path) {
+            return paths == null ? new State(path) : merged(paths, path);
+        }
+
         @Override
         public Void visitWhileLoop(WhileLoopTree loop, Void unused) {
-            scan(loop.getCondition(), null);
-            checkUnboxing(loop.getCondition(), true);
-            State exit = loopBody(loop.getCondition(), loop.getStatement(), null);
-            state = exit;
-            narrow(loop.getCondition(), false);
+            loopBody(loop, loop.getCondition(), loop.getStatement(), List.of(), null);
+            return null;
+        }
+
+        @Override
+        public Void visitForLoop(ForLoopTree loop, Void unused) {
+            scan(loop.getInitializer(), null);
+            loopBody(loop, loop.getCondition(), loop.getStatement(), loop.getUpdate(), null);
+            return null;
+        }
+
+        /** In a plain counting loop the first test can sometimes be decided from the two bounds. */
+        private boolean startsCounting(ForLoopTree loop) {
+            if (loop.getInitializer().size() != 1 || !(loop.getInitializer().getFirst() instanceof VariableTree counter)
+                    || !(counter.getInitializer() instanceof LiteralTree start) || !(start.getValue() instanceof Number from)
+                    || !(loop.getCondition() instanceof BinaryTree test)
+                    || !(test.getRightOperand() instanceof LiteralTree end) || !(end.getValue() instanceof Number to)) {
+                return false;
+            }
+            Element index = trees.getElement(new TreePath(getCurrentPath(), counter));
+            if (index == null || !index.equals(element(test.getLeftOperand()))) { return false; }
+            // Counting loops use int or long. Compare directly so a range spanning zero cannot overflow.
+            return switch (test.getKind()) {
+                case LESS_THAN -> from.longValue() < to.longValue();
+                case LESS_THAN_EQUAL -> from.longValue() <= to.longValue();
+                case GREATER_THAN_EQUAL -> from.longValue() >= to.longValue();
+                default -> false;
+            };
+        }
+
+        /** The generator uses do { ... } while (false) to split an if with a lifted operand. */
+        @Override
+        public Void visitDoWhileLoop(DoWhileLoopTree loop, Void unused) {
+            Jumps jumps = new Jumps();
+            loops.put(loop, jumps);
+            scan(loop.getStatement(), null);
+            loops.remove(loop);
+            leaveLoop(loop, exits(loop.getStatement()) ? null : state, jumps.breaks);
             return null;
         }
 
@@ -1593,46 +1693,72 @@ final class NullChecker implements TaskListener {
                     elements.getTypeElement("java.lang.Iterable"), SupertypeView.JAVAC).arg(0).nullable();
             Origin elementOrigin = loopElements.nullable() ? (seen ? Origin.DECLARED : Origin.HIDDEN)
                     : loopElements.fromJava() ? Origin.PLATFORM : Origin.NONE;
-            state = loopBody(null, loop.getStatement(), variable == null ? null : Map.entry(variable, elementOrigin));
+            loopBody(loop, null, loop.getStatement(), List.of(), variable == null ? null : Map.entry(variable, elementOrigin));
             return null;
         }
 
         /**
-         * What the body leaves nullable reaches the next iteration, so the body is scanned without
-         * reporting until nothing changes, then once more to report. Returns the state after the loop.
+         * Only fall-through and continue reach the next test, via the updates of a counting loop.
+         * Check the condition and body with the stable entry state. An enclosing loop already
+         * scanning without diagnostics can use the last pass directly.
          */
-        private State loopBody(ExpressionTree condition, StatementTree body, Map.Entry<Element, Origin> variable) {
-            State entry = new State(state);
+        private void loopBody(StatementTree loop, ExpressionTree condition, StatementTree body,
+                              List<? extends StatementTree> updates, Map.Entry<Element, Origin> variable) {
+            boolean forever = condition == null ? loop instanceof ForLoopTree
+                    : unwrap(condition) instanceof LiteralTree literal && Boolean.TRUE.equals(literal.getValue());
+            boolean nonEmpty = loop instanceof ForLoopTree count && startsCounting(count);
+            State entry = state;
             boolean wasReporting = reporting;
             reporting = false;
             while (true) {
                 state = new State(entry);
-                enterIteration(condition, variable);
-                scan(body, null);
-                State next = merged(entry, state);
-                if (next.equals(entry)) {
-                    break;
+                if (condition != null) {
+                    scan(condition, null);
+                    checkUnboxing(condition, true);
                 }
-                entry = next;
+                State normal = forever ? null : new State(state);
+                if (condition != null) { narrow(condition, true); }
+                if (variable != null) { state.locals.put(variable.getKey(), variable.getValue()); }
+
+                Jumps jumps = new Jumps();
+                loops.put(loop, jumps);
+                scan(body, null);
+                loops.remove(loop);
+                State back = jumps.continues;
+                if (!exits(body)) { back = back == null ? state : merged(back, state); }
+                if (back != null) {
+                    state = back;
+                    scan(updates, null);
+                    if (!reporting) {
+                        State next = merged(entry, state);
+                        if (!next.equals(entry)) {
+                            entry = next;
+                            continue;
+                        }
+                    }
+                }
+                if (!reporting && wasReporting) {
+                    reporting = true;
+                    continue;
+                }
+                // If the first test succeeds, a later failed test can only follow a completed iteration.
+                if (nonEmpty) { normal = back == null ? null : state; }
+                // Only a failed test proves the negation of the condition. A break bypasses it.
+                if (normal != null && condition != null) {
+                    state = normal;
+                    narrow(condition, false);
+                    normal = state;
+                }
+                leaveLoop(loop, normal, jumps.breaks);
+                return;
             }
-            reporting = wasReporting;
-            if (!reporting) {
-                // The last pass started from the final entry state; scanning again would only take
-                // time, which grows with each level of nested loops.
-                return merged(entry, state);
-            }
-            state = new State(entry);
-            enterIteration(condition, variable);
-            scan(body, null);
-            return merged(entry, state);
         }
 
-        private void enterIteration(ExpressionTree condition, Map.Entry<Element, Origin> variable) {
-            if (condition != null) {
-                narrow(condition, true);
-            }
-            if (variable != null) {
-                state.locals.put(variable.getKey(), variable.getValue());
+        private void leaveLoop(StatementTree loop, State normal, State breaks) {
+            if (normal == null && breaks == null) {
+                noFallThrough.add(loop);
+            } else {
+                state = breaks == null ? normal : normal == null ? breaks : merged(normal, breaks);
             }
         }
 
@@ -7314,18 +7440,5 @@ final class NullChecker implements TaskListener {
 
     private static boolean isNullLiteral(ExpressionTree expression) {
         return unwrap(expression).getKind() == Tree.Kind.NULL_LITERAL;
-    }
-
-    /** A statement after which control never continues. */
-    private static boolean exits(StatementTree statement) {
-        if (statement instanceof BlockTree block) {
-            List<? extends StatementTree> statements = block.getStatements();
-            return !statements.isEmpty() && exits(statements.getLast());
-        }
-        if (statement instanceof IfTree ifTree) {
-            return ifTree.getElseStatement() != null && exits(ifTree.getThenStatement()) && exits(ifTree.getElseStatement());
-        }
-        return statement instanceof ReturnTree || statement instanceof ThrowTree || statement instanceof BreakTree
-                || statement instanceof ContinueTree;
     }
 }

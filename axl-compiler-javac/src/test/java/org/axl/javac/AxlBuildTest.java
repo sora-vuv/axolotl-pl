@@ -19,6 +19,144 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void nullChecksFollowLoopExitsAndRepeatedTests(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Loops.axl"), """
+                package app
+                import java.util.List
+
+                fn stop(k: Int) -> String {
+                    var x: String? = "ok"
+                    while (k >= 0) {
+                        if (k == 0) { x = null; break }
+                        return "other"
+                    }
+                    return "a".concat(x)
+                }
+                fn early(x: String?) -> String {
+                    while (x == null) { break }
+                    return "b".concat(x)
+                }
+                fn testAgain() -> String {
+                    var x: String? = "ok"
+                    while ("c".concat(x).length() > 0) { x = null }
+                    return ""
+                }
+                fn count(n: Int) -> String {
+                    var x: String? = null
+                    for (i in 0 until n) { x = "ok" }
+                    return "d".concat(x)
+                }
+                fn next(n: Int) -> String {
+                    var x: String? = "ok"
+                    for (i in 0..n) {
+                        if (i == 0) { x = null; continue }
+                        return "e".concat(x)
+                    }
+                    return ""
+                }
+                fn choose(nums: List<Int>) -> String {
+                    var x: String? = "ok"
+                    for (i in nums) {
+                        when (i) {
+                            1 -> { x = null; break }
+                            else -> { return "other" }
+                        }
+                    }
+                    return "f".concat(x)
+                }
+                fn positive(n: Int) -> Result<Boolean,String> = Ok(n > 0)
+                fn split(nums: List<Int>) -> Result<String,String> {
+                    var x: String? = "ok"
+                    for (i in nums) {
+                        if (i != 0 && try positive(i)) {
+                            x = null
+                            continue
+                        } else {
+                            return Ok("g".concat(x))
+                        }
+                    }
+                    return Ok("")
+                }
+                fn once(n: Int) -> Result<String,String> {
+                    var x: String? = "ok"
+                    if (n != 0 && try positive(n)) { x = null } else { x = "ok" }
+                    return Ok("h".concat(x))
+                }
+
+                fn fill(s: String?) -> String {
+                    var x: String? = s
+                    while (x == null) { x = "ok" }
+                    return "i".concat(x)
+                }
+                fn allExits(n: Int) -> String {
+                    var x: String? = null
+                    while (true) {
+                        when (n) {
+                            1 -> { x = "ok"; break }
+                            else -> { x = "fine"; break }
+                        }
+                    }
+                    return "j".concat(x)
+                }
+                fn nested(nums: List<Int>) -> String {
+                    var x: String? = "ok"
+                    for (i in nums) {
+                        val previous = "k".concat(x)
+                        for (j in nums) {
+                            if (j == 0) { x = null; continue }
+                            if (j == 1) { x = null; break }
+                        }
+                        x = "ok"
+                        if (i == 1) { x = null; return previous }
+                    }
+                    return "l".concat(x)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 10, 14, 18, 24, 30, 42, 52, 60);
+    }
+
+    @Test
+    void nullChecksFollowTheFirstTestOfACountingLoop(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Range.axl"), """
+                package app
+                fn empty() -> String {
+                    var x: String? = null
+                    for (i in 1 until 1) { x = "ok" }
+                    return "a".concat(x)
+                }
+                fn once() -> String {
+                    var x: String? = null
+                    for (i in 1..1) { x = "ok" }
+                    return "b".concat(x)
+                }
+                fn skip(n: Int) -> String {
+                    var x: String? = null
+                    for (i in 0 until 2) {
+                        if (i >= n) { continue }
+                        x = "ok"
+                    }
+                    return "c".concat(x)
+                }
+                fn early(n: Int) -> String {
+                    var x: String? = null
+                    for (i in 0L until 2L) {
+                        if (n < 0) { break }
+                        x = "ok"
+                    }
+                    return "d".concat(x)
+                }
+                fn present() -> String {
+                    var x: String? = null
+                    for (i in 0L until 2L) { x = "ok" }
+                    return "e".concat(x)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 5, 18, 26);
+    }
+
+    @Test
     void nullChecksFollowTheWholePropertyPath(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Labels.axl"), """

@@ -5512,3 +5512,39 @@ and record probes and ran five safe cases in each mode. The
 documentation built with `mkdocs build --strict`. The wider Gradle
 run including the whole javac suite was still in progress at this
 checkpoint.
+
+## Round 161: follow assignments through loop exits and repeated tests
+
+A loop looking for a name could leave a nullable local empty on a
+`break`. Passing it to `String.concat` then failed at run time. The
+checker dropped the branch that jumped and assumed every exit had
+failed the loop test. It also checked a `while` condition only with
+the values from before the first iteration. A counting loop looked
+like a single execution of its body.
+
+Each loop now collects the states at its own jumps. A `continue`
+reaches the updates and the next test, as does the ordinary end of
+the body. Only the path out through a false condition gets the
+narrowing it proves. Each `break` contributes separately. This
+also covers a jump out of a `when` and the single pass of the
+generated `do` loop that splits a condition containing `try`.
+
+Claude Code was unavailable. The direct Astra reviewer pointed out
+that the first revision could reject an assignment in `1..1`. A
+probe confirmed it for both `Int` and `Long`. The checker now
+compares literal bounds of a plain counting loop to decide whether
+the loop must start. It still allows for zero iterations when it
+cannot prove this and does not try to compute an exact trip count.
+Astra approved the revision.
+
+On Java 21, the old CLI built all eleven failing examples and a
+Java caller caught eleven null pointer exceptions in each mode.
+The revised Gradle distribution reported AXL102 at all eleven
+reads, four further reads including a value passed through three
+successive iterations, and three in the counting examples. All
+eight safe results matched in both the default and
+`--no-null-checks` modes. Gradle passed 16 targeted tests in a
+clean copy. The two new regression tests check the exact error
+lines and the absence of extra errors.
+A separate run passed 44 conformance cases covering loops and
+narrowing. The documentation built with `mkdocs build --strict`.

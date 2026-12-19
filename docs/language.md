@@ -359,6 +359,9 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   `r!!.statusCode() + " " + r.body()`), a local, a parameter (also of a lambda) or a `val`
   property (also `a.b` when each step is a `val` or a data class field and the local `a` is not assigned again) is
   known to be non-null.
+- After `while (x == null) { x = read() }`, a local `x` is known to be non-null. If a `break` can leave the
+  loop with `x` still null, check it again afterwards. An assignment before `continue` reaches the next test
+  and possibly the next iteration. A `for` over a collection or a range with unknown bounds can run zero times.
 - A local written with a type without `?` cannot hold a value that may be null, and a lambda passed
   to Java cannot return null where the interface's result type has no `?`: `Supplier<String>` must
   not return null, `Supplier<String?>` may.

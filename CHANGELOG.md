@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Null checking now follows assignments through `break`, `continue` and repeated loop tests. Code that relies on a `for` body running at least once or a `while` condition being false after `break` can now get AXL102. Check the value after the loop or supply a fallback with `?:`.
+
 - A null check on a property now follows the full path to the object, including data class fields. Code that checked one object and passed a nullable property of another to a non-null parameter can now get AXL102. Check the property of the object you use.
 
 - Closing the language server stops background compilations from queuing results on a stopped request thread.
