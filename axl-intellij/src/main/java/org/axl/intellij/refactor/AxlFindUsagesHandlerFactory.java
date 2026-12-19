@@ -7,9 +7,8 @@ import org.axl.intellij.psi.AxlNamedElement;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Find usages of a member of an .axl type also finds the uses of the members of its name in the .axl types connected
- * through supertypes, as the language server does: `n.name()` on an interface and `p.name()` on a data class that
- * implements it.
+ * Find usages treats an interface method or value and its implementations as one, such as `n.name()` on an
+ * interface and `p.name()` on a data class that implements it.
  */
 public final class AxlFindUsagesHandlerFactory extends FindUsagesHandlerFactory {
 

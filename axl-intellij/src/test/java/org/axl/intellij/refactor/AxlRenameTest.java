@@ -84,6 +84,227 @@ public class AxlRenameTest extends LightJavaCodeInsightFixtureTestCase {
         assertTrue(text, text.contains("n.title() + p.title() + q.name()"));
     }
 
+    private static final String FORMATTER = """
+            package app
+
+            interface Formatter {
+                fn render(n: Int) -> String
+                fn render(text: String) -> String
+            }
+
+            class Labels : Formatter {
+                fn render(text: String) -> String = "text " + text
+                fn render(n: Int) -> String = "number " + n
+            }
+
+            fn main() {
+                val labels = Labels()
+                val f: Formatter = labels
+                println(f.render(1))
+                println(f.render("a"))
+                println(labels.render(2))
+                println(labels.render("b"))
+            }
+            """;
+
+    public void testOverloadedInterfaceMethodRenamesOnlyItsImplementation() {
+        myFixture.configureByText("Main.axl", FORMATTER);
+        myFixture.renameElement(type(0).methods().getFirst(), "number");
+        myFixture.checkResult(FORMATTER.replace("render(n:", "number(n:")
+                .replace("render(1)", "number(1)").replace("render(2)", "number(2)"));
+    }
+
+    public void testOverloadedImplementationRenamesOnlyItsInterfaceMethod() {
+        myFixture.configureByText("Main.axl", FORMATTER);
+        myFixture.renameElement(type(1).methods().getFirst(), "describe");
+        myFixture.checkResult(FORMATTER.replace("render(text:", "describe(text:").replace("render(\"", "describe(\""));
+    }
+
+    public void testOverloadedInterfaceMethodFindsUsagesOfItsImplementation() {
+        myFixture.configureByText("Main.axl", FORMATTER);
+        assertEquals(java.util.List.of("f.render(1)", "labels.render(2)"), myFixture.findUsages(type(0).methods().getFirst())
+                .stream().map(usage -> usage.getElement().getParent().getText()).sorted().toList());
+    }
+
+    public void testOverloadedMethodOfAnotherInterfaceKeepsItsName() {
+        String source = """
+                package app
+
+                interface Numeric {
+                    fn render(n: Int) -> String
+                }
+
+                interface Textual {
+                    fn render(text: String) -> String
+                }
+
+                class Labels : Numeric, Textual {
+                    fn render(text: String) -> String = text
+                    fn render(n: Int) -> String = "number " + n
+                }
+                """;
+        myFixture.configureByText("Main.axl", source);
+        myFixture.renameElement(type(0).methods().getFirst(), "number");
+        myFixture.checkResult(source.replace("render(n:", "number(n:"));
+    }
+
+    public void testOverloadedMethodOfGenericInterfaceUsesTheTypeArgument() {
+        String source = """
+                package app
+
+                interface Formatter<T> {
+                    fn render(value: T) -> String
+                }
+
+                class Labels : Formatter<String> {
+                    fn render(n: Int) -> String = "number " + n
+                    fn render(value: String) -> String = value
+                }
+                """;
+        myFixture.configureByText("Main.axl", source);
+        myFixture.renameElement(type(0).methods().getFirst(), "describe");
+        myFixture.checkResult(source.replace("render(value:", "describe(value:"));
+    }
+
+    public void testOverloadedMethodWithoutArgumentsIsImplementedByADataClassField() {
+        String source = """
+                package app
+
+                interface Named {
+                    fn name(prefix: String) -> String = prefix + name()
+                    fn name() -> String
+                }
+
+                data class Item(val name: String) : Named
+                """;
+        myFixture.configureByText("Main.axl", source);
+        myFixture.renameElement(type(1).fields().getFirst(), "title");
+        myFixture.checkResult(source.replace("name()", "title()").replace("val name", "val title"));
+    }
+
+    private static final String BOXED_STORE = """
+            package app
+
+            interface Store<T> {
+                fn put(value: T) -> String
+            }
+
+            class Ints : Store<Int> {
+                fn put(value: Long) -> String = "long " + value
+                fn put(value: Int) -> String = "int " + value
+            }
+
+            class Mirror(val target: Ints) : Store<Int> {
+                fn put(value: Int) -> String = target.put(value)
+            }
+
+            interface Source<T> {
+                fn next() -> T
+            }
+
+            class Numbers : Source<Int> {
+                fn next() -> Int = 5
+            }
+
+            data class Entry(val next: Int) : Source<Int> {
+                fn forward(target: Ints) -> String = target.put(next)
+            }
+
+            interface HasNext<T> {
+                val next: T
+            }
+
+            class Plain(val next: Int) : HasNext<Int>
+
+            fn main() {
+                val ints = Ints()
+                val store: Store<Int> = ints
+                println(store.put(1))
+                println(ints.put(2L))
+                println(ints.put(3))
+                println(Mirror(ints).put(4))
+                println(ints.put(Numbers().next()))
+                val entry = Entry(6)
+                println(entry.forward(ints))
+                println(ints.put(entry.next()))
+                println(ints.put(entry.next))
+                val source: Source<Int> = entry
+                println(ints.put(source.next()))
+                val saved = source.next()
+                println(ints.put(saved))
+                val plain = Plain(7)
+                println(ints.put(plain.next))
+                println(ints.put(plain.next()))
+            }
+            """;
+
+    public void testInheritedMethodWithBoxedParameterKeepsTheOtherOverload() {
+        myFixture.configureByText("Main.axl", BOXED_STORE);
+        myFixture.renameElement(type(0).methods().getFirst(), "storeNumber");
+        // The literals and the plain field widen to long. The generic parameters, results and accessors are boxed.
+        myFixture.checkResult(BOXED_STORE.replace("put(", "storeNumber(")
+                .replace("storeNumber(value: Long)", "put(value: Long)")
+                .replace("storeNumber(2L)", "put(2L)").replace("storeNumber(3)", "put(3)")
+                .replace("storeNumber(plain.next)", "put(plain.next)"));
+    }
+
+    private static final String INHERITED_KEY = """
+            package app
+
+            interface Keyed<K> {
+                fn key() -> K
+            }
+
+            interface IntKeyed : Keyed<Int>
+
+            data class Slot(val key: Int) : IntKeyed
+
+            fn main() {
+                val slot = Slot(3)
+                val keyed: Keyed<Int> = slot
+                println(keyed.key())
+                println(slot.key())
+            }
+            """;
+
+    private static final String OVERLOADED_KEY = INHERITED_KEY
+            .replace("interface IntKeyed : Keyed<Int>", """
+                    interface IntKeyed : Keyed<Int> {
+                        fn key(prefix: String) -> String = prefix
+                    }""")
+            .replace("println(slot.key())", "println(slot.key())\n    println(slot.key(\"prefix\"))");
+
+    public void testInheritedMethodRenamesTheFieldThroughAnIntermediateInterface() {
+        myFixture.configureByText("Main.axl", INHERITED_KEY);
+        myFixture.renameElement(type(0).methods().getFirst(), "id");
+        myFixture.checkResult(INHERITED_KEY.replace("key()", "id()").replace("val key:", "val id:"));
+    }
+
+    public void testInheritedMethodRenamedFromFieldSkipsTheIntermediateOverload() {
+        myFixture.configureByText("Main.axl", OVERLOADED_KEY);
+        myFixture.renameElement(type(2).fields().getFirst(), "id");
+        myFixture.checkResult(OVERLOADED_KEY.replace("key()", "id()").replace("val key:", "val id:"));
+    }
+
+    public void testInheritedOverloadLeavesTheNoArgumentAccessorResolvable() {
+        PsiFile file = myFixture.configureByText("Main.axl", OVERLOADED_KEY);
+        assertSame(type(2).fields().getFirst(), file.findReferenceAt(OVERLOADED_KEY.indexOf("slot.key()") + "slot.".length()).resolve());
+    }
+
+    public void testInheritedMembersStopAtACycleWhileEditing() {
+        myFixture.configureByText("Cycle.axl", """
+                package app
+
+                interface First : Second {
+                    val key: Int
+                }
+
+                interface Second : First
+                """);
+        AxlNamedElement key = type(0).fields().getFirst();
+        assertEquals(java.util.List.of(key), AxlMembers.related(key));
+    }
+
     private static final String PLAYERS = """
             package app
 

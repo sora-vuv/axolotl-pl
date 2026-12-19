@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- IntelliJ Find Usages and Rename now follow an interface method and its implementations separately from other overloads. The plugin accounts for the boxed Java parameters and results of generic interfaces when resolving calls.
+
 - Gradle and Maven now regenerate both packages when a source changes its package declaration in place. This updates the `permits` list of sealed interfaces left in the previous package. Maven regenerates sources once on upgrade to repair older incremental builds.
 
 - An amount and a spread list such as `price(16_777_217, *tags)` can now select `(Int, String...)` over `(Float, Object...)` and keep the amount exact. When only the wider numeric parameter fits, the method receives an array of its declared component type. This also prevents some `ArrayStoreException` failures in Java methods that write to their varargs. See [the supported overloads](docs/language.md).

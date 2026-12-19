@@ -6452,3 +6452,34 @@ reported AXL015 and removing it restored the correct permits list.
 Four focused Gradle TestKit tests passed. `:axl-maven-plugin:check`
 passed all 27 unit tests, all 14 Invoker projects and the generated
 quickstart project. The strict documentation build passed.
+
+## Round 186: rename the implementation of one overload in IntelliJ
+
+A formatter declared `render(Int)` and `render(String)`. Its class
+implemented them in reverse order. Find Usages of the first method
+included a call with a string. Renaming from either end could leave
+the interface without an implementation and fail with AXL017.
+
+The plugin now follows the overridden methods in the generated Java
+view in both directions. A property can still implement a member
+without parameters. The walk crosses intermediate interfaces that
+inherit the member and stops on a cycle in an unfinished file.
+
+An independent Astra adviser reviewed the patch directly because
+Claude Code was unavailable. The reviews exposed cases where matching
+the source types still changed a call. For `Store<Int>`, Java sees
+`put(Integer)` alongside `put(long)`. The literal in `ints.put(1)`
+widens to long, but forwarding an Integer selects the first method.
+Reading a primitive field and calling its boxed accessor can also
+select different overloads. The resolver now uses the generated
+types of parameters, return values, fields and accessors where it
+can recover them. Complex argument expressions can still leave the
+overload unknown.
+
+Six initial fixture tests exposed the grouping error. Further tests
+covered boxing, intermediate interfaces, an editing cycle and nested
+calls. An intermediate rename compiled yet changed six lines of
+output. With the reviewed fix all twelve output lines matched the
+original byte for byte. Astra approved the final revision. A broader
+IntelliJ run passed 164 tests, including rename, overload resolution,
+parameter info, documentation and the Java model.

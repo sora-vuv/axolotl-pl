@@ -24,6 +24,7 @@ import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiModifierList;
 import com.intellij.psi.PsiModifierListOwner;
 import com.intellij.psi.PsiParameter;
+import com.intellij.psi.PsiPrimitiveType;
 import com.intellij.psi.PsiReferenceList;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeParameter;
@@ -446,6 +447,7 @@ public final class AxlLightClasses {
     /** The function a generated method comes from: by name and parameter types. */
     private static @Nullable AxlFunction function(List<AxlFunction> functions, PsiMethod method) {
         AxlFunction sameCount = null;
+        AxlFunction boxed = null;
         for (AxlFunction function : functions) {
             if (!method.getName().equals(function.getName())) {
                 continue;
@@ -454,15 +456,19 @@ public final class AxlLightClasses {
                 return function;
             }
             if (function.parameters().size() == method.getParameterList().getParametersCount()) {
-                if (sameParameterTypes(function, method)) {
+                ParameterMatch match = parameterMatch(function, method);
+                if (match == ParameterMatch.EXACT) {
                     return function;
+                }
+                if (match == ParameterMatch.BOXED && boxed == null) {
+                    boxed = function;
                 }
                 if (sameCount == null) {
                     sameCount = function;
                 }
             }
         }
-        return sameCount;
+        return boxed != null ? boxed : sameCount;
     }
 
     /** `fn main()` becomes `main(String[] args)`. */
@@ -471,16 +477,25 @@ public final class AxlLightClasses {
         return parameters.length == 1 && parameters[0].getType().getCanonicalText().equals("java.lang.String[]");
     }
 
-    private static boolean sameParameterTypes(AxlFunction function, PsiMethod method) {
+    private enum ParameterMatch { EXACT, BOXED, DIFFERENT }
+
+    /** Implementing {@code Store<Int>} boxes Int to Integer. A written Int? already matches Integer exactly. */
+    private static ParameterMatch parameterMatch(AxlFunction function, PsiMethod method) {
         PsiParameter[] parameters = method.getParameterList().getParameters();
+        ParameterMatch match = ParameterMatch.EXACT;
         for (int i = 0; i < parameters.length; i++) {
             AxlType type = function.parameters().get(i).type();
             String expected = type == null ? null : erasedName(type);
-            if (expected != null && !expected.equals(TypeConversionUtil.erasure(parameters[i].getType()).getCanonicalText())) {
-                return false;
+            PsiType actual = TypeConversionUtil.erasure(parameters[i].getType());
+            if (expected != null && !expected.equals(actual.getCanonicalText())) {
+                PsiPrimitiveType unboxed = PsiPrimitiveType.getUnboxedType(actual);
+                if (unboxed == null || !expected.equals(unboxed.getCanonicalText())) {
+                    return ParameterMatch.DIFFERENT;
+                }
+                match = ParameterMatch.BOXED;
             }
         }
-        return true;
+        return match;
     }
 
     /** The qualified name of a written type; a type of the file itself is named without building its class. */

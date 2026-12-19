@@ -304,7 +304,8 @@ public final class AxlResolver {
     static List<PsiElement> overloadsFor(PsiElement place, List<? extends PsiElement> candidates) {
         List<PsiElement> arguments = callArguments(place);
         if (arguments == null) {
-            List<PsiElement> fields = candidates.stream().filter(c -> parameterTypes(c) == null).map(c -> (PsiElement) c).toList();
+            List<PsiElement> fields = candidates.stream().filter(c -> !(c instanceof PsiMethod || c instanceof AxlFunction))
+                    .map(c -> (PsiElement) c).toList();
             return new ArrayList<>(fields.isEmpty() ? candidates : fields);
         }
         if (candidates.size() < 2) {
@@ -336,9 +337,23 @@ public final class AxlResolver {
         return new ArrayList<>(PsiTreeUtil.getChildrenOfTypeAsList(arguments, AxlPsiElement.class));
     }
 
-    /** The parameter types of a function or method, null for one that does not resolve; null for other elements. */
+    /** A method implementing a generic interface may take or return Integer where the source spells Int. */
+    private static @Nullable PsiMethod implementation(AxlFunction function) {
+        return function.getParent() instanceof AxlTypeDeclaration owner && !owner.supertypes().isEmpty()
+                ? AxlLightClasses.methodOf(function) : null;
+    }
+
+    /** The parameter types of a function, method or accessor, or null for other elements. */
     private static @Nullable List<PsiType> parameterTypes(PsiElement callable) {
+        if (callable instanceof AxlVariable field && field.getParent() instanceof AxlTypeDeclaration type
+                && (type.isDataClass() || type.isInterface())) {
+            return List.of();
+        }
         if (callable instanceof AxlFunction function) {
+            PsiMethod method = implementation(function);
+            if (method != null) {
+                return parameterTypes(method);
+            }
             List<PsiType> types = new ArrayList<>(function.parameters().stream().map(p -> p.type() == null ? null : javaType(p.type())).toList());
             PsiType values = types.isEmpty() ? null : types.getLast();
             if (function.isVararg() && values != null) {
@@ -421,8 +436,8 @@ public final class AxlResolver {
     }
 
     /**
-     * The type of an argument when it can be told without inference: a literal, a variable with a
-     * written type, a field, a constructor call or a call with a written or declared result type.
+     * The type of an argument when it can be told without inference: a literal, a variable, a field,
+     * a constructor call or a call with a written or declared result type.
      */
     private static @Nullable PsiType argumentType(PsiElement argument) {
         IElementType kind = argument.getNode().getElementType();
@@ -436,16 +451,66 @@ public final class AxlResolver {
         boolean call = kind == AxlElementTypes.CALL;
         PsiElement name = call ? argument.getFirstChild() : argument;
         PsiElement target = name instanceof AxlReferenceExpression ref && ref.getReference() != null ? ref.getReference().resolve() : null;
-        return switch (target) {
-            case AxlVariable variable when !call -> variable.type() == null || variable.isVararg() ? null : javaType(variable.type());
-            case PsiField field when !call -> declaredType(field.getType());
-            case AxlFunction function when call -> function.returnType() == null ? null : javaType(function.returnType());
-            case PsiMethod method when call -> declaredType(method.getReturnType());
+        PsiType type = switch (target) {
+            case AxlVariable variable when !call || name instanceof AxlReferenceExpression ref && ref.referenceName().equals(variable.getName()) ->
+                    variableArgumentType(variable, call);
+            case PsiField field when !call -> field.getType();
+            case AxlFunction function when call -> {
+                PsiMethod method = implementation(function);
+                if (method != null) {
+                    yield method.getReturnType();
+                }
+                yield function.returnType() == null ? null : javaType(function.returnType());
+            }
+            case PsiMethod method when call -> method.getReturnType();
             case PsiClass cls when call -> JavaPsiFacade.getElementFactory(argument.getProject()).createType(cls);
             case AxlTypeDeclaration declaration when call && asClass(declaration) != null ->
                     JavaPsiFacade.getElementFactory(argument.getProject()).createType(asClass(declaration));
             case null, default -> null;
         };
+        // For a call through Source<Int>, substitute the receiver's type argument for T.
+        if (type != null && PsiUtil.resolveClassInType(type) instanceof PsiTypeParameter) {
+            return RecursionManager.doPreventingRecursion(argument, false, () -> declaredType(AxlExpressionTypes.typeOf(argument)));
+        }
+        return type;
+    }
+
+    /** Overload resolution uses the types of the generated fields, accessors and parameters. */
+    private static @Nullable PsiType variableArgumentType(AxlVariable variable, boolean call) {
+        if (variable.getParent() instanceof AxlTypeDeclaration) {
+            // A class can store a primitive in the field but return a box through its interface accessor.
+            PsiType accessor = null;
+            for (PsiMember member : AxlLightClasses.membersOf(variable)) {
+                if (!call && member instanceof PsiField field) {
+                    return field.getType();
+                }
+                if (member instanceof PsiMethod method && method.getParameterList().getParametersCount() == 0) {
+                    accessor = method.getReturnType();
+                }
+            }
+            if (accessor != null) {
+                return accessor;
+            }
+        }
+        if (call || variable.isVararg()) {
+            return null;
+        }
+        if (variable.getNode().getElementType() == AxlElementTypes.PARAMETER
+                && variable.getParent().getParent() instanceof AxlFunction function) {
+            PsiMethod method = implementation(function);
+            if (method != null) {
+                int index = function.parameters().indexOf(variable);
+                PsiParameter[] parameters = method.getParameterList().getParameters();
+                if (index >= 0 && index < parameters.length) {
+                    return parameters[index].getType();
+                }
+            }
+        }
+        if (variable.type() != null) {
+            return javaType(variable.type());
+        }
+        AxlPsiElement initializer = variable.initializer();
+        return initializer == null ? null : RecursionManager.doPreventingRecursion(variable, false, () -> argumentType(initializer));
     }
 
     private static @Nullable PsiType literalType(PsiElement literal) {

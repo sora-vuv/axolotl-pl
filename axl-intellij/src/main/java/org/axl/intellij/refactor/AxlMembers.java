@@ -10,9 +10,12 @@ import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.axl.intellij.java.AxlLightClasses;
 import org.axl.intellij.psi.AxlFile;
@@ -23,11 +26,7 @@ import org.axl.intellij.psi.AxlTypeDeclaration;
 import org.axl.intellij.psi.AxlVariable;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * The members of .axl types that find usages and rename treat as one, as the language server does: the members of the
- * same name in the types connected through supertypes, such as an interface's `val name` and the `name` fields of the
- * data classes that implement it; and the Java methods they override.
- */
+/** Members that implement the same interface method or value, and the Java methods they override. */
 final class AxlMembers {
 
     private AxlMembers() {}
@@ -37,61 +36,73 @@ final class AxlMembers {
         return (element instanceof AxlFunction || element instanceof AxlVariable) && element.getParent() instanceof AxlTypeDeclaration;
     }
 
-    /** The member and the members of its name in the .axl types connected to its type through supertypes that declare the name. */
+    /** Follow implementations both ways, keeping overloads apart even when a class implements several interfaces. */
     static List<AxlNamedElement> related(AxlNamedElement member) {
-        List<AxlNamedElement> result = new ArrayList<>(List.of(member));
         String name = member.getName();
         if (!isMember(member) || name == null) {
-            return result;
+            return List.of(member);
         }
-        List<AxlTypeDeclaration> declaring = new ArrayList<>();
+        Map<AxlTypeDeclaration, List<AxlNamedElement>> children = new HashMap<>();
         for (AxlTypeDeclaration type : projectTypes(member.getProject())) {
-            if (memberNamed(type, name) != null) {
-                declaring.add(type);
-            }
-        }
-        AxlTypeDeclaration start = (AxlTypeDeclaration) member.getParent();
-        Set<AxlTypeDeclaration> seen = new LinkedHashSet<>(List.of(start));
-        Deque<AxlTypeDeclaration> waiting = new ArrayDeque<>(List.of(start));
-        while (!waiting.isEmpty()) {
-            AxlTypeDeclaration type = waiting.removeFirst();
-            List<AxlTypeDeclaration> connected = new ArrayList<>(supertypes(type));
-            declaring.stream().filter(other -> supertypes(other).contains(type)).forEach(connected::add);
-            for (AxlTypeDeclaration next : connected) {
-                AxlNamedElement other = memberNamed(next, name);
-                if (other != null && seen.add(next)) {
-                    waiting.add(next);
-                    result.add(other);
+            List<AxlNamedElement> named = membersNamed(type, name);
+            if (!named.isEmpty()) {
+                for (AxlTypeDeclaration parent : supertypes(type)) {
+                    children.computeIfAbsent(parent, key -> new ArrayList<>()).addAll(named);
                 }
             }
         }
+        Set<AxlNamedElement> seen = new LinkedHashSet<>(List.of(member));
+        Deque<AxlNamedElement> waiting = new ArrayDeque<>(seen);
+        while (!waiting.isEmpty()) {
+            AxlNamedElement current = waiting.removeFirst();
+            AxlTypeDeclaration type = (AxlTypeDeclaration) current.getParent();
+            for (AxlTypeDeclaration parent : supertypes(type)) {
+                membersNamed(parent, name).stream().filter(other -> implementsMember(current, other))
+                        .filter(seen::add).forEach(waiting::add);
+            }
+            children.getOrDefault(type, List.of()).stream().filter(other -> implementsMember(other, current))
+                    .filter(seen::add).forEach(waiting::add);
+        }
+        return List.copyOf(seen);
+    }
+
+    /** The light method knows which overload it overrides, including the type arguments of a generic interface. */
+    private static boolean implementsMember(AxlNamedElement child, AxlNamedElement parent) {
+        if (child instanceof AxlFunction method && parent instanceof AxlFunction) {
+            PsiMethod light = AxlLightClasses.methodOf(method);
+            return light != null && Arrays.stream(light.findSuperMethods()).anyMatch(m -> m.getNavigationElement() == parent);
+        }
+        // An interface value may be computed by a method. A data class field supplies a no-argument method.
+        if (child instanceof AxlFunction method) {
+            return !method.isPrivate() && method.parameters().isEmpty();
+        }
+        if (parent instanceof AxlFunction method) {
+            return !method.isPrivate() && method.parameters().isEmpty() && ((AxlTypeDeclaration) child.getParent()).isDataClass();
+        }
+        return true;
+    }
+
+    static List<AxlNamedElement> membersNamed(AxlTypeDeclaration type, String name) {
+        List<AxlNamedElement> result = new ArrayList<>();
+        type.fields().stream().filter(field -> name.equals(field.getName())).forEach(result::add);
+        type.methods().stream().filter(method -> name.equals(method.getName())).forEach(result::add);
         return result;
     }
 
-    /** The field, value or method of a name that a type declares; null if it declares none. */
-    static @Nullable AxlNamedElement memberNamed(AxlTypeDeclaration type, String name) {
-        for (AxlVariable field : type.fields()) {
-            if (name.equals(field.getName())) {
-                return field;
+    /** All .axl supertypes, including through an interface that inherits the member without declaring it. */
+    private static Set<AxlTypeDeclaration> supertypes(AxlTypeDeclaration type) {
+        Set<AxlTypeDeclaration> seen = new LinkedHashSet<>(List.of(type));
+        Deque<AxlTypeDeclaration> waiting = new ArrayDeque<>(seen);
+        while (!waiting.isEmpty()) {
+            for (AxlType supertype : waiting.removeFirst().supertypes()) {
+                AxlTypeDeclaration parent = axlType(target(supertype));
+                if (parent != null && seen.add(parent)) {
+                    waiting.add(parent);
+                }
             }
         }
-        for (AxlFunction method : type.methods()) {
-            if (name.equals(method.getName())) {
-                return method;
-            }
-        }
-        return null;
-    }
-
-    /** The .axl types among the supertypes of a type. */
-    static List<AxlTypeDeclaration> supertypes(AxlTypeDeclaration type) {
-        List<AxlTypeDeclaration> result = new ArrayList<>();
-        for (AxlType supertype : type.supertypes()) {
-            if (axlType(target(supertype)) instanceof AxlTypeDeclaration declaration) {
-                result.add(declaration);
-            }
-        }
-        return result;
+        seen.remove(type);
+        return seen;
     }
 
     /** The Java classes among the supertypes of a type, and Object, which its members may override. */

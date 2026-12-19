@@ -33,11 +33,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Rename with the language server's rules: the members of the same name in the .axl types connected through supertypes
- * are renamed together, a type named like its file renames the file, a field of a data class its withers, and a
- * parameter the labels that name it. A member that overrides a Java method is not renamed, and a new name that is
- * already taken where the name is used is a conflict. Java code that uses the name is renamed with it, through the light
- * classes, so unlike the language server the plugin does not refuse those names.
+ * Rename an interface method or value together with its implementations. A type named like its file renames the
+ * file, a field of a data class its withers, and a parameter the labels that name it. A member that overrides a Java
+ * method is not renamed, and a new name that is already taken where the name is used is a conflict. Java callers
+ * are renamed through the light classes.
  */
 public final class AxlRenameProcessor extends RenamePsiElementProcessor {
 
@@ -102,7 +101,7 @@ public final class AxlRenameProcessor extends RenamePsiElementProcessor {
         if (AxlMembers.isMember(named)) {
             for (AxlNamedElement member : related) {
                 AxlTypeDeclaration type = (AxlTypeDeclaration) member.getParent();
-                if (AxlMembers.memberNamed(type, newName) != null) {
+                if (!AxlMembers.membersNamed(type, newName).isEmpty()) {
                     conflicts.putValue(member, "`" + type.getName() + "` has a member named `" + newName + "` already");
                 }
                 String java = AxlMembers.javaDeclaring(type, newName);
