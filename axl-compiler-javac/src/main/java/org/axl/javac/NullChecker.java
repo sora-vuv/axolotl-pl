@@ -2998,6 +2998,12 @@ final class NullChecker implements TaskListener {
                 }
                 return;
             }
+            rememberSource(block, result, alias, path);
+        }
+
+        private void rememberSource(BlockResults block, ExpressionTree result, Shape alias, ReturnPath path) {
+            TypeMirror layout = block.layout();
+            ExpressionTree value = unwrap(result);
             Shape given = alias == null ? valueShape(result) : shape(result).withRoot(alias.nullable(), alias.fromJava());
             Shape projected = projectConditionalShape(given, typeOf(result), layout, new HashSet<>());
             if (projected == null && (given.hasOwners() || shapeOf(layout, Map.of()).hasOwners())) {
@@ -3042,14 +3048,7 @@ final class NullChecker implements TaskListener {
                 if (types.isSameType(formal, returned)) {
                     rememberReturn(block, args.get(i), forwarded, path);
                 } else if (checkInputs) {
-                    // All arguments for one formal, e.g. both E in List.of(E, E), can reach the same slot.
-                    BlockResults group = inputs.stream().filter(g -> types.isSameType(g.target(), formal)).findFirst().orElse(null);
-                    if (group == null) {
-                        TypeMirror layout = instantiatedParameterType(method, i, args);
-                        group = new BlockResults(layout == null ? typeOf(args.get(i)) : layout, formal);
-                        inputs.add(group);
-                    }
-                    rememberReturn(group, args.get(i), null, path.nested());
+                    rememberInput(inputs, method, args, i, formal, path);
                 }
             }
             inputs.forEach(group -> mappedBlock(group, false));
@@ -4412,6 +4411,10 @@ final class NullChecker implements TaskListener {
                     variables.addAll(owner.getTypeParameters());
                 }
             } else { return Shape.NONE; }
+            // A pipe's mapper receives existing stream elements. Its wrapper cannot infer a wider input type.
+            if (PIPE_MAPS.contains(method.getSimpleName().toString()) && declaredIn(method, "axl.lang.Nulls")) {
+                return Shape.NONE;
+            }
             int position = args.indexOf(child.getLeaf());
             if (position < 0) { return Shape.NONE; }
             TypeMirror parameter = elementParameterType(method, position, args);
@@ -5302,16 +5305,37 @@ final class NullChecker implements TaskListener {
             }
         }
 
+        /** All arguments for one formal, e.g. both E in List.of(E, E), can reach the same slot. */
+        private void rememberInput(List<BlockResults> inputs, ExecutableElement method, List<? extends ExpressionTree> args,
+                                   int i, TypeMirror formal, ReturnPath path) {
+            BlockResults group = inputs.stream().filter(g -> types.isSameType(g.target(), formal)).findFirst().orElse(null);
+            if (group == null) {
+                TypeMirror layout = instantiatedParameterType(method, i, args);
+                group = new BlockResults(layout == null ? typeOf(args.get(i)) : layout, formal);
+                inputs.add(group);
+            }
+            ExpressionTree arg = args.get(i);
+            if (group.layout() != null && unwrap(arg) instanceof IdentifierTree && !Shape.NONE.lacksQuestionMark(shape(arg))) {
+                // A named value with fixed nested types can be diagnosed at the call site.
+                rememberSource(group, arg, null, path.nested());
+            } else {
+                rememberReturn(group, arg, null, path.nested());
+            }
+        }
+
         /** `List.of(a, null)` throws. */
         private void checkFactoryArguments(ExecutableElement method, List<? extends ExpressionTree> args) {
             if (!isOneOf(method, NULL_REJECTING_FACTORIES)) {
                 return;
             }
+            boolean nested = false;
             for (int i = 0; i < args.size(); i++) {
                 ExpressionTree arg = args.get(i);
                 TypeMirror param = parameterType(method, i, args.size());
                 Map<Element, Shape> bound = new HashMap<>();
-                bind(param, valueShape(arg), typeOf(arg), bound);
+                Shape given = valueShape(arg);
+                nested |= param instanceof TypeVariable && Shape.NONE.lacksQuestionMark(given);
+                bind(param, given, typeOf(arg), bound);
                 boolean fromJava = method.getTypeParameters().stream().anyMatch(v -> bound.containsKey(v) && bound.get(v).fromJava());
                 // In strict mode a value from Java code without nullness annotations may be null too.
                 boolean platform = param instanceof TypeVariable && origin(arg) == Origin.PLATFORM;
@@ -5327,6 +5351,16 @@ final class NullChecker implements TaskListener {
                     report(arg, fromJava ? Origin.PLATFORM : Origin.HIDDEN, false, "the elements of the value " + may
                             + ", but `" + method.getSimpleName() + "` does not take null elements; " + DROP_NULLS);
                 }
+            }
+            // The collection can expose a mutable element from another argument or another branch.
+            if (nested) {
+                List<BlockResults> groups = new ArrayList<>();
+                ReturnPath path = new ReturnPath();
+                for (int i = 0; i < args.size(); i++) {
+                    TypeMirror formal = elementParameterType(method, i, args);
+                    if (formal instanceof TypeVariable) { rememberInput(groups, method, args, i, formal, path); }
+                }
+                groups.forEach(group -> mappedBlock(group, false));
             }
         }
 
@@ -6683,7 +6717,7 @@ final class NullChecker implements TaskListener {
                 Shape open = layout instanceof DeclaredType type && type.asElement() instanceof TypeElement owner
                         ? inferredParts(result, owner, 0).and(entry.getValue().allowed()) : Shape.NONE;
                 if (value.lacksQuestionMark(required.fixedParts(open), true)) {
-                    report(result, Origin.HIDDEN, false, "the lambda returns values with incompatible nested nullability; "
+                    report(result, Origin.HIDDEN, false, "values inferred for one type parameter have incompatible nested nullability; "
                             + "keep the same nullability or construct an independent copy");
                 }
                 inferred = inferred.and(open);

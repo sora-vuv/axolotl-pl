@@ -60,6 +60,19 @@ class too. In strict mode an unmarked library class that extends `ArrayList<Stri
 without any nullness contract can also contain nulls. Mark the class
 `@NullMarked` or the element `@NonNull` if the library guarantees non-null names.
 
+## Shared collections in `List.of`, `Set.of` and `Map.of`
+
+Let `strict` be a `List<String>` and `loose` a `List<String?>`.
+`List.of(strict, loose)` cannot safely expose both lists as
+`List<String?>`. Even though the outer list is immutable, a caller
+could still get the first list and add null to it.
+
+Use `List.of(ArrayList(strict), loose)` to make an independent copy
+of the first list. The copy can accept null without changing
+`strict`. A choice inside a single argument, such as
+`List.of(if (flag) strict else loose)`, requires the same care.
+For `Map.of` the checks apply separately to keys and values.
+
 ## Several callbacks with a common result type
 
 Suppose `choose` takes two `Function<String, R>` arguments and returns

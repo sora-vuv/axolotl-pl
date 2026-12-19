@@ -1030,6 +1030,70 @@ class AxlBuildTest {
     }
 
     @Test
+    void collectionFactoriesKeepTheElementContractsOfSharedArguments(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.ArrayList
+                import java.util.List
+                import java.util.Map
+                import java.util.Set
+
+                fn direct(loose: List<String?>) -> Int {
+                    val strict = ArrayList(List.of("a"))
+                    val same = List.of(strict, loose).get(0)
+                    same.add(null)
+                    return strict.get(1).length()
+                }
+                fn mapped(rows: List<List<String?>>) -> Int {
+                    val strict = ArrayList(List.of("a"))
+                    val out = rows.stream().map({ row -> List.of(row, strict).get(1) }).toList()
+                    out.get(0).add(null)
+                    return strict.get(1).length()
+                }
+                fn mixed(strict: List<String>, loose: List<String?>, flag: Boolean) {
+                    println(List.of(loose, strict))
+                    println(List.of(loose, loose, loose, loose, loose, loose, loose, loose, loose, loose, strict))
+                    println(Set.of(strict, loose))
+                    println(Map.of("first", strict, "second", loose))
+                    println(Map.of(loose, 1, strict, 2))
+                    println(List.of(if (flag) strict else loose, loose))
+                    println(List.of(loose, ArrayList<String>()))
+                }
+                fn copies(strict: List<String>, loose: List<String?>) {
+                    List.of(ArrayList(strict), loose).get(0).add(null)
+                    println(Set.of(loose, ArrayList(strict)))
+                    println(Map.of("first", ArrayList(strict), "second", loose))
+                    println(Map.of(strict, loose, List.of("b"), ArrayList(strict)))
+                    val any: List<Object> = List.of(strict, loose)
+                    println(any)
+                    println(List.of(strict, strict))
+                    List.of(loose, loose).get(0).add(null)
+                }
+                fn selected(strict: List<String>, loose: List<String?>, flag: Boolean) {
+                    val one = List.of(if (flag) strict else loose).get(0)
+                    one.add(null)
+                    val value = Map.of("key", if (flag) strict else loose).get("key")!!
+                    value.add(null)
+                    val chosen = if (flag) strict else loose
+                    val first = Set.of(chosen).iterator().next()
+                    first.add(null)
+                    List.of(ArrayList(chosen)).get(0).add(null)
+                    List.of(if (flag) ArrayList(strict) else loose).get(0).add(null)
+                }
+                fn piped(strict: List<String>, loose: List<String?>) {
+                    val rows = List.of(strict)
+                    val unsafe = rows |> map { row -> List.of(loose, row).get(1) }
+                    unsafe.get(0).add(null)
+                    val copied = rows |> map { row -> List.of(loose, ArrayList(row)).get(1) }
+                    copied.get(0).add(null)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 10, 16, 21, 22, 23, 24, 25, 26, 27, 40, 42, 44, 52);
+    }
+
+    @Test
     void mapResultChecksStoredPayloadsEvenWithoutNullAway(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Rows.axl"), """

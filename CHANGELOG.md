@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `List.of`, `Set.of` and `Map.of` can now report AXL102 when combining shared collections whose elements have different nullability. Copy the mutable elements before combining them or give the original collections a common element type.
+
 - `attempt` and `use` restore the thread's interrupt flag before handling any subclass of `java.lang.InterruptedException`. A different exception with the same simple name no longer sets the flag.
 
 - Callbacks with a shared result type parameter now agree on the nullability of nested elements regardless of argument order. Returning shared lists with incompatible element types can now get AXL102 at the call. Copy the elements into lists with a common element type first.

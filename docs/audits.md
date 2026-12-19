@@ -5908,3 +5908,41 @@ selected javac tests passed 184 tests, including the diagnostic
 plugin tests. All 45 selected conformance cases passed.
 Another 17 conformance cases passed, covering the remaining changed
 fixtures. MkDocs built the documentation in strict mode.
+
+## Round 171: keep shared elements safe in collection factories
+
+An immutable outer list can still hold a mutable list. In
+`List.of(strict, loose).get(0)` the compiler could give an existing
+`List<String>` the element type of a `List<String?>`. Adding null to
+that result made the next read through `strict` fail. Reversing the
+arguments and selecting the other index had the same effect.
+
+The checker now groups arguments by the type variable they fill in
+a null-rejecting factory and checks the nested contracts together.
+Map keys and values have separate groups. The existing root check
+provides the argument's shape. If no argument has nullable type
+arguments, the checker skips the extra traversal. A copy into a
+fresh mutable list can still accept the common inferred type.
+
+Claude Code was unavailable. The direct Astra advisor found that a
+single argument could itself choose between incompatible lists. It
+also found that a pipe mapper could treat an existing stream element
+as a fresh value. The final patch checks the alternatives within
+one argument and keeps the input contract through the pipe adapter.
+Astra approved the revision.
+
+The added checks cover direct type variables in factories such as
+`List.of`, `Set.of` and `Map.of`. They do not cover every method
+that can create a collection. In particular, `Arrays.asList` and the
+nested entries passed to `Map.ofEntries` are outside this change.
+
+The previous Gradle distribution compiled nine programs that then
+threw null pointer exceptions. In each mode the revised compiler
+reported AXL102 on all nine cases and on five more unsafe lines.
+A Java client verified that independent copies could contain nulls
+while the original lists remained unchanged. Both distributions
+ran the safe program in both modes. Gradle verified the bootstrap
+and passed 34 selected javac tests. An isolated run also passed
+five tests with the changes to shared callback results.
+All 21 selected collection, mapper and factory conformance cases
+passed. The documentation built in strict mode.
