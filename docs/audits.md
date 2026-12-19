@@ -6619,3 +6619,46 @@ signatures, JVM descriptors and instructions printed by
 compile time. All 40 runtime tests and 15 selected javac tests passed.
 All 85 selected conformance cases and the strict documentation
 build passed.
+
+## Round 191: infer a callback result before the numeric fallback
+
+A date query that read the day of the month worked through a local
+`Int?`. Writing `?: -1` directly after the call gave AXL100 because
+javac tried to choose an overload of `Nulls.or` before it knew the
+result of the query. A Java helper returning the result of a parser
+or null showed the same failure with `Integer::parseInt` and with
+lambdas returning Int, Long, Float and Double.
+
+The first version put the call in a temporary. Independent review by
+Astra, used directly because Claude Code was unavailable, identified
+two changes in the evaluation of an earlier argument. Both reproduced.
+A method reference bound to a changed field gave 1 instead of 3.
+An earlier generic factory lost its target type and gave
+`List<Object>` instead of `List<String>`. A conditional branch
+still failed to compile.
+
+Using the existing `Nulls.typed` helper in place solved all three
+cases. The next review found that it would box primitive results
+such as byte. Both byte and short then failed with ambiguous calls.
+
+Keep the temporary inside a Java switch expression at the original
+call site. This also preserves the primitive type. Use it only when
+the translator does not know the type of the call, an implicit
+lambda or method reference needs inference and the integer fallback
+is passed directly. A lazy fallback such as `-1L` still supplies a
+target type to a generic call that needs it. The extra block in the
+generated Java is a cost of preserving the evaluation order without
+boxing the result or changing the runtime.
+
+Gradle regenerated the bootstrap and verified it. All 144 compiler
+tests and 66 targeted conformance cases passed. Both Elvis modes
+gave the same 18 lines in the new case. An unsafe mapper that
+dereferenced a nullable argument still gave AXL102 in both modes.
+Seven sample programs compiled in each mode, including the original
+calendar importer. The conditional, order and generic target cases
+ran correctly. Checks of primitive byte, short, char, int and long
+results matched the previous compiler. Astra approved the final
+revision.
+A further integration run passed 40 javac tests including the
+documentation examples, and 83 IntelliJ tests. The strict
+documentation build passed.

@@ -1,0 +1,41 @@
+package app
+
+import lib.Box
+
+fn length(present: Boolean) -> Int = Box.read(present, { it.length() }) ?: -1
+
+fn count(present: Boolean) -> Long = Box.read(present, { s -> Long.parseLong(s) }) ?: -1
+
+fn part(present: Boolean) -> Float = Box.read(present, { s -> 0.5f }) ?: 0
+
+fn rate(present: Boolean) -> Double = Box.read(present, { s -> 1.25 }) ?: -1
+
+fn parse(present: Boolean) -> Int = (Box.read(present, Integer::parseInt)) ?: 0
+
+fn size(text: String) -> Int = 7 + (text.transform({ it.length() }) ?: 0)
+
+// This call needs its target type from the fallback.
+fn missing() -> Long = Box.missing({ s -> s.trim() }) ?: -1L
+
+fn branch(p: Boolean) -> Int = if (p) Box.read(p, { it.length() }) ?: -1 else 0
+
+fn main() {
+    println(length(true))
+    println(length(false))
+    println(count(true))
+    println(count(false))
+    println(part(true))
+    println(part(false))
+    println(rate(true))
+    println(rate(false))
+    println(parse(true))
+    println(parse(false))
+    println(size("four"))
+    println(missing())
+    println(branch(true))
+    println(branch(false))
+    println(Box.combine(Box.provide(), Box.missing({ s -> s.trim() }) ?: -1L))
+    println(Box.small({ s -> s.trim() }) ?: 0)
+    println(Box.medium({ s -> s.trim() }) ?: 0)
+    println(Box.use(Box.current::length, Box.change({ s -> s.trim() }) ?: 0))
+}

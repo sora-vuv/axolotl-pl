@@ -3008,7 +3008,20 @@ import org.axl.compiler.check.Whens;
         final @Nullable String narrow = (isNumber ? NARROW_NUMBERS.get(nameOf(leftType)) : null);
         final var fallback = (number ? expr(right) : lambdaFallback(right, narrow));
         final var witness = (number || narrow != null ? "" : elvisWitness(leftType, right, target));
-        return joined("Nulls." + witness + "or(" + left, ", ", fallback, startLine(elvis.left()), startLine(right)) + ")";
+        var operand = left;
+        if (number && leftType == null && needsCallbackInference(elvis.left())) {
+            final var temp = newTemp();
+            operand = "switch (0) { default -> { final var " + temp + " = " + left + "; yield " + temp + "; } }";
+        }
+        return joined("Nulls." + witness + "or(" + operand, ", ", fallback, startLine(elvis.left()), startLine(right)) + ")";
+    }
+    /** javac can defer typing an implicit lambda or an overloaded method reference until it has a target. */
+    private boolean needsCallbackInference(Expr e) {
+        final var call = withoutParens(e);
+        return call instanceof Expr.Call call$1 && call$1.typeArgs().isEmpty() && call$1.args().stream().anyMatch(arg -> {
+            final var a = withoutParens(arg);
+            return a instanceof Expr.MethodRef a$2 || a instanceof Expr.Lambda a$3 && (!a$3.arrow() || a$3.params().stream().anyMatch(it -> it.type() == null));
+        });
     }
     private String leftAssociatedCode(Expr.Elvis e, boolean inLambda) {
         final var target = (e.equals(storedValue) ? storedType : null);

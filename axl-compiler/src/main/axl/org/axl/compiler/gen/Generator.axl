@@ -3146,7 +3146,24 @@ class Generator(
         val narrow: String? = if (isNumber) NARROW_NUMBERS.get(nameOf(leftType)) else null
         val fallback = if (number) expr(right) else lambdaFallback(right, narrow)
         val witness = if (number || narrow != null) "" else elvisWitness(leftType, right, target)
-        return joined("Nulls." + witness + "or(" + left, ", ", fallback, startLine(elvis.left), startLine(right)) + ")"
+        // Infer the call before choosing a numeric overload of Nulls.or. Keep it in place so that a
+        // preceding argument still has its target type and a conditional branch still runs lazily.
+        // A local preserves primitive results such as byte, which a generic helper would box.
+        var operand = left
+        if (number && leftType == null && needsCallbackInference(elvis.left)) {
+            val temp = newTemp()
+            operand = "switch (0) { default -> { final var " + temp + " = " + left + "; yield " + temp + "; } }"
+        }
+        return joined("Nulls." + witness + "or(" + operand, ", ", fallback, startLine(elvis.left), startLine(right)) + ")"
+    }
+
+    /** javac can defer typing an implicit lambda or an overloaded method reference until it has a target. */
+    private fn needsCallbackInference(e: Expr) -> Boolean {
+        val call = withoutParens(e)
+        return call is Expr.Call && call.typeArgs.isEmpty() && call.args.stream().anyMatch({ arg ->
+            val a = withoutParens(arg)
+            return a is Expr.MethodRef || a is Expr.Lambda && (!a.arrow || a.params.stream().anyMatch({ it.type == null }))
+        })
     }
 
     private fn leftAssociatedCode(e: Expr.Elvis, inLambda: Boolean) -> String {

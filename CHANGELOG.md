@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Expressions such as `Box.read(key, { it.length() }) ?: -1` can now use the result of a generic Java call with an implicitly typed lambda or a method reference. The compiler resolves the call before choosing the numeric fallback overload. This fixes an ambiguous call to `Nulls.or` (AXL100).
+
 - A chain such as `r.value?.get(0)?.trim() ?: "empty"` inside an `Ok` branch no longer reports AXL102 on the receiver of the first safe call. The runtime now marks the input to the mapper in `Nulls.map` as `@NonNull`. Its Java types and JVM descriptor are unchanged. Rebuild against the updated runtime to pick up the annotation.
 
 - Matching `Ok`, `Err` or a record in `when` or `is` now preserves the nullability of its components. The compiler can report AXL102 for previously accepted dereferences of a nullable value or error. See [nullable components](docs/null-safety.md#nullable-components-in-patterns).

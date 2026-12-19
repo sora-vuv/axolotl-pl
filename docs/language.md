@@ -374,6 +374,9 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
 - `a ?: b` is `a` unless it is null, then `b`; `b` is evaluated only when needed. `?:` binds looser than `+`, so inside
   text it is written in parentheses, as above. `?: throw NotFound(id)` throws instead;
   `return`, `break` and `continue` cannot be the fallback of `?:`, so keep the value in a `val` and check it.
+  An integer literal fallback can widen to the type of the value on the left. For example, if a Java
+  method `Box.read(key, parse)` returns the result of `parse` or null when a key is missing,
+  `Box.read(key, { s -> Long.parseLong(s) }) ?: -1` gives a `Long`. A parsing exception still propagates.
 - `a!!` is `a` when it is not null and throws `NullPointerException` otherwise, at the `!!`.
 - After `if (x != null)`, an early `return`, inside `&&`/`||`, or after `x!!` (also later in the same expression:
   `r!!.statusCode() + " " + r.body()`), a local, a parameter (also of a lambda) or a `val`
