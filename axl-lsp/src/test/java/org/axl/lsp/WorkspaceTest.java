@@ -651,6 +651,78 @@ class WorkspaceTest {
     }
 
     @Test
+    void keepsMainJavaErrorsWhenCompilingTests() throws Exception {
+        Path helper = Files.createDirectories(project.resolve("src/main/java/app")).resolve("Helper.java");
+        Files.writeString(helper, "package app; class Helper { TestSupport x; }\n");
+        Path test = Files.createDirectories(project.resolve("src/test/axl/app")).resolve("Check.axl");
+        Files.writeString(test, "package app\n\nfn check() {}\n");
+        Path support = Files.createDirectories(project.resolve("src/test/java/app")).resolve("TestSupport.java");
+        Files.writeString(support, "package app; class TestSupport {}\n");
+        workspace.open(List.of(project));
+        String main = open("Main.axl", "package app\n\nfn main() {}\n");
+        workspace.saved(main);
+
+        String uri = helper.toUri().toString();
+        assertEquals(List.of(0), errorLines(uri));
+        assertTrue(published.get(uri).getFirst().getMessage().contains("TestSupport"));
+
+        Files.writeString(helper, "package app; class Helper {}\n");
+        Files.writeString(support, "package app; class TestSupport { Missing x; }\n");
+        workspace.saved(main);
+        assertEquals(List.of(), published.get(uri));
+        assertEquals(List.of(0), errorLines(support.toUri().toString()));
+    }
+
+    @Test
+    void reportsOnlyTheJavaErrorsOfTheOwningModule() throws Exception {
+        Files.writeString(project.resolve("axl.json"), """
+                {"modules": [
+                  {"sourceRoots": ["tests", "src/main/axl"], "javaSourceRoots": ["shared"], "javaRelease": 17},
+                  {"sourceRoots": ["src/main/axl"], "javaSourceRoots": ["shared"]}
+                ]}
+                """);
+        Path helper = Files.createDirectories(project.resolve("shared/app")).resolve("Helper.java");
+        Path sibling = project.resolve("src/main/axl/app/Sibling.java");
+        Path test = Files.createDirectories(project.resolve("tests/app")).resolve("Check.java");
+        for (Path file : List.of(helper, sibling, test)) {
+            String name = file.getFileName().toString().replace(".java", "");
+            Files.writeString(file, "package app; class " + name + " { int x = java.util.List.of(1).getFirst(); }\n");
+        }
+        workspace.open(List.of(project));
+        workspace.saved(open("Main.axl", "package app\n\nfn main() {}\n"));
+
+        assertEquals(List.of(0), errorLines(test.toUri().toString()));
+        assertNull(published.get(helper.toUri().toString()));
+        assertNull(published.get(sibling.toUri().toString()));
+    }
+
+    @Test
+    void ignoresTheLateCompilationOfARemovedModule() throws Exception {
+        Path helper = project.resolve("src/main/axl/app/Helper.java");
+        Files.writeString(helper, "package app; class Helper { int x = java.util.List.of(1).getFirst(); }\n");
+        Path test = Files.createDirectories(project.resolve("tests/app")).resolve("Check.java");
+        Files.writeString(test, "package app; class Check { int x = java.util.List.of(1).getFirst(); }\n");
+        String main = open("Main.axl", "package app\n\nfn main() {}\n");
+        Path description = Files.writeString(project.resolve("axl.json"), """
+                {"sourceRoots": ["tests", "src/main/axl"], "javaRelease": 17}
+                """);
+
+        // Hold the request thread through the rescan so the Java 21 result can only arrive afterwards.
+        workspace.submit(() -> {
+            workspace.compileLater(main, true);
+            workspace.filesChanged(List.of(description));
+            return null;
+        }).get(60, TimeUnit.SECONDS);
+
+        // Wait for the Java 17 compilation and read Helper after all its sources have been published.
+        awaitPublished(test.toUri().toString(), errors -> !errors.isEmpty());
+        List<Diagnostic> errors = workspace.submit(() -> published.getOrDefault(helper.toUri().toString(), List.of()))
+                .get(60, TimeUnit.SECONDS);
+        assertEquals(1, errors.size());
+        assertTrue(errors.getFirst().getMessage().contains("getFirst"));
+    }
+
+    @Test
     void placesJavaErrorsOnTabIndentedLinesWithoutAnAxolotlCode() throws Exception {
         Path java = Files.createDirectories(project.resolve("src/main/java/app")).resolve("Helper.java");
         Files.writeString(java, "package app;\n\npublic class Helper {\n\tint z = \"s\";\n}\n");

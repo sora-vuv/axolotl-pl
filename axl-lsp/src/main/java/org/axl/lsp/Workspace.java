@@ -87,6 +87,8 @@ final class Workspace {
     private final Map<String, Document> lastParsed = new HashMap<>();
     // By module, then by document URI; replaced as a whole by each compilation of a module.
     private final Map<Module, Map<String, Compiled>> compileErrors = new HashMap<>();
+    // The Java source URIs each module reports, including those without errors.
+    private final Map<Module, Set<String>> reportedJava = new HashMap<>();
     // Files that are not open with diagnostics published, by URI, with their module.
     private final Map<String, Module> publishedClosed = new HashMap<>();
     private final Map<Module, CachedModel> javaModels = new HashMap<>();
@@ -171,6 +173,7 @@ final class Workspace {
         classIndexes.clear();
         packageRoots.clear();
         compileErrors.keySet().retainAll(project.modules());
+        reportedJava.keySet().retainAll(project.modules());
         List<String> stale = publishedClosed.entrySet().stream().filter(e -> !project.modules().contains(e.getValue()))
                 .map(Map.Entry::getKey).toList();
         stale.forEach(uri -> publishClosed(uri, publishedClosed.get(uri), List.of()));
@@ -451,6 +454,7 @@ final class Workspace {
     }
 
     private void compileLater(Module module) {
+        ProjectModel requested = project;
         List<Document> moduleDocuments = documentsOf(module);
         Map<String, GeneratedUnit> standIns = standIns(moduleDocuments);
         int request = compileRequests.merge(module, 1, Integer::sum);
@@ -464,7 +468,10 @@ final class Workspace {
             try {
                 Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns, translatorMessages);
                 submit(() -> {
-                    compiled(module, moduleDocuments, errors);
+                    // A rescan may have removed this module. Loose modules have no entry in the model.
+                    if (project == requested || project.modules().contains(module)) {
+                        compiled(module, moduleDocuments, errors);
+                    }
                     return null;
                 });
             } catch (IOException | RuntimeException e) {
@@ -498,14 +505,21 @@ final class Workspace {
                 publishClosed(d.uri, module, diagnostics(d));
             }
         }
-        Set<String> files = new HashSet<>(compiled.keySet());
-        for (var entry : errors.entrySet()) {
-            if (!compiled.containsKey(entry.getKey())) {
-                files.add(entry.getKey());
-                publishClosed(entry.getKey(), module, javaDiagnostics(entry.getKey(), entry.getValue()));
+        Set<String> java = new HashSet<>(errors.keySet());
+        java.removeAll(compiled.keySet());
+        // Tests can compile main Java with more libraries or different options. Keep the
+        // result from the module whose own sources they include, even when it was clean.
+        for (var entry : reportedJava.entrySet()) {
+            List<Path> roots = entry.getKey().axlRoots();
+            if (!roots.isEmpty() && module.axlRoots().indexOf(roots.getFirst()) > 0) {
+                java.removeAll(entry.getValue());
             }
         }
-        clearDeleted(module, files);
+        reportedJava.put(module, java);
+        for (String uri : java) {
+            publishClosed(uri, module, javaDiagnostics(uri, errors.get(uri)));
+        }
+        clearDeleted(module, errors.keySet());
     }
 
     /** Clears the diagnostics of the files of a module that are gone. */

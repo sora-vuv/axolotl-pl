@@ -88,6 +88,10 @@ main sources while the main sources do not see the tests or their libraries:
 }
 ```
 
+Once the server checks the main module, it keeps that module's diagnostics for its Java
+sources. A test module may see more libraries or use a different Java release. Its check
+can report on shared files until the first check of the main module.
+
 `"javaSourcepath"` lists Java source roots that a module reads but does not compile, such as those
 of the projects it depends on, whose class files are on its classpath: javac takes a class from
 there when its source is newer than its class file, and errors in those sources are not shown.

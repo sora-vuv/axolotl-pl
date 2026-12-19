@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Checking tests in the language server no longer hides Java errors in main sources or replaces them with errors specific to the test module. Results from a removed module are discarded on rescan.
+
 - The language server keeps edits in order across requests, saves and reopening a file. Fast typing after reopening a file no longer leaves the server showing the version from disk.
 
 - The language server now places a missing import after the package and any imports written in the file, including multi-line imports. Using a function from the same package no longer moves the new import above `package`.

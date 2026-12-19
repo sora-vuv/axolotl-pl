@@ -5359,3 +5359,31 @@ queue handoff and approved the change. A background compilation still
 logged a rejected submission during shutdown in the standalone run.
 Shutdown is separate from edit ordering. The documentation built with
 `mkdocs build --strict`.
+
+## Round 157: keep Java diagnostics from the owning module
+
+A Java helper in main referenced a class available only in tests.
+The language server reported the missing class and then cleared the
+error when it checked the tests. In the opposite direction, a test
+module set to Java 17 could report a missing `List.getFirst()` in a
+main source targeting Java 21.
+
+The server remembers each module's checked Java files, including
+those without errors. A module that lists another module's root
+after its own defers to that module for those files. Until main is
+checked, a test compilation can still give feedback on shared Java.
+
+Claude Code was unavailable. The direct Astra reviewer found that a
+late result could put a removed module back in that set and hide the
+remaining module's diagnostics. Holding the request thread through
+the rescan reproduced this in five of five runs. Checking the model
+when the result arrives fixed all five. A file outside the configured
+modules continued to receive diagnostics. Astra approved the revision.
+
+All 281 LSP tests passed in an isolated Java 21 run of this change.
+Six Gradle tests passed with the previous rounds integrated. A client
+drove the installed server and waited for a separate error in the test
+module to confirm that its diagnostics had arrived. The main error
+remained visible until the helper was fixed, then cleared while a test
+error was still visible. The documentation built with
+`mkdocs build --strict`.
