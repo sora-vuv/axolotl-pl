@@ -35,6 +35,11 @@ directory itself is removed. Two files that declare the same class are reported 
 when only one of them changed. Several executions may write to the same output directory from
 different source directories; the duplicate check then covers each source directory on its own.
 
+After a translation error the next run checks the affected package and files with inferred top-level types again.
+Another file may have inferred a type from the failed source, even if you have since
+deleted that source. Maven removes the failed translation's Java and line map.
+A successful run restores incremental generation.
+
 The `.axlmap` line maps stay next to the generated `.java` files, where the javac plugin and
 `axl:check` read them, so a sources jar made by `maven-source-plugin` contains them as well.
 

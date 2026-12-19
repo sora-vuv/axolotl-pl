@@ -324,6 +324,40 @@ class GenerateMojoTest {
     }
 
     @Test
+    void retriesFailedInferenceUntilTheSourceIsFixed(@TempDir Path base) throws Exception {
+        Path source = Files.createDirectories(base.resolve("src/main/axl/app")).resolve("Names.axl");
+        Path output = base.resolve("target/generated-sources/axl/app");
+        Files.writeString(source, "package app\n\nval name = Character.getName(65)\n");
+        for (int i = 0; i < 2; i++) {
+            errors.clear();
+            assertThrows(MojoFailureException.class, () -> mojo(base).execute());
+            assertTrue(errors.stream().anyMatch(e -> e.contains("AXL104")), errors::toString);
+        }
+        assertTrue(Files.notExists(output.resolve("Names.java")));
+        assertTrue(Files.notExists(output.resolve("Names.axlmap")));
+
+        Files.writeString(source, "package app\n\nval name: String? = Character.getName(65)\n");
+        mojo(base).execute();
+        assertTrue(Files.exists(output.resolve("Names.java")));
+        assertTrue(Files.exists(output.resolve("Names.axlmap")));
+        mojo(base).execute();
+        assertEquals("Translated 0 of 1 .axl file(s)", messages.getLast());
+    }
+
+    @Test
+    void rechecksDependentsWhenAFailedSourceIsRemoved(@TempDir Path base) throws Exception {
+        Path sources = Files.createDirectories(base.resolve("src/main/axl/app"));
+        Path a = Files.writeString(sources.resolve("A.axl"),
+                "package app\n\nfn make() -> String = \"x\"\nval name = Character.getName(65)\n");
+        Files.writeString(sources.resolve("B.axl"), "package app\n\nval v = A.make()\n");
+        assertThrows(MojoFailureException.class, () -> mojo(base).execute());
+        assertTrue(errors.stream().anyMatch(e -> e.contains("AXL104")), errors::toString);
+        Files.delete(a);
+        assertThrows(MojoFailureException.class, () -> mojo(base).execute());
+        assertTrue(Files.notExists(base.resolve("target/generated-sources/axl/app/B.java")));
+    }
+
+    @Test
     void retranslatesInferredValuesWhenAFileIsRemoved(@TempDir Path base) throws Exception {
         Path sources = Files.createDirectories(base.resolve("src/main/axl/app"));
         Files.writeString(sources.resolve("A.axl"), "package app\n\nfn make() -> String = \"x\"\n");

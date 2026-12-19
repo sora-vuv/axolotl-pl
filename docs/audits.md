@@ -5237,3 +5237,31 @@ Gradle regenerated the bootstrap. Both `verifyBootstrap` and
 1,151 tests with no skips, comprising 134 compiler, 38 runtime, 21 SMAP,
 156 CLI and 802 javac tests including 772 conformance cases and eight
 documentation groups. The documentation built with `mkdocs build --strict`.
+
+## Round 153: retry failed Maven translations
+
+With `val name = Character.getName(65)`, the first Maven
+`generate-sources` reported AXL104. Running the same goal again with
+no edits translated zero files and succeeded. Inference had produced
+a Java file alongside the error. The plugin took the existence of that
+file as evidence of successful translation.
+
+The plugin now discards Java and line maps from failed translations.
+It remembers their packages for the next run and refreshes the older
+state format once. A repeated build after a successful correction
+still reuses the generated files.
+
+Claude Code was unavailable. The direct Astra reviewer found that
+deleting a failed source could leave a dependent file using the
+draft's types. A new test reproduced this with a function in A and
+an inferred value in B. Invalidating the entire cache also regenerated
+an unrelated package, failing an existing test. Tracking affected
+packages kept that test passing and caught the missing function.
+Astra approved the revised implementation.
+
+Maven 3.9.11 on Java 21 passed all 23 plugin unit tests. In a separate
+project the packaged plugin read the old cache and rejected the same
+source twice with AXL104. Neither failed run left Java or a line map.
+Adding an explicit `String?` succeeded, the next invocation translated
+zero files, and restoring the original error failed again. The
+documentation built with `mkdocs build --strict`.

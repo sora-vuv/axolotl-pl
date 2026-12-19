@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -25,8 +26,10 @@ final class GenerationState {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
-    int version = 1;
+    // Version 1 could contain generated files from failed translations.
+    int version = 2;
     String environment = "";
+    List<String> failedPackages = new ArrayList<>();
     Map<String, Entry> files = new TreeMap<>();
 
     static GenerationState read(Path file) throws IOException {

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Maven retries failed translations on the next build, even if the source has not changed. Older generation caches are refreshed once.
+
 - A bound that names another type parameter, such as `Key : Id`, now excludes null in either declaration order. The compiler rejects previously accepted unsafe calls. Use `Key : Id?` to allow nullable keys. The generated Java bound gains a JSpecify `@NonNull` annotation. JVM descriptors stay the same. Rebuild libraries to give callers the corrected nullness information.
 
 - Repeated construction of a data class with nested collection fields now reuses the descriptions of their null checks. Each constructor call still validates the contents.

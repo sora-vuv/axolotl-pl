@@ -180,9 +180,10 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         }
         // Options, the plugin and the code the files read: when they change, everything is redone.
         next.environment = environment(classpath, javaRoots, contextDirectories());
-        boolean sameEnvironment = next.environment.equals(previous.environment);
+        boolean sameEnvironment = next.version == previous.version && next.environment.equals(previous.environment);
         List<AxlDiagnostic> diagnostics = new ArrayList<>();
-        Set<String> changedPackages = new HashSet<>();
+        // A failed source may disappear before the next run. Its draft can still have affected other files.
+        Set<String> changedPackages = new HashSet<>(previous.failedPackages);
         for (Map.Entry<String, GenerationState.Entry> old : previous.files.entrySet()) {
             if (!current.containsKey(old.getKey())) {
                 deleteOutputs(output, old.getValue());
@@ -238,10 +239,19 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
         for (int i = 0; i < results.size(); i++) {
             Translator.Result result = results.get(i);
             diagnostics.addAll(result.diagnostics());
+            if (result.hasErrors()) {
+                next.failedPackages.add(packageOf(parsed.get(inputs.get(i).sourcePath())));
+            }
             GeneratedUnit unit = result.unit();
             if (unit != null) {
                 String source = inputs.get(i).sourcePath();
-                next.files.put(source, new GenerationState.Entry(hashes.get(source), List.of(unit.javaPath(), unit.mapPath())));
+                GenerationState.Entry entry = new GenerationState.Entry(hashes.get(source), List.of(unit.javaPath(), unit.mapPath()));
+                // Inference can report an error after the translator has produced Java.
+                if (result.hasErrors()) {
+                    deleteOutputs(output, entry);
+                } else {
+                    next.files.put(source, entry);
+                }
             }
         }
         int translated = inputs.size();
