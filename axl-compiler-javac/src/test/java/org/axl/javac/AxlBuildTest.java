@@ -507,6 +507,438 @@ class AxlBuildTest {
     }
 
     @Test
+    void blockLambdasPreserveReturnedTypeArguments(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.List
+
+                fn jdk(rows: List<List<String?>>) -> Int {
+                    val again = rows.stream().map({ row -> return row })
+                    return again |> map { it.get(0).length() } |> sum
+                }
+                fn pipe(rows: List<List<String?>>) -> Int {
+                    val again = rows |> map { row -> return row }
+                    return again |> map { it.get(0).length() } |> sum
+                }
+                fn chain(rows: List<List<String?>>) -> Int =
+                    rows |> map { row -> return row } |> map { it.get(0).length() } |> sum
+                fn returning(rows: List<List<String?>>) -> Int =
+                    rows |> flatMap { row -> return row } |> map { it.length() } |> sum
+                fn branch(rows: List<List<String?>>, first: Boolean) -> Int {
+                    val again = rows.stream().map({ row ->
+                        if (first) { return row }
+                        return List.of("known")
+                    })
+                    return again |> map { it.get(0).length() } |> sum
+                }
+                fn guard(rows: List<String?>) -> Int =
+                    rows |> map { row -> if (row == null) { return "" }; return row } |> map { it.length() } |> sum
+                fn localCopy(rows: List<List<String?>>) -> Int {
+                    val again = rows.stream().map({ row -> val copy = row; return copy })
+                    return again |> map { it.get(0).length() } |> sum
+                }
+                fn nested(rows: List<List<String?>>) -> Int {
+                    val again = rows.stream().map({ row ->
+                        val ignored = rows.stream().map({ xs -> return xs })
+                        return List.of(String.valueOf(ignored.count()))
+                    })
+                    return again |> map { it.get(0).length() } |> sum
+                }
+                fn keepResult(rows: List<List<String?>>) -> Int =
+                    rows |> map { row -> return row } |> map { it.get(0)?.length() ?: 0 } |> sum
+                """);
+        assertNullabilityErrors(tmp, List.of(), 7, 11, 14, 16, 22, 28);
+    }
+
+    @Test
+    void directReadsCheckTheMappedReceiverFirst(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.List
+
+                fn mapBlock(rows: List<List<String?>>) -> Int =
+                    rows.stream().map({ row -> return row }).toList().get(0).get(0).length()
+                fn javaFlatMap(rows: List<List<String?>>) -> Int =
+                    rows.stream().flatMap({ row -> return row.stream() }).toList().get(0).length()
+                fn pipeBlock(rows: List<List<String?>>) -> Int =
+                    (rows |> flatMap { row -> return row }).get(0).length()
+                fn guarded(xs: List<String?>) -> Int =
+                    xs.stream().map({ row -> if (row == null) { return "" }; return row }).toList().get(0).length()
+                """);
+        assertNullabilityErrors(tmp, List.of(), 6, 8, 10);
+    }
+
+    @Test
+    void lambdaReturnsKeepTheContractsOfSharedListsAndMaps(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+                import java.util.List
+                import java.util.Map
+                import java.util.HashMap
+
+                fn add(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val rows = List.of(loose).stream().map({ row ->
+                        if (flag) { return row }
+                        return target
+                    }).toList()
+                    rows.get(0).add(null)
+                }
+                fn reversed(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val rows = List.of(loose).stream().map({ row ->
+                        if (flag) { return target }
+                        return row
+                    }).toList()
+                    rows.get(0).add(null)
+                }
+                fn flatSafe(target: List<String>, loose: List<String?>, flag: Boolean) -> List<String?> =
+                    List.of(loose) |> flatMap { row -> if (flag) { return row }; return target }
+                fn safe(target: List<String?>, loose: List<String?>, flag: Boolean) {
+                    val rows = List.of(loose).stream().map({ row ->
+                        if (flag) { return row }
+                        return target
+                    }).toList()
+                    rows.get(0).add(null)
+                }
+                fn single(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val rows = List.of(loose).stream().map({ row -> return if (flag) row else target }).toList()
+                    rows.get(0).add(null)
+                }
+                class Flipped<A, B>() : HashMap<B, A>()
+                fn nominal(values: Flipped<String?, Int>, other: Map<Int, String?>, flag: Boolean) -> Int {
+                    val maps = List.of(values).stream().map({ row ->
+                        if (flag) { return row }
+                        return other
+                    }).toList()
+                    val key = maps.get(0).keySet().iterator().next() + 1
+                    return maps.get(0).values().iterator().next().length() + key
+                }
+                fn nominalBad(values: Flipped<String?, Int>, other: Map<Int, String>, flag: Boolean) {
+                    val maps = List.of(values).stream().map({ row ->
+                        if (flag) { return row }
+                        return other
+                    }).toList()
+                    maps.get(0).put(1, null)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 9, 15, 30, 40, 45);
+    }
+
+    @Test
+    void blockMappersUseOnlyTheirOwnReturns(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.List
+                import java.util.function.Function
+
+                fn read(rows: List<List<String?>>, flag: Boolean) -> Int =
+                    rows.stream().map(if (flag) ({ r -> return r }) else ({ r -> val copy = r; return copy })).toList().get(0).get(0).length()
+                fn mutate(rows: List<List<String?>>, target: List<String>, flag: Boolean) {
+                    val out = rows.stream().map(if (flag) ({ r -> return r }) else ({ r -> return target })).toList()
+                    println(out.size())
+                }
+                fn fresh(rows: List<List<String?>>, flag: Boolean) -> Int =
+                    rows.stream().map(if (flag) ({ r -> return r }) else ({ r -> return List.of("ok") })).toList().get(0).get(0)?.length() ?: 0
+
+                fn choose<R>(left: Function<String,R>, right: Function<String,R>, flag: Boolean) -> R =
+                    if (flag) left.apply("")!! else right.apply("")!!
+                fn shared(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val result = choose({ x -> return target }, { x -> return loose }, flag)
+                    result.add(null)
+                }
+                fn repeat(n: Int) -> Int {
+                    var word: String? = "ok"
+                    var total = 0
+                    for (i in 0 until n) {
+                        val snapshot = word
+                        val out = List.of(1).stream().map({ id -> return java.util.Collections.singletonList(snapshot) })
+                        total += out.toList().get(0).get(0).length()
+                        word = null
+                    }
+                    return total
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 7, 9, 19, 27);
+    }
+
+    @Test
+    void conditionalFlatMapJoinsElementNullabilityWithoutChangingNestedLists(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+                import java.util.List
+
+                fn safe(xs: List<Int>, a: List<String?>, b: List<String>, flag: Boolean) -> List<String?> =
+                    xs.stream().flatMap(if (flag) ({ n -> return a.stream() }) else ({ n -> return b.stream() })).toList()
+                fn reverse(xs: List<Int>, a: List<String?>, b: List<String>, flag: Boolean) -> List<String?> =
+                    xs.stream().flatMap(if (flag) ({ n -> return b.stream() }) else ({ n -> return a.stream() })).toList()
+                fn read(xs: List<Int>, a: List<String?>, b: List<String>, flag: Boolean) -> Int =
+                    xs.stream().flatMap(if (flag) ({ n -> return b.stream() }) else ({ n -> return a.stream() })).toList().get(0).length()
+                fn mixed(xs: List<Int>, a: List<String?>, b: List<String>, flag: Boolean) -> List<String?> =
+                    xs.stream().flatMap(if (flag) ({ n -> a.stream() }) else ({ n -> return b.stream() })).toList()
+                fn map(xs: List<Int>, a: List<String?>, b: List<String>, flag: Boolean) {
+                    val result = xs.stream().map(if (flag) ({ n -> return a }) else ({ n -> return b })).toList()
+                    println(result.size())
+                }
+                fn deep(xs: List<Int>, a: List<List<String?>>, b: List<List<String>>, flag: Boolean) {
+                    val result = xs.stream().flatMap(if (flag) ({ n -> return a.stream() }) else ({ n -> return b.stream() })).toList()
+                    println(result.size())
+                }
+                fn safeNull(xs: List<Int>, a: List<String?>, flag: Boolean) -> Int =
+                    xs.stream().map(if (flag) ({ n -> return a }) else ({ n -> return null })).toList().size()
+                fn expression(xs: List<Int>, a: List<String?>, b: List<String>, flag: Boolean) -> List<String?> =
+                    xs.stream().flatMap(if (flag) ({ n -> a.stream() }) else ({ n -> b.stream() })).toList()
+                fn deepOk(xs: List<Int>, a: List<List<String?>>, b: List<List<String?>>, flag: Boolean) -> Int =
+                    xs.stream().flatMap(if (flag) ({ n -> return a.stream() }) else ({ n -> return b.stream() })).toList().get(0).get(0)?.length() ?: 0
+                fn deepRead(xs: List<Int>, a: List<List<String?>>, b: List<List<String?>>, flag: Boolean) -> Int =
+                    xs.stream().flatMap(if (flag) ({ n -> return a.stream() }) else ({ n -> return b.stream() })).toList().get(0).get(0).length()
+                """);
+        assertNullabilityErrors(tmp, List.of(), 9, 13, 17, 21, 27);
+    }
+
+    @Test
+    void mappedLocalsKeepEachStoredCollectionsContract(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+                import java.util.List
+                import java.util.ArrayList
+                fn selected(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val picked = if (flag) row else target
+                        val selected = picked
+                        return selected
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn assigned(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        var selected = row
+                        if (flag) { selected = target }
+                        return selected
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn storedWhen(target: List<String>, loose: List<String?>, flag: Int) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = when (flag) {
+                            1 -> row
+                            else -> target
+                        }
+                        return selected
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn names(target: List<String?>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return selected
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn guarded(target: List<String>, loose: List<String?>, flag: Boolean) -> Int {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else null
+                        if (selected == null) { return List.of("known") }
+                        return selected
+                    }).toList()
+                    return lists.get(0).get(0)?.length() ?: 0
+                }
+                fn captured(rows: List<List<String?>>, flag: Boolean) {
+                    val fixed = ArrayList(List.of("known"))
+                    val result = rows.stream().map({ row ->
+                        if (flag) { return row }
+                        return fixed
+                    }).toList()
+                    result.get(0).add(null)
+                }
+                fn picked(rows: List<List<String?>>, flag: Boolean, other: Boolean) -> Int {
+                    val fixed = if (flag) ArrayList(List.of("a")) else ArrayList(List.of("b"))
+                    val out = rows.stream().map({ row -> if (other) { return row }; return fixed }).toList()
+                    out.get(0).add(null)
+                    return fixed.get(1).length()
+                }
+                fn reassigned(rows: List<List<String?>>, flag: Boolean, other: Boolean) -> Int {
+                    var fixed = ArrayList(List.of("a"))
+                    if (flag) { fixed = ArrayList(List.of("b")) }
+                    val captured = fixed
+                    val out = rows.stream().map({ row -> if (other) { return row }; return captured }).toList()
+                    out.get(0).add(null)
+                    return fixed.get(1).length()
+                }
+                fn fresh(rows: List<List<String?>>, flag: Boolean) -> Int {
+                    val out = rows.stream().map({ row ->
+                        if (flag) { return row }
+                        return ArrayList(List.of("known"))
+                    }).toList()
+                    out.get(0).add(null)
+                    return out.size()
+                }
+                fn nested(rows: List<List<String?>>, flag: Boolean) -> Int {
+                    val out = rows.stream().map({ row ->
+                        val local = if (flag) row else ArrayList(List.of("known"))
+                        return local
+                    }).toList()
+                    out.get(0).add(null)
+                    return out.size()
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 6, 15, 24, 46, 54, 54, 60, 61);
+    }
+
+    @Test
+    void forwardedMapperResultsKeepTheRootAndEachStoredArgument(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+                import java.util.List
+                fn keep<T>(value: T) -> T = value
+                fn direct(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return java.util.Objects.requireNonNull(selected)
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn stored(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = java.util.Objects.requireNonNull(if (flag) row else target)
+                        return selected
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn sure(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return selected!!
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn safe(target: List<String?>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return java.util.Objects.requireNonNull(selected)
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn safeRoot(target: List<String?>?, loose: List<String?>, flag: Boolean) -> Int {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return selected!!
+                    }).toList()
+                    return lists.get(0).get(0)?.length() ?: 0
+                }
+                fn relayed(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return keep(selected)
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn nested(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return List.of(selected).get(0)
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn view(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return selected.subList(0, 1)
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn fallback(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        return (if (flag) row else null) ?: target
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn copied(target: List<String>, loose: List<String?>, flag: Boolean) {
+                    val lists = List.of(loose).stream().map({ row ->
+                        val selected = if (flag) row else target
+                        return java.util.ArrayList(selected)
+                    }).toList()
+                    lists.get(0).add(null)
+                }
+                fn fresh(names: List<String>) -> List<String?> = java.util.ArrayList<String?>(names.size())
+                fn separate(rows: List<List<String>>) {
+                    val lists = rows.stream().map({ row -> return fresh(row) }).toList()
+                    lists.get(0).add(null)
+                }
+                fn flatten(target: List<String>, loose: List<String?>, flag: Boolean) -> List<String?> =
+                    List.of(loose).stream().flatMap({ row ->
+                        val selected = if (flag) row else target
+                        return selected.stream()
+                    }).toList()
+                """);
+        assertNullabilityErrors(tmp, List.of(), 6, 13, 20, 41, 48, 55, 62);
+    }
+
+    @Test
+    void mappedFactoryArgumentsShareTheirInferredSlots(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+                import java.util.List
+                import java.util.ArrayList
+                fn first(target: List<String>, rows: List<List<String?>>) {
+                    val out = rows.stream().map({ row -> return List.of(target, row).get(0) }).toList()
+                    out.get(0).add(null)
+                }
+                fn last(target: List<String>, rows: List<List<String?>>) {
+                    val out = rows.stream().map({ row -> return List.of(row, target).get(1) }).toList()
+                    out.get(0).add(null)
+                }
+                fn nested(target: List<String>, rows: List<List<String?>>) {
+                    val out = rows.stream().map({ row -> return List.of(row, target) }).toList()
+                    out.get(0).get(1).add(null)
+                }
+                fn flat(target: List<String>, rows: List<List<String?>>) {
+                    val out = rows.stream().flatMap({ row -> return List.of(row, target).stream() }).toList()
+                    out.get(1).add(null)
+                }
+                fn fresh(rows: List<List<String?>>) {
+                    val out = rows.stream().map({ row -> return List.of(row, ArrayList(List.of("a"))).get(1) }).toList()
+                    out.get(0).add(null)
+                }
+                fn safe(target: List<String?>, rows: List<List<String?>>) {
+                    val out = rows.stream().map({ row -> return List.of(row, target).get(1) }).toList()
+                    out.get(0).add(null)
+                }
+                fn copiedFirst(target: List<String>, rows: List<List<String?>>, flag: Boolean) {
+                    val out = rows.stream().map({ row ->
+                        val selected = java.util.Objects.requireNonNull(if (flag) row else target)
+                        return List.of(ArrayList(selected), selected)
+                    }).toList()
+                    out.get(0).get(1).add(null)
+                }
+                fn copiedLast(target: List<String>, rows: List<List<String?>>, flag: Boolean) {
+                    val out = rows.stream().map({ row ->
+                        val selected = java.util.Objects.requireNonNull(if (flag) row else target)
+                        return List.of(selected, ArrayList(selected))
+                    }).toList()
+                    out.get(0).get(0).add(null)
+                }
+                fn copiedOnly(target: List<String>, rows: List<List<String?>>, flag: Boolean) {
+                    val out = rows.stream().map({ row ->
+                        val selected = java.util.Objects.requireNonNull(if (flag) row else target)
+                        return List.of(ArrayList(selected), ArrayList(selected))
+                    }).toList()
+                    out.get(0).get(0).add(null)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 5, 9, 13, 17, 30, 37);
+    }
+
+    @Test
     void mapResultChecksStoredPayloadsEvenWithoutNullAway(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Rows.axl"), """

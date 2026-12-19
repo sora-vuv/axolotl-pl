@@ -752,6 +752,9 @@ final class NullChecker implements TaskListener {
         private final Set<Tree> enteredLambdas = Collections.newSetFromMap(new IdentityHashMap<>());
         // The paths of the lambdas to the file, which `lambdaResult` asks for again and again.
         private final Map<LambdaExpressionTree, TreePath> lambdaPaths = new IdentityHashMap<>();
+        // A block may narrow a parameter or return a local. Save the value at each return while that flow is available.
+        private final Map<LambdaExpressionTree, BlockResults> blockResults = new IdentityHashMap<>();
+        private final Map<Element, Set<ExpressionTree>> inferredAssignments = new HashMap<>();
 
         Scanner(CompilationUnitTree unit) {
             this.unit = unit;
@@ -933,6 +936,7 @@ final class NullChecker implements TaskListener {
         }
 
         private void mergeInferredShape(ExpressionTree value, Element local) {
+            inferredAssignments.computeIfAbsent(local, l -> new HashSet<>()).add(value);
             Shape given = shape(value).nonNull();
             Shape projected = projectConditionalShape(given, typeOf(value), local.asType(), new HashSet<>());
             if (projected == null && (given.hasOwners() || shapeOf(local.asType(), Map.of()).hasOwners()
@@ -1469,7 +1473,10 @@ final class NullChecker implements TaskListener {
                 return null;
             }
             for (TreePath p = getCurrentPath().getParentPath(); p != null; p = p.getParentPath()) {
-                if (p.getLeaf() instanceof LambdaExpressionTree) {
+                if (p.getLeaf() instanceof LambdaExpressionTree lambda) {
+                    if (blockResults.containsKey(lambda)) {
+                        rememberReturn(blockResults.get(lambda), ret.getExpression(), null, new ReturnPath());
+                    }
                     checkLambdaResult(p, ret.getExpression());
                     return null;
                 }
@@ -2871,6 +2878,10 @@ final class NullChecker implements TaskListener {
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) {
             State before = new State(state);
+            if (lambda.getBody() instanceof BlockTree) {
+                TypeMirror target = streamMapperResult(getCurrentPath());
+                if (target != null) { blockResults.put(lambda, new BlockResults(functionResult(typeOf(lambda)), target)); }
+            }
             enterLambda(getCurrentPath());
             super.visitLambdaExpression(lambda, unused);
             if (lambda.getBody() instanceof ExpressionTree body) {
@@ -2878,6 +2889,129 @@ final class NullChecker implements TaskListener {
             }
             state = before;
             return null;
+        }
+
+        /** These calls infer the output from a single mapper. Other calls can constrain it with additional arguments. */
+        private TypeMirror streamMapperResult(TreePath lambda) {
+            TreePath parent = lambda.getParentPath();
+            while (parent.getLeaf() instanceof ParenthesizedTree || parent.getLeaf() instanceof ConditionalExpressionTree) {
+                parent = parent.getParentPath();
+            }
+            if (!(parent.getLeaf() instanceof MethodInvocationTree call) || call.getArguments().size() != 1
+                    || !(trees.getElement(parent) instanceof ExecutableElement method)
+                    || method.getParameters().size() != 1) { return null; }
+            String name = method.getSimpleName().toString();
+            boolean mapper = declaredIn(method, "java.util.stream.Stream") && (name.equals("map") || name.equals("flatMap"))
+                    || declaredIn(method, "axl.lang.Nulls") && PIPE_MAPS.contains(name);
+            return mapper ? functionResult(method.getParameters().getFirst().asType()) : null;
+        }
+
+        private record BlockValue(Shape value, Shape allowed) {}
+
+        private record BlockResults(TypeMirror layout, TypeMirror target, Map<ExpressionTree, BlockValue> sources) {
+            BlockResults(TypeMirror layout, TypeMirror target) { this(layout, target, new LinkedHashMap<>()); }
+        }
+
+        // A return can reach one call along many paths. Its receiver and arguments use the call's
+        // own layout, so check those once. A forwarded value must still be checked in each output layout.
+        private record ReturnPath(Set<Element> aliases, Set<ExpressionTree> inputsChecked) {
+            ReturnPath() { this(new HashSet<>(), Collections.newSetFromMap(new IdentityHashMap<>())); }
+            ReturnPath nested() { return new ReturnPath(new HashSet<>(), inputsChecked); }
+        }
+
+        /** Align returns with the functional result type before joining, as a subtype may reorder type arguments. */
+        private void rememberReturn(BlockResults block, ExpressionTree result, Shape alias, ReturnPath path) {
+            TypeMirror layout = block.layout();
+            if (layout == null) { return; }
+            ExpressionTree value = unwrap(result);
+            if (value instanceof ConditionalExpressionTree condition) {
+                inBranch(condition.getCondition(), true, () -> {
+                    rememberReturn(block, condition.getTrueExpression(), alias, path);
+                    return null;
+                });
+                inBranch(condition.getCondition(), false, () -> {
+                    rememberReturn(block, condition.getFalseExpression(), alias, path);
+                    return null;
+                });
+                return;
+            }
+            if (value instanceof SwitchExpressionTree sw) {
+                yielded(sw).forEach(arm -> rememberReturn(block, arm, alias, path));
+                return;
+            }
+            // A local's root can be narrowed at return. Its nested permissions must hold for each stored value.
+            Element local = value instanceof IdentifierTree ? element(value) : null;
+            ExpressionTree init = inferredLocals.contains(local) ? initializers.get(local) : null;
+            if (init != null) {
+                if (!path.aliases().add(local)) { return; }
+                Shape root = alias == null ? valueShape(value) : alias;
+                // A fresh arm can adapt to the local's own type, never to a wider type inferred at return.
+                Shape localShape = inferredAssignments.containsKey(local) ? Shape.NONE
+                        : projectConditionalShape(shape(value), typeOf(value), layout, new HashSet<>());
+                Shape stored = (localShape == null ? Shape.NONE : localShape).withRoot(root.nullable(), root.fromJava());
+                rememberReturn(block, init, stored, path);
+                for (ExpressionTree assigned : inferredAssignments.getOrDefault(local, Set.of())) {
+                    rememberReturn(block, assigned, stored, path);
+                }
+                return;
+            }
+            Shape given = alias == null ? valueShape(result) : shape(result).withRoot(alias.nullable(), alias.fromJava());
+            Shape projected = projectConditionalShape(given, typeOf(result), layout, new HashSet<>());
+            if (projected == null && (given.hasOwners() || shapeOf(layout, Map.of()).hasOwners())) {
+                projectionFailure(result, null);
+                return;
+            }
+            BlockValue source = new BlockValue(projected == null ? given : projected, alias == null ? Shape.ANY : alias);
+            if (element(value) instanceof ExecutableElement method && (isRequireNonNull(method)
+                    || Shape.NONE.lacksQuestionMark(nullableRequirements(block.target(), source.value())))) {
+                Shape forwarded = alias == null ? fullyInferred(layout).withRoot(given.nullable(), given.fromJava()) : alias;
+                checkMappedCall(block, value, method, forwarded, path);
+            }
+            block.sources().merge(result, source, (a, b) ->
+                    new BlockValue(a.value().or(b.value()), a.allowed().and(b.allowed())));
+        }
+
+        /** Follow only the type variables shared with the result. A concrete result has its own contract. */
+        private void checkMappedCall(BlockResults block, ExpressionTree value, ExecutableElement method,
+                                     Shape forwarded, ReturnPath path) {
+            if (!(method.getEnclosingElement() instanceof TypeElement owner)) { return; }
+            TypeMirror returned = value instanceof NewClassTree ? owner.asType() : method.getReturnType();
+            Set<Element> variables = new HashSet<>(method.getTypeParameters());
+            variables.addAll(owner.getTypeParameters());
+            variables.removeIf(variable -> !dependsOnCallVariables(returned, Set.of(variable)));
+            if (variables.isEmpty()) { return; }
+            boolean checkInputs = path.inputsChecked().add(value);
+            if (checkInputs && value instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree select
+                    && !isTypeName(select.getExpression()) && !Collections.disjoint(variables, owner.getTypeParameters())
+                    && Shape.NONE.lacksQuestionMark(shape(select.getExpression()))) {
+                BlockResults receiver = new BlockResults(typeOf(select.getExpression()), null);
+                rememberReturn(receiver, select.getExpression(), null, path.nested());
+                mappedBlock(receiver, false);
+            }
+            List<? extends ExpressionTree> args = value instanceof MethodInvocationTree call ? call.getArguments()
+                    : value instanceof NewClassTree created ? created.getArguments() : List.of();
+            List<BlockResults> inputs = new ArrayList<>();
+            for (int i = 0; i < args.size() && !method.getParameters().isEmpty(); i++) {
+                TypeMirror formal = elementParameterType(method, i, args);
+                if (!dependsOnCallVariables(formal, variables)) { continue; }
+                // A call like requireNonNull(T) may forward its argument. Keep the call's root
+                // (in particular a successful assertion), but check every nested source.
+                if (types.isSameType(formal, returned)) {
+                    rememberReturn(block, args.get(i), forwarded, path);
+                } else if (checkInputs) {
+                    // All arguments for one formal, e.g. both E in List.of(E, E), can reach the same slot.
+                    BlockResults group = inputs.stream().filter(g -> types.isSameType(g.target(), formal)).findFirst().orElse(null);
+                    if (group == null) {
+                        TypeMirror layout = instantiatedParameterType(method, i, args);
+                        group = new BlockResults(layout == null ? typeOf(args.get(i)) : layout, formal);
+                        inputs.add(group);
+                    }
+                    rememberReturn(group, args.get(i), null, path.nested());
+                }
+            }
+            inputs.forEach(group -> mappedBlock(group, false));
+            ExpressionTree fallback = elvisFallback(value);
+            if (fallback != null) { rememberReturn(block, fallback, forwarded, path); }
         }
 
         /** Puts what the parameters of a lambda get into `state` and `shapes`. */
@@ -6356,9 +6490,7 @@ final class NullChecker implements TaskListener {
                 ExpressionTree arg = unwrap(args.get(i));
                 bound.source = arg;
                 if (arg instanceof LambdaExpressionTree lambda) {
-                    if (withLambdas && lambda.getBody() instanceof ExpressionTree body) {
-                        bindResult(method, param, body, bound);
-                    }
+                    if (withLambdas) { bindResult(method, param, lambda, bound); }
                 } else if (arg instanceof MemberReferenceTree reference) {
                     if (withLambdas && element(reference) instanceof ExecutableElement referenced) {
                         ReferenceTypes view = referenceTypes(reference, referenced);
@@ -6367,7 +6499,7 @@ final class NullChecker implements TaskListener {
                     }
                 } else {
                     boolean joined = withLambdas && arg instanceof ConditionalExpressionTree
-                            && conditionalCallbackBindings(arg, param, functionResult(typeOf(arg)), bound);
+                            && conditionalCallbackBindings(arg, param, functionResult(typeOf(arg)), method, bound);
                     if (!joined) { bind(param, valueShape(arg), typeOf(arg), bound); }
                 }
             }
@@ -6386,16 +6518,20 @@ final class NullChecker implements TaskListener {
         private record ConditionalCallbackResult(Shape value, Shape inferred) {}
 
         /** Join callback results only where fixed nested qualifiers agree or a fresh position can adapt. */
-        private ConditionalCallbackResult conditionalCallbackResult(ExpressionTree expression, TypeMirror layout) {
+        private ConditionalCallbackResult conditionalCallbackResult(ExpressionTree expression, TypeMirror layout, TypeMirror template) {
             ExpressionTree value = unwrap(expression);
             if (value instanceof ConditionalExpressionTree condition) {
-                ConditionalCallbackResult left = conditionalCallbackResult(condition.getTrueExpression(), layout);
-                ConditionalCallbackResult right = conditionalCallbackResult(condition.getFalseExpression(), layout);
+                ConditionalCallbackResult left = conditionalCallbackResult(condition.getTrueExpression(), layout, template);
+                ConditionalCallbackResult right = conditionalCallbackResult(condition.getFalseExpression(), layout, template);
                 if (left == null || right == null) { return null; }
-                if (left.value().losesQuestionMark(right.value().or(right.inferred()))
-                        || right.value().losesQuestionMark(left.value().or(left.inferred()))
-                        || left.value().losesJavaArgument(right.value().or(right.inferred()))
-                        || right.value().losesJavaArgument(left.value().or(left.inferred()))) {
+                // In Stream.flatMap each branch can produce its own Stream<? extends R>. Only the
+                // elements are copied out. Their nested mutable arguments must still agree.
+                Shape leftRequired = nullableRequirements(template, left.value());
+                Shape rightRequired = nullableRequirements(template, right.value());
+                if (leftRequired.losesQuestionMark(right.value().or(right.inferred()))
+                        || rightRequired.losesQuestionMark(left.value().or(left.inferred()))
+                        || leftRequired.losesJavaArgument(right.value().or(right.inferred()))
+                        || rightRequired.losesJavaArgument(left.value().or(left.inferred()))) {
                     report(value, Origin.HIDDEN, false, "the conditional callback results change nested type-argument nullability; "
                             + "keep compatible result types or construct an independent copy");
                     return null;
@@ -6418,6 +6554,12 @@ final class NullChecker implements TaskListener {
                 returned = declaredBound(typeOf(body));
                 inferred = returned instanceof DeclaredType type && type.asElement() instanceof TypeElement owner
                         ? inferredParts(body, owner, 0) : Shape.NONE;
+            } else if (value instanceof LambdaExpressionTree lambda && blockResults.containsKey(lambda)) {
+                returned = functionResult(typeOf(lambda));
+                ConditionalCallbackResult block = mappedBlock(blockResults.get(lambda), true);
+                if (block == null) { return null; }
+                given = block.value();
+                inferred = block.inferred();
             } else if (typeOf(value) instanceof DeclaredType functional && functional.asElement() instanceof TypeElement iface
                     && functionalMethod(iface) != null) {
                 returned = functionResult(functional);
@@ -6442,16 +6584,18 @@ final class NullChecker implements TaskListener {
         }
 
         private boolean conditionalCallbackBindings(ExpressionTree expression, TypeMirror parameter, TypeMirror layout,
-                                                    Map<Element, Shape> bindings) {
+                                                    ExecutableElement method, Map<Element, Shape> bindings) {
             TypeMirror result = functionResult(parameter);
             if (result == null) { return false; }
-            ConditionalCallbackResult joined = conditionalCallbackResult(expression, layout);
+            boolean flatMap = declaredIn(method, "java.util.stream.Stream") && method.getSimpleName().contentEquals("flatMap");
+            ConditionalCallbackResult joined = conditionalCallbackResult(expression, layout, flatMap ? result : null);
             if (joined == null) { return false; }
-            bind(result, joined.value(), layout, bindings);
+            // javac captures the mapper's result as a variable bounded by Stream<? extends R>.
+            bind(result, joined.value(), flatMap ? declaredBound(layout) : layout, bindings);
             return true;
         }
 
-        private void bindResult(ExecutableElement method, TypeMirror param, ExpressionTree body, Map<Element, Shape> bound) {
+        private void bindResult(ExecutableElement method, TypeMirror param, LambdaExpressionTree lambda, Map<Element, Shape> bound) {
             TypeMirror target = functionResult(param);
             if (target == null) {
                 return;
@@ -6459,12 +6603,44 @@ final class NullChecker implements TaskListener {
             // Elsewhere the lambda must not return null, which `checkLambdaResult` reports.
             boolean mayReturnNull = target instanceof TypeVariable variable && nullableBound(variable)
                     || inferredVariable(method, target);
+            if (!(lambda.getBody() instanceof ExpressionTree body)) {
+                ConditionalCallbackResult block = mappedBlock(blockResults.get(lambda), false);
+                if (block != null) {
+                    bind(target, mayReturnNull ? block.value() : block.value().nonNull(), functionResult(typeOf(lambda)), bound);
+                }
+                return;
+            }
             Shape given = mayReturnNull ? valueShape(body) : shape(body).nonNull();
             // The value of `attempt` is what `X` gives, which in strict mode may be a value from Java.
             if (mayReturnNull && isRuntime(method) && (declaredIn(method, "axl.lang.Result") || declaredIn(method, "axl.lang.Attempts")) && origin(body) == Origin.PLATFORM) {
                 given = given.withRoot(given.nullable(), true);
             }
             bind(target, given, typeOf(body), bound);
+        }
+
+        /** A list from one return must not gain permission to store null from a different return. */
+        private ConditionalCallbackResult mappedBlock(BlockResults block, boolean infer) {
+            if (block == null || block.sources().isEmpty()) { return null; }
+            Map<ExpressionTree, BlockValue> results = block.sources();
+            Shape joined = results.values().stream().map(BlockValue::value).reduce(Shape.NONE, Shape::or);
+            Shape required = nullableRequirements(block.target(), joined);
+            Shape inferred = Shape.ANY;
+            TypeMirror layout = declaredBound(block.layout());
+            for (var entry : results.entrySet()) {
+                ExpressionTree result = entry.getKey();
+                Shape value = entry.getValue().value();
+                if (isNullLiteral(result) || !infer && !value.lacksQuestionMark(required, true)) { continue; }
+                Shape open = layout instanceof DeclaredType type && type.asElement() instanceof TypeElement owner
+                        ? inferredParts(result, owner, 0).and(entry.getValue().allowed()) : Shape.NONE;
+                if (value.lacksQuestionMark(required.fixedParts(open), true)) {
+                    report(result, Origin.HIDDEN, false, "the lambda returns values with incompatible nested nullability; "
+                            + "keep the same nullability or construct an independent copy");
+                }
+                inferred = inferred.and(open);
+            }
+            // A return of null contributes no fixed type arguments to a conditional mapper.
+            if (infer && inferred == Shape.ANY) { inferred = fullyInferred(layout); }
+            return new ConditionalCallbackResult(joined, inferred);
         }
 
         /** The type argument a functional interface type gives the result of its method: `? extends R` of `Function<T, ? extends R>`. */

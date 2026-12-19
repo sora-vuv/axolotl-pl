@@ -5746,3 +5746,54 @@ All 70 selected conformance cases passed on the Gradle distribution.
 Gradle regenerated and verified the bootstrap. The compiler checks
 and selected javac tests passed 171 tests, including the eight
 documentation tests. MkDocs built the documentation in strict mode.
+
+## Round 167: preserve nested nullability in mapper blocks
+
+A Java catalog returned rows of nullable strings. Replacing the identity
+expression with `row -> return row` in a stream mapper silently turned
+the elements of each row into non-null strings. The checker had only
+used expression bodies to bind the result type. It now records return
+values while the branch's local types and null checks are in scope and
+projects them onto the functional result type. Each mapper owns its
+returns. A nested lambda does not contribute its return values.
+
+Two paths can return different mutable lists. Joining their element
+types on reads alone could let a caller store null in a shared list of
+non-null strings. The checker follows local assignments and arguments
+that share type variables with the returned value. A fresh copy can
+adapt to the output type. A stored list keeps the permissions of its
+original owner. A `Stream.flatMap` mapper can produce streams with
+different element nullability because only the elements are taken out.
+The same freedom does not apply to the contents of those elements.
+
+Claude Code was unavailable. The direct Astra advisor found that an
+early attempt applying the rule to all callbacks could grant writes
+through a second callback sharing the result variable. Block inference
+here is limited to the JDK stream mappers and the pipe adapters. Further
+review and CLI probes exposed aliasing through local choices, stored
+factories, null assertions, generic forwarding calls and repeated
+parameters of one factory. The regression tests cover both orders of
+a stored list and a copy. Multiple producers in a general function and
+a direct `List.of` outside a block remain separate problems.
+
+Astra also noted repeated visits when each local appeared twice in the
+next call. An instrumented build at depths 6, 10 and 14 visited 253,
+4,093 and 65,533 expressions. Checking a call's inputs once per return
+reduced those counts to 30, 50 and 70. Forwarded values are still
+checked in each destination type. Astra approved the final revision.
+
+On a separate build, nine targeted javac methods and 64 conformance
+cases passed. A Java caller exercised guarded reads and wrote to
+independent copies. The original list still contained only `"abc"` for
+both choices of the condition in both null checking modes.
+
+The Gradle build passed 32 focused javac tests. With a JSpecify JAR
+and a Java caller the previous CLI built five reads that threw null
+pointer exceptions. The new CLI reported AXL102 at the same five
+lines. Four safe results were unchanged. Returning a conditional
+local alias of a strict list and a nullable one produced AXL102 on
+the incompatible branch in both modes.
+
+After integrating the changes from round 166, the same Gradle
+selection and catalog programs passed again, including both alias
+checks. The documentation built with MkDocs in strict mode.

@@ -17,6 +17,20 @@ The input to the mapper can itself be nullable. With
 `rows: List<List<String>?>`, filter out null rows **before** `flatMap`
 or supply an empty list for each missing row.
 
+## Returning a collection from a stream mapper
+
+With `rows: List<List<String?>>`, both `rows |> map { it }` and
+`rows |> map { row -> return row }` keep the nullable elements of each
+row. After `get(0).get(0)` the value is still a `String?`. The same
+rule applies when a Java `Stream.map` or `Stream.flatMap` callback
+returns a local variable.
+
+If one branch returns an existing `List<String>` and another returns
+an existing `List<String?>`, treating both as `List<String?>` would
+let the caller write null into the first list. Keep the same element
+type on both paths or copy the elements into a new list. A null
+assertion on the list itself does not change what it may contain.
+
 ## Successful values in `mapResult`
 
 For a mapper returning `Result<T, E>`, the output list must accept the values of `T`.
