@@ -138,6 +138,13 @@ relative to the working directory.
 `axl build` removes the `.java`, `.axlmap` and `.class` files it generated for `.axl` files that
 were deleted since its previous run with the same set of source directories.
 Their order does not matter. The list is in `.axl-build` in the generated source directory.
+A successful build records the binary name of each class and a checksum of
+its source path, output path and contents. It removes unchanged nested
+classes whose declarations disappeared from a source file.
+If a failed translation discards a line map, the
+next build can still remove the unchanged classes of a deleted source.
+Changing `-d` or replacing a class invalidates that checksum.
+Older lists without checksums still require a matching line map.
 Use a separate directory for generated Java. Each new `.axlmap` records a
 checksum of the generated Java. This lets the compiler detect edits even if the
 list of input directories changes. It reports AXL015 before overwriting an

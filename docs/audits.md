@@ -6218,3 +6218,60 @@ parameter information. The installed CLI ran the actual files from
 the test IDE after each of the three renames and printed `<top>`
 each time. Claude Code was unavailable. The direct Astra advisor
 approved the change and identified the remaining limitations above.
+
+## Round 181: remember class outputs across failed builds
+
+A Java checkout application continued to apply a discount after its
+Axolotl source was deleted. A failed build between the two successful
+builds had discarded the line map for an unresolved draft. Cleanup
+lost the association between the source and its classes. With a
+duplicate class in two roots the same thing happened. The Java client
+still compiled and charged 1,120 instead of 1,400. A clean build no
+longer provided the discount.
+
+The CLI now listens for javac's class generation events. It applies
+source maps only to outputs reported for the generated source and
+records each binary name and a checksum over the source path, output
+path and final bytes. A failed translation retains the previous
+checksums and the current source list. The next build can remove
+unchanged outputs of deleted sources even without a line map. A
+successful rebuild also removes obsolete nested classes, excluding
+everything javac just wrote. An edited class or a class in a
+different output directory does not match. The new callback on
+`AxlBuild` is optional. Older manifests keep the previous map check.
+The new records cannot recover ownership already lost by an older
+compiler.
+
+Claude Code was unavailable. The direct Astra advisor showed that
+matching a filename and its `SourceFile` attribute could adopt a
+preexisting Java nested class. The advisor also found that adding a
+second source root during a failing build could lose an entry, and
+that a successful edit removing a nested type lost its checksum.
+All three regressions failed on the earlier candidates and passed
+after the changes. Astra approved the revision.
+
+The standalone checks covered 14 CLI tests, the source mapping
+suite, four trace checks and 42 checks of Java consumers. All 13
+classes of an example with private types, interfaces and enums
+were accounted for and later removed in each mapping mode. Its
+handwritten Java class remained. A separate example with a source
+in `kiosk/` declaring `package billing` retained stale outputs both
+before and after the change. The AXL014 warning identifies that
+mismatch. It needs a separate mapping between source and package
+paths.
+
+All 145 selected Gradle tests passed, including the CLI and daemon,
+source mapping, Java compilation and documentation. With the
+installed CLI a direct Java import of the deleted class failed on
+both incremental and clean outputs. A client loading five optional
+classes saw all five discounts disappear. The two builds produced
+identical Java, maps and bytecode, both with and without SMAP. MkDocs
+built in strict mode.
+
+The full Gradle check of round 172 at `25ea3393` completed during
+this work. The first run failed to download Gradle 8.5 in the
+compatibility test. After populating the wrapper cache, the complete
+check passed with 5,856 tests passed and 76 skipped. This includes
+all 47 Gradle plugin functional tests. Maven also passed 23 tests,
+14 invoker projects and the generated archetype project. These totals
+refer to that earlier revision.

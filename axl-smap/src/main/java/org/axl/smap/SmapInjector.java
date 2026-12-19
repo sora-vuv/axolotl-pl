@@ -58,10 +58,17 @@ public final class SmapInjector {
         if (!javaName.equals(sourceFile(Files.readAllBytes(topLevel)))) {
             return 0;
         }
+        return injectGenerated(mapFile, classFilesOf(topLevel).reversed());
+    }
+
+    /** Processes only the files javac generated for this source, never other classes left in the directory. */
+    public static int injectGenerated(Path mapFile, List<Path> classes) throws IOException {
+        String name = mapFile.getFileName().toString();
+        String javaName = name.substring(0, name.length() - ".axlmap".length()) + ".java";
         LineMap lineMap = LineMap.fromJson(Files.readString(mapFile, StandardCharsets.UTF_8));
         String smap = Smap.rewritten(lineMap).format();
         int changed = 0;
-        for (Path classFile : classFilesOf(topLevel).reversed()) {
+        for (Path classFile : classes) {
             byte[] original = Files.readAllBytes(classFile);
             if (!javaName.equals(sourceFile(original))) {
                 continue;

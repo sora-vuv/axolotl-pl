@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import com.sun.source.util.JavacTask;
+import com.sun.source.util.TaskEvent;
+import com.sun.source.util.TaskListener;
+import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import org.axl.compiler.LargeStack;
 import javax.tools.Diagnostic;
@@ -118,6 +121,13 @@ public final class JavaCompilation {
     public static Outcome compile(List<Path> sources, List<Path> classpath, List<Path> processors, Path classesDir,
                                   List<String> extraOptions, boolean nullChecks, boolean strictNull, List<String> trusted,
                                   List<String> allOpen, List<Path> unchecked, boolean testCode) {
+        return compile(sources, classpath, processors, classesDir, extraOptions, nullChecks, strictNull, trusted, allOpen,
+                unchecked, testCode, null);
+    }
+
+    static Outcome compile(List<Path> sources, List<Path> classpath, List<Path> processors, Path classesDir,
+                           List<String> extraOptions, boolean nullChecks, boolean strictNull, List<String> trusted,
+                           List<String> allOpen, List<Path> unchecked, boolean testCode, BiConsumer<Path, Path> classOutput) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             return configurationFailure("no Java compiler available: run with a complete JDK 21 or newer (check JAVA_HOME)");
@@ -163,6 +173,18 @@ public final class JavaCompilation {
                 // A JRE can expose javac but lack ct.sym, making even --release 21 unavailable.
                 return configurationFailure("cannot configure javac: " + e.getMessage()
                         + "; check compiler options and run with a complete JDK 21 or newer (JAVA_HOME)");
+            }
+            if (classOutput != null) {
+                task.addTaskListener(new TaskListener() {
+                    @Override
+                    public void finished(TaskEvent event) {
+                        if (event.getKind() == TaskEvent.Kind.GENERATE && event.getTypeElement() != null
+                                && event.getSourceFile() != null && "file".equals(event.getSourceFile().toUri().getScheme())) {
+                            String name = task.getElements().getBinaryName(event.getTypeElement()).toString();
+                            classOutput.accept(Path.of(event.getSourceFile().toUri()), classesDir.resolve(name.replace('.', '/') + ".class"));
+                        }
+                    }
+                });
             }
             // javac recurses once per nesting level too.
             boolean success = LargeStack.call(task::call, () -> false);

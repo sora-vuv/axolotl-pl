@@ -14,7 +14,6 @@ import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.parse.SourceParser;
 import org.axl.javac.AxlBuild;
-import org.axl.smap.SmapInjector;
 
 /**
  * Compiles in this JVM. The only class of the CLI that uses the compiler, so that a command that hands
@@ -46,16 +45,14 @@ final class LocalCompiler implements Compiler {
 
     private static CompileJob.Result build(CompileJob job) throws IOException {
         List<Path> roots = sourceRoots(job.resolve(job.sourceDirs()).stream());
-        var outputs = new StaleOutputs(roots, job.generatedDir());
-        outputs.remove(job.classesDir());
+        var outputs = new StaleOutputs(roots, job.generatedDir(), job.classesDir());
+        outputs.remove();
         AxlBuild.Result result = configure(new AxlBuild(roots, job.generatedDir(), job.classesDir()), job)
+                .classOutput(outputs::generated)
                 .display(job::display)
                 .run();
         report(result.diagnostics());
-        outputs.record(result);
-        if (result.success() && job.smap()) {
-            SmapInjector.inject(job.classesDir(), job.generatedDir());
-        }
+        outputs.record(result, job.smap());
         return new CompileJob.Result(result.success(), null);
     }
 

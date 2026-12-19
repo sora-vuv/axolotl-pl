@@ -996,6 +996,175 @@ class CliTest {
     }
 
     @Test
+    void buildRemovesClassesAfterAFailedDraft(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Path offer = src.resolve("Offer.axl");
+        Files.writeString(src.resolve("Price.axl"), "package app\n\nfn price() -> Int = 1400\n");
+        Files.writeString(offer, "package app\n\nclass Rule(val cents: Int)\n");
+        Path classes = tmp.resolve("classes");
+        Path generated = tmp.resolve("generated");
+        String[] build = {"build", src.getParent().toString(), "-d", classes.toString(), "-s", generated.toString()};
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.exists(classes.resolve("app/Offer$Rule.class")));
+
+        // Same prefix, different source. The failed build also encounters a class that axl never built.
+        Path plugin = Files.writeString(tmp.resolve("Offer$Plugin.java"), "package app; class Offer$Plugin {}\n");
+        Path other = Files.writeString(tmp.resolve("Other.java"), "package app; class Other {}\n");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-d", classes.toString(),
+                plugin.toString(), other.toString()));
+        String broken = "package app\n\nval rate = Missing.rate()\n";
+        Files.writeString(offer, broken);
+        Files.writeString(src.resolve("Other.axl"), broken);
+        assertEquals(1, axl(build));
+        assertTrue(err.toString().contains("AXL100"), err.toString());
+        assertTrue(Files.notExists(generated.resolve("app/Offer.java")));
+        assertEquals(1, axl(build));
+
+        Files.delete(offer);
+        Files.delete(src.resolve("Other.axl"));
+        String handwritten = "package app; public class Offer {}\n";
+        Path java = Files.writeString(generated.resolve("app/Offer.java"), handwritten);
+        assertEquals(0, axl(build), err.toString());
+        assertEquals(handwritten, Files.readString(java));
+        for (String name : List.of("Offer.class", "Offer$Rule.class")) {
+            assertTrue(Files.notExists(classes.resolve("app").resolve(name)), name);
+        }
+        assertTrue(Files.notExists(generated.resolve("app/Offer.axlmap")));
+        for (String name : List.of("Price.class", "Other.class", "Offer$Plugin.class")) {
+            assertTrue(Files.isRegularFile(classes.resolve("app").resolve(name)), name);
+        }
+    }
+
+    @Test
+    void buildRemovesClassesAfterADuplicateDeclaration(@TempDir Path tmp) throws Exception {
+        Path one = Files.createDirectories(tmp.resolve("one/app"));
+        Path two = Files.createDirectories(tmp.resolve("two/app"));
+        Path offer = Files.writeString(one.resolve("Offer.axl"), "package app\n\nclass Rule(val cents: Int)\n");
+        Files.writeString(one.resolve("Price.axl"), "package app\n\nfn price() -> Int = 1400\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", one.getParent().toString(), two.getParent().toString(), "-d", out.toString(), "--no-smap"};
+        assertEquals(0, axl("build", one.getParent().toString(), "-d", out.toString(), "--no-smap"), err.toString());
+        assertTrue(Files.exists(out.resolve("app/Offer$Rule.class")));
+        Path copy = Files.copy(offer, two.resolve("Offer.axl"));
+        assertEquals(1, axl(build));
+        assertTrue(err.toString().contains("AXL015"), err.toString());
+        Files.delete(copy);
+        Files.delete(offer);
+        assertEquals(0, axl(build), err.toString());
+        for (String name : List.of("Offer.class", "Offer$Rule.class", "Offer.java", "Offer.axlmap")) {
+            assertTrue(Files.notExists(out.resolve("app").resolve(name)), name);
+        }
+    }
+
+    @Test
+    void buildKeepsReplacementClassesAndClassesInOtherDirectories(@TempDir Path tmp) throws Exception {
+        for (String scenario : List.of("different-dir", "replacement")) {
+            Path project = tmp.resolve(scenario);
+            Path src = Files.createDirectories(project.resolve("src/app"));
+            Path offer = Files.writeString(src.resolve("Offer.axl"), "package app\n\nclass Rule(val cents: Int)\n");
+            Files.writeString(src.resolve("Price.axl"), "package app\n\nfn price() -> Int = 1400\n");
+            Path classes = project.resolve("classes");
+            String[] build = {"build", src.getParent().toString(), "-s", project.resolve("generated").toString(),
+                    "--no-smap", "-d", classes.toString()};
+            assertEquals(0, axl(build), err.toString());
+            Path original = classes.resolve("app/Offer.class");
+            Path foreign;
+            if (scenario.equals("different-dir")) {
+                // Even identical bytes in a different output directory belong to another build.
+                Path other = Files.createDirectories(project.resolve("other/app"));
+                foreign = Files.copy(original, other.resolve("Offer.class"));
+                build[build.length - 1] = other.getParent().toString();
+            } else {
+                Path java = Files.writeString(project.resolve("Offer.java"), "package app; public class Offer {}\n");
+                assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-d",
+                        classes.toString(), java.toString()));
+                foreign = original;
+            }
+            byte[] expected = Files.readAllBytes(foreign);
+            Files.writeString(offer, "package app\n\nval rate = Missing.rate()\n");
+            assertEquals(1, axl(build));
+            assertTrue(err.toString().contains("AXL100"), err.toString());
+            assertTrue(Files.exists(foreign));
+            Files.delete(offer);
+            assertEquals(0, axl(build), err.toString());
+            assertTrue(java.util.Arrays.equals(expected, Files.readAllBytes(foreign)), scenario);
+            assertEquals(scenario.equals("different-dir"), Files.exists(classes.resolve("app/Offer$Rule.class")));
+        }
+    }
+
+    @Test
+    void buildIgnoresDamagedClassesWithTheSamePrefix(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Path offer = Files.writeString(src.resolve("Offer.axl"), "package app\n\nclass Rule(val cents: Int)\n");
+        Files.writeString(src.resolve("Price.axl"), "package app\n\nfn price() -> Int = 1400\n");
+        Path classes = Files.createDirectories(tmp.resolve("out/app"));
+        Path other = Files.writeString(classes.resolve("Offer$Plugin.class"), "not a class");
+        String root = src.getParent().toString();
+        String out = classes.getParent().toString();
+        assertEquals(0, axl("build", root, "-d", out, "--no-smap"), err.toString());
+        assertEquals(0, axl("build", root, "-d", out), err.toString());
+        Files.delete(offer);
+        assertEquals(0, axl("build", root, "-d", out), err.toString());
+        assertTrue(Files.notExists(classes.resolve("Offer$Rule.class")));
+        assertEquals("not a class", Files.readString(other));
+    }
+
+    @Test
+    void buildDoesNotAdoptAnOlderNestedClassFromTheSameJavaFile(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Price.axl"), "package app\n\nfn price() -> Int = 1400\n");
+        Path source = Files.writeString(tmp.resolve("Offer.java"),
+                "package app; public class Offer { public static class Plugin {} }\n");
+        for (boolean smap : List.of(true, false)) {
+            Path classes = tmp.resolve(smap ? "debug" : "plain");
+            assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-d",
+                    classes.toString(), source.toString()));
+            Path plugin = classes.resolve("app/Offer$Plugin.class");
+            byte[] old = Files.readAllBytes(plugin);
+            Path offer = Files.writeString(src.resolve("Offer.axl"), "package app\n\nclass Rule(val cents: Int)\n");
+            List<String> args = new ArrayList<>(List.of("build", src.getParent().toString(), "-d", classes.toString()));
+            if (!smap) { args.add("--no-smap"); }
+            String[] build = args.toArray(String[]::new);
+            assertEquals(0, axl(build), err.toString());
+            assertTrue(java.util.Arrays.equals(old, Files.readAllBytes(plugin)));
+            Files.writeString(offer, "package app\n\nval rate = Missing.rate()\n");
+            assertEquals(1, axl(build));
+            Files.delete(offer);
+            assertEquals(0, axl(build), err.toString());
+            assertTrue(java.util.Arrays.equals(old, Files.readAllBytes(plugin)));
+            assertTrue(Files.notExists(classes.resolve("app/Offer$Rule.class")));
+        }
+    }
+
+    @Test
+    void buildDropsOnlyItsUnchangedNestedClassesWhenTheirDeclarationsDisappear(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Price.axl"), "package app\n\nfn price() -> Int = 1400\n");
+        Path offer = Files.writeString(src.resolve("Offer.axl"),
+                "package app\n\nclass Rule(val cents: Int)\nclass Old(val x: Int)\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", src.getParent().toString(), "-d", out.toString()};
+        assertEquals(0, axl(build), err.toString());
+        Path rule = out.resolve("app/Offer$Rule.class");
+        assertTrue(Files.isRegularFile(rule));
+        Path replacement = Files.writeString(tmp.resolve("Offer$Old.java"), "package app; public class Offer$Old {}\n");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-d",
+                out.toString(), replacement.toString()));
+        Path old = out.resolve("app/Offer$Old.class");
+        byte[] other = Files.readAllBytes(old);
+        Files.writeString(offer, "package app\n\nfn discount() -> Int = 0\nclass New(val cents: Int)\n");
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(rule));
+        assertTrue(Files.exists(out.resolve("app/Offer$New.class")));
+        assertTrue(java.util.Arrays.equals(other, Files.readAllBytes(old)));
+        Files.delete(offer);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(rule));
+        assertTrue(Files.notExists(out.resolve("app/Offer$New.class")));
+        assertTrue(java.util.Arrays.equals(other, Files.readAllBytes(old)));
+    }
+
+    @Test
     void buildKeepsOutputsOfAnotherSourceDirectory(@TempDir Path tmp) throws Exception {
         Path one = Files.createDirectories(tmp.resolve("one/app"));
         Path two = Files.createDirectories(tmp.resolve("two/app"));
