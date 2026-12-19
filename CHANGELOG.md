@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- The language server now separates overloaded interface methods in Go to Definition, Find References and Rename. When the arguments leave the overload unknown, Rename can refuse the edit to avoid changing unrelated calls.
+
 - IntelliJ Find Usages and Rename now follow an interface method and its implementations separately from other overloads. The plugin accounts for the boxed Java parameters and results of generic interfaces when resolving calls.
 
 - Gradle and Maven now regenerate both packages when a source changes its package declaration in place. This updates the `permits` list of sealed interfaces left in the previous package. Maven regenerates sources once on upgrade to repair older incremental builds.

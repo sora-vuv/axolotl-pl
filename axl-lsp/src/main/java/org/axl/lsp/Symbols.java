@@ -233,7 +233,7 @@ final class Symbols {
     }
 
     /** Of overloads that fit equally well, the first declared one. */
-    private static Decl.Function bestOverload(List<Decl.Function> functions, List<String> argumentTypes) {
+    static Decl.Function bestOverload(List<Decl.Function> functions, List<String> argumentTypes) {
         Decl.Function best = functions.getFirst();
         if (argumentTypes == null) {
             return best;

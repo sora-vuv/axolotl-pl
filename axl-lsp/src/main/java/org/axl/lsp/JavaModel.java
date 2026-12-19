@@ -2,6 +2,9 @@ package org.axl.lsp;
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.Tree;
@@ -18,6 +21,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -56,13 +60,16 @@ import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardLocation;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import org.antlr.v4.runtime.Token;
 import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.TypeRef;
+import org.axl.compiler.check.Implementations;
 import org.axl.compiler.gen.Generator;
+import org.axl.compiler.parse.AxolotlLexer;
 import org.axl.javac.RuntimeClasspath;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
@@ -71,8 +78,8 @@ import org.eclipse.lsp4j.Range;
 /**
  * javac's view of a module: Java types from the classpath and the Java sources, and the types javac
  * infers for `val`s in the generated code. Errors in the code are ignored; attribution still runs.
- * The code of a generated class is attributed when a question about its locals first needs it: a
- * module has many, and each edit builds the model again.
+ * A generated class is attributed when a question about its locals or overloaded calls first
+ * needs it. A module has many classes, and each edit builds the model again.
  */
 final class JavaModel {
 
@@ -109,6 +116,7 @@ final class JavaModel {
     private final StandardJavaFileManager files;
     private final List<String> sourcePackages = new ArrayList<>();
     private final Set<String> attributed = new HashSet<>();
+    private final Map<String, List<Call>> calls = new HashMap<>();
     private Set<String> packages;
 
     private JavaModel(JavacTaskImpl task, StandardJavaFileManager files, Iterable<? extends CompilationUnitTree> units,
@@ -586,13 +594,107 @@ final class JavaModel {
 
     /** The methods of a name that a type declares or inherits, other than private ones, each signature once. */
     List<ExecutableElement> methods(TypeElement type, String name) {
+        return methods(type, name, false);
+    }
+
+    /** Count even hidden overloads here. Looking only at the .axl signatures could choose an inaccessible one. */
+    boolean overloaded(TypeElement owner, String name) {
+        return methods(owner, name, true).size() > 1;
+    }
+
+    /** PrivateAccess also allows a class's private methods in other types of the same file. */
+    List<ExecutableElement> overloads(TypeElement owner, Document document, Token token) {
+        SourceFile file = document.ast;
+        Decl enclosing = Symbols.enclosingDecl(file, Document.start(token));
+        if (!isType(enclosing)) {
+            enclosing = file.decls().stream().filter(d -> isType(d) && d.name().equals(file.className())).findFirst().orElse(null);
+        }
+        TypeElement caller = enclosing == null ? null : resolveType(file, enclosing.name());
+        boolean inside = owner.equals(caller) || caller != null && owner.getKind() != ElementKind.RECORD
+                && elements.getOutermostTypeElement(owner).equals(elements.getOutermostTypeElement(caller));
+        return methods(owner, token.getText(), inside);
+    }
+
+    private List<ExecutableElement> methods(TypeElement type, String name, boolean includePrivate) {
         Map<String, ExecutableElement> result = new LinkedHashMap<>();
         for (ExecutableElement method : ElementFilter.methodsIn(elements.getAllMembers(type))) {
-            if (method.getSimpleName().contentEquals(name) && !method.getModifiers().contains(Modifier.PRIVATE)) {
+            if (method.getSimpleName().contentEquals(name) && (includePrivate || !method.getModifiers().contains(Modifier.PRIVATE))) {
                 result.putIfAbsent(signature(method), method);
             }
         }
         return new ArrayList<>(result.values());
+    }
+
+    /** Interface signatures and default methods are emitted separately, each group in source order. */
+    static ExecutableElement declaredMethod(TypeElement owner, String name, List<Decl.Function> all, Decl.Function function) {
+        int arity = function == null ? 0 : function.params().size();
+        List<ExecutableElement> generated = ElementFilter.methodsIn(owner.getEnclosedElements()).stream()
+                .filter(m -> m.getSimpleName().contentEquals(name) && m.getParameters().size() == arity
+                        && !m.getModifiers().contains(Modifier.STATIC)).toList();
+        List<Decl.Function> declared = all.stream().filter(m -> m.name().equals(name) && m.params().size() == arity)
+                .sorted(Comparator.comparing(Implementations::hasBody)).toList();
+        if (function == null) {
+            // A field supplies the no-argument accessor unless the class writes its own method.
+            return declared.isEmpty() && generated.size() == 1 ? generated.getFirst() : null;
+        }
+        return generated.size() == declared.size() ? generated.get(declared.indexOf(function)) : null;
+    }
+
+    private record Call(String name, int arity, long end, ExecutableElement method) {}
+
+    /** The overload javac chose, preserving the distinction between primitive and boxed parameters and arguments. */
+    ExecutableElement calledMethod(Document document, Token token) {
+        GeneratedUnit translation = document.javaUnit();
+        CompilationUnitTree unit = translation == null ? null : generated.get(translation.qualifiedName());
+        Document.Arguments arguments = document.arguments(token);
+        if (unit == null || arguments == null) {
+            return null;
+        }
+        int arity = arguments.list().size();
+        List<Call> matches = calls.computeIfAbsent(translation.qualifiedName(), key -> calls(key, unit)).stream()
+                .filter(c -> c.name().equals(token.getText()) && c.arity() == arity
+                        && translation.lineMap().axlLine((int) unit.getLineMap().getLineNumber(c.end() - 1)) == token.getLine())
+                .toList();
+        // Match repeated calls on one line by the order of their names, including nested calls and chains.
+        int start = document.firstTokenFrom(new Pos(token.getLine(), 1));
+        int end = document.firstTokenFrom(new Pos(token.getLine() + 1, 1));
+        List<? extends Token> written = document.tokens.subList(start, end).stream()
+                .filter(t -> t.getText().equals(token.getText()))
+                .filter(t -> document.previous(t) == null || document.previous(t).getType() != AxolotlLexer.FN)
+                .filter(t -> document.callOpen(t) != null && document.arguments(t).list().size() == arity).toList();
+        int index = written.indexOf(token);
+        return index >= 0 && matches.size() == written.size() ? matches.get(index).method() : null;
+    }
+
+    private List<Call> calls(String qualified, CompilationUnitTree unit) {
+        attribute(qualified, unit);
+        List<Call> result = new ArrayList<>();
+        new TreePathScanner<Void, Void>() {
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
+                String name = switch (call.getMethodSelect()) {
+                    case IdentifierTree id -> id.getName().toString();
+                    case MemberSelectTree access -> access.getIdentifier().toString();
+                    default -> null;
+                };
+                long end = trees.getSourcePositions().getEndPosition(unit, call.getMethodSelect());
+                if (name != null && end > 0) {
+                    Element target = trees.getElement(getCurrentPath());
+                    boolean known = call.getArguments().stream().map(a -> trees.getTypeMirror(new TreePath(getCurrentPath(), a)))
+                            .allMatch(t -> t != null && t.getKind() != TypeKind.ERROR);
+                    result.add(new Call(name, call.getArguments().size(), end,
+                            known && target instanceof ExecutableElement method ? method : null));
+                }
+                return super.visitMethodInvocation(call, unused);
+            }
+        }.scan(unit, null);
+        result.sort(Comparator.comparingLong(Call::end));
+        return result;
+    }
+
+    /** javac substitutes the type arguments of generic supertypes, including indirectly implemented interfaces. */
+    boolean overrides(ExecutableElement method, ExecutableElement required) {
+        return method != null && required != null && elements.overrides(method, required, (TypeElement) method.getEnclosingElement());
     }
 
     /** The constructors of a class other than private ones. */

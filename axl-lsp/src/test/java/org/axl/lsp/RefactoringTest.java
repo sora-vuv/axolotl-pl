@@ -168,6 +168,233 @@ class RefactoringTest {
     }
 
     @Test
+    void findsAndRenamesOnlyTheChosenOverloadOnBothSidesOfAnInterface() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Formatter {
+                    fn render(n: Int) -> String
+                    fn render(text: String) -> String
+                }
+                class Labels : Formatter {
+                    fn render(text: String) -> String = text
+                    fn render(n: Int) -> String = "" + n
+                }
+                fn printBoth(f: Formatter, labels: Labels) {
+                    println(f.render(1))
+                    println(f.render("a"))
+                    println(labels.render(2))
+                    println(labels.render("b"))
+                }
+                """);
+        List<String> numbers = List.of("Main.axl:11:14", "Main.axl:13:19");
+        assertEquals(numbers, places(new References(workspace).references(uri, 3, 8, false)));
+        assertEquals(numbers, places(new References(workspace).references(uri, 13, 20, false)));
+        assertEquals(List.of("Main.axl:3:7=number", "Main.axl:8:7=number", "Main.axl:11:14=number", "Main.axl:13:19=number"),
+                edits(renames(false).rename(uri, 3, 8, "number")));
+        assertEquals(List.of("Main.axl:4:7=describe", "Main.axl:7:7=describe", "Main.axl:12:14=describe", "Main.axl:14:19=describe"),
+                edits(renames(false).rename(uri, 7, 8, "describe")));
+        workspace.update(uri, "\n" + workspace.document(uri).text);
+        assertEquals(List.of("Main.axl:12:14", "Main.axl:14:19"), places(new References(workspace).references(uri, 4, 8, false)));
+    }
+
+    @Test
+    void followsGenericOverridesThroughAnIntermediateInterfaceAndKeepsOtherContractsSeparate() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Formatter<T> {
+                    fn render(value: T) -> String
+                }
+                interface Textual : Formatter<String>
+                interface Numeric {
+                    fn render(n: Int) -> String
+                }
+                class Labels : Textual, Numeric {
+                    fn render(n: Int) -> String = "" + n
+                    fn render(value: String) -> String = value
+                }
+                fn format(f: Textual) -> String = f.render("a")
+                """);
+        assertEquals(List.of("Main.axl:3:7=text", "Main.axl:11:7=text", "Main.axl:13:36=text"),
+                edits(renames(false).rename(uri, 11, 8, "text")));
+        assertEquals(List.of("Main.axl:7:7=number", "Main.axl:10:7=number"), edits(renames(false).rename(uri, 7, 8, "number")));
+    }
+
+    @Test
+    void keepsAnInheritedOverloadSeparateFromTheAccessorOfADataClass() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Named {
+                    fn name(prefix: String) -> String = prefix + name()
+                    fn name() -> String
+                }
+                data class Item(val name: String) : Named
+                fn display(item: Item) -> String = item.name("a") + item.name
+                """);
+        assertEquals(List.of("Main.axl:3:7=displayName", "Main.axl:7:40=displayName"),
+                edits(renames(false).rename(uri, 3, 8, "displayName")));
+        assertEquals(List.of("Main.axl:3:49=title", "Main.axl:4:7=title", "Main.axl:6:20=title", "Main.axl:7:57=title"),
+                edits(renames(false).rename(uri, 6, 21, "title")));
+    }
+
+    @Test
+    void keepsADataClassMethodSeparateFromItsFieldOfTheSameName() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Named {
+                    fn name() -> String
+                    fn name(prefix: String) -> String
+                }
+                data class Item(val name: String) : Named {
+                    fn name(prefix: String) -> String = prefix + name
+                }
+                fn display(item: Item) -> String = item.name("a") + item.name
+                """);
+        assertEquals(List.of("Main.axl:4:7=displayName", "Main.axl:7:7=displayName", "Main.axl:9:40=displayName"),
+                edits(renames(false).rename(uri, 4, 8, "displayName")));
+    }
+
+    @Test
+    void refusesAmbiguousOverloadRenamesOnlyOnTheAffectedReceiver() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Text {
+                    fn render(s: String) -> String = s
+                    fn render(n: Int) -> String
+                }
+                class Labels : Text {
+                    fn render(n: Int) -> String = "" + n
+                }
+                class Other {
+                    fn render(n: Int) -> String = "" + n
+                }
+                fn display(labels: Labels) -> String = labels.render(missing)
+                """);
+        String error = "Cannot rename: the overload of `render` at Main.axl:13 is not known";
+        assertEquals(error, refusal(() -> renames(false).rename(uri, 3, 8, "text")));
+        assertEquals(error, refusal(() -> renames(false).rename(uri, 7, 8, "number")));
+        assertEquals(List.of("Main.axl:10:7=number"), edits(renames(false).rename(uri, 10, 8, "number")));
+    }
+
+    @Test
+    void distinguishesOverloadsAndNestedCallsOnTheSameLine() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Formatter { fn render(n: Int) -> String; fn render(s: String) -> String }
+                class Labels : Formatter {
+                    fn render(s: String) -> String = s
+                    fn render(n: Int) -> String = "" + n
+                }
+                fn format(f: Formatter, x: Labels) -> String = x.render(f.render(1)) + f.render("a")
+                """);
+        assertEquals(List.of("Main.axl:2:25=number", "Main.axl:5:7=number", "Main.axl:7:58=number"),
+                edits(renames(false).rename(uri, 2, 26, "number")));
+        assertEquals(List.of("Main.axl:2:54=text", "Main.axl:4:7=text", "Main.axl:7:49=text",
+                "Main.axl:7:73=text"),
+                edits(renames(false).rename(uri, 7, 50, "text")));
+    }
+
+    @Test
+    void usesTheOverloadJavacSelectedBeforeAndAfterBoxing() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Store<T> {
+                    fn put(value: T) -> String
+                }
+                class Ints : Store<Int> {
+                    fn put(value: Long) -> String = "long " + value
+                    fn put(value: Int) -> String = "int " + value
+                    fn forward(n: Int) -> String = put(n)
+                }
+                class Mirror(val target: Ints) : Store<Int> {
+                    fn put(value: Int) -> String = target.put(value)
+                }
+                fn format(ints: Ints, store: Store<Int>) -> String = ints.put(1) + store.put(2) + ints.put(3L)
+                """);
+        assertEquals(List.of("Main.axl:3:7=save", "Main.axl:7:7=save", "Main.axl:11:7=save",
+                "Main.axl:11:42=save", "Main.axl:13:73=save"),
+                edits(renames(false).rename(uri, 3, 8, "save")));
+        assertEquals(List.of("Main.axl:6:7=wide", "Main.axl:8:35=wide", "Main.axl:13:58=wide",
+                "Main.axl:13:87=wide"),
+                edits(renames(false).rename(uri, 6, 8, "wide")));
+    }
+
+    @Test
+    void resolvesPrivateOverloadsWithinTypesOfTheirFileWithoutOfferingThemOutside() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                interface Store<T> {
+                    fn put(value: T) -> String
+                }
+
+                class Ints : Store<Int> {
+                    private fn put(value: Long) -> String = "long " + value
+                    fn put(value: Int) -> String = "int " + value
+                    fn forward() -> String = this.put(1)
+                    fn bare() -> String = put(2)
+                }
+
+                class Peer { fn forward(ints: Ints) -> String = ints.put(4) }
+
+                fn main() {
+                    val ints = Ints()
+                    val store: Store<Int> = ints
+                    println(store.put(3))
+                    println(ints.forward())
+                    println(ints.bare())
+                    println(Peer().forward(ints))
+                }
+                """);
+        List<String> hidden = List.of("Main.axl:7:15");
+        assertEquals(hidden, places(new Definitions(workspace).definition(uri, 9, 35)));
+        assertEquals(hidden, places(new Definitions(workspace).definition(uri, 10, 27)));
+        assertEquals(hidden, places(new Definitions(workspace).definition(uri, 13, 54)));
+        assertEquals(List.of("Main.axl:3:7=save", "Main.axl:8:7=save", "Main.axl:18:18=save"),
+                edits(renames(false).rename(uri, 3, 8, "save")));
+        assertEquals(List.of("Main.axl:7:15=wide", "Main.axl:9:34=wide", "Main.axl:10:26=wide", "Main.axl:13:53=wide"),
+                edits(renames(false).rename(uri, 7, 16, "wide")));
+        assertEquals(List.of("put(Integer value)"), new Completions(workspace).complete(uri, 19, 17).stream()
+                .map(item -> item.getLabel()).filter(label -> label.startsWith("put(")).toList());
+    }
+
+    @Test
+    void choosesTheAccessibleOverloadInAnotherFileEvenWhenThePrivateParameterLooksCloser() throws Exception {
+        String types = open("src/main/axl/app/Types.axl", """
+                package app
+
+                interface Store {
+                    fn put(n: Long) -> String
+                }
+
+                class Ints : Store {
+                    fn put(n: Long) -> String = "long " + n
+                    private fn put(n: Int) -> String = "int " + n
+                    fn forward() -> String = put(2)
+                }
+                """);
+        String main = open("src/main/axl/app/Main.axl", """
+                package app
+
+                fn run(x: Types.Ints) -> String = x.put(1)
+                """);
+        List<String> visible = List.of("Types.axl:7:7");
+        assertEquals(visible, places(new Definitions(workspace).definition(main, 2, 37)));
+        assertEquals(List.of("Main.axl:2:36=save", "Types.axl:3:7=save", "Types.axl:7:7=save"),
+                edits(renames(false).rename(types, 3, 8, "save")).stream().sorted().toList());
+        assertEquals(List.of("Types.axl:8:15=hidden", "Types.axl:9:29=hidden"),
+                edits(renames(false).rename(types, 8, 16, "hidden")));
+        workspace.update(main, workspace.document(main).text.replace("put(1)", "put(missing)"));
+        assertEquals(visible, places(new Definitions(workspace).definition(main, 2, 37)));
+    }
+
+    @Test
     void refusesNamesThatAreTakenOrNoNames() throws Exception {
         String shapes = open("src/main/axl/app/Shapes.axl", SHAPES);
         assertEquals("Cannot rename: `c` is used already where the name is, at Shapes.axl:17",

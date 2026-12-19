@@ -6483,3 +6483,40 @@ output. With the reviewed fix all twelve output lines matched the
 original byte for byte. Astra approved the final revision. A broader
 IntelliJ run passed 164 tests, including rename, overload resolution,
 parameter info, documentation and the Java model.
+
+## Round 187: resolve overloaded methods in the language server
+
+With the formatter from round 186, the installed server returned all
+four calls as references to `render(Int)`. Rename changed the wrong
+implementation and left the program with AXL017. All nine new
+refactoring tests failed on the earlier server.
+
+For calls with overloaded names on Axolotl types, read the method
+javac selected in the generated unit. Match repeated calls on the
+same line by the order of their names, including nested calls.
+Follow the declarations that override each other through generic
+interfaces, keeping a field's accessor separate from other overloads.
+If the arguments do not identify an overload, Rename can refuse the
+edit. This also applies when translation moves calls between lines
+and their targets cannot be recovered. A documentation link without
+a signature still names a member by name alone.
+
+Astra reviewed successive revisions directly because Claude Code
+was unavailable. The reviews exposed ambiguous arguments and calls
+where boxing or a private overload changed the result. In one
+intermediate version a rename compiled and changed `long 1` into
+`int 1`. A sibling class in the same file could use the same private
+method. In another file only the public overload was accessible.
+Check for overloads before excluding private methods, let javac
+select the target and keep the accessibility check for the fallback.
+Completion still hides private members outside the type.
+
+Astra approved the final revision. All 34 refactoring and navigation
+tests passed. The two edits in the cross-file example each preserved
+the two lines of output. Replaying 38 edits across four other
+programs reproduced the checked edits. The installed server answered
+32 definition, reference and rename requests as expected. Its eight
+edits of the formatter selected the correct groups. Running the
+renames from the interface and the class preserved all four lines.
+The full `:axl-lsp:check` passed all 304 tests. The strict
+documentation build passed.

@@ -86,6 +86,18 @@ final class Definitions {
             String type = typeName(document, token);
             return type == null ? List.of() : classLocation(document.module, type);
         }
+        if (symbol.kind() == Symbols.Kind.FUNCTION && !symbol.pos().equals(Document.start(token)) && document.callOpen(token) != null) {
+            Decl enclosing = Symbols.enclosingDecl(document.ast, Document.start(token));
+            if (References.isType(enclosing) && Declarations.methods(enclosing).contains(symbol.function())) {
+                JavaModel java = workspace.javaModel(document.module);
+                TypeElement owner = java.resolveType(document.ast, enclosing.name());
+                Declarations.Found called = owner == null ? null : declarations.overload(java, document, token, owner);
+                if (called != null) {
+                    return called.document() == document ? local(current, document, called.pos())
+                            : List.of(location(called.document().path, called.document().position(called.pos())));
+                }
+            }
+        }
         return switch (symbol.kind()) {
             case IMPORTED_FUNCTION, IMPORTED_VALUE -> {
                 String imported = symbol.imported().name();

@@ -5,14 +5,16 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
 import org.axl.compiler.ast.Expr;
@@ -50,19 +52,28 @@ final class References {
      * How a use writes the name: as a name in scope, after a dot, as the wither of a data class field (`withRoom` for
      * `room`), as the label of an argument, or in a `{@link}` of a doc comment.
      */
-    enum Kind { NAME, MEMBER, WITHER, LABEL, LINK }
+    enum Kind { NAME, MEMBER, WITHER, LABEL, LINK, AMBIGUOUS }
 
     // `{@link Type}`, `{@link Type#member}`; the arguments of a method in parentheses are left out.
     private static final Pattern LINK = Pattern.compile("\\{@link(?:plain)?\\s+((?:\\w+\\.)*\\w+)?(?:#(\\w+))?");
 
     /**
      * The uses of declarations, and the places that may be uses that the server cannot tell: a member access, `x.left`,
-     * on a value whose type it does not know.
+     * on a value of unknown type, or a call whose arguments do not identify an overload.
      */
     record Scan(List<Use> uses, List<Use> unknown) {}
 
-    /** A member of an .axl type: the document and the type that declare it. */
-    record Member(Document document, Decl type, String name) {}
+    /** A single declaration, including its position to distinguish overloaded methods. */
+    record Member(Document document, Decl type, String name, Pos pos) {
+        Decl.Function method() {
+            return Declarations.methods(type).stream().filter(m -> m.namePos().equals(pos)).findFirst().orElse(null);
+        }
+
+        ExecutableElement generated(JavaModel java) {
+            TypeElement owner = java.resolveType(document.ast, type.name());
+            return owner == null ? null : JavaModel.declaredMethod(owner, name, Declarations.methods(type), method());
+        }
+    }
 
     private final Workspace workspace;
     private final Definitions definitions;
@@ -83,7 +94,7 @@ final class References {
             return List.of();
         }
         List<Location> result = new ArrayList<>();
-        Set<Place> declarations = related(target, nameAt(target));
+        Set<Place> declarations = related(target, hierarchy(memberAt(target, nameAt(target))));
         for (Use use : uses(current.module, declarations, nameAt(target))) {
             boolean declared = declarations.contains(use.place());
             if (declaration || !declared) {
@@ -190,16 +201,42 @@ final class References {
                 Token previous = parsed.previous(token);
                 boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT
                         || previous.getType() == AxolotlLexer.SAFE_DOT || previous.getType() == AxolotlLexer.COLONCOLON);
-                if (target != null && declarations.contains(target)) {
+                if (target != null && !target.equals(new Place(current.path, line, start))
+                        && ambiguousCall(parsed, token, target, declarations)) {
+                    unknown.add(new Use(current, range, Kind.AMBIGUOUS));
+                } else if (target != null && declarations.contains(target)) {
                     Kind kind = !token.getText().equals(name) ? Kind.WITHER : member ? Kind.MEMBER
                             : Labels.isLabel(parsed, token) ? Kind.LABEL : Kind.NAME;
                     result.add(new Use(current, range, kind));
-                } else if (target == null && access(parsed, token) && !receiverKnown(parsed, token)) {
+                } else if (target == null && access(parsed, token) && receiverType(parsed, token) == null) {
                     unknown.add(new Use(current, range, Kind.MEMBER));
                 }
             }
         }
         return new Scan(result, unknown);
+    }
+
+    /** Unknown argument types must not make a rename choose the first overload or miss another one's call. */
+    private boolean ambiguousCall(Document document, Token token, Place target, Set<Place> declarations) {
+        if (document.callOpen(token) == null) {
+            return false;
+        }
+        String name = token.getText();
+        Member member = memberAt(target, name);
+        if (member == null) {
+            return false;
+        }
+        JavaModel java = workspace.javaModel(document.module);
+        TypeElement owner = access(document, token) ? JavaModel.elementOf(receiverType(document, token))
+                : java.resolveType(member.document().ast, member.type().name());
+        if (owner == null) {
+            return false;
+        }
+        int arity = document.arguments(token).list().size();
+        List<ExecutableElement> possible = java.overloads(owner, document, token).stream()
+                .filter(m -> JavaModel.takes(m, arity)).toList();
+        return possible.size() > 1 && java.calledMethod(document, token) == null && declarations.stream().map(d -> memberAt(d, name))
+                .anyMatch(m -> m != null && possible.contains(m.generated(java)));
     }
 
     /**
@@ -265,35 +302,18 @@ final class References {
                 && document.ast != null && document.ast.imports().stream().noneMatch(i -> i.pos().line() == token.getLine());
     }
 
-    /** Whether the server knows the type of what stands before the dot of a member access, so that it can tell whose member it is. */
-    private boolean receiverKnown(Document document, Token member) {
-        if (document.ast == null) {
-            return false;
-        }
+    /** The type on the left of a member access, or null when unknown. */
+    private TypeMirror receiverType(Document document, Token member) {
         List<Receivers.Step> steps = workspace.receiverSteps(document, document, null, document.previous(member));
-        return steps != null && !steps.isEmpty()
-                && Receivers.typeOf(workspace.javaModel(document.module), document.ast, Document.start(member), steps).type() != null;
+        return steps == null || steps.isEmpty() ? null
+                : Receivers.typeOf(workspace.javaModel(document.module), document.ast, Document.start(member), steps).type();
     }
 
-    /**
-     * The declaration, and for a member of an .axl type, the members of that name of the .axl types it implements or
-     * that implement it, directly or through each other.
-     */
-    Set<Place> related(Place target, String name) {
+    /** The declaration and the declarations implementing or implemented by it. */
+    Set<Place> related(Place target, List<Member> hierarchy) {
         Set<Place> result = new LinkedHashSet<>(List.of(target));
-        Member member = memberAt(target, name);
-        if (member == null) {
-            return result;
-        }
-        Token declared = tokenAt(target);
-        Token after = declared == null ? null : parsedVersion(workspace.load(target.file())).next(declared);
-        boolean method = after != null && (after.getType() == AxolotlLexer.LPAREN || after.getType() == AxolotlLexer.LT);
-        List<Member> hierarchy = hierarchy(member);
-        for (Member other : hierarchy.subList(1, hierarchy.size())) {
-            // A method may be required of a type whose field makes it: `fn name()` and `val name`.
-            Pos same = memberPos(other.document(), other.type(), name, method);
-            Pos pos = same != null ? same : memberPos(other.document(), other.type(), name);
-            Place place = pos == null ? null : placeOf(other.document(), pos);
+        for (Member member : hierarchy) {
+            Place place = placeOf(member.document(), member.pos());
             if (place != null) {
                 result.add(place);
             }
@@ -304,7 +324,8 @@ final class References {
     /** Whether a place declares a field of a data class, which has a wither. */
     boolean dataClassField(Place place, String name) {
         Member member = memberAt(place, name);
-        return member != null && member.type() instanceof Decl.DataClass data && data.fields().stream().anyMatch(f -> f.name().equals(name));
+        return member != null && member.type() instanceof Decl.DataClass data && member.method() == null
+                && data.fields().stream().anyMatch(f -> f.name().equals(name));
     }
 
     /** The member of an .axl type declared at a place; null for any other declaration. */
@@ -321,44 +342,44 @@ final class References {
         Pos pos = parsed.pos(line, place.character());
         for (Decl decl : parsed.ast.decls()) {
             if (isType(decl) && memberPositions(parsed, decl, name).contains(pos)) {
-                return new Member(parsed, decl, name);
+                return new Member(parsed, decl, name, pos);
             }
         }
         return null;
     }
 
-    /** The members of the name in the types connected to the member's type by supertypes that declare it too, the member's own first. */
+    /** Follow actual overrides in both directions. A class may implement a different interface with each overload. */
     List<Member> hierarchy(Member member) {
-        Map<String, Member> types = typesDeclaring(member);
-        String start = qualifiedName(member.document(), member.type());
-        List<Member> result = new ArrayList<>(List.of(member));
-        if (start == null) {
-            return result;
+        if (member == null) {
+            return List.of();
         }
-        Set<String> seen = new LinkedHashSet<>(List.of(start));
-        Deque<String> waiting = new ArrayDeque<>(List.of(start));
+        List<Member> named = membersNamed(member);
+        Map<Module, JavaModel> models = new HashMap<>();
+        Set<Member> seen = new LinkedHashSet<>(List.of(member));
+        Deque<Member> waiting = new ArrayDeque<>(seen);
         while (!waiting.isEmpty()) {
-            String type = waiting.removeFirst();
-            Member at = type.equals(start) ? member : types.get(type);
-            List<String> connected = new ArrayList<>(supertypes(at));
-            types.forEach((name, other) -> {
-                if (supertypes(other).contains(type)) {
-                    connected.add(name);
-                }
-            });
-            for (String next : connected) {
-                if (types.containsKey(next) && seen.add(next)) {
-                    waiting.add(next);
-                    result.add(types.get(next));
+            Member current = waiting.removeFirst();
+            for (Member other : named) {
+                if (!seen.contains(other) && (overrides(current, other, models) || overrides(other, current, models))) {
+                    seen.add(other);
+                    waiting.add(other);
                 }
             }
         }
-        return result;
+        return List.copyOf(seen);
     }
 
-    /** The .axl types of the modules that see a member's file and declare a member of its name, by qualified name. */
-    private Map<String, Member> typesDeclaring(Member member) {
-        Map<String, Member> result = new LinkedHashMap<>();
+    private boolean overrides(Member child, Member parent, Map<Module, JavaModel> models) {
+        if (!(parent.type() instanceof Decl.Interface) || supertypesOf(child.type()).isEmpty()) {
+            return false;
+        }
+        JavaModel java = models.computeIfAbsent(child.document().module, workspace::javaModel);
+        return java.overrides(child.generated(java), parent.generated(java));
+    }
+
+    /** The declarations of this name in the modules that can see the member. */
+    private List<Member> membersNamed(Member member) {
+        List<Member> result = new ArrayList<>();
         for (Path file : workspace.axlFilesSeeing(member.document().path, member.document().module)) {
             String text = workspace.text(file);
             if (text == null || !text.contains(member.name())) {
@@ -369,23 +390,9 @@ final class References {
                 continue;
             }
             for (Decl decl : document.ast.decls()) {
-                String qualified = isType(decl) && memberPos(document, decl, member.name()) != null ? qualifiedName(document, decl) : null;
-                if (qualified != null) {
-                    result.putIfAbsent(qualified, new Member(document, decl, member.name()));
+                for (Pos pos : memberPositions(document, decl, member.name())) {
+                    result.add(new Member(document, decl, member.name(), pos));
                 }
-            }
-        }
-        return result;
-    }
-
-    /** The qualified names of the supertypes of a member's type that javac knows. */
-    List<String> supertypes(Member member) {
-        JavaModel java = workspace.javaModel(member.document().module);
-        List<String> result = new ArrayList<>();
-        for (TypeRef supertype : supertypesOf(member.type())) {
-            TypeElement element = java.resolveType(member.document().ast, supertype);
-            if (element != null) {
-                result.add(element.getQualifiedName().toString());
             }
         }
         return result;
@@ -402,11 +409,6 @@ final class References {
             }
         }
         return result;
-    }
-
-    String qualifiedName(Document document, Decl type) {
-        TypeElement element = workspace.javaModel(document.module).resolveType(document.ast, type.name());
-        return element == null ? null : element.getQualifiedName().toString();
     }
 
     static boolean isType(Decl decl) {
@@ -430,22 +432,6 @@ final class References {
         return positions.isEmpty() ? null : positions.getFirst();
     }
 
-    /** Where a type declares a method of a name, or a field, value, property or constant of it. */
-    static Pos memberPos(Document document, Decl type, String name, boolean method) {
-        List<Pos> methods = methods(type).stream().filter(m -> m.name().equals(name)).map(Decl.Function::namePos).toList();
-        return memberPositions(document, type, name).stream().filter(p -> methods.contains(p) == method).findFirst().orElse(null);
-    }
-
-    private static List<Decl.Function> methods(Decl type) {
-        return switch (type) {
-            case Decl.DataClass data -> data.methods();
-            case Decl.Interface iface -> iface.methods();
-            case Decl.ClassDecl classDecl -> classDecl.methods();
-            case Decl.EnumDecl enumeration -> enumeration.methods();
-            default -> List.of();
-        };
-    }
-
     /** The positions of the names of the members of a name that a type declares: fields, values, properties, constants and methods. */
     static List<Pos> memberPositions(Document document, Decl type, String name) {
         List<Pos> result = new ArrayList<>();
@@ -467,7 +453,7 @@ final class References {
                 result.add(constants.get(index));
             }
         }
-        methods(type).stream().filter(m -> m.name().equals(name)).forEach(m -> result.add(m.namePos()));
+        Declarations.methods(type).stream().filter(m -> m.name().equals(name)).forEach(m -> result.add(m.namePos()));
         return result;
     }
 }

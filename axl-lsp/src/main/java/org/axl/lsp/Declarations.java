@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
@@ -56,8 +57,55 @@ final class Declarations {
         JavaModel java = workspace.javaModel(document.module);
         Receivers.Receiver receiver = Receivers.typeOf(java, document.ast, Document.start(name), steps);
         TypeElement owner = JavaModel.elementOf(receiver.type());
+        if (owner != null && !receiver.statics() && document.callOpen(name) != null) {
+            Found called = overload(java, document, name, owner);
+            if (called != null) {
+                return called;
+            }
+        }
         Found found = owner == null ? null : inheritedMember(document.module, owner, name.getText(), argumentTypes);
         return found != null || owner == null || !receiver.statics() ? found : nestedType(document.module, owner, name.getText());
+    }
+
+    /** A method selected from the overloads of an .axl type, including inherited default methods. */
+    Found overload(JavaModel java, Document document, Token name, TypeElement owner) {
+        String written = name.getText();
+        if (type(document.module, owner.getQualifiedName().toString()) == null || !java.overloaded(owner, written)) {
+            return null;
+        }
+        ExecutableElement called = java.calledMethod(document, name);
+        if (called == null) {
+            List<ExecutableElement> visible = java.overloads(owner, document, name);
+            if (visible.size() != 1) {
+                return null;
+            }
+            called = visible.getFirst();
+        }
+        if (!(called.getEnclosingElement() instanceof TypeElement declaring)) {
+            return null;
+        }
+        TypeAt at = type(document.module, declaring.getQualifiedName().toString());
+        if (at == null || at.decl() == null) {
+            return null;
+        }
+        List<Decl.Function> methods = methods(at.decl());
+        for (Decl.Function method : methods) {
+            if (method.name().equals(written) && called.equals(JavaModel.declaredMethod(declaring, written, methods, method))) {
+                Decl.ClassDecl hidden = method.isPrivate() && at.decl() instanceof Decl.ClassDecl c ? c : null;
+                return new Found(at.document(), method.namePos(), Hovers.signature(method), hidden);
+            }
+        }
+        return null;
+    }
+
+    static List<Decl.Function> methods(Decl type) {
+        return switch (type) {
+            case Decl.DataClass data -> data.methods();
+            case Decl.Interface iface -> iface.methods();
+            case Decl.ClassDecl classDecl -> classDecl.methods();
+            case Decl.EnumDecl enumeration -> enumeration.methods();
+            default -> List.of();
+        };
     }
 
     /** A type nested in the class of an .axl file, written after its owner: `Binary` in `Expr.Binary`. */
@@ -132,20 +180,20 @@ final class Declarations {
         return switch (decl) {
             case Decl.DataClass data -> {
                 Found field = field(document, data.fields(), name);
-                Found found = field != null ? field : method(document, data.methods(), name, argumentTypes);
+                Found found = fieldOrMethod(document, field, data.methods(), name, argumentTypes);
                 Expr.Param changed = found == null ? witherField(data, name) : null;
                 yield changed == null ? found
                         : new Found(document, Outline.fieldName(document, changed), witherSignature(data, changed));
             }
             case Decl.Interface iface -> {
                 Found value = field(document, iface.members(), name);
-                yield value != null ? value : method(document, iface.methods(), name, argumentTypes);
+                yield fieldOrMethod(document, value, iface.methods(), name, argumentTypes);
             }
             case Decl.ClassDecl classDecl -> classMember(document, classDecl, name, argumentTypes);
             case Decl.EnumDecl enumeration -> {
                 Found constant = constant(document, enumeration, name);
                 Found field = constant != null ? constant : field(document, enumeration.fields(), name);
-                yield field != null ? field : method(document, enumeration.methods(), name, argumentTypes);
+                yield fieldOrMethod(document, field, enumeration.methods(), name, argumentTypes);
             }
             default -> null;
         };
@@ -176,6 +224,17 @@ final class Declarations {
         return null;
     }
 
+    /** A field supplies the no-argument accessor. A call with arguments can select an overload of it. */
+    private static Found fieldOrMethod(Document document, Found field, List<Decl.Function> methods, String name,
+                                       Supplier<List<String>> argumentTypes) {
+        if (field == null) {
+            return method(document, methods, name, argumentTypes);
+        }
+        List<String> arguments = argumentTypes.get();
+        Found called = arguments == null || arguments.isEmpty() ? null : method(document, methods, name, () -> arguments);
+        return called != null ? called : field;
+    }
+
     private static Found classMember(Document document, Decl.ClassDecl classDecl, String name, Supplier<List<String>> argumentTypes) {
         Found method = method(document, classDecl.methods(), name, argumentTypes);
         boolean hidden = method != null && method.text().startsWith("private ");
@@ -202,9 +261,7 @@ final class Declarations {
         if (methods.isEmpty()) {
             return null;
         }
-        List<String> arguments = methods.size() > 1 ? argumentTypes.get() : null;
-        Decl.Function method = methods.stream().filter(m -> arguments == null || Decl.takes(m, arguments.size()))
-                .findFirst().orElse(methods.getFirst());
+        Decl.Function method = methods.size() == 1 ? methods.getFirst() : Symbols.bestOverload(methods, argumentTypes.get());
         return new Found(document, method.namePos(), Hovers.signature(method));
     }
 

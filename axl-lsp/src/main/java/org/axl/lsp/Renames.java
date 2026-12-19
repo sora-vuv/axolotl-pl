@@ -43,7 +43,7 @@ final class Renames {
      * which for a wither, `withRoom`, is not the name of the field.
      */
     private record Target(Document document, Range range, String name, String written, Set<References.Place> declarations,
-                          References.Member member, Decl topLevel) {}
+                          List<References.Member> hierarchy, Decl topLevel) {}
 
     private final Workspace workspace;
     private final References references;
@@ -122,15 +122,15 @@ final class Renames {
         if (!file.endsWith(".axl") || !name.equals(declared)) {
             throw refused("`" + name + "` is not declared by name in an Axolotl file; for the class of a file, rename the file");
         }
-        Set<References.Place> declarations = references.related(place, name);
-        References.Member member = references.memberAt(place, name);
-        Decl topLevel = member == null ? topLevelAt(place) : null;
+        List<References.Member> hierarchy = references.hierarchy(references.memberAt(place, name));
+        Set<References.Place> declarations = references.related(place, hierarchy);
+        Decl topLevel = hierarchy.isEmpty() ? topLevelAt(place) : null;
         Target target = new Target(workspace.load(place.file()), tokenRange(current, line, parsedLine, parsed, token), name, written,
-                declarations, member, topLevel);
-        if (member != null) {
+                declarations, hierarchy, topLevel);
+        if (!hierarchy.isEmpty()) {
             checkOverrides(target);
         }
-        if (member != null || topLevel != null) {
+        if (!hierarchy.isEmpty() || topLevel != null) {
             checkJavaUses(target);
         }
         if (fileToRename(target) != null && !renamesFiles) {
@@ -140,14 +140,17 @@ final class Renames {
     }
 
     /**
-     * A member access on a value whose type the server does not know may be a use of the member, which a rename would
-     * leave unchanged and break.
+     * An unknown receiver or ambiguous call may be a use of the member, which a rename would leave unchanged and break.
      */
     private void checkKnown(Target target, List<References.Use> unknown) {
-        if (target.member() == null || unknown.isEmpty()) {
+        if (target.hierarchy().isEmpty() || unknown.isEmpty()) {
             return;
         }
         References.Use first = unknown.getFirst();
+        if (first.kind() == References.Kind.AMBIGUOUS) {
+            throw refused("the overload of `" + target.name() + "` at " + first.document().path.getFileName() + ":"
+                    + (first.range().getStart().getLine() + 1) + " is not known");
+        }
         throw refused("`" + target.name() + "` is also written at " + first.document().path.getFileName() + ":"
                 + (first.range().getStart().getLine() + 1) + " after a value whose type is not known, which may be a use of this member"
                 + (unknown.size() > 1 ? " (" + unknown.size() + " such places)" : ""));
@@ -201,7 +204,7 @@ final class Renames {
 
     /** A member that a Java supertype, or Object, also declares would stop overriding it. */
     private void checkOverrides(Target target) {
-        for (References.Member member : references.hierarchy(target.member())) {
+        for (References.Member member : target.hierarchy()) {
             String java = javaDeclaring(member, target.name());
             if (java != null) {
                 throw refused("`" + target.name() + "` of `" + member.type().name() + "` overrides the member of `" + java
@@ -239,13 +242,13 @@ final class Renames {
      */
     private void checkJavaUses(Target target) {
         Set<String> owners = new LinkedHashSet<>();
-        if (target.member() != null) {
-            references.hierarchy(target.member()).forEach(m -> owners.add(m.type().name()));
+        if (!target.hierarchy().isEmpty()) {
+            target.hierarchy().forEach(m -> owners.add(m.type().name()));
         } else if (!References.isType(target.topLevel())) {
             owners.add(target.document().ast.className());
         }
         List<Pattern> names = new ArrayList<>(List.of(word(target.name())));
-        if (references.dataClassField(target.declarations().iterator().next(), target.name())) {
+        if (target.declarations().stream().anyMatch(d -> references.dataClassField(d, target.name()))) {
             names.add(word(Decl.witherName(target.name())));
         }
         Set<Path> files = new LinkedHashSet<>();
@@ -268,8 +271,8 @@ final class Renames {
 
     /** The new name must not mean something already where the name is used, nor take the place of another declaration. */
     private void checkClashes(Target target, List<References.Use> uses, String newName) {
-        if (target.member() != null) {
-            for (References.Member member : references.hierarchy(target.member())) {
+        if (!target.hierarchy().isEmpty()) {
+            for (References.Member member : target.hierarchy()) {
                 if (References.memberPos(member.document(), member.type(), newName) != null) {
                     throw refused("`" + member.type().name() + "` has a member named `" + newName + "` already");
                 }
