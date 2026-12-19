@@ -5617,3 +5617,53 @@ The separate full `check` of a clean archive of round 154
 5,811 passes and 76 skips with no failures or errors. The Maven
 plugin passed 23 unit tests, 14 integration projects and its
 archetype check. That archive predates the changes in rounds 155–163.
+
+## Round 164: add doubles in encounter order on a parallel stream
+
+An ordered stream of `1.0e16`, `-1.0e16` and `1.0` produced `0.0`
+on a parallel pipe and `1.0` with a left-to-right loop. The translator
+used `reduce` with floating-point addition. A parallel reduction can
+group the last two numbers first and lose the unit.
+
+Switching to a sequential stream passed the examples on OpenJDK 21
+but still relied on an operation whose contract requires associative
+addition. It also made earlier stages sequential. The runtime now uses
+`forEachOrdered` to add doubles in encounter order. A primitive
+accumulator takes the first item as its initial value so that a single
+`-0.0` keeps its sign. For a boxed stream the receiver fixes the type
+before javac selects the overload of `Nulls::plus`. Known primitive
+integer sums still use the JDK's `sum`. Parallel stages may buffer
+items, and an unordered stream has no fixed encounter order.
+
+Claude Code was unavailable. The direct Astra advisor reviewed both
+approaches and recommended the ordered traversal. The boxed accumulator
+now rejects a null result from its operator, covered by a runtime test.
+Astra approved the integration.
+
+The installed CLI was tested with 160 lists including signed zeros,
+infinities and NaN, using a direct sum, a primitive map and a boxed map.
+Each ran with common pool parallelism 1 and 4 and with NullAway on and
+off. A Java loop supplied the expected values. Of 1,920 comparisons,
+1,212 differed before the change and none afterwards. A Java client
+also verified a single read of each input and that closing the stream
+remains the caller's responsibility. The old bytecode ran with the new
+runtime and retained its old arithmetic. The reverse combination failed
+to link on all three paths, so the upgrade guide calls for a matching
+runtime and recompilation.
+
+A small telemetry application read batches of JSpecify-annotated Java
+records from a separate JAR. It flattened missing samples, skipped
+absent labels and summed changes on a parallel stream. In each null
+checking mode all 204 reports agreed with a Java loop on the first
+available label, count and total, including a single negative zero.
+
+Gradle regenerated the bootstrap and verified it byte for byte in a
+separate checkout of the candidate. The compiler, runtime, SMAP and
+CLI checks and a selection of javac tests passed, 1,157 tests in all.
+These included all 772 conformance cases and eight documentation tests.
+
+The longer Gradle run started on round 160 also finished. Its compiler,
+runtime, SMAP, CLI and full javac suites passed 1,276 tests. That run
+used the earlier compiler and its corresponding conformance fixtures.
+
+The documentation built with MkDocs in strict mode.

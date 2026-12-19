@@ -957,6 +957,11 @@ numbers |> forEach { println(it) }
 | `groupBy { }` | Ends the pipe with a `Map<K, List<T>>` in element order. |
 | `sum` | Ends the pipe with the sum of `Int`, `Long` or `Double` elements, 0 for none: `orders \|> map { it.total } \|> sum`. |
 
+`sum` adds `Double` values from left to right in encounter order. For example,
+`List.of(1.0e16, -1.0e16, 1.0).parallelStream() |> sum` gives `1.0`. Earlier
+stages of a parallel stream can still run in parallel, so their side effects
+can occur in any order. An unordered source supplies no fixed order.
+
 `mapResult` takes one element at a time from its input. For example, when reading a file through
 `lines |> filter { !it.isBlank() } |> mapResult { parse(it) }`, a parse error returns the first `Err`
 without asking the iterator for another line. Enclose a file stream in [`use`](#resources-with-use)

@@ -1659,7 +1659,7 @@ final class Messages {
         if (noSuitable.find() && noSuitable.group(1).matches("println|print") && splitTopLevel(noSuitable.group(2)).size() > 1) {
             return "`" + noSuitable.group(1) + "` takes one value; join them with `+`, as in `println(a + \" \" + b)`";
         }
-        // `|> sum` is `Nulls.sum(stream.reduce(Nulls::plus), 0)`, whose overloads take Integer, Long and Double elements.
+        // The overloads of a boxed pipe sum take Integer, Long and Double elements.
         if (noSuitable.find(0) && noSuitable.group(1).equals("sum") && text.contains(".reduce(Nulls::plus), 0)")
                 && noSuitable.group(2).contains("Optional<")) {
             String total = noSuitable.group(2);

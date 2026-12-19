@@ -88,6 +88,7 @@ allocation for this input. The timing intervals overlapped.
 `mapToInt`, `mapToLong` or `mapToDouble` when its single expression has a known non-null numeric type. Unknown or
 nullable results and block lambdas keep the reference stream. No mapper moves across another stage.
 `Double` still reduces left to right without an identity, preserving a lone `-0.0` and returning `0.0` when empty.
+Double and boxed sums use `forEachOrdered`, which can buffer elements from a parallel source.
 The inferred result type is followed through earlier `map` stages too. Adjacent arithmetic mappers stay on
 primitives: `xs |> map { it * 2 } |> map { it + 1 } |> sum` generates
 `xs.stream().mapToInt(it -> it * 2).map(it -> it + 1).sum()`. A change of numeric type uses `mapToLong` or

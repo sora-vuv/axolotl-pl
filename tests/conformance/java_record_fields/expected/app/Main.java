@@ -20,7 +20,7 @@ import java.util.List;
         for (final var q : ps) {
             System.out.println(q.x());
         }
-        System.out.println(Nulls.sum(ps.stream().map(Nulls.asGiven(it -> it.x())).reduce(Nulls::plus), 0));
+        System.out.println(Nulls.sum(new Nulls.Ordered<>(ps.stream().map(Nulls.asGiven(it -> it.x()))).reduce(Nulls::plus), 0));
         final var first = ps.get(0);
         System.out.println(first.label());
     }

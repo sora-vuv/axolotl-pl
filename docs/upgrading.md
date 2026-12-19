@@ -174,6 +174,11 @@ class Visits {
 
 ## Generated Java and runtime
 
+Recompile modules that use `|> sum` to add doubles in encounter order on parallel
+streams. Code that sums doubles or uses a boxed reduction needs the matching
+`axl-runtime` for `Nulls.sum(DoubleStream)` and `Nulls.Ordered`. Existing binaries
+still link with the new runtime and keep their original arithmetic.
+
 | Change | What to do |
 |---|---|
 | The generated code calls `Attempts` (the helpers that were on `Result`), `Nulls.identical` and `Nulls.param`, which need the `axl-runtime` of the same version | Build every module with 0.4 and put `axl-runtime` 0.4.0 on the classpath. A library built with 0.3.0 still links with the new runtime; its old `Result` helpers are deprecated and may go in 0.5.0 |

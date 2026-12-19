@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -66,6 +67,46 @@ class NullsTest {
     void streamTakesCollectionsAndStreams() {
         assertEquals(List.of("a", "b"), Nulls.stream(List.of("a", "b")).toList());
         assertEquals(List.of("a", "b"), Nulls.stream(Stream.of("a", "b")).toList());
+    }
+
+    @Test
+    void doubleSumAddsInEncounterOrderAndKeepsTheFirstElement() {
+        for (boolean parallel : List.of(false, true)) {
+            for (var xs : List.of(List.<Double>of(), List.of(-0.0), List.of(-0.0, -0.0),
+                    List.of(1.0e16, -1.0e16, 1.0), List.of(1.0e16, 1.0, 1.0, -1.0e16),
+                    List.of(Double.NaN, 2.0), List.of(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY))) {
+                double expected = xs.isEmpty() ? 0.0 : xs.getFirst();
+                for (int i = 1; i < xs.size(); i++) { expected += xs.get(i); }
+                var doubles = (parallel ? xs.parallelStream() : xs.stream()).mapToDouble(Double::doubleValue);
+                var boxed = new Nulls.Ordered<>(parallel ? xs.parallelStream() : xs.stream());
+                assertEquals(expected, Nulls.sum(doubles));
+                assertEquals(expected, Nulls.sum(boxed.reduce(Nulls::plus), 0));
+            }
+        }
+    }
+
+    @Test
+    void summingReadsOnceAndLeavesClosingToTheCaller() {
+        var reads = new AtomicInteger();
+        var closes = new AtomicInteger();
+        try (var xs = DoubleStream.of(1.0e16, -1.0e16, 1.0).parallel()
+                .peek(n -> reads.incrementAndGet()).onClose(closes::incrementAndGet)) {
+            assertEquals(1.0, Nulls.sum(xs));
+            assertEquals(3, reads.get());
+            assertEquals(0, closes.get());
+        }
+        assertEquals(1, closes.get());
+        var trace = new StringBuilder();
+        var boxed = new Nulls.Ordered<>(Stream.of(1, 2, 3).parallel());
+        assertEquals(6, Nulls.sum(boxed.reduce((a, b) -> {
+            trace.append(a).append('+').append(b).append(' ');
+            return a + b;
+        }), 0));
+        assertEquals("1+2 3+3 ", trace.toString());
+        assertThrows(NullPointerException.class, () ->
+                new Nulls.Ordered<>(Stream.of((Double) null)).reduce(Nulls::plus));
+        assertThrows(NullPointerException.class, () ->
+                new Nulls.Ordered<>(Stream.of(1, 2, 3)).reduce((a, b) -> null));
     }
 
     @Test

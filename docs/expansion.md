@@ -27,8 +27,8 @@ always gives byte-for-byte the same output.
 | `a == b` on other values, `a` not null | `a.equals(b)` |
 | `a == b`, `a` an `Int?`, `Long?`, `Boolean?` or `Character?` and `b` of its type | `Nulls.equal(a, b)`, without boxing `b` |
 | `a == b` on other values | `java.util.Objects.equals(a, b)`; `Nulls.same(a, b)` for floating point numbers that may be null |
-| `xs \|> sum` over `Int`, `Long` or `Double` elements | `.mapToInt(Integer::intValue).sum()`, `.mapToLong(Long::longValue).sum()`, `.mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)` (left to right, as before); other elements `Nulls.sum(....reduce(Nulls::plus), 0)` |
-| `xs \|> map { it * 2 } \|> sum`, when the lambda's expression has a known non-null `Int`, `Long` or `Double` type | `xs.stream().mapToInt(it -> it * 2).sum()` (or `mapToLong`; `mapToDouble` ends with `.reduce(Nulls::plus).orElse(0.0)`); no intermediate number is boxed |
+| `xs \|> sum` over `Int`, `Long` or `Double` elements | `.mapToInt(Integer::intValue).sum()`, `.mapToLong(Long::longValue).sum()`, `Nulls.sum(stream.mapToDouble(Double::doubleValue))` (left to right). When only javac knows the element type, `Nulls.sum(new Nulls.Ordered<>(stream).reduce(Nulls::plus), 0)` |
+| `xs \|> map { it * 2 } \|> sum`, when the lambda's expression has a known non-null `Int`, `Long` or `Double` type | `xs.stream().mapToInt(it -> it * 2).sum()` or its `mapToLong` equivalent. For doubles the mapper goes into `Nulls.sum(xs.stream().mapToDouble(it -> it * 2))`. No intermediate number is boxed |
 | `a != b` | `!` before any of the above, or `a != b` where it is Java's |
 | `val x: String? = null` | `final @Nullable String x = null;` |
 | `a ?: b` | `Nulls.or(a, () -> b)` |

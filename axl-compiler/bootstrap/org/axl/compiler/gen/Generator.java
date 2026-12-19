@@ -6106,7 +6106,11 @@ import org.axl.compiler.check.Whens;
                     null :
                     PRIMITIVE_MAPS.get(mapType.name()));
             if (stage.name().equals("sum") && primitiveMapping != null) {
-                sb.append((shown != null && shown.name().equals("Double") ? ".reduce(Nulls::plus).orElse(0.0)" : ".sum()"));
+                if (java.util.Objects.equals(primitiveMapping, "mapToDouble")) {
+                    sb.insert(0, "Nulls.sum(").append(")");
+                } else {
+                    sb.append(".sum()");
+                }
             } else if (primitiveMap != null) {
                 sb.append('.').append((java.util.Objects.equals(primitiveMapping, primitiveMap) ? "map" : primitiveMap)).append('(').append(lambdaText).append(')');
             } else {
@@ -6229,10 +6233,12 @@ import org.axl.compiler.check.Whens;
             }
             case "sum" -> {
                 final var primitiveSum = (element == null || element.nullable() ? null : PRIMITIVE_SUMS.get(element.name()));
-                if (primitiveSum != null) {
+                if (element != null && !element.nullable() && element.name().equals("Double")) {
+                    sb.insert(0, "Nulls.sum(").append(".mapToDouble(Double::doubleValue))");
+                } else if (primitiveSum != null) {
                     sb.append(primitiveSum);
                 } else {
-                    sb.insert(0, "Nulls.sum(").append(".reduce(Nulls::plus), 0)");
+                    sb.insert(0, "Nulls.sum(new Nulls.Ordered<>(").append(").reduce(Nulls::plus), 0)");
                 }
             }
             case "map" -> {
@@ -6413,7 +6419,7 @@ import org.axl.compiler.check.Whens;
             "Double", "Double", "Float", "Float");
     private static final Map<String, String> PRIMITIVE_SUMS = Map.of(
             "Int", ".mapToInt(Integer::intValue).sum()", "Integer", ".mapToInt(Integer::intValue).sum()",
-            "Long", ".mapToLong(Long::longValue).sum()", "Double", ".mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0)");
+            "Long", ".mapToLong(Long::longValue).sum()");
     private static final Map<String, String> PRIMITIVE_MAPS = Map.of(
             "Int", "mapToInt", "Integer", "mapToInt", "Long", "mapToLong", "Double", "mapToDouble");
     private static final Set<String> PIPE_ARITHMETIC = Set.of("+", "-", "*", "/", "%");

@@ -3,6 +3,7 @@ package app
 import java.util.Collections
 import java.util.List
 import java.util.Arrays
+import java.util.stream.Stream
 
 data class Line(val qty: Int, val cents: Long, val weight: Double)
 
@@ -63,6 +64,12 @@ fn main() {
     println(mappedDoubles(List.of(1.0e16, 1.0, 1.0, -1.0e16)))
     println(mappedDoubles(List.of(-0.0)))
     println(mappedDoubles(List.of()))
+    // Adding the last two terms first loses the 1.0. Check both primitive paths and a boxed map.
+    val xs = List.of(1.0e16, -1.0e16, 1.0)
+    val amounts: Stream<Double> = xs.parallelStream()
+    println(amounts |> sum)
+    println(xs.parallelStream() |> map { it * 1.0 } |> sum)
+    println(xs.parallelStream() |> map { return it } |> sum)
     println(defaults(Arrays.asList(1, null, 3)))
     val trace = StringBuilder()
     println(ordered(List.of(3, -1, 2, 1), trace))

@@ -49,7 +49,7 @@ import java.util.stream.Stream;
             if ($t1.isErr()) return Attempts.propagate($t1);
             $p1.add(Attempts.<Integer>mappedValue($t1));
         }
-        final var ids = Nulls.sum(Nulls.stream($p1).reduce(Nulls::plus), 0);
+        final var ids = Nulls.sum(new Nulls.Ordered<>(Nulls.stream($p1)).reduce(Nulls::plus), 0);
         return new Ok<>(ids);
     }
 }

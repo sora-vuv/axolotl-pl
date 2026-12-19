@@ -90,9 +90,9 @@ import java.util.Set;
         for (final var entry : byCustomer.entrySet()) {
             System.out.println(entry.getKey() + ": " + (Nulls.stream(entry.getValue()).map(Nulls.asGiven(o -> o.id())).map(Object::toString).collect(java.util.stream.Collectors.joining("+"))));
         }
-        final var pieces = Nulls.sum(Nulls.stream(lines).map(Nulls.asGiven(it -> it.qty())).reduce(Nulls::plus), 0);
-        final var cents = Nulls.sum(Nulls.stream(lines).map(Nulls.asGiven(it -> it.qty() * it.cents())).reduce(Nulls::plus), 0);
-        final var ratio = List.of(0.5, 0.25).stream().mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0);
+        final var pieces = Nulls.sum(new Nulls.Ordered<>(Nulls.stream(lines).map(Nulls.asGiven(it -> it.qty()))).reduce(Nulls::plus), 0);
+        final var cents = Nulls.sum(new Nulls.Ordered<>(Nulls.stream(lines).map(Nulls.asGiven(it -> it.qty() * it.cents()))).reduce(Nulls::plus), 0);
+        final var ratio = Nulls.sum(List.of(0.5, 0.25).stream().mapToDouble(Double::doubleValue));
         System.out.println("pieces " + pieces + ", cents " + cents + ", ratio " + ratio);
         final List<Integer> none = List.of();
         System.out.println(none.stream().mapToInt(Integer::intValue).sum());

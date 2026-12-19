@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `|> sum` now adds `Double` values from left to right on ordered parallel streams. The sum of `1.0e16`, `-1.0e16` and `1.0` is `1.0`. Recompile affected modules and use the matching `axl-runtime` for double and boxed sums. Existing binaries still run with the new runtime and keep their previous arithmetic.
+
 - A pipe's `flatMap` keeps the nullability of its input and the elements of each inner collection. Direct reads from `map` and `flatMap` chains can now get AXL102. Check nullable elements or use `filter { it != null }` before reading them.
 
 - Saving a corrected function in the language server now clears stale argument label errors in other files, even across packages. A separate error in the caller can stay visible while other files use the repaired function.

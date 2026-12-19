@@ -4,6 +4,7 @@ import org.jspecify.annotations.*;
 import java.util.Collections;
 import java.util.List;
 import java.util.Arrays;
+import java.util.stream.Stream;
 
 @NullMarked public final class Main {
     private Main() {}
@@ -46,7 +47,7 @@ import java.util.Arrays;
     }
     public static double weight(List<Line> lines) {
         Nulls.param(lines, "lines");
-        return lines.stream().mapToDouble(it -> it.weight()).reduce(Nulls::plus).orElse(0.0);
+        return Nulls.sum(lines.stream().mapToDouble(it -> it.weight()));
     }
     public static int doubled(List<Integer> xs) {
         Nulls.param(xs, "xs");
@@ -57,11 +58,11 @@ import java.util.Arrays;
         return xs.stream().mapToLong(Long::longValue).sum();
     }
     public static double tenths(int n) {
-        return Collections.nCopies(n, 0.1).stream().mapToDouble(Double::doubleValue).reduce(Nulls::plus).orElse(0.0);
+        return Nulls.sum(Collections.nCopies(n, 0.1).stream().mapToDouble(Double::doubleValue));
     }
     public static double mappedDoubles(List<Double> xs) {
         Nulls.param(xs, "xs");
-        return xs.stream().mapToDouble(it -> it).reduce(Nulls::plus).orElse(0.0);
+        return Nulls.sum(xs.stream().mapToDouble(it -> it));
     }
     public static int defaults(List<@Nullable Integer> xs) {
         Nulls.param(xs, "xs");
@@ -78,15 +79,15 @@ import java.util.Arrays;
     }
     public static double chainedDoubles(List<Integer> xs) {
         Nulls.param(xs, "xs");
-        return xs.stream().mapToInt(it -> it * 2).mapToDouble(it -> it * 0.5).reduce(Nulls::plus).orElse(0.0);
+        return Nulls.sum(xs.stream().mapToInt(it -> it * 2).mapToDouble(it -> it * 0.5));
     }
     public static int objectMapper(List<Integer> xs) {
         Nulls.param(xs, "xs");
-        return Nulls.sum(xs.stream().map(Nulls.asGiven(it -> it * 2)).map(Nulls.asGiven(it -> it.intValue() + 1)).reduce(Nulls::plus), 0);
+        return Nulls.sum(new Nulls.Ordered<>(xs.stream().map(Nulls.asGiven(it -> it * 2)).map(Nulls.asGiven(it -> it.intValue() + 1))).reduce(Nulls::plus), 0);
     }
     public static double widening(List<Integer> xs) {
         Nulls.param(xs, "xs");
-        return xs.stream().mapToLong(it -> it * 3L).mapToDouble(it -> it * 0.5).reduce(Nulls::plus).orElse(0.0);
+        return Nulls.sum(xs.stream().mapToLong(it -> it * 3L).mapToDouble(it -> it * 0.5));
     }
     public static long traced(StringBuilder trace, int n) {
         Nulls.param(trace, "trace");
@@ -122,6 +123,13 @@ import java.util.Arrays;
         System.out.println(mappedDoubles(List.of(1.0e16, 1.0, 1.0, -1.0e16)));
         System.out.println(mappedDoubles(List.of(-0.0)));
         System.out.println(mappedDoubles(List.of()));
+        final var xs = List.of(1.0e16, -1.0e16, 1.0);
+        final Stream<Double> amounts = xs.parallelStream();
+        System.out.println(Nulls.sum(amounts.mapToDouble(Double::doubleValue)));
+        System.out.println(Nulls.sum(xs.parallelStream().mapToDouble(it -> it * 1.0)));
+        System.out.println(Nulls.sum(new Nulls.Ordered<>(xs.parallelStream().map(Nulls.nonNull(it -> {
+            return it;
+        }))).reduce(Nulls::plus), 0));
         System.out.println(defaults(Arrays.asList(1, null, 3)));
         final var trace = new StringBuilder();
         System.out.println(ordered(List.of(3, -1, 2, 1), trace));
