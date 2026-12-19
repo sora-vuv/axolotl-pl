@@ -60,6 +60,17 @@ class too. In strict mode an unmarked library class that extends `ArrayList<Stri
 without any nullness contract can also contain nulls. Mark the class
 `@NullMarked` or the element `@NonNull` if the library guarantees non-null names.
 
+## Several callbacks with a common result type
+
+Suppose `choose` takes two `Function<String, R>` arguments and returns
+the result of one of them. If the functions return existing lists,
+one a `List<String>` and the other a `List<String?>`, neither order is
+safe. Reading the result as `List<String>` would assume every element
+is present. A `List<String?>` result would allow a caller to put null
+in a list that belongs to someone else. Use a common element type or
+make independent copies. This check applies when the same type variable
+is the direct result of each functional interface.
+
 ## Stored callbacks in generic calls
 
 A stored function keeps the nullability of its inputs and results when passed to

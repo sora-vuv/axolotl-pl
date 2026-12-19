@@ -664,7 +664,98 @@ class AxlBuildTest {
                     return total
                 }
                 """);
-        assertNullabilityErrors(tmp, List.of(), 7, 9, 19, 27);
+        assertNullabilityErrors(tmp, List.of(), 7, 9, 18, 27);
+    }
+
+    @Test
+    void callbacksSharingAResultVariableKeepCompatibleTypeArguments(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.List
+                import java.util.function.Function
+                import java.util.function.Supplier
+
+                fn choose<R>(a: Function<String, R>, b: Function<String, R>, first: Boolean) -> R =
+                    if (first) a.apply("")!! else b.apply("")!!
+                fn three<R>(a: Function<String, R>, b: Supplier<R>, c: Function<String, R>) -> R = a.apply("")!!
+                fn separate<R, S>(a: Function<String, R>, b: Function<String, S>) -> R = a.apply("")!!
+                class Both<R>(val a: Function<String, R>, val b: Function<String, R>)
+                interface Reader<T> : Function<String, T>
+
+                fn write(strict: List<String>, loose: List<String?>, flag: Boolean, reader: Reader<List<String>>) {
+                    val names = choose({ x -> return loose }, { x -> return strict }, flag)
+                    names.add(null)
+                    val other = choose({ x -> return strict }, { x -> return loose }, flag)
+                    other.add(null)
+                    val mixed = choose({ x -> strict }, { x -> return loose }, flag)
+                    val stored = choose({ x -> return loose }, reader, flag)
+                    val triple = three({ x -> return List.of("ok") }, { -> return strict }, { x -> return loose })
+                    val pair = Both({ x -> return loose }, { x -> return strict })
+                    val either = choose({ x -> if (flag) strict else loose }, { x -> return loose }, flag)
+                    val same = choose({ x -> return loose }, { x -> return loose }, flag)
+                    same.add(null)
+                    val fixed = choose({ x -> return strict }, { x -> return strict }, flag)
+                    fixed.add(null)
+                    val independent = separate({ x -> return strict }, { x -> return loose })
+                    println(independent.get(0).length())
+                }
+                fn fresh(loose: List<String?>, flag: Boolean) -> Int {
+                    val xs = choose({ x -> return List.of("ok") }, { x -> return loose }, flag)
+                    val ys = choose({ x -> return loose }, { x -> return List.of("ok") }, flag)
+                    return xs.get(0).length() + (ys.get(0)?.length() ?: 0)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 15, 17, 19, 20, 21, 22, 23, 27, 34);
+    }
+
+    @Test
+    void sharedCallbackResultsIncludeInheritedAndBranchingReturns(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Rows.axl"), """
+                package app
+
+                import java.util.Collections
+                import java.util.List
+                import java.util.function.Function
+
+                interface Child<A, B> : Function<A, B>
+                fn child<R>(a: Child<String, R>, b: Child<String, R>, first: Boolean) -> R =
+                    if (first) a.apply("")!! else b.apply("")!!
+                fn choose<R>(a: Function<String, R>, b: Function<String, R>, first: Boolean) -> R =
+                    if (first) a.apply("")!! else b.apply("")!!
+
+                fn read(word: String?, flag: Boolean) {
+                    val row = Collections.singletonList(word)
+                    val inherited = child({ x -> return row }, { x -> return row }, flag)
+                    val ordinary = choose({ x -> return row }, { x -> return row }, flag)
+                    println(inherited.get(0).length())
+                    println(ordinary.get(0).length())
+                    val strict = child({ x -> return List.of("a") }, { x -> return List.of("b") }, flag)
+                    println(strict.get(0).length())
+                    println(inherited.get(0)?.length() ?: 0)
+                }
+                fn write(a: List<String>, b: List<String?>, other: List<String?>, flag: Boolean, n: Int) {
+                    val xs = choose({ x -> return b }, if (flag) ({ x -> return a }) else ({ x -> throw IllegalStateException() }), false)
+                    xs.add(null)
+                    val ys = choose(if (flag) ({ x -> throw IllegalStateException() }) else ({ x -> return a }), { x -> return b }, true)
+                    ys.add(null)
+                    val zs = choose({ x -> when (n) {
+                        1 -> b
+                        else -> a
+                    } }, { x -> return b }, true)
+                    zs.add(null)
+                    val compatible = choose({ x -> return b }, if (flag) ({ x -> return b }) else ({ x -> throw IllegalStateException() }), false)
+                    compatible.add(null)
+                    val same = child({ x -> when (n) {
+                        1 -> b
+                        else -> other
+                    } }, { x -> return b }, true)
+                    same.add(null)
+                }
+                """);
+        assertNullabilityErrors(tmp, List.of(), 17, 18, 24, 26, 30);
     }
 
     @Test

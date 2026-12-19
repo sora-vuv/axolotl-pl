@@ -2174,6 +2174,7 @@ final class NullChecker implements TaskListener {
         private void checkStoredCallbacks(ExecutableElement method, List<? extends ExpressionTree> arguments) {
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
             if (method.getEnclosingElement() instanceof TypeElement owner) { variables.addAll(owner.getTypeParameters()); }
+            Map<Element, List<ExpressionTree>> producers = new LinkedHashMap<>();
             for (int i = 0; i < arguments.size(); i++) {
                 TypeMirror parameter = restoredElementParameterType(method, i, arguments);
                 if (!(parameter instanceof DeclaredType formal) || !(formal.asElement() instanceof TypeElement iface)
@@ -2182,8 +2183,24 @@ final class NullChecker implements TaskListener {
                 if (dependsOnCallVariables(sam.getReturnType(), variables)
                         || sam.getParameterTypes().stream().anyMatch(input -> dependsOnCallVariables(input, variables))) {
                     checkStoredCallback(unwrap(arguments.get(i)));
+                    if (arguments.size() > 1 && sam.getReturnType() instanceof TypeVariable result
+                            && variables.contains(result.asElement())) {
+                        producers.computeIfAbsent(result.asElement(), key -> new ArrayList<>()).add(arguments.get(i));
+                    }
                 } else if (isAxolotlCode(method) && (!openFunctionalInput(formal, Map.of()) || checkedLowerBoundCallback(formal, arguments.get(i)))) {
                     checkConcreteCallbackInputs(arguments.get(i), formal);
+                }
+            }
+            // Only after visiting the arguments can we consult each block's returns without recursing into a sibling.
+            for (var group : producers.entrySet()) {
+                if (group.getValue().size() < 2) { continue; }
+                TypeMirror layout = bindingLayouts(method, arguments).get(group.getKey());
+                ConditionalCallbackResult joined = null;
+                for (ExpressionTree argument : group.getValue()) {
+                    ConditionalCallbackResult result = conditionalCallbackResult(argument, layout, null);
+                    if (result == null) { continue; }
+                    joined = joined == null ? result : joinCallbackResults(argument, joined, result, null);
+                    if (joined == null) { break; }
                 }
             }
         }
@@ -2878,28 +2895,54 @@ final class NullChecker implements TaskListener {
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) {
             State before = new State(state);
-            if (lambda.getBody() instanceof BlockTree) {
-                TypeMirror target = streamMapperResult(getCurrentPath());
+            Tree result = lambda.getBody() instanceof ExpressionTree expression ? unwrap(expression) : lambda.getBody();
+            if (result instanceof BlockTree || result instanceof ConditionalExpressionTree || result instanceof SwitchExpressionTree) {
+                TypeMirror target = observedCallbackResult(getCurrentPath(), result instanceof BlockTree);
                 if (target != null) { blockResults.put(lambda, new BlockResults(functionResult(typeOf(lambda)), target)); }
             }
             enterLambda(getCurrentPath());
             super.visitLambdaExpression(lambda, unused);
             if (lambda.getBody() instanceof ExpressionTree body) {
+                if (blockResults.containsKey(lambda)) { rememberReturn(blockResults.get(lambda), body, null, new ReturnPath()); }
                 checkLambdaResult(getCurrentPath(), body);
             }
             state = before;
             return null;
         }
 
-        /** These calls infer the output from a single mapper. Other calls can constrain it with additional arguments. */
-        private TypeMirror streamMapperResult(TreePath lambda) {
-            TreePath parent = lambda.getParentPath();
+        /** Inherited interfaces can bind a result variable declared on a parent functional interface. */
+        private TypeMirror samResult(TypeMirror type) {
+            if (!(type instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement iface)
+                    || !elements.isFunctionalInterface(iface)) { return null; }
+            ExecutableElement sam = functionalMethod(iface);
+            return sam == null ? null : ((ExecutableType) types.asMemberOf(declared, sam)).getReturnType();
+        }
+
+        /** A stream mapper infers a result alone. Other producers sharing R are checked together after the call. */
+        private TypeMirror observedCallbackResult(TreePath lambda, boolean block) {
+            TreePath child = lambda;
+            TreePath parent = child.getParentPath();
             while (parent.getLeaf() instanceof ParenthesizedTree || parent.getLeaf() instanceof ConditionalExpressionTree) {
+                child = parent;
                 parent = parent.getParentPath();
             }
-            if (!(parent.getLeaf() instanceof MethodInvocationTree call) || call.getArguments().size() != 1
-                    || !(trees.getElement(parent) instanceof ExecutableElement method)
-                    || method.getParameters().size() != 1) { return null; }
+            List<? extends ExpressionTree> args;
+            if (parent.getLeaf() instanceof MethodInvocationTree call) { args = call.getArguments(); }
+            else if (parent.getLeaf() instanceof NewClassTree creation) { args = creation.getArguments(); }
+            else { return null; }
+            if (!(trees.getElement(parent) instanceof ExecutableElement method)) { return null; }
+            if (args.size() > 1 && isAxolotlCode(method)) {
+                int index = args.indexOf(child.getLeaf());
+                if (index < 0 || !(samResult(elementParameterType(method, index, args)) instanceof TypeVariable result)) {
+                    return null;
+                }
+                for (int i = 0; i < args.size(); i++) {
+                    if (i != index && samResult(elementParameterType(method, i, args)) instanceof TypeVariable other
+                            && other.asElement().equals(result.asElement())) { return result; }
+                }
+                return null;
+            }
+            if (!block || args.size() != 1 || method.getParameters().size() != 1) { return null; }
             String name = method.getSimpleName().toString();
             boolean mapper = declaredIn(method, "java.util.stream.Stream") && (name.equals("map") || name.equals("flatMap"))
                     || declaredIn(method, "axl.lang.Nulls") && PIPE_MAPS.contains(name);
@@ -6518,25 +6561,30 @@ final class NullChecker implements TaskListener {
         private record ConditionalCallbackResult(Shape value, Shape inferred) {}
 
         /** Join callback results only where fixed nested qualifiers agree or a fresh position can adapt. */
+        private ConditionalCallbackResult joinCallbackResults(ExpressionTree value, ConditionalCallbackResult left,
+                                                               ConditionalCallbackResult right, TypeMirror template) {
+            // In Stream.flatMap each branch can produce its own Stream<? extends R>. Only the
+            // elements are copied out. Their nested mutable arguments must still agree.
+            Shape leftRequired = nullableRequirements(template, left.value());
+            Shape rightRequired = nullableRequirements(template, right.value());
+            if (leftRequired.losesQuestionMark(right.value().or(right.inferred()))
+                    || rightRequired.losesQuestionMark(left.value().or(left.inferred()))
+                    || leftRequired.losesJavaArgument(right.value().or(right.inferred()))
+                    || rightRequired.losesJavaArgument(left.value().or(left.inferred()))) {
+                report(value, Origin.HIDDEN, false, "the callbacks return values with incompatible nested nullability; "
+                        + "keep compatible result types or construct an independent copy");
+                return null;
+            }
+            return new ConditionalCallbackResult(left.value().or(right.value()), left.inferred().and(right.inferred()));
+        }
+
         private ConditionalCallbackResult conditionalCallbackResult(ExpressionTree expression, TypeMirror layout, TypeMirror template) {
             ExpressionTree value = unwrap(expression);
             if (value instanceof ConditionalExpressionTree condition) {
                 ConditionalCallbackResult left = conditionalCallbackResult(condition.getTrueExpression(), layout, template);
                 ConditionalCallbackResult right = conditionalCallbackResult(condition.getFalseExpression(), layout, template);
                 if (left == null || right == null) { return null; }
-                // In Stream.flatMap each branch can produce its own Stream<? extends R>. Only the
-                // elements are copied out. Their nested mutable arguments must still agree.
-                Shape leftRequired = nullableRequirements(template, left.value());
-                Shape rightRequired = nullableRequirements(template, right.value());
-                if (leftRequired.losesQuestionMark(right.value().or(right.inferred()))
-                        || rightRequired.losesQuestionMark(left.value().or(left.inferred()))
-                        || leftRequired.losesJavaArgument(right.value().or(right.inferred()))
-                        || rightRequired.losesJavaArgument(left.value().or(left.inferred()))) {
-                    report(value, Origin.HIDDEN, false, "the conditional callback results change nested type-argument nullability; "
-                            + "keep compatible result types or construct an independent copy");
-                    return null;
-                }
-                return new ConditionalCallbackResult(left.value().or(right.value()), left.inferred().and(right.inferred()));
+                return joinCallbackResults(value, left, right, template);
             }
             if (layout == null) { return null; }
             Shape given;
@@ -6548,21 +6596,22 @@ final class NullChecker implements TaskListener {
                 given = view.result();
                 inferred = view.inferred();
                 returned = view.layout();
+            } else if (value instanceof LambdaExpressionTree lambda && blockResults.containsKey(lambda)) {
+                BlockResults observations = blockResults.get(lambda);
+                returned = observations.layout();
+                ConditionalCallbackResult block = mappedBlock(observations, true);
+                if (block == null) { return null; }
+                given = block.value();
+                inferred = block.inferred();
             } else if (value instanceof LambdaExpressionTree lambda && lambda.getBody() instanceof ExpressionTree body) {
                 given = lambdaResult(lambda, body, true);
                 if (given == null) { return null; }
                 returned = declaredBound(typeOf(body));
                 inferred = returned instanceof DeclaredType type && type.asElement() instanceof TypeElement owner
                         ? inferredParts(body, owner, 0) : Shape.NONE;
-            } else if (value instanceof LambdaExpressionTree lambda && blockResults.containsKey(lambda)) {
-                returned = functionResult(typeOf(lambda));
-                ConditionalCallbackResult block = mappedBlock(blockResults.get(lambda), true);
-                if (block == null) { return null; }
-                given = block.value();
-                inferred = block.inferred();
             } else if (typeOf(value) instanceof DeclaredType functional && functional.asElement() instanceof TypeElement iface
                     && functionalMethod(iface) != null) {
-                returned = functionResult(functional);
+                returned = samResult(functional);
                 if (returned == null) { return null; }
                 given = shapeOf(((ExecutableType) types.asMemberOf((DeclaredType) iface.asType(), functionalMethod(iface))).getReturnType(),
                     typeBindings(iface, callbackValueShape(value)));
@@ -6620,7 +6669,8 @@ final class NullChecker implements TaskListener {
 
         /** A list from one return must not gain permission to store null from a different return. */
         private ConditionalCallbackResult mappedBlock(BlockResults block, boolean infer) {
-            if (block == null || block.sources().isEmpty()) { return null; }
+            // A tracked block that only throws has no fixed slots. The other arm still constrains the result.
+            if (block == null || !infer && block.sources().isEmpty()) { return null; }
             Map<ExpressionTree, BlockValue> results = block.sources();
             Shape joined = results.values().stream().map(BlockValue::value).reduce(Shape.NONE, Shape::or);
             Shape required = nullableRequirements(block.target(), joined);
@@ -6638,19 +6688,17 @@ final class NullChecker implements TaskListener {
                 }
                 inferred = inferred.and(open);
             }
-            // A return of null contributes no fixed type arguments to a conditional mapper.
+            // A return of null or a non-returning block contributes no fixed type arguments.
             if (infer && inferred == Shape.ANY) { inferred = fullyInferred(layout); }
             return new ConditionalCallbackResult(joined, inferred);
         }
 
         /** The type argument a functional interface type gives the result of its method: `? extends R` of `Function<T, ? extends R>`. */
         private TypeMirror functionResult(TypeMirror param) {
+            // View Function.apply through Child<A, B> : Function<A, B> to resolve its result to Child.B.
             if (!(param instanceof DeclaredType declared) || !(declared.asElement() instanceof TypeElement iface)
-                    || functionalMethod(iface) == null
-                    || !(functionalMethod(iface).getReturnType() instanceof TypeVariable result)) {
-                return null;
-            }
-            int position = iface.getTypeParameters().indexOf((TypeParameterElement) result.asElement());
+                    || !(samResult(iface.asType()) instanceof TypeVariable result)) { return null; }
+            int position = iface.getTypeParameters().indexOf(result.asElement());
             return position >= 0 && position < declared.getTypeArguments().size() ? declared.getTypeArguments().get(position) : null;
         }
 

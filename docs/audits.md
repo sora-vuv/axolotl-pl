@@ -5838,3 +5838,35 @@ the original build.
 Gradle updated and verified the bootstrap. The compiler checks and
 focused javac tests passed 179 tests. The documentation built in
 strict mode.
+
+## Round 169: check callbacks sharing a result type together
+
+A chooser accepted a block returning a `List<String?>` followed by one
+returning a shared `List<String>`. If it selected the second list, the
+caller could add null and the original owner then failed reading the
+string. Reversing the arguments made the checker reject the write.
+The checker now groups callback results by the type variable in their
+functional method and compares their nested nullability at the call.
+A conflict can be reported on that call before the later write.
+
+Claude Code was unavailable. The direct Astra advisor identified
+three gaps in the first revision. A functional interface inheriting
+its method could lose the result type. A callback that only throws
+could hide an incompatible callback in the other branch. A `when`
+inside an expression lambda could combine incompatible list types.
+The revision resolves inherited signatures, retains the returning
+arm and checks the values yielded by a switch. Astra approved the
+revision after those changes.
+
+An isolated run of the integrated checker passed ten targeted methods.
+In each mode the driver checked 70 source lines with expected errors
+and ran four positive programs. For a method reference NullAway can
+report AXL100 first. The check is for direct result variables. It does
+not infer arbitrary nested or wildcard result patterns.
+
+The integrated distribution passed 74 conformance cases for callbacks,
+lambdas, stream mappers and method references.
+Gradle passed 55 targeted tests. In the original example both null
+checking modes had produced a null pointer exception at line 16.
+The integrated CLI now reports AXL102 at the chooser on line 10
+in both modes. The documentation built in strict mode.
