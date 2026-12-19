@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Some previously accepted `java.time` calls now need null handling. Both modes report AXL102 for missing time components and unresolved dates documented to return null. Strict mode also checks the result of `DateTimeFormatter.parse(text, query)` and `parseBest` (AXL104). The overload with a `ParsePosition` still returns a value or throws. See [upgrading](docs/upgrading.md#null-safety).
+
 - The language server now separates overloaded interface methods in Go to Definition, Find References and Rename. When the arguments leave the overload unknown, Rename can refuse the edit to avoid changing unrelated calls.
 
 - IntelliJ Find Usages and Rename now follow an interface method and its implementations separately from other overloads. The plugin accounts for the boxed Java parameters and results of generic interfaces when resolving calls.

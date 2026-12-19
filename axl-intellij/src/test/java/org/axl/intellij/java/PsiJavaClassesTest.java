@@ -11,6 +11,7 @@ import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase;
 import java.nio.file.Path;
 import java.util.List;
 import org.axl.compiler.JavaClasses;
+import org.axl.compiler.JavaTypes;
 import org.axl.compiler.ReflectedClasses;
 import org.axl.compiler.Translator;
 import org.axl.intellij.AxlFileType;
@@ -46,6 +47,27 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
     @Override
     protected @NotNull LightProjectDescriptor getProjectDescriptor() {
         return JAVA_21;
+    }
+
+    public void testDistinguishesDateTimeFormatterParseOverloads() {
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        var types = new PsiJavaTypes(file, true, List.of()).localTypes("app.Main", """
+                package app;
+                import java.text.ParsePosition;
+                import java.time.format.DateTimeFormatter;
+                import java.time.temporal.TemporalQueries;
+                public class Main {
+                    static void $infer() {
+                        var fmt = DateTimeFormatter.ISO_DATE_TIME;
+                        var value = fmt.parse("2025-03-30T09:15", new ParsePosition(0));
+                        var zone = fmt.parse("2025-03-30T09:15", TemporalQueries.zoneId());
+                        var id = TemporalQueries.zoneId().queryFrom(value);
+                    }
+                }
+                """);
+        assertEquals(types.toString(), "java.time.temporal.TemporalAccessor", types.get("value"));
+        assertTrue(types.toString(), types.get("zone").startsWith(JavaTypes.UNANNOTATED + "parse:"));
+        assertEquals(types.toString(), JavaTypes.NULLABLE + "java.time.ZoneId", types.get("id"));
     }
 
     public void testComparesFloatingPointFieldsAsNumbers() {

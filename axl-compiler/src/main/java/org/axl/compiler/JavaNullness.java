@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
 /**
@@ -41,6 +42,10 @@ public final class JavaNullness {
             "java.util.concurrent.atomic.AtomicReference.compareAndExchangeRelease/2",
             "java.lang.ThreadLocal.get/0", "java.lang.ref.ReferenceQueue.poll/0", "java.lang.ref.ReferenceQueue.remove/1",
             "java.util.concurrent.CompletionService.poll/0", "java.util.concurrent.CompletionService.poll/2",
+            // An absent time component, a failed parse or fields that do not determine a date.
+            "java.time.temporal.TemporalQuery.queryFrom/1", "java.time.format.DateTimeFormatter.parseUnresolved/2",
+            "java.time.format.DateTimeFormatter.getChronology/0", "java.time.zone.ZoneOffsetTransitionRule.getDayOfWeek/0",
+            "java.time.chrono.Chronology.resolveDate/2", "java.time.temporal.TemporalField.resolve/3",
             // A setting, a line, a resource, a file or a part of a name that is not there, which no type tells.
             "java.lang.System.getenv/1", "java.lang.System.getProperty/1", "java.lang.System.console/0",
             "java.lang.Integer.getInteger/1", "java.lang.Long.getLong/1",
@@ -109,7 +114,7 @@ public final class JavaNullness {
             "java.io.OutputStreamWriter", "java.io.File",
             "java.nio.file.Files", "java.nio.file.Path", "java.nio.file.Paths", "java.nio.file.FileSystems", "java.nio.file.FileSystem",
             "java.nio.charset.Charset", "java.nio.charset.StandardCharsets", "java.net.URLEncoder", "java.net.URLDecoder");
-    // Packages none of whose methods return null: values of java.time and java.math, formats of java.text.
+    // Packages trusted by default, with exceptions below.
     private static final Set<String> NEVER_NULL_PACKAGES = Set.of("java.time", "java.time.format", "java.time.temporal",
             "java.time.chrono", "java.time.zone", "java.text", "java.math", "java.net.http", "javax.xml.parsers", "org.w3c.dom");
     // The methods of those classes and packages that do return null when there is nothing to give, by name or by
@@ -122,6 +127,7 @@ public final class JavaNullness {
             "java.nio.file.Files.probeContentType", "java.nio.file.Files.getAttribute", "java.nio.file.Path.getFileName",
             "java.nio.file.Path.getParent", "java.nio.file.Path.getRoot", "java.util.concurrent.ForkJoinPool.getUncaughtExceptionHandler",
             "java.time.format.DateTimeFormatter.getZone", "java.time.format.DateTimeFormatter.getResolverFields",
+            "java.time.format.DateTimeFormatter.parseBest",
             "java.time.chrono.Chronology.getCalendarType", "java.time.zone.ZoneRules.getTransition",
             "java.time.zone.ZoneRules.nextTransition", "java.time.zone.ZoneRules.previousTransition",
             "java.io.InputStreamReader.getEncoding", "java.io.OutputStreamWriter.getEncoding", "java.util.Scanner.ioException",
@@ -440,9 +446,9 @@ public final class JavaNullness {
             "io.grpc.Attributes", "io.grpc.Metadata");
 
     // Functional interfaces that their library calls only with values, never with null, so that a lambda of one gets
-    // parameters without `?` wherever it is written, also in a `val`: JDBI's mappers and callbacks, and the handler of
-    // the JDK's HTTP server, which always gets the exchange it handles.
-    private static final Set<String> CALLED_WITH_VALUES = Set.of("com.sun.net.httpserver.HttpHandler",
+    // parameters without `?` wherever it is written, also in a `val`. A TemporalQuery receives a non-null
+    // TemporalAccessor even when the query itself can return null.
+    private static final Set<String> CALLED_WITH_VALUES = Set.of("com.sun.net.httpserver.HttpHandler", "java.time.temporal.TemporalQuery",
             "org.jdbi.v3.core.mapper.RowMapper",
             "org.jdbi.v3.core.mapper.ColumnMapper", "org.jdbi.v3.core.mapper.RowViewMapper", "org.jdbi.v3.core.HandleCallback",
             "org.jdbi.v3.core.HandleConsumer", "org.jdbi.v3.core.extension.ExtensionCallback",
@@ -479,6 +485,12 @@ public final class JavaNullness {
      * @param pkg       the package of that class
      */
     public static boolean neverNull(List<String> hierarchy, String pkg, String name, int arity, boolean isStatic, boolean isDefault) {
+        return neverNull(hierarchy, pkg, name, arity, isStatic, isDefault, index -> "");
+    }
+
+    /** Ask for a parameter's qualified type name only when name and arity cannot distinguish the overloads. */
+    public static boolean neverNull(List<String> hierarchy, String pkg, String name, int arity, boolean isStatic, boolean isDefault,
+                                    IntFunction<String> parameterType) {
         String type = hierarchy.getFirst();
         if (name.equals("toString") && arity == 0) {
             return true;
@@ -491,8 +503,15 @@ public final class JavaNullness {
             return true;
         }
         if (NEVER_NULL_PACKAGES.contains(pkg)) {
-            // `TemporalAccessor.query` gives what the query finds, and a format parsed at a position gives null when it fails.
-            return !(pkg.startsWith("java.time") && name.equals("query")) && !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
+            if (pkg.startsWith("java.time")) {
+                // JDK 21 passes a query's result through even when it is null, including in parseBest.
+                // The ParsePosition overload of parse resolves the input or throws.
+                if (type.equals("java.time.format.DateTimeFormatter") && name.equals("parse") && arity == 2) {
+                    return "java.text.ParsePosition".equals(parameterType.apply(1));
+                }
+                return !name.equals("query") && !nullByContract(hierarchy, name, arity);
+            }
+            return !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
         }
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_FACTORIES, hierarchy, name + "/" + arity)

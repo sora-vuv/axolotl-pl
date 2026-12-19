@@ -30,6 +30,28 @@ class JavacTypesTest {
             """;
 
     @Test
+    void distinguishesDateTimeFormatterParseOverloads() {
+        String probe = """
+                package p;
+                import java.text.ParsePosition;
+                import java.time.format.DateTimeFormatter;
+                import java.time.temporal.TemporalQueries;
+                public class Probe {
+                    static void $infer() {
+                        var fmt = DateTimeFormatter.ISO_DATE_TIME;
+                        var value = fmt.parse("2025-03-30T09:15", new ParsePosition(0));
+                        var zone = fmt.parse("2025-03-30T09:15", TemporalQueries.zoneId());
+                        var id = TemporalQueries.zoneId().queryFrom(value);
+                    }
+                }
+                """;
+        Map<String, String> types = new JavacTypes(List.of(), List.of(), true).localTypes("p.Probe", probe);
+        assertEquals("java.time.temporal.TemporalAccessor", types.get("value"), types.toString());
+        assertTrue(types.get("zone").startsWith(JavaTypes.UNANNOTATED + "parse:"), types.toString());
+        assertEquals(JavaTypes.NULLABLE + "java.time.ZoneId", types.get("id"), types.toString());
+    }
+
+    @Test
     void typesTheProbeLocalsFromTheDeclarationsOfTheOtherMethods() {
         Map<String, String> types = new JavacTypes(List.of(), List.of()).localTypes("p.Probe", SOURCE);
 

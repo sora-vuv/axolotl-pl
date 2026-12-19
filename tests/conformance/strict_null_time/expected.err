@@ -1,0 +1,8 @@
+AXL104 app/Import.axl:10:56: error: the result of `parse()` comes from Java code without nullness annotations and may be null, but `zone` is not nullable; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Import.axl:15:49: error: the result of `queryFrom()` may be null: the JDK method returns null when there is no value, but `zone` is not nullable; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Import.axl:21:19: error: `parsed` may be null: it holds the result of a JDK method that returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Metadata.axl:14:58: error: the result of `getChronology()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Metadata.axl:16:76: error: the result of `getDayOfWeek()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Metadata.axl:19:70: error: the result of `resolveDate()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Metadata.axl:22:76: error: the result of `resolve()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Metadata.axl:25:108: error: the result of `parseBest()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`

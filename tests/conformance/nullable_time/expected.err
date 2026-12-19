@@ -1,0 +1,2 @@
+AXL102 app/Main.axl:9:70: error: the result of `queryFrom()` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:12:78: error: the result of `parseUnresolved()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`

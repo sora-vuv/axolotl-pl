@@ -169,7 +169,8 @@ final class PsiPlatformValues {
         PsiClass owner = method.getContainingClass();
         return JavaNullness.neverNull(hierarchy(owner), PsiUtil.getPackageName(owner) == null ? "" : PsiUtil.getPackageName(owner),
                 method.getName(), method.getParameterList().getParametersCount(), method.hasModifierProperty(PsiModifier.STATIC),
-                method.hasModifierProperty(PsiModifier.DEFAULT))
+                method.hasModifierProperty(PsiModifier.DEFAULT),
+                index -> qualifiedName(method.getParameterList().getParameters()[index].getType()))
                 || JavaNullness.antlrListAccessor(hierarchy(owner), owner.getContainingClass() == null ? List.of()
                         : hierarchy(owner.getContainingClass()), method.getParameterList().getParametersCount(),
                         qualifiedName(method.getReturnType()));

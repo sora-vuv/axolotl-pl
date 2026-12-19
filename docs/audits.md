@@ -6520,3 +6520,38 @@ edits of the formatter selected the correct groups. Running the
 renames from the interface and the class preserved all four lines.
 The full `:axl-lsp:check` passed all 304 tests. The strict
 documentation build passed.
+
+## Round 188: missing zones and dates in java.time
+
+A calendar importer used `TemporalQueries.zoneId()` to read the zone
+from a local date and time. Both `formatter.parse(text, query)` and
+`query.queryFrom(start)` could put null in a `ZoneId` local. Strict
+mode accepted both and the first call to `getId()` failed. Invalid
+input to `parseUnresolved` failed on the next dereference too.
+In all, eight examples compiled and threw NullPointerException.
+
+Six results can be absent by contract. The JDK model now checks
+them in both modes, including a query's missing result even when
+the type argument of `TemporalQuery<ZoneId>` has no nullable marker.
+The other two cases are specific to query-based parsing. Although
+the Javadoc promises a result, JDK 21 passes a query's null result
+through. Even `parseBest` stops after the first such query. Strict
+mode now checks both calls. The model asks javac and IntelliJ for
+the second parameter type to distinguish the `ParsePosition`
+overload, which still returns a value or throws.
+
+The independent Astra adviser reviewed the change directly because
+Claude Code was unavailable. The first review identified a false
+positive in the parameters of lambdas passed to the two parsers.
+Both lambda bodies began to report AXL104. A temporal query always
+receives a non-null accessor. Recording this input contract restored
+the original output of both calls. Astra approved the revision.
+
+On the final candidate 144 compiler tests, 36 selected javac tests,
+23 IntelliJ tests and 61 conformance cases passed. The installed
+CLI rejected all eight unsafe uses. The import with null handling
+read the Berlin zone when present, used its configured UTC fallback
+when absent and reported an invalid date. A separate free-time
+calculator matched the Java implementation on 16 fixed cases and
+128 generated comparisons under both UTC and Asia/Kathmandu.
+The strict documentation build passed.

@@ -44,6 +44,7 @@ that their compiler sees this bound. Existing binaries still link.
 | A value from unannotated Java is dereferenced, unboxed, passed, returned or stored where the type has no `?` | `?.`, `?:`, a null check or `!!` where Java may return null; for a library that documents its values as non-null, `--trust <package>` or `trustedPackages` |
 | A top-level `val` or a class property without a written type, whose value comes from such a call | write the type: `val log: Logger = Legacy.logger()!!` or `Logger?` |
 | `System.getenv`, `Throwable.getMessage`, `BufferedReader.readLine` and the other JDK methods documented to return null are nullable in both modes now | `?:` or a null check, below |
+| A missing time component, for example `TemporalQueries.zoneId().queryFrom(start)`, or a [date query](null-safety.md#what-strict-mode-trusts) in strict mode | Keep the result as `ZoneId?` or supply a default such as `fmt.parse(text, TemporalQueries.zoneId())?.getId() ?: "UTC"` if that is how your application handles local times |
 | A lambda passed to untrusted Java gets parameters that may be null; a method reference passed there must accept null | write the parameter type, `{ s: String -> ... }`, which checks it on entry, or use `?.` and `?:` |
 | A nullable value in a string `+` | parentheses, below |
 | A value read through `*`, such as an element of `List<*>`, is now `Object?` | Check for null before using it, or keep `?` when copying the collection: `List<Object?>` |

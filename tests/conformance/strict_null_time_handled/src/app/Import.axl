@@ -1,0 +1,55 @@
+package app
+
+import java.text.ParsePosition
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoField
+import java.time.temporal.TemporalAccessor
+import java.time.temporal.TemporalQueries
+
+fn parseZone(text: String) -> String {
+    val zone: ZoneId? = DateTimeFormatter.ISO_DATE_TIME.parse(text, TemporalQueries.zoneId())
+    return zone?.getId() ?: "UTC"
+}
+
+fn extractZone(start: LocalDateTime) -> String {
+    val zone: ZoneId? = TemporalQueries.zoneId().queryFrom(start)
+    return zone?.getId() ?: "UTC"
+}
+
+fn readDate(text: String) -> String {
+    val parsed: TemporalAccessor? = DateTimeFormatter.ISO_LOCAL_DATE.parseUnresolved(text, ParsePosition(0))
+    return parsed?.toString() ?: "invalid date"
+}
+
+fn withPosition(text: String) -> Int =
+    DateTimeFormatter.ISO_LOCAL_DATE.parse(text, ParsePosition(0)).get(ChronoField.DAY_OF_MONTH)
+
+fn withQuery(text: String) -> String =
+    DateTimeFormatter.ISO_DATE_TIME.parse(text).query(TemporalQueries.zoneId())?.getId() ?: "UTC"
+
+fn day(text: String) -> Int {
+    val day: Int? = DateTimeFormatter.ISO_LOCAL_DATE.parse(text, { t -> t.get(ChronoField.DAY_OF_MONTH) })
+    return day ?: -1
+}
+
+fn firstOfYear(text: String) -> String {
+    val date = DateTimeFormatter.ISO_LOCAL_DATE.parseBest(text, { t ->
+        LocalDate.of(t.get(ChronoField.YEAR), 1, 1)
+    }, TemporalQueries.localDate())
+    return date?.toString() ?: "none"
+}
+
+fn main() {
+    val start = "2025-03-30T09:15"
+    println(parseZone(start + "+02:00[Europe/Berlin]"))
+    println(parseZone(start))
+    println(extractZone(LocalDateTime.parse(start)))
+    println(readDate("bad"))
+    println(withPosition("2025-03-30"))
+    println(withQuery(start))
+    println(day("2025-03-30"))
+    println(firstOfYear("2025-03-30"))
+}

@@ -295,6 +295,10 @@ Methods documented to return null in normal use:
 - files and paths: `File.list`, `listFiles`, `getParent` and `getParentFile`, `Path.getFileName`, `getParent` and
   `getRoot`, `Files.probeContentType`, `ZipFile.getEntry`, `JarFile.getManifest`, `Attributes.getValue`;
 - URLs: the parts of `URI` and `URL`, `URLConnection.getHeaderField`, `Headers.getFirst`;
+- dates and times, including `TemporalQuery.queryFrom` when the requested part is missing,
+  `DateTimeFormatter.parseUnresolved` when parsing fails, `DateTimeFormatter.getChronology` without an override,
+  `ZoneOffsetTransitionRule.getDayOfWeek` for a fixed date, and `Chronology.resolveDate` and `TemporalField.resolve`
+  when the fields do not determine a result;
 - SQL NULL: `ResultSet.getString` and the other object getters of `ResultSet` (`getObject`, `getBigDecimal`,
   `getDate`, `getTime`, `getTimestamp`, `getBytes`);
 - exceptions made without a message or cause: `Throwable.getMessage`, `getLocalizedMessage` and `getCause`
@@ -446,7 +450,13 @@ annotations as `T?`, except what it trusts:
       and `getRoot`), `File` (except `getParent`, `getParentFile`, `list` and `listFiles`), `Paths`,
       `Charset`, `StandardCharsets`, the readers, writers and streams of `java.io` (except
       `BufferedReader.readLine`), `java.net.http`, the factories of `URI` and `URL`, `URI.toURL` and `URL.openStream`;
-    - `java.time`, `java.text` (except a `parse` at a `ParsePosition`) and `java.math`;
+    - most of `java.time`, including `DateTimeFormatter.parse(text)` and `parse(text, position)` with a
+      `java.text.ParsePosition`. The [methods that may return null](#jdk-methods-that-may-return-null), optional
+      settings such as `getZone()` and missing zone transitions need null handling. So do `TemporalAccessor.query`,
+      `DateTimeFormatter.parse(text, query)` and `parseBest` in strict mode. On JDK 21 a query that finds no zone
+      can return null even from `parseBest`, which tries the next query only if the first one throws.
+      For example, `fmt.parse(text, TemporalQueries.zoneId())?.getId() ?: "UTC"` supplies a default;
+    - `java.text` (except a `parse` at a `ParsePosition`) and `java.math`;
     - the getters of `Class` and `java.lang.reflect` that always have a value, such as `getName`,
       `getSimpleName`, `getTypeName`, `getMethods` and `getDeclaredConstructors`; `getRecordComponents`,
       `getAnnotation`, `getSuperclass` and `getEnumConstants` are null for a class without them and
