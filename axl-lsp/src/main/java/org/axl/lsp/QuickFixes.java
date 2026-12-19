@@ -98,25 +98,72 @@ final class QuickFixes {
         };
     }
 
-    /** After the last import, or after the `package` line with an empty line around it. */
+    /** After the last written import, or after the `package` line with an empty line around it. */
     private static CodeAction addImport(Document document, String name) {
         if (document.ast == null || document.ast.imports().stream().anyMatch(i -> i.kind() == Import.Kind.TYPE && i.name().equals(name))) {
             return null;
         }
-        List<Import> imports = document.ast.imports();
+        // SamePackage appends implicit imports to the AST. Only source tokens have a place in the edit.
+        Token keyword = null;
+        for (Token token : document.tokens) {
+            if (token.getType() == AxolotlLexer.IMPORT || token.getType() == AxolotlLexer.PACKAGE) {
+                keyword = token;
+            }
+        }
         Position at;
-        String text;
-        if (!imports.isEmpty()) {
-            at = new Position(imports.getLast().pos().line(), 0);
-            text = "import " + name + "\n";
-        } else if (document.ast.packagePos() != null) {
-            at = new Position(document.ast.packagePos().line(), 0);
-            text = "\nimport " + name + "\n";
-        } else {
+        String text = "import " + name;
+        if (keyword == null) {
             at = new Position(0, 0);
-            text = "import " + name + "\n\n";
+            text += "\n\n";
+        } else {
+            Token last = headerEnd(document, keyword);
+            if (keyword.getType() == AxolotlLexer.PACKAGE) {
+                text = "\n" + text;
+            }
+            int line = last.getLine();
+            at = new Position(line, 0);
+            text += "\n";
+            // Keep trailing comments with the import, and documentation with the declaration it describes.
+            for (int i = last.getTokenIndex() + 1; i < document.tokens.size(); i++) {
+                Token token = document.tokens.get(i);
+                if (token.getLine() > line) {
+                    break;
+                }
+                if (token.getType() == AxolotlLexer.WS) {
+                    continue;
+                }
+                if (token.getChannel() == Token.DEFAULT_CHANNEL || token.getText().startsWith("/**")) {
+                    at = start(document, document.tokens.get(last.getTokenIndex() + 1));
+                    text = "\n" + text;
+                    break;
+                }
+                last = token;
+                line = Document.end(token).line();
+                at = new Position(line, 0);
+            }
         }
         return action("Add `import " + name + "`", document, new TextEdit(new Range(at, at), text));
+    }
+
+    private static Token qualifiedNameEnd(Document document, Token last) {
+        Token next = document.next(last);
+        while (next != null && next.getType() == AxolotlLexer.DOT && document.next(next) != null
+                && document.next(next).getType() == AxolotlLexer.IDENTIFIER) {
+            last = document.next(next);
+            next = document.next(last);
+        }
+        return last;
+    }
+
+    /** The last token of a package or import declaration, which can span lines. */
+    private static Token headerEnd(Document document, Token keyword) {
+        Token name = document.next(keyword);
+        if (name.getType() == AxolotlLexer.FN || name.getType() == AxolotlLexer.VAL) {
+            name = document.next(name);
+        }
+        Token last = qualifiedNameEnd(document, name);
+        Token next = document.next(last);
+        return next != null && next.getType() == AxolotlLexer.SEMI ? next : last;
     }
 
     /**
@@ -196,12 +243,8 @@ final class QuickFixes {
         if (last == null || last.getType() != AxolotlLexer.IDENTIFIER) {
             return null;
         }
+        last = qualifiedNameEnd(document, last);
         Token next = document.next(last);
-        while (next != null && next.getType() == AxolotlLexer.DOT && document.next(next) != null
-                && document.next(next).getType() == AxolotlLexer.IDENTIFIER) {
-            last = document.next(next);
-            next = document.next(last);
-        }
         if (next == null || next.getType() != AxolotlLexer.LT) {
             return last;
         }

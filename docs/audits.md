@@ -5304,3 +5304,31 @@ on Temurin 21 passed 1,151 tests with no skips, including 134 compiler,
 38 runtime, 21 SMAP, 156 CLI and 802 javac tests. The latter included
 772 conformance cases and eight documentation groups. The documentation
 built with `mkdocs build --strict`.
+
+## Round 155: place import edits in the written header
+
+A file used a function from a second file of the same package. Adding
+the suggested import for `ArrayList` then put it above `package`. The
+language server used the position of the last import in the AST, which
+could be an implicit import at line zero.
+
+The edit now follows the last package or import declaration in the
+source tokens. A qualified name can span lines. Its semicolon and
+trailing comments stay with it. Tests apply the actual edits with and
+without a same-package call and with zero or two explicit imports.
+
+Claude Code was unavailable. The direct Astra reviewer pointed out
+that the first change still split a multi-line import. A further
+example separated a doc comment from the function it described.
+Both failed before their fixes. The parser rejected a proposed
+same-line counterexample without a semicolon before an edit was
+available. The revised tests cover a legal same-line declaration,
+a trailing block comment and a doc comment. Astra approved the
+revision. All seven quick-fix tests passed in the standalone harness.
+
+On Java 21, Gradle passed all 280 LSP tests. A client drove the
+installed server over standard input and output, applied the suggested
+edit and requested the generated Java. The import followed `package`
+and the Java included it. The installed CLI built the edited project
+and running it printed 4 and an empty list. The documentation built
+with `mkdocs build --strict`.

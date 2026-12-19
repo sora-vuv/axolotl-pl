@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- The language server now places a missing import after the package and any imports written in the file, including multi-line imports. Using a function from the same package no longer moves the new import above `package`.
+
 - A compound assignment such as `balance += try deposit() + balance` now keeps changes made by the right side visible until the operation finishes. With `--inline-elvis`, field assignments evaluate the receiver before the right side just as they do by default.
 
 - Maven retries failed translations on the next build, even if the source has not changed. Older generation caches are refreshed once.

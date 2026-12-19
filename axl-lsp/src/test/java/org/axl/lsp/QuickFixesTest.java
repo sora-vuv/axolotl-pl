@@ -109,6 +109,42 @@ class QuickFixesTest {
     }
 
     @Test
+    void ignoresImplicitImportsWhenPlacingAnImport() throws Exception {
+        Files.writeString(project.resolve("src/main/axl/app/Util.axl"), "package app\n\nfn twice(x: Int) -> Int = x * 2\n");
+        String header = "package app\n\n";
+        String imports = header + "import java.util.List\nimport java.util.Map\n";
+        String added = "import java.util.ArrayList\n\n";
+        List<String> titles = List.of("Add `import java.util.ArrayList`");
+        for (String value : List.of("2", "twice(2)")) {
+            String body = """
+                    fn main() {
+                        println(%s)
+                        val m: ArrayList<String> = ArrayList()
+                        println(m)
+                    }
+                    """.formatted(value);
+            assertEquals(titles, fix(header + body, header + added + body));
+            assertEquals(titles, fix(imports + "\n" + body, imports + added + body));
+        }
+    }
+
+    @Test
+    void addsAnImportAfterTheWholeHeader() throws Exception {
+        String body = "fn main() { println(ArrayList<String>()) }\n";
+        String added = "import java.util.ArrayList\n";
+        List<String> titles = List.of("Add `import java.util.ArrayList`");
+        String pkg = "package app; // package\n";
+        assertEquals(titles, fix(pkg + "\n" + body, pkg + "\n" + added + "\n" + body));
+        String imports = "package app\n\nimport java.util.\n    List; // keep\n";
+        assertEquals(titles, fix(imports + "\n" + body, imports + added + "\n" + body));
+        String comment = "package app\n\nimport java.util.Map /* maps\n    and keys */\n";
+        assertEquals(titles, fix(comment + "\n" + body, comment + added + "\n" + body));
+        assertEquals(titles, fix("package app; " + body, "package app;\n\n" + added + " " + body));
+        String doc = " /** Main\n     * entry point */\n";
+        assertEquals(titles, fix("package app;" + doc + body, "package app;\n\n" + added + doc + body));
+    }
+
+    @Test
     void fixesTheSpellingOfAMethod() throws Exception {
         assertEquals(List.of("Change to `length`", "Change to `max`"), fix("""
                 package app
