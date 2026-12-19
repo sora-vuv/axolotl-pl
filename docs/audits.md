@@ -6369,3 +6369,51 @@ SMAP the clean and incremental builds had identical Java, maps and
 bytecode after retiring five offers. Recompiling a client that
 directly imported a retired offer failed on both builds. MkDocs
 built in strict mode.
+
+## Round 184: check the amount before choosing a vararg array
+
+A price with a list of tags still rounded `16_777_217` down to
+`16_777_216` after round 182. This time the declarations differed
+in both fixed and variable parameters. Passing an Object array
+eliminated the more specific `(Int, String...)` method. Simply
+passing a String array was also wrong. With a Long amount Java
+called `(Float, Object...)`, and writing an integer into what the
+method received as an Object array raised ArrayStoreException.
+
+For a non-null element type and reference varargs, check the
+differing numeric positions before choosing the component. Keep a
+more specific array only if its fixed parameters are also at least
+as specific. A primitive literal as the only fixed argument can
+widen before it can box. This matters for the same write through
+`Object[]` with `(Integer, String...)` and `(float, Object...)`.
+The first draft still failed this write. The second passed.
+
+The checks use numeric literals and names with written primitive
+types. Crossed choices, general boxing, unknown arguments and
+erased signatures can still fall back to the original order. This
+does not attempt to implement all of Java overload resolution.
+Changing the array can change the selected overload. Generated
+declarations and the runtime API are unchanged.
+
+Astra reviewed the change directly because Claude Code was
+unavailable. The adviser approved it within these limits and
+pointed out that the earlier fallback still applies when only
+a boxed parameter fits. The regression program also keeps the two
+warnings for actual Long to Float conversions. Its original build
+had two errors passing a list of objects to the overloads declared
+in the opposite order.
+
+Gradle updated and verified the bootstrap. All 144 compiler tests,
+52 selected javac tests and 78 selected conformance cases passed.
+The installed CLI agreed with the Java controls on all 27 calls
+with Java sources and JARs under both null check settings. Previously
+11 of 27 calls differed in each run. Two additional Java array
+writes now succeed in all four runs. The two calls with the wider
+list and the narrower overload declared first compiled and ran.
+MkDocs built in strict mode.
+
+An additional check on an early copy of round 178 finished during
+this work. Only the old counting loop example failed among 278 tests.
+With the example from round 177, all nine documentation tests and
+144 compiler tests passed, as did bootstrap verification and
+compilation of the compiler sources.

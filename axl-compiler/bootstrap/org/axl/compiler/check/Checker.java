@@ -2284,7 +2284,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final List<JavaClasses.Signature> signatures = (callees.isEmpty() ? librarySignatures(c) : List.of());
         final var javaFitting = signatures.stream().filter(s -> s.varargs() && s.parameters().size() - 1 == index).toList();
         if (!fitting.isEmpty()) {
-            final var selected = (fitting.size() > 1 ? buildSpreadElement(list, fitting) : null);
+            final var selected = (fitting.size() > 1 ? buildSpreadElement(c, fitting) : null);
             final var callee = fitting.getFirst();
             final var element = Decl.elementType(callee.params().getLast());
             spreads.put(list, (selected != null ? JAVA_PRIMITIVES.getOrDefault(selected, selected) :
@@ -2292,7 +2292,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     (!element.args().isEmpty() || callee.typeParams().contains(element.name()) ? "" :
                     witness(className(callee.file(), element.name()))))));
         } else if (!javaFitting.isEmpty()) {
-            final var name = javaSpreadElement(list, javaFitting);
+            final var name = javaSpreadElement(c, javaFitting);
             final var element = JAVA_PRIMITIVES.getOrDefault(name, "");
             if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
                 spreads.put(list, (element.isEmpty() ? witness(name) : element));
@@ -2312,20 +2312,16 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     "(...)` calls is not known here; give the value it is called on a type");
         }
     }
-    private List<@Nullable TypeRef> fixedSpreadTypes(Callee k) {
-        return k.params().subList(0, k.params().size() - 1).stream().map(Nulls.nullable(p -> p.type())).toList();
-    }
     /** Compare the declared prefixes before erasure. Different files may import different types by the same name. */
-    private @Nullable String buildSpreadElement(Expr list, List<Callee> fitting) {
-        final var element = spreadListElement(list);
+    private @Nullable String buildSpreadElement(Expr.Call c, List<Callee> fitting) {
+        final var element = spreadListElement(c.args().getLast());
         if (element == null) {
             return null;
         }
         final var first = fitting.getFirst();
-        final var fixed = fixedSpreadTypes(first);
-        final var names = new ArrayList<String>();
+        final var choices = new ArrayList<SpreadOverload>();
         for (final var k : fitting) {
-            if (!fixed.isEmpty() && (!k.file().equals(first.file()) || !sameTypes(fixed, fixedSpreadTypes(k)))) {
+            if (k.params().size() > 1 && !k.file().equals(first.file())) {
                 return null;
             }
             final var param = Decl.elementType(k.params().getLast());
@@ -2337,32 +2333,117 @@ import static org.axl.compiler.check.Implementations.erasedName;
             if (name == null || !simpleSpreadType(name)) {
                 return null;
             }
+            final var fixed = new ArrayList<String>();
+            var i = 0;
+            while (i < k.params().size() - 1) {
+                final var t = k.params().get(i).type();
+                final var original = first.params().get(i).type();
+                if (t != null && PRIMITIVE_ELEMENTS.contains(t.name())) {
+                    fixed.add((!t.nullable() ? t.name().toLowerCase(Locale.ROOT) :
+                            (java.util.Objects.equals(t.name(), "Int") ? "java.lang.Integer" : "java.lang." + t.name())));
+                } else if (t != null && original != null && sameType(t, original)) {
+                    fixed.add(t.name());
+                } else {
+                    return null;
+                }
+                i += 1;
+            }
             if (!element.nullable() || param.nullable()) {
-                names.add(name);
+                choices.add(new SpreadOverload(fixed, name));
             }
         }
-        return preferredSpreadElement(element, names);
+        return spreadOverload(c, element, choices);
     }
-    private String javaSpreadElement(Expr list, List<JavaClasses.Signature> fitting) {
-        final var params = fitting.getFirst().parameters();
-        final var array = params.getLast();
+    private String javaSpreadElement(Expr.Call c, List<JavaClasses.Signature> fitting) {
+        final var array = fitting.getFirst().parameters().getLast();
         final var first = array.substring(0, array.length() - 2);
         if (fitting.size() == 1) {
             return first;
         }
-        final var fixed = params.subList(0, params.size() - 1);
-        if (fitting.stream().anyMatch(s -> !fixed.equals(s.parameters().subList(0, fixed.size())))) {
-            return first;
-        }
-        final var element = spreadListElement(list);
+        final var element = spreadListElement(c.args().getLast());
         if (element == null) {
             return first;
         }
-        final var names = fitting.stream().map(Nulls.asGiven(s -> s.parameters().getLast())).map(Nulls.asGiven(a -> a.substring(0, a.length() - 2))).distinct().toList();
-        if ((Nulls.stream(fixed).anyMatch(p -> !simpleSpreadType(p))) || (Nulls.stream(names).anyMatch(n -> !simpleSpreadType(n)))) {
-            return first;
+        final var choices = new ArrayList<SpreadOverload>();
+        for (final var s : fitting) {
+            final var fixed = s.parameters().subList(0, s.parameters().size() - 1);
+            final var values = s.parameters().getLast();
+            final var name = values.substring(0, values.length() - 2);
+            if (!simpleSpreadType(name) || (Nulls.stream(fixed).anyMatch(p -> !simpleSpreadType(p)))) {
+                return first;
+            }
+            choices.add(new SpreadOverload(fixed, name));
         }
-        return Nulls.or(preferredSpreadElement(element, names), () -> first);
+        return Nulls.or(spreadOverload(c, element, choices), () -> first);
+    }
+    /**
+     * For (float, Object...) and (int, String...), an int and a list of strings fit the latter more
+     * closely on both counts. A long, however, needs the former and its writable Object[].
+     */
+    private @Nullable String spreadOverload(Expr.Call c, TypeRef element, List<SpreadOverload> choices) {
+        if (choices.isEmpty()) {
+            return null;
+        }
+        final var fixed = choices.getFirst().fixed();
+        if (choices.stream().allMatch(k -> fixed.equals(k.fixed()))) {
+            return preferredSpreadElement(element, choices.stream().map(Nulls.nonNull(k -> k.element())).distinct().toList());
+        }
+        if (element.nullable() || (choices.stream().anyMatch(k -> JAVA_PRIMITIVES.containsKey(k.element())))) {
+            return null;
+        }
+        final var boxed = className(file, BOXES.getOrDefault(element.name(), element.name()));
+        if (boxed == null || classes.shape(boxed) == null) {
+            return null;
+        }
+        var candidates = choices.stream().filter(k -> Implementations.javaSubtype(classes, boxed, k.element())).toList();
+        var i = 0;
+        while (i < fixed.size()) {
+            final var index = i;
+            if (choices.stream().anyMatch(k -> !k.fixed().get(index).equals(fixed.get(index)))) {
+                final var arg = unparenthesized(c.args().get(index));
+                final var rank = spreadNumber(arg);
+                if (rank < 0) {
+                    return null;
+                }
+                final var allowBox = fixed.size() == 1 && !(arg instanceof Expr.Name arg$1);
+                if (choices.stream().anyMatch(k -> {
+                    final var target = k.fixed().get(index);
+                    return !SPREAD_NUMBERS.contains(target) && !(allowBox && SPREAD_BOXES.contains(target));
+                })) {
+                    return null;
+                }
+                candidates = candidates.stream().filter(k -> SPREAD_NUMBERS.indexOf(k.fixed().get(index)) >= rank).toList();
+            }
+            i += 1;
+        }
+        final var preferred = preferredSpreadElement(element, candidates.stream().map(Nulls.nonNull(k -> k.element())).distinct().toList());
+        if (preferred == null) {
+            return null;
+        }
+        for (final var k : candidates) {
+            if (k.element().equals(preferred) && (candidates.stream().allMatch(other -> noWider(k.fixed(), other.fixed())))) {
+                return preferred;
+            }
+        }
+        return null;
+    }
+    private boolean noWider(List<String> left, List<String> right) {
+        var i = 0;
+        while (i < left.size()) {
+            if (SPREAD_NUMBERS.indexOf(left.get(i)) > SPREAD_NUMBERS.indexOf(right.get(i))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+    private int spreadNumber(Expr e) {
+        final var type = (e instanceof Expr.Name e$1 ? Nulls.map(scope.lookup(e$1.name()), $n1 -> $n1.type()) :
+                Nulls.box((e instanceof Expr.Literal e$2 || (e instanceof Expr.Unary e$3 && e$3.op().equals("-") && unparenthesized(e$3.operand()) instanceof Expr.Literal) ?
+                TypeInference.typeOf(file, e) :
+                null)));
+        return (type == null || type.nullable() || !PRIMITIVE_ELEMENTS.contains(type.name()) ? Integer.valueOf(-1) :
+                SPREAD_NUMBERS.indexOf(type.name().toLowerCase(Locale.ROOT)));
     }
     private @Nullable TypeRef spreadListElement(Expr list) {
         final var type = inferredType(unparenthesized(list));
@@ -3519,6 +3600,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
             SourceFile file,
             Map<String, TypeRef> bindings,
             boolean isPrivate) {}
+    /** A candidate array type together with the parameters preceding it, in Java names. */
+    @SuppressWarnings("EffectivelyPrivate") private record SpreadOverload(List<String> fixed, String element) {}
+    private static final List<String> SPREAD_NUMBERS = List.of("int", "long", "float", "double");
+    private static final Set<String> SPREAD_BOXES = Set.of("java.lang.Integer", "java.lang.Long", "java.lang.Float", "java.lang.Double");
     /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
     @SuppressWarnings("EffectivelyPrivate") private record LabelTarget(List<String> names, boolean vararg) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }

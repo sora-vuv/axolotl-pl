@@ -149,6 +149,12 @@ private data class Callee(
     val isPrivate: Boolean
 )
 
+/** A candidate array type together with the parameters preceding it, in Java names. */
+private data class SpreadOverload(val fixed: List<String>, val element: String)
+
+private val SPREAD_NUMBERS: List<String> = List.of("int", "long", "float", "double")
+private val SPREAD_BOXES: Set<String> = Set.of("java.lang.Integer", "java.lang.Long", "java.lang.Float", "java.lang.Double")
+
 /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
 private data class LabelTarget(val names: List<String>, val vararg: Boolean)
 
@@ -2352,7 +2358,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val signatures = if (callees.isEmpty()) librarySignatures(c) else List.of()
         val javaFitting = signatures |> filter { s -> s.varargs && s.parameters.size() - 1 == index }
         if (!fitting.isEmpty()) {
-            val selected = if (fitting.size() > 1) buildSpreadElement(list, fitting) else null
+            val selected = if (fitting.size() > 1) buildSpreadElement(c, fitting) else null
             val callee = fitting.getFirst()
             val element = Decl.elementType(callee.params.getLast())
             spreads.put(list, if (selected != null) JAVA_PRIMITIVES.getOrDefault(selected, selected)
@@ -2360,7 +2366,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 else if (!element.args.isEmpty() || callee.typeParams.contains(element.name)) ""
                 else witness(className(callee.file, element.name)))
         } else if (!javaFitting.isEmpty()) {
-            val name = javaSpreadElement(list, javaFitting)
+            val name = javaSpreadElement(c, javaFitting)
             val element = JAVA_PRIMITIVES.getOrDefault(name, "")
             if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
                 spreads.put(list, if (element.isEmpty()) witness(name) else element)
@@ -2380,44 +2386,116 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
-    private fn fixedSpreadTypes(k: Callee) -> List<TypeRef?> =
-        k.params.subList(0, k.params.size() - 1) |> map { p -> p.type }
-
     /** Compare the declared prefixes before erasure. Different files may import different types by the same name. */
-    private fn buildSpreadElement(list: Expr, fitting: List<Callee>) -> String? {
-        val element = spreadListElement(list)
+    private fn buildSpreadElement(c: Expr.Call, fitting: List<Callee>) -> String? {
+        val element = spreadListElement(c.args.getLast())
         if (element == null) { return null }
         val first = fitting.getFirst()
-        val fixed = fixedSpreadTypes(first)
-        val names = ArrayList<String>()
+        val choices = ArrayList<SpreadOverload>()
         for (k in fitting) {
-            if (!fixed.isEmpty() && (k.file != first.file || !sameTypes(fixed, fixedSpreadTypes(k)))) { return null }
+            if (k.params.size() > 1 && k.file != first.file) { return null }
             val param = Decl.elementType(k.params.getLast())
             if (!k.typeParams.isEmpty() || !param.args.isEmpty()) { return null }
             val name = if (!param.nullable && PRIMITIVE_ELEMENTS.contains(param.name)) param.name.toLowerCase(Locale.ROOT)
                 else className(k.file, BOXES.getOrDefault(param.name, param.name))
             if (name == null || !simpleSpreadType(name)) { return null }
-            if (!element.nullable || param.nullable) { names.add(name) }
+            val fixed = ArrayList<String>()
+            var i = 0
+            while (i < k.params.size() - 1) {
+                val t = k.params.get(i).type
+                val original = first.params.get(i).type
+                if (t != null && PRIMITIVE_ELEMENTS.contains(t.name)) {
+                    fixed.add(if (!t.nullable) t.name.toLowerCase(Locale.ROOT)
+                        else if (t.name == "Int") "java.lang.Integer" else "java.lang." + t.name)
+                } else if (t != null && original != null && sameType(t, original)) {
+                    fixed.add(t.name)
+                } else {
+                    return null
+                }
+                i += 1
+            }
+            if (!element.nullable || param.nullable) { choices.add(SpreadOverload(fixed, name)) }
         }
-        return preferredSpreadElement(element, names)
+        return spreadOverload(c, element, choices)
     }
 
-    private fn javaSpreadElement(list: Expr, fitting: List<JavaClasses.Signature>) -> String {
-        val params = fitting.getFirst().parameters
-        val array = params.getLast()
+    private fn javaSpreadElement(c: Expr.Call, fitting: List<JavaClasses.Signature>) -> String {
+        val array = fitting.getFirst().parameters.getLast()
         val first = array.substring(0, array.length() - 2)
         if (fitting.size() == 1) { return first }
-        val fixed = params.subList(0, params.size() - 1)
-        if (fitting |> anyMatch { s -> !fixed.equals(s.parameters.subList(0, fixed.size())) }) { return first }
-
-        val element = spreadListElement(list)
+        val element = spreadListElement(c.args.getLast())
         if (element == null) { return first }
-        val names = fitting |> map { s -> s.parameters.getLast() } |> map { a -> a.substring(0, a.length() - 2) } |> distinct
-        // Erased signatures can hide different type arguments, including on the fixed parameters.
-        if ((fixed |> anyMatch { p -> !simpleSpreadType(p) }) || (names |> anyMatch { n -> !simpleSpreadType(n) })) {
-            return first
+        val choices = ArrayList<SpreadOverload>()
+        for (s in fitting) {
+            val fixed = s.parameters.subList(0, s.parameters.size() - 1)
+            val values = s.parameters.getLast()
+            val name = values.substring(0, values.length() - 2)
+            // Erased signatures can hide different type arguments, including on the fixed parameters.
+            if (!simpleSpreadType(name) || (fixed |> anyMatch { p -> !simpleSpreadType(p) })) { return first }
+            choices.add(SpreadOverload(fixed, name))
         }
-        return preferredSpreadElement(element, names) ?: first
+        return spreadOverload(c, element, choices) ?: first
+    }
+
+    /**
+     * For (float, Object...) and (int, String...), an int and a list of strings fit the latter more
+     * closely on both counts. A long, however, needs the former and its writable Object[].
+     */
+    private fn spreadOverload(c: Expr.Call, element: TypeRef, choices: List<SpreadOverload>) -> String? {
+        if (choices.isEmpty()) { return null }
+        val fixed = choices.getFirst().fixed
+        if (choices |> allMatch { k -> fixed.equals(k.fixed) }) {
+            return preferredSpreadElement(element, choices |> map { k -> k.element } |> distinct)
+        }
+        // A primitive array could itself be one argument to an Object vararg.
+        if (element.nullable || (choices |> anyMatch { k -> JAVA_PRIMITIVES.containsKey(k.element) })) { return null }
+        val boxed = className(file, BOXES.getOrDefault(element.name, element.name))
+        if (boxed == null || classes.shape(boxed) == null) { return null }
+        var candidates = choices |> filter { k -> Implementations.javaSubtype(classes, boxed, k.element) }
+        var i = 0
+        while (i < fixed.size()) {
+            val index = i
+            if (choices |> anyMatch { k -> k.fixed.get(index) != fixed.get(index) }) {
+                val arg = unparenthesized(c.args.get(index))
+                val rank = spreadNumber(arg)
+                if (rank < 0) { return null }
+                // An integer literal can widen to float before it can box into Integer. Only discard
+                // boxed parameters when no other fixed argument can require a boxing conversion.
+                val allowBox = fixed.size() == 1 && arg !is Expr.Name
+                if (choices |> anyMatch { k ->
+                        val target = k.fixed.get(index)
+                        return !SPREAD_NUMBERS.contains(target) && !(allowBox && SPREAD_BOXES.contains(target)) }) { return null }
+                candidates = candidates |> filter { k -> SPREAD_NUMBERS.indexOf(k.fixed.get(index)) >= rank }
+            }
+            i += 1
+        }
+        val preferred = preferredSpreadElement(element, candidates |> map { k -> k.element } |> distinct)
+        if (preferred == null) { return null }
+        // Leave crossed choices, such as (int, Object...) and (long, String...), alone.
+        for (k in candidates) {
+            if (k.element == preferred && (candidates |> allMatch { other -> noWider(k.fixed, other.fixed) })) {
+                return preferred
+            }
+        }
+        return null
+    }
+
+    private fn noWider(left: List<String>, right: List<String>) -> Boolean {
+        var i = 0
+        while (i < left.size()) {
+            if (SPREAD_NUMBERS.indexOf(left.get(i)) > SPREAD_NUMBERS.indexOf(right.get(i))) { return false }
+            i += 1
+        }
+        return true
+    }
+
+    private fn spreadNumber(e: Expr) -> Int {
+        val type = if (e is Expr.Name) scope.lookup(e.name)?.type
+            else if (e is Expr.Literal || (e is Expr.Unary && e.op == "-" && unparenthesized(e.operand) is Expr.Literal))
+                TypeInference.typeOf(file, e)
+            else null
+        return if (type == null || type.nullable || !PRIMITIVE_ELEMENTS.contains(type.name)) -1
+            else SPREAD_NUMBERS.indexOf(type.name.toLowerCase(Locale.ROOT))
     }
 
     private fn spreadListElement(list: Expr) -> TypeRef? {

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- An amount and a spread list such as `price(16_777_217, *tags)` can now select `(Int, String...)` over `(Float, Object...)` and keep the amount exact. When only the wider numeric parameter fits, the method receives an array of its declared component type. This also prevents some `ArrayStoreException` failures in Java methods that write to their varargs. See [the supported overloads](docs/language.md).
+
 - When a package differs from its source directory (AXL014), `axl build` now tracks the generated files in the declared package. Removing the source or changing the package cleans up its previous outputs. The usual checks for edits and current outputs still apply.
 
 - Calls such as `price(16_777_217)` now keep the integer literal intact when overloads disagree on its type. An `Int` overload can now win even if `Float` was declared first. A call that relied on the first declaration to choose between boxed numbers may now give AXL100. Use an explicit literal such as `7L` or `7.0` to select the intended overload.

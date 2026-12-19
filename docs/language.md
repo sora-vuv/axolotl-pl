@@ -1132,8 +1132,18 @@ type of the list can select the overload. With `write(Object...)` and `write(Str
 `Integer...`. A `List<Int?>` needs the boxed type. With `Object...` and `CharSequence...`, a list of strings
 becomes a `CharSequence[]`, so the Java method can store a `StringBuilder` in the array.
 
+The fixed parameters can also differ by numeric widening. Given `price(amount: Float, vararg tags: Object)`
+and `price(amount: Int, vararg tags: String)`, `price(16_777_217, *names)` keeps the exact integer when
+`names` is a `List<String>`. Both parameters favor the second overload. With `16_777_217L` only the
+first overload accepts the amount, so the method gets an `Object[]` and the conversion to `Float` can
+lose precision. The same rule applies to Java methods.
+
+This choice requires a numeric literal or a name with a written primitive type at the differing positions,
+a non-null list element type and varargs of reference types. A literal used as the only fixed argument
+can widen to a primitive before Java considers boxing it.
+
 Give the list an explicit type if the compiler cannot infer it. The compiler may lack the element type for an
-inherited method or a generic factory. For different fixed parameters, fixed parameters declared in separate
+inherited method or a generic factory. For other differences between fixed parameters, fixed parameters in separate
 Axolotl files, erased generic types or several equally specific matches, the choice of array can still depend
 on the order of the methods. A helper with a single signature can make the choice explicit.
 
