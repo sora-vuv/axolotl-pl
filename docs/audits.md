@@ -5428,3 +5428,47 @@ second parameter swap. After correction it produced 3 and translated
 zero of two files on the next build. The documentation built with
 `mkdocs build --strict`. The broader Maven integration run was still
 in progress at this checkpoint.
+
+## Round 159: stop queuing background work during LSP shutdown
+
+Closing a workspace could stop the request executor while a compilation
+was still preparing its results. The reverse happened when a request
+tried to start a compilation after close. Both paths could throw
+`RejectedExecutionException`. A test holds a compilation at progress
+startup until the request executor has stopped. A second test requests
+compilation after close. Both failed before the change.
+
+The shutdown flag, executor shutdown and both submissions now share
+a lock. Waiting for threads, compiling and publishing diagnostics run
+outside that lock. The request thread still checks whether the module
+survived a rescan before using the result.
+
+On the isolated queue fix the standalone harness passed 103 workspace
+tests with this change. A further 40 startup and protocol tests passed
+both before and after it. The log had shown 30 rejected results and
+one rejected compilation request. The repeat showed none. One early
+standalone JVM stayed alive after JUnit finished. Both comparison
+runs exited explicitly after the tests. The tests still logged some
+pipe closures and javac errors reading temporary files during teardown.
+A separate probe confirmed that temporary file cleanup can overlap
+javac. Changing when those files are removed is outside this fix.
+
+Claude Code was unavailable. The direct Astra reviewer approved the
+version that preserves the module rescan check. Seven regressions
+covering queue order, shared Java diagnostics and shutdown passed
+together in the isolated harness.
+
+Gradle passed all 287 language server tests on Java 21. Their captured
+standard error contained no `RejectedExecutionException`. The same
+report for round 154 contained 35 mentions. Other teardown messages
+about files and pipes remain. A client drove the installed server
+through import insertion, three close and reopen sequences and a
+main and test compilation before and after fixing the Java helper.
+All returned the expected results. The documentation built with
+`mkdocs build --strict`.
+
+The remaining Maven checks from round 158 passed all 14 integration
+tests and built the generated archetype. A shell wrapper then looked
+for a separate Gradle example in the wrong scratch directory. The
+example ran independently from its own directory and passed all five
+checks described in round 158.

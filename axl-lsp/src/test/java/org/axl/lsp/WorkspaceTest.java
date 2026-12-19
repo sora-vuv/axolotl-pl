@@ -34,10 +34,13 @@ import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.MessageActionItem;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.ProgressParams;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.ShowMessageRequestParams;
 import org.eclipse.lsp4j.SymbolKind;
+import org.eclipse.lsp4j.WorkDoneProgressCreateParams;
+import org.eclipse.lsp4j.WorkDoneProgressEnd;
 import org.eclipse.lsp4j.services.LanguageClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -1107,6 +1110,47 @@ class WorkspaceTest {
     }
 
     @Test
+    void dropsTheResultsOfACompilationThatOutlivesTheServer() throws Exception {
+        String uri = open("Main.axl", "package app\n\nfn main() {}\n");
+        CountDownLatch started = new CountDownLatch(1);
+        CompletableFuture<Void> closed = new CompletableFuture<>();
+        CountDownLatch finished = new CountDownLatch(1);
+        workspace.connect(new Client() {
+            @Override
+            public CompletableFuture<Void> createProgress(WorkDoneProgressCreateParams params) {
+                // Hold the compiling thread until the request thread has stopped.
+                started.countDown();
+                closed.orTimeout(10, TimeUnit.SECONDS).join();
+                return CompletableFuture.completedFuture(null);
+            }
+
+            @Override
+            public void notifyProgress(ProgressParams params) {
+                if (params.getValue().getLeft() instanceof WorkDoneProgressEnd) {
+                    finished.countDown();
+                }
+            }
+        });
+        workspace.reportProgress(true);
+        publications.set(0);
+        workspace.compileLater(uri, false);
+        assertTrue(started.await(10, TimeUnit.SECONDS));
+        workspace.close();
+        closed.complete(null);
+
+        assertTrue(finished.await(60, TimeUnit.SECONDS));
+        assertEquals(List.of(), logged);
+        assertEquals(0, publications.get());
+    }
+
+    @Test
+    void ignoresACompilationRequestedAfterClose() throws Exception {
+        String uri = open("Main.axl", "package app\n\nfn main() {}\n");
+        workspace.close();
+        workspace.compileLater(uri, false);
+    }
+
+    @Test
     void deletesTheDirectoryOfACompilationThatOutlivesTheServer() throws Exception {
         // Only this compiler's directory: other tests and builds share the temporary directory.
         ModuleCompiler compiler = new ModuleCompiler();
@@ -1883,7 +1927,7 @@ class WorkspaceTest {
         return result;
     }
 
-    private final class Client implements LanguageClient {
+    private class Client implements LanguageClient {
         @Override
         public void publishDiagnostics(PublishDiagnosticsParams params) {
             published.put(params.getUri(), params.getDiagnostics());

@@ -201,10 +201,13 @@ final class Workspace {
      * running gets a few seconds to end, since it may be writing drafts that would be left behind.
      */
     void close() {
-        shutDown = true;
-        compiles.shutdown();
-        executor.getQueue().clear();
-        executor.shutdown();
+        // Neither thread can queue work for the other once shutdown starts.
+        synchronized (this) {
+            shutDown = true;
+            compiles.shutdown();
+            executor.getQueue().clear();
+            executor.shutdown();
+        }
         try {
             executor.awaitTermination(10, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
@@ -459,27 +462,39 @@ final class Workspace {
         Map<String, GeneratedUnit> standIns = standIns(moduleDocuments);
         int request = compileRequests.merge(module, 1, Integer::sum);
         boolean translatorMessages = translatorDiagnostics;
-        compiles.execute(() -> {
-            if (compileRequests.get(module) != request) {
+        Runnable compile = () -> {
+            if (shutDown || compileRequests.get(module) != request) {
                 return;
             }
             Progress progress = Progress.begin(client, progressSupported, "Axolotl: compiling " + name(module),
                     "translating and checking the module");
             try {
                 Map<String, List<AxlDiagnostic>> errors = compiler.compile(module, moduleDocuments, standIns, translatorMessages);
-                submit(() -> {
-                    // A rescan may have removed this module. Loose modules have no entry in the model.
-                    if (project == requested || project.modules().contains(module)) {
-                        compiled(module, moduleDocuments, errors);
-                    }
-                    return null;
-                });
+                publishLater(requested, module, moduleDocuments, errors);
             } catch (IOException | RuntimeException e) {
                 logFailure("Compiling " + module.root(), e);
             } finally {
                 progress.end();
             }
-        });
+        };
+        synchronized (this) {
+            if (!shutDown) {
+                compiles.execute(compile);
+            }
+        }
+    }
+
+    private synchronized void publishLater(ProjectModel requested, Module module, List<Document> documents,
+                                           Map<String, List<AxlDiagnostic>> errors) {
+        if (!shutDown) {
+            submit(() -> {
+                // A rescan may have removed this module. Loose modules have no entry in the model.
+                if (project == requested || project.modules().contains(module)) {
+                    compiled(module, documents, errors);
+                }
+                return null;
+            });
+        }
     }
 
     /** Sends a failure to the client's log, since a notification has no response to carry it. */
