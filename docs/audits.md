@@ -6159,3 +6159,41 @@ unavailable. The direct Astra advisor approved both changes and the
 integrated diff. The separate order-dependent diagnostic for
 assignments to fields of an earlier file reproduced with and without
 the path index.
+
+## Round 179: keep callback contracts across files and JARs
+
+A meter compared a nullable reading with `row?.amount`. With
+`--no-null-checks` the checker reported AXL102 on the generated
+lambda even though both the Java field and the result of the mapper
+allowed null. In a separate example, moving an Axolotl class earlier
+in the file order caused two AXL104 diagnostics on assignments of a
+lambda and a method reference to its field.
+
+On JDK 21 the model of a compiled `Function` can lose the qualifiers
+on its wildcard bounds. The checker now reads the parameter from the
+class file for both input and result checks on null-marked methods.
+It uses the element contract for each callback in a varargs tail.
+The qualifier on `@Nullable T` also matters when inferring `T` from
+another argument. To identify the origin of a field the checker asks
+javac for the declaring file. The earlier class may no longer have a
+tree. Only a source file with a sibling line map qualifies as
+generated code.
+
+Claude Code was unavailable. The direct Astra advisor found a
+difference for a fixed parameter before a varargs tail and a second
+one for a nullable result inside the tail. The first attempt to
+handle the fixed arguments missed two unsafe dereferences. The
+revised checks cover both positions and parenthesized lambdas.
+Astra approved the revisions and the separate source order fix.
+
+Astra also approved the combined change. All 164 selected Gradle tests
+and 85 conformance cases passed on the round's sources. The installed
+CLI produced the same eight values from the meter for Java source
+and JAR inputs, both with and without NullAway. Seven false positives
+in calls to varargs methods disappeared. The seven invalid uses in
+the same program still failed in each of the four configurations.
+All eight sets of diagnostics for assignments to fields matched
+the expected results. The positive program printed `one-two-none` in
+both file orders and both modes. A separate execution test checked
+364 combinations of inputs in each of four configurations. MkDocs
+built in strict mode.

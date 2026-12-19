@@ -455,6 +455,77 @@ class AxlBuildTest {
         assertNullabilityErrors(tmp, List.of(library), 6, 7, 8, 13, 14, 17, 21, 23);
     }
 
+    @Test
+    void safeCallsAndNullableMappersAcceptNullableResults(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Path api = Files.writeString(src.resolve("Row.java"), """
+                package app;
+                import java.util.function.Function;
+                import org.jspecify.annotations.NullMarked;
+                import org.jspecify.annotations.Nullable;
+
+                @NullMarked public final class Row {
+                    public @Nullable Double amount;
+                    public @Nullable String text;
+                    public String known = "ok";
+                    public @Nullable String read() { return text; }
+                    public static <T, R> @Nullable R map(@Nullable T value, Function<? super T, ? extends @Nullable R> f) {
+                        return value == null ? null : f.apply(value);
+                    }
+                    public static <T, R> @Nullable R map(@Nullable T value, Function<? super T, ? extends @Nullable R> f, String... tags) {
+                        return map(value, f);
+                    }
+                    @SafeVarargs public static <T, R> @Nullable R many(@Nullable T value, Function<? super T, ? extends @Nullable R>... fs) {
+                        return value == null ? null : fs[0].apply(value);
+                    }
+                    @SafeVarargs public static <T> String each(@Nullable T value, Function<? super @Nullable T, String>... fs) {
+                        return fs[0].apply(null);
+                    }
+                    public static <T, R> @Nullable R maybe(T value, Function<? super @Nullable T, ? extends @Nullable R> f) {
+                        return f.apply(null);
+                    }
+                    public static String strict(Function<Row, ? extends String> f) { return f.apply(new Row()); }
+                }
+                """);
+        Files.writeString(src.resolve("Main.axl"), """
+                package app
+                import java.util.function.Function
+
+                fn left(row: Row?, n: Double?) -> Boolean = row?.amount == n
+                fn right(row: Row?, n: Double?) -> Boolean = n == row?.amount
+                fn field(row: Row?, text: String?) -> Boolean = row?.text == text
+                fn method(row: Row?, text: String?) -> Boolean = text == row?.read()
+                fn safe(row: Row?) -> String? = row?.read()
+                fn mapped(row: Row?) -> String? = Row.map(row, { item -> item.text })
+                fn tagged(row: Row?) -> String? = Row.map(row, { item -> item.text }, "x")
+                fn guarded(row: Row) -> String? = Row.maybe(row, { item -> item?.text })
+                fn one(row: Row?) -> String? = Row.many(row, { item -> item.text })
+                fn two(row: Row?) -> String? = Row.many(row, { item -> item.text }, ({ next -> next.read() }))
+                fn rejected(row: Row?) -> String = Row.each(row, { item -> "ok" }, { next -> next?.text })
+                fn varargs(row: Row?) -> String = Row.each(row, { item -> item.known }, { other -> "ok" })
+                fn unchecked(row: Row) -> String? = Row.maybe(row, { item -> item.text })
+                fn strict() -> String = Row.strict({ item -> item.text })
+                fn callback() -> Function<Row, String> = { item -> item.read() }
+                fn nested() -> Function<Row?, String> = { item -> item?.read() }
+                fn use(row: Row?) -> String = "ok".concat(row?.text)
+                """);
+        Integer[] lines = {14, 15, 16, 17, 18, 19, 20};
+        assertNullabilityErrors(tmp, List.of(), lines);
+
+        Path classes = tmp.resolve("api-classes");
+        String cp = String.join(java.io.File.pathSeparator, RuntimeClasspath.entries().stream().map(Path::toString).toList());
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-cp", cp, "-d", classes.toString(), api.toString()));
+        Path library = tmp.resolve("rows.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library))) {
+            jar.putNextEntry(new JarEntry("app/Row.class"));
+            Files.copy(classes.resolve("app/Row.class"), jar);
+            jar.closeEntry();
+        }
+        Files.delete(api);
+        assertNullabilityErrors(tmp, List.of(library), lines);
+    }
+
     private static void assertNullabilityErrors(Path tmp, List<Path> classpath, Integer... lines) throws java.io.IOException {
         for (boolean nullAway : List.of(false, true)) {
             Path out = tmp.resolve("out-" + nullAway);
@@ -469,31 +540,81 @@ class AxlBuildTest {
 
     @Test
     void nestedCallbacksKeepTheContractsOfOtherSourceFiles(@TempDir Path tmp) throws Exception {
-        Path src = Files.createDirectories(tmp.resolve("src/app"));
-        Files.writeString(src.resolve("Readers.axl"), """
-                package app
+        // Compile the owner of the callback fields both before and after the assignments.
+        for (String file : List.of("Readers.axl", "Writers.axl")) {
+            Path work = tmp.resolve(file);
+            Path src = Files.createDirectories(work.resolve("src/app"));
+            Files.writeString(src.resolve(file), """
+                    package app
 
-                class Reader() {
-                    fn update(registry: Values.Registry) {
-                        registry.action = { s -> s.trim() }
-                        registry.action = Values::clean
+                    class Reader() {
+                        fn update(registry: Values.Registry) {
+                            registry.action = { s -> s.trim() }
+                            registry.action = Values::clean
+                            registry.accepting = { s -> s?.trim() ?: "" }
+                            registry.accepting = { s -> s.trim() }
+                        }
+                        fn bad() -> String = Values.use({ s -> Values.maybe(s) })
                     }
-                    fn bad() -> String = Values.use({ s -> Values.maybe(s) })
+                    """);
+            Files.writeString(src.resolve("Values.axl"), """
+                    package app
+
+                    import java.util.function.Function
+
+                    class Registry() {
+                        var action: Function<String, String> = { s -> s }
+                        var accepting: Function<String?, String> = { s -> s ?: "" }
+                    }
+                    fn use(callback: Function<String, String>) -> String = callback.apply("text")!!
+                    fn clean(value: String) -> String = value.trim()
+                    fn maybe(value: String) -> String? = if (value.isEmpty()) null else value
+                    """);
+            assertNullabilityErrors(work, List.of(), 8, 10);
+        }
+    }
+
+    @Test
+    void assignmentsToJavaCallbackFieldsStillCheckTheirInputs(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Local.java"), """
+                package app;
+                @org.jspecify.annotations.NullMarked public class Local {
+                    public java.util.function.Function<String, String> action = s -> s;
                 }
                 """);
-        Files.writeString(src.resolve("Values.axl"), """
+        Path foreign = Files.writeString(tmp.resolve("Foreign.java"), """
+                package lib;
+                public class Foreign {
+                    public java.util.function.Function<String, String> action;
+                }
+                """);
+        Path classes = Files.createDirectories(tmp.resolve("library"));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "21", "-proc:none",
+                "-d", classes.toString(), foreign.toString()));
+        Path library = tmp.resolve("foreign.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(library))) {
+            jar.putNextEntry(new JarEntry("lib/Foreign.class"));
+            Files.copy(classes.resolve("lib/Foreign.class"), jar);
+        }
+        Files.writeString(src.resolve("Main.axl"), """
                 package app
-
-                import java.util.function.Function
-
-                class Registry() {
-                    var action: Function<String, String> = { s -> s }
-                }
-                fn use(callback: Function<String, String>) -> String = callback.apply("text")!!
                 fn clean(value: String) -> String = value.trim()
-                fn maybe(value: String) -> String? = if (value.isEmpty()) null else value
+                fn update(local: Local, foreign: lib.Foreign) {
+                    local.action = { s -> s.trim() }
+                    local.action = Main::clean
+                    foreign.action = { s -> s.trim() }
+                    foreign.action = Main::clean
+                }
                 """);
-        assertNullabilityErrors(tmp, List.of(), 8);
+        for (boolean nullAway : List.of(false, true)) {
+            Path out = tmp.resolve("out-" + nullAway);
+            AxlBuild.Result result = new AxlBuild(tmp.resolve("src"), out.resolve("generated"), out.resolve("classes"))
+                    .classpath(List.of(library)).nullChecks(nullAway).run();
+            var errors = result.diagnostics().stream().filter(AxlDiagnostic::isError).toList();
+            assertEquals(List.of(4, 5, 6, 7), errors.stream().map(AxlDiagnostic::line).toList(), errors::toString);
+            assertTrue(errors.stream().allMatch(d -> d.code().id().equals("AXL104")), errors::toString);
+        }
     }
 
     @Test

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Safe calls such as `row?.amount` now accept nullable Java fields with `--no-null-checks`. The checker reads nullable callback inputs and results from JARs, including callbacks passed to Java varargs. Assigning a lambda or method reference to a field in another Axolotl file no longer depends on which file javac processes first.
+
 - The compiler reuses paths to syntax trees during null checking and skips unnecessary work when resolving type names across files. The generated Java and runtime API are unchanged.
 
 - `axl fix` leaves comparisons in place when changing between `Objects.equals(a, b)` and `a.equals(b)` could select an overload or skip a call. It checks the receiver in the context of the whole module before changing the call form for strings and boxed primitives. See [automatic fixes](docs/fix.md).

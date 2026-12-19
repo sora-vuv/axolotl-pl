@@ -95,6 +95,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
+import javax.tools.JavaFileObject;
 import org.axl.compiler.JavaNullness;
 
 /**
@@ -554,7 +555,12 @@ final class NullChecker implements TaskListener {
 
     /** Generated files have their .axl line map next to them. */
     static boolean isGenerated(CompilationUnitTree unit) {
-        var uri = unit.getSourceFile().toUri();
+        return isGenerated(unit.getSourceFile());
+    }
+
+    private static boolean isGenerated(JavaFileObject source) {
+        if (source == null || source.getKind() != JavaFileObject.Kind.SOURCE) { return false; }
+        var uri = source.toUri();
         if (!"file".equals(uri.getScheme())) {
             return false;
         }
@@ -3535,10 +3541,25 @@ final class NullChecker implements TaskListener {
             }
             for (int i = 0; i < args.size(); i++) {
                 if (unwrap(args.get(i)) == unwrap((ExpressionTree) function.getLeaf())) {
-                    return parameterShapes(parameterType(callee, i, args.size()), bindings(fixed, callee, args, false, true));
+                    TypeMirror parameter = callbackParameter(callee, i, elementParameterType(callee, i, args));
+                    return parameterShapes(parameter, bindings(fixed, callee, args, false, true));
                 }
             }
             return List.of();
+        }
+
+        // javac 21 can omit both bounds' qualifiers in Function<? super @Nullable T, ? extends @Nullable R>.
+        // Read the same binary contract for the callback's inputs and result.
+        private TypeMirror callbackParameter(ExecutableElement method, int index, TypeMirror raw) {
+            if (raw == null || !isNullMarked(method) || declarationPath(method) != null) { return raw; }
+            int fixed = method.getParameters().size() - (method.isVarArgs() ? 1 : 0);
+            if (index < fixed) { return ClassfileTypes.parameter(method, index, types); }
+            // A lambda in the varargs tail gets the callback type of one array element.
+            if (method.isVarArgs() && raw instanceof DeclaredType
+                    && ClassfileTypes.parameter(method, fixed, types) instanceof ArrayType array) {
+                return array.getComponentType();
+            }
+            return raw;
         }
 
         /** The parameters of the single method of a functional interface type. */
@@ -3628,8 +3649,8 @@ final class NullChecker implements TaskListener {
 
         /** A declaration of the generated code of this build, written in Axolotl. */
         private boolean generated(Element element) {
-            TreePath path = declarationPath(element);
-            return path != null && isGenerated(path.getCompilationUnit());
+            // javac can discard a nested declaration's tree after generating an earlier file.
+            return isGenerated(elements.getFileObjectOf(element));
         }
 
         /** `counts.forEach({ key, value -> ... })` on a JDK map or collection, see COLLECTION_CALLBACKS. */
@@ -3820,12 +3841,13 @@ final class NullChecker implements TaskListener {
                 ExpressionTree receiver = select.getExpression();
                 return shapeAs(shape(receiver), typeOf(receiver), elements.getTypeElement("java.util.Map")).arg(1).nullable();
             }
-            int index = ((MethodInvocationTree) parent.getLeaf()).getArguments().indexOf(lambda.getLeaf());
-            if (!isNullMarked(callee) || index < 0 || index >= callee.getParameters().size()) {
+            List<? extends ExpressionTree> args = ((MethodInvocationTree) parent.getLeaf()).getArguments();
+            int index = args.indexOf(child.getLeaf());
+            if (!isNullMarked(callee) || index < 0) {
                 return false;
             }
             // A null-marked method such as `Nulls.map` says in its parameter type whether the result may be null.
-            TypeMirror declared = callee.getParameters().get(index).asType();
+            TypeMirror declared = callbackParameter(callee, index, elementParameterType(callee, index, args));
             if (declared instanceof DeclaredType parameter && method.getReturnType() instanceof TypeVariable variable) {
                 int position = iface.getTypeParameters().indexOf((TypeParameterElement) variable.asElement());
                 if (position >= 0 && position < parameter.getTypeArguments().size()) {
@@ -6588,6 +6610,10 @@ final class NullChecker implements TaskListener {
             BindingShapes bound = new BindingShapes(bindingLayouts(method, args));
             for (int i = 0; i < args.size() && !method.getParameters().isEmpty(); i++) {
                 TypeMirror param = elementParameterType(method, i, args);
+                // When inferring callback inputs, a nullable value passed to @Nullable T does not make T nullable.
+                if (keepNullableRoots && !withLambdas && param instanceof TypeVariable) {
+                    param = callbackParameter(method, i, param);
+                }
                 ExpressionTree arg = unwrap(args.get(i));
                 bound.source = arg;
                 if (arg instanceof LambdaExpressionTree lambda) {
