@@ -241,8 +241,8 @@ bounded wildcards (`? extends T`, `? super T`). A parameter that takes a list of
 - `for (x in xs) { ... }` goes over a `List`, a `Set`, any `Iterable` or an array. `x` is a `val`.
 - `for (i in 0 until n) { ... }` counts from 0 to n - 1, `for (i in 1..n)` from 1 to n and `for (i in n downTo 0)`
   down to 0, each with an optional `step k`, such as `for (k in -d..d step 2)`. `downTo` and `step` are deprecated:
-  they give a warning that shows the counting loop that replaces them, such as `for (j in 0..(n - 1)) { val i = n - j;
-  ... }`, and will be removed in a later version.
+  the warning shows a counting loop for simple literal bounds and steps. For other headers it explains
+  [how to migrate the loop](fix.md) while reading the bounds and step just once. Both words will be removed in a later version.
 - `break` leaves the loop around it and `continue` goes on with its next round, also from inside a `when` in the
   loop; they have no labels.
 - Statements end at the end of a line or at `;`. Two statements on one line need a `;` between them.

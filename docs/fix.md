@@ -24,7 +24,7 @@ What it rewrites:
 | `a.equals(b)`, `!a.equals(b)` | `a == b`, `a != b` | where `==` compares values for those types |
 | `Objects.equals(a, b)` | `a == b` | as above |
 | `p.x()` | `p.x` | a data class field, an interface `val` or a component of a Java record of the module's sources or of a class its files import, that the compiler reads as a field there, and `value` and `error` of `Ok` and `Err` in every module |
-| `for (i in a downTo b step s)` | the counting loop the warning shows | with a counter name the file does not use |
+| `for (i in a downTo b step s)` | the counting loop the warning shows | for simple decimal `Int` literals with a positive step, a distance and count that fit in `Int`, and a fresh counter name |
 | `this == other` in `fn equals` | `this === other` | always: `==` there is an error |
 | `Box<>(x)` | `Box(x)` | where the Java stays the same; not for an anonymous `Foo<>() {}` |
 
@@ -33,7 +33,23 @@ Java with what the code generated before: the Java must be the same, or differ o
 way (`a.equals(b)` or `Objects.equals(a, b)`, as the compiler writes it), or, for a loop, in the lines of the loop. A
 rewrite that changes anything else is not made. If the rewrites of a file do not hold together, or the code has errors,
 the file is left unchanged and `axl` says why. Comments and layout stay; a call that is split over lines or has a
-comment inside is left alone.
+comment inside is left alone. The same goes for the header of a counting loop.
+
+When a bound or step can change, `axl fix` leaves the loop in place. The warning describes how to migrate it.
+For example, if the body of `for (i in items.size() downTo 1)` removes items, take the size once before the loop.
+The size is non-negative, so this count fits in an `Int`.
+
+```axl
+val size = items.size()
+for (j in 0 until size) {
+    val i = size - j
+    items.remove(i - 1)
+}
+```
+
+Read both bounds and the step in their original order. Preserve the check that a step is positive. For other bounds,
+check the subtraction and the count for overflow, even when each bound fits. A counting `for` advances the counter
+on `continue`.
 
 A file whose `equals` compares `this` with `==` does not compile, so that rewrite is made without the check of the
 Java; a file that still has errors afterwards is left unchanged.

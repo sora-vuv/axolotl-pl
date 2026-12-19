@@ -1,11 +1,14 @@
 package org.axl.compiler.parse;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
+import org.antlr.v4.runtime.Token;
 
 /**
- * The loop the warning about `downTo` and `step` shows: the same iterations as the counting `for`, with a body in which
- * `continue` and `break` mean what they meant. A `while` loop with the step at its end would skip the step on `continue`,
- * so the rewrite counts the iterations from 0 and computes the value from the count.
+ * Count up and compute the original value so that `continue` still advances the loop.
+ * Only show a concrete replacement when we can also safely apply it.
  */
 public final class CountingRewrite {
 
@@ -27,6 +30,10 @@ public final class CountingRewrite {
 
         static Term number(long number) {
             return new Term(null, number);
+        }
+
+        boolean decimalInt(String source) {
+            return base == null && number > Integer.MIN_VALUE && number <= Integer.MAX_VALUE && text().equals(source);
         }
 
         boolean is(long value) {
@@ -82,7 +89,34 @@ public final class CountingRewrite {
         }
     }
 
-    private CountingRewrite() {}
+    private static final List<String> COUNTERS = List.of("j", "k", "l", "m", "n", "p", "q");
+    private final List<Token> tokens;
+    private final Set<String> names = new HashSet<>();
+    private int next;
+
+    public CountingRewrite(List<Token> tokens) {
+        this.tokens = tokens;
+    }
+
+    /**
+     * Reserve a distinct counter for each eligible loop in source order. When a pass rewrites only
+     * the outer loop, its name is then in the file and the inner loop keeps the same suggestion.
+     */
+    private String counter() {
+        if (next == 0) {
+            for (Token token : tokens) {
+                if (token.getType() == AxolotlParser.IDENTIFIER) {
+                    names.add(token.getText().replace("`", ""));
+                }
+            }
+        }
+        String name;
+        do {
+            name = next < COUNTERS.size() ? COUNTERS.get(next) : "j" + (next - COUNTERS.size() + 2);
+            next++;
+        } while (names.contains(name));
+        return name;
+    }
 
     /** Whether a sum or difference is written outside any parentheses. */
     private static boolean sum(String text) {
@@ -98,15 +132,45 @@ public final class CountingRewrite {
     }
 
     /** The header of the counting loop and the value it declares first: `for (header) { val variable = value; ... }`. */
-    public record Plan(String header, String value) {}
-
-    /** The loop for the header `for (variable in start kind end step by)`; step is null when there is none. */
-    static String of(String variable, String start, String kind, String end, String step) {
-        Plan plan = plan(variable, variable.equals("j") ? "k" : "j", start, kind, end, step);
-        return "`for (" + plan.header() + ") { val " + variable + " = " + plan.value() + "; ... }`";
+    public record Plan(String header, String value) {
+        String example(String variable) {
+            return "`for (" + header + ") { val " + variable + " = " + value + "; ... }`";
+        }
     }
 
-    /** The rewrite of the header with the loop counting in `counter`, a name the loop does not use. */
+    /**
+     * The suggested loop can read the start and step again, and its count can overflow. Apply it automatically only for
+     * decimal Int literals whose distance and inclusive count fit. Adding a negative start can print its absolute value,
+     * which would not fit for Integer.MIN_VALUE.
+     */
+    public Plan automatic(AxolotlParser.CountStatementContext count) {
+        String kind = count.countKind().getText();
+        if (!kind.equals("downTo") && count.countStep() == null) {
+            return null;
+        }
+        Token close = count.RPAREN().getSymbol();
+        if (count.getStart().getLine() != close.getLine()
+                || tokens.subList(count.getStart().getTokenIndex(), close.getTokenIndex()).stream()
+                        .anyMatch(t -> t.getType() == AxolotlParser.LINE_COMMENT || t.getType() == AxolotlParser.BLOCK_COMMENT)) {
+            return null;
+        }
+        String start = count.expression(0).getText();
+        String end = count.expression(1).getText();
+        String step = count.countStep() == null ? null : count.countStep().expression().getText();
+        Term from = Term.of(start);
+        Term to = Term.of(end);
+        Term by = step == null ? Term.number(1) : Term.of(step);
+        if (!from.decimalInt(start) || !to.decimalInt(end) || step != null && (!by.decimalInt(step) || by.number <= 0)
+                || Math.abs(from.number - to.number) >= Integer.MAX_VALUE) {
+            return null;
+        }
+        return plan(count.identifier().getText(), counter(), start, kind, end, step);
+    }
+
+    /**
+     * The algebraic form for stable bounds and a positive step, assuming the arithmetic fits.
+     * For a rewrite of source code use {@link #automatic} to check those conditions first.
+     */
     public static Plan plan(String variable, String counter, String start, String kind, String end, String step) {
         Term from = Term.of(start);
         Term to = Term.of(end);

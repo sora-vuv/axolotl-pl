@@ -40,8 +40,8 @@ public class AxlExternalAnnotatorTest extends LightJavaCodeInsightFixtureTestCas
                 }
                 """);
         // `axl check` prints the warnings of the translator with the code of the message, and javac's errors.
-        String downTo = "`downTo` is deprecated and will be removed; count up and compute the value, so that `continue` keeps working: "
-                + "`for (j in 0..n) { val i = n - j; ... }` [AXL001]";
+        String downTo = "`downTo` is deprecated and will be removed; read both bounds once in order and count up with a "
+                + "`for` loop. Check that the count fits before subtracting the bounds [AXL001]";
         String template = "Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `\"value is \" + x` [AXL001]";
         assertTrue(AxlExternalAnnotator.translatorProblems(file).contains("4:17:" + downTo.replace(" [AXL001]", "")));
         var holder = new AnnotationHolderImpl(new AnnotationSession(file), false);

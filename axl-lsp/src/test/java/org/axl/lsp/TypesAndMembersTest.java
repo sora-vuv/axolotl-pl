@@ -311,8 +311,9 @@ class TypesAndMembersTest {
                 }
                 """;
         String uri = open("Count.axl", text);
-        assertEquals(List.of("`step` is deprecated and will be removed; count the steps and compute the value, "
-                + "so that `continue` keeps working: `for (j in 0 until (big + 4) / 2) { val k = j * 2 - 2; ... }`"), published.get(uri).stream().map(Diagnostic::getMessage).toList());
+        assertEquals(List.of("`step` is deprecated and will be removed; read both bounds and the step once in order, "
+                + "check the step is positive and count up with a `for` loop. Check that the arithmetic fits"),
+                published.get(uri).stream().map(Diagnostic::getMessage).toList());
         assertContains(hoverAt(uri, text, "println(|i)"), "val i: Int");
         assertContains(hoverAt(uri, text, "for (|k in"), "val k: Long");
         assertContains(hoverAt(uri, text, "{ -> |d }"), "val d: Int");

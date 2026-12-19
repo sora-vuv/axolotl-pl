@@ -18,7 +18,7 @@ about five minutes of reading:
 | `a.equals(b)`, `!a.equals(b)`, `Objects.equals(a, b)` | `a == b`, `a != b` | no, both still compile |
 | `p.x()` for a data class field, an interface `val` or a Java record component | `p.x` | no, both still compile |
 | `Box<>(x)`, `ArrayList<>()` | `Box(x)`, `ArrayList()` | no, a warning until 0.5 |
-| `for (i in a downTo b step s)` | the counting loop the warning shows | no, a warning until it is removed |
+| `for (i in a downTo b step s)` | [count up and compute the original value](fix.md) | no, a warning until it is removed |
 
 Everything below is by hand.
 
@@ -149,7 +149,7 @@ the null checker now follows that parameter. For example, if `Outer<T>.Names` ex
 | AXL100 on the read or write of a property of a class a framework proxies, from outside the class or on another object of the class (`other.balance` in `equals`): classes with `@Component` and its kin, `@Transactional`, `@Async`, `@Cacheable`, and beans with a CDI normal scope | read and set the state through methods |
 | AXL010 on a data class method named like the wither of a field, such as `fn withRoom(room: String)` | rename it; every field has a generated `withX` now |
 | `"${x}"` is an error; a list, set or map on the left of a `+` that joins text is an error | join with `"" + x`; write `xs.toString() + "b"` or start with the text |
-| A warning on `downTo` and `step` | `axl fix`, or write the counting loop the warning shows |
+| A warning on `downTo` and `step` | `axl fix`, or [migrate the loop by hand](fix.md) |
 | A new warning (AXL001) on a public method that overrides nothing, though a Java supertype has a method of a close name | fix the name, or `@SuppressWarnings("AXL001")`; it matters in builds with `-Werror` |
 | A type or value that two files of the package declare is ambiguous | import the one you mean |
 

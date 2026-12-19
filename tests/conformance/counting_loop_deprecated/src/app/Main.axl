@@ -1,6 +1,6 @@
 package app
 
-// `downTo` and `step` still count, and warn with the `while` loop that replaces them.
+// `downTo` and `step` still count and warn about preserving the evaluation of the bounds.
 fn main() {
     val n = 3
     for (i in n downTo 1) {

@@ -3,7 +3,7 @@ package app
 import java.util.ArrayList
 import java.util.List
 
-// The loops the warnings of `downTo` and `step` show visit the same values as the loops they replace, also with
+// For small, stable bounds and a positive step, counting up visits the same values as the original loop, also with
 // `continue` and `break` in the body.
 
 fn downOriginal(a: Int, b: Int) -> List<Int> {

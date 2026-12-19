@@ -65,7 +65,6 @@ public final class Rewrites {
     private static final Pattern BLANK = Pattern.compile("[ \\t]*");
     private static final Pattern OBJECTS_EQUALS = Pattern.compile("(java\\.util\\.)?Objects\\.equals\\(");
     private static final Pattern COMMA_GLUE = Pattern.compile("[ \\t]*,[ \\t]*");
-    private static final List<String> COUNTERS = List.of("j", "k", "l", "m", "n", "p", "q");
 
     private final String text;
     private final List<Token> tokens;
@@ -74,12 +73,13 @@ public final class Rewrites {
     private final boolean wide;
     private final List<Site> sites = new ArrayList<>();
     private final Set<ParserRuleContext> consumed = new HashSet<>();
-    private Set<String> words;
+    private final CountingRewrite counts;
     private int[] lineStarts;
 
     private Rewrites(String text, SourceParser.Syntax syntax, Set<String> readNames) {
         this.text = text;
         this.tokens = syntax.tokens();
+        this.counts = new CountingRewrite(tokens);
         this.readNames = readNames;
         this.wide = text.codePointCount(0, text.length()) != text.length();
     }
@@ -480,18 +480,11 @@ public final class Rewrites {
     // ---- for (i in a downTo b step s)
 
     private void countSite(AxolotlParser.CountStatementContext count) {
-        String kind = count.countKind().getText();
-        AxolotlParser.CountStepContext step = count.countStep();
-        if (!kind.equals("downTo") && step == null) {
+        CountingRewrite.Plan plan = counts.automatic(count);
+        if (plan == null) {
             return;
         }
         String variable = count.identifier().getText();
-        String counter = COUNTERS.stream().filter(name -> !words().contains(name)).findFirst().orElse(null);
-        if (counter == null) {
-            return;
-        }
-        CountingRewrite.Plan plan = CountingRewrite.plan(variable, counter, source(count.expression(0)), kind,
-                source(count.expression(1)), step == null ? null : source(step.expression()));
         Token open = count.block().getStart();
         List<AxolotlParser.StatementContext> body = count.block().statement();
         int afterOpen = end(open);
@@ -515,19 +508,6 @@ public final class Rewrites {
         Edit header = new Edit(start(count.identifier().getStart()), start(count.RPAREN().getSymbol()), plan.header());
         sites.add(site(Kind.COUNT, "", count.getStart(), count, afterOpen, insertedAfter,
                 List.of(header, inserted)));
-    }
-
-    /** Every name written in the file, so that the new counter takes none that code could mean. */
-    private Set<String> words() {
-        if (words == null) {
-            words = new HashSet<>();
-            for (Token token : tokens) {
-                if (token.getType() == AxolotlParser.IDENTIFIER) {
-                    words.add(token.getText());
-                }
-            }
-        }
-        return words;
     }
 
     private String source(ParserRuleContext context) {

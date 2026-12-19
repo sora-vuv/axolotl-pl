@@ -25,7 +25,7 @@ import picocli.CommandLine.Parameters;
 
 @Command(name = "fix", description = {
         "Rewrite .axl files where the language has moved on: `a.equals(b)` and `Objects.equals(a, b)` to `a == b`, `p.x()` to "
-                + "`p.x` for a data class field or an interface val, a counting `for` with `downTo` or `step` to the loop its "
+                + "`p.x` for a data class field or an interface val, a counting `for` with literal bounds and step to the loop its "
                 + "warning shows, and `this == other` in `fn equals` to `this === other`.",
         "A rewrite is made only where the compiler generates the same Java for it, or the comparison it means; a file where "
                 + "that check fails is left unchanged.",

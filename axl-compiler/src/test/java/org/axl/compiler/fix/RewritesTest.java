@@ -182,19 +182,19 @@ class RewritesTest {
     @Test
     void rewritesCountingLoops() {
         assertEquals("""
-                    for (j in 0..(n - 1)) {
-                        val i = n - j
+                    for (j in 0..4) {
+                        val i = 5 - j
                         use(i)
                     }""", rewrite("""
-                    for (i in n downTo 1) {
+                    for (i in 5 downTo 1) {
                         use(i)
                     }"""));
         assertEquals("""
-                    for (j in 0 until (n + 2) / 2) {
+                    for (j in 0 until 3) {
                         val i = j * 2
                         use(i)
                     }""", rewrite("""
-                    for (i in 0..n step 2) {
+                    for (i in 0..5 step 2) {
                         use(i)
                     }"""));
     }
@@ -202,27 +202,53 @@ class RewritesTest {
     @Test
     void countsInAnUnusedNameAndKeepsTheIndentOfTheBody() {
         assertEquals("""
-                    for (k in 0..n) {
-                      val j = n - k
+                    for (k in 0..5) {
+                      val j = 5 - k
                       // each
                       use(j, i)
                     }""", rewrite("""
-                    for (j in n downTo 0) {
+                    for (j in 5 downTo 0) {
                       // each
                       use(j, i)
                     }"""));
         assertEquals("""
-                    for (j in 0..n) {
-                        val i = n - j
+                    for (j in 0..5) {
+                        val i = 5 - j
                     }""", rewrite("""
-                    for (i in n downTo 0) {
+                    for (i in 5 downTo 0) {
                     }"""));
     }
 
     @Test
+    void findsAFreshCounterWhenAllTheShortNamesAreTaken() {
+        String body = "use(i, j, k, l, m, n, p, q, j2)";
+        assertEquals("    for (j3 in 0..5) { val i = 5 - j3; " + body + " }",
+                rewrite("    for (i in 5 downTo 0) { " + body + " }"));
+    }
+
+    @Test
     void leavesALoopInsideALoopForTheNextRun() {
-        List<Rewrites.Site> sites = find("    for (i in n downTo 0) {\n        for (j in 0..i step 2) {\n            use(j)\n        }\n    }");
+        List<Rewrites.Site> sites = find("    for (i in 5 downTo 0) {\n        for (j in 0..6 step 2) {\n            use(j)\n        }\n    }");
         assertEquals(1, sites.size());
+    }
+
+    @Test
+    void leavesCountingHeadersWithCommentsOrLineBreaksIntact() {
+        for (String header : List.of("5 downTo /* first */ 1", "5 /* end */ downTo 1", "5 downTo 1 /* last */",
+                "5 downTo\n        1", "5 downTo // first\n        1", "0..5 step /* stride */ 2")) {
+            String loop = "    for (i in " + header + ") { use(i) }";
+            assertEquals(loop, rewrite(loop));
+        }
+    }
+
+    @Test
+    void leavesCountsThatCouldRereadABoundOrOverflowAlone() {
+        for (String header : List.of("n downTo 0", "box.size downTo 1", "read() downTo 0", "0..n step 2",
+                "1..7 step k", "7 downTo 1 step f()", "2147483647 downTo -1", "0..2147483647 step 1",
+                "0xFFFFFFFF downTo -1", "3L downTo 1L")) {
+            String loop = "    for (i in " + header + ") { use(i) }";
+            assertEquals(loop, rewrite(loop));
+        }
     }
 
     @Test
@@ -232,12 +258,12 @@ class RewritesTest {
 
     @Test
     void rewritesALoopWhoseBodyStartsOnTheLineOfTheBrace() {
-        assertEquals("    for (j in 0..n) { val i = n - j; use(i) }", rewrite("    for (i in n downTo 0) { use(i) }"));
+        assertEquals("    for (j in 0..5) { val i = 5 - j; use(i) }", rewrite("    for (i in 5 downTo 0) { use(i) }"));
     }
 
     @Test
     void adjustsLineNumbersForTheLineALoopAdds() {
-        String text = wrap("    for (i in n downTo 0) {\n        use(i)\n    }\n    return a.equals(b)");
+        String text = wrap("    for (i in 5 downTo 0) {\n        use(i)\n    }\n    return a.equals(b)");
         List<Rewrites.Site> sites = Rewrites.find(text, NAMES);
         assertEquals(2, sites.size());
         int loop = sites.get(0).line();

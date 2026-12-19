@@ -5,7 +5,7 @@ end it with the code, so that it can be looked up here. (Maven's compile output 
 
 | Code   | Meaning |
 |--------|---------|
-| AXL001 | Syntax error, often a habit from Java or Kotlin that the message explains. Also a warning about `downTo` and `step` in a counting `for` (one warning when both are written), which are going away (it shows the counting loop that replaces them), about a Kotlin string template such as `"Hello, $name"`, which keeps the `$` as text, and about a method that overrides nothing although a Java supertype has one of its name with other parameters, or of a close name; an annotation on the method, such as `@SuppressWarnings("AXL001")`, turns it off. |
+| AXL001 | Syntax error, often a habit from Java or Kotlin that the message explains. Also a warning about `downTo` and `step` in a counting `for` (one warning when both are written), which are going away (see [migrating a counting loop](fix.md)), about a Kotlin string template such as `"Hello, $name"`, which keeps the `$` as text, and about a method that overrides nothing although a Java supertype has one of its name with other parameters, or of a close name; an annotation on the method, such as `@SuppressWarnings("AXL001")`, turns it off. |
 | AXL002 | The file has no `package` declaration. |
 | AXL003 | `$` in a name; it is reserved for generated names. |
 | AXL004 | A local variable or parameter shadows another one. |

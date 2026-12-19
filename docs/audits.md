@@ -6029,3 +6029,37 @@ descriptor error for the unrelated Database Tools plugin. A
 `JavaClasses` implementation compiled against the older jar ran
 unchanged with the new interface. Typed locals for inherited and
 generic fields passed in both modes. MkDocs built in strict mode.
+
+## Round 175: preserve the meaning of counting loops during migration
+
+After `axl fix`, changing `n` in the body of `for (i in n downTo 1)`
+changed the output from 3, 2, 1 to 3, 1, -1. The rewrite read the start
+again on every iteration. It also discarded a comment in the header.
+A difference of extreme bounds could overflow during compilation.
+A separate limit left the sixth nested loop for another invocation.
+
+The warning and the automatic migration now use one plan. It checks
+for simple decimal `Int` literals, a positive step and a distance and
+count that fit. Headers with comments or line breaks stay in place.
+For other bounds or steps the warning describes how to preserve
+evaluation order and check the arithmetic. Each accepted pass removes
+a deprecated form, so fixing can continue until no edits are accepted.
+The checks that validate each set of edits still apply.
+
+Claude Code was unavailable. The direct Astra advisor found that
+changing the example counter in a remaining warning made the verifier
+reject an outer rewrite. The six-level regression test confirmed the
+failure. Reserving distinct names in source order keeps each remaining
+warning stable, including a sibling with an empty body. Astra approved
+the revision. All 169 selected Gradle tests and ten conformance cases
+passed, including CLI and language server checks.
+
+The installed tool preserved the original program byte for byte and
+kept all 33 lines of output in a larger example covering aliases, side
+effects, mixed widths and limits. Six and eight nested loops completed
+in one invocation with all 64 and 256 output lines unchanged. The 114
+literal loops at and near the limits of `Int` matched an independent
+calculation before and after fixing. Every second `fix --check` was clean.
+The 56 selected IntelliJ tests passed. The migration example in
+the guide removed all three items in an installed CLI run. MkDocs
+built in strict mode.

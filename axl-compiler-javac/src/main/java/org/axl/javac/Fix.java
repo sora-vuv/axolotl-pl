@@ -93,7 +93,6 @@ public final class Fix {
         }
     }
 
-    private static final int MAX_PASSES = 5;
     private static final int MAX_CONFIRMATIONS = 6;
 
     /** The translation of the module, which the tests replace with one that goes wrong. */
@@ -153,7 +152,8 @@ public final class Fix {
         Set<String> javaNames = JavaRecords.components(classpath(settings), settings.sourceDirs(), importedTypes(current));
         List<Translator.Result> first = null;
         List<Translator.Result> before = identity(current, targets, applied);
-        for (int pass = 1; pass <= MAX_PASSES; pass++) {
+        // Each accepted rewrite removes a deprecated form. An outer call or loop can hide one more at any depth.
+        while (true) {
             before = before != null ? before : translate(current);
             first = first != null ? first : before;
             Set<String> readNames = readNames(current);

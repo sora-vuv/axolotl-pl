@@ -283,31 +283,30 @@ public final class SourceParser {
         }
     }
 
-    /** `downTo` and `step` of a counting `for` are going away; counting up and computing the value does the same. */
-    private static void countingWords(String path, CommonTokenStream tokens, ParseTree node, List<AxlDiagnostic> diagnostics) {
+    private static void countingWords(String path, CountingRewrite counts, ParseTree node, List<AxlDiagnostic> diagnostics) {
         if (node instanceof AxolotlParser.CountStatementContext count) {
-            String kind = count.countKind().getText();
-            AxolotlParser.CountStepContext step = count.countStep();
-            String loop = CountingRewrite.of(count.identifier().getText(), source(tokens, count.expression(0)), kind,
-                    source(tokens, count.expression(1)), step == null ? null : source(tokens, step.expression()));
-            if (kind.equals("downTo") && step != null) {
-                diagnostics.add(AxlDiagnostic.warning(path, count.countKind().getStart().getLine(),
-                        count.countKind().getStart().getCharPositionInLine() + 1, ErrorCode.SYNTAX,
-                        "`downTo` with `step` is deprecated and will be removed; count the steps and compute the value, so that "
-                                + "`continue` keeps working: " + loop));
-            } else if (kind.equals("downTo")) {
-                diagnostics.add(AxlDiagnostic.warning(path, count.countKind().getStart().getLine(),
-                        count.countKind().getStart().getCharPositionInLine() + 1, ErrorCode.SYNTAX,
-                        "`downTo` is deprecated and will be removed; count up and compute the value, so that `continue` "
-                                + "keeps working: " + loop));
-            } else if (step != null) {
-                diagnostics.add(AxlDiagnostic.warning(path, step.getStart().getLine(), step.getStart().getCharPositionInLine() + 1,
-                        ErrorCode.SYNTAX, "`step` is deprecated and will be removed; count the steps and compute the value, "
-                                + "so that `continue` keeps working: " + loop));
+            boolean down = count.countKind().getText().equals("downTo");
+            boolean step = count.countStep() != null;
+            if (down || step) {
+                Token at = down ? count.countKind().getStart() : count.countStep().getStart();
+                String word = down ? (step ? "`downTo` with `step`" : "`downTo`") : "`step`";
+                CountingRewrite.Plan plan = counts.automatic(count);
+                String hint;
+                if (plan != null) {
+                    hint = (step ? "count the steps" : "count up") + " and compute the value, so that `continue` keeps working: "
+                            + plan.example(count.identifier().getText());
+                } else {
+                    hint = step ? "read both bounds and the step once in order, check the step is positive and count up "
+                            + "with a `for` loop. Check that the arithmetic fits"
+                            : "read both bounds once in order and count up with a `for` loop. "
+                            + "Check that the count fits before subtracting the bounds";
+                }
+                diagnostics.add(AxlDiagnostic.warning(path, at.getLine(), at.getCharPositionInLine() + 1,
+                        ErrorCode.SYNTAX, word + " is deprecated and will be removed; " + hint));
             }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            countingWords(path, tokens, node.getChild(i), diagnostics);
+            countingWords(path, counts, node.getChild(i), diagnostics);
         }
     }
 
@@ -324,11 +323,6 @@ public final class SourceParser {
         for (int i = 0; i < node.getChildCount(); i++) {
             diamonds(path, node.getChild(i), diagnostics);
         }
-    }
-
-    /** The text of a rule on one line, as written. */
-    private static String source(CommonTokenStream tokens, ParserRuleContext rule) {
-        return tokens.getText(rule).replaceAll("\\s+", " ").strip();
     }
 
     /** {@code reader.readValues<Entry>(json)}, Java's {@code reader.<Entry>readValues(json)}, which parses as comparisons. */
@@ -1158,7 +1152,7 @@ public final class SourceParser {
             }
         }
         signedLines(path, tree, diagnostics);
-        countingWords(path, tokens, tree, diagnostics);
+        countingWords(path, new CountingRewrite(tokens.getTokens()), tree, diagnostics);
         diamonds(path, tree, diagnostics);
         for (Token token : tokens.getTokens()) {
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().startsWith("`")) {

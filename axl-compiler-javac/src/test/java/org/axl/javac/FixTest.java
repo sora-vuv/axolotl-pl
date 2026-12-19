@@ -84,17 +84,16 @@ class FixTest {
 
                 fn total(items: java.util.List<Item>, n: Named) -> Int {
                     var sum = 0
-                    for (j in 0..(items.size() - 1)) {
-                        val i = items.size() - j
+                    for (i in items.size() downTo 1) {
                         sum += items.get(i - 1).size
                     }
                     return sum + n.label.length() + items.getFirst().name.length()
                 }
                 """, result.text());
-        assertEquals(Map.of(Rewrites.Kind.EQUALS, 2, Rewrites.Kind.OBJECTS, 1, Rewrites.Kind.READ, 3, Rewrites.Kind.COUNT, 1), result.applied());
+        assertEquals(Map.of(Rewrites.Kind.EQUALS, 2, Rewrites.Kind.OBJECTS, 1, Rewrites.Kind.READ, 3), result.applied());
         assertNull(result.failure());
         // `items.size()` is the method of the list, although a data class has a field of that name.
-        assertEquals(List.of("READ 14", "READ 15"), result.refused().stream().map(r -> r.kind() + " " + r.line()).toList());
+        assertEquals(List.of("READ 14"), result.refused().stream().map(r -> r.kind() + " " + r.line()).toList());
     }
 
     @Test
@@ -435,20 +434,85 @@ class FixTest {
     }
 
     @Test
+    void aRemainingLoopKeepsItsWarningWhenASiblingChanges(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn f() {
+                    for (a in 1 downTo 0) { println(a) }
+                    for (b in 1 downTo 0) {}
+                }
+                """;
+        var result = fix(tmp, main).get(1);
+        assertNull(result.failure());
+        assertEquals(main.replace("a in 1 downTo 0) {", "j in 0..1) { val a = 1 - j;"), result.text());
+        assertEquals(0, fix(tmp.resolve("again"), result.text()).get(1).count());
+    }
+
+    @Test
+    void fixesAllNestedLoopsInOneRun(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn f() {
+                    for (a in 1 downTo 0) {
+                        for (b in 1 downTo 0) {
+                            for (c in 1 downTo 0) {
+                                for (d in 1 downTo 0) {
+                                    for (e in 1 downTo 0) {
+                                        for (f in 1 downTo 0) {
+                                            println(a + b + c + d + e + f)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                """;
+        Fix.FileResult once = fix(tmp, main).get(1);
+        assertEquals(Map.of(Rewrites.Kind.COUNT, 6), once.applied(), once.text());
+        assertFalse(once.text().contains("downTo"));
+        Fix.FileResult twice = fix(tmp.resolve("again"), once.text()).get(1);
+        assertEquals(once.text(), twice.text());
+        assertEquals(0, twice.count());
+    }
+
+    @Test
+    void keepsTheSingleReadOfAMutableLoopBound(@TempDir Path tmp) throws Exception {
+        String main = """
+                package app
+
+                fn main() {
+                    var n = 3
+                    for (i in n downTo 1) {
+                        println(i)
+                        n -= 1
+                    }
+                    for (i in 3 downTo /* keep the first page */ 1) { println(i) }
+                }
+                """;
+        Fix.FileResult result = fix(tmp, main).get(1);
+        assertEquals(List.of(), result.errors());
+        assertEquals(main, result.text());
+        assertEquals(0, result.count());
+    }
+
+    @Test
     void refusesARewriteOfALoopWhoseCounterTheCodeUses(@TempDir Path tmp) throws Exception {
         Fix.FileResult result = fix(tmp, """
                 package app
 
-                fn f(n: Int) -> Int {
+                fn f() -> Int {
                     var sum = 0
-                    for (i in n downTo 0) {
+                    for (i in 5 downTo 0) {
                         val j = i * 2
                         sum += j
                     }
                     return sum
                 }
                 """).get(1);
-        assertTrue(result.text().contains("for (k in 0..n) {\n        val i = n - k\n        val j = i * 2\n"), result.text());
+        assertTrue(result.text().contains("for (k in 0..5) {\n        val i = 5 - k\n        val j = i * 2\n"), result.text());
     }
 
     /** The module as the compiler translates it, with a line added at the top of the Java of the files for which changes says so. */

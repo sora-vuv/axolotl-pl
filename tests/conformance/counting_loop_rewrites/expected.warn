@@ -1,4 +1,4 @@
-AXL001 app/Main.axl:11:17: warning: `downTo` is deprecated and will be removed; count up and compute the value, so that `continue` keeps working: `for (j in 0..(a - b)) { val i = a - j; ... }`
-AXL001 app/Main.axl:40:20: warning: `step` is deprecated and will be removed; count the steps and compute the value, so that `continue` keeps working: `for (j in 0 until (b - a + k) / k) { val i = a + j * k; ... }`
-AXL001 app/Main.axl:69:25: warning: `step` is deprecated and will be removed; count the steps and compute the value, so that `continue` keeps working: `for (j in 0 until (b - a + k - 1) / k) { val i = a + j * k; ... }`
-AXL001 app/Main.axl:92:17: warning: `downTo` with `step` is deprecated and will be removed; count the steps and compute the value, so that `continue` keeps working: `for (j in 0 until (a - b + k) / k) { val i = a - j * k; ... }`
+AXL001 app/Main.axl:11:17: warning: `downTo` is deprecated and will be removed; read both bounds once in order and count up with a `for` loop. Check that the count fits before subtracting the bounds
+AXL001 app/Main.axl:40:20: warning: `step` is deprecated and will be removed; read both bounds and the step once in order, check the step is positive and count up with a `for` loop. Check that the arithmetic fits
+AXL001 app/Main.axl:69:25: warning: `step` is deprecated and will be removed; read both bounds and the step once in order, check the step is positive and count up with a `for` loop. Check that the arithmetic fits
+AXL001 app/Main.axl:92:17: warning: `downTo` with `step` is deprecated and will be removed; read both bounds and the step once in order, check the step is positive and count up with a `for` loop. Check that the arithmetic fits
