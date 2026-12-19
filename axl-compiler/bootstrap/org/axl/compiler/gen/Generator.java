@@ -4252,6 +4252,13 @@ import org.axl.compiler.check.Whens;
         final var declared = stmt.type();
         final var typeCode = (declared == null ? "var" : javaType(declared));
         final var name = Nulls.<String>or(stmt.name(), () -> "$r" + nextException());
+        final var handler = stmt.handler();
+        final var exit = stmt.exit();
+        final var wrap = (handler != null || exit != null) && Lifts.needed(stmt.resource());
+        if (wrap) {
+            em.line(line, "try {");
+            em.indent();
+        }
         withCopies(line, stmt.resource(), () ->
                 em.line(line, "try (" + typeCode + " " + name + " = " + lifted(line, stmt.resource()).code() + ") {"));
         final var writtenBefore = new HashMap<String, @Nullable TypeRef>(writtenLocalTypes);
@@ -4263,11 +4270,13 @@ import org.axl.compiler.check.Whens;
         emitBlock(stmt.body());
         writtenLocalTypes.clear();
         writtenLocalTypes.putAll(writtenBefore);
-        final var handler = stmt.handler();
-        final var exit = stmt.exit();
         if (handler == null && exit == null) {
             em.line(stmt.body().end().line(), "}");
             return;
+        }
+        if (wrap) {
+            em.line(stmt.body().end().line(), "}");
+            em.dedent();
         }
         final var errorName = stmt.errorName();
         final var error = (errorName != null ? errorName : "$ex" + nextException());

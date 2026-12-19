@@ -1,0 +1,58 @@
+package app
+
+import java.io.IOException
+
+class Ticket(val text: String) : AutoCloseable {
+    fn close() { println("close " + text) }
+}
+
+fn mark() -> String {
+    println("first")
+    return "ticket"
+}
+
+@Throws(IOException.class)
+fn data(mode: Int) -> Result<String, String> {
+    println("data " + mode)
+    if (mode == 1) { throw IOException("offline") }
+    if (mode == 2) { return Err("not found") }
+    if (mode == 3) { throw IllegalArgumentException("bad input") }
+    return Ok("ready")
+}
+
+fn open(label: String, value: String) -> Ticket {
+    println("open " + label)
+    return Ticket(value)
+}
+
+fn read(mode: Int) -> Result<String, String> {
+    use (val ticket = open(mark(), try data(mode))) {
+        println("read " + ticket.text)
+        return Ok(ticket.text)
+    } else e: IOException -> return Err(e.toString())
+}
+
+fn unnamed(mode: Int) -> Result<String, String> {
+    use (Ticket(try data(mode))) {
+        println("body")
+    } else e -> return Err("caught")
+    return Ok("done")
+}
+
+fn early() -> Result<String, String> {
+    use (Ticket("outer")) {
+        use (Ticket(try data(2))) {
+            println("unreachable")
+        } else e -> return Err("inner")
+    } else e -> return Err("outer")
+    return Ok("done")
+}
+
+fn main() {
+    println(read(0))
+    println(read(1))
+    println(read(2))
+    println(unnamed(1))
+    println(unnamed(3))
+    println(early())
+}

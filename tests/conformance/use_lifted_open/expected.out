@@ -1,0 +1,19 @@
+first
+data 0
+open ticket
+read ready
+close ready
+Ok[value=ready]
+first
+data 1
+Err[error=java.io.IOException: offline]
+first
+data 2
+Err[error=not found]
+data 1
+Err[error=caught]
+data 3
+Err[error=caught]
+data 2
+close outer
+Err[error=not found]

@@ -5946,3 +5946,32 @@ and passed 34 selected javac tests. An isolated run also passed
 five tests with the changes to shared callback results.
 All 21 selected collection, mapper and factory conformance cases
 passed. The documentation built in strict mode.
+
+## Round 172: handle exceptions from resource arguments
+
+In `use (val input = open(try path()))`, the translator evaluated
+`path()` before the Java try-with-resources statement. An exception
+from that call escaped the handler. A checked exception caught by
+the source program could even prevent the program from compiling.
+
+When the opening expression needs preliminary statements and the
+`use` has a handler, an outer Java try now encloses those statements
+and the resource block. An `Err` still returns without opening the
+resource. Java's try-with-resources continues to close a resource
+that opened successfully and preserves suppressed exceptions.
+
+Claude Code was unavailable. The direct Astra advisor found that
+the diagnostic for a checked exception inside a `Runnable` could
+incorrectly suggest changing the outer handler. The diagnostic now
+uses the column on the generated line to distinguish a lambda body,
+the call around it and a second argument on the same line. Astra
+approved the revised implementation. An isolated run passed 20
+conformance cases and 25 Java client checks in each mode.
+
+Gradle regenerated and verified the bootstrap. The compiler checks
+and focused javac tests passed 185 tests in all. The installed
+distribution passed 50 conformance cases and repeated all 25
+Java client checks in both modes. The lifted opening now produced
+the same `Err` as the direct form. The three diagnostics for
+exceptions in and around an inline lambda pointed to the right
+handler or interface in both modes. MkDocs built in strict mode.

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- A `use` handler now covers exceptions thrown while evaluating an opening argument containing `try`. A returned `Err` still exits the function before the resource opens. Diagnostics for an exception inside an inline lambda refer to its functional interface.
+
 - `List.of`, `Set.of` and `Map.of` can now report AXL102 when combining shared collections whose elements have different nullability. Copy the mutable elements before combining them or give the original collections a common element type.
 
 - `attempt` and `use` restore the thread's interrupt flag before handling any subclass of `java.lang.InterruptedException`. A different exception with the same simple name no longer sets the flag.

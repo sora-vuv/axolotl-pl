@@ -1,0 +1,4 @@
+AXL100 app/Main.axl:16:26: error: this call can throw `IOException`, which `else e: NumberFormatException ->` does not catch and Axolotl functions cannot pass on; catch every exception with `else e ->`
+AXL100 app/Main.axl:21:27: error: this call can throw `IOException`, which `else e: NumberFormatException ->` does not catch and Axolotl functions cannot pass on; catch every exception with `else e ->`
+AXL100 app/Main.axl:33:68: error: this call can throw `IOException`, but the method of the interface that the lambda implements does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`
+AXL100 app/Main.axl:39:83: error: this call can throw `IOException`, which `else e: NumberFormatException ->` does not catch and Axolotl functions cannot pass on; catch every exception with `else e ->`

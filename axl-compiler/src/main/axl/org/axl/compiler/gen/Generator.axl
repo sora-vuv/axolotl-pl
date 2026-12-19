@@ -4398,6 +4398,14 @@ class Generator(
         val typeCode = if (declared == null) "var" else javaType(declared)
         // Java 21 has no unnamed resources, so `use (hold(lock))` gets a name the block cannot see.
         val name = stmt.name ?: "$r" + nextException()
+        val handler = stmt.handler
+        val exit = stmt.exit
+        // A lifted argument can throw before the resource exists. The same handler covers it and the resource.
+        val wrap = (handler != null || exit != null) && Lifts.needed(stmt.resource)
+        if (wrap) {
+            em.line(line, "try {")
+            em.indent()
+        }
         withCopies(line, stmt.resource, { ->
             em.line(line, "try (" + typeCode + " " + name + " = " + lifted(line, stmt.resource).code + ") {")
         })
@@ -4410,11 +4418,13 @@ class Generator(
         emitBlock(stmt.body)
         writtenLocalTypes.clear()
         writtenLocalTypes.putAll(writtenBefore)
-        val handler = stmt.handler
-        val exit = stmt.exit
         if (handler == null && exit == null) {
             em.line(stmt.body.end.line, "}")
             return
+        }
+        if (wrap) {
+            em.line(stmt.body.end.line, "}")
+            em.dedent()
         }
         val errorName = stmt.errorName
         val error = if (errorName != null) errorName else "$ex" + nextException()

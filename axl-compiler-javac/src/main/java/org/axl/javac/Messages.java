@@ -1103,7 +1103,10 @@ final class Messages {
         }
         Matcher unreported = UNREPORTED.matcher(message);
         Matcher useCatch = unreported.find() && !TYPED_HANDLER.matcher(axlText).find() ? typedUseCatch(javaLines, javaLine) : null;
-        if (useCatch != null && !text.strip().startsWith("throw ")) {
+        // A lambda passed to the opening call still has its own throws contract. Check the column:
+        // the call itself or another argument on the same line can be covered by the outer handler.
+        if (useCatch != null && !text.strip().startsWith("throw ")
+                && (!text.contains("->") || EnclosingLambda.interfaceAt(new String[]{text}, 1, javaColumn) == null)) {
             return new Translated(ErrorCode.JAVAC, notCaught(unreported.group(1), useCatch.group(2), useCatch.group(1)));
         }
         String lambda = unreported.find(0) && !text.strip().startsWith("throw ") && !text.strip().startsWith("try (")
@@ -1929,8 +1932,8 @@ final class Messages {
     }
 
     /**
-     * The `catch (IOException e)` of the `use` whose block holds a Java line, when it catches one class: the block
-     * is in the `try (...)` above at a smaller indentation, and the `catch` closes it at that indentation.
+     * A typed handler closes a `try (...)` at the same indentation. For a lifted resource opening,
+     * the handler closes an outer `try` around the opening statements and the try-with-resources.
      */
     private static Matcher typedUseCatch(String[] javaLines, int javaLine) {
         int indent = javaLine >= 1 && javaLine <= javaLines.length ? indentation(javaLines[javaLine - 1]) : 0;
@@ -1944,16 +1947,19 @@ final class Messages {
             if (METHOD_DECLARATION.matcher(line).find() || line.endsWith("-> {")) {
                 return null;
             }
-            if (!line.strip().startsWith("try (")) {
+            String header = line.strip();
+            if (!header.startsWith("try (") && !header.equals("try {")) {
                 continue;
             }
             for (int j = javaLine; j < javaLines.length; j++) {
                 if (indentation(javaLines[j]) == own && !javaLines[j].isBlank()) {
                     Matcher typed = TYPED_CATCH.matcher(javaLines[j]);
-                    return typed.find() ? typed : null;
+                    if (typed.find()) {
+                        return typed;
+                    }
+                    break;
                 }
             }
-            return null;
         }
         return null;
     }

@@ -929,6 +929,10 @@ fn firstLine(path: Path) -> Result<String, String> {
 Java's try-with-resources. The `else` handles what opening, the block or `close()` throws: a call, a `throw`, or
 `return`, `break` or `continue`, as the `else` of an `attempt` on a line of its own.
 
+Opening includes evaluating the arguments. In `use (val input = open(try path()))`, an exception
+from `path()` reaches the same `else` as one from `open`. If `path()` returns an `Err`, `try` returns
+it from the function without calling `open` or running the handler.
+
 `use (hold(lock)) { ... }` holds a resource that the block does not read, such as a lock or a scope, in place of
 Java's `finally`: `hold` is your own function that gives an `AutoCloseable`, such as `fn hold(lock: Lock) -> Locked {
 lock.lock(); return Locked(lock) }` with `class Locked(private val lock: Lock) : AutoCloseable { fn close() {
