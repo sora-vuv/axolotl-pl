@@ -172,6 +172,8 @@ class ReflectedClassesTest {
         assertTrue(builders.contains(new JavaClasses.Signature(List.of("java.util.List"), false)));
         assertTrue(builders.contains(new JavaClasses.Signature(List.of("java.lang.String[]"), true)));
         assertEquals(List.of(), classes.signatures("java.util.NoSuchClass", "of"));
+        assertEquals(List.of(), classes.signatures("java.lang.String", "formatted", true));
+        assertEquals(classes.signatures("java.lang.String", "format"), classes.signatures("java.lang.String", "format", true));
     }
 
     @Test

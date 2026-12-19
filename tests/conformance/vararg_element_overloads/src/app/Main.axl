@@ -1,5 +1,9 @@
 package app
 
+import java.util.Collections
+import java.util.List
+import java.util.UUID
+
 // Java sees `String[]`, `Integer[]` and `Long[]`, so overloads that differ in the element type of a `vararg` are apart.
 interface Claims {
     fn claim(name: String, vararg items: String?) -> String
@@ -13,9 +17,64 @@ class Plain : Claims {
     fn claim(name: String, vararg items: Long?) -> String = name + " longs " + items.size()
 }
 
+fn describe(vararg items: Int) -> String = "ints " + items
+fn describe(vararg items: Int?) -> String = "boxed " + items
+
+fn check(x: Int?) {
+    val items = Collections.singletonList(x)
+    println(describe(*Collections.singletonList(x)))
+    println(describe(*items))
+}
+
+fn show(vararg items: String) -> String = "strings " + items
+fn show(vararg items: Object?) -> String = "objects " + items
+
+// The type parameter UUID hides the import only inside wrap.
+@SuppressWarnings("TypeNameShadowing")
+fn wrap<UUID>(value: UUID) -> List<UUID> = List.of(value)
+fn kind(vararg items: Object) -> String = "objects " + items
+fn kind(vararg items: UUID) -> String = "ids " + items.size()
+
+// The local wrapped hides this value even when the type of wrap's result is unknown.
+val wrapped: List<UUID> = List.of()
+
+fn identity<T>(value: T) -> T = value
+val item: UUID = UUID(0L, 1L)
+val ids = List.of(item)
+
+fn checkNames(item: String) {
+    println(kind(*List.of(item)))
+    // The initializer of ids reads the top-level item.
+    println(kind(*ids))
+}
+
 fn main() {
     val claims: Claims = Plain()
     println(claims.claim("a", "x", "y"))
     println(claims.claim("b", 1, 2, 3))
     println(claims.claim("c", 1L))
+    val flags: List<Int?> = List.of(1, 2, 3)
+    println(claims.claim("d", *flags))
+    println(claims.claim("e", *List.of(1L)))
+    val empty: List<Long?> = List.of()
+    println(claims.claim("f", *empty))
+    println(describe(*List.of(1, 2)))
+    check(null)
+    val names: List<String?> = Collections.singletonList(null)
+    println(show(*names))
+
+    // Only the call inside Counter can choose its private overload.
+    val counter = Counter()
+    println(counter.count(*List.of(1, 2)))
+    println(counter.local())
+
+    val wrapped = wrap("a")
+    println(kind(*wrap("b")))
+    println(kind(*wrapped))
+
+    val item = identity("abc")
+    val items = List.of(item)
+    println(kind(*List.of(item)))
+    println(kind(*items))
+    checkNames("local")
 }

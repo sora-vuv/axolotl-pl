@@ -6,6 +6,8 @@ import java.util.HashSet
 import java.util.List
 import java.util.Map
 import java.util.Set
+import java.util.function.Function
+import java.util.function.Predicate
 import org.axl.compiler.JavaClasses
 import org.axl.compiler.JavaClasses.GenericResult
 import org.axl.compiler.JavaClasses.TypeTerm
@@ -28,6 +30,15 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
 
     /** The methods of the class whose properties are being typed: a call without a receiver may be to one. */
     var methods: List<Decl.Function> = List.of()
+
+    /** An inherited method can hide a function of the file even when we do not know the method's result. */
+    var inheritedCall: Predicate<Expr.Call>? = null
+
+    /** When typing a local, a generic function's result may contain type parameters unknown at the call site. */
+    var unboundResult: Predicate<Decl.Function>? = null
+
+    /** In a local scope even an unknown type can hide a value of the file. */
+    var resolveName: Function<Expr.Name, TypeRef?>? = null
 
     /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     var classes: JavaClasses? = null
@@ -60,7 +71,10 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
         is Expr.Binary -> binary(expr)
         is Expr.Elvis -> elvis(expr)
         is Expr.Is -> simple("Boolean", expr.pos)
-        is Expr.Name -> known.get(expr.name) ?: topLevelValue(expr.name)
+        is Expr.Name -> {
+            val resolve = resolveName
+            if (resolve == null) known.get(expr.name) ?: topLevelValue(expr.name) else resolve.apply(expr)
+        }
         is Expr.Call -> if (!expr.typeArgs.isEmpty()) explicitCall(expr) else if (expr.target == null) call(expr) else (siblingCall(expr) ?: member(expr))
         is Expr.Member -> field(expr)
         is Expr.GenericNew -> if (expr.typeArgs.isEmpty()) null else TypeRef(expr.pos, expr.type, expr.typeArgs, false, List.of())
@@ -186,6 +200,11 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
     private fn call(c: Expr.Call) -> TypeRef? {
         // A type of the name wins over a method of the name: `Widget(2)` creates the object.
         val creates = Character.isUpperCase(c.name.charAt(0)) && typeNamed(c.name) != null
+        // javac can prefer an inherited overload to one declared here.
+        val inherited = inheritedCall
+        if (!creates && inherited != null && inherited.test(c)) {
+            return null
+        }
         val own = if (creates) List.of() else methods |> filter { m -> m.name == c.name && Decl.takes(m, c.args.size()) }
         if (!own.isEmpty()) {
             // A type parameter of the method is not a type the property can have.
@@ -198,7 +217,9 @@ class TypeInference(val file: SourceFile, val known: Map<String, TypeRef>, val s
             }
         }
         if (candidates.size() == 1) {
-            return candidates.getFirst().returnType
+            val f = candidates.getFirst()
+            val unbound = unboundResult
+            return if (unbound != null && unbound.test(f)) null else f.returnType
         }
         if (candidates.size() > 1) {
             return null

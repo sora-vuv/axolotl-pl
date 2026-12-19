@@ -6275,3 +6275,54 @@ check passed with 5,856 tests passed and 76 skipped. This includes
 all 47 Gradle plugin functional tests. Maven also passed 23 tests,
 14 invoker projects and the generated archetype project. These totals
 refer to that earlier revision.
+
+## Round 182: choose numeric and list overloads without losing values
+
+A price of `16_777_217` became `16_777_216` when the first overload
+took a Float. The generator wrote a suffix before javac saw the Int
+overload. A call by simple name differed from the qualified call in
+42 of 196 comparisons with Java. In a separate example a list of
+strings picked `Object...` or `String...` according to declaration
+order. An Axolotl interface sent a list of nullable integers to its
+string overload, which failed to compile.
+
+For integer literals in calls by simple name, consider the parameters
+that can take a number at that position. Add a suffix only on
+agreement, taking methods of the class and inherited methods into
+account. A call that relied on the first of two incompatible boxed
+types can now give AXL100. Spell the type with `7L` or `7.0`. The
+check does not eliminate overloads based on the other arguments.
+
+For a spread list with a known element type and matching fixed
+parameters, choose a compatible vararg component. Use the declared
+array type so that a Java method taking `CharSequence...` can write
+a StringBuilder. Keep nullable integers boxed. Java models can
+restrict calls through a class to static methods. The default
+implementation retains the previous behavior for integrations
+without modifier information. The generated public signatures of
+the user's code are unchanged.
+
+Unknown list elements, erased types, different fixed parameters and
+incomparable choices can still depend on declaration order. For
+example, a call with an integer price and a spread list of tags can
+still lose precision with `(Float, Object...)` and `(Int, String...)`.
+An explicit wrapper with one signature avoids that case.
+
+Independent Astra advisers reviewed the changes directly because
+Claude Code was unavailable. The reviews caught signed zero, a
+vararg of arrays, an instance method considered for a static call,
+and unboxing a nullable element of a singleton list. Further
+examples found collisions with inherited methods, including a
+default method called without any varargs, and an inferred list
+using an unrelated name from an outer scope. The advisers approved
+the revisions. The binary fixture needed an explicit non-null
+return annotation on both `boxedFirst` methods to satisfy strict
+Java interop. The last review checked this change and its output.
+
+Gradle regenerated and verified the bootstrap. All 144 compiler
+tests and 52 selected javac tests passed, including the documentation
+examples. The installed CLI matched Java on all 196 numeric cases in
+four call forms, 28 inherited cases and the 30 outputs of the spread
+program, with Java sources and JARs under both null check settings.
+All 77 selected conformance cases passed.
+All 57 selected IntelliJ tests passed. MkDocs built in strict mode.

@@ -173,6 +173,19 @@ a non-null bound (`T : Object`).
 An `Int` fits a `Long` and a `Double` as it is (`val l: Long = n`), but not inside a generic type, where it is a boxed
 `Integer`: `map.merge(k, Long.valueOf(n), Long::sum)` on a `HashMap<String, Long>`.
 
+When overloads take different numeric types, Java chooses the overload for `7` as an `Int`. For example,
+given `value(x: Int)` and `value(x: Float)`, `value(16_777_217)` calls the `Int` overload in either declaration
+order. To pass a different type, write `7L`, `7f` or `7.0`.
+
+For a call by simple name to a function of the same file, an integer literal can take the type of its parameter
+when the overloads that can take a number there agree. For example, `f(7)` works for `fn f(x: Long?)` even
+alongside `fn f(x: String)`. With both `Long?` and `Double?`, write `f(7L)` or `f(7.0)`. Neither box accepts
+an `Int` in Java.
+
+For this conversion the compiler checks each argument separately against overloads that take that many
+arguments. It does not rule out an overload based on the other arguments. Given `save(id: Long?, text: String)`
+and `save(id: Int, active: Boolean)`, write `save(7L, "ok")` to select the first.
+
 A number written `1.5f` is a `Float`; an `Int` or `Long` fits a `Float` and a `Float` fits a
 `Double` as they are, the other way needs `Double.valueOf(d).floatValue()`, `Float.valueOf(f).intValue()` or
 `Math.round(f)`. Java's class `java.lang.Float` is written `Float?`.
@@ -1107,6 +1120,22 @@ Overloads may differ in the element type of the `vararg` (`String`, `Int`, `Long
 `int...` and `long...` do; `Int?` and `Long?` use `Integer...` and `Long...`. A Java caller that passes a null array,
 `f((String[]) null)`, passes no values; a null
 element of a `vararg` that is not `T?` fails on entry.
+
+For example, if an Axolotl interface declares both `claim(name: String, vararg items: String?)` and
+`claim(name: String, vararg items: Int?)`, then `claims.claim("ids", *ids)` uses the second method for a
+`List<Int?>`. This works even for an empty list. The list's declared element type determines the choice
+between these two overloads.
+
+When Java methods have the same fixed parameters and differ only in the type of their varargs, the element
+type of the list can select the overload. With `write(Object...)` and `write(String...)`, `write(*names)` uses
+`String...` for a `List<String>`, even when the list is empty. A `List<Int>` selects `int...` in preference to
+`Integer...`. A `List<Int?>` needs the boxed type. With `Object...` and `CharSequence...`, a list of strings
+becomes a `CharSequence[]`, so the Java method can store a `StringBuilder` in the array.
+
+Give the list an explicit type if the compiler cannot infer it. The compiler may lack the element type for an
+inherited method or a generic factory. For different fixed parameters, fixed parameters declared in separate
+Axolotl files, erased generic types or several equally specific matches, the choice of array can still depend
+on the order of the methods. A helper with a single signature can make the choice explicit.
 
 ### Arrays and buffers
 

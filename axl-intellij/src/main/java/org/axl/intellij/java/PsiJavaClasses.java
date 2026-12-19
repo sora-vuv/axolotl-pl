@@ -130,8 +130,13 @@ public final class PsiJavaClasses implements JavaClasses {
 
     @Override
     public List<Signature> signatures(String qualifiedName, String name) {
-        return answer(signatures, qualifiedName + "#" + name, qualifiedName, cls -> signaturesOf(cls, name),
-                jdk -> jdk.signatures(qualifiedName, name));
+        return signatures(qualifiedName, name, false);
+    }
+
+    @Override
+    public List<Signature> signatures(String qualifiedName, String name, boolean staticOnly) {
+        return answer(signatures, qualifiedName + "#" + name + (staticOnly ? "#static" : ""), qualifiedName,
+                cls -> signaturesOf(cls, name, staticOnly), jdk -> jdk.signatures(qualifiedName, name, staticOnly));
     }
 
     @Override
@@ -326,15 +331,16 @@ public final class PsiJavaClasses implements JavaClasses {
         return shapes;
     }
 
-    private static List<Signature> signaturesOf(PsiClass cls, String name) {
+    private static List<Signature> signaturesOf(PsiClass cls, String name, boolean staticOnly) {
         boolean constructors = name.equals("<init>");
         List<Signature> found = new ArrayList<>();
+        if (constructors && staticOnly) { return List.of(); }
         // A class without a constructor has the default one, public like the class.
         if (constructors && cls.getConstructors().length == 0 && !cls.isInterface() && !cls.isEnum() && cls.hasModifierProperty(PsiModifier.PUBLIC)) {
             found.add(new Signature(List.of(), false, false));
         }
         for (PsiMethod method : constructors ? Arrays.asList(cls.getConstructors()) : members(cls, name)) {
-            if (method.hasModifierProperty(PsiModifier.PUBLIC)) {
+            if (method.hasModifierProperty(PsiModifier.PUBLIC) && (!staticOnly || method.hasModifierProperty(PsiModifier.STATIC))) {
                 List<String> parameters = Arrays.stream(method.getParameterList().getParameters())
                         .map(p -> erased(p.getType(), method)).toList();
                 found.add(new Signature(parameters, method.isVarArgs(), !constructors && PsiTypes.voidType().equals(method.getReturnType())));

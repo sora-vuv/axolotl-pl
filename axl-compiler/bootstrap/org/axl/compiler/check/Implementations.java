@@ -927,6 +927,13 @@ import org.axl.compiler.ast.TypeRef;
         final var target = Libraries.classNamed(requiredFile, resolver.classes(), required.name());
         return library != null && target != null && javaSubtype(resolver.classes(), library.name(), target.name(), depth);
     }
+    /** Whether a reference of one Java class or interface can be passed to another, both named canonically. */
+    public static boolean javaSubtype(JavaClasses classes, String name, String target) {
+        Nulls.param(classes, "classes");
+        Nulls.param(name, "name");
+        Nulls.param(target, "target");
+        return target.equals("java.lang.Object") || javaSubtype(classes, name, target, 0);
+    }
     private static boolean javaSubtype(JavaClasses classes, String name, String target, int depth) {
         if (name.equals(target)) {
             return true;

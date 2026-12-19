@@ -121,9 +121,14 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
 
     @Override
     public synchronized List<Signature> signatures(String qualifiedName, String name) {
-        String key = qualifiedName + "#" + name;
+        return signatures(qualifiedName, name, false);
+    }
+
+    @Override
+    public synchronized List<Signature> signatures(String qualifiedName, String name, boolean staticOnly) {
+        String key = qualifiedName + "#" + name + (staticOnly ? "#static" : "");
         if (!signatures.containsKey(key)) {
-            signatures.put(key, readSignatures(qualifiedName, name));
+            signatures.put(key, readSignatures(qualifiedName, name, staticOnly));
         }
         return signatures.get(key);
     }
@@ -324,7 +329,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         }
     }
 
-    private List<Signature> readSignatures(String qualifiedName, String name) {
+    private List<Signature> readSignatures(String qualifiedName, String name, boolean staticOnly) {
         try {
             TypeElement type = typeNamed(qualifiedName);
             if (type == null) {
@@ -335,6 +340,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             List<Signature> found = new ArrayList<>();
             for (Element member : members) {
                 if (member instanceof ExecutableElement executable && member.getModifiers().contains(Modifier.PUBLIC)
+                        && (!staticOnly || member.getModifiers().contains(Modifier.STATIC))
                         && (constructors ? member.getKind() == ElementKind.CONSTRUCTOR
                                 : member.getKind() == ElementKind.METHOD && member.getSimpleName().contentEquals(name))) {
                     List<String> parameters = executable.getParameters().stream().map(p -> erased(p.asType())).toList();

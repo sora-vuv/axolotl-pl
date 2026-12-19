@@ -3774,23 +3774,94 @@ class Generator(
     private fn holdsList(param: String) -> Boolean =
         !param.contains(".") || LIST_SUPERTYPES.contains(param) || param.startsWith("java.util.")
 
-    /** `f(5)` for `fn f(x: Long?)`: Java boxes the 5 as an Integer, which is no Long; so for the values of `vararg x: Long?`. */
+    /**
+     * `f(5)` for `fn f(x: Long?)` needs `5L` for Java to box a Long. Keep the written target for
+     * primitives too, as in `-0f` for a Float. Where overloads disagree, leave the literal to javac.
+     */
     private fn widenedArgs(c: Expr.Call) -> List<Expr> {
-        for (decl in file.decls) {
-            if (decl is Decl.Function && decl.name == c.name && Decl.takes(decl, c.args.size()) && !c.spread) {
-                val params = decl.params
-                val args = ArrayList<Expr>()
-                var i = 0
-                while (i < c.args.size()) {
-                    val values = decl.vararg && i >= params.size() - 1
-                    val target = if (values) Decl.elementType(params.getLast()) else params.get(i).type
-                    args.add(widened(c.args.get(i), target))
-                    i += 1
+        if (c.spread || c.args.isEmpty() || !declaredFunctions.contains(c.name)) {
+            return c.args
+        }
+        val functions = functionsOf(file, c.name, c.args.size())
+        if (functions.isEmpty()) {
+            return c.args
+        }
+        val args = ArrayList<Expr>()
+        var i = 0
+        while (i < c.args.size()) {
+            val arg = c.args.get(i)
+            val next = widened(arg, literalTarget(functions, i))
+            args.add(if (next !== arg && mayCallMethod(c, i)) arg else next)
+            i += 1
+        }
+        return args
+    }
+
+    /** A method of the class can hide a function of the file. The file's own class can inherit overloads too. */
+    private fn mayCallMethod(c: Expr.Call, index: Int) -> Boolean {
+        val arity = c.args.size()
+        val owner = typeOfFile()
+        val supertypes = currentClass?.supertypes ?: currentSupertypes
+        return (currentMethods |> anyMatch { m -> m.name == c.name && Decl.takes(m, arity) }) ||
+            (overridden.methods |> anyMatch { m -> m.method.name == c.name && Decl.takes(m.method, arity) }) ||
+            (supertypes |> anyMatch { t -> inheritsNumericMethod(t, c, index) }) ||
+            (owner != null && (supertypesOf(owner) |> anyMatch { t -> inheritsNumericMethod(t, c, index) }))
+    }
+
+    /** An inherited `f(String)` cannot take the number, with or without a suffix. */
+    private fn inheritsNumericMethod(supertype: TypeRef, c: Expr.Call, index: Int) -> Boolean {
+        val library = Libraries.classNamed(file, options.classes, supertype.name)
+        if (library == null) {
+            return false
+        }
+        val arity = c.args.size()
+        for (s in options.classes.signatures(library.name, c.name)) {
+            val params = s.parameters
+            if (arity == params.size() || (s.varargs && arity >= params.size() - 1)) {
+                // One argument of String[]... is a String[] at every arity.
+                val values = s.varargs && index >= params.size() - 1
+                val param = if (values) params.getLast() else params.get(index)
+                val type = if (values && param.endsWith("[]")) param.substring(0, param.length() - 2) else param
+                if (mayTakeNumber(type)) {
+                    return true
                 }
-                return args
             }
         }
-        return c.args
+        return false
+    }
+
+    /** A number can box into one of these classes. Leave type variables, interfaces and unknown types to javac. */
+    private fn mayTakeNumber(name: String) -> Boolean {
+        if (name.endsWith("[]") || name == "boolean" || name == "char" || name == "short" || name == "byte") {
+            return false
+        }
+        if (!name.contains(".") || name == "java.lang.Object" || name == "java.lang.Number" ||
+                name == "java.lang.Integer" || name == "java.lang.Long" || name == "java.lang.Float" || name == "java.lang.Double") {
+            return true
+        }
+        val shape = options.classes.shape(name)
+        return shape == null || shape.isInterface
+    }
+
+    /** The common parameter type for an integer literal in this position, including each value of a `vararg`. */
+    private fn literalTarget(functions: List<Decl.Function>, index: Int) -> TypeRef? {
+        var agreed: TypeRef? = null
+        for (f in functions) {
+            val values = f.vararg && index >= f.params.size() - 1
+            val type = if (values) Decl.elementType(f.params.getLast()) else f.params.get(index).type
+            if (type == null) {
+                return null
+            }
+            // In particular, an overload taking text cannot take the literal with or without a suffix.
+            if (type.name == "String" || type.name == "Boolean" || NARROW_NUMBERS.containsKey(type.name)) {
+                continue
+            }
+            if (agreed != null && !sameRef(agreed, type)) {
+                return null
+            }
+            agreed = type
+        }
+        return agreed
     }
 
     private fn binaryCode(b: Expr.Binary, inLambda: Boolean) -> String {

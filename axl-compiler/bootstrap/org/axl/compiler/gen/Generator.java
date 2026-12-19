@@ -3645,23 +3645,91 @@ import org.axl.compiler.check.Whens;
     private boolean holdsList(String param) {
         return !param.contains(".") || LIST_SUPERTYPES.contains(param) || param.startsWith("java.util.");
     }
-    /** `f(5)` for `fn f(x: Long?)`: Java boxes the 5 as an Integer, which is no Long; so for the values of `vararg x: Long?`. */
+    /**
+     * `f(5)` for `fn f(x: Long?)` needs `5L` for Java to box a Long. Keep the written target for
+     * primitives too, as in `-0f` for a Float. Where overloads disagree, leave the literal to javac.
+     */
     private List<Expr> widenedArgs(Expr.Call c) {
-        for (final var decl : file.decls()) {
-            if (decl instanceof Decl.Function decl$1 && decl$1.name().equals(c.name()) && Decl.takes(decl$1, c.args().size()) && !c.spread()) {
-                final var params = decl$1.params();
-                final var args = new ArrayList<Expr>();
-                var i = 0;
-                while (i < c.args().size()) {
-                    final var values = decl$1.vararg() && i >= params.size() - 1;
-                    final var target = (values ? Nulls.box(Decl.elementType(params.getLast())) : params.get(i).type());
-                    args.add(widened(c.args().get(i), target));
-                    i += 1;
+        if (c.spread() || c.args().isEmpty() || !declaredFunctions.contains(c.name())) {
+            return c.args();
+        }
+        final var functions = functionsOf(file, c.name(), c.args().size());
+        if (functions.isEmpty()) {
+            return c.args();
+        }
+        final var args = new ArrayList<Expr>();
+        var i = 0;
+        while (i < c.args().size()) {
+            final var arg = c.args().get(i);
+            final var next = widened(arg, literalTarget(functions, i));
+            args.add((!Nulls.identical(next, arg) && mayCallMethod(c, i) ? arg : next));
+            i += 1;
+        }
+        return args;
+    }
+    /** A method of the class can hide a function of the file. The file's own class can inherit overloads too. */
+    private boolean mayCallMethod(Expr.Call c, int index) {
+        final var arity = c.args().size();
+        final var owner = typeOfFile();
+        final var supertypes = Nulls.or(Nulls.map(currentClass, $n1 -> $n1.supertypes()), () -> currentSupertypes);
+        return (currentMethods.stream().anyMatch(m -> m.name().equals(c.name()) && Decl.takes(m, arity))) ||
+                (overridden.methods().stream().anyMatch(m -> m.method().name().equals(c.name()) && Decl.takes(m.method(), arity))) ||
+                (supertypes.stream().anyMatch(t -> inheritsNumericMethod(t, c, index))) ||
+                (owner != null && (supertypesOf(owner).stream().anyMatch(t -> inheritsNumericMethod(t, c, index))));
+    }
+    /** An inherited `f(String)` cannot take the number, with or without a suffix. */
+    private boolean inheritsNumericMethod(TypeRef supertype, Expr.Call c, int index) {
+        final var library = Libraries.classNamed(file, options.classes(), supertype.name());
+        if (library == null) {
+            return false;
+        }
+        final var arity = c.args().size();
+        for (final var s : options.classes().signatures(library.name(), c.name())) {
+            final var params = s.parameters();
+            if (arity == params.size() || (s.varargs() && arity >= params.size() - 1)) {
+                final var values = s.varargs() && index >= params.size() - 1;
+                final var param = (values ? params.getLast() : params.get(index));
+                final var type = (values && param.endsWith("[]") ? param.substring(0, param.length() - 2) : param);
+                if (mayTakeNumber(type)) {
+                    return true;
                 }
-                return args;
             }
         }
-        return c.args();
+        return false;
+    }
+    /** A number can box into one of these classes. Leave type variables, interfaces and unknown types to javac. */
+    private boolean mayTakeNumber(String name) {
+        if (name.endsWith("[]") || name.equals("boolean") || name.equals("char") || name.equals("short") || name.equals("byte")) {
+            return false;
+        }
+        if (!name.contains(".") || name.equals("java.lang.Object") || name.equals("java.lang.Number") ||
+                name.equals("java.lang.Integer") ||
+                name.equals("java.lang.Long") ||
+                name.equals("java.lang.Float") ||
+                name.equals("java.lang.Double")) {
+            return true;
+        }
+        final var shape = options.classes().shape(name);
+        return shape == null || shape.isInterface();
+    }
+    /** The common parameter type for an integer literal in this position, including each value of a `vararg`. */
+    private @Nullable TypeRef literalTarget(List<Decl.Function> functions, int index) {
+        @Nullable TypeRef agreed = null;
+        for (final var f : functions) {
+            final var values = f.vararg() && index >= f.params().size() - 1;
+            final var type = (values ? Decl.elementType(f.params().getLast()) : f.params().get(index).type());
+            if (type == null) {
+                return null;
+            }
+            if (java.util.Objects.equals(type.name(), "String") || java.util.Objects.equals(type.name(), "Boolean") || NARROW_NUMBERS.containsKey(type.name())) {
+                continue;
+            }
+            if (agreed != null && !sameRef(agreed, type)) {
+                return null;
+            }
+            agreed = type;
+        }
+        return agreed;
     }
     private String binaryCode(Expr.Binary b, boolean inLambda) {
         if (comparesValues(b)) {

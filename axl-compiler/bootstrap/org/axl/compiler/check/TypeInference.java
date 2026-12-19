@@ -7,6 +7,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import org.axl.compiler.JavaClasses;
 import org.axl.compiler.JavaClasses.GenericResult;
 import org.axl.compiler.JavaClasses.TypeTerm;
@@ -31,6 +33,12 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     public final HashSet<String> inProgress;
     /** The methods of the class whose properties are being typed: a call without a receiver may be to one. */
     public List<Decl.Function> methods;
+    /** An inherited method can hide a function of the file even when we do not know the method's result. */
+    public @Nullable Predicate<Expr.Call> inheritedCall;
+    /** When typing a local, a generic function's result may contain type parameters unknown at the call site. */
+    public @Nullable Predicate<Decl.Function> unboundResult;
+    /** In a local scope even an unknown type can hide a value of the file. */
+    public @Nullable Function<Expr.Name, @Nullable TypeRef> resolveName;
     /** The classes of the classpath, whose methods may tell a primitive result; null where only the build counts. */
     public @Nullable JavaClasses classes;
     /** The classes of the classpath that tell whether a class created by its name, `ArrayList()`, has type parameters. */
@@ -46,6 +54,9 @@ import static org.axl.compiler.check.Implementations.typeNamed;
         this.siblings = siblings;
         this.inProgress = new HashSet<String>();
         this.methods = List.of();
+        this.inheritedCall = null;
+        this.unboundResult = null;
+        this.resolveName = null;
         this.classes = null;
         this.creations = null;
         this.operators = 0;
@@ -87,7 +98,8 @@ import static org.axl.compiler.check.Implementations.typeNamed;
                 return simple("Boolean", expr$6.pos());
             }
             case Expr.Name expr$7 -> {
-                return Nulls.or(known.get(expr$7.name()), () -> topLevelValue(expr$7.name()));
+                final var resolve = resolveName;
+                return (resolve == null ? Nulls.<@Nullable TypeRef>or(known.get(expr$7.name()), () -> topLevelValue(expr$7.name())) : resolve.apply(expr$7));
             }
             case Expr.Call expr$8 -> {
                 return (!expr$8.typeArgs().isEmpty() ? explicitCall(expr$8) : (expr$8.target() == null ? call(expr$8) : Nulls.<@Nullable TypeRef>or(siblingCall(expr$8), () -> member(expr$8))));
@@ -227,6 +239,10 @@ import static org.axl.compiler.check.Implementations.typeNamed;
     }
     private @Nullable TypeRef call(Expr.Call c) {
         final var creates = Character.isUpperCase(c.name().charAt(0)) && typeNamed(c.name()) != null;
+        final var inherited = inheritedCall;
+        if (!creates && inherited != null && inherited.test(c)) {
+            return null;
+        }
         final java.util.List<Decl.Function> own = (creates ? List.of() : methods.stream().filter(m -> m.name().equals(c.name()) && Decl.takes(m, c.args().size())).toList());
         if (!own.isEmpty()) {
             return (own.size() == 1 && own.getFirst().typeParams().isEmpty() ? own.getFirst().returnType() : null);
@@ -238,7 +254,9 @@ import static org.axl.compiler.check.Implementations.typeNamed;
             }
         }
         if (candidates.size() == 1) {
-            return candidates.getFirst().returnType();
+            final var f = candidates.getFirst();
+            final var unbound = unboundResult;
+            return (unbound != null && unbound.test(f) ? null : f.returnType());
         }
         if (candidates.size() > 1) {
             return null;

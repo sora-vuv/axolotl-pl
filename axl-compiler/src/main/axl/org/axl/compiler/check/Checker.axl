@@ -8,6 +8,7 @@ import java.util.IdentityHashMap
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
 import java.util.List
+import java.util.Locale
 import java.util.Map
 import java.util.Set
 import java.util.regex.Pattern
@@ -144,7 +145,8 @@ private data class Callee(
     val typeParams: List<String>,
     val file: SourceFile,
     /** What the type of the value a method is called on gives its type's type parameters: {@code T} is {@code Int} for a {@code Parser<Int>}. */
-    val bindings: Map<String, TypeRef>
+    val bindings: Map<String, TypeRef>,
+    val isPrivate: Boolean
 )
 
 /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
@@ -1284,6 +1286,54 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return inner is Expr.Name && inner.name == "this"
     }
 
+    /**
+     * Infer a list in a call just as when it is stored in a local. Inferring arbitrary Java factory results
+     * can erase the argument's nullability. A singleton list keeps it, so a list of {@code Int?} values
+     * must not select {@code int...} and unbox null.
+     */
+    private fn inferredType(value: Expr) -> TypeRef? {
+        val inference = TypeInference(file, knownTypes(true), siblings)
+        inference.creations = classes
+        inference.methods = currentMethods
+        // A type parameter in wrap<Date>'s List<Date> is local to wrap, even when this file imports Date.
+        inference.unboundResult = { f ->
+            val result = f.returnType
+            return result != null && !f.typeParams.isEmpty() && mentions(result, Set.copyOf(f.typeParams |> map { p -> p.name }))
+        }
+        // A name can occur inside List.of(item) just as it can be the list itself. An unknown local
+        // still hides an outer declaration. Read an inferred top-level value in the scope of its file.
+        inference.resolveName = { name ->
+            val symbol = scope.lookup(name.name)
+            if (symbol == null) { return null }
+            if (symbol.kind == Kind.TOP_LEVEL && symbol.type == null) {
+                val top = TypeInference(file, Map.of(), siblings)
+                top.creations = classes
+                top.unboundResult = inference.unboundResult
+                return top.of(name)
+            }
+            return symbol.type ?: inferred.get(symbol.pos)
+        }
+        val parents = currentClass?.supertypes ?: currentSupertypes
+        if (!parents.isEmpty()) {
+            inference.inheritedCall = { c ->
+                val arity = c.args.size()
+                return (Implementations.overridable(file, siblings, parents).methods |> anyMatch { m ->
+                    m.method.name == c.name && Decl.takes(m.method, arity) }) ||
+                    (inheritedSignatures(parents, c.name, HashSet<String>()) |> anyMatch { s ->
+                        s.parameters.size() == arity || (s.varargs && arity >= s.parameters.size() - 1) })
+            }
+        }
+        val type = inference.of(value)
+        if (type != null || value !is Expr.Call || value.name != "singletonList" || value.args.size() != 1 ||
+                !value.typeArgs.isEmpty()) {
+            return type
+        }
+        val owner = classReceiver(value.target)
+        if (owner == null || !"java.util.Collections".equals(className(file, owner))) { return null }
+        val element = inference.of(value.args.getFirst())
+        return if (element == null) null else TypeRef(value.pos, "java.util.List", List.of(element), false, List.of())
+    }
+
     private fn local(stmt: Stmt.Local) {
         val init = unparenthesized(stmt.init)
         if ((init is Expr.Lambda || isNull(init) || buildsResult(init)) && stmt.type == null) {
@@ -1307,9 +1357,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         val kind = if (stmt.mutable) Kind.MUTABLE_LOCAL else Kind.LOCAL
         if (type == null) {
-            val inference = TypeInference(file, knownTypes(true), siblings)
-            inference.creations = classes
-            val told = inference.of(init)
+            val told = inferredType(init)
             if (told != null) {
                 inferred.put(stmt.namePos, told)
             }
@@ -2296,23 +2344,28 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val list = c.args.getLast()
         val callees = callees(c)
         val index = c.args.size() - 1
-        val fitting = callees |> filter { k -> k.vararg && k.params.size() - 1 == index }
+        val matching = callees |> filter { k -> k.vararg && k.params.size() - 1 == index }
+        // An inaccessible primitive overload could pass one int[] to a public Object... method.
+        // Leave an entirely private call to javac for its access diagnostic.
+        val visible = matching |> filter { k -> !k.isPrivate || k.file == file }
+        val fitting = if (visible.isEmpty()) matching else visible
         val signatures = if (callees.isEmpty()) librarySignatures(c) else List.of()
         val javaFitting = signatures |> filter { s -> s.varargs && s.parameters.size() - 1 == index }
         if (!fitting.isEmpty()) {
+            val selected = if (fitting.size() > 1) buildSpreadElement(list, fitting) else null
             val callee = fitting.getFirst()
             val element = Decl.elementType(callee.params.getLast())
-            spreads.put(list, if (!element.nullable && PRIMITIVE_ELEMENTS.contains(element.name)) element.name
+            spreads.put(list, if (selected != null) JAVA_PRIMITIVES.getOrDefault(selected, selected)
+                else if (!element.nullable && PRIMITIVE_ELEMENTS.contains(element.name)) element.name
                 else if (!element.args.isEmpty() || callee.typeParams.contains(element.name)) ""
                 else witness(className(callee.file, element.name)))
         } else if (!javaFitting.isEmpty()) {
-            val array = javaFitting.getFirst().parameters.getLast()
-            val name = array.substring(0, array.length() - 2)
+            val name = javaSpreadElement(list, javaFitting)
             val element = JAVA_PRIMITIVES.getOrDefault(name, "")
             if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
                 spreads.put(list, if (element.isEmpty()) witness(name) else element)
             } else {
-                error(list.pos, ErrorCode.SYNTAX, "`" + c.name + "` takes `" + array.replace("[]", "...") + "`, which no list " +
+                error(list.pos, ErrorCode.SYNTAX, "`" + c.name + "` takes `" + name + "...`, which no list " +
                     "becomes; pass the values one by one")
             }
         } else if ((callees |> anyMatch { k -> k.vararg }) || (signatures |> anyMatch { s -> s.varargs })) {
@@ -2326,6 +2379,87 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 c.name + "(...)` calls is not known here; give the value it is called on a type")
         }
     }
+
+    private fn fixedSpreadTypes(k: Callee) -> List<TypeRef?> =
+        k.params.subList(0, k.params.size() - 1) |> map { p -> p.type }
+
+    /** Compare the declared prefixes before erasure. Different files may import different types by the same name. */
+    private fn buildSpreadElement(list: Expr, fitting: List<Callee>) -> String? {
+        val element = spreadListElement(list)
+        if (element == null) { return null }
+        val first = fitting.getFirst()
+        val fixed = fixedSpreadTypes(first)
+        val names = ArrayList<String>()
+        for (k in fitting) {
+            if (!fixed.isEmpty() && (k.file != first.file || !sameTypes(fixed, fixedSpreadTypes(k)))) { return null }
+            val param = Decl.elementType(k.params.getLast())
+            if (!k.typeParams.isEmpty() || !param.args.isEmpty()) { return null }
+            val name = if (!param.nullable && PRIMITIVE_ELEMENTS.contains(param.name)) param.name.toLowerCase(Locale.ROOT)
+                else className(k.file, BOXES.getOrDefault(param.name, param.name))
+            if (name == null || !simpleSpreadType(name)) { return null }
+            if (!element.nullable || param.nullable) { names.add(name) }
+        }
+        return preferredSpreadElement(element, names)
+    }
+
+    private fn javaSpreadElement(list: Expr, fitting: List<JavaClasses.Signature>) -> String {
+        val params = fitting.getFirst().parameters
+        val array = params.getLast()
+        val first = array.substring(0, array.length() - 2)
+        if (fitting.size() == 1) { return first }
+        val fixed = params.subList(0, params.size() - 1)
+        if (fitting |> anyMatch { s -> !fixed.equals(s.parameters.subList(0, fixed.size())) }) { return first }
+
+        val element = spreadListElement(list)
+        if (element == null) { return first }
+        val names = fitting |> map { s -> s.parameters.getLast() } |> map { a -> a.substring(0, a.length() - 2) } |> distinct
+        // Erased signatures can hide different type arguments, including on the fixed parameters.
+        if ((fixed |> anyMatch { p -> !simpleSpreadType(p) }) || (names |> anyMatch { n -> !simpleSpreadType(n) })) {
+            return first
+        }
+        return preferredSpreadElement(element, names) ?: first
+    }
+
+    private fn spreadListElement(list: Expr) -> TypeRef? {
+        val type = inferredType(unparenthesized(list))
+        if (type == null || type.args.size() != 1) { return null }
+        val simple = type.name.substring(type.name.lastIndexOf('.') + 1)
+        if (!COLLECTION_TYPES.contains(simple)) { return null }
+        // The argument of another package's List<T> need not be its element type.
+        val owner = className(file, type.name)
+        if (owner != null && owner != "java.util." + simple) { return null }
+        val element = type.args.getFirst()
+        // A type parameter can hide an imported class of the same name.
+        val f = current
+        if (enclosingTypeParams.contains(element.name) || (f != null && (f.typeParams |> anyMatch { p -> p.name == element.name }))) {
+            return null
+        }
+        return element
+    }
+
+    /**
+     * When overloads differ only in their varargs, use the list's element type, even for an empty list.
+     * Make the array of the selected parameter's type. A method taking {@code CharSequence...} can store
+     * a StringBuilder even when given only strings.
+     */
+    private fn preferredSpreadElement(element: TypeRef, names: List<String>) -> String? {
+        if (!element.nullable && PRIMITIVE_ELEMENTS.contains(element.name)) {
+            for (name in names) {
+                if (element.name == JAVA_PRIMITIVES.get(name)) { return name }
+            }
+        }
+        val boxed = className(file, BOXES.getOrDefault(element.name, element.name))
+        if (boxed == null) { return null }
+        if (names.contains(boxed)) { return boxed }
+        if (classes.shape(boxed) == null) { return null }
+        val refs = names |> filter { n -> !JAVA_PRIMITIVES.containsKey(n) }
+        val applicable = refs |> filter { n -> Implementations.javaSubtype(classes, boxed, n) }
+        val best = applicable |> filter { n -> applicable |> allMatch { other -> Implementations.javaSubtype(classes, n, other) } }
+        return if (best.size() == 1) best.getFirst() else null
+    }
+
+    private fn simpleSpreadType(name: String) -> Boolean =
+        JAVA_PRIMITIVES.containsKey(name) || (!name.endsWith("[]") && !witness(name).isEmpty())
 
     /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
     private fn className(declaring: SourceFile, name: String) -> String? {
@@ -2352,7 +2486,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val typeName = if (target == null || c.safe) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
         val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
         val found: List<JavaClasses.Signature> = if (own) inheritedSignatures(currentSupertypes, c.name, HashSet<String>())
-            else if (library == null) List.of() else classes.signatures(library.name, c.name)
+            else if (library == null) List.of() else classes.signatures(library.name, c.name, classReceiver(target) != null)
         return found |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs && c.args.size() >= s.parameters.size() - 1) }
     }
 
@@ -2379,13 +2513,22 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return result
     }
 
+    /** A class named directly, as opposed to a value or the result of a call. */
+    private fn classReceiver(target: Expr?) -> String? {
+        val path = if (target == null) null else Expr.pathName(target)
+        return if (path == null || receiverSymbol(path) != null) null else path
+    }
+
+    private fn receiverSymbol(path: String) -> Symbol? =
+        scope.lookup(if (path.contains(".")) path.substring(0, path.indexOf('.')) else path)
+
     /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */
     private fn libraryClass(target: Expr) -> String? {
         val path = Expr.pathName(target)
         if (path == null) {
             return null
         }
-        val symbol = scope.lookup(if (path.contains(".")) path.substring(0, path.indexOf('.')) else path)
+        val symbol = receiverSymbol(path)
         val written = symbol?.type
         return if (symbol == null) path else if (path.contains(".")) null else written?.name
     }
@@ -2496,11 +2639,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val names = type.typeParams |> map { p -> p.name }
             val result = ArrayList<Callee>()
             if (type.fields.size() == arity) {
-                result.add(Callee(type.fields, false, names, found.file, Map.of()))
+                result.add(Callee(type.fields, false, names, found.file, Map.of(), false))
             }
             for (k in type.constructors) {
                 if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
-                    result.add(Callee(k.params, k.vararg, names, found.file, Map.of()))
+                    result.add(Callee(k.params, k.vararg, names, found.file, Map.of(), k.isPrivate))
                 }
             }
             return result
@@ -2512,11 +2655,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val result = ArrayList<Callee>()
         if (type.parameters.size() == arity) {
             result.add(Callee(type.parameters |> map { p -> Expr.Param(p.namePos, p.name, p.type, List.of()) }, false, names,
-                found.file, Map.of()))
+                found.file, Map.of(), type.privateConstructor))
         }
         for (k in type.constructors) {
             if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
-                result.add(Callee(k.params, k.vararg, names, found.file, Map.of()))
+                result.add(Callee(k.params, k.vararg, names, found.file, Map.of(), k.isPrivate))
             }
         }
         return result
@@ -2567,17 +2710,18 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val outer = typeParamsOf(found.decl)
             val bound = receiverBindings(outer, written)
             val result = ArrayList<Callee>(functionsNamed(methods, c) |> map { f ->
-                Callee(f.params, f.vararg, typeParamNames(f, outer), found.file, methodBindings(f, c, bound)) })
+                Callee(f.params, f.vararg, typeParamNames(f, outer), found.file, methodBindings(f, c, bound), f.isPrivate) })
             if (type is Decl.DataClass && arity == 1) {
                 for (field in type.fields) {
                     if (Decl.witherName(field.name) == c.name) {
-                        result.add(Callee(List.of(field), false, outer, found.file, bound))
+                        result.add(Callee(List.of(field), false, outer, found.file, bound, false))
                     }
                 }
             }
             return result
         }
-        return calledFunctions(c) |> map { f -> Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of())) }
+        return calledFunctions(c) |> map { f ->
+            Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of()), f.isPrivate) }
     }
 
     /** Written method arguments precede value inference and do not consume receiver parameters. */
@@ -3371,7 +3515,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             val built = constructors(Implementations.typeNamed(file, siblings, e.type), e.args.size())
             val named = TypeRef(e.pos, e.type, e.typeArgs, false, List.of())
             typeLambdaArguments(e.args, built |> map { k ->
-                Callee(k.params, k.vararg, k.typeParams, k.file, receiverBindings(k.typeParams, named)) })
+                Callee(k.params, k.vararg, k.typeParams, k.file, receiverBindings(k.typeParams, named), k.isPrivate) })
         }
         exprs(e.args)
         newLabels(e)

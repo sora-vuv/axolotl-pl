@@ -117,6 +117,14 @@ public interface JavaClasses {
     }
 
     /**
+     * As {@link #signatures(String, String)}, restricting a call through a class name to static methods when
+     * {@code staticOnly} is true. Models without modifier information keep the original set of candidates.
+     */
+    default List<Signature> signatures(String qualifiedName, String name, boolean staticOnly) {
+        return signatures(qualifiedName, name);
+    }
+
+    /**
      * The fully qualified Java type of the parameter at index of a single method with that name
      * and arity, for an assignment that needs the invocation's target type. Null if the method
      * or an accessible concrete parameter type cannot be established.

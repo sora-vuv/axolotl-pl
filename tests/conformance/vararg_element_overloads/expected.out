@@ -1,3 +1,18 @@
 a strings 2
 b ints 3
 c longs 1
+d ints 3
+e longs 1
+f longs 0
+ints [1, 2]
+boxed [null]
+boxed [null]
+objects [null]
+objects 2
+ints 2
+objects [b]
+objects [a]
+objects [abc]
+objects [abc]
+objects [local]
+ids 1

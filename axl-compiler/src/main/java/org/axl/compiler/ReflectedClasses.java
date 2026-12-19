@@ -117,6 +117,11 @@ public final class ReflectedClasses implements JavaClasses {
 
     @Override
     public List<Signature> signatures(String qualifiedName, String name) {
+        return signatures(qualifiedName, name, false);
+    }
+
+    @Override
+    public List<Signature> signatures(String qualifiedName, String name, boolean staticOnly) {
         List<Signature> signatures = new ArrayList<>();
         Class<?> type = load(qualifiedName);
         if (type == null) {
@@ -125,10 +130,11 @@ public final class ReflectedClasses implements JavaClasses {
         try {
             List<Executable> executables = new ArrayList<>();
             if (name.equals("<init>")) {
+                if (staticOnly) { return List.of(); }
                 executables.addAll(List.of(type.getConstructors()));
             } else {
                 for (Method method : type.getMethods()) {
-                    if (method.getName().equals(name)) {
+                    if (method.getName().equals(name) && (!staticOnly || Modifier.isStatic(method.getModifiers()))) {
                         executables.add(method);
                     }
                 }

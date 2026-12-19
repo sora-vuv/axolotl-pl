@@ -9,6 +9,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -1195,6 +1196,54 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var inner = unparenthesized(e);
         return inner instanceof Expr.Name inner$1 && inner$1.name().equals("this");
     }
+    /**
+     * Infer a list in a call just as when it is stored in a local. Inferring arbitrary Java factory results
+     * can erase the argument's nullability. A singleton list keeps it, so a list of {@code Int?} values
+     * must not select {@code int...} and unbox null.
+     */
+    private @Nullable TypeRef inferredType(Expr value) {
+        final var inference = new TypeInference(file, knownTypes(true), siblings);
+        inference.creations = classes;
+        inference.methods = currentMethods;
+        inference.unboundResult = f -> {
+            final var result = f.returnType();
+            return result != null && !f.typeParams().isEmpty() && mentions(result, Set.copyOf(Nulls.stream(f.typeParams()).map(Nulls.nonNull(p -> p.name())).toList()));
+        };
+        inference.resolveName = name -> {
+            final var symbol = scope.lookup(name.name());
+            if (symbol == null) {
+                return null;
+            }
+            if (symbol.kind() == Kind.TOP_LEVEL && symbol.type() == null) {
+                final var top = new TypeInference(file, Map.of(), siblings);
+                top.creations = classes;
+                top.unboundResult = inference.unboundResult;
+                return top.of(name);
+            }
+            return Nulls.or(symbol.type(), () -> inferred.get(symbol.pos()));
+        };
+        final var parents = Nulls.or(Nulls.map(currentClass, $n1 -> $n1.supertypes()), () -> currentSupertypes);
+        if (!parents.isEmpty()) {
+            inference.inheritedCall = c -> {
+                final var arity = c.args().size();
+                return (Implementations.overridable(file, siblings, parents).methods().stream().anyMatch(m ->
+                        m.method().name().equals(c.name()) && Decl.takes(m.method(), arity))) ||
+                        (inheritedSignatures(parents, c.name(), new HashSet<String>()).stream().anyMatch(s ->
+                        s.parameters().size() == arity || (s.varargs() && arity >= s.parameters().size() - 1)));
+            };
+        }
+        final var type = inference.of(value);
+        if (type != null || !(value instanceof Expr.Call value$1) || !value$1.name().equals("singletonList") || value$1.args().size() != 1 ||
+                !value$1.typeArgs().isEmpty()) {
+            return type;
+        }
+        final var owner = classReceiver(value$1.target());
+        if (owner == null || !"java.util.Collections".equals(className(file, owner))) {
+            return null;
+        }
+        final var element = inference.of(value$1.args().getFirst());
+        return (element == null ? null : new TypeRef(value$1.pos(), "java.util.List", List.of(element), false, List.of()));
+    }
     private void local(Stmt.Local stmt) {
         final var init = unparenthesized(stmt.init());
         if ((init instanceof Expr.Lambda init$1 || isNull(init) || buildsResult(init)) && stmt.type() == null) {
@@ -1224,9 +1273,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var kind = (stmt.mutable() ? Kind.MUTABLE_LOCAL : Kind.LOCAL);
         if (type == null) {
-            final var inference = new TypeInference(file, knownTypes(true), siblings);
-            inference.creations = classes;
-            final var told = inference.of(init);
+            final var told = inferredType(init);
             if (told != null) {
                 inferred.put(stmt.namePos(), told);
             }
@@ -2231,23 +2278,26 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var list = c.args().getLast();
         final var callees = callees(c);
         final var index = c.args().size() - 1;
-        final var fitting = callees.stream().filter(k -> k.vararg() && k.params().size() - 1 == index).toList();
+        final var matching = callees.stream().filter(k -> k.vararg() && k.params().size() - 1 == index).toList();
+        final var visible = matching.stream().filter(k -> !k.isPrivate() || k.file().equals(file)).toList();
+        final var fitting = (visible.isEmpty() ? matching : visible);
         final List<JavaClasses.Signature> signatures = (callees.isEmpty() ? librarySignatures(c) : List.of());
         final var javaFitting = signatures.stream().filter(s -> s.varargs() && s.parameters().size() - 1 == index).toList();
         if (!fitting.isEmpty()) {
+            final var selected = (fitting.size() > 1 ? buildSpreadElement(list, fitting) : null);
             final var callee = fitting.getFirst();
             final var element = Decl.elementType(callee.params().getLast());
-            spreads.put(list, (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name()) ? element.name() :
+            spreads.put(list, (selected != null ? JAVA_PRIMITIVES.getOrDefault(selected, selected) :
+                    (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name()) ? element.name() :
                     (!element.args().isEmpty() || callee.typeParams().contains(element.name()) ? "" :
-                    witness(className(callee.file(), element.name())))));
+                    witness(className(callee.file(), element.name()))))));
         } else if (!javaFitting.isEmpty()) {
-            final var array = javaFitting.getFirst().parameters().getLast();
-            final var name = array.substring(0, array.length() - 2);
+            final var name = javaSpreadElement(list, javaFitting);
             final var element = JAVA_PRIMITIVES.getOrDefault(name, "");
             if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
                 spreads.put(list, (element.isEmpty() ? witness(name) : element));
             } else {
-                error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` takes `" + array.replace("[]", "...") + "`, which no list " +
+                error(list.pos(), ErrorCode.SYNTAX, "`" + c.name() + "` takes `" + name + "...`, which no list " +
                         "becomes; pass the values one by one");
             }
         } else if ((callees.stream().anyMatch(k -> k.vararg())) || (signatures.stream().anyMatch(s -> s.varargs()))) {
@@ -2261,6 +2311,109 @@ import static org.axl.compiler.check.Implementations.erasedName;
                     c.name() +
                     "(...)` calls is not known here; give the value it is called on a type");
         }
+    }
+    private List<@Nullable TypeRef> fixedSpreadTypes(Callee k) {
+        return k.params().subList(0, k.params().size() - 1).stream().map(Nulls.nullable(p -> p.type())).toList();
+    }
+    /** Compare the declared prefixes before erasure. Different files may import different types by the same name. */
+    private @Nullable String buildSpreadElement(Expr list, List<Callee> fitting) {
+        final var element = spreadListElement(list);
+        if (element == null) {
+            return null;
+        }
+        final var first = fitting.getFirst();
+        final var fixed = fixedSpreadTypes(first);
+        final var names = new ArrayList<String>();
+        for (final var k : fitting) {
+            if (!fixed.isEmpty() && (!k.file().equals(first.file()) || !sameTypes(fixed, fixedSpreadTypes(k)))) {
+                return null;
+            }
+            final var param = Decl.elementType(k.params().getLast());
+            if (!k.typeParams().isEmpty() || !param.args().isEmpty()) {
+                return null;
+            }
+            final var name = (!param.nullable() && PRIMITIVE_ELEMENTS.contains(param.name()) ? Nulls.box(param.name().toLowerCase(Locale.ROOT)) :
+                    className(k.file(), BOXES.getOrDefault(param.name(), param.name())));
+            if (name == null || !simpleSpreadType(name)) {
+                return null;
+            }
+            if (!element.nullable() || param.nullable()) {
+                names.add(name);
+            }
+        }
+        return preferredSpreadElement(element, names);
+    }
+    private String javaSpreadElement(Expr list, List<JavaClasses.Signature> fitting) {
+        final var params = fitting.getFirst().parameters();
+        final var array = params.getLast();
+        final var first = array.substring(0, array.length() - 2);
+        if (fitting.size() == 1) {
+            return first;
+        }
+        final var fixed = params.subList(0, params.size() - 1);
+        if (fitting.stream().anyMatch(s -> !fixed.equals(s.parameters().subList(0, fixed.size())))) {
+            return first;
+        }
+        final var element = spreadListElement(list);
+        if (element == null) {
+            return first;
+        }
+        final var names = fitting.stream().map(Nulls.asGiven(s -> s.parameters().getLast())).map(Nulls.asGiven(a -> a.substring(0, a.length() - 2))).distinct().toList();
+        if ((Nulls.stream(fixed).anyMatch(p -> !simpleSpreadType(p))) || (Nulls.stream(names).anyMatch(n -> !simpleSpreadType(n)))) {
+            return first;
+        }
+        return Nulls.or(preferredSpreadElement(element, names), () -> first);
+    }
+    private @Nullable TypeRef spreadListElement(Expr list) {
+        final var type = inferredType(unparenthesized(list));
+        if (type == null || type.args().size() != 1) {
+            return null;
+        }
+        final var simple = type.name().substring(type.name().lastIndexOf('.') + 1);
+        if (!COLLECTION_TYPES.contains(simple)) {
+            return null;
+        }
+        final var owner = className(file, type.name());
+        if (owner != null && !java.util.Objects.equals(owner, "java.util." + simple)) {
+            return null;
+        }
+        final var element = type.args().getFirst();
+        final var f = current;
+        if (enclosingTypeParams.contains(element.name()) || (f != null && (f.typeParams().stream().anyMatch(p -> p.name().equals(element.name()))))) {
+            return null;
+        }
+        return element;
+    }
+    /**
+     * When overloads differ only in their varargs, use the list's element type, even for an empty list.
+     * Make the array of the selected parameter's type. A method taking {@code CharSequence...} can store
+     * a StringBuilder even when given only strings.
+     */
+    private @Nullable String preferredSpreadElement(TypeRef element, List<String> names) {
+        if (!element.nullable() && PRIMITIVE_ELEMENTS.contains(element.name())) {
+            for (final var name : names) {
+                if (element.name().equals(JAVA_PRIMITIVES.get(name))) {
+                    return name;
+                }
+            }
+        }
+        final var boxed = className(file, BOXES.getOrDefault(element.name(), element.name()));
+        if (boxed == null) {
+            return null;
+        }
+        if (names.contains(boxed)) {
+            return boxed;
+        }
+        if (classes.shape(boxed) == null) {
+            return null;
+        }
+        final var refs = names.stream().filter(n -> !JAVA_PRIMITIVES.containsKey(n)).toList();
+        final var applicable = refs.stream().filter(n -> Implementations.javaSubtype(classes, boxed, n)).toList();
+        final var best = applicable.stream().filter(n -> applicable.stream().allMatch(other -> Implementations.javaSubtype(classes, n, other))).toList();
+        return (best.size() == 1 ? best.getFirst() : null);
+    }
+    private boolean simpleSpreadType(String name) {
+        return JAVA_PRIMITIVES.containsKey(name) || (!name.endsWith("[]") && !witness(name).isEmpty());
     }
     /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
     private @Nullable String className(SourceFile declaring, String name) {
@@ -2285,7 +2438,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var typeName = (target == null || c.safe() ? null : (target instanceof Expr.Call target$2 ? resultClass(target$2) : libraryClass(target)));
         final var library = (typeName == null ? null : Libraries.classNamed(file, classes, typeName));
         final List<JavaClasses.Signature> found = (own ? inheritedSignatures(currentSupertypes, c.name(), new HashSet<String>()) :
-                (library == null ? List.of() : classes.signatures(library.name(), c.name())));
+                (library == null ? List.of() : classes.signatures(library.name(), c.name(), classReceiver(target) != null)));
         return found.stream().filter(s -> s.parameters().size() == c.args().size() || (s.varargs() && c.args().size() >= s.parameters().size() - 1)).toList();
     }
     /** The methods of that name the Java supertypes give, also those of the supertypes of the types of the build among them. */
@@ -2310,13 +2463,21 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         return result;
     }
+    /** A class named directly, as opposed to a value or the result of a call. */
+    private @Nullable String classReceiver(@Nullable Expr target) {
+        final var path = (target == null ? null : Expr.pathName(target));
+        return (path == null || receiverSymbol(path) != null ? null : path);
+    }
+    private @Nullable Symbol receiverSymbol(String path) {
+        return scope.lookup((path.contains(".") ? path.substring(0, path.indexOf('.')) : path));
+    }
     /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */
     private @Nullable String libraryClass(Expr target) {
         final var path = Expr.pathName(target);
         if (path == null) {
             return null;
         }
-        final var symbol = scope.lookup((path.contains(".") ? path.substring(0, path.indexOf('.')) : path));
+        final var symbol = receiverSymbol(path);
         final var written = Nulls.map(symbol, $n1 -> $n1.type());
         return (symbol == null ? Nulls.box(path) : Nulls.box((path.contains(".") ? null : Nulls.map(written, $n2 -> $n2.name()))));
     }
@@ -2424,11 +2585,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var names = type$1.typeParams().stream().map(Nulls.asGiven(p -> p.name())).toList();
             final var result = new ArrayList<Callee>();
             if (type$1.fields().size() == arity) {
-                result.add(new Callee(type$1.fields(), false, names, found.file(), Map.of()));
+                result.add(new Callee(type$1.fields(), false, names, found.file(), Map.of(), false));
             }
             for (final var k : type$1.constructors()) {
                 if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                    result.add(new Callee(k.params(), k.vararg(), names, found.file(), Map.of()));
+                    result.add(new Callee(k.params(), k.vararg(), names, found.file(), Map.of(), k.isPrivate()));
                 }
             }
             return result;
@@ -2440,11 +2601,11 @@ import static org.axl.compiler.check.Implementations.erasedName;
         final var result = new ArrayList<Callee>();
         if (type$2.parameters().size() == arity) {
             result.add(new Callee(type$2.parameters().stream().map(Nulls.nonNull(p -> new Expr.Param(p.namePos(), p.name(), p.type(), List.of()))).toList(), false, names,
-                    found.file(), Map.of()));
+                    found.file(), Map.of(), type$2.privateConstructor()));
         }
         for (final var k : type$2.constructors()) {
             if (k.params().size() == arity || (k.vararg() && arity >= k.params().size() - 1)) {
-                result.add(new Callee(k.params(), k.vararg(), names, found.file(), Map.of()));
+                result.add(new Callee(k.params(), k.vararg(), names, found.file(), Map.of(), k.isPrivate()));
             }
         }
         return result;
@@ -2492,17 +2653,18 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var outer = typeParamsOf(found.decl());
             final var bound = receiverBindings(outer, written);
             final var result = new ArrayList<Callee>(functionsNamed(methods, c).stream().map(Nulls.nonNull(f ->
-                    new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file(), methodBindings(f, c, bound)))).toList());
+                    new Callee(f.params(), f.vararg(), typeParamNames(f, outer), found.file(), methodBindings(f, c, bound), f.isPrivate()))).toList());
             if (type instanceof Decl.DataClass type$6 && arity == 1) {
                 for (final var field : type$6.fields()) {
                     if (java.util.Objects.equals(Decl.witherName(field.name()), c.name())) {
-                        result.add(new Callee(List.of(field), false, outer, found.file(), bound));
+                        result.add(new Callee(List.of(field), false, outer, found.file(), bound, false));
                     }
                 }
             }
             return result;
         }
-        return calledFunctions(c).stream().map(Nulls.nonNull(f -> new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of())))).toList();
+        return calledFunctions(c).stream().map(Nulls.nonNull(f ->
+                new Callee(f.params(), f.vararg(), typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of()), f.isPrivate()))).toList();
     }
     /** Written method arguments precede value inference and do not consume receiver parameters. */
     private Map<String, TypeRef> methodBindings(Decl.Function f, Expr.Call call, Map<String, TypeRef> receiver) {
@@ -3268,7 +3430,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
             final var built = constructors(Implementations.typeNamed(file, siblings, e.type()), e.args().size());
             final var named = new TypeRef(e.pos(), e.type(), e.typeArgs(), false, List.of());
             typeLambdaArguments(e.args(), built.stream().map(Nulls.nonNull(k ->
-                    new Callee(k.params(), k.vararg(), k.typeParams(), k.file(), receiverBindings(k.typeParams(), named)))).toList());
+                    new Callee(k.params(), k.vararg(), k.typeParams(), k.file(), receiverBindings(k.typeParams(), named), k.isPrivate()))).toList());
         }
         exprs(e.args());
         newLabels(e);
@@ -3355,7 +3517,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
             boolean vararg,
             List<String> typeParams,
             SourceFile file,
-            Map<String, TypeRef> bindings) {}
+            Map<String, TypeRef> bindings,
+            boolean isPrivate) {}
     /** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
     @SuppressWarnings("EffectivelyPrivate") private record LabelTarget(List<String> names, boolean vararg) {}
     public enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }

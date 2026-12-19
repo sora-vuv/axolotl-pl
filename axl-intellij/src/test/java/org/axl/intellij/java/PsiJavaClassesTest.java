@@ -581,6 +581,8 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of(new JavaClasses.Signature(List.of(), false, false)), classes.signatures("par.Make", "none"));
         assertEquals(List.of(new JavaClasses.Signature(List.of("par.Pred"), false, true)), classes.signatures("par.Stream", "filter"));
         assertEquals(List.of(new JavaClasses.Signature(List.of("par.Pred[]"), true, true)), classes.signatures("par.Stream", "many"));
+        assertEquals(List.of(), classes.signatures("par.Stream", "many", true));
+        assertEquals(classes.signatures("par.Make", "none"), classes.signatures("par.Make", "none", true));
     }
 
     private static JavaClasses.OverridableMethod method(List<JavaClasses.OverridableMethod> methods, String name) {

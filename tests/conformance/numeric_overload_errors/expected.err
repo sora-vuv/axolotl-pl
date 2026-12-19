@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:10:13: error: wrong arguments for `boxed`: got (Int); it takes (Long?), (Double?)
+AXL100 app/Main.axl:11:13: error: reference to pair is ambiguous; both method pair(long,int) in app.Main and method pair(int,long) in app.Main match

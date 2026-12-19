@@ -678,6 +678,10 @@ private fn reaches(resolver: Resolver, given: TypeRef, givenFile: SourceFile, re
     return library != null && target != null && javaSubtype(resolver.classes, library.name, target.name, depth)
 }
 
+/** Whether a reference of one Java class or interface can be passed to another, both named canonically. */
+fn javaSubtype(classes: JavaClasses, name: String, target: String) -> Boolean =
+    target == "java.lang.Object" || javaSubtype(classes, name, target, 0)
+
 private fn javaSubtype(classes: JavaClasses, name: String, target: String, depth: Int) -> Boolean {
     if (name == target) {
         return true
