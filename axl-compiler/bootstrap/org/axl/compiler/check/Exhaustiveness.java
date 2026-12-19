@@ -32,20 +32,27 @@ import org.axl.compiler.ast.TypeRef;
         return null;
     }
     /** What to add to a `when` whose `is` branches test classes that implement an interface of the package, or null. */
-    public static @Nullable String typesProblem(Expr.When w, SourceFile file, List<SourceFile> siblings) {
+    public static @Nullable String typesProblem(Expr.When w, SourceFile file, List<SourceFile> siblings, @Nullable TypeRef subject) {
         Nulls.param(w, "w");
         Nulls.param(file, "file");
         Nulls.param(siblings, "siblings");
         final var tested = testedNames(w);
+        final var owner = (subject == null ? null : Nulls.map(Implementations.typeNamed(file, siblings, subject.name()), $n1 -> $n1.decl()));
+        @Nullable String problem = null;
+        var matched = false;
         for (final var decl : declsOf(file, siblings)) {
-            if (decl instanceof Decl.Interface decl$1) {
+            if (decl instanceof Decl.Interface decl$1 && (owner == null || Nulls.identical(decl$1, owner))) {
                 final var implementations = implementationsOf(decl$1.name(), file, siblings);
                 if (!tested.isEmpty() && implementations.containsAll(tested)) {
-                    return problemWith(decl$1, implementations, tested);
+                    if (matched) {
+                        return null;
+                    }
+                    matched = true;
+                    problem = problemWith(decl$1, implementations, tested);
                 }
             }
         }
-        return null;
+        return problem;
     }
     /**
      * What to add to a `when` whose `is` branches test classes of the classpath that a sealed type of the

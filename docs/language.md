@@ -763,6 +763,14 @@ Constants are literals, negative numbers or names of constants such as `Color.RE
 after `return`, as the body of a function, or gives a value wherever an expression stands: in a `val`, an argument, a
 lambda, a branch of an `if`, a class property or a top-level value.
 
+In `when (val item = read())`, the name `item` refers to the value of this
+one call throughout the branches, including inside a nested `when (item)`.
+A top-level value of the same name is visible again after the outer `when`.
+If several interfaces have the same implementations, the branches must
+cover the type of the subject. For example, if every `Shape` is a `Circle`
+or a `Square`, those two branches cover `Shape` even if both classes also
+implement an open interface. Switching on the open interface needs `else`.
+
 A type test checks the class only: `is List<*>` is the same as `is List`, and other type arguments are an error. The
 narrowed value is a `Class<*>` after `is Class` (a `List<*>` after `is List`), since the type arguments are not
 checked at run time; it fits `Class<*>` but not `Class<String>`, so store it as `List<*>` and test its elements with

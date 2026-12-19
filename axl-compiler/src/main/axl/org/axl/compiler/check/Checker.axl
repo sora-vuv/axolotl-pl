@@ -2877,7 +2877,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             error(w.pos, ErrorCode.SYNTAX, if (missing == null) elseMessage(w)
                 else "this `when` does not name " + missing + "; add a branch for each, or an `else ->` branch")
         } else if (types && !sawElse) {
-            val problem = Exhaustiveness.typesProblem(w, file, siblings) ?: Exhaustiveness.libraryTypesProblem(w, file, siblings, classes)
+            // A plain name switches on the original value. A new binding can keep a narrower type from the arm.
+            val subject = unparenthesized(w.subject)
+            val written = if (w.bindingName == null && subject is Expr.Name) scope.lookup(subject.name)?.type else null
+            val problem = Exhaustiveness.typesProblem(w, file, siblings, written)
+                ?: Exhaustiveness.libraryTypesProblem(w, file, siblings, classes)
             if (problem != null) {
                 error(w.pos, ErrorCode.SYNTAX, problem)
             }

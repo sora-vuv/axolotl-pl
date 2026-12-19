@@ -30,17 +30,23 @@ fn missingConstants(w: Expr.When, file: SourceFile, siblings: List<SourceFile>) 
 }
 
 /** What to add to a `when` whose `is` branches test classes that implement an interface of the package, or null. */
-fn typesProblem(w: Expr.When, file: SourceFile, siblings: List<SourceFile>) -> String? {
+fn typesProblem(w: Expr.When, file: SourceFile, siblings: List<SourceFile>, subject: TypeRef?) -> String? {
     val tested = testedNames(w)
+    val owner = if (subject == null) null else Implementations.typeNamed(file, siblings, subject.name)?.decl
+    var problem: String? = null
+    var matched = false
     for (decl in declsOf(file, siblings)) {
-        if (decl is Decl.Interface) {
+        if (decl is Decl.Interface && (owner == null || decl === owner)) {
             val implementations = implementationsOf(decl.name, file, siblings)
             if (!tested.isEmpty() && implementations.containsAll(tested)) {
-                return problemWith(decl, implementations, tested)
+                // When the subject type is unknown, only javac can distinguish two matching interfaces.
+                if (matched) { return null }
+                matched = true
+                problem = problemWith(decl, implementations, tested)
             }
         }
     }
-    return null
+    return problem
 }
 
 /**

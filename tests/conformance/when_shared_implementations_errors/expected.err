@@ -1,0 +1,2 @@
+AXL001 app/Main.axl:10:33: error: this `when` does not test `is Text`; add a branch for each, or an `else ->` branch
+AXL001 app/Main.axl:14:28: error: `Named` is not sealed, so this `when` needs an `else ->` branch; or declare it `sealed interface`

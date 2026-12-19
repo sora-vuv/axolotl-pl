@@ -5703,3 +5703,46 @@ cases with Java calls. All 14 selected conformance cases passed.
 Gradle regenerated the bootstrap and verified the fixed point.
 The compiler checks and focused javac tests passed 151 tests in all.
 MkDocs built the documentation in strict mode.
+
+## Round 166: keep the subject of a nested when in scope
+
+In a function with `when (val s = pick())`, a nested `when (s)`
+could switch on a top-level `s` instead of the selected value. A
+circle of radius three gave the side of the global square, nine.
+The generator now keeps the original local name and type while
+emitting the arms and restores the enclosing bindings afterwards.
+This applies both to a second switch and to a type test after a
+guard.
+
+A second problem appeared when the same classes implemented several
+interfaces. The first matching interface determined which branches
+the checker required. It could demand an `else` for an open interface
+even when the subject had a sealed type with all branches present.
+The checker now uses the declared type of a plain name. With several
+candidates and no reliable type it leaves the decision to javac.
+For example, a new binding may keep a narrower type from its branch.
+A missing branch in this case can give AXL100 instead of AXL001.
+On a declared subject the checker still names a missing case.
+
+Claude Code was unavailable. The direct Astra advisor found that
+inferring the type of another `when` could resolve a local name to a
+global declaration. Astra also caught a new binding inside an
+`is Shape` arm that kept the declared type `Named` in the checker,
+even though Java used the narrowed type. Both became regression
+cases. Astra approved the revised patches. A separate run of the
+two changes passed 81 conformance cases, including the diagnostics
+for an open subject and a missing `Text` case.
+
+A Java client used a payment ledger with an open tagging interface and
+two sealed interfaces. Declaring the open one first previously gave
+four incorrect AXL001 errors. Declaring the sealed payment type first
+allowed the build but 683 out of 1,024 transactions used the global
+fee instead of the amount credited. With the Gradle distribution all
+1,024 results matched in each declaration order and null checking
+mode. The test read the global fee after each transaction and also
+exercised a narrowed subject and a voided entry.
+
+All 70 selected conformance cases passed on the Gradle distribution.
+Gradle regenerated and verified the bootstrap. The compiler checks
+and selected javac tests passed 171 tests, including the eight
+documentation tests. MkDocs built the documentation in strict mode.

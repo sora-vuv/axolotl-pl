@@ -186,6 +186,8 @@ class Generator(
 
     // The type of the subject of the `when` being emitted, if the code says.
     var subjectTypeOf: TypeRef? = null
+    // The original subject of each enclosing `when (val x = ...)`, before any arm narrows x.
+    var whenBindings: Map<String, String> = Map.of()
 
     // Start lines of expressions already asked for.
     val startLines: IdentityHashMap<Expr, Int> = IdentityHashMap<Expr, Int>()
@@ -2447,6 +2449,12 @@ class Generator(
         val outerElse = elseLabel
         whenValues = if (gives) armValues(w) else List.of()
         elseLabel = elseLabelOf(w, subjectType, byIndex)
+        val outerBindings = whenBindings
+        val hadLocal = bindingName != null && localTypes.containsKey(bindingName)
+        val outerType = if (bindingName == null) null else localTypes.put(bindingName, subjectType)
+        if (bindingName != null) {
+            whenBindings = union(outerBindings, whole)
+        }
         val outerSubject = subjectTypeOf
         subjectTypeOf = subjectType
         val outerSwitch = inSwitch
@@ -2462,6 +2470,10 @@ class Generator(
         whenValues = outerValues
         elseLabel = outerElse
         subjectTypeOf = outerSubject
+        whenBindings = outerBindings
+        if (bindingName != null) {
+            if (hadLocal) { localTypes.put(bindingName, outerType) } else { localTypes.remove(bindingName) }
+        }
         if (form == WhenForm.RESULT && needsUnreachableDefault(w)) {
             // The checker found the constants to be all those of an enum, which a switch statement does not see.
             em.line(w.end.line, "default -> throw new IllegalStateException();")
@@ -2512,7 +2524,10 @@ class Generator(
      */
     private fn unnarrowed(subject: Expr) -> String? {
         val inner = withoutParens(subject)
-        return if (inner is Expr.Name && smart.containsKey(inner.name)) inner.name else null
+        if (inner is Expr.Name && smart.containsKey(inner.name)) {
+            return whenBindings.getOrDefault(inner.name, inner.name)
+        }
+        return null
     }
 
     private fn narrowableName(subject: Expr) -> String? {
@@ -4536,7 +4551,8 @@ class Generator(
     /** The subject of an `is` test: a name narrowed by a cast after an exit is tested as itself, not as the cast. */
     private fn testedSubject(target: Expr, inLambda: Boolean) -> String {
         val known = if (target is Expr.Name) smart.get(target.name) else null
-        return if (target is Expr.Name && known != null && known.startsWith("((")) target.name else exprIn(target, inLambda)
+        return if (target is Expr.Name && known != null && known.startsWith("(("))
+            whenBindings.getOrDefault(target.name, target.name) else exprIn(target, inLambda)
     }
 
     /** `x instanceof T $s1` when `x` can be narrowed, which a name that never changes can. */

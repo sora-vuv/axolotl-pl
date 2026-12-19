@@ -16,7 +16,21 @@ fn size(s: Shape) -> Int {
     }
 }
 
+val current: Shape = Sq(9)
+
+fn guarded(s: Shape?) -> Int = when (val current = s) {
+    null -> 0
+    else -> {
+        if (current is Sq) { return current.side() }
+        if (current is Circle) { return current.r() }
+        -1
+    }
+}
+
 fn main() {
     println(size(Sq(5)))
     println(size(Circle(1)))
+    println(guarded(Circle(3)))
+    println(guarded(Sq(7)))
+    println(guarded(null))
 }

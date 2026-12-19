@@ -61,6 +61,29 @@ fn bound() -> String {
     }
 }
 
+val shape: Shape = Circle(9.0)
+
+fn nested() -> Double = when (val shape = pick()) {
+    is Rect -> when ((shape)) {
+        is Circle -> shape.radius
+        is Rect -> shape.width
+        is Empty -> 0.0
+    }
+    else -> -1.0
+}
+
+fn nestedNumber() -> String = when (val n = 1) {
+    1 -> when (n) { 1 -> "one" else -> "wrong" }
+    else -> "other"
+}
+
+val key = "outer"
+
+fn nestedLong() -> String = when (val key = 17L) {
+    17L -> when (key) { 17 -> "long" else -> "wrong" }
+    else -> "other"
+}
+
 fn main() {
     println(area(Circle(2.0)))
     println(area(Rect(2.0, 3.0)))
@@ -72,4 +95,9 @@ fn main() {
     show(Rect(1.0, 2.0))
     show(Empty(null))
     println(bound())
+    println(nested())
+    println(nestedNumber())
+    println(area(shape))
+    println(nestedLong())
+    println(key)
 }

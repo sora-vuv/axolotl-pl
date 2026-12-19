@@ -2797,7 +2797,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
             error(w.pos(), ErrorCode.SYNTAX, (missing == null ? elseMessage(w) :
                     "this `when` does not name " + missing + "; add a branch for each, or an `else ->` branch"));
         } else if (types && !sawElse) {
-            final var problem = Nulls.or(Exhaustiveness.typesProblem(w, file, siblings), () -> Exhaustiveness.libraryTypesProblem(w, file, siblings, classes));
+            final var subject = unparenthesized(w.subject());
+            final var written = (w.bindingName() == null && subject instanceof Expr.Name subject$1 ? Nulls.map(scope.lookup(subject$1.name()), $n1 -> $n1.type()) : null);
+            final var problem = Nulls.or(Exhaustiveness.typesProblem(w, file, siblings, written),
+                    () -> Exhaustiveness.libraryTypesProblem(w, file, siblings, classes));
             if (problem != null) {
                 error(w.pos(), ErrorCode.SYNTAX, problem);
             }

@@ -41,8 +41,29 @@ import org.jspecify.annotations.*;
             }
         }
     }
+    public static final Shape current = new Sq(9);
+    public static int guarded(@Nullable Shape s) {
+        final var current$e1 = s;
+        switch (current$e1) {
+            case null -> {
+                return 0;
+            }
+            default -> {
+                if (current$e1 instanceof Sq current$2) {
+                    return current$2.side();
+                }
+                if (current$e1 instanceof Circle current$3) {
+                    return current$3.r();
+                }
+                return -1;
+            }
+        }
+    }
     public static void main(String[] args) {
         System.out.println(size(new Sq(5)));
         System.out.println(size(new Circle(1)));
+        System.out.println(guarded(new Circle(3)));
+        System.out.println(guarded(new Sq(7)));
+        System.out.println(guarded(null));
     }
 }

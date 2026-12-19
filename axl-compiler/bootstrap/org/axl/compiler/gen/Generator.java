@@ -89,6 +89,7 @@ import org.axl.compiler.check.Whens;
     /** The type parameters of that class or data class. */
     public List<Decl.TypeParam> currentTypeParams;
     public @Nullable TypeRef subjectTypeOf;
+    public Map<String, String> whenBindings;
     public final IdentityHashMap<Expr, Integer> startLines;
     public final IdentityHashMap<Expr, Pos> leftmosts;
     public Decl.@Nullable ClassDecl currentClass;
@@ -178,6 +179,7 @@ import org.axl.compiler.check.Whens;
         this.javaOverridable = List.of();
         this.currentTypeParams = List.of();
         this.subjectTypeOf = null;
+        this.whenBindings = Map.of();
         this.startLines = new IdentityHashMap<Expr, Integer>();
         this.leftmosts = new IdentityHashMap<Expr, Pos>();
         this.currentClass = null;
@@ -2336,6 +2338,12 @@ import org.axl.compiler.check.Whens;
         final var outerElse = elseLabel;
         whenValues = (gives ? armValues(w) : List.of());
         elseLabel = elseLabelOf(w, subjectType, byIndex);
+        final var outerBindings = whenBindings;
+        final var hadLocal = bindingName != null && localTypes.containsKey(bindingName);
+        final var outerType = (bindingName == null ? null : localTypes.put(bindingName, subjectType));
+        if (bindingName != null) {
+            whenBindings = union(outerBindings, whole);
+        }
         final var outerSubject = subjectTypeOf;
         subjectTypeOf = subjectType;
         final var outerSwitch = inSwitch;
@@ -2351,6 +2359,14 @@ import org.axl.compiler.check.Whens;
         whenValues = outerValues;
         elseLabel = outerElse;
         subjectTypeOf = outerSubject;
+        whenBindings = outerBindings;
+        if (bindingName != null) {
+            if (hadLocal) {
+                localTypes.put(bindingName, outerType);
+            } else {
+                localTypes.remove(bindingName);
+            }
+        }
         if (form == WhenForm.RESULT && needsUnreachableDefault(w)) {
             em.line(w.end().line(), "default -> throw new IllegalStateException();");
         } else if (form == WhenForm.STATEMENT && !byIndex && hasNullArm(w) && needsUnreachableDefault(w)) {
@@ -2397,7 +2413,10 @@ import org.axl.compiler.check.Whens;
      */
     private @Nullable String unnarrowed(Expr subject) {
         final var inner = withoutParens(subject);
-        return (inner instanceof Expr.Name inner$1 && smart.containsKey(inner$1.name()) ? inner$1.name() : null);
+        if (inner instanceof Expr.Name inner$1 && smart.containsKey(inner$1.name())) {
+            return whenBindings.getOrDefault(inner$1.name(), inner$1.name());
+        }
+        return null;
     }
     private @Nullable String narrowableName(Expr subject) {
         if (subject instanceof Expr.Name subject$1 && neverChanges(subject$1)) {
@@ -4374,7 +4393,8 @@ import org.axl.compiler.check.Whens;
     /** The subject of an `is` test: a name narrowed by a cast after an exit is tested as itself, not as the cast. */
     private String testedSubject(Expr target, boolean inLambda) {
         final var known = (target instanceof Expr.Name target$1 ? smart.get(target$1.name()) : null);
-        return (target instanceof Expr.Name target$2 && known != null && known.startsWith("((") ? target$2.name() : exprIn(target, inLambda));
+        return (target instanceof Expr.Name target$2 && known != null && known.startsWith("((") ?
+                whenBindings.getOrDefault(target$2.name(), target$2.name()) : exprIn(target, inLambda));
     }
     /** `x instanceof T $s1` when `x` can be narrowed, which a name that never changes can. */
     private String typeCheck(Expr.Is check, boolean inLambda) {
