@@ -145,6 +145,10 @@ If a failed translation discards a line map, the
 next build can still remove the unchanged classes of a deleted source.
 Changing `-d` or replacing a class invalidates that checksum.
 Older lists without checksums still require a matching line map.
+When a package differs from its directory (AXL014), the list also records
+where the translator put the Java file. A successful package change removes
+the old outputs unless a current source uses them. The same checks protect
+edited Java and class files in the old package.
 Use a separate directory for generated Java. Each new `.axlmap` records a
 checksum of the generated Java. This lets the compiler detect edits even if the
 list of input directories changes. It reports AXL015 before overwriting an

@@ -6326,3 +6326,46 @@ four call forms, 28 inherited cases and the 30 outputs of the spread
 program, with Java sources and JARs under both null check settings.
 All 77 selected conformance cases passed.
 All 57 selected IntelliJ tests passed. MkDocs built in strict mode.
+
+## Round 183: connect generated packages to source paths
+
+Removing `kiosk/Offer.axl` left `billing/Offer.java`, its line map
+and both classes in place. This happened even after round 181
+because `package billing` produced a different path from the one
+the cleanup code checked. AXL014 correctly warned about the mismatch,
+and compilation succeeded.
+
+Track the mapping in `.axl-build` for sources whose output path
+differs. Retain mappings across failed builds. A successful package
+change removes the old outputs once the other sources' new names
+are known. A class still needs the recorded hash of its source path,
+class path and contents. A common filename only narrows the search.
+For earlier lists of binary names the corresponding line maps can
+recover a misplaced source. With neither that information nor an
+explicit mapping, the CLI cannot recover every forgotten output.
+There is no scan to delete files by matching a filename alone.
+
+The first three regression tests failed before the change. The
+first attempt missed an earlier class list when two files of the
+same name swapped packages. A direct Astra review, used because
+Claude Code was unavailable, also found that a failed build could
+give an output to a new source while leaving a nested class owned
+by the previous source. Two more tests failed on that revision.
+The CLI now checks the hashes for removed sources left without an
+output. Both tests passed, as did all 21 focused CLI tests. Astra
+approved the correction.
+
+A Java checkout client built against the previous CLI first charged
+1,120 and 1,400 for the two possible discount packages. After moving
+the offer it charged 1,400 and 1,260. After deletion both charged
+1,400. Edited Java and a separate Java class with a dollar sign in
+its name survived the tests.
+
+All 159 selected Gradle tests passed, including the CLI and its
+daemon, SMAP, Java integration and the documentation examples.
+The installed CLI reproduced the checkout results above and removed
+all four outputs in the original AXL014 example. With and without
+SMAP the clean and incremental builds had identical Java, maps and
+bytecode after retiring five offers. Recompiling a client that
+directly imported a retired offer failed on both builds. MkDocs
+built in strict mode.

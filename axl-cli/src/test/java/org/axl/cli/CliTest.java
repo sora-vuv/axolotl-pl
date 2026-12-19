@@ -1165,6 +1165,170 @@ class CliTest {
     }
 
     @Test
+    void buildRemovesOutputsInTheDeclaredPackage(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/kiosk"));
+        Path offer = Files.writeString(src.resolve("Offer.axl"), "package billing\n\nclass Rate(val amount: Int)\n");
+        Files.writeString(src.resolve("Main.axl"), "package kiosk\n\nfn one() -> Int = 1\n");
+        Path classes = tmp.resolve("classes");
+        Path gen = tmp.resolve("gen");
+        String[] build = {"build", src.getParent().toString(), "-s", gen.toString(), "-d", classes.toString()};
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(err.toString().contains("AXL014"), err.toString());
+        assertTrue(Files.exists(classes.resolve("billing/Offer$Rate.class")));
+        Path plugin = Files.writeString(tmp.resolve("Offer$Plugin.java"), "package billing; class Offer$Plugin {}\n");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-d", classes.toString(),
+                plugin.toString()));
+        Files.delete(offer);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(gen.resolve("billing/Offer.java")));
+        assertTrue(Files.notExists(gen.resolve("billing/Offer.axlmap")));
+        assertTrue(Files.notExists(classes.resolve("billing/Offer.class")));
+        assertTrue(Files.notExists(classes.resolve("billing/Offer$Rate.class")));
+        assertTrue(Files.exists(classes.resolve("billing/Offer$Plugin.class")));
+        assertTrue(Files.exists(classes.resolve("kiosk/Main.class")));
+    }
+
+    @Test
+    void buildFollowsPackageChangesWithoutRemovingOtherSourcesOfTheSameName(@TempDir Path tmp) throws Exception {
+        Path kiosk = Files.createDirectories(tmp.resolve("src/kiosk"));
+        Path other = Files.createDirectories(tmp.resolve("src/other"));
+        Path offer = Files.writeString(kiosk.resolve("Offer.axl"), "package billing\n\nclass Rate(val amount: Int)\n");
+        Files.writeString(other.resolve("Offer.axl"), "package other\n\nclass Rate(val amount: Int)\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", kiosk.getParent().toString(), "-d", out.toString(), "--no-smap"};
+        assertEquals(0, axl(build), err.toString());
+        Files.writeString(offer, "package sales\n\nclass Rate(val amount: Int)\n");
+        assertEquals(0, axl(build), err.toString());
+        for (String file : List.of("Offer.java", "Offer.axlmap", "Offer.class", "Offer$Rate.class")) {
+            assertTrue(Files.notExists(out.resolve("billing").resolve(file)), file);
+            assertTrue(Files.exists(out.resolve("sales").resolve(file)), file);
+            assertTrue(Files.exists(out.resolve("other").resolve(file)), file);
+        }
+        String edited = "package sales; public class Offer {}\n";
+        Path java = Files.writeString(out.resolve("sales/Offer.java"), edited);
+        Files.writeString(offer, "package kiosk\n\nfn amount() -> Int = 7\n");
+        assertEquals(0, axl(build), err.toString());
+        assertEquals(edited, Files.readString(java));
+        assertTrue(Files.notExists(out.resolve("sales/Offer.axlmap")));
+        assertTrue(Files.notExists(out.resolve("sales/Offer$Rate.class")));
+        assertTrue(Files.exists(out.resolve("kiosk/Offer.class")));
+    }
+
+    @Test
+    void buildRemembersTheDeclaredPackageAfterAFailedTranslation(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/kiosk"));
+        Files.writeString(src.resolve("Main.axl"), "package kiosk\n\nfn one() -> Int = 1\n");
+        Path offer = Files.writeString(src.resolve("Offer.axl"), "package billing\n\nclass Rate(val amount: Int)\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", src.getParent().toString(), "-d", out.toString()};
+        assertEquals(0, axl(build), err.toString());
+        Files.writeString(offer, "package billing\n\nval rate = Missing.rate()\n");
+        assertEquals(1, axl(build));
+        assertTrue(Files.notExists(out.resolve("billing/Offer.axlmap")));
+        Files.delete(offer);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(out.resolve("billing/Offer.class")));
+        assertTrue(Files.notExists(out.resolve("billing/Offer$Rate.class")));
+    }
+
+    @Test
+    void buildRecognizesEarlierClassListsAndReassignedPackages(@TempDir Path tmp) throws Exception {
+        Path first = Files.createDirectories(tmp.resolve("src/kiosk")).resolve("Offer.axl");
+        Path second = Files.createDirectories(tmp.resolve("src/sales")).resolve("Offer.axl");
+        Files.writeString(first, "package sales\n\nclass Rate(val cents: Int)\n");
+        Files.writeString(second, "package kiosk\n\nclass Price(val cents: Int)\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", tmp.resolve("src").toString(), "-d", out.toString()};
+        assertEquals(0, axl(build), err.toString());
+        Path state = out.resolve(".axl-build");
+        // The previous format recorded each source and binary but no output-to-source pairs.
+        Files.write(state, Files.readAllLines(state).stream().filter(line -> !line.startsWith("output ")).toList());
+        Files.delete(first);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(out.resolve("sales/Offer.java")));
+        assertTrue(Files.notExists(out.resolve("sales/Offer$Rate.class")));
+        assertTrue(Files.exists(out.resolve("kiosk/Offer$Price.class")));
+
+        Files.writeString(second, "package sales\n\nclass Price(val cents: Int)\n");
+        Files.writeString(first, "package kiosk\n\nclass Rate(val cents: Int)\n");
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.exists(out.resolve("kiosk/Offer.java")));
+        assertTrue(Files.exists(out.resolve("kiosk/Offer$Rate.class")));
+        assertTrue(Files.notExists(out.resolve("kiosk/Offer$Price.class")));
+        assertTrue(Files.exists(out.resolve("sales/Offer$Price.class")));
+
+        // Before class hashes, a matching map established ownership of an ordinary output.
+        Files.write(state, Files.readAllLines(state).stream().takeWhile(line -> !line.equals("classes sha256")).toList());
+        Files.delete(first);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(out.resolve("kiosk/Offer.java")));
+        assertTrue(Files.notExists(out.resolve("kiosk/Offer$Rate.class")));
+        assertTrue(Files.exists(out.resolve("sales/Offer$Price.class")));
+    }
+
+    @Test
+    void buildRemovesAMisplacedTranslationThatNeverCompiled(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/kiosk"));
+        Files.writeString(src.resolve("Main.axl"), "package kiosk\n\nfn one() -> Int = 1\n");
+        Path offer = Files.writeString(src.resolve("Offer.axl"), "package billing\n\nclass Rate(val amount: Int)\n");
+        Path broken = Files.writeString(src.resolve("Invalid.java"), "package kiosk; class Invalid { Missing m; }\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", src.getParent().toString(), "-d", out.toString()};
+        assertEquals(1, axl(build));
+        assertTrue(Files.exists(out.resolve("billing/Offer.java")));
+        Files.delete(broken);
+        Files.delete(offer);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(out.resolve("billing/Offer.java")));
+        assertTrue(Files.notExists(out.resolve("billing/Offer.axlmap")));
+    }
+
+    @Test
+    void buildRemembersClassesWhenAFailedBuildReassignsTheirMap(@TempDir Path tmp) throws Exception {
+        Path first = Files.createDirectories(tmp.resolve("src/kiosk")).resolve("Offer.axl");
+        Path second = Files.createDirectories(tmp.resolve("src/sales")).resolve("Offer.axl");
+        Files.writeString(first, "package kiosk\n\nclass Rate(val cents: Int)\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", tmp.resolve("src").toString(), "-d", out.toString()};
+        assertEquals(0, axl(build), err.toString());
+        Path rate = out.resolve("kiosk/Offer$Rate.class");
+        assertTrue(Files.exists(rate));
+        Files.writeString(first, "package kiosk\n\nfn ???\n");
+        Files.writeString(second, "package kiosk\n\nfn price() -> Int = 7\n");
+        assertEquals(1, axl(build));
+        assertTrue(err.toString().contains("AXL001"), err.toString());
+        Path map = out.resolve("kiosk/Offer.axlmap");
+        assertEquals("sales/Offer.axl", LineMap.fromJson(Files.readString(map)).source());
+        Files.delete(first);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(rate));
+        assertTrue(Files.exists(out.resolve("kiosk/Offer.class")));
+        assertEquals("sales/Offer.axl", LineMap.fromJson(Files.readString(map)).source());
+    }
+
+    @Test
+    void buildChecksThePreviousClassOwnerWhenOneOfTwoMapsIsMissing(@TempDir Path tmp) throws Exception {
+        Path first = Files.createDirectories(tmp.resolve("src/kiosk")).resolve("Offer.axl");
+        Path second = Files.createDirectories(tmp.resolve("src/sales")).resolve("Offer.axl");
+        Files.writeString(first, "package sales\n\nclass Rate(val cents: Int)\n");
+        Files.writeString(second, "package kiosk\n\nclass Price(val cents: Int)\n");
+        Path out = tmp.resolve("out");
+        String[] build = {"build", tmp.resolve("src").toString(), "-d", out.toString(), "--no-smap"};
+        assertEquals(0, axl(build), err.toString());
+        Path state = out.resolve(".axl-build");
+        Files.write(state, Files.readAllLines(state).stream().filter(line -> !line.startsWith("output ")).toList());
+        Files.delete(out.resolve("sales/Offer.axlmap"));
+        String handwritten = "package sales; public class Offer {}\n";
+        Path java = Files.writeString(out.resolve("sales/Offer.java"), handwritten);
+        Files.delete(first);
+        assertEquals(0, axl(build), err.toString());
+        assertTrue(Files.notExists(out.resolve("sales/Offer.class")));
+        assertTrue(Files.notExists(out.resolve("sales/Offer$Rate.class")));
+        assertEquals(handwritten, Files.readString(java));
+        assertTrue(Files.exists(out.resolve("kiosk/Offer$Price.class")));
+    }
+
+    @Test
     void buildKeepsOutputsOfAnotherSourceDirectory(@TempDir Path tmp) throws Exception {
         Path one = Files.createDirectories(tmp.resolve("one/app"));
         Path two = Files.createDirectories(tmp.resolve("two/app"));
