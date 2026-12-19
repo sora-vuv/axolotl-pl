@@ -15,6 +15,34 @@ import org.junit.jupiter.api.io.TempDir;
 class JavacClassesTest {
 
     @Test
+    void readsOnlyUnambiguousConcreteParameterTypes(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("sample"));
+        Files.writeString(src.resolve("Api.java"), """
+                package sample;
+                import java.util.List;
+                class Hidden {}
+                public class Api<T> {
+                    public void take(List<Object> xs, int n) {}
+                    public static void consume(List<Integer> xs, int n) {}
+                    public void hidden(List<Hidden> xs, int n) {}
+                    public void variable(List<T> xs, int n) {}
+                    public void wildcard(List<? extends Number> xs, int n) {}
+                    public void overloaded(List<Object> xs, int n) {}
+                    public void overloaded(List<String> xs, long n) {}
+                    public void spread(List<String> xs, int n) {}
+                    public void spread(List<String> xs, int... args) {}
+                }
+                """);
+        try (var classes = new JavacClasses(List.of(), List.of(tmp))) {
+            assertEquals("java.util.List<java.lang.Object>", classes.parameterType("sample.Api", "take", 2, 0));
+            assertEquals("java.util.List<java.lang.Integer>", classes.parameterType("sample.Api", "consume", 2, 0));
+            for (String name : List.of("hidden", "variable", "wildcard", "overloaded", "spread", "missing")) {
+                assertNull(classes.parameterType("sample.Api", name, 2, 0), name);
+            }
+        }
+    }
+
+    @Test
     void confirmsFunctionalInterfacesIncludingInheritedMethods(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("sample"));
         Files.writeString(src.resolve("Api.java"), """

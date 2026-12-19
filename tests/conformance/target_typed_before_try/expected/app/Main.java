@@ -28,18 +28,22 @@ import java.util.Optional;
         return n;
     }
     public static Result<Integer, String> sum() {
-        final var $t1 = g();
-        if ($t1.isErr()) return Attempts.propagate($t1);
-        final var a = take(Optional.empty(), Attempts.unwrap($t1));
+        final Optional<String> $t1 = Optional.empty();
         final var $t2 = g();
         if ($t2.isErr()) return Attempts.propagate($t2);
-        final var b = sortBy(Comparator.naturalOrder(), Attempts.unwrap($t2));
-        final var $t3 = g();
-        if ($t3.isErr()) return Attempts.propagate($t3);
-        final var c = wrapped(new Ok<>(List.of()), Attempts.unwrap($t3));
+        final var a = take($t1, Attempts.unwrap($t2));
+        final Comparator<String> $t3 = Comparator.naturalOrder();
         final var $t4 = g();
         if ($t4.isErr()) return Attempts.propagate($t4);
-        final var d = copied(new ArrayList<>(List.of()), Attempts.unwrap($t4));
+        final var b = sortBy($t3, Attempts.unwrap($t4));
+        final Result<List<String>, String> $t5 = new Ok<>(List.of());
+        final var $t6 = g();
+        if ($t6.isErr()) return Attempts.propagate($t6);
+        final var c = wrapped($t5, Attempts.unwrap($t6));
+        final List<String> $t7 = new ArrayList<>(List.of());
+        final var $t8 = g();
+        if ($t8.isErr()) return Attempts.propagate($t8);
+        final var d = copied($t7, Attempts.unwrap($t8));
         return new Ok<>(a + b + c + d);
     }
     public static void main(String[] args) {

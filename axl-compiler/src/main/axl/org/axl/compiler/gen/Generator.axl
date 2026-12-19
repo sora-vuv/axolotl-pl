@@ -263,6 +263,8 @@ class Generator(
     var methodTypeParams: Set<String> = Set.of()
     // Formal SAM owners of arguments whose local Axolotl callee is unambiguous.
     val callbackTargets: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
+    // A flattened chain keeps each call's argument list but loses the original receiver.
+    val callsByArguments: IdentityHashMap<List<Expr>, Expr.Call> = IdentityHashMap<List<Expr>, Expr.Call>()
     // The element types of the collections that the parameters of pipe stages and `for` variables go through, for
     // reading members only: `it.name` of a data class element is read through its accessor.
     val elementTypes: HashMap<String, TypeRef> = HashMap<String, TypeRef>()
@@ -5426,18 +5428,25 @@ class Generator(
         return exprIn(arg, inLambda)
     }
 
+    /** A single local declaration whose parameter types we can name in the generated Java. */
+    private fn localCallee(call: Expr.Call) -> Decl.Function? {
+        if (!currentSupertypes.isEmpty() ||
+            (file.decls |> anyMatch { decl -> isTypeDecl(decl) && decl.name == file.className }) ||
+            (file.imports |> anyMatch { item -> item.kind == Import.Kind.FN && item.simpleName() == call.name })) { return null }
+        val owner = if (call.target == null) null else Expr.pathName(call.target)
+        val functions = functionsCalled(owner, call.name, call.args.size(), currentMethods)
+        if (functions == null || functions.size() != 1) { return null }
+        val function = functions.getFirst()
+        if (function.vararg || (!file.decls.contains(function) && !currentMethods.contains(function))) { return null }
+        return function
+    }
+
     /** Do not retarget Java wildcard calls or unresolved overloads using the other branch's type. */
     private fn recordCallbackTargets(call: Expr.Call, args: List<Expr>) {
         for (arg in args) { callbackTargets.remove(withoutParens(arg)) }
         if (call.labels |> anyMatch { label -> label != null }) { return }
-        if (!currentSupertypes.isEmpty() ||
-            (file.decls |> anyMatch { decl -> isTypeDecl(decl) && decl.name == file.className }) ||
-            (file.imports |> anyMatch { item -> item.kind == Import.Kind.FN && item.simpleName() == call.name })) { return }
-        val owner = if (call.target == null) null else Expr.pathName(call.target)
-        val functions = functionsCalled(owner, call.name, args.size(), currentMethods)
-        if (functions == null || functions.size() != 1) { return }
-        val function = functions.getFirst()
-        if (function.vararg || (!file.decls.contains(function) && !currentMethods.contains(function))) { return }
+        val function = localCallee(call)
+        if (function == null) { return }
         var index = 0
         while (index < args.size() && index < function.params.size()) {
             val formal = function.params.get(index).type
@@ -5795,6 +5804,7 @@ class Generator(
         if (!Lifts.needed(e)) {
             return Lifted(expr(e), isPure(e))
         }
+        recordCalls(e)
         return when (e) {
             is Expr.Try -> Lifted(unwrapTry(line, e), true)
             is Expr.When -> liftedWhen(line, e)
@@ -5925,6 +5935,67 @@ class Generator(
         return code + "." + target.name
     }
 
+    /** Keep the original call even for an intermediate step of a chain with a lifted argument. */
+    private fn recordCalls(e: Expr) {
+        var current: Expr? = e
+        while (current != null) {
+            val step = current
+            if (step is Expr.Member) {
+                current = step.target
+            } else if (step is Expr.Call) {
+                if (step.args.size() >= 2 && !step.spread) { callsByArguments.put(step.args, step) }
+                current = step.target
+            } else {
+                return
+            }
+        }
+    }
+
+    /**
+     * Only look up a receiver's type for a factory before an actual lift. A temporary for
+     * List.copyOf(xs) must keep the parameter's {@code List<Object>} when xs is a list of strings.
+     */
+    private fn factoryTarget(call: Expr.Call, index: Int) -> String? {
+        val arg = withoutParens(call.args.get(index))
+        if (arg is Expr.MethodRef || !takesTypeFromTarget(arg)) { return null }
+        val receiver = call.target
+        if (receiver == null || (isStaticName(receiver) && Expr.pathName(receiver) == file.className)) {
+            val function = localCallee(call)
+            if (function == null || !function.typeParams.isEmpty()) { return null }
+            val formal = function.params.get(index).type
+            if (formal == null) { return null }
+            val type = factoryParameter(formal, file.decls.contains(function))
+            return if (type == null) null else javaType(type)
+        }
+        val owner = if (receiver is Expr.Name && isStaticName(receiver)) receiver.name else comparedType(receiver)?.name
+        if (owner == null || typeVariableNamed(owner) || buildType(owner) != null) { return null }
+        val library = Libraries.classNamed(file, options.classes, owner)
+        return if (library == null) null else options.classes.parameterType(library.name, call.name, call.args.size(), index)
+    }
+
+    /** A caller's type variable can hide a class named in a top-level declaration. */
+    private fn factoryParameter(type: TypeRef, topLevel: Boolean) -> TypeRef? {
+        if (methodTypeParams.isEmpty() && currentTypeParams.isEmpty()) { return type }
+        var name = type.name
+        val written = BOXED_NAMES.getOrDefault(name, name)
+        if (typeVariableNamed(written)) {
+            if (!topLevel || buildType(written) != null) { return null }
+            val library = Libraries.classNamed(file, options.classes, written)
+            if (library == null) { return null }
+            name = library.name
+        }
+        val args = ArrayList<TypeRef>()
+        for (arg in type.args) {
+            val part = factoryParameter(arg, topLevel)
+            if (part == null) { return null }
+            args.add(part)
+        }
+        return TypeRef(type.pos, name, args, type.nullable, type.annotations)
+    }
+
+    private fn typeVariableNamed(name: String) -> Boolean =
+        methodTypeParams.contains(name) || (currentTypeParams |> anyMatch { p -> p.name == name })
+
     /** Operands in evaluation order; those left of the last lifted one are kept in temporaries. */
     private fn operands(line: Int, exprs: List<Expr>) -> List<Lifted> {
         var last = -1
@@ -5935,19 +6006,21 @@ class Generator(
             }
             i += 1
         }
+        val call = if (last > 0) callsByArguments.get(exprs) else null
         val result = ArrayList<Lifted>()
         var k = 0
         while (k < exprs.size()) {
             val e = exprs.get(k)
             val at = Math.max(line, startLine(e))
-            var operand = if (k < last && takesTypeFromTarget(e)) withArgumentsFirst(at, e) else lifted(at, e)
+            val target = if (call != null && k < last) factoryTarget(call, k) else null
+            var operand = if (k < last && target == null && takesTypeFromTarget(e)) withArgumentsFirst(at, e) else lifted(at, e)
             val spread = analysis.spreads.get(e)
             if (spread != null && Lifts.needed(e)) {
                 operand = Lifted(spreadCode(spread, operand.code), operand.pure)
             }
             if ((k < last && !operand.pure) || Chains.hasSafeStep(e)) {
                 val temp = newTemp()
-                em.line(at, "final var " + temp + " = " + operand.code + ";")
+                em.line(at, "final " + (target ?: "var") + " " + temp + " = " + operand.code + ";")
                 operand = Lifted(temp, true)
             } else {
                 val conditional = withoutParens(e)
@@ -5963,8 +6036,7 @@ class Generator(
 
     /**
      * {@code Ok(x)}, {@code ArrayList<>()} and {@code List.of(...)} get their type arguments from where they are passed;
-     * in a temporary they would get {@code Object}. Factories like these are kept where they stand, which
-     * would change the order of calls with side effects.
+     * in an untyped temporary they could get {@code Object}.
      */
     private fn takesTypeFromTarget(e: Expr) -> Boolean {
         if (e is Expr.Call) {

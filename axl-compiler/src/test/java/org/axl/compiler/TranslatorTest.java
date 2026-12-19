@@ -356,6 +356,35 @@ class TranslatorTest {
     }
 
     @Test
+    void aTrailingTryDoesNotLookUpFactoryTargetsAlongTheEntireChain() {
+        String step = ".thenComparing(Function.identity(), String.CASE_INSENSITIVE_ORDER)";
+        String source = """
+                package app
+                import java.util.Comparator
+                import java.util.function.Function
+                fn item() -> Result<String, String> = Ok("b")
+                fn compare(order: Comparator<String>) -> Result<Int, String> =
+                    Ok(order%s.compare("a", try item()))
+                """.formatted(step.repeat(128));
+        var classes = new JavaClasses() {
+            int lookups;
+
+            @Override public ClassShape shape(String name) { return ReflectedClasses.JDK.shape(name); }
+            @Override public List<MethodShape> methods(String name) { return ReflectedClasses.JDK.methods(name); }
+
+            @Override
+            public String parameterType(String owner, String name, int arity, int index) {
+                lookups++;
+                return null;
+            }
+        };
+        var result = Translator.translate("app/Main.axl", "app/Main.axl", source, Options.DEFAULT.withClasses(classes));
+        assertTrue(result.diagnostics().isEmpty(), result.diagnostics().toString());
+        assertTrue(result.unit().javaSource().contains(step));
+        assertEquals(0, classes.lookups);
+    }
+
+    @Test
     void packageMismatchPointsAtThePackageName() {
         Translator.Result result = Translator.translate("other/A.axl", "other/A.axl", "package app\n\nfn f() -> Int = 1\n");
         AxlDiagnostic warning = result.diagnostics().getFirst();

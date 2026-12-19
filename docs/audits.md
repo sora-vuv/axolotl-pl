@@ -5797,3 +5797,44 @@ the incompatible branch in both modes.
 After integrating the changes from round 166, the same Gradle
 selection and catalog programs passed again, including both alias
 checks. The documentation built with MkDocs in strict mode.
+
+## Round 168: evaluate a factory before a later try
+
+In `describe(List.copyOf(xs), try append(xs))`, the copy included the
+new element. Factories that use the target type had their own arguments
+evaluated early, but the factory call stayed in the outer invocation.
+A temporary declared with `var` can change a `List<Object>` into
+`List<String>` and break that invocation.
+
+The generator now saves the receiver and the copies in source order.
+For an unambiguous local function it uses the parameter's declared type.
+The javac model can also supply a public, concrete parameter type,
+including for a call in the middle of a chain. The new default method
+on `JavaClasses` returns no answer for models without this lookup.
+Unresolved overloads, varargs and open type variables can still delay
+a factory call. A typed local before the call makes the order explicit.
+
+Claude Code was unavailable. The direct Astra advisor found cases with
+Java callees, a type variable hiding a class, and labeled arguments.
+A test of 1,600 intermediate calls also exposed redundant target
+lookups. The original build took 1.01 seconds and the first working
+revision took 6.73 seconds. Keeping the original calls by argument
+list and looking up a type only for a factory to the left of a lift
+brought this down to 1.06 seconds in the same probe. The regression
+test counts lookups instead of imposing a timing limit. Astra approved
+the revised implementation.
+
+A Java history service in a separate JAR accepted two copies of the
+current entries followed by the result of a save. The previous CLI
+copied after saving on success and skipped the copy on failure. The
+new distribution captured both snapshots before saving and called
+the service only on success. The Java trace recorded one call to
+the effectful factory even on the `Err` path. This passed in both
+modes. The distribution also passed 72 conformance cases. A separate
+translation probe completed chains of up to 10,000 calls with a final
+`try` in an argument. Their generated Java had the same lengths as
+the original build.
+
+Gradle updated and verified the bootstrap. The compiler checks and
+focused javac tests passed 179 tests. The documentation built in
+strict mode.

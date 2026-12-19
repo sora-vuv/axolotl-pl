@@ -56,6 +56,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private final Map<String, List<Integer>> lambdaResultTypeParameters = new HashMap<>();
     private final Map<String, TypeTerm> resultTerms = new HashMap<>();
     private final Map<String, GenericResult> staticResultTerms = new HashMap<>();
+    private final Map<String, String> parameterTypes = new HashMap<>();
     private final Map<String, String> results = new HashMap<>();
     private final Map<String, String> validated = new HashMap<>();
     private final Map<String, List<String>> annotations = new HashMap<>();
@@ -124,6 +125,15 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             signatures.put(key, readSignatures(qualifiedName, name));
         }
         return signatures.get(key);
+    }
+
+    @Override
+    public synchronized String parameterType(String qualifiedName, String name, int arity, int index) {
+        String key = qualifiedName + "#" + name + "#" + arity + "#" + index;
+        if (!parameterTypes.containsKey(key)) {
+            parameterTypes.put(key, readParameterType(qualifiedName, name, arity, index));
+        }
+        return parameterTypes.get(key);
     }
 
     @Override
@@ -328,6 +338,48 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         } finally {
             release();
         }
+    }
+
+    private String readParameterType(String qualifiedName, String name, int arity, int index) {
+        try {
+            TypeElement type = typeNamed(qualifiedName);
+            if (type == null || index < 0 || index >= arity) {
+                return null;
+            }
+            String result = null;
+            for (Element member : elements.getAllMembers(type)) {
+                if (!(member instanceof ExecutableElement method) || member.getKind() != ElementKind.METHOD
+                        || !member.getSimpleName().contentEquals(name)) {
+                    continue;
+                }
+                int count = method.getParameters().size();
+                if (count != arity && !(method.isVarArgs() && arity >= count - 1)) {
+                    continue;
+                }
+                if (result != null || method.isVarArgs() || !method.getModifiers().contains(Modifier.PUBLIC)) {
+                    return null;
+                }
+                TypeMirror parameter = method.getParameters().get(index).asType();
+                if (!concrete(parameter)) {
+                    return null;
+                }
+                result = parameter.toString();
+            }
+            return result;
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            release();
+        }
+    }
+
+    private boolean concrete(TypeMirror type) {
+        return type.getKind() == TypeKind.DECLARED && type instanceof DeclaredType declared
+                && type.getAnnotationMirrors().isEmpty() && declared.asElement() instanceof TypeElement element
+                && element.getNestingKind() == javax.lang.model.element.NestingKind.TOP_LEVEL
+                && element.getModifiers().contains(Modifier.PUBLIC)
+                && declared.getTypeArguments().size() == element.getTypeParameters().size()
+                && declared.getTypeArguments().stream().allMatch(this::concrete);
     }
 
     private List<List<TypeTerm>> readLambdaParameters(String qualifiedName, String name, int arity, int index, int count) {

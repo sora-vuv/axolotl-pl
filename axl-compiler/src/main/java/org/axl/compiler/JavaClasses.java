@@ -117,6 +117,15 @@ public interface JavaClasses {
     }
 
     /**
+     * The fully qualified Java type of the parameter at index of a single method with that name
+     * and arity, for an assignment that needs the invocation's target type. Null if the method
+     * or an accessible concrete parameter type cannot be established.
+     */
+    default String parameterType(String qualifiedName, String name, int arity, int index) {
+        return null;
+    }
+
+    /**
      * The types of the parameters that a lambda with {@code count} parameters gets as argument number {@code index} of the
      * public instance methods of that name that take {@code arity} arguments (the public constructors for {@code <init>}), one list
      * per such method: the parameter types of the functional interface there, in terms of the type parameters of the class,

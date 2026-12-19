@@ -131,6 +131,7 @@ import org.axl.compiler.check.Whens;
     public final HashMap<String, @Nullable TypeRef> writtenLocalTypes;
     public Set<String> methodTypeParams;
     public final IdentityHashMap<Expr, String> callbackTargets;
+    public final IdentityHashMap<List<Expr>, Expr.Call> callsByArguments;
     public final HashMap<String, TypeRef> elementTypes;
     public Expr.@Nullable Member assignedMember;
     public final Set<String> accessorReads;
@@ -216,6 +217,7 @@ import org.axl.compiler.check.Whens;
         this.writtenLocalTypes = new HashMap<String, @Nullable TypeRef>();
         this.methodTypeParams = Set.of();
         this.callbackTargets = new IdentityHashMap<Expr, String>();
+        this.callsByArguments = new IdentityHashMap<List<Expr>, Expr.Call>();
         this.elementTypes = new HashMap<String, TypeRef>();
         this.assignedMember = null;
         this.accessorReads = new HashSet<String>();
@@ -5235,6 +5237,24 @@ import org.axl.compiler.check.Whens;
         }
         return exprIn(arg, inLambda);
     }
+    /** A single local declaration whose parameter types we can name in the generated Java. */
+    private Decl.@Nullable Function localCallee(Expr.Call call) {
+        if (!currentSupertypes.isEmpty() ||
+                (file.decls().stream().anyMatch(decl -> isTypeDecl(decl) && java.util.Objects.equals(decl.name(), file.className()))) ||
+                (file.imports().stream().anyMatch(item -> item.kind() == Import.Kind.FN && java.util.Objects.equals(item.simpleName(), call.name())))) {
+            return null;
+        }
+        final var owner = (call.target() == null ? null : Expr.pathName(call.target()));
+        final var functions = functionsCalled(owner, call.name(), call.args().size(), currentMethods);
+        if (functions == null || functions.size() != 1) {
+            return null;
+        }
+        final var function = functions.getFirst();
+        if (function.vararg() || (!file.decls().contains(function) && !currentMethods.contains(function))) {
+            return null;
+        }
+        return function;
+    }
     /** Do not retarget Java wildcard calls or unresolved overloads using the other branch's type. */
     private void recordCallbackTargets(Expr.Call call, List<Expr> args) {
         for (final var arg : args) {
@@ -5243,18 +5263,8 @@ import org.axl.compiler.check.Whens;
         if (call.labels().stream().anyMatch(label -> label != null)) {
             return;
         }
-        if (!currentSupertypes.isEmpty() ||
-                (file.decls().stream().anyMatch(decl -> isTypeDecl(decl) && java.util.Objects.equals(decl.name(), file.className()))) ||
-                (file.imports().stream().anyMatch(item -> item.kind() == Import.Kind.FN && java.util.Objects.equals(item.simpleName(), call.name())))) {
-            return;
-        }
-        final var owner = (call.target() == null ? null : Expr.pathName(call.target()));
-        final var functions = functionsCalled(owner, call.name(), args.size(), currentMethods);
-        if (functions == null || functions.size() != 1) {
-            return;
-        }
-        final var function = functions.getFirst();
-        if (function.vararg() || (!file.decls().contains(function) && !currentMethods.contains(function))) {
+        final var function = localCallee(call);
+        if (function == null) {
             return;
         }
         var index = 0;
@@ -5592,6 +5602,7 @@ import org.axl.compiler.check.Whens;
         if (!Lifts.needed(e)) {
             return new Lifted(expr(e), isPure(e));
         }
+        recordCalls(e);
         switch (e) {
             case Expr.Try e$1 -> {
                 return new Lifted(unwrapTry(line, e$1), true);
@@ -5742,6 +5753,82 @@ import org.axl.compiler.check.Whens;
         }
         return code + "." + target$2.name();
     }
+    /** Keep the original call even for an intermediate step of a chain with a lifted argument. */
+    private void recordCalls(Expr e) {
+        @Nullable Expr current = e;
+        while (current != null) {
+            final var step = current;
+            if (step instanceof Expr.Member step$1) {
+                current = step$1.target();
+            } else if (step instanceof Expr.Call step$2) {
+                if (step$2.args().size() >= 2 && !step$2.spread()) {
+                    callsByArguments.put(step$2.args(), step$2);
+                }
+                current = step$2.target();
+            } else {
+                return;
+            }
+        }
+    }
+    /**
+     * Only look up a receiver's type for a factory before an actual lift. A temporary for
+     * List.copyOf(xs) must keep the parameter's {@code List<Object>} when xs is a list of strings.
+     */
+    private @Nullable String factoryTarget(Expr.Call call, int index) {
+        final var arg = withoutParens(call.args().get(index));
+        if (arg instanceof Expr.MethodRef arg$1 || !takesTypeFromTarget(arg)) {
+            return null;
+        }
+        final var receiver = call.target();
+        if (receiver == null || (isStaticName(receiver) && java.util.Objects.equals(Expr.pathName(receiver), file.className()))) {
+            final var function = localCallee(call);
+            if (function == null || !function.typeParams().isEmpty()) {
+                return null;
+            }
+            final var formal = function.params().get(index).type();
+            if (formal == null) {
+                return null;
+            }
+            final var type = factoryParameter(formal, file.decls().contains(function));
+            return (type == null ? null : javaType(type));
+        }
+        final var owner = (receiver instanceof Expr.Name receiver$2 && isStaticName(receiver$2) ? receiver$2.name() : Nulls.map(comparedType(receiver), $n1 -> $n1.name()));
+        if (owner == null || typeVariableNamed(owner) || buildType(owner) != null) {
+            return null;
+        }
+        final var library = Libraries.classNamed(file, options.classes(), owner);
+        return (library == null ? null : options.classes().parameterType(library.name(), call.name(), call.args().size(), index));
+    }
+    /** A caller's type variable can hide a class named in a top-level declaration. */
+    private @Nullable TypeRef factoryParameter(TypeRef type, boolean topLevel) {
+        if (methodTypeParams.isEmpty() && currentTypeParams.isEmpty()) {
+            return type;
+        }
+        var name = type.name();
+        final var written = BOXED_NAMES.getOrDefault(name, name);
+        if (typeVariableNamed(written)) {
+            if (!topLevel || buildType(written) != null) {
+                return null;
+            }
+            final var library = Libraries.classNamed(file, options.classes(), written);
+            if (library == null) {
+                return null;
+            }
+            name = library.name();
+        }
+        final var args = new ArrayList<TypeRef>();
+        for (final var arg : type.args()) {
+            final var part = factoryParameter(arg, topLevel);
+            if (part == null) {
+                return null;
+            }
+            args.add(part);
+        }
+        return new TypeRef(type.pos(), name, args, type.nullable(), type.annotations());
+    }
+    private boolean typeVariableNamed(String name) {
+        return methodTypeParams.contains(name) || (currentTypeParams.stream().anyMatch(p -> p.name().equals(name)));
+    }
     /** Operands in evaluation order; those left of the last lifted one are kept in temporaries. */
     private List<Lifted> operands(int line, List<Expr> exprs) {
         var last = -1;
@@ -5752,19 +5839,21 @@ import org.axl.compiler.check.Whens;
             }
             i += 1;
         }
+        final var call = (last > 0 ? callsByArguments.get(exprs) : null);
         final var result = new ArrayList<Lifted>();
         var k = 0;
         while (k < exprs.size()) {
             final var e = exprs.get(k);
             final var at = Math.max(line, startLine(e));
-            var operand = (k < last && takesTypeFromTarget(e) ? withArgumentsFirst(at, e) : lifted(at, e));
+            final var target = (call != null && k < last ? factoryTarget(call, k) : null);
+            var operand = (k < last && target == null && takesTypeFromTarget(e) ? withArgumentsFirst(at, e) : lifted(at, e));
             final var spread = analysis.spreads().get(e);
             if (spread != null && Lifts.needed(e)) {
                 operand = new Lifted(spreadCode(spread, operand.code()), operand.pure());
             }
             if ((k < last && !operand.pure()) || Chains.hasSafeStep(e)) {
                 final var temp = newTemp();
-                em.line(at, "final var " + temp + " = " + operand.code() + ";");
+                em.line(at, "final " + Nulls.or(target, () -> "var") + " " + temp + " = " + operand.code() + ";");
                 operand = new Lifted(temp, true);
             } else {
                 final var conditional = withoutParens(e);
@@ -5779,8 +5868,7 @@ import org.axl.compiler.check.Whens;
     }
     /**
      * {@code Ok(x)}, {@code ArrayList<>()} and {@code List.of(...)} get their type arguments from where they are passed;
-     * in a temporary they would get {@code Object}. Factories like these are kept where they stand, which
-     * would change the order of calls with side effects.
+     * in an untyped temporary they could get {@code Object}.
      */
     private boolean takesTypeFromTarget(Expr e) {
         if (e instanceof Expr.Call e$1) {

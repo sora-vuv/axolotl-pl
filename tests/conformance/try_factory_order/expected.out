@@ -1,0 +1,14 @@
+Ok[value=[first] -> 2]
+Ok[value=[first] -> 2]
+Ok[value=Ok[value=[first]] -> 2]
+Ok[value=[first, receiver] -> 3]
+copyOf [first, receiver]
+Ok[value=[first, receiver] -> 3]
+of [first, receiver]
+Ok[value=[first, receiver] -> 3]
+Ok[value=0 -> 1]
+Ok[value=0 -> 1]
+duplicate
+java duplicate
+next
+Err[error=absent]

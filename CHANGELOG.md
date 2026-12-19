@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- In a call such as `describe(List.copyOf(xs), try change(xs))`, the copy now sees the list before `change` runs when a single local declaration or a concrete Java parameter supplies its type. A factory with an unresolved target type can still run late. Assign its result to a typed local first if order matters. Compiler integrations can provide the parameter type through the new default method `JavaClasses.parameterType`.
+
 - A block passed to `map` or `flatMap` now keeps the nested nullability of the values it returns. A direct read of a nullable element or a choice between shared lists with incompatible element types can now get AXL102. Check the element before reading it. For incompatible list types, copy the elements into an independent list.
 
 - A nested `when` now reads the value introduced by an enclosing `when (val item = ...)` even when a top-level value has the same name. When several interfaces share implementations, the order of their declarations no longer decides whether the branches cover the subject. In ambiguous cases javac can report AXL100 for missing branches.
