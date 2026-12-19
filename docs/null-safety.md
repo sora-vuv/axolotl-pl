@@ -49,7 +49,10 @@ of a data class or a Java record. For `Result<List<String?>?, String>`,
 check the list before reading it and handle a missing element too.
 For example, after `val values = r.value` in the `Ok` branch,
 `if (values == null || values.isEmpty()) "empty" else values.get(0)?.trim() ?: "empty"`
-handles all three cases.
+handles all three cases. If the list is always nonempty when present,
+`r.value?.get(0)?.trim() ?: "empty"` is enough. The two safe calls
+handle the missing list and the missing element separately. An empty
+list would still throw at `get(0)`.
 
 ## Successful values in `mapResult`
 

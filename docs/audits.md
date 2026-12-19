@@ -6596,3 +6596,26 @@ documentation tests and the strict documentation build passed.
 One separate issue remains with a chain of safe calls on a nullable
 list inside `Ok`. The default generator can still report AXL102
 where an explicit local and null check work.
+
+## Round 190: non-null receivers of safe calls
+
+For `Result<List<String?>?, String>` the chain from round 189
+failed in the default mode. The same code worked with inline Elvis
+or a separate list parameter. The underlying NullAway diagnostic
+pointed at the generated lambda parameter in `$n1.get(0)`.
+The runtime only calls the mapper after checking the receiver for
+null. State that fact on its input type in `Nulls.map`. The list
+element and the result of the mapper may still be null.
+
+On the old runtime the positive case failed and the negative case
+reported an error on the generated parameter. The revised runtime
+still reports AXL102 for either missing safe call and for returning
+the nullable result without handling it. An independent Astra
+adviser reviewed the change directly because Claude Code was
+unavailable and approved it. Both the default and inline builds
+ran with identical output on both runtime versions. The public
+signatures, JVM descriptors and instructions printed by
+`javap -public -s -c` matched. The new type annotation is needed at
+compile time. All 40 runtime tests and 15 selected javac tests passed.
+All 85 selected conformance cases and the strict documentation
+build passed.

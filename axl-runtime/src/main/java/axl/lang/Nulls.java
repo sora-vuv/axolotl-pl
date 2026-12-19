@@ -16,6 +16,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 /**
@@ -436,7 +437,8 @@ import org.jspecify.annotations.Nullable;
     public static <T extends @Nullable Object> Inferred<T> inferred(T value) { return new Inferred<>(value); }
     public record Present<T>(T value) {}
     public static <T> Present<T> present(T value) { return new Present<>(value); }
-    public static <T, R> @Nullable R map(@Nullable T a, Function<? super T, ? extends @Nullable R> f) {
+    // Only a non-null receiver reaches the lambda. NullAway can infer a nullable one in `r.value?.get(0)?.trim() ?: ""`.
+    public static <T, R> @Nullable R map(@Nullable T a, Function<? super @NonNull T, ? extends @Nullable R> f) {
         return a == null ? null : f.apply(a);
     }
     // The source of a pipe whose type the translator does not know, such as `bag.items.stream()`:
