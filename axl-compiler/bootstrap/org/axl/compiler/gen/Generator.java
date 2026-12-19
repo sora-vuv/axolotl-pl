@@ -1983,19 +1983,22 @@ import org.axl.compiler.check.Whens;
     private void assignStatement(Stmt.Assign assign) {
         final var line = assign.pos().line();
         final var assigned = assign.value();
-        withCopiesOf(line, Captures.capturedIn(assigned, analysis, inlinesElvis(assigned)), () -> {
-            final var valueLifts = Lifts.needed(assigned);
+        final var lhs = assign.target();
+        final var inlineElvis = inlinesElvis(assigned) &&
+                !(lhs instanceof Expr.Member lhs$1 && lhs$1.target() instanceof Expr.Member && isPath(lhs$1.target()));
+        withCopiesOf(line, Captures.capturedIn(assigned, analysis, inlineElvis), () -> {
+            final var valueLifts = inlineElvis || Lifts.needed(assigned);
             final var target = assignTarget(line, assign.target(), valueLifts);
             final var readsOld = valueLifts && !assign.op().equals("=") && !isLocal(assign.target());
             final @Nullable String old = (readsOld ? newTemp() : null);
             if (old != null) {
-                em.line(line, "final var " + old + " = " + target + ";");
+                em.line(line, "var " + old + " = " + target + ";");
             }
-            final var code = valueCode(line, assigned, null);
+            final var code = (valueLifts ? valueCode(line, assigned, null) : expr(assigned));
+            em.line(line, Nulls.<String>or(old, () -> target) + " " + assign.op() + " " + code + ";");
             if (old != null) {
                 em.line(line, target + " = " + old + ";");
             }
-            em.line(line, target + " " + assign.op() + " " + code + ";");
         });
     }
     private void returnStatement(Stmt.Return ret) {

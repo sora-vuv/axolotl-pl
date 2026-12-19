@@ -7,6 +7,42 @@ fn fallback() -> String {
 
 fn name(s: String?) -> String = s?.trim() ?: fallback()
 
+class Account(var balance: Int) {
+    fn amount() -> Int? {
+        println("amount")
+        balance = 100
+        return null
+    }
+
+    fn select() -> Account {
+        println("select")
+        return this
+    }
+
+    fn update() {
+        select().balance += amount() ?: 1
+        println(balance)
+        select().balance = amount() ?: 1
+        println(balance)
+    }
+}
+
+fn replace() -> Int? {
+    Holder.current = Holder()
+    return null
+}
+
+fn qualified() {
+    var add = 2
+    Holder.Nested.value += replace() ?: add
+    println(Holder.Nested.value)
+    val first = Holder.current
+    add += 1
+    Holder.current.value += replace() ?: add
+    println(first.value)
+    println(Holder.current.value)
+}
+
 fn main() {
     println(name(" axl "))
     println(name(null))
@@ -15,4 +51,6 @@ fn main() {
     val n: Int = boxed ?: count
     count = n + 1
     println(count)
+    Account(2).update()
+    qualified()
 }

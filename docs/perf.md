@@ -164,6 +164,9 @@ return $t1 != null ? $t1 : b;
 
 Only the root of a `val`/`var` initializer, an assignment or a `return` value is expanded,
 because hoisting `a` from deeper inside an expression could change the evaluation order.
+An assignment such as `Holder.current.value += amount() ?: 1` keeps the `Nulls.or` call
+when the receiver could name a nested Java type or a static field. This lets Java resolve
+the name and evaluate the receiver before `amount()` runs.
 
 ## Compile time after an edit
 

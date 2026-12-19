@@ -2069,20 +2069,25 @@ class Generator(
     private fn assignStatement(assign: Stmt.Assign) {
         val line = assign.pos.line
         val assigned = assign.value
-        withCopiesOf(line, Captures.capturedIn(assigned, analysis, inlinesElvis(assigned)), { ->
-            val valueLifts = Lifts.needed(assigned)
+        // Holder.Nested may be a type or a field that the right side replaces. Leave that
+        // assignment in one Java expression so javac can resolve the path and save any receiver.
+        val lhs = assign.target
+        val inlineElvis = inlinesElvis(assigned) &&
+            !(lhs is Expr.Member && lhs.target is Expr.Member && isPath(lhs.target))
+        withCopiesOf(line, Captures.capturedIn(assigned, analysis, inlineElvis), { ->
+            val valueLifts = inlineElvis || Lifts.needed(assigned)
             val target = assignTarget(line, assign.target, valueLifts)
-            // `a.f += try g()` reads `a.f` before `g` runs, which may change it.
+            // In `a.f += try g() + a.f`, only the left operand uses the value from before g ran.
             val readsOld = valueLifts && assign.op != "=" && !isLocal(assign.target)
             val old: String? = if (readsOld) newTemp() else null
             if (old != null) {
-                em.line(line, "final var " + old + " = " + target + ";")
+                em.line(line, "var " + old + " = " + target + ";")
             }
-            val code = valueCode(line, assigned, null)
+            val code = if (valueLifts) valueCode(line, assigned, null) else expr(assigned)
+            em.line(line, (old ?: target) + " " + assign.op + " " + code + ";")
             if (old != null) {
                 em.line(line, target + " = " + old + ";")
             }
-            em.line(line, target + " " + assign.op + " " + code + ";")
         })
     }
 

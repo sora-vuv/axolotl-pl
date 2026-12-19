@@ -63,11 +63,11 @@ import org.jspecify.annotations.*;
             return new Ok<>(1);
         }
         public Result<Integer, String> add() {
-            final var $t1 = count;
+            var $t1 = count;
             final var $t2 = bump();
             if ($t2.isErr()) return Attempts.propagate($t2);
+            $t1 += Attempts.unwrap($t2);
             count = $t1;
-            count += Attempts.unwrap($t2);
             return new Ok<>(count);
         }
         public String describe() {

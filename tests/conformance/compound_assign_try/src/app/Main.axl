@@ -5,6 +5,26 @@ fn bump(b: Box) -> Result<Int, String> {
     return Ok(1)
 }
 
+fn target(b: Box) -> Box {
+    println("target")
+    return b
+}
+
+fn reject(b: Box) -> Result<Int, String> {
+    b.value = 7
+    return Err("stop")
+}
+
+fn early(b: Box) -> Result<Int, String> {
+    b.value -= try reject(b) + b.value
+    return Ok(b.value)
+}
+
+fn divide(b: Box) -> Result<Int, String> {
+    b.value /= try bump(b) - 1
+    return Ok(b.value)
+}
+
 fn run() -> Result<Int, String> {
     val b = Box()
     b.value += try bump(b)
@@ -12,6 +32,14 @@ fn run() -> Result<Int, String> {
     val c = Box()
     c.value = c.value + try bump(c)
     println(c.value)
+    // Only the left read sees 2. The right read sees the change made by bump.
+    b.value = 2
+    target(b).value += try bump(b) + b.value
+    println(b.value)
+    println(early(b))
+    println(b.value)
+    attempt println(divide(b)) else e: ArithmeticException -> println("division failed")
+    println(b.value)
     return Ok(0)
 }
 

@@ -156,6 +156,10 @@ The last parameter may take any number of values, `vararg` (see [Varargs and spr
   value is `null` or a lambda: `val x: String? = null`. A `var` without a type has the type of its
   first value, so `var s = "x"` cannot take null later; write `var s: String? = "x"` for that.
 - `x = e`, `x += e`, `-=`, `*=`, `/=`, `%=` assign to a `var` (or to a Java field).
+  A field assignment evaluates its receiver once, before the right side.
+  In `balance += try deposit() + balance` the left operand keeps the original balance.
+  The second read sees any change made by `deposit`. If `try` returns an error
+  or the calculation throws, the assignment leaves those changes in place.
 - Local names cannot shadow other local names.
 
 `Int`, `Long`, `Boolean`, `Float`, `Double` are Java's primitives; inside generics and when nullable they are
