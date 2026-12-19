@@ -398,6 +398,10 @@ fn greet(name: String?) -> String = "Hello, " + (name?.trim() ?: "stranger")
   bindings align values to these views before merging. Unsupported projections involving such
   shapes are rejected. Other unresolved layouts retain the existing analysis path; the
   supplemental checker with `--no-null-checks` remains incomplete.
+- A null check on a chain of `val` properties applies to that path from the same object.
+  After checking `a.label.text != null`, you can use `a.label.text` as a string if `a` stays
+  the same. The check says nothing about `b.label.text`. After two branches join, both
+  must have established that the same path is non-null for the check to carry over.
 - A value that may be null cannot be joined into a string with `+` or `+=`, which would write `null`; a value of a type
   parameter `T` is shown as it is. A `var` property or the result of a call such as `m.get(k)` is not narrowed by a
   check, since it may change in between: copy it to a local `val` first.

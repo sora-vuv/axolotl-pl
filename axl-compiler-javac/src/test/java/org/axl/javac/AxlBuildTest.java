@@ -19,6 +19,72 @@ import org.junit.jupiter.api.io.TempDir;
 class AxlBuildTest {
 
     @Test
+    void nullChecksFollowTheWholePropertyPath(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Labels.axl"), """
+                package app
+
+                class Label(val text: String?) {
+                    fn other(b: Label) -> String = if (text != null) "x".concat(b.text) else ""
+                    fn own() -> String = if (text != null) "x".concat(this.text) else ""
+                    fn bare() -> String = if (this.text != null) "x".concat(text) else ""
+                }
+                class Item(val label: Label)
+                class Pair(val left: Item, val right: Item)
+                data class Name(val text: String?) {
+                    fn own() -> String = if (text != null) "x".concat(this.text) else ""
+                    fn bare() -> String = if (this.text != null) "x".concat(text) else ""
+                }
+                data class Person(val name: Name)
+                data class Box<T>(val value: T)
+
+                fn nested(a: Item, b: Item) -> String = if (a.label.text != null) "x".concat(b.label.text) else ""
+                fn same(a: Item) -> String = if (a.label.text != null) "x".concat((a.label).text) else ""
+                fn records(a: Person, b: Person) -> String = if (a.name.text != null) "x".concat(b.name.text) else ""
+                fn checked(a: Person) -> String = if (a.name.text != null) "x".concat(a.name.text) else ""
+
+                fn early(a: Label, b: Label) -> String {
+                    if (a.text == null) { return "" }
+                    if (b.text != null) { return "" }
+                    val prefix = "x".concat(a.text)
+                    return prefix.concat(b.text)
+                }
+                fn both(a: Label, b: Label) -> String {
+                    if (a.text == null || b.text == null) { return "" }
+                    return "x".concat(a.text).concat(b.text)
+                }
+                fn split(a: Label, b: Label, first: Boolean) -> String {
+                    if (first) {
+                        if (a.text == null) { return "" }
+                    } else {
+                        if (b.text == null) { return "" }
+                    }
+                    return "x".concat(b.text)
+                }
+                fn maybe(box: Box<String?>, check: Boolean) -> String {
+                    if (check) { if (box.value == null) { return "" } }
+                    return "x".concat(box.value)
+                }
+                fn always(box: Box<String?>, first: Boolean) -> String {
+                    if (first) {
+                        if (box.value == null) { return "first" }
+                    } else {
+                        if (box.value == null) { return "second" }
+                    }
+                    return "x".concat(box.value)
+                }
+
+                fn siblings(x: Pair) -> String {
+                    if (x.left.label.text == null) { return "" }
+                    return "x".concat(x.right.label.text)
+                }
+                fn distinct() -> String = if (Label("x").text != null) "x".concat(Label(null).text) else ""
+                fn distinctRecords() -> String = if (Name("x").text != null) "x".concat(Name(null).text) else ""
+                """);
+        assertNullabilityErrors(tmp, List.of(), 4, 17, 19, 26, 38, 42, 55, 57, 58);
+    }
+
+    @Test
     void dependentBoundsKeepNullOutOfInferredArguments(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Path api = Files.writeString(src.resolve("Catalog.axl"), """

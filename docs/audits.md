@@ -5472,3 +5472,43 @@ tests and built the generated archetype. A shell wrapper then looked
 for a separate Gradle example in the wrong scratch directory. The
 example ran independently from its own directory and passed all five
 checks described in round 158.
+
+## Round 160: track the complete receiver of a checked property
+
+In an address book a check of one contact's email allowed a second
+contact's nullable email to reach `String.concat`. The null checker
+used the field symbol and the symbol of its immediate receiver. Those
+are identical for `a.entry.email` and `b.entry.email`. The receiver
+table was also shared across branches. A check inside a branch that
+returned could change what the remaining code was allowed to use.
+
+A flow state now contains the local origins and an immutable set of
+checked property paths. A path includes each receiver back to its
+root. Branches that rejoin keep the paths common to both. This also
+keeps two different checked properties available at once. A bare
+property and the same property through `this` match, including when
+one reads the field of a data class and the other calls its accessor.
+
+Claude Code was unavailable. The direct Astra reviewer found that
+two allocations could share the constructor symbol. In both modes
+`C("x").s != null` allowed a separate `C(null).s` and the program
+threw for both a class and a data class. Restricting stable receivers
+to names, field selections and record accessors gave AXL102 in both
+cases. Astra approved the revision. Loop exits need separate work.
+
+The installed CLI checked 80 ordinary class examples and 80 data
+class examples, including joins after different checks. In each of
+the default and `--no-null-checks` modes, the original checker missed
+64 of 144 unsafe reads. The revision rejected all 144 at the expected
+lines and accepted the 16 safe reads. A separate Java 21 JAR exposed
+a final field and a record with a JSpecify nullable email. In both
+modes the original code failed at run time on line 7. The revised
+compiler flagged that line. The safe program still produced the
+expected primary address, copy address and skip result.
+
+Gradle passed 14 targeted tests on Java 21. The installed CLI reported
+AXL102 on the expected nine lines in the additional nested, generic
+and record probes and ran five safe cases in each mode. The
+documentation built with `mkdocs build --strict`. The wider Gradle
+run including the whole javac suite was still in progress at this
+checkpoint.

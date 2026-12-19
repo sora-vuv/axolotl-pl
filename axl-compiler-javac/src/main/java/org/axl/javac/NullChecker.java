@@ -674,13 +674,35 @@ final class NullChecker implements TaskListener {
         }
     }
 
+    /**
+     * Locals have a symbol each. A property has the same symbol on every object, so a check of
+     * `a.c.s` must remember the whole path. Copies share the immutable paths until another check.
+     */
+    private record State(Flow<Origin> locals, Set<List<Element>> properties) {
+
+        State() {
+            this(new Flow<>(), Set.of());
+        }
+
+        State(State source) {
+            this(new Flow<>(source.locals), source.properties);
+        }
+
+        State withNonNullProperty(List<Element> path) {
+            if (path.isEmpty() || properties.contains(path)) { return this; }
+            Set<List<Element>> checked = new HashSet<>(properties);
+            checked.add(path);
+            return new State(locals, Set.copyOf(checked));
+        }
+    }
+
     private final class Scanner extends TreePathScanner<Void, Void> {
 
         private final CompilationUnitTree unit;
         private final TreePath unitPath;
         private final String source;
         // Values whose nullness is known at this point; locals that are absent are not null.
-        private Map<Element, Origin> state = new Flow<>();
+        private State state = new State();
         // Locals declared with `var`, whose nullness follows their value.
         private final Set<Element> inferredLocals = new HashSet<>();
         // The `var` locals among them whose first value is not null, which keeps them from taking null later.
@@ -708,8 +730,6 @@ final class NullChecker implements TaskListener {
         private enum CallbackModel { NONE, NULL_ACCEPTING, STRICT_INPUT, EQUALITY, IDENTITY }
         // `val` locals that hold a collection of `List.of` and the like.
         private final Set<Element> immutableLocals = new HashSet<>();
-        // The receivers of the `val` properties narrowed as `a.b`, by property.
-        private final Map<Element, Element> narrowedReceivers = new HashMap<>();
         // Boxed numbers that a switch has tested: NullAway takes them as unboxed, so as not null, afterwards.
         private final Set<Element> switchedBoxes = new HashSet<>();
         // The origins and shapes of trees, valid while `state` and `shapes` hold what they held when
@@ -717,10 +737,10 @@ final class NullChecker implements TaskListener {
         // exponential time without them.
         private final Map<ExpressionTree, Origin> knownOrigins = new HashMap<>();
         private final Map<ExpressionTree, Shape> knownShapes = new HashMap<>();
-        private Map<Element, Origin> knownForState = Map.of();
+        private State knownForState = new State();
         private Map<Element, Shape> knownForShapes = Map.of();
         // `state` and `shapes` as they were, by identity and number of changes, when they last equalled those.
-        private Map<Element, Origin> verifiedState = Map.of();
+        private State verifiedState;
         private int verifiedStateChanges = -1;
         private int verifiedShapesChanges = -1;
         private int computing;
@@ -786,7 +806,7 @@ final class NullChecker implements TaskListener {
             if ((element.getKind() == ElementKind.LOCAL_VARIABLE || element.getKind() == ElementKind.RESOURCE_VARIABLE)
                     && isVar(variable)) {
                 inferredLocals.add(element);
-                state.put(element, origin(init));
+                state.locals.put(element, origin(init));
                 if (origin(init) == Origin.NONE) {
                     nonNullLocals.add(element);
                 }
@@ -834,7 +854,7 @@ final class NullChecker implements TaskListener {
             } else if (nonNullLocals.contains(target)) {
                 storeInInferred(assignment.getExpression(), target);
             } else if (inferredLocals.contains(target)) {
-                state.put(target, origin(assignment.getExpression()));
+                state.locals.put(target, origin(assignment.getExpression()));
                 mergeInferredShape(assignment.getExpression(), target);
             } else if (target.getKind() == ElementKind.LOCAL_VARIABLE) {
                 store(assignment.getExpression(), target);
@@ -929,9 +949,9 @@ final class NullChecker implements TaskListener {
                 checkUnboxing(value, true);
             } else if (!nullable && report(value, origin(value), false,
                     describe(value) + ", but `" + local.getSimpleName() + "` is not nullable; " + FIX)) {
-                state.put(local, Origin.NONE);
+                state.locals.put(local, Origin.NONE);
             } else {
-                state.put(local, nullable ? storedOrigin(value, local) : Origin.NONE);
+                state.locals.put(local, nullable ? storedOrigin(value, local) : Origin.NONE);
             }
         }
 
@@ -1467,16 +1487,16 @@ final class NullChecker implements TaskListener {
         public Void visitIf(IfTree ifTree, Void unused) {
             scan(ifTree.getCondition(), null);
             checkUnboxing(ifTree.getCondition(), true);
-            Map<Element, Origin> before = new Flow<>(state);
+            State before = new State(state);
             narrow(ifTree.getCondition(), true);
             scan(ifTree.getThenStatement(), null);
-            Map<Element, Origin> afterThen = state;
-            state = new Flow<>(before);
+            State afterThen = state;
+            state = new State(before);
             narrow(ifTree.getCondition(), false);
             if (ifTree.getElseStatement() != null) {
                 scan(ifTree.getElseStatement(), null);
             }
-            Map<Element, Origin> afterElse = state;
+            State afterElse = state;
             // A branch that always leaves contributes nothing to what follows.
             if (exits(ifTree.getThenStatement())) {
                 state = afterElse;
@@ -1509,15 +1529,15 @@ final class NullChecker implements TaskListener {
             if (!takesNull(cases)) {
                 reportValue(selector, selector, true, ", but `when` needs a value to test");
             }
-            Map<Element, Origin> entry = new Flow<>(state);
+            State entry = new State(state);
             boolean hasDefault = cases.stream().anyMatch(c -> c.getLabels().stream().anyMatch(l -> l instanceof DefaultCaseLabelTree));
-            Map<Element, Origin> result = hasDefault ? null : entry;
+            State result = hasDefault ? null : entry;
             Element subject = narrowable(selector);
             if (subject != null && BOXES.contains(erasedName(typeOf(selector)))) {
                 switchedBoxes.add(subject);
             }
             for (CaseTree branch : cases) {
-                state = new Flow<>(entry);
+                state = new State(entry);
                 if (subject != null && !takesNull(List.of(branch))) {
                     // Null goes to the `case null` branch, or the switch throws before any branch.
                     markNonNull(selector);
@@ -1550,7 +1570,7 @@ final class NullChecker implements TaskListener {
         public Void visitWhileLoop(WhileLoopTree loop, Void unused) {
             scan(loop.getCondition(), null);
             checkUnboxing(loop.getCondition(), true);
-            Map<Element, Origin> exit = loopBody(loop.getCondition(), loop.getStatement(), null);
+            State exit = loopBody(loop.getCondition(), loop.getStatement(), null);
             state = exit;
             narrow(loop.getCondition(), false);
             return null;
@@ -1581,15 +1601,15 @@ final class NullChecker implements TaskListener {
          * What the body leaves nullable reaches the next iteration, so the body is scanned without
          * reporting until nothing changes, then once more to report. Returns the state after the loop.
          */
-        private Map<Element, Origin> loopBody(ExpressionTree condition, StatementTree body, Map.Entry<Element, Origin> variable) {
-            Map<Element, Origin> entry = new Flow<>(state);
+        private State loopBody(ExpressionTree condition, StatementTree body, Map.Entry<Element, Origin> variable) {
+            State entry = new State(state);
             boolean wasReporting = reporting;
             reporting = false;
             while (true) {
-                state = new Flow<>(entry);
+                state = new State(entry);
                 enterIteration(condition, variable);
                 scan(body, null);
-                Map<Element, Origin> next = merged(entry, state);
+                State next = merged(entry, state);
                 if (next.equals(entry)) {
                     break;
                 }
@@ -1601,7 +1621,7 @@ final class NullChecker implements TaskListener {
                 // time, which grows with each level of nested loops.
                 return merged(entry, state);
             }
-            state = new Flow<>(entry);
+            state = new State(entry);
             enterIteration(condition, variable);
             scan(body, null);
             return merged(entry, state);
@@ -1612,7 +1632,7 @@ final class NullChecker implements TaskListener {
                 narrow(condition, true);
             }
             if (variable != null) {
-                state.put(variable.getKey(), variable.getValue());
+                state.locals.put(variable.getKey(), variable.getValue());
             }
         }
 
@@ -1642,7 +1662,7 @@ final class NullChecker implements TaskListener {
             }
             scan(binary.getLeftOperand(), null);
             checkUnboxing(binary.getLeftOperand(), true);
-            Map<Element, Origin> before = new Flow<>(state);
+            State before = new State(state);
             narrow(binary.getLeftOperand(), and);
             scan(binary.getRightOperand(), null);
             checkUnboxing(binary.getRightOperand(), true);
@@ -1663,13 +1683,13 @@ final class NullChecker implements TaskListener {
         public Void visitConditionalExpression(ConditionalExpressionTree conditional, Void unused) {
             scan(conditional.getCondition(), null);
             checkUnboxing(conditional.getCondition(), true);
-            Map<Element, Origin> before = new Flow<>(state);
+            State before = new State(state);
             narrow(conditional.getCondition(), true);
             scan(conditional.getTrueExpression(), null);
             if (isPrimitive(conditional)) {
                 checkPromotedBranch(conditional.getTrueExpression());
             }
-            state = new Flow<>(before);
+            state = new State(before);
             narrow(conditional.getCondition(), false);
             scan(conditional.getFalseExpression(), null);
             if (isPrimitive(conditional)) {
@@ -2722,7 +2742,7 @@ final class NullChecker implements TaskListener {
 
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) {
-            Map<Element, Origin> before = new Flow<>(state);
+            State before = new State(state);
             enterLambda(getCurrentPath());
             super.visitLambdaExpression(lambda, unused);
             if (lambda.getBody() instanceof ExpressionTree body) {
@@ -2753,11 +2773,11 @@ final class NullChecker implements TaskListener {
                 boolean guarded = afterSafeCall(path) && !annotatedNullable(lambda.getParameters().get(i).getType());
                 // `{ s: String -> ... }` checks its parameter on entry, as a public function does.
                 boolean checked = writtenType(lambda.getParameters().get(i)) && !written;
-                state.put(element, element.asType().getKind().isPrimitive() || guarded ? Origin.NONE
+                state.locals.put(element, element.asType().getKind().isPrimitive() || guarded ? Origin.NONE
                         : fromType.nullable() && written ? Origin.DECLARED : fromType.nullable() || fromCall.nullable() ? Origin.HIDDEN
                         : openTypeVariable(element.asType()) && !afterSafeCall(path) ? Origin.OPEN
                         : (fromJava || fromCall.fromJava()) && !checked ? Origin.PLATFORM : Origin.NONE);
-                if (state.get(element) == Origin.PLATFORM) {
+                if (state.locals.get(element) == Origin.PLATFORM) {
                     javaParameters.add(element);
                 }
             }
@@ -2784,8 +2804,8 @@ final class NullChecker implements TaskListener {
             if (path == null || !enteredLambdas.add(lambda)) {
                 return null;
             }
-            Map<Element, Origin> before = state;
-            state = new Flow<>(before);
+            State before = state;
+            state = new State(before);
             try {
                 enterLambda(path);
                 Shape given = valueShape(body);
@@ -5211,25 +5231,47 @@ final class NullChecker implements TaskListener {
             return field && stable(e) ? element : null;
         }
 
-        /** The element of `b` in `a.b` stands for the property of every object, so the narrowing keeps `a`. */
         private void markNonNull(ExpressionTree checked) {
             Element element = narrowable(checked);
             if (element == null) {
                 return;
             }
-            state.put(element, Origin.NONE);
-            if (selected(checked) instanceof MemberSelectTree select) {
-                narrowedReceivers.put(element, element(select.getExpression()));
+            if (element.getKind().isField() || element instanceof ExecutableElement) {
+                state = state.withNonNullProperty(propertyPath(checked, element));
             } else {
-                narrowedReceivers.remove(element);
+                state.locals.put(element, Origin.NONE);
             }
         }
 
-        /** Whether what `state` knows of the element holds for this access to it; see `markNonNull`. */
-        private boolean knownHere(ExpressionTree access, Element element) {
-            Element receiver = narrowedReceivers.get(element);
-            return receiver == null || selected(access) instanceof MemberSelectTree select
-                    && receiver.equals(element(select.getExpression()));
+        /** The symbols from the property back to its root. `s` and `this.s` name the same property. */
+        private List<Element> propertyPath(ExpressionTree access, Element property) {
+            List<Element> path = new ArrayList<>();
+            path.add(pathSymbol(property));
+            while (selected(access) instanceof MemberSelectTree select
+                    && !property.getModifiers().contains(Modifier.STATIC)) {
+                access = unwrap(select.getExpression());
+                if (access instanceof IdentifierTree id && id.getName().contentEquals("this")) { break; }
+                property = element(access);
+                if (property == null) { return List.of(); }
+                path.add(pathSymbol(property));
+            }
+            return List.copyOf(path);
+        }
+
+        /**
+         * In a data class `s` reads a field and `this.s` calls its accessor. Axolotl does not allow a
+         * user-written accessor in its place, so both name the same value.
+         */
+        private static Element pathSymbol(Element element) {
+            if (element.getKind() == ElementKind.FIELD && element.getEnclosingElement() instanceof TypeElement owner
+                    && owner.getKind() == ElementKind.RECORD) {
+                for (var component : owner.getRecordComponents()) {
+                    if (component.getSimpleName().equals(element.getSimpleName()) && component.getAccessor() != null) {
+                        return component.getAccessor();
+                    }
+                }
+            }
+            return element;
         }
 
         /** `a.b` of `a.b` or of the call `a.b()`. */
@@ -5272,7 +5314,8 @@ final class NullChecker implements TaskListener {
                 return element instanceof ExecutableElement method && isRecordAccessor(method)
                         && call.getMethodSelect() instanceof MemberSelectTree select && stableReceiver(select.getExpression());
             }
-            if (element == null) {
+            // Two allocations share a constructor symbol, even when they create different objects.
+            if (element == null || !(e instanceof IdentifierTree || e instanceof MemberSelectTree)) {
                 return false;
             }
             if (element.getKind() != ElementKind.FIELD) {
@@ -5298,8 +5341,8 @@ final class NullChecker implements TaskListener {
         public Void visitMethod(MethodTree method, Void unused) {
             checkOverride(method);
             // What one function checked says nothing about another.
-            Map<Element, Origin> outer = state;
-            state = new Flow<>();
+            State outer = state;
+            state = new State();
             super.visitMethod(method, unused);
             state = outer;
             return null;
@@ -5402,20 +5445,24 @@ final class NullChecker implements TaskListener {
                 resultParts.put(variable, name(unwrap(matched)) + (index == 0 ? ".value()" : ".error()"));
             }
             if (part.fromJava() && !part.nullable()) {
-                state.put(variable, Origin.PLATFORM);
+                state.locals.put(variable, Origin.PLATFORM);
             }
         }
 
-        private Map<Element, Origin> merged(Map<Element, Origin> a, Map<Element, Origin> b) {
-            Map<Element, Origin> result = new Flow<>();
-            Set<Element> keys = new HashSet<>(a.keySet());
-            keys.addAll(b.keySet());
+        private State merged(State a, State b) {
+            Flow<Origin> result = new Flow<>();
+            Set<Element> keys = new HashSet<>(a.locals.keySet());
+            keys.addAll(b.locals.keySet());
             for (Element key : keys) {
-                Origin x = a.containsKey(key) ? a.get(key) : unknownOrigin(key);
-                Origin y = b.containsKey(key) ? b.get(key) : unknownOrigin(key);
+                Origin x = a.locals.containsKey(key) ? a.locals.get(key) : unknownOrigin(key);
+                Origin y = b.locals.containsKey(key) ? b.locals.get(key) : unknownOrigin(key);
                 result.put(key, x.compareTo(y) >= 0 ? x : y);
             }
-            return result;
+            // A path checked on just one side must regain its type at the use, including type arguments.
+            if (a.properties.equals(b.properties)) { return new State(result, a.properties); }
+            Set<List<Element>> common = new HashSet<>(a.properties);
+            common.retainAll(b.properties);
+            return new State(result, Set.copyOf(common));
         }
 
         /** Nullness of a value that no assignment or check has told anything about. */
@@ -5641,7 +5688,7 @@ final class NullChecker implements TaskListener {
             if (computing == 0 && !unchanged()) {
                 knownOrigins.clear();
                 knownShapes.clear();
-                knownForState = new HashMap<>(state);
+                knownForState = new State(state);
                 knownForShapes = new HashMap<>(shapes);
                 remember();
             }
@@ -5660,7 +5707,7 @@ final class NullChecker implements TaskListener {
 
         /** Whether `state` and `shapes` hold what they held when the known values were computed. */
         private boolean unchanged() {
-            if (state == verifiedState && state instanceof Flow<Origin> flow && flow.changes() == verifiedStateChanges
+            if (state == verifiedState && state.locals.changes() == verifiedStateChanges
                     && shapes.changes() == verifiedShapesChanges) {
                 return true;
             }
@@ -5673,7 +5720,7 @@ final class NullChecker implements TaskListener {
 
         private void remember() {
             verifiedState = state;
-            verifiedStateChanges = state instanceof Flow<Origin> flow ? flow.changes() : -1;
+            verifiedStateChanges = state.locals.changes();
             verifiedShapesChanges = shapes.changes();
         }
 
@@ -5701,8 +5748,14 @@ final class NullChecker implements TaskListener {
                     || element.getKind() == ElementKind.PACKAGE) {
                 return Origin.NONE;
             }
-            if (state.containsKey(element) && knownHere(e, element)) {
-                return state.get(element);
+            Origin local = state.locals.get(element);
+            if (local != null) {
+                return local;
+            }
+            if (!state.properties.isEmpty() && (element.getKind().isField()
+                    || element instanceof ExecutableElement method && isRecordAccessor(method))
+                    && state.properties.contains(propertyPath(e, element))) {
+                return Origin.NONE;
             }
             if (e instanceof MethodInvocationTree call && element instanceof ExecutableElement method) {
                 return callOrigin(call, method);
@@ -5723,8 +5776,8 @@ final class NullChecker implements TaskListener {
 
         /** A value computed with what the condition says in one branch of `c ? a : b`. */
         private <T> T inBranch(ExpressionTree condition, boolean when, Supplier<T> value) {
-            Map<Element, Origin> before = state;
-            state = new Flow<>(before);
+            State before = state;
+            state = new State(before);
             narrow(condition, when);
             try {
                 return value.get();
@@ -6357,10 +6410,10 @@ final class NullChecker implements TaskListener {
                 return false;
             }
             Element param = trees.getElement(new TreePath(new TreePath(unitPath, lambda), lambda.getParameters().getFirst()));
-            Map<Element, Origin> before = new Flow<>(state);
-            state.put(param, Origin.DECLARED);
+            State before = new State(state);
+            state.locals.put(param, Origin.DECLARED);
             narrow(body, true);
-            boolean checked = state.get(param) == Origin.NONE;
+            boolean checked = state.locals.get(param) == Origin.NONE;
             state = before;
             return checked;
         }
