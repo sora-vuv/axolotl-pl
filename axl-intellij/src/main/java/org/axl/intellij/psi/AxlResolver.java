@@ -67,9 +67,7 @@ public final class AxlResolver {
             PsiClass cls = name.contains(".") ? findClass(call, name) : null;
             found = cls != null ? List.of(cls) : name.contains(".") ? List.of() : resolveName(call, name, false);
         } else if (call.getFirstChild() instanceof AxlReferenceExpression ref && ref.qualifier() == null) {
-            List<PsiElement> locals = localDeclarations(ref).stream()
-                    .filter(d -> d instanceof AxlNamedElement named && ref.referenceName().equals(named.getName())).toList();
-            found = locals.isEmpty() ? resolveName(ref, ref.referenceName(), false) : locals;
+            found = resolveName(ref, ref.referenceName(), false);
         } else if (call.getFirstChild() instanceof AxlReferenceExpression ref) {
             PsiElement qualifier = ref.qualifier();
             PsiElement owner = qualifier instanceof AxlReferenceExpression q && q.getReference() != null ? q.getReference().resolve() : null;
@@ -96,9 +94,17 @@ public final class AxlResolver {
 
     /** narrow: of the overloads of a called function, the ones its arguments fit. */
     private static List<PsiElement> resolveName(PsiElement place, String name, boolean narrow) {
-        for (PsiElement local : localDeclarations(place)) {
-            if (local instanceof AxlNamedElement named && name.equals(named.getName())) {
-                return List.of(named);
+        List<PsiElement> locals = localDeclarations(place).stream()
+                .filter(d -> d instanceof AxlNamedElement named && name.equals(named.getName())).toList();
+        if (!locals.isEmpty()) {
+            if (callArguments(place) == null) {
+                return List.of(locals.getFirst());
+            }
+            // In label(label) only the argument can be a local. Methods and field accessors can be called.
+            List<PsiElement> members = locals.stream().filter(d -> d instanceof AxlFunction
+                    || d instanceof AxlVariable && d.getParent() instanceof AxlTypeDeclaration).toList();
+            if (!members.isEmpty()) {
+                return narrow ? overloadsFor(place, members) : members;
             }
         }
         if (name.equals("this")) {

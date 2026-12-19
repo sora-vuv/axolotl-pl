@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- IntelliJ now distinguishes a call from a local argument of the same name when renaming. In `label(label)`, renaming the local to `caption` produces `label(caption)`. Renaming the function or its parameter updates the call or its argument label.
+
 - Safe calls such as `row?.amount` now accept nullable Java fields with `--no-null-checks`. The checker reads nullable callback inputs and results from JARs, including callbacks passed to Java varargs. Assigning a lambda or method reference to a field in another Axolotl file no longer depends on which file javac processes first.
 
 - The compiler reuses paths to syntax trees during null checking and skips unnecessary work when resolving type names across files. The generated Java and runtime API are unchanged.

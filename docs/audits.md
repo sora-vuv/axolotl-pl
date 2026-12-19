@@ -6197,3 +6197,24 @@ the expected results. The positive program printed `one-two-none` in
 both file orders and both modes. A separate execution test checked
 364 combinations of inputs in each of four configurations. MkDocs
 built in strict mode.
+
+## Round 180: distinguish a function from a local argument in IntelliJ
+
+In `label(label)` the first name calls a function and the second
+reads a local. IntelliJ renamed both when asked to rename the local.
+Renaming the function left its call behind, and renaming a parameter
+left the old argument label in place. The first two results failed
+with AXL100 and the third with AXL001.
+
+Both resolution and the candidate list for a call now use the same
+lookup. A local still takes precedence when reading a value. Calls
+look for methods, accessors and functions. Qualified calls use their
+existing lookup. Completion still deduplicates suggestions by name,
+and this does not add navigation to inherited Java methods.
+
+Both new rename tests failed before the change. With it all 37
+selected IntelliJ tests passed, including overload resolution and
+parameter information. The installed CLI ran the actual files from
+the test IDE after each of the three renames and printed `<top>`
+each time. Claude Code was unavailable. The direct Astra advisor
+approved the change and identified the remaining limitations above.

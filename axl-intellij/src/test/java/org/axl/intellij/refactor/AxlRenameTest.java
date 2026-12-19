@@ -44,6 +44,31 @@ public class AxlRenameTest extends LightJavaCodeInsightFixtureTestCase {
         return ((AxlFile) myFixture.getFile()).typeDeclarations().get(index);
     }
 
+    private static final String LABELS = """
+            package app
+
+            fn label(text: String) -> String = "<" + text + ">"
+
+            fn main() {
+                val label = "top"
+                println(label(label))
+            }
+            """;
+
+    public void testRenamesTheLocalArgumentWithoutRenamingTheFunctionItCalls() {
+        PsiFile file = myFixture.configureByText("Main.axl", LABELS);
+        myFixture.renameElement(file.findReferenceAt(LABELS.indexOf("label))")).resolve(), "caption");
+        myFixture.checkResult(LABELS.replace("val label", "val caption").replace("label(label)", "label(caption)"));
+    }
+
+    public void testRenamesTheFunctionAndItsParameterLabelDespiteTheLocalOfTheSameName() {
+        String source = LABELS.replace("label(label)", "label(text = label)");
+        AxlFile file = (AxlFile) myFixture.configureByText("Main.axl", source);
+        myFixture.renameElement(file.functions().getFirst().parameters().getFirst(), "value");
+        myFixture.renameElement(file.functions().getFirst(), "wrap");
+        myFixture.checkResult(source.replace("text", "value").replace("label(", "wrap("));
+    }
+
     public void testFindsAndRenamesTheMembersOfANameInTypesConnectedThroughSupertypes() {
         myFixture.configureByText("Named.axl", NAMED);
         assertEquals(2, myFixture.findUsages(type(1).fields().getFirst()).size());
