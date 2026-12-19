@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- The compiler reuses paths to syntax trees during null checking and skips unnecessary work when resolving type names across files. The generated Java and runtime API are unchanged.
+
 - `axl fix` leaves comparisons in place when changing between `Objects.equals(a, b)` and `a.equals(b)` could select an overload or skip a call. It checks the receiver in the context of the whole module before changing the call form for strings and boxed primitives. See [automatic fixes](docs/fix.md).
 
 - `axl fix` preserves the single evaluation of counting loop bounds and steps. It leaves commented or multiline headers and loops with variable bounds or steps for manual migration. It now handles eligible loops nested more than five levels deep in one run. See [migrating counting loops](docs/fix.md).

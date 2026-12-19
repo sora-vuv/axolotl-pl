@@ -139,6 +139,51 @@ class TranslatorTest {
     }
 
     @Test
+    void localTypeShadowsOnlyTheSimpleNameOfASibling() {
+        var model = Translator.parse("app/Model.axl", "Model.axl", """
+                package app
+                data class Row(val id: Int)
+                """).file();
+        var remote = Translator.parse("other/Model.axl", "Model.axl", """
+                package other
+                data class Row(val price: Int)
+                """).file();
+        var result = Translator.translate("app/Main.axl", "Main.axl", """
+                package app
+                class Row(val id: Int)
+                fn sum(local: Row, nearby: Model.Row, full: app.Model.Row, far: other.Model.Row) -> Int =
+                    local.id + nearby.id + full.id + far.price
+                """, Options.DEFAULT.withSiblings(List.of(remote, model)));
+        assertFalse(result.hasErrors(), result.diagnostics().toString());
+        String java = result.unit().javaSource();
+        assertTrue(java.contains("local.id + nearby.id() + full.id() + far.price();"), java);
+    }
+
+    @Test
+    void ambiguousSiblingTypesFollowTheImportForEachFile() {
+        var records = Translator.parse("app/Records.axl", "Records.axl", """
+                package app
+                data class Item(val id: Int)
+                """).file();
+        var objects = Translator.parse("app/Objects.axl", "Objects.axl", """
+                package app
+                class Item(val id: Int)
+                """).file();
+        var options = Options.DEFAULT.withSiblings(List.of(objects, records));
+        String source = """
+                package app
+                import app.%s.Item
+                fn twice(item: Item) -> Int = item.id + item.id
+                """;
+        var first = Translator.translate("app/A.axl", "A.axl", source.formatted("Records"), options);
+        var second = Translator.translate("app/B.axl", "B.axl", source.formatted("Objects"), options);
+        assertFalse(first.hasErrors(), first.diagnostics().toString());
+        assertFalse(second.hasErrors(), second.diagnostics().toString());
+        assertTrue(first.unit().javaSource().contains("item.id() + item.id()"), first.unit().javaSource());
+        assertTrue(second.unit().javaSource().contains("item.id + item.id;"), second.unit().javaSource());
+    }
+
+    @Test
     void outputIsDeterministic() {
         String first = Translator.translate("util/Parse.axl", "Parse.axl", PARSE).unit().javaSource();
         String second = Translator.translate("util/Parse.axl", "Parse.axl", PARSE).unit().javaSource();

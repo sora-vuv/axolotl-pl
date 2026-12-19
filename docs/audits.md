@@ -6107,3 +6107,55 @@ compiler. A Java caller checked the order of every removal and the
 final size for lists of 0, 1, 3 and 1,024 elements. MkDocs built in
 strict mode. Claude Code was unavailable. The direct Astra advisor
 approved the change and test evidence.
+
+## Round 178: spend less time finding declarations and tree paths
+
+In a flight recording of the compiler building itself, 1,622 of 4,553
+CPU samples showed `NullChecker` looking up paths from the root of a
+compilation unit. The checker now records paths by tree identity on
+its existing walk for reassigned variables. It keeps the first path
+to each node, consults javac for declarations outside the class and
+discards the index after the analysis event. The extra live storage
+is proportional to the size of the current class. In a second
+recording only three of 1,942 samples showed any `TreePath.getPath`.
+The sampling windows and total work varied between recordings.
+
+The generator used to build strings for qualified names of unrelated
+declarations. It now excludes other packages and non-types early
+where only types of the same package count. A suffix mismatch rules
+out a qualified name before concatenation. A match still requires the
+same exact comparisons. Tests cover shadowing, ambiguous sibling
+names, different imports in adjacent files and callbacks that refer
+to declarations in a different file.
+
+On JDK 21, translating 27 compiler files with a warm parse cache
+took a median 2.05 CPU seconds instead of 3.65 and allocated 539 MB
+instead of 2,004 MB. That measures translation up to the generated
+sources and maps. All 54 files were byte-identical. Timing just the
+checker on the generated `TypeInference.java` gave 231 ms instead of
+986 ms with the same 15 diagnostics.
+
+For two programs built with the CLI in process, the figures below are
+medians of three measurements after two warmups, with one active
+processor and tiered compilation limited to level one. The program
+with 110 functions went from 3.21 to 2.42 CPU seconds and from 689 to
+399 MB allocated. On the minimal-json port the first timing went
+from 2.19 to 3.51 seconds. Repeating with two JVMs alternating order
+for eight measured pairs after three warmups gave 2.27 and 2.33
+seconds. That does not establish a speedup on this port. Allocations
+fell from 336 to 303 MB in the alternating run. The allocation counter covers all
+threads. It does not measure peak memory. Java, maps and class files
+were byte-identical throughout.
+
+Gradle regenerated the bootstrap, recompiled the compiler and
+verified the result. All 144 compiler tests passed. The focused
+cross-file test and the corrected counting loop example passed
+against the installed CLI libraries. The two isolated changes passed
+20 name-resolution and 78 nullability conformance cases respectively.
+The longer javac test run was still running at commit time, with a
+snapshot of the guide from before round 177. Its documentation tests
+are also scheduled with the corrected guide. Claude Code was
+unavailable. The direct Astra advisor approved both changes and the
+integrated diff. The separate order-dependent diagnostic for
+assignments to fields of an earlier file reproduced with and without
+the path index.

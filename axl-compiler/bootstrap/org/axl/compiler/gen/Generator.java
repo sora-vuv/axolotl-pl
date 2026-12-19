@@ -4500,14 +4500,17 @@ import org.axl.compiler.check.Whens;
      */
     private @Nullable Decl declaredType(String name) {
         for (final var decl : file.decls()) {
-            if (names(name, decl, file) && isTypeDecl(decl)) {
+            if (isTypeDecl(decl) && names(name, decl, file)) {
                 return decl;
             }
         }
         @Nullable Decl found = null;
         for (final var sibling : options.siblings()) {
+            if (!samePackage(sibling)) {
+                continue;
+            }
             for (final var decl : sibling.decls()) {
-                if (names(name, decl, sibling) && isTypeDecl(decl) && samePackage(sibling)) {
+                if (isTypeDecl(decl) && names(name, decl, sibling)) {
                     if (found != null) {
                         return null;
                     }
@@ -4530,6 +4533,9 @@ import org.axl.compiler.check.Whens;
     private boolean names(String name, Decl decl, SourceFile owner) {
         if (name.equals(decl.name())) {
             return true;
+        }
+        if (!name.endsWith(decl.name())) {
+            return false;
         }
         final var packageName = owner.packageName();
         final var prefix = (packageName == null ? "" : packageName + ".");
@@ -4719,7 +4725,8 @@ import org.axl.compiler.check.Whens;
             final var packageName = sibling.packageName();
             final var prefix = (packageName == null ? "" : packageName + ".");
             for (final var decl : sibling.decls()) {
-                if (isTypeDecl(decl) && (qualified.equals(prefix + decl.name()) || qualified.equals(prefix + sibling.className() + "." + decl.name()))) {
+                if (isTypeDecl(decl) && qualified.endsWith(decl.name()) &&
+                        (qualified.equals(prefix + decl.name()) || qualified.equals(prefix + sibling.className() + "." + decl.name()))) {
                     return decl;
                 }
             }

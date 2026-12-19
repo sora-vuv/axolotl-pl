@@ -468,6 +468,35 @@ class AxlBuildTest {
     }
 
     @Test
+    void nestedCallbacksKeepTheContractsOfOtherSourceFiles(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(src.resolve("Readers.axl"), """
+                package app
+
+                class Reader() {
+                    fn update(registry: Values.Registry) {
+                        registry.action = { s -> s.trim() }
+                        registry.action = Values::clean
+                    }
+                    fn bad() -> String = Values.use({ s -> Values.maybe(s) })
+                }
+                """);
+        Files.writeString(src.resolve("Values.axl"), """
+                package app
+
+                import java.util.function.Function
+
+                class Registry() {
+                    var action: Function<String, String> = { s -> s }
+                }
+                fn use(callback: Function<String, String>) -> String = callback.apply("text")!!
+                fn clean(value: String) -> String = value.trim()
+                fn maybe(value: String) -> String? = if (value.isEmpty()) null else value
+                """);
+        assertNullabilityErrors(tmp, List.of(), 8);
+    }
+
+    @Test
     void flatMapChecksItsInputAndFlattenedElements(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("src/app"));
         Files.writeString(src.resolve("Rows.axl"), """

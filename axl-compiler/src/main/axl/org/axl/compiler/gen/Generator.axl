@@ -4656,14 +4656,17 @@ class Generator(
      */
     private fn declaredType(name: String) -> Decl? {
         for (decl in file.decls) {
-            if (names(name, decl, file) && isTypeDecl(decl)) {
+            if (isTypeDecl(decl) && names(name, decl, file)) {
                 return decl
             }
         }
         var found: Decl? = null
         for (sibling in options.siblings) {
+            if (!samePackage(sibling)) {
+                continue
+            }
             for (decl in sibling.decls) {
-                if (names(name, decl, sibling) && isTypeDecl(decl) && samePackage(sibling)) {
+                if (isTypeDecl(decl) && names(name, decl, sibling)) {
                     if (found != null) {
                         return null
                     }
@@ -4688,6 +4691,10 @@ class Generator(
     private fn names(name: String, decl: Decl, owner: SourceFile) -> Boolean {
         if (name == decl.name) {
             return true
+        }
+        // Only build the qualified names when the last part can match.
+        if (!name.endsWith(decl.name)) {
+            return false
         }
         val packageName = owner.packageName
         val prefix = if (packageName == null) "" else packageName + "."
@@ -4889,7 +4896,8 @@ class Generator(
             val packageName = sibling.packageName
             val prefix = if (packageName == null) "" else packageName + "."
             for (decl in sibling.decls) {
-                if (isTypeDecl(decl) && (qualified == prefix + decl.name || qualified == prefix + sibling.className + "." + decl.name)) {
+                if (isTypeDecl(decl) && qualified.endsWith(decl.name) &&
+                    (qualified == prefix + decl.name || qualified == prefix + sibling.className + "." + decl.name)) {
                     return decl
                 }
             }

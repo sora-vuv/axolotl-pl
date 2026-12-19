@@ -539,7 +539,7 @@ final class NullChecker implements TaskListener {
         }
         Scanner scanner = new Scanner(event.getCompilationUnit());
         try {
-            scanner.findReassigned(path.getLeaf());
+            scanner.prepare(path);
             scanner.scan(path, null);
         } catch (RuntimeException e) {
             // Thrown on, it would end the compilation with a stack trace. Code that javac has already
@@ -750,8 +750,9 @@ final class NullChecker implements TaskListener {
         private int computing;
         // The lambdas whose result `lambdaResult` is working out.
         private final Set<Tree> enteredLambdas = Collections.newSetFromMap(new IdentityHashMap<>());
-        // The paths of the lambdas to the file, which `lambdaResult` asks for again and again.
-        private final Map<LambdaExpressionTree, TreePath> lambdaPaths = new IdentityHashMap<>();
+        // Paths are stable for this ANALYZE event. The same tree can occur more than once in javac's AST.
+        private final Map<Tree, TreePath> paths = new IdentityHashMap<>();
+        private final Map<Element, TreePath> declarations = new IdentityHashMap<>();
         // A block may narrow a parameter or return a local. Save the value at each return while that flow is available.
         private final Map<LambdaExpressionTree, BlockResults> blockResults = new IdentityHashMap<>();
         private final Map<Element, Set<ExpressionTree>> inferredAssignments = new HashMap<>();
@@ -766,20 +767,44 @@ final class NullChecker implements TaskListener {
             }
         }
 
-        void findReassigned(Tree type) {
-            new TreeScanner<Void, Void>() {
+        private TreePath pathOf(Tree tree) {
+            TreePath path = paths.get(tree);
+            return path != null ? path : TreePath.getPath(unit, tree);
+        }
+
+        private TreePath declarationPath(Element element) {
+            return declarations.computeIfAbsent(element, key -> {
+                Tree tree = trees.getTree(key);
+                if (tree == null) { return null; }
+                // Other classes and files may declare members used by this class.
+                TreePath path = paths.get(tree);
+                return path != null ? path : trees.getPath(key);
+            });
+        }
+
+        /** Find reassignments and index paths in one traversal, keeping the first path as TreePath.getPath does. */
+        void prepare(TreePath type) {
+            new TreeScanner<Void, TreePath>() {
                 @Override
-                public Void visitAssignment(AssignmentTree assignment, Void unused) {
-                    addReassigned(assignment.getVariable());
-                    return super.visitAssignment(assignment, unused);
+                public Void scan(Tree tree, TreePath parent) {
+                    if (tree == null) { return null; }
+                    TreePath path = new TreePath(parent, tree);
+                    paths.putIfAbsent(tree, path);
+                    return super.scan(tree, path);
                 }
 
                 @Override
-                public Void visitCompoundAssignment(CompoundAssignmentTree assignment, Void unused) {
+                public Void visitAssignment(AssignmentTree assignment, TreePath path) {
                     addReassigned(assignment.getVariable());
-                    return super.visitCompoundAssignment(assignment, unused);
+                    return super.visitAssignment(assignment, path);
                 }
-            }.scan(type, null);
+
+                @Override
+                public Void visitCompoundAssignment(CompoundAssignmentTree assignment, TreePath path) {
+                    addReassigned(assignment.getVariable());
+                    return super.visitCompoundAssignment(assignment, path);
+                }
+            }.scan(type.getLeaf(), type.getParentPath());
         }
 
         /** A `final` local is assigned once, also when its declaration has no value. */
@@ -2023,7 +2048,7 @@ final class NullChecker implements TaskListener {
             if (isRuntime(method) || method.getTypeParameters().isEmpty()) { return given; }
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
             Map<Element, TypeMirror> layouts = new HashMap<>();
-            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            TypeMirror returned = declarationPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             inferredLayouts(returned, typeOf(call), variables, layouts);
             if (layouts.isEmpty()) { return given; }
             Map<Element, TypeMirror> knownLayouts = bindingLayouts(method, call.getArguments());
@@ -2153,7 +2178,7 @@ final class NullChecker implements TaskListener {
             // Root SAM inputs retain their existing contextual rules; inspect only callable results here.
             ExecutableElement sam = functionalMethod(owner);
             ExecutableType supplied = (ExecutableType) types.asMemberOf(viewed, sam);
-            TypeMirror returned = trees.getPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
+            TypeMirror returned = declarationPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
             Shape result = shapeOf(returned, callableMemberBindings(owner, projected, sam));
             return new ConditionalCallableView(result, supplied.getReturnType());
         }
@@ -2279,7 +2304,7 @@ final class NullChecker implements TaskListener {
                 Shape projected = projectConditionalShape(recovered, typeOf(input), typeOf(value), new HashSet<>());
                 return projected == null ? observed : projected.withRoot(observed.nullable(), observed.fromJava());
             }
-            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            TypeMirror returned = declarationPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             if (!(returned instanceof TypeVariable variable) || !method.getTypeParameters().contains(variable.asElement())) {
                 return observed;
             }
@@ -2289,7 +2314,7 @@ final class NullChecker implements TaskListener {
                     || !elements.isFunctionalInterface(iface)) { return observed; }
             ExecutableElement descriptor = functionalMethod(iface);
             ExecutableType sam = (ExecutableType) types.asMemberOf(functional, descriptor);
-            TypeMirror resultTemplate = trees.getPath(descriptor) == null
+            TypeMirror resultTemplate = declarationPath(descriptor) == null
                     ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
             Shape result = shapeOf(resultTemplate, callableMemberBindings(iface, shapeOf(functional, Map.of()), descriptor));
             // An unmarked factory can still write a complete scalar result contract. Do not
@@ -2335,7 +2360,7 @@ final class NullChecker implements TaskListener {
             if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
                 return nullableFactoryCallbackResult(call.getArguments().getFirst(), iface, seen);
             }
-            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            TypeMirror returned = declarationPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             if (!(returned instanceof TypeVariable variable) || !method.getTypeParameters().contains(variable.asElement())) { return false; }
             List<? extends TypeMirror> bounds = typeBounds((TypeParameterElement) variable.asElement());
             if (bounds.size() != 1 || !(bounds.getFirst() instanceof DeclaredType bound)
@@ -2354,7 +2379,7 @@ final class NullChecker implements TaskListener {
             }
             Shape viewed = shapeAs(recovered, declaredBound(typeOf(call)), iface);
             ExecutableElement target = functionalMethod(iface);
-            TypeMirror result = trees.getPath(target) == null ? ClassfileTypes.returned(target, types) : target.getReturnType();
+            TypeMirror result = declarationPath(target) == null ? ClassfileTypes.returned(target, types) : target.getReturnType();
             return shapeOf(result, callableMemberBindings(iface, viewed, target)).nullable();
         }
 
@@ -2371,12 +2396,12 @@ final class NullChecker implements TaskListener {
             if (bindings(fixed, method, call.getArguments(), true).containsKey(variable.asElement())) { return false; }
             Shape contract = nullableRequirements(bound, shapeOf(bound, Map.of()));
             ExecutableElement descriptor = functionalMethod(owner);
-            TypeMirror result = trees.getPath(descriptor) == null
+            TypeMirror result = declarationPath(descriptor) == null
                     ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
             if (!shapeOf(result, callableMemberBindings(owner, contract, descriptor)).nullable()) { return false; }
             Shape viewed = shapeAs(contract, bound, iface);
             ExecutableElement target = functionalMethod(iface);
-            TypeMirror targetResult = trees.getPath(target) == null
+            TypeMirror targetResult = declarationPath(target) == null
                     ? ClassfileTypes.returned(target, types) : target.getReturnType();
             return shapeOf(targetResult, callableMemberBindings(iface, viewed, target)).nullable();
         }
@@ -2435,7 +2460,7 @@ final class NullChecker implements TaskListener {
             if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
                 return contextualCallbackInput(call.getArguments().getFirst(), iface, seen);
             }
-            TypeMirror returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+            TypeMirror returned = declarationPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             if (!(returned instanceof DeclaredType)) { return false; }
             DeclaredType viewed = asSuper(returned, iface);
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
@@ -2445,7 +2470,7 @@ final class NullChecker implements TaskListener {
 
         private boolean explicitCallbackResultRoot(DeclaredType formal, TypeElement iface) {
             ExecutableElement descriptor = functionalMethod(iface);
-            TypeMirror result = trees.getPath(descriptor) == null
+            TypeMirror result = declarationPath(descriptor) == null
                     ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
             return nonNullAnnotated(result) || nonNullCallbackArgument(formal, iface);
         }
@@ -2463,7 +2488,7 @@ final class NullChecker implements TaskListener {
             if (callbackExpression(value) || !(formal.asElement() instanceof TypeElement iface)) { return false; }
             ExecutableElement descriptor = functionalMethod(iface);
             ExecutableType expectedSam = (ExecutableType) types.asMemberOf(formal, descriptor);
-            TypeMirror declaredResult = trees.getPath(descriptor) == null
+            TypeMirror declaredResult = declarationPath(descriptor) == null
                     ? ClassfileTypes.returned(descriptor, types) : descriptor.getReturnType();
             Shape expectedResult = shapeOf(declaredResult, callableMemberBindings(iface, formalShape, descriptor));
             // Explicit non-null R and upper bounds constrain the result; inference alone does not.
@@ -2578,7 +2603,7 @@ final class NullChecker implements TaskListener {
                         && !call.getArguments().isEmpty()) {
                     return genericCallbackResult(call.getArguments().getFirst(), iface, seen);
                 }
-                declared = trees.getPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
+                declared = declarationPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
             } else if (value instanceof NewClassTree && symbol instanceof ExecutableElement constructor) {
                 declared = constructor.getEnclosingElement().asType();
             } else if (symbol instanceof VariableElement variable) {
@@ -2643,7 +2668,7 @@ final class NullChecker implements TaskListener {
                 Map<Element, Shape> acceptedBindings = callableMemberBindings(owner, given, sam);
                 Map<Element, Shape> requiredBindings = callableMemberBindings(owner, wanted, sam);
                 for (int i = 0; i < sam.getParameters().size(); i++) {
-                    TypeMirror parameter = trees.getPath(sam) == null ? ClassfileTypes.parameter(sam, i, types) : sam.getParameters().get(i).asType();
+                    TypeMirror parameter = declarationPath(sam) == null ? ClassfileTypes.parameter(sam, i, types) : sam.getParameters().get(i).asType();
                     Shape accepted = shapeOf(parameter, acceptedBindings);
                     Shape requiredInput = shapeOf(parameter, requiredBindings);
                     if (requiredInput.nullable() && !accepted.nullable()) { return true; }
@@ -2658,7 +2683,7 @@ final class NullChecker implements TaskListener {
                             || accepted.losesJavaArgument(requiredInput)) { return true; }
                 }
                 if (sameQualifierParts(given, wanted)) { return false; }
-                TypeMirror returned = trees.getPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
+                TypeMirror returned = declarationPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
                 Shape result = shapeOf(returned, acceptedBindings);
                 Shape expectedResult = shapeOf(returned, requiredBindings);
                 // Generic SAM returns can grow without repeating an instantiated type (Loop<List<T>>).
@@ -2702,7 +2727,7 @@ final class NullChecker implements TaskListener {
             }
             if (callbackExpression(value) || !(declaredBound(typeOf(value)) instanceof DeclaredType functional)
                     || !(functional.asElement() instanceof TypeElement iface) || !elements.isFunctionalInterface(iface)) { return; }
-            TreePath path = TreePath.getPath(unit, value);
+            TreePath path = pathOf(value);
             ExecutableType sam = (ExecutableType) types.asMemberOf(functional, functionalMethod(iface));
             // The conditional visitor checks inputs jointly; direct values also need that check.
             TreePath enclosing = path.getParentPath();
@@ -3104,7 +3129,7 @@ final class NullChecker implements TaskListener {
         }
 
         private Shape lambdaResult(LambdaExpressionTree lambda, ExpressionTree body, boolean restoreNestedQualifiers) {
-            TreePath path = lambdaPaths.computeIfAbsent(lambda, l -> TreePath.getPath(unit, l));
+            TreePath path = pathOf(lambda);
             if (path == null || !enteredLambdas.add(lambda)) {
                 return null;
             }
@@ -3187,7 +3212,7 @@ final class NullChecker implements TaskListener {
             int last = method.getParameters().size() - 1;
             if (index > last && !method.isVarArgs()) { return null; }
             int slot = Math.min(index, last);
-            TypeMirror parameter = trees.getPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
+            TypeMirror parameter = declarationPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
                     : method.getParameters().get(slot).asType();
             if (method.isVarArgs() && index >= last && parameter instanceof ArrayType array
                     && (index >= inputs.size() || inputs.get(index).getKind() != TypeKind.ARRAY)) {
@@ -3197,7 +3222,7 @@ final class NullChecker implements TaskListener {
         }
 
         private ReferenceTypes referenceTypes(MemberReferenceTree reference, ExecutableElement method) {
-            TreePath path = TreePath.getPath(unit, reference);
+            TreePath path = pathOf(reference);
             TypeMirror context = path == null ? null : targetType(path);
             TypeMirror target = context != null ? context : typeOf(reference);
             if (!(target instanceof DeclaredType functional) || !(functional.asElement() instanceof TypeElement iface)
@@ -3230,7 +3255,7 @@ final class NullChecker implements TaskListener {
                 inferred.putAll(typeBindings(owner, shapeAs(receiverParts, receiver, owner)));
                 inferredLayouts(owner.asType(), receiver, new HashSet<>(owner.getTypeParameters()), layouts);
             }
-            TypeMirror returned = constructor ? owner.asType() : trees.getPath(method) == null
+            TypeMirror returned = constructor ? owner.asType() : declarationPath(method) == null
                     ? ClassfileTypes.returned(method, types) : method.getReturnType();
             inferredLayouts(returned, descriptor.getReturnType(), variables, layouts);
             for (int i = unbound ? 1 : 0; i < inputs.size(); i++) {
@@ -3309,9 +3334,9 @@ final class NullChecker implements TaskListener {
                     }
                 }
             }
-            TypeMirror result = lambdaResultType(TreePath.getPath(unit, reference));
+            TypeMirror result = lambdaResultType(pathOf(reference));
             if (result == null) {
-                checkCallbackResultConstraint(TreePath.getPath(unit, reference), reference, view.layout(), view.result(), view.inferred(), true);
+                checkCallbackResultConstraint(pathOf(reference), reference, view.layout(), view.result(), view.inferred(), true);
                 return;
             }
             if (result.getKind() == TypeKind.VOID || result.getKind().isPrimitive()) { return; }
@@ -3603,7 +3628,7 @@ final class NullChecker implements TaskListener {
 
         /** A declaration of the generated code of this build, written in Axolotl. */
         private boolean generated(Element element) {
-            TreePath path = trees.getPath(element);
+            TreePath path = declarationPath(element);
             return path != null && isGenerated(path.getCompilationUnit());
         }
 
@@ -3764,7 +3789,7 @@ final class NullChecker implements TaskListener {
                         fixed.putAll(receiverBindings(select.getExpression(), writtenCallee));
                     }
                     int slot = Math.min(index, writtenCallee.getParameters().size() - 1);
-                    TypeMirror parameter = trees.getPath(writtenCallee) == null ? ClassfileTypes.parameter(writtenCallee, slot, types)
+                    TypeMirror parameter = declarationPath(writtenCallee) == null ? ClassfileTypes.parameter(writtenCallee, slot, types)
                             : writtenCallee.getParameters().get(slot).asType();
                     if (writtenCallee.isVarArgs() && index >= writtenCallee.getParameters().size() - 1 && parameter instanceof ArrayType array) {
                         parameter = array.getComponentType();
@@ -3907,7 +3932,7 @@ final class NullChecker implements TaskListener {
             }
             int index = args.indexOf(argument.getLeaf());
             TypeMirror target = index < 0 ? null : parameterType(method, index, args.size());
-            if (target != null && trees.getPath(method) == null) {
+            if (target != null && declarationPath(method) == null) {
                 int parameter = Math.min(index, method.getParameters().size() - 1);
                 target = ClassfileTypes.parameter(method, parameter, types);
             }
@@ -4008,7 +4033,7 @@ final class NullChecker implements TaskListener {
                     return projected.withRoot(false, false);
                 }
                 // New alias/assertion traversal keeps runtime models; the established direct path is unchanged.
-                if (trees.getPath(method) == null && (legacyRuntime || !isRuntime(method))) {
+                if (declarationPath(method) == null && (legacyRuntime || !isRuntime(method))) {
                     Map<Element, Shape> fixed = new HashMap<>();
                     if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
                         fixed.putAll(receiverBindings(select.getExpression(), method));
@@ -4055,7 +4080,7 @@ final class NullChecker implements TaskListener {
             int position = args.indexOf(child.getLeaf());
             if (position < 0 || method.getParameters().isEmpty()) { return null; }
             int slot = Math.min(position, method.getParameters().size() - 1);
-            TypeMirror parameter = trees.getPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
+            TypeMirror parameter = declarationPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
                     : method.getParameters().get(slot).asType();
             if (method.isVarArgs() && position >= method.getParameters().size() - 1 && parameter instanceof ArrayType array) {
                 parameter = array.getComponentType();
@@ -4257,7 +4282,7 @@ final class NullChecker implements TaskListener {
                 return shapeAs(shapeOf(iface.asType(), inferred), iface.asType(), target);
             }
             Element candidate = inner instanceof IdentifierTree ? element(inner) : null;
-            TreePath parameter = candidate instanceof VariableElement ? trees.getPath(candidate) : null;
+            TreePath parameter = candidate instanceof VariableElement ? declarationPath(candidate) : null;
             if (parameter != null && parameter.getLeaf() instanceof VariableTree variable
                     && parameter.getParentPath().getLeaf() instanceof LambdaExpressionTree
                     && !writtenType(variable) && targetType(parameter.getParentPath()) == null) {
@@ -4273,7 +4298,7 @@ final class NullChecker implements TaskListener {
             if (inner instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement callee) {
                 method = callee;
                 args = call.getArguments();
-                returned = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+                returned = declarationPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
             } else if (inner instanceof NewClassTree created && element(created) instanceof ExecutableElement constructor
                     && constructor.getEnclosingElement() instanceof TypeElement owner) {
                 method = constructor;
@@ -4351,7 +4376,7 @@ final class NullChecker implements TaskListener {
             ExecutableType actual = (ExecutableType) types.asMemberOf(type, sam);
             Set<Element> variables = new HashSet<>(iface.getTypeParameters());
             Map<Element, Shape> inferred = new HashMap<>();
-            TreePath path = lambdaPaths.computeIfAbsent(lambda, l -> TreePath.getPath(unit, l));
+            TreePath path = pathOf(lambda);
             boolean joint = path != null && targetType(path) == null;
             for (int i = 0; i < lambda.getParameters().size() && i < template.getParameterTypes().size(); i++) {
                 Shape parts = joint && !writtenType(lambda.getParameters().get(i))
@@ -4388,8 +4413,7 @@ final class NullChecker implements TaskListener {
         }
 
         private Shape inferredCallbackInputParts(ExpressionTree callback, int index, Set<Element> fixedByContext) {
-            TreePath child = callback instanceof LambdaExpressionTree lambda
-                    ? lambdaPaths.computeIfAbsent(lambda, l -> TreePath.getPath(unit, l)) : TreePath.getPath(unit, callback);
+            TreePath child = pathOf(callback);
             if (child == null || targetType(child) != null) { return Shape.NONE; }
             TreePath parent = child.getParentPath();
             while (parent.getLeaf() instanceof ParenthesizedTree || parent.getLeaf() instanceof ConditionalExpressionTree condition
@@ -4619,12 +4643,12 @@ final class NullChecker implements TaskListener {
             if (call.getTypeArguments().size() != method.getTypeParameters().size()) { return written; }
             for (Tree argument : call.getTypeArguments()) {
                 // Open caller variables and wildcard witnesses retain the existing inference path.
-                TypeMirror layout = trees.getTypeMirror(TreePath.getPath(unit, argument));
+                TypeMirror layout = trees.getTypeMirror(pathOf(argument));
                 if (layout == null || layout.getKind() == TypeKind.ERROR) { return Map.of(); }
             }
             for (int i = 0; i < call.getTypeArguments().size(); i++) {
                 Tree argument = call.getTypeArguments().get(i);
-                if (closedWrittenType(trees.getTypeMirror(TreePath.getPath(unit, argument)))) {
+                if (closedWrittenType(trees.getTypeMirror(pathOf(argument)))) {
                     written.put(method.getTypeParameters().get(i), shapeOf(argument));
                 }
             }
@@ -4647,7 +4671,7 @@ final class NullChecker implements TaskListener {
             if (call.getTypeArguments().size() != method.getTypeParameters().size()) { return roots; }
             for (int i = 0; i < call.getTypeArguments().size(); i++) {
                 Tree argument = call.getTypeArguments().get(i);
-                TypeMirror type = trees.getTypeMirror(TreePath.getPath(unit, argument));
+                TypeMirror type = trees.getTypeMirror(pathOf(argument));
                 if (type == null || type.getKind() == TypeKind.ERROR) { return Map.of(); }
                 roots.put(method.getTypeParameters().get(i), new Shape(annotatedNullable(argument) || openTypeVariable(type), List.of()));
             }
@@ -4673,7 +4697,7 @@ final class NullChecker implements TaskListener {
             for (int i = 0; i < args.size() && !method.getParameters().isEmpty(); i++) {
                 if (i >= method.getParameters().size() && !method.isVarArgs()) { break; }
                 int slot = Math.min(i, method.getParameters().size() - 1);
-                TypeMirror raw = trees.getPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
+                TypeMirror raw = declarationPath(method) == null ? ClassfileTypes.parameter(method, slot, types)
                         : method.getParameters().get(slot).asType();
                 TypeMirror layout = invocation.getParameterTypes().get(slot);
                 ExpressionTree arg = args.get(i);
@@ -4789,7 +4813,7 @@ final class NullChecker implements TaskListener {
                 if (isRequireNonNull(method) && !call.getArguments().isEmpty()) {
                     return writtenArrayQualifiers(call.getArguments().getFirst(), given, seen);
                 }
-                if (trees.getPath(method) == null) {
+                if (declarationPath(method) == null) {
                     Map<Element, Shape> fixed = new HashMap<>(writtenMethodBindings(call, method));
                     if (call.getMethodSelect() instanceof MemberSelectTree select && !isTypeName(select.getExpression())) {
                         fixed.putAll(receiverBindings(select.getExpression(), method));
@@ -4812,7 +4836,7 @@ final class NullChecker implements TaskListener {
             }
             if (value instanceof LambdaExpressionTree || !(formal.asElement() instanceof TypeElement iface)) { return; }
             ExecutableElement sam = functionalMethod(iface);
-            TypeMirror returned = trees.getPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
+            TypeMirror returned = declarationPath(sam) == null ? ClassfileTypes.returned(sam, types) : sam.getReturnType();
             Shape wanted = shapeOf(returned, callableMemberBindings(iface, expected, sam));
             if (wanted.nullable() || returned.getKind() == TypeKind.VOID || returned.getKind().isPrimitive()) { return; }
             Shape given;
@@ -4827,14 +4851,14 @@ final class NullChecker implements TaskListener {
                 if (declaredIn(referenced, "java.lang.Class") && referenced.getSimpleName().contentEquals("cast")
                         && !isTypeName(reference.getQualifierExpression()) && view.arguments().size() == 1) {
                     Shape input = view.arguments().getFirst();
-                    List<Shape> passed = passedShapes(TreePath.getPath(unit, reference));
+                    List<Shape> passed = passedShapes(pathOf(reference));
                     if (passed.size() == 1) { input = input.or(passed.getFirst()); }
                     boolean open = openTypeVariable(view.descriptor().getParameterTypes().getFirst());
                     given = given.withRoot(input.nullable() || open, input.fromJava());
                 }
                 layout = view.layout();
                 if (layout instanceof TypeVariable variable) { layout = view.layouts().getOrDefault(variable.asElement(), layout); }
-                TypeMirror declared = trees.getPath(referenced) == null ? ClassfileTypes.returned(referenced, types) : referenced.getReturnType();
+                TypeMirror declared = declarationPath(referenced) == null ? ClassfileTypes.returned(referenced, types) : referenced.getReturnType();
                 promised = nonNullAnnotated(declared) || isRequireNonNull(referenced);
                 if (layout instanceof TypeVariable variable && view.variables().contains(variable.asElement())) { return; }
             } else {
@@ -4865,14 +4889,14 @@ final class NullChecker implements TaskListener {
             if (declaredBound(typeOf(value)) instanceof DeclaredType actual && actual.asElement() instanceof TypeElement owner
                     && elements.isFunctionalInterface(owner)) {
                 ExecutableElement method = functionalMethod(owner);
-                TypeMirror result = trees.getPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
+                TypeMirror result = declarationPath(method) == null ? ClassfileTypes.returned(method, types) : method.getReturnType();
                 if (nonNullAnnotated(result) || nonNullCallbackArgument(actual, iface)) { return true; }
             }
             if (value instanceof MethodInvocationTree call && symbol instanceof ExecutableElement factory) {
                 if (isRequireNonNull(factory) && !call.getArguments().isEmpty()) {
                     return nonNullCallbackResult(call.getArguments().getFirst(), iface, seen);
                 }
-                TypeMirror returned = trees.getPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
+                TypeMirror returned = declarationPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
                 return returned instanceof DeclaredType declared && nonNullCallbackArgument(declared, iface);
             }
             return false;
@@ -4899,7 +4923,7 @@ final class NullChecker implements TaskListener {
             List<Shape> inputs = parameterShapes(iface.asType(), typeBindings(iface, expected));
             for (int i = 0; i < lambda.getParameters().size() && i < inputs.size(); i++) {
                 VariableTree parameter = lambda.getParameters().get(i);
-                TypeMirror parameterType = trees.getTypeMirror(TreePath.getPath(unit, parameter));
+                TypeMirror parameterType = trees.getTypeMirror(pathOf(parameter));
                 if (!writtenType(parameter) || parameterType == null || parameterType.getKind().isPrimitive()
                         || !concreteCallbackType(parameterType)) { continue; }
                 Shape accepted = shapeOf(parameter.getType());
@@ -5027,7 +5051,7 @@ final class NullChecker implements TaskListener {
         /** javac's call-site parameter layout retains nested class and method-variable instantiations. */
         private TypeMirror instantiatedParameterType(ExecutableElement method, int index, List<? extends ExpressionTree> args) {
             if (args.isEmpty()) { return null; }
-            TreePath path = TreePath.getPath(unit, args.getFirst());
+            TreePath path = pathOf(args.getFirst());
             if (path != null) { path = path.getParentPath(); }
             while (path != null && path.getLeaf() instanceof ParenthesizedTree) { path = path.getParentPath(); }
             ExecutableType instantiated = null;
@@ -5212,7 +5236,7 @@ final class NullChecker implements TaskListener {
                 if (returned == null) { return false; }
                 ExecutableType sam = (ExecutableType) types.asMemberOf(returned, functionalMethod(iface));
                 return sam.getParameterTypes().stream().anyMatch(this::nestedGenericInput)
-                        || trees.getPath(field) == null && !isNullMarked(field)
+                        || declarationPath(field) == null && !isNullMarked(field)
                         && sam.getParameterTypes().stream().anyMatch(this::unmarkedInputVariable);
             }
             if (value instanceof MethodInvocationTree call && element(call) instanceof ExecutableElement factory) {
@@ -5221,12 +5245,12 @@ final class NullChecker implements TaskListener {
                     return unprovenGenericInput(call.getArguments().getFirst(), iface, seen);
                 }
                 if (isRuntime(factory)) { return false; }
-                TypeMirror declared = trees.getPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
+                TypeMirror declared = declarationPath(factory) == null ? ClassfileTypes.returned(factory, types) : factory.getReturnType();
                 DeclaredType returned = asSuper(declaredBound(declared), iface);
                 if (returned == null) { return false; }
                 ExecutableType sam = (ExecutableType) types.asMemberOf(returned, functionalMethod(iface));
                 return sam.getParameterTypes().stream().anyMatch(this::nestedGenericInput)
-                        || trees.getPath(factory) == null && !isNullMarked(factory)
+                        || declarationPath(factory) == null && !isNullMarked(factory)
                         && sam.getParameterTypes().stream().anyMatch(this::unmarkedInputVariable);
             }
             return false;
@@ -5247,7 +5271,7 @@ final class NullChecker implements TaskListener {
 
         private TypeMirror restoredFixedParameterType(ExecutableElement method, int slot, ExpressionTree value) {
             TypeMirror raw = method.getParameters().get(slot).asType();
-            if (trees.getPath(method) != null) { return raw; }
+            if (declarationPath(method) != null) { return raw; }
             TypeMirror restored = ClassfileTypes.parameter(method, slot, types);
             // Unsupported functional containers/bounds must not lose an existing rejection.
             return deferredFunctionalParameter(restored) && !checkedLowerBoundCallback(restored, value) ? raw : restored;
@@ -5255,7 +5279,7 @@ final class NullChecker implements TaskListener {
 
         /** Preserve binary input annotations without changing the general call-inference path. */
         private TypeMirror restoredElementParameterType(ExecutableElement method, int index, List<? extends ExpressionTree> args) {
-            if (trees.getPath(method) != null || method.getParameters().isEmpty()
+            if (declarationPath(method) != null || method.getParameters().isEmpty()
                     || index >= method.getParameters().size() && !method.isVarArgs()) {
                 return elementParameterType(method, index, args);
             }
@@ -5829,7 +5853,7 @@ final class NullChecker implements TaskListener {
         /** Preserve explicit component promises and known constructor-bound class arguments. */
         private void checkArrayFieldAssignment(VariableElement field, ExpressionTree destination, ExpressionTree value) {
             if (!(field.asType() instanceof ArrayType) || !(typeOf(value) instanceof ArrayType)) { return; }
-            TypeMirror target = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
+            TypeMirror target = declarationPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
             boolean marked = markedArrayComponents(field);
             Shape given = shape(value);
             Shape unknown = strict ? arrayFieldUnknowns(value, new HashSet<>()) : Shape.NONE;
@@ -5876,7 +5900,7 @@ final class NullChecker implements TaskListener {
             if (!(source instanceof VariableElement field) || field.getKind() != ElementKind.FIELD
                     || !(field.asType() instanceof ArrayType)
                     || !PlatformValues.untrustedArrayComponents(field, trusted, elements)) { return Shape.NONE; }
-            TypeMirror declared = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
+            TypeMirror declared = declarationPath(field) == null ? ClassfileTypes.field(field, types) : field.asType();
             return arrayComponentUnknowns(declared, markedArrayComponents(field)).nonNull();
         }
 
@@ -5985,7 +6009,7 @@ final class NullChecker implements TaskListener {
         private Origin fieldRootOrigin(VariableElement field) {
             TypeMirror raw = field.asType();
             if (raw.getKind().isPrimitive()) { return null; }
-            TypeMirror declared = trees.getPath(field) == null ? ClassfileTypes.field(field, types) : raw;
+            TypeMirror declared = declarationPath(field) == null ? ClassfileTypes.field(field, types) : raw;
             if (PlatformValues.isNullable(field, declared)) {
                 return PlatformValues.isNullable(field, raw) ? Origin.DECLARED : Origin.HIDDEN;
             }
@@ -6147,7 +6171,7 @@ final class NullChecker implements TaskListener {
             // Java 21 can omit METHOD_RETURN annotations from the public mirror. Honor only
             // the restored root here; callback child permissions keep their separate checks.
             TypeMirror rawReturn = method.getReturnType();
-            TypeMirror returned = trees.getPath(method) == null
+            TypeMirror returned = declarationPath(method) == null
                     ? ClassfileTypes.returned(method, types) : rawReturn;
             if (!returned.getKind().isPrimitive() && returned.getKind() != TypeKind.VOID) {
                 if (PlatformValues.isNullable(method, returned)) {
@@ -6245,7 +6269,7 @@ final class NullChecker implements TaskListener {
             Shape known = shapeOf(typeOf(e), Map.of());
             Element element = element(e);
             if (element instanceof VariableElement field && field.getKind() == ElementKind.FIELD
-                    && field.asType() instanceof ArrayType && trees.getPath(field) == null) {
+                    && field.asType() instanceof ArrayType && declarationPath(field) == null) {
                 // Restore only negative evidence on ARRAY paths. A non-null root or a
                 // callback/container child's permissions still need their existing proof.
                 known = known.or(arrayNullableRequirements(ClassfileTypes.field(field, types)).nonNull());
@@ -6402,7 +6426,7 @@ final class NullChecker implements TaskListener {
             }
             TypeMirror returned = method.getReturnType();
             // Callback input permissions keep their separate contract path, including nested callbacks.
-            if (trees.getPath(method) == null && !containsFunctionalType(returned)) {
+            if (declarationPath(method) == null && !containsFunctionalType(returned)) {
                 returned = ClassfileTypes.returned(method, types);
             }
             Shape result = declaredShape(method, returned, bindings(fixed, method, args, true));
@@ -6519,7 +6543,7 @@ final class NullChecker implements TaskListener {
             Map<Element, TypeMirror> layouts = new HashMap<>();
             Set<Element> variables = new HashSet<>(method.getTypeParameters());
             if (method.getEnclosingElement() instanceof TypeElement owner) { variables.addAll(owner.getTypeParameters()); }
-            TreePath path = args.isEmpty() ? getCurrentPath() : TreePath.getPath(unit, args.getFirst());
+            TreePath path = args.isEmpty() ? getCurrentPath() : pathOf(args.getFirst());
             if (!args.isEmpty() && path != null) { path = path.getParentPath(); }
             while (path != null && path.getLeaf() instanceof ParenthesizedTree) { path = path.getParentPath(); }
             ExecutableType instantiated = null;
