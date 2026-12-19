@@ -1,0 +1,20 @@
+package app
+
+import core.Stock
+import core.Stock.Entry
+import java.util.List
+
+// Entry reverses the type parameters of Stock. Only its second component holds the label.
+fn label(r: Result<Stock<String?, String>, String>) -> String = when (r) {
+    is Ok -> when (val stock = r.value) {
+        is Entry -> stock.zone.trim() + stock.label.trim() + stock.note.trim()
+    }
+    is Err -> r.error
+}
+
+fn grouped(r: Result<Stock<String, List<String?>>, String>) -> String = when (r) {
+    is Ok -> when (val stock = r.value) {
+        is Entry -> stock.zone.get(0).trim() + stock.label.trim()
+    }
+    is Err -> r.error
+}

@@ -6327,6 +6327,13 @@ program, with Java sources and JARs under both null check settings.
 All 77 selected conformance cases passed.
 All 57 selected IntelliJ tests passed. MkDocs built in strict mode.
 
+The subsequent full Gradle check on this round's sources passed
+in 40 minutes. The test reports contained 5,897 passes, 76 skips
+and no failures or errors. The Maven plugin also passed 25 unit
+tests, all 14 Invoker projects and the quickstart build. This run
+predates the following rounds. Only the changelog and audit text
+differed from the committed tree.
+
 ## Round 183: connect generated packages to source paths
 
 Removing `kiosk/Offer.axl` left `billing/Offer.java`, its line map
@@ -6555,3 +6562,37 @@ when absent and reported an invalid date. A separate free-time
 calculator matched the Java implementation on 16 fixed cases and
 128 generated comparisons under both UTC and Asia/Kathmandu.
 The strict documentation build passed.
+
+## Round 189: keep nullable components when matching a record
+
+A warehouse dispatch program passed Java records to Axolotl and
+used `Result` to distinguish missing inventory and invalid counts.
+A smaller example compiled `r.value.trim()` in the `Ok` branch of
+`Result<String?, String>` and threw on `Ok(null)`. The same problem
+occurred with a nullable bin read through a Java record and with a
+nullable field of a generic data class inside a second match.
+
+The generated Java uses record patterns such as `case Ok(var r$1)`.
+The checker knew about unknown Java values but dropped the nullable
+marker of the component bound to that variable. It now matches the
+record's supertype to the subject, applies the recovered arguments
+to each accessor and records possible nulls separately from the
+types of nested elements. The diagnostic names the original
+accessor. No change to Java generation or the runtime was needed.
+
+An independent Astra adviser reviewed the patch directly because
+Claude Code was unavailable. Following that review, a second client
+of the test JAR checks both missing and present fields. The record
+reverses its interface's type parameters. Reading its non-null zone
+is safe, its label has the nullability of the corresponding type
+argument and its note is explicitly nullable. Both clients and the
+other three new conformance cases passed. Astra approved the revision.
+
+The installed CLI rejected all four unsafe bin reads, the original
+example and the nested data class example with AXL102. All 36 routes
+of the working application agreed with the Java implementation.
+The 93 selected conformance cases, 40 javac module tests, 10
+documentation tests and the strict documentation build passed.
+One separate issue remains with a chain of safe calls on a nullable
+list inside `Ok`. The default generator can still report AXL102
+where an explicit local and null check work.

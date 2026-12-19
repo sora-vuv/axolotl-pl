@@ -1,0 +1,42 @@
+package app
+
+import java.util.Collections
+import java.util.List
+
+fn location(r: Result<String?, String>) -> String = when (r) {
+    is Ok -> r.value?.trim() ?: "missing"
+    is Err -> r.error
+}
+
+fn rejected(r: Result<String, String?>) -> String {
+    if (r is Err) {
+        if (r.error != null) { return r.error.trim() }
+        return "unknown"
+    }
+    return r.value
+}
+
+fn first(r: Result<List<String?>?, String>) -> String = when (r) {
+    is Ok -> {
+        val values = r.value
+        if (values == null) "empty" else values.get(0)?.trim() ?: "empty"
+    }
+    is Err -> r.error
+}
+
+fn nonNull(r: Result<String, String>) -> String = when (r) {
+    is Ok -> r.value.trim()
+    is Err -> r.error.trim()
+}
+
+fn main() {
+    println(location(Ok(null)))
+    println(location(Ok(" A ")))
+    println(rejected(Err(null)))
+    println(rejected(Err(" B ")))
+    println(first(Ok(null)))
+    println(first(Ok(Collections.singletonList(null))))
+    println(first(Ok(List.of(" C "))))
+    println(nonNull(Ok(" D ")))
+    println(nonNull(Err(" E ")))
+}

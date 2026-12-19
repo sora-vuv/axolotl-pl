@@ -721,8 +721,9 @@ final class NullChecker implements TaskListener {
         private final Flow<Shape> shapes = new Flow<>();
         // The lambda parameters that Java code without nullness annotations passes values to.
         private final Set<Element> javaParameters = new HashSet<>();
-        // The variables of `r instanceof Ok(var r$1)`, with what the code reads them as: `r.value()` or `r.error()`.
-        private final Map<Element, String> resultParts = new HashMap<>();
+        // The original accessors for variables bound by record patterns such as `r instanceof Ok(var r$1)`.
+        private record RecordPart(String name, boolean result) {}
+        private final Map<Element, RecordPart> recordParts = new HashMap<>();
         // Off while a loop body is scanned only to see which values it leaves nullable.
         private boolean reporting = true;
         // Locals that are not `final` and assigned after their declaration.
@@ -1108,8 +1109,8 @@ final class NullChecker implements TaskListener {
         private String axlText(ExpressionTree expression) {
             ExpressionTree e = unwrap(expression);
             if (e instanceof IdentifierTree identifier) {
-                if (resultParts.containsKey(element(e))) {
-                    return resultParts.get(element(e));
+                if (recordParts.containsKey(element(e))) {
+                    return recordParts.get(element(e)).name();
                 }
                 if (identifier.getName().contentEquals(Objects.requireNonNullElse(safeCallParameter, ""))) {
                     return SAFE_CALL;
@@ -1589,7 +1590,7 @@ final class NullChecker implements TaskListener {
                 for (CaseLabelTree label : branch.getLabels()) {
                     if (label instanceof PatternCaseLabelTree patternLabel
                             && patternLabel.getPattern() instanceof DeconstructionPatternTree pattern) {
-                        bindResultPart(selector, pattern);
+                        bindRecordParts(selector, pattern);
                     }
                 }
                 scan(branch, null);
@@ -5803,33 +5804,44 @@ final class NullChecker implements TaskListener {
             } else if (c.getKind() == Tree.Kind.LOGICAL_COMPLEMENT) {
                 narrow(((UnaryTree) c).getExpression(), !when);
             } else if (c instanceof InstanceOfTree test && when && test.getPattern() instanceof DeconstructionPatternTree pattern) {
-                bindResultPart(test.getExpression(), pattern);
+                bindRecordParts(test.getExpression(), pattern);
             }
         }
 
         /**
-         * `r is Ok` becomes `r instanceof Ok(var r$1)`, and `r.value()` then reads `r$1`: in strict mode a value of the
-         * `Result` that came from Java may be null there, as `Attempts.unwrap(r)` would be. The same for `Err`.
+         * `r is Ok` becomes `r instanceof Ok(var r$1)`, and `r.value()` then reads `r$1`. A matching
+         * record can hold null. Match its declared supertype against the subject to recover the type
+         * arguments javac inferred without their qualifiers, then apply them to each accessor in turn.
          */
-        private void bindResultPart(ExpressionTree matched, DeconstructionPatternTree pattern) {
-            if (!(element(pattern.getDeconstructor()) instanceof TypeElement record) || !isRuntime(record)
-                    || pattern.getNestedPatterns().size() != 1
-                    || !(pattern.getNestedPatterns().getFirst() instanceof BindingPatternTree binding)) {
+        private void bindRecordParts(ExpressionTree matched, DeconstructionPatternTree pattern) {
+            if (!(element(pattern.getDeconstructor()) instanceof TypeElement record)
+                    || record.getRecordComponents().size() != pattern.getNestedPatterns().size()) {
                 return;
             }
-            int index = record.getSimpleName().contentEquals("Ok") ? 0 : record.getSimpleName().contentEquals("Err") ? 1 : -1;
-            TypeElement result = elements.getTypeElement("axl.lang.Result");
-            Element variable = trees.getElement(new TreePath(new TreePath(unitPath, binding), binding.getVariable()));
-            if (index < 0 || result == null || variable == null) {
-                return;
+            Map<Element, Shape> bound = new HashMap<>();
+            TypeMirror subject = declaredBound(typeOf(matched));
+            if (subject instanceof DeclaredType declared && declared.asElement() instanceof TypeElement owner) {
+                bind(asSuper(record.asType(), owner), shape(matched).or(shapeOf(subject, Map.of())), subject, bound);
             }
-            Shape part = shapeAs(shape(matched), typeOf(matched), result).arg(index);
-            shapes.put(variable, part.nonNull());
-            if (unwrap(matched) instanceof IdentifierTree || unwrap(matched) instanceof MemberSelectTree) {
-                resultParts.put(variable, name(unwrap(matched)) + (index == 0 ? ".value()" : ".error()"));
-            }
-            if (part.fromJava() && !part.nullable()) {
-                state.locals.put(variable, Origin.PLATFORM);
+            for (int i = 0; i < record.getRecordComponents().size(); i++) {
+                if (!(pattern.getNestedPatterns().get(i) instanceof BindingPatternTree binding)) { continue; }
+                Element variable = trees.getElement(new TreePath(new TreePath(unitPath, binding), binding.getVariable()));
+                ExecutableElement accessor = record.getRecordComponents().get(i).getAccessor();
+                if (variable == null || accessor == null) { continue; }
+                TypeMirror returned = declarationPath(accessor) == null
+                        ? ClassfileTypes.returned(accessor, types) : accessor.getReturnType();
+                Shape part = declaredShape(accessor, returned, bound);
+                shapes.put(variable, part.nonNull());
+                if (unwrap(matched) instanceof IdentifierTree || unwrap(matched) instanceof MemberSelectTree) {
+                    String name = name(unwrap(matched)) + "." + accessor.getSimpleName() + "()";
+                    recordParts.put(variable, new RecordPart(name, isRuntime(record)));
+                }
+                if (part.nullable() || PlatformValues.isNullable(accessor, returned)) {
+                    state.locals.put(variable, Origin.HIDDEN);
+                } else if (part.fromJava() || strict && !nonNullAnnotated(returned)
+                        && PlatformValues.isPlatform(accessor, trusted, elements)) {
+                    state.locals.put(variable, Origin.PLATFORM);
+                }
             }
         }
 
@@ -6873,9 +6885,13 @@ final class NullChecker implements TaskListener {
             if (e.getKind() == Tree.Kind.NULL_LITERAL) {
                 return "the value is `null`";
             }
-            if (e instanceof IdentifierTree && resultParts.containsKey(element(e))) {
-                String part = resultParts.get(element(e));
+            if (e instanceof IdentifierTree && recordParts.containsKey(element(e))) {
+                RecordPart field = recordParts.get(element(e));
+                String part = field.name();
                 String name = "`" + part + "` may be null";
+                if (origin == Origin.PLATFORM && !field.result()) {
+                    return name + ": the record component comes from Java code without nullness annotations";
+                }
                 return origin == Origin.PLATFORM ? name + ": the " + (part.endsWith(".value()") ? "value" : "error")
                         + " of the `Result` comes from Java code without nullness annotations" : name;
             }

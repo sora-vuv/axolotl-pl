@@ -1,0 +1,42 @@
+package app
+
+import java.util.List
+
+fn location(r: Result<String?, String>) -> String = when (r) {
+    is Ok -> r.value.trim()
+    is Err -> r.error
+}
+
+fn rejected(r: Result<String, String?>) -> String {
+    if (r is Err) { return r.error().trim() }
+    return r.value
+}
+
+fn count(r: Result<Int?, String>) -> Int {
+    if (r is Ok) { return r.value + 1 }
+    return 0
+}
+
+fn first(r: Result<List<String?>?, String>) -> String = when (r) {
+    is Ok -> r.value.get(0).trim()
+    is Err -> r.error
+}
+
+fn missing() -> Result<String, String?> = Err(null)
+
+fn reject() -> String = when (val issue = missing()) {
+    is Ok -> issue.value
+    is Err -> issue.error
+}
+
+sealed interface Stock<T>
+data class Available<T>(val code: String, val value: T) : Stock<T>
+data class Missing<T>(val reason: String) : Stock<T>
+
+fn stock(r: Result<Stock<String?>, String>) -> String = when (r) {
+    is Ok -> when (val item = r.value) {
+        is Available -> item.code.trim() + item.value.trim()
+        is Missing -> item.reason
+    }
+    is Err -> r.error
+}

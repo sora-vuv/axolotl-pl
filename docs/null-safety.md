@@ -31,6 +31,26 @@ let the caller write null into the first list. Keep the same element
 type on both paths or copy the elements into a new list. A null
 assertion on the list itself does not change what it may contain.
 
+## Nullable components in patterns
+
+An `Ok` can hold null. For example, a warehouse lookup can succeed
+without finding a location. With `Result<String?, String>`, the
+successful value still has type `String?` in the `Ok` branch.
+
+```axl
+fn location(r: Result<String?, String>) -> String = when (r) {
+    is Ok -> r.value?.trim() ?: "missing"
+    is Err -> r.error
+}
+```
+
+The same rule applies to a nullable error in `Err` and to the fields
+of a data class or a Java record. For `Result<List<String?>?, String>`,
+check the list before reading it and handle a missing element too.
+For example, after `val values = r.value` in the `Ok` branch,
+`if (values == null || values.isEmpty()) "empty" else values.get(0)?.trim() ?: "empty"`
+handles all three cases.
+
 ## Successful values in `mapResult`
 
 For a mapper returning `Result<T, E>`, the output list must accept the values of `T`.
