@@ -21,6 +21,10 @@ platform's LSP support. Start it with the Error Prone JVM options (`axl-lsp` fro
 | Outline | The functions, values and types of a file; below a type its fields (an enum's too), enum constants, properties and methods (a data class body's too), each with the range of its text. |
 | Command `axl.showGeneratedJava` | Returns the Java translation of a document. |
 
+The server can combine consecutive edits to the same document while
+they wait to be processed. A request or save sees the text that preceded
+it. Closing and reopening a document starts a new sequence of edits.
+
 ## Source documentation in hovers
 
 Hover shows the resolved Axolotl declaration's doc comment between its signature

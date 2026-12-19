@@ -54,7 +54,8 @@ import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.lsp4j.services.LanguageClient;
 
 /**
- * All state of the server. Every request runs on one thread, so the state needs no locking.
+ * All state of the server. Requests run on one thread. Submitting them is synchronized
+ * so that consecutive changes can share a queue entry.
  */
 final class Workspace {
 
@@ -64,6 +65,9 @@ final class Workspace {
     /** A Java model and the generated Java it was built from. */
     private record CachedModel(List<String> sources, JavaModel model) {}
 
+    /** Consecutive changes of one document waiting at the end of the request queue, oldest first. */
+    private record Changes(String uri, List<String> texts) {}
+
     // javac and the scanners of its trees recurse once per nesting level of an expression, like the translator.
     private static final long STACK_SIZE = 512L * 1024 * 1024;
 
@@ -72,8 +76,8 @@ final class Workspace {
     private final ExecutorService compiles = Executors.newSingleThreadExecutor(r -> thread(r, "axl-lsp-compile"));
     // The number of compilations asked for by module, read by the compiling thread to skip outdated ones.
     private final Map<Module, Integer> compileRequests = new ConcurrentHashMap<>();
-    // The texts of each document with changes waiting for the request thread, oldest first.
-    private final Map<String, List<String>> pendingTexts = new ConcurrentHashMap<>();
+    // Guarded by this. Cleared when the request thread takes the changes or another request is queued.
+    private Changes pendingChanges;
     private LanguageClient client;
     private List<Path> roots = List.of();
     private JsonElement configuredModules;
@@ -112,7 +116,9 @@ final class Workspace {
         return thread;
     }
 
-    <T> CompletableFuture<T> submit(Callable<T> work) {
+    synchronized <T> CompletableFuture<T> submit(Callable<T> work) {
+        // This request must see the text as it was before any later edits.
+        pendingChanges = null;
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return work.call();
@@ -224,19 +230,26 @@ final class Workspace {
     }
 
     /**
-     * A change from the protocol thread. Of several changes of a document waiting for the request
+     * A change from the protocol thread. Of consecutive changes of a document waiting for the request
      * thread, only the newest text is translated, so that typing does not queue outdated work, and
      * the newest that parses when that one does not: completion takes the names it declares.
      */
-    void changeLater(String uri, String text) {
-        pendingTexts.merge(uri, List.of(text), (waiting, added) -> Stream.concat(waiting.stream(), added.stream()).toList());
+    synchronized void changeLater(String uri, String text) {
+        if (pendingChanges != null && pendingChanges.uri().equals(uri)) {
+            pendingChanges.texts().add(text);
+            return;
+        }
+        Changes changes = new Changes(uri, new ArrayList<>(List.of(text)));
         submitLogged("Changing " + uri, () -> {
-            List<String> texts = pendingTexts.remove(uri);
-            if (texts != null) {
-                updateWith(uri, texts);
+            synchronized (this) {
+                if (pendingChanges == changes) {
+                    pendingChanges = null;
+                }
             }
+            updateWith(uri, changes.texts());
             return null;
         });
+        pendingChanges = changes;
     }
 
     private void updateWith(String uri, List<String> texts) {

@@ -963,6 +963,50 @@ class WorkspaceTest {
     }
 
     @Test
+    void appliesChangesAfterReopeningTheSameDocument() throws Exception {
+        String disk = "package app\n\nfn disk() {}\n";
+        String uri = open("Main.axl", disk);
+        String latest = "package app\n\nfn newest() {}\n";
+        CountDownLatch busy = new CountDownLatch(1);
+        workspace.submit(() -> busy.await(10, TimeUnit.SECONDS));
+        workspace.changeLater(uri, "package app\n\nfn old() {}\n");
+        workspace.submitLogged("Closing " + uri, () -> {
+            workspace.closeDocument(uri);
+            return null;
+        });
+        workspace.submitLogged("Opening " + uri, () -> {
+            workspace.update(uri, disk);
+            return null;
+        });
+        workspace.changeLater(uri, latest);
+        busy.countDown();
+
+        assertEquals(latest, workspace.submit(() -> workspace.document(uri).text).get(10, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void usesTheTextAtTheTimeOfEachRequestAndSave() throws Exception {
+        String uri = open("Main.axl", "package app\n");
+        String first = "package app\n\nfn first() {}\n";
+        String latest = "package app\n\nfn main() {}\n";
+        CountDownLatch busy = new CountDownLatch(1);
+        workspace.submit(() -> busy.await(10, TimeUnit.SECONDS));
+        workspace.changeLater(uri, first);
+        CompletableFuture<String> request = workspace.submit(() -> workspace.document(uri).text);
+        workspace.changeLater(uri, "package app\n\nfn main() {\n    val n: Int = \"s\"\n}\n");
+        CompletableFuture<List<Integer>> saved = workspace.submit(() -> {
+            workspace.saved(uri);
+            return errorLines(uri);
+        });
+        workspace.changeLater(uri, latest);
+        busy.countDown();
+
+        assertEquals(first, request.get(10, TimeUnit.SECONDS));
+        assertEquals(List.of(3), saved.get(60, TimeUnit.SECONDS));
+        assertEquals(latest, workspace.submit(() -> workspace.document(uri).text).get(10, TimeUnit.SECONDS));
+    }
+
+    @Test
     void deletesItsTemporaryDirectoriesOnClose() throws Exception {
         Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
         List<Path> before = temporaryDirectories(tmp);

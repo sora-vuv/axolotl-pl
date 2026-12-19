@@ -5332,3 +5332,30 @@ edit and requested the generated Java. The import followed `package`
 and the Java included it. The installed CLI built the edited project
 and running it printed 4 and an empty list. The documentation built
 with `mkdocs build --strict`.
+
+## Round 156: keep document edits in request order
+
+With the language server busy, editing, closing, reopening and editing
+the same file left the server showing the text from disk. Changes had
+been grouped by URI across all waiting work. The task before the close
+consumed the later edits, then reopening replaced them.
+
+Only consecutive changes of the same document can share a queue entry
+now. Every other submission ends that group. The request thread takes
+the group under the same lock used to append texts and releases it
+before parsing. Completion still has the newest version that parses
+when the current text is incomplete.
+
+Both new regression tests failed on the original implementation. The
+standalone JUnit run on Java 21 passed all 101 workspace tests. Gradle
+passed four focused tests, covering requests between edits, a save of
+an erroneous version, reopening and the parsing fallback. A client
+requested generated Java twice from the installed server. It saw
+`disk()` twice before the fix, then `newest()` followed by `next()` on
+each of three runs afterwards.
+
+Claude Code was unavailable. The direct Astra reviewer checked the
+queue handoff and approved the change. A background compilation still
+logged a rejected submission during shutdown in the standalone run.
+Shutdown is separate from edit ordering. The documentation built with
+`mkdocs build --strict`.
