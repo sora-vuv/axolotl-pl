@@ -16,6 +16,9 @@ dependencies {
     axl(project(":axl-cli"))
 }
 
+// translateBenchmarks needs the runtime jar task even with --configure-on-demand.
+val runtimeProject = evaluationDependsOn(":axl-runtime")
+
 // The benchmarks written in Axolotl (src/jmh/axl) are translated and compiled by this build of the compiler, as
 // `axl build` does it, and their classes go on the class path of the Java benchmarks that call them. The generated
 // Java is kept in build/benchmarks-axl/java to read.
@@ -23,7 +26,7 @@ val translateBenchmarks = tasks.register<JavaExec>("translateBenchmarks") {
     description = "Translates and compiles the Axolotl sources of the benchmarks."
     val sources = layout.projectDirectory.dir("src/jmh/axl")
     val output = layout.buildDirectory.dir("benchmarks-axl")
-    val runtime = project(":axl-runtime").tasks.named<Jar>("jar").flatMap { it.archiveFile }
+    val runtime = runtimeProject.tasks.named<Jar>("jar").flatMap { it.archiveFile }
     inputs.dir(sources)
     inputs.files(axl)
     outputs.dir(output)

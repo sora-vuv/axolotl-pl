@@ -6662,3 +6662,33 @@ revision.
 A further integration run passed 40 javac tests including the
 documentation examples, and 83 IntelliJ tests. The strict
 documentation build passed.
+
+## Round 192: standalone Gradle tasks with configuration on demand
+
+Running `:axl-cli:verifyBootstrap` with `--configure-on-demand` failed
+before translation. The CLI read the compiler's source sets before its
+Java plugin ran. Other tasks needed its compile classpath or grammar
+task. In all, seven CLI tasks failed when requested separately.
+`:benchmarks:translateBenchmarks` likewise looked up the runtime jar
+too early. Configuring the supplying project first with its `help`
+task made each failure disappear.
+
+The CLI now declares the evaluation dependency on the compiler and
+the benchmarks declare theirs on the runtime. This also configures
+one more project for each module's own `help` task. The jar provider
+stays inside the task registration so the configuration cache can
+store the argument provider.
+
+Both new Linux CI commands failed on the previous revision and
+passed with the change. All 17 dry runs passed and reused the
+configuration cache on a second run. Seven comparisons against
+working invocations on the previous revision gave the same tasks
+in the same order. The bootstrap and benchmark checks also passed
+in dry runs with the configuration cache disabled.
+
+On Java 21, `:axl-cli:verifyBootstrap`, `:axl-cli:compileCompilerSources`
+and `:benchmarks:translateBenchmarks` each ran separately with
+configuration on demand, then reused the configuration cache. All
+three passed together with normal configuration. The strict docs
+build passed. Claude Code was unavailable. Astra reviewed the
+changes and evidence directly and found no material issues.

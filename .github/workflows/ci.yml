@@ -39,6 +39,12 @@ jobs:
             ~/.m2/wrapper
           key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', 'axl-maven-plugin/.mvn/wrapper/maven-wrapper.properties') }}
           restore-keys: maven-${{ runner.os }}-
+      # A full check can configure the projects that supply these tasks' inputs first.
+      - name: Check task configuration on demand
+        if: runner.os == 'Linux'
+        run: |
+          ./gradlew --configure-on-demand --dry-run :axl-cli:verifyBootstrap :axl-cli:compileCompilerSources
+          ./gradlew --configure-on-demand --dry-run :benchmarks:translateBenchmarks
       - run: ./gradlew check --continue
       - uses: actions/upload-artifact@v7
         if: failure()

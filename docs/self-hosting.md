@@ -27,6 +27,12 @@ Change an `.axl` file, then:
 and the result must be the same files. When the snapshot is not a fixpoint, run `updateBootstrap`
 once more until it is.
 
+To check just the snapshot with configuration on demand, run
+`./gradlew --configure-on-demand :axl-cli:verifyBootstrap`. The CLI project
+configures `:axl-compiler` before it reads the compiler's source sets and tasks.
+You can also run `:axl-cli:compileCompilerSources` separately to check the
+compiler's Axolotl and Java sources together.
+
 Before it replaces the snapshot, `updateBootstrap` compiles the translation with the hand-written Java
 alone, so deleting or renaming an `.axl` file that other files still use fails there instead of
 leaving a snapshot that does not compile.

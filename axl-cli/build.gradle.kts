@@ -29,6 +29,9 @@ tasks.test {
     systemProperty("axl.conformance", rootProject.layout.projectDirectory.dir("tests/conformance").asFile.absolutePath)
 }
 
+// Bootstrap tasks read the compiler's source sets, tasks and configurations directly, even with --configure-on-demand.
+val compiler = evaluationDependsOn(":axl-compiler")
+
 // The parts of the compiler written in Axolotl are kept as Java in axl-compiler/bootstrap, so that the
 // compiler can be built without a compiler. This build of the compiler translates them again: the
 // result must be the same files, which is what makes the snapshot a fixpoint.
@@ -39,7 +42,6 @@ val translateCompiler = tasks.register<JavaExec>("translateCompiler") {
     val compilerClasspath = sourceSets.main.get().runtimeClasspath
     // The compiler's hand-written Java and parser go on the classpath as class directories, which strict null mode
     // trusts as the build's own Java; in the jar they would count as a library's.
-    val compiler = project(":axl-compiler")
     val compilerClasses = compiler.the<SourceSetContainer>()["main"].output.classesDirs
     val compilerJar = compiler.tasks.named<Jar>("jar").flatMap { it.archiveFile }
     inputs.dir(sources)
@@ -71,7 +73,6 @@ val translateCompiler = tasks.register<JavaExec>("translateCompiler") {
 // otherwise leave a snapshot that does not compile.
 val compileTranslation = tasks.register<JavaCompile>("compileTranslation") {
     description = "Checks that the translated compiler compiles without the current snapshot."
-    val compiler = project(":axl-compiler")
     source(translateCompiler.map { it.outputs.files.singleFile.resolve("java") })
     source(compiler.layout.projectDirectory.dir("src/main/java"))
     source(compiler.tasks.named("generateGrammarSource"))
@@ -82,7 +83,6 @@ val compileTranslation = tasks.register<JavaCompile>("compileTranslation") {
 // The compiler's Axolotl and Java sources, side by side as one source directory, as a build with Java source roots reads them.
 val compilerSources = tasks.register<Sync>("compilerSources") {
     description = "Puts the sources of the compiler, Axolotl and Java, in one directory."
-    val compiler = project(":axl-compiler")
     from(compiler.layout.projectDirectory.dir("src/main/axl"))
     from(compiler.layout.projectDirectory.dir("src/main/java"))
     from(compiler.tasks.named("generateGrammarSource")) {
@@ -101,7 +101,7 @@ val compileCompilerSources = tasks.register<JavaExec>("compileCompilerSources") 
     val sources = compilerSources.map { it.destinationDir }
     val output = layout.buildDirectory.dir("compiler-sources-build")
     val compilerClasspath = sourceSets.main.get().runtimeClasspath
-    val libraries: FileCollection = files(project(":axl-compiler").configurations["compileClasspath"])
+    val libraries: FileCollection = files(compiler.configurations["compileClasspath"])
     inputs.dir(sources)
     inputs.files(compilerClasspath)
     inputs.files(libraries)
