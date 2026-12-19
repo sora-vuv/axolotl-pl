@@ -256,6 +256,21 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void rechecksArgumentLabelsAcrossPackages() throws IOException {
+        Path sources = project.resolve("core/src/main/axl");
+        Path calc = Files.createDirectories(sources.resolve("util")).resolve("Calc.axl");
+        Files.writeString(calc, "package util\n\nfn diff(left: Int, right: Int) -> Int = left - right\n");
+        Path main = Files.createDirectories(sources.resolve("app")).resolve("Main.axl");
+        Files.writeString(main, "package app\n\nimport fn util.Calc.diff\n\nfn answer() -> Int = diff(left = 5, right = 2)\n");
+        gradle(":core:compileJava").build();
+
+        Files.writeString(calc, "package util\n\nfn diff(right: Int, left: Int) -> Int = left - right\n");
+        BuildResult failed = gradle(":core:compileJava", "--info").buildAndFail();
+        assertTrue(failed.getOutput().contains("Translated 2 .axl file(s)"), failed.getOutput());
+        assertTrue(failed.getOutput().contains(main + ":5:") && failed.getOutput().contains("[AXL001]"), failed.getOutput());
+    }
+
+    @Test
     void changingAFileRetranslatesItsPackage() throws IOException {
         Path core = project.resolve("core/src/main/axl/core");
         Path greeter = core.resolve("Greeter.axl");

@@ -232,6 +232,43 @@ class GenerateMojoTest {
     }
 
     @Test
+    void rechecksArgumentLabelsAcrossPackages(@TempDir Path base) throws Exception {
+        Path sources = base.resolve("src/main/axl");
+        Path calc = Files.createDirectories(sources.resolve("util")).resolve("Calc.axl");
+        Files.writeString(calc, "package util\n\nfn diff(left: Int, right: Int) -> Int = left - right\n");
+        Path main = Files.createDirectories(sources.resolve("app")).resolve("Main.axl");
+        Files.writeString(main, "package app\n\nimport fn util.Calc.diff\n\nfn answer() -> Int = diff(left = 5, right = 2)\n");
+        Path other = Files.createDirectories(sources.resolve("other")).resolve("Other.axl");
+        Files.writeString(other, "package other\n\nfn other() -> String = \"diff(left = 5, right = 2)\"\n");
+        mojo(base).execute();
+
+        Files.writeString(calc, "package util\n\nfn diff(right: Int, left: Int) -> Int = left - right\n");
+        assertThrows(MojoFailureException.class, () -> mojo(base).execute());
+        assertEquals("Translated 2 of 3 .axl file(s)", messages.getLast());
+        assertTrue(errors.stream().anyMatch(e -> e.contains(main + ":5:") && e.contains("[AXL001]")), errors::toString);
+        assertTrue(Files.notExists(base.resolve("target/generated-sources/axl/app/Main.java")));
+
+        Files.writeString(main, Files.readString(main).replace("left = 5, right = 2", "right = 2, left = 5"));
+        mojo(base).execute();
+        mojo(base).execute();
+        assertEquals("Translated 0 of 3 .axl file(s)", messages.getLast());
+    }
+
+    @Test
+    void rechecksAQualifiedCallWhenItsFunctionDisappears(@TempDir Path base) throws Exception {
+        Path sources = base.resolve("src/main/axl");
+        Path calc = Files.createDirectories(sources.resolve("util")).resolve("Calc.axl");
+        Files.writeString(calc, "package util\n\nfn diff(left: Int, right: Int) -> Int = left - right\n");
+        Path main = Files.createDirectories(sources.resolve("app")).resolve("Main.axl");
+        Files.writeString(main, "package app\n\nfn answer() -> Int = util.Calc.diff(5, right /* second */ = 2)\n");
+        mojo(base).execute();
+
+        Files.delete(calc);
+        assertThrows(MojoFailureException.class, () -> mojo(base).execute());
+        assertTrue(errors.stream().anyMatch(e -> e.contains(main + ":3:") && e.contains("[AXL001]")), errors::toString);
+    }
+
+    @Test
     void retranslatesThePackageOfAChangedFile(@TempDir Path base) throws Exception {
         Path sources = Files.createDirectories(base.resolve("src/main/axl/app"));
         Path greeter = sources.resolve("Greeter.axl");

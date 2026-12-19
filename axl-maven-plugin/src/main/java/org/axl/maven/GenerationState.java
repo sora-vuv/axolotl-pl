@@ -27,7 +27,8 @@ final class GenerationState {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     // Version 1 could contain generated files from failed translations.
-    int version = 2;
+    // Version 2 could retain callers whose argument labels no longer matched.
+    int version = 3;
     String environment = "";
     List<String> failedPackages = new ArrayList<>();
     Map<String, Entry> files = new TreeMap<>();

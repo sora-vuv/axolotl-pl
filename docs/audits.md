@@ -5387,3 +5387,44 @@ module to confirm that its diagnostics had arrived. The main error
 remained visible until the helper was fixed, then cleared while a test
 error was still visible. The documentation built with
 `mkdocs build --strict`.
+
+## Round 158: recheck argument labels after edits in another package
+
+A call to `diff(left = 5, right = 2)` in package app returned 3.
+Swapping the two Int parameters in package util made incremental
+Gradle and Maven builds produce -3. Clean builds diagnosed the first
+label. With both arguments compiled to positional ints the JVM cannot
+detect the mistake.
+
+The parser now records the presence of an argument label while it
+collects annotations. The parse cache retains that bit alongside the
+ordinary parse result. Both plugins use it when deciding which files
+to translate again. A qualified call needs no import, and the owner of
+a method can be the result of a factory. To cover both, a change in
+any Axolotl package rechecks every file with argument labels. Maven
+also refreshes its previous generation state once.
+
+A probe reused the same cache key for eight texts including an
+annotation, a string containing a call, a comment before a label,
+an inferred top-level value and an explicitly typed one. Only the
+labeled calls and inferred value required cross-package checking.
+The 155 files in the library ports, 27 compiler sources and six
+sample files contained no argument labels. This change adds no
+translations there. Projects using many labels may retranslate
+unrelated callers.
+
+Claude Code was unavailable. The direct Astra reviewer checked the
+parser walk, invalidation and cache upgrade and found no material
+issue. On Java 21, 134 compiler tests, five javac tests, a Gradle
+TestKit regression and 25 Maven unit tests passed. The new Maven
+tests first failed against the original implementation. They also
+cover a removed function and a label in a qualified call.
+
+In a separate Gradle project the incremental and clean failures gave
+identical AXL001 messages at line 3, column 26. Fixing the labels
+restored 3, then generation was up to date. The packaged Maven
+plugin rejected the old stale cache, a retry, a clean build and a
+second parameter swap. After correction it produced 3 and translated
+zero of two files on the next build. The documentation built with
+`mkdocs build --strict`. The broader Maven integration run was still
+in progress at this checkpoint.

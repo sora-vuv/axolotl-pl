@@ -23,12 +23,25 @@ public final class ParsedSources {
         }
     };
 
-    private record Parsed(String text, SourceParser.Result result) {}
+    private record Parsed(String text, SourceParser.BuildParse result) {}
 
     private ParsedSources() {}
 
     /** The file as {@link Translator#parse} gives it. */
     public static SourceParser.Result parse(Translation.Input input) {
+        return buildParse(input).result();
+    }
+
+    /**
+     * Inferred values and argument labels can depend on declarations in any package. An import alone
+     * cannot identify the callee of a qualified call or a method of a factory's result.
+     */
+    public static boolean dependsOnOtherPackages(Translation.Input input) {
+        SourceParser.BuildParse parsed = buildParse(input);
+        return parsed.hasArgumentLabels() || Translator.infersValueTypes(parsed.result().file());
+    }
+
+    private static SourceParser.BuildParse buildParse(Translation.Input input) {
         // The source path gives the class name and the display path what diagnostics show.
         String key = input.sourcePath() + "\n" + input.displayPath();
         Parsed parsed;
@@ -39,7 +52,8 @@ public final class ParsedSources {
         if (parsed != null && parsed.text().equals(input.text())) {
             return parsed.result();
         }
-        parsed = new Parsed(input.text(), Translator.parse(input.sourcePath(), input.displayPath(), input.text()));
+        parsed = new Parsed(input.text(), SourceParser.parseForBuild(input.displayPath(),
+                Translator.className(input.sourcePath()), input.text()));
         synchronized (PARSED) {
             PARSED.put(key, new SoftReference<>(parsed));
         }

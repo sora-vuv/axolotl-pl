@@ -55,9 +55,10 @@ Gradle 8.5 or newer and Java 21 are required; the configuration cache is support
 - Adds an `axl` source directory set to every source set (`sourceSets.main.axl`).
 - Registers `generateAxl`, `generateTestAxl`, ... which translate `.axl` files into
   `build/generated/axl/<sourceSet>` (`.java` plus `.axlmap`). The task is cacheable and
-  incremental: changed files are translated again, together with the other files of their package,
-  whose checks read their declarations, and files whose top-level values have inferred types; the
-  unchanged files are read but not written, and removed files lose their outputs. A change of the Java
+  incremental. A change or removal in the Axolotl sources triggers translation of the affected
+  package and any file with inferred top-level types or argument labels. Labels must still match
+  the parameters in order, even if a call is in another package. The task reads the remaining
+  files without rewriting them and deletes the outputs of removed files. A change of the Java
   sources, an option or a jar of the classpath translates every file again. So does a change in the
   declarations, annotations or parameter names of a class in a class directory of the classpath, such as the
   main classes for `test` or the classes of another project, or a class that is added or removed; a change

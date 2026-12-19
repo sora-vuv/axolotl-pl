@@ -24,10 +24,12 @@ The generated project has `src/main/axl/.../App.axl` and a JUnit test written in
 Generation is incremental: a state file in `target/axl`, named after the output and the source
 directory (`generated-sources_axl-from-src_main_axl.state.json`,
 `generated-test-sources_axl-from-src_test_axl.state.json`), stores a SHA-256 of every
-`.axl` file and the files generated from it, and only changed files are translated again, together
-with the other files of their package, whose checks read their declarations, and files whose top-level
-values have inferred types, which may depend on the changed or removed ones; the unchanged files are
-read but not written. A change of the options, the plugin version, the classpath, the Java sources or,
+`.axl` file and the files generated from it. A change or removal in the Axolotl sources triggers
+translation of the affected package and any file with inferred top-level types or argument labels.
+Labels must still match the parameters in order, even if a call is in another package.
+The plugin reads the remaining files without rewriting them.
+
+A change of the options, the plugin version, the classpath, the Java sources or,
 for the tests, the main `.axl` sources makes every file translated again; for a classpath directory, such as `target/classes` of another module in the
 reactor, every class file in it counts, while the module's own `target/classes` and
 `target/test-classes` do not. Outputs of removed files are deleted, all of them when the source
@@ -35,9 +37,9 @@ directory itself is removed. Two files that declare the same class are reported 
 when only one of them changed. Several executions may write to the same output directory from
 different source directories; the duplicate check then covers each source directory on its own.
 
-After a translation error the next run checks the affected package and files with inferred top-level types again.
-Another file may have inferred a type from the failed source, even if you have since
-deleted that source. Maven removes the failed translation's Java and line map.
+After a translation error the next run checks the affected package and files with inferred top-level
+types or argument labels again. Another file may have inferred a type from the failed source,
+even if you have since deleted that source. Maven removes the failed translation's Java and line map.
 A successful run restores incremental generation.
 
 The `.axlmap` line maps stay next to the generated `.java` files, where the javac plugin and

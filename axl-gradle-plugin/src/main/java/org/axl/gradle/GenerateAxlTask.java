@@ -172,7 +172,7 @@ public abstract class GenerateAxlTask extends DefaultTask {
                 deleteOutputs(outputsBySource.remove(sourcePath));
                 diagnostics.add(AxlDiagnostic.error(source.displayPath(), 1, 1, ErrorCode.DUPLICATE_CLASS,
                         duplicates.get(sourcePath)));
-            } else if (needsTranslation(sourcePath, parsed.get(source), changed, changedPackages, outputsBySource, anyChange)) {
+            } else if (needsTranslation(source, parsed.get(source), changed, changedPackages, outputsBySource, anyChange)) {
                 deleteOutputs(outputsBySource.remove(sourcePath));
                 inputs.add(source);
             } else {
@@ -184,15 +184,15 @@ public abstract class GenerateAxlTask extends DefaultTask {
     }
 
     /**
-     * Besides changed files: files with inferred top-level types, which may depend on any change, the
-     * other files of the package of a changed or removed file, whose checks read its declarations, and
+     * Files with inferred top-level types or argument labels may depend on any change. Also recheck the
+     * other files in a changed or removed file's package, whose checks read its declarations, and
      * files without outputs, whose translation failed before or whose outputs a removed file that
      * declared the same class overwrote.
      */
-    private static boolean needsTranslation(String sourcePath, SourceFile file, Set<String> changed, Set<String> changedPackages,
+    private static boolean needsTranslation(Translation.Input source, SourceFile file, Set<String> changed, Set<String> changedPackages,
                                             Map<String, List<Path>> outputsBySource, boolean anyChange) {
-        return changed.contains(sourcePath) || !outputsBySource.containsKey(sourcePath)
-                || anyChange && Translator.infersValueTypes(file) || changedPackages.contains(packageOf(file));
+        return changed.contains(source.sourcePath()) || !outputsBySource.containsKey(source.sourcePath())
+                || changedPackages.contains(packageOf(file)) || anyChange && ParsedSources.dependsOnOtherPackages(source);
     }
 
     private static Map<Translation.Input, SourceFile> parseAll(List<Translation.Input> sources) {

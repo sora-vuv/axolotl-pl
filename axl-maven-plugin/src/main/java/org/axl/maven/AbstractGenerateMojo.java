@@ -28,9 +28,9 @@ import org.axl.compiler.GeneratedUnit;
 import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.SourceFile;
-import org.axl.compiler.parse.SourceParser;
 import org.axl.javac.DiagnosticsPlugin;
 import org.axl.javac.JavaCompilation;
+import org.axl.javac.ParsedSources;
 import org.axl.javac.Translation;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 
@@ -191,7 +191,7 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
             }
         }
         Map<String, String> texts = readAll(current);
-        Map<String, SourceFile> parsed = parseAll(texts);
+        Map<String, SourceFile> parsed = parseAll(current, texts);
         Map<String, String> duplicates = duplicateClasses(current, parsed);
         List<Translation.Input> inputs = new ArrayList<>();
         Map<String, String> hashes = new TreeMap<>();
@@ -286,27 +286,27 @@ abstract class AbstractGenerateMojo extends AbstractMojo {
     }
 
     /**
-     * Files with inferred top-level types may depend on the files that changed or were removed, and
-     * the other files of such a file's package read its declarations, so they are redone too.
+     * Recheck the packages of changed or removed files and the files with inferred top-level types
+     * or argument labels, which may depend on declarations in other packages.
      */
     private void addDependentFiles(Map<String, Path> current, Map<String, String> texts, Map<String, SourceFile> parsed,
                                    Set<String> changedPackages, List<Translation.Input> inputs, Map<String, String> hashes,
                                    GenerationState next, Path output) throws IOException {
         for (String sourcePath : List.copyOf(next.files.keySet())) {
             SourceFile file = parsed.get(sourcePath);
-            if (Translator.infersValueTypes(file) || changedPackages.contains(packageOf(file))) {
+            Translation.Input input = new Translation.Input(sourcePath, current.get(sourcePath).toString(), texts.get(sourcePath));
+            if (changedPackages.contains(packageOf(file)) || ParsedSources.dependsOnOtherPackages(input)) {
                 deleteOutputs(output, next.files.remove(sourcePath));
-                String text = texts.get(sourcePath);
-                inputs.add(new Translation.Input(sourcePath, current.get(sourcePath).toString(), text));
-                hashes.put(sourcePath, sha256(text));
+                inputs.add(input);
+                hashes.put(sourcePath, sha256(input.text()));
             }
         }
     }
 
-    private static Map<String, SourceFile> parseAll(Map<String, String> texts) {
+    private static Map<String, SourceFile> parseAll(Map<String, Path> current, Map<String, String> texts) {
         Map<String, SourceFile> result = new TreeMap<>();
-        texts.forEach((sourcePath, text) ->
-                result.put(sourcePath, SourceParser.parse(sourcePath, Translator.className(sourcePath), text).file()));
+        texts.forEach((sourcePath, text) -> result.put(sourcePath,
+                ParsedSources.parse(new Translation.Input(sourcePath, current.get(sourcePath).toString(), text)).file()));
         return result;
     }
 

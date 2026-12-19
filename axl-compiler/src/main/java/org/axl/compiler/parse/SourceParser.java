@@ -54,6 +54,13 @@ public final class SourceParser {
     /** file is null when the source has syntax errors, except those that leave a valid tree. */
     public record Result(SourceFile file, List<AxlDiagnostic> diagnostics) {}
 
+    /** The parse and the information an incremental build needs before choosing the files to translate. */
+    public record BuildParse(Result result, boolean hasArgumentLabels) {
+        private BuildParse(List<AxlDiagnostic> diagnostics) {
+            this(new Result(null, diagnostics), false);
+        }
+    }
+
     private SourceParser() {}
 
     /**
@@ -808,17 +815,20 @@ public final class SourceParser {
     }
 
     /**
-     * The annotations of a file, whose strings are read by frameworks: `${...}` there is a placeholder, as in Spring's
-     * `@Value("${app.zone:UTC}")`, not a template.
+     * Collects annotations and reports whether a call has argument labels in the same walk. Strings in
+     * annotations such as Spring's `@Value("${app.zone:UTC}")` can contain placeholders for frameworks.
      */
-    private static void annotations(ParseTree node, List<ParserRuleContext> found) {
+    private static boolean annotationsAndLabels(ParseTree node, List<ParserRuleContext> annotations) {
         if (node instanceof AxolotlParser.AnnotationContext annotation) {
-            found.add(annotation);
-            return;
+            annotations.add(annotation);
+            return false;
         }
+        boolean labels = node instanceof AxolotlParser.ArgumentLabelContext;
         for (int i = 0; i < node.getChildCount(); i++) {
-            annotations(node.getChild(i), found);
+            // Keep collecting annotations even after the first label.
+            labels |= annotationsAndLabels(node.getChild(i), annotations);
         }
+        return labels;
     }
 
     private static boolean within(List<ParserRuleContext> nodes, Token token) {
@@ -1006,21 +1016,26 @@ public final class SourceParser {
     }
 
     public static Result parse(String path, String className, String source) {
+        return parseForBuild(path, className, source).result();
+    }
+
+    /** As {@link #parse}, also retaining the presence of argument labels for incremental builds. */
+    public static BuildParse parseForBuild(String path, String className, String source) {
         return parse(path, className, source, true);
     }
 
     /** The parse with LL prediction throughout where SLL fails, whose errors the windowed one has; for tests. */
     static Result parseWithLl(String path, String className, String source) {
-        return parse(path, className, source, false);
+        return parse(path, className, source, false).result();
     }
 
-    private static Result parse(String path, String className, String source, boolean windowed) {
-        return LargeStack.call(() -> parseHere(path, className, source, windowed), () -> new Result(null, List.of(
+    private static BuildParse parse(String path, String className, String source, boolean windowed) {
+        return LargeStack.call(() -> parseHere(path, className, source, windowed), () -> new BuildParse(List.of(
                 AxlDiagnostic.error(path, 1, 1, ErrorCode.SYNTAX, "the code is nested too deeply to translate; "
                         + "split it into smaller expressions"))));
     }
 
-    private static Result parseHere(String path, String className, String source, boolean windowed) {
+    private static BuildParse parseHere(String path, String className, String source, boolean windowed) {
         List<AxlDiagnostic> diagnostics = new ArrayList<>();
         // A byte order mark is not code, and a lone \r ends a line in every editor.
         String text = source.replaceFirst("^\uFEFF", "").replace("\r\n", "\n").replace('\r', '\n');
@@ -1042,7 +1057,7 @@ public final class SourceParser {
         diagnostics.addAll(lexicalErrors(path, tokens));
         if (!diagnostics.isEmpty()) {
             // The parser's errors after a broken token only repeat the problem.
-            return new Result(null, diagnostics);
+            return new BuildParse(diagnostics);
         }
         var parserErrors = new BaseErrorListener() {
             // After an unclosed `(`, the parser's recovery reports the lines after it too.
@@ -1123,10 +1138,10 @@ public final class SourceParser {
             typeArgumentCalls(path, tokens, tree, diagnostics);
         }
         if (!diagnostics.isEmpty()) {
-            return new Result(null, diagnostics);
+            return new BuildParse(diagnostics);
         }
         List<ParserRuleContext> annotations = new ArrayList<>();
-        annotations(tree, annotations);
+        boolean labels = annotationsAndLabels(tree, annotations);
         for (Token token : tokens.getTokens()) {
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().indexOf('$') >= 0) {
                 diagnostics.add(AxlDiagnostic.error(path, token.getLine(), token.getCharPositionInLine() + 1,
@@ -1151,10 +1166,11 @@ public final class SourceParser {
             }
         }
         try {
-            return new Result(AstBuilder.build(path, className, tree, docComments(tokens.getTokens())), diagnostics);
+            SourceFile file = AstBuilder.build(path, className, tree, docComments(tokens.getTokens()));
+            return new BuildParse(new Result(file, diagnostics), labels);
         } catch (Rejected e) {
             diagnostics.add(AxlDiagnostic.error(path, e.pos.line(), e.pos.column(), ErrorCode.SYNTAX, e.getMessage()));
-            return new Result(null, diagnostics);
+            return new BuildParse(diagnostics);
         }
     }
 }
