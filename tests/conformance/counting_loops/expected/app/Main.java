@@ -64,39 +64,119 @@ import java.util.function.Supplier;
         }
         final var $t7 = Nulls.bound(Integer.MAX_VALUE - 5);
         final var $t8 = Nulls.bound(Integer.MAX_VALUE);
-        final var $t9 = $t8 - 1 - Math.floorMod(Math.floorMod($t8 - 1, 2) - Math.floorMod($t7, 2), 2);
-        boolean $t10 = $t7 < $t8;
-        for (var i = Math.min($t7, $t9); $t10; $t10 = i != $t9, i += 2) {
+        final var $t9 = Math.max($t7, $t8);
+        final var $t10 = $t9 - 1 - Math.floorMod(Math.floorMod($t9 - 1, 2) - Math.floorMod($t7, 2), 2);
+        boolean $t11 = $t7 < $t8;
+        for (var i = Math.min($t7, $t10); $t11; $t11 = i != $t10, i += 2) {
             count += 1;
         }
-        final var $t11 = Nulls.bound(Integer.MAX_VALUE - 6);
-        final var $t12 = Nulls.bound(Integer.MAX_VALUE);
-        final var $t13 = $t12 - Math.floorMod(Math.floorMod($t12, 3) - Math.floorMod($t11, 3), 3);
-        boolean $t14 = $t11 <= $t12;
-        for (var i = Math.min($t11, $t13); $t14; $t14 = i != $t13, i += 3) {
+        final var $t12 = Nulls.bound(Integer.MAX_VALUE - 6);
+        final var $t13 = Nulls.bound(Integer.MAX_VALUE);
+        final var $t14 = Math.max($t12, $t13);
+        final var $t15 = $t14 - Math.floorMod(Math.floorMod($t14, 3) - Math.floorMod($t12, 3), 3);
+        boolean $t16 = $t12 <= $t13;
+        for (var i = Math.min($t12, $t15); $t16; $t16 = i != $t15, i += 3) {
             if (i == Integer.MAX_VALUE - 3) {
                 continue;
             }
             count += 1;
         }
-        boolean $t15 = true;
-        for (int i = 2147483645; $t15; $t15 = i != 2147483647, i++) {
+        boolean $t17 = true;
+        for (int i = 2147483645; $t17; $t17 = i != 2147483647, i++) {
             count += 1;
         }
         System.out.println("at the limits: " + count);
         final var longs = new StringBuilder();
-        final var $t16 = Nulls.bound(Long.MAX_VALUE - 1);
-        final var $t17 = Nulls.bound(Long.MAX_VALUE);
-        boolean $t18 = $t16 <= $t17;
-        for (var i = Math.min($t16, $t17); $t18; $t18 = i != $t17, i++) {
+        final var $t18 = Nulls.bound(Long.MAX_VALUE - 1);
+        final var $t19 = Nulls.bound(Long.MAX_VALUE);
+        boolean $t20 = $t18 <= $t19;
+        for (var i = Math.min($t18, $t19); $t20; $t20 = i != $t19, i++) {
             longs.append(" ").append(i - Long.MAX_VALUE);
         }
-        final long $t19 = 9223372036854775807L - Math.floorMod(Math.floorMod(9223372036854775807L, 4) - Math.floorMod(9223372036854775800L, 4), 4);
-        boolean $t20 = true;
-        for (long i = 9223372036854775800L; $t20; $t20 = i != $t19, i += 4) {
+        final long $t21 = 9223372036854775807L - Math.floorMod(Math.floorMod(9223372036854775807L, 4) - Math.floorMod(9223372036854775800L, 4), 4);
+        boolean $t22 = true;
+        for (long i = 9223372036854775800L; $t22; $t22 = i != $t21, i += 4) {
             longs.append(" ").append(i - Long.MAX_VALUE);
         }
         System.out.println("long ends:" + longs);
+    }
+    public static void signedLiterals() {
+        final var trace = new StringBuilder();
+        for (int i = 0; i <= 0xFFFF_FFFF; i++) {
+            trace.append(" unexpected ").append(i);
+            break;
+        }
+        for (long i = 0; i <= 0xffff_ffff_ffff_ffffL; i++) {
+            trace.append(" unexpected ").append(i);
+            break;
+        }
+        boolean $t1 = true;
+        for (long i = 0xFFFFFFFF; $t1; $t1 = i != 0x7fff_ffff_ffff_ffffL, i++) {
+            trace.append(" ").append(i);
+            break;
+        }
+        for (long i = 0xFFFFFFFFL; i <= 0xFFFFFFFFL; i++) {
+            trace.append(" ").append(i);
+            break;
+        }
+        boolean $t2 = true;
+        for (int i = -(-2147483648); $t2; $t2 = i != 2147483647, i++) {
+            trace.append(" ").append(i);
+            break;
+        }
+        var steps = 0;
+        boolean $t3 = true;
+        for (int i = 0x80000001; $t3; $t3 = i != 0x80000000, i--) {
+            trace.append(" ").append(i);
+            steps += 1;
+            if (steps == 3) {
+                break;
+            }
+        }
+        for (int i = 1; i <= 2; i += -0xFFFFFFFF) {
+            trace.append(" ").append(i);
+            if (i == 2) {
+                break;
+            }
+        }
+        System.out.println("signed:" + trace);
+    }
+    public static void wideCounter(int end, int step) {
+        var visits = 0;
+        final long $t1 = +2147483647;
+        if (step <= 0) throw new IllegalArgumentException("Step must be positive, was: " + step + ".");
+        final long $t2 = $t1 + Math.floorMod(Math.floorMod(2147483648L, step) - Math.floorMod($t1, step), step);
+        boolean $t3 = true;
+        for (long i = 2147483648L; $t3; $t3 = i != $t2, i -= step) {
+            System.out.println(i);
+            visits += 1;
+            if (visits == 2) {
+                break;
+            }
+        }
+        visits = 0;
+        final long $t4 = +0x80000000;
+        if (step <= 0) throw new IllegalArgumentException("Step must be positive, was: " + step + ".");
+        final long $t5 = $t4 - 1 - Math.floorMod(Math.floorMod($t4 - 1, step) - Math.floorMod(-2147483650L, step), step);
+        boolean $t6 = true;
+        for (long i = -2147483650L; $t6; $t6 = i != $t5, i += step) {
+            System.out.println(i);
+            visits += 1;
+            if (visits == 2) {
+                break;
+            }
+        }
+        visits = 0;
+        final long $t7 = end;
+        final long $t8 = $t7 + Math.floorMod(Math.floorMod(2147483648L, +2) - Math.floorMod($t7, +2), +2);
+        boolean $t9 = 2147483648L >= $t7;
+        for (long i = 2147483648L; $t9; $t9 = i != $t8, i -= +2) {
+            System.out.println(i);
+            visits += 1;
+            if (visits == 2) {
+                break;
+            }
+        }
     }
     public static void longRange() {
         var sum = 0L;
@@ -210,6 +290,8 @@ import java.util.function.Supplier;
         System.out.println("diagonals:" + diagonals(3));
         System.out.println("backwards:" + backwards(6));
         limits();
+        signedLiterals();
+        wideCounter(2147483647, 2);
         longRange();
         System.out.println("steps of 4:" + steps(4));
         System.out.println(Attempts.attempt(() -> steps(0), e -> "" + Nulls.or(e.getMessage(), () -> "")));

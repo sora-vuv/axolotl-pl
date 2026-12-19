@@ -2733,9 +2733,9 @@ class Generator(
         withCopiesOf(line, ArrayList<String>(LinkedHashSet<String>(captured)), { ->
             val toInInit = plain && !Lifts.needed(loop.to)
             val fromEarly = !toInInit && !steadyBound(loop.from, bodyReads)
-            val from = countBound(line, loop.from, fromEarly, declared, bodyReads)
-            val to = countBound(line, loop.to, !toInInit, declared, bodyReads)
-            val by = if (step == null) null else countBound(line, step, true, declared, bodyReads)
+            val from = countBound(line, loop.from, fromEarly, declared, bodyReads, false)
+            val to = countBound(line, loop.to, !toInInit, declared, bodyReads, !plain && step != null && type == "long")
+            val by = if (step == null) null else countBound(line, step, true, declared, bodyReads, false)
             if (by != null && stepValue == null) {
                 em.line(line, "if (" + by + " <= 0) throw new IllegalArgumentException(\"Step must be positive, was: \" + " + by + " + \".\");")
             }
@@ -2756,8 +2756,15 @@ class Generator(
             } else {
                 var last = to
                 if (by != null) {
+                    var bound = to
+                    if (type == null && typeOf(loop.from)?.name != "Int") {
+                        // In a nonempty loop this is always the end, promoted to the wider bound by javac.
+                        bound = newTemp()
+                        val pick = if (kind == "downTo") "Math.min" else "Math.max"
+                        em.line(line, "final var " + bound + " = " + pick + "(" + from + ", " + to + ");")
+                    }
                     last = newTemp()
-                    em.line(line, "final " + declared + " " + last + " = " + lastCode(kind, from, to, by) + ";")
+                    em.line(line, "final " + declared + " " + last + " = " + lastCode(kind, from, bound, by) + ";")
                 }
                 val more = newTemp()
                 em.line(line, "boolean " + more + " = " + startsCounting(loop, from + compare + to) + ";")
@@ -2837,13 +2844,14 @@ class Generator(
     }
 
     /** The code of a bound or the step; early, one that may change is first stored in a temporary. */
-    private fn countBound(line: Int, e: Expr, early: Boolean, declared: String, body: Reads) -> String {
+    private fn countBound(line: Int, e: Expr, early: Boolean, declared: String, body: Reads, wideEnd: Boolean) -> String {
         val lifted = lifted(line, e).code
         // A bound of a type the code does not tell would let javac count with a double; Nulls.bound takes an int or a long.
         val known = typeOf(e)?.name
         val checked = declared == "var" && "Int" != known && "Long" != known
         val code = if (checked) "Nulls.bound(" + lifted + ")" else lifted
-        if (!early || (steadyBound(e, body) && !checked)) {
+        // Math.floorMod(long, int) returns int. Widen the end before doing arithmetic on it.
+        if (!early || (steadyBound(e, body) && !checked && (!wideEnd || known == "Long"))) {
             return code
         }
         val temp = newTemp()

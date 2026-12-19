@@ -255,6 +255,9 @@ the loop. A step that is not positive throws `IllegalArgumentException`, and an 
 there. These forms exist only in the header of a `for`: Axolotl has no range values, and `until`, `downTo` and `step`
 are names elsewhere.
 
+Hexadecimal bounds and steps have the signed value the literal has in Java. For example, `0xFFFFFFFF`
+is the `Int` value −1, even in a loop with a `Long` counter, while `0xFFFFFFFFL` is the `Long` value 4294967295.
+
 ## Expressions
 
 Calls, member access, `+ - * / %`, comparisons, `== !=`, `&& || !`, string concatenation with `+` (there are no

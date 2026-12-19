@@ -5667,3 +5667,39 @@ runtime, SMAP, CLI and full javac suites passed 1,276 tests. That run
 used the earlier compiler and its corresponding conformance fixtures.
 
 The documentation built with MkDocs in strict mode.
+
+## Round 165: count with the signed values of bounds and steps
+
+`for (i in 0..0xFFFFFFFF)` entered the loop even though the same bound
+in an `Int` variable made the range empty. The translator interpreted
+the hexadecimal digits as a positive `BigInteger` when deciding whether
+the loop should run. It now evaluates the sign at the literal's own
+width before widening. This also makes `-0xFFFFFFFF` a valid step of
+one and catches a negative step such as `0xFFFFFFFF` before translation.
+
+There was a second problem near the limits of `Int`. Counting down from
+2147483648L to 2147483647 by two should visit just the first value.
+`Math.floorMod(long, int)` returns an `int`, so the addition that found
+the last value could overflow before assignment to a `long`. The
+generator widens the bound before the arithmetic. When only javac
+knows the types, a min or max of the saved bounds selects their
+common width. The empty-range test still uses the original bounds.
+
+Claude Code was unavailable. The direct Astra advisor found that
+recognizing unary plus made a previously saved bound stay inline,
+exposing the overflow on more inputs. The regression cases now include
+unary plus and calls whose types only javac sees. Astra approved the
+revised implementation and its integration with the generated bootstrap.
+
+A Java driver called 48 Axolotl functions that read up to five offsets
+in a window. It compared the offsets and the selected Java overload
+against a loop using `BigInteger`. Java suppliers also recorded the
+order and number of reads. In each null checking mode 186 out of
+48,750 comparisons failed before the change and none failed after it.
+The Gradle distribution passed 60,000 literal checks and, in each
+mode, 34 literal and parameter pairs, ten mixed-width cases and 13
+cases with Java calls. All 14 selected conformance cases passed.
+
+Gradle regenerated the bootstrap and verified the fixed point.
+The compiler checks and focused javac tests passed 151 tests in all.
+MkDocs built the documentation in strict mode.

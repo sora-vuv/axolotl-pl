@@ -2605,9 +2605,9 @@ import org.axl.compiler.check.Whens;
         withCopiesOf(line, new ArrayList<String>(new LinkedHashSet<String>(captured)), () -> {
             final var toInInit = plain && !Lifts.needed(loop.to());
             final var fromEarly = !toInInit && !steadyBound(loop.from(), bodyReads);
-            final var from = countBound(line, loop.from(), fromEarly, declared, bodyReads);
-            final var to = countBound(line, loop.to(), !toInInit, declared, bodyReads);
-            final var by = (step == null ? null : countBound(line, step, true, declared, bodyReads));
+            final var from = countBound(line, loop.from(), fromEarly, declared, bodyReads, false);
+            final var to = countBound(line, loop.to(), !toInInit, declared, bodyReads, !plain && step != null && java.util.Objects.equals(type, "long"));
+            final var by = (step == null ? null : countBound(line, step, true, declared, bodyReads, false));
             if (by != null && stepValue == null) {
                 em.line(line, "if (" + by + " <= 0) throw new IllegalArgumentException(\"Step must be positive, was: \" + " + by + " + \".\");");
             }
@@ -2631,8 +2631,14 @@ import org.axl.compiler.check.Whens;
             } else {
                 var last = to;
                 if (by != null) {
+                    var bound = to;
+                    if (type == null && !java.util.Objects.equals(Nulls.map(typeOf(loop.from()), $n1 -> $n1.name()), "Int")) {
+                        bound = newTemp();
+                        final var pick = (kind.equals("downTo") ? "Math.min" : "Math.max");
+                        em.line(line, "final var " + bound + " = " + pick + "(" + from + ", " + to + ");");
+                    }
                     last = newTemp();
-                    em.line(line, "final " + declared + " " + last + " = " + lastCode(kind, from, to, by) + ";");
+                    em.line(line, "final " + declared + " " + last + " = " + lastCode(kind, from, bound, by) + ";");
                 }
                 final var more = newTemp();
                 em.line(line, "boolean " + more + " = " + startsCounting(loop, from + compare + to) + ";");
@@ -2720,12 +2726,12 @@ import org.axl.compiler.check.Whens;
         return inner instanceof Expr.Name inner$1 && (neverChanges(inner$1) || (isLocal(inner$1) && !body.assigned.contains(inner$1.name())));
     }
     /** The code of a bound or the step; early, one that may change is first stored in a temporary. */
-    private String countBound(int line, Expr e, boolean early, String declared, Reads body) {
+    private String countBound(int line, Expr e, boolean early, String declared, Reads body, boolean wideEnd) {
         final var lifted = lifted(line, e).code();
         final var known = Nulls.map(typeOf(e), $n1 -> $n1.name());
         final var checked = declared.equals("var") && !"Int".equals(known) && !"Long".equals(known);
         final var code = (checked ? "Nulls.bound(" + lifted + ")" : lifted);
-        if (!early || (steadyBound(e, body) && !checked)) {
+        if (!early || (steadyBound(e, body) && !checked && (!wideEnd || java.util.Objects.equals(known, "Long")))) {
             return code;
         }
         final var temp = newTemp();

@@ -78,6 +78,64 @@ fn limits() {
     println("long ends:" + longs)
 }
 
+// The sign bit belongs to the literal, even in a loop with a wider counter.
+fn signedLiterals() {
+    val trace = StringBuilder()
+    for (i in 0..0xFFFF_FFFF) {
+        trace.append(" unexpected ").append(i)
+        break
+    }
+    for (i in 0..0xffff_ffff_ffff_ffffL) {
+        trace.append(" unexpected ").append(i)
+        break
+    }
+    for (i in 0xFFFFFFFF..0x7fff_ffff_ffff_ffffL) {
+        trace.append(" ").append(i)
+        break
+    }
+    for (i in 0xFFFFFFFFL..0xFFFFFFFFL) {
+        trace.append(" ").append(i)
+        break
+    }
+    for (i in -(-2147483648)..2147483647) {
+        trace.append(" ").append(i)
+        break
+    }
+    var steps = 0
+    for (i in 0x80000001 downTo 0x80000000) {
+        trace.append(" ").append(i)
+        steps += 1
+        if (steps == 3) { break }
+    }
+    for (i in 1..2 step -0xFFFFFFFF) {
+        trace.append(" ").append(i)
+        if (i == 2) { break }
+    }
+    println("signed:" + trace)
+}
+
+// The end must be wide enough for the last iteration, even with an Int step.
+fn wideCounter(end: Int, step: Int) {
+    var visits = 0
+    for (i in 2147483648L downTo +2147483647 step step) {
+        println(i)
+        visits += 1
+        if (visits == 2) { break }
+    }
+    visits = 0
+    for (i in -2147483650L until +0x80000000 step step) {
+        println(i)
+        visits += 1
+        if (visits == 2) { break }
+    }
+    visits = 0
+    for (i in 2147483648L downTo end step +2) {
+        println(i)
+        visits += 1
+        if (visits == 2) { break }
+    }
+}
+
 // A `Long` bound makes the variable a `Long`, also past the largest `Int`.
 fn longRange() {
     var sum = 0L
@@ -188,6 +246,8 @@ fn main() {
     println("diagonals:" + diagonals(3))
     println("backwards:" + backwards(6))
     limits()
+    signedLiterals()
+    wideCounter(2147483647, 2)
     longRange()
     println("steps of 4:" + steps(4))
     println(attempt steps(0) else e -> "" + (e.getMessage() ?: ""))

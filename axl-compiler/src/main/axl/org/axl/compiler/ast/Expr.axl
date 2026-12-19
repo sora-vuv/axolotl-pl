@@ -29,22 +29,30 @@ fn pathName(e: Expr) -> String? {
     return null
 }
 
-/** The value of an integer literal, also negated or in parentheses: `2`, `-1`, `0xff`, `10L`; null for anything else. */
-fn integerValue(e: Expr) -> BigInteger? {
+/** The signed value of an integer literal, also with a sign or in parentheses, or null for any other expression. */
+fn integerValue(e: Expr) -> BigInteger? = signedInteger(e, false)
+
+private fn signedInteger(e: Expr, negative: Boolean) -> BigInteger? {
     if (e is Paren) {
-        return integerValue(e.inner)
+        return signedInteger(e.inner, negative)
     }
-    if (e is Unary && e.op == "-") {
-        return integerValue(e.operand)?.negate()
+    if (e is Unary && (e.op == "-" || e.op == "+")) {
+        return signedInteger(e.operand, if (e.op == "-") !negative else negative)
     }
     if (e !is Literal) {
         return null
     }
     val text = e.text.replace("_", "").replaceFirst("[lL]$", "")
-    if (text.matches("0[xX][0-9a-fA-F]+")) {
-        return BigInteger(text.substring(2), 16)
+    val value = if (text.matches("0[xX][0-9a-fA-F]+")) BigInteger(text.substring(2), 16)
+        else if (text.matches("[0-9]+")) BigInteger(text) else null
+    if (value == null) {
+        return null
     }
-    return if (text.matches("[0-9]+")) BigInteger(text) else null
+    // Java interprets the sign bit and negates at the literal's own width before widening
+    // to the counter type. In particular, -0x80000000 is still Integer.MIN_VALUE.
+    val signed = if (negative) value.negate() else value
+    val wide = e.text.endsWith("L") || e.text.endsWith("l")
+    return BigInteger.valueOf(if (wide) signed.longValue() else signed.intValue())
 }
 
 /**

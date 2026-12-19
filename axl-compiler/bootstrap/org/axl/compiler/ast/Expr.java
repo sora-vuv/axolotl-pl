@@ -139,23 +139,30 @@ import java.util.List;
         }
         return null;
     }
-    /** The value of an integer literal, also negated or in parentheses: `2`, `-1`, `0xff`, `10L`; null for anything else. */
+    /** The signed value of an integer literal, also with a sign or in parentheses, or null for any other expression. */
     public static @Nullable BigInteger integerValue(Expr e) {
         Nulls.param(e, "e");
+        return signedInteger(e, false);
+    }
+    private static @Nullable BigInteger signedInteger(Expr e, boolean negative) {
         if (e instanceof Paren e$1) {
-            return integerValue(e$1.inner());
+            return signedInteger(e$1.inner(), negative);
         }
-        if (e instanceof Unary e$2 && e$2.op().equals("-")) {
-            return Nulls.map(integerValue(e$2.operand()), $n1 -> $n1.negate());
+        if (e instanceof Unary e$2 && (e$2.op().equals("-") || e$2.op().equals("+"))) {
+            return signedInteger(e$2.operand(), (e$2.op().equals("-") ? !negative : negative));
         }
         if (!(e instanceof Literal e$3)) {
             return null;
         }
         final var text = e$3.text().replace("_", "").replaceFirst("[lL]$", "");
-        if (text.matches("0[xX][0-9a-fA-F]+")) {
-            return new BigInteger(text.substring(2), 16);
+        final var value = (text.matches("0[xX][0-9a-fA-F]+") ? new BigInteger(text.substring(2), 16) :
+                (text.matches("[0-9]+") ? new BigInteger(text) : null));
+        if (value == null) {
+            return null;
         }
-        return (text.matches("[0-9]+") ? new BigInteger(text) : null);
+        final var signed = (negative ? value.negate() : value);
+        final var wide = e$3.text().endsWith("L") || e$3.text().endsWith("l");
+        return BigInteger.valueOf((wide ? signed.longValue() : signed.intValue()));
     }
     /**
      * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is

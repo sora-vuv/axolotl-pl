@@ -25,3 +25,12 @@ fn main() {
     }
     break
 }
+
+fn signedSteps() {
+    for (i in 0..2 step 0xFFFF_FFFF) {
+        println(i)
+    }
+    for (i in 0..2 step -0x8000_0000_0000_0000L) {
+        println(i)
+    }
+}
