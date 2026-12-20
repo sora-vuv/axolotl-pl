@@ -16,8 +16,8 @@ import org.axl.compiler.parse.SourceParser;
 import org.axl.javac.AxlBuild;
 
 /**
- * Compiles in this JVM. The only class of the CLI that uses the compiler, so that a command that hands
- * its job to the daemon loads neither the compiler nor javac.
+ * Compiles in this JVM. A command that hands its job to the daemon can read package
+ * headers with the lexer without loading the rest of the compiler or javac.
  */
 final class LocalCompiler implements Compiler {
 

@@ -2,6 +2,7 @@ package org.axl.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -1425,6 +1426,47 @@ class CliTest {
                 "package app\n\nimport picocli.CommandLine\n\nfn main() {\n    println(CommandLine.origin())\n}\n");
         assertEquals(0, axl("run", "--no-null-checks", "-cp", classes.toString(), main.toString()), err.toString());
         assertEquals("the program's\n", out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+    }
+
+    @Test
+    void readsTheDeclaredPackageFromCodeOnly(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("Greeter.axl");
+        for (String header : List.of("package lib.util // migrated", "package lib.util;",
+                "/*\npackage old\n*/\npackage lib.util", "\uFEFFpackage\tlib /* note */ . util;")) {
+            Files.writeString(file, header + "\nfn greet() {}\n");
+            assertEquals("lib.util", Paths.declaredPackage(file), header);
+        }
+        Files.writeString(file, "package lib.`when`\n");
+        assertEquals("lib.when", Paths.declaredPackage(file));
+        Files.writeString(file, "/*\npackage old\n*/\nfn greet() {}\n");
+        assertNull(Paths.declaredPackage(file));
+        Files.writeString(file, "package lib.\nfn greet() {}\n");
+        assertNull(Paths.declaredPackage(file));
+        Files.write(file, new byte[] {(byte) 0xff});
+        assertNull(Paths.declaredPackage(file));
+    }
+
+    @Test
+    void runUsesLocalSourceWhenItsPackageHasAComment(@TempDir Path tmp, @TempDir(cleanup = CleanupMode.NEVER) Path libs)
+            throws Exception {
+        // The program's loader can keep the JAR open on Windows.
+        Path jar = libraryJar(libs);
+        Path main = Files.writeString(Files.createDirectories(tmp.resolve("src/app")).resolve("Main.axl"),
+                "package app;\n\nimport lib.Greeter\n\nfn main() {\n    println(Greeter.greet(\"Ann\"))\n}\n");
+        Files.writeString(Files.createDirectories(tmp.resolve("src/lib")).resolve("Greeter.axl"),
+                "package lib // migrated from Java\n\nfn greet(name: String) -> String = \"local \" + name\n");
+        assertEquals(0, axl("run", main.toString()), err.toString());
+        assertEquals("local Ann\n", out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+
+        out.reset();
+        err.reset();
+        Path vendored = Files.writeString(Files.createDirectories(tmp.resolve("src/vendor/lib")).resolve("Greeter.axl"),
+                "\uFEFFpackage\tlib;\n\nfn greet(name: String) -> String = \"vendored \" + name\n");
+        assertEquals(0, axl("run", "--verbose", "-cp", jar.toString(), main.toString()), err.toString());
+        assertEquals("local Ann\n", out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+        assertEquals(List.of("axl: not compiled: " + vendored + " is in package `lib`, which is not its directory under "
+                + tmp.resolve("src") + ", so it belongs to another source tree"),
+                err.toString(StandardCharsets.UTF_8).lines().filter(line -> line.startsWith("axl: not compiled:")).toList());
     }
 
     @Test

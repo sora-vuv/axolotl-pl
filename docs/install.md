@@ -189,6 +189,9 @@ started throws; 2 for a wrong command line or a file that cannot be read. A prog
 below it whose package does not match their directory belong to another source
 tree. The compiler leaves those `.axl` files out unless you include that tree
 with `--source-dir`. The `--verbose` option names the files left out.
+The CLI and language server read the package declaration with the Axolotl lexer.
+For example, `package pricing // migrated` and `package pricing;` both place a
+file under `pricing`. A package name in a comment has no effect.
 
 ### Compiler daemon
 

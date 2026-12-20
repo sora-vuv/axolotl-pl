@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `axl run` now includes local sources with a comment or semicolon after the package name. A skipped file could let an older class from a JAR run instead. The CLI and language server also agree about byte order marks and backticks in package declarations. See [running a program](docs/install.md#command-line).
+
 - A callback such as `Main::read` can now read from a `StringReader` even when the Java method has the same name but takes fewer arguments. Direct calls in a data class initializer also count, and a private overload cannot inherit a public callback's checked exceptions. See [checked exceptions](docs/language.md#checked-exceptions) and [upgrading](docs/upgrading.md#generated-java-and-runtime).
 
 - `select(*words)` can now use a statically imported Java varargs method, including alongside an Axolotl overload. A call could previously report AXL001 or choose the wider array. Recompiling can change which method runs. See [upgrading](docs/upgrading.md#generated-java-and-runtime).

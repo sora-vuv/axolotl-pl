@@ -1444,12 +1444,16 @@ class WorkspaceTest {
         Files.createDirectories(loose.resolve("app"));
         Files.createDirectories(loose.resolve("other"));
         Files.writeString(loose.resolve("other/Old.axl"), "/*\npackage other\n*/\npackage app\n\nfn old() {\n}\n");
+        Path other = loose.resolve("other/Rate.axl");
+        Files.writeString(other, "\uFEFFpackage other; // local\n\nfn rate() -> Int = 20\n");
         Path main = loose.resolve("app/Main.axl");
         Files.writeString(main, "package app\n\nfn main() {\n}\n");
         workspace.update(main.toUri().toString(), Files.readString(main));
 
         Module module = workspace.document(main.toUri().toString()).module;
-        assertEquals(List.of(main), workspace.documentsOf(module).stream().map(d -> d.path).toList());
+        assertEquals(List.of(main, other), workspace.documentsOf(module).stream().map(d -> d.path).sorted().toList());
+        assertEquals("lib.when", Workspace.packageName("\uFEFFpackage lib /* note */ . `when`;\n"));
+        assertEquals("", Workspace.packageName("package lib.\nfn greet() {}"));
         assertEquals("\u00fctil.t\u00e9xt", Workspace.packageName("// package x\npackage \u00fctil.t\u00e9xt\n"));
     }
 

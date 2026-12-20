@@ -3,6 +3,7 @@ package org.axl.cli;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -11,6 +12,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
+import org.antlr.v4.runtime.UnbufferedCharStream;
+import org.axl.compiler.parse.PackageHeader;
 
 final class Paths {
 
@@ -87,11 +90,32 @@ final class Paths {
     }
 
     static String declaredPackage(Path file) throws IOException {
+        if (file.toString().endsWith(".axl")) {
+            return axlPackage(file);
+        }
+        // The note about errors in unrelated files also looks at Java sources.
         try (Stream<String> lines = Files.lines(file)) {
             return lines.map(String::strip).filter(l -> l.startsWith("package ")).findFirst()
                     .map(l -> l.substring("package ".length()).strip()).orElse(null);
         } catch (UncheckedIOException e) {
             return null;
+        }
+    }
+
+    /** Read only the package header. A missing or incomplete name leaves the file for the compiler to check. */
+    private static String axlPackage(Path file) throws IOException {
+        try (var reader = Files.newBufferedReader(file)) {
+            String name = PackageHeader.name(new UnbufferedCharStream(reader));
+            return name.isEmpty() ? null : name;
+        } catch (RuntimeException e) {
+            // UnbufferedCharStream wraps read errors. Let the compiler report malformed UTF-8 with the file name.
+            if (e.getCause() instanceof CharacterCodingException) {
+                return null;
+            }
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw e;
         }
     }
 

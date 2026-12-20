@@ -7080,3 +7080,40 @@ Gradle regenerated and verified the bootstrap. All 149
 compiler tests, 112 targeted conformance cases, 29 javac
 tests, 85 IntelliJ tests and the strict documentation
 build passed.
+
+## Round 203: finding the sources a program runs
+
+A billing program had an old Java class on its classpath
+that returned a tax rate of 10. The local Axolotl version
+returned 20. With `package pricing // migrated from Java`
+in the local file, `axl check` succeeded and `axl build`
+produced 20, but `axl run` silently printed 10. Without
+the JAR the run failed with AXL100. A semicolon or a line
+starting with `package` inside a block comment could also
+select the wrong source tree.
+
+The CLI and the language server now share a small header
+reader using the Axolotl lexer. The CLI reads a stream up
+to the first token following the name. A missing or incomplete
+declaration leaves the file for the normal compiler diagnostics.
+The reader handles comments, backticks and a leading byte order
+mark. The rule for excluding other source trees is unchanged.
+The separate heuristic for a note about errors in unrelated
+Java sources is unchanged too.
+
+We compared both paths with the compiler parser for 210 valid
+headers, including a long block comment. They all agreed.
+Five absent or incomplete declarations returned no package.
+A separate CLI test checks malformed UTF-8. A vendored copy
+is still excluded and named by `--verbose`.
+
+Claude Code was unavailable. An independent Astra agent
+reviewed the implementation and the four focused tests
+directly and found no blocking issue.
+
+The final run from a subdirectory in a path with a space
+printed 20 with the old JAR and without it. All eight results
+matched a build from the project root, including both
+additional package variants. Gradle verified the bootstrap.
+All 188 CLI tests, 304 language server tests, 149 compiler
+tests and the strict documentation build passed.

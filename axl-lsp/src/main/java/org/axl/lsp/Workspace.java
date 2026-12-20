@@ -39,7 +39,7 @@ import org.axl.compiler.Options;
 import org.axl.compiler.Translator;
 import org.axl.compiler.ast.Pos;
 import org.axl.compiler.ast.SourceFile;
-import org.axl.compiler.parse.AxolotlLexer;
+import org.axl.compiler.parse.PackageHeader;
 import org.axl.compiler.parse.SourceParser;
 import org.axl.javac.RuntimeClasspath;
 import org.axl.javac.Translation;
@@ -905,27 +905,7 @@ final class Workspace {
 
     /** The package a file declares, read with the Axolotl lexer, which skips comments; empty if none. */
     static String packageName(String text) {
-        AxolotlLexer lexer = new AxolotlLexer(CharStreams.fromString(text));
-        if (nextToken(lexer).getType() != AxolotlLexer.PACKAGE) {
-            return "";
-        }
-        StringBuilder name = new StringBuilder();
-        for (Token token = nextToken(lexer); token.getType() == AxolotlLexer.IDENTIFIER; token = nextToken(lexer)) {
-            name.append(token.getText());
-            if (nextToken(lexer).getType() != AxolotlLexer.DOT) {
-                break;
-            }
-            name.append('.');
-        }
-        return name.toString();
-    }
-
-    private static Token nextToken(AxolotlLexer lexer) {
-        Token token = lexer.nextToken();
-        while (token.getChannel() != Token.DEFAULT_CHANNEL) {
-            token = lexer.nextToken();
-        }
-        return token;
+        return PackageHeader.name(CharStreams.fromString(text));
     }
 
     /** A parsed file and the text it was parsed from. */
