@@ -81,9 +81,9 @@ public final class Formatter {
         return null;
     }
 
-    /** The tree without positions, with the imports in the order the formatter sorts them. */
+    /** Ignore positions and the order between different names. A stable sort preserves each overload set's order. */
     private static String shape(SourceFile file) {
-        List<Import> imports = file.imports().stream().sorted(Comparator.comparing(Import::name)).toList();
+        List<Import> imports = file.imports().stream().sorted(Comparator.comparing(Import::simpleName)).toList();
         String unplaced = file.packageName() + " " + imports + " " + file.decls();
         return POSITION.matcher(unplaced).replaceAll("Pos");
     }

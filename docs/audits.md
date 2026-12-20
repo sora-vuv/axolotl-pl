@@ -6727,3 +6727,36 @@ strict mode. All 71 targeted conformance cases, 144 compiler tests,
 tests passed. The strict documentation build passed.
 The Money library in the Kotlin developer corpus passed its
 nine tests against the new compiler, including the Java caller.
+
+## Round 194: preserve overloaded imports during formatting
+
+Sorting the imports in a price calculation changed 16,777,217 to
+16,777,216. When the overloads came from different files, the first
+import determined the array type for a spread argument and javac
+could select the overload that took a float. A direct call with the
+same tag kept the exact amount. In other examples formatting lost
+a checked exception on a method reference or dropped a parameter
+check for a Java caller. Translating one file in isolation cannot
+see the other declarations.
+
+The formatter sorts imports that share a simple name as one
+group, under the first qualified name it encounters. A stable
+sort keeps their order and their comments. The second parse now
+compares imports by simple name so it rejects a change of order
+within a group even if both translations are inconclusive.
+This preserves the source order. It does not resolve overloads
+or repair files that were already reordered.
+
+The focused run passed all eight formatting tests. Its daemon
+teardown failed because the existing assertion requires at least
+two digits in the job count and the selected tests ran two jobs.
+With that assertion unchanged, all 184 CLI tests and 146 compiler
+tests passed. The strict documentation build passed. Claude Code
+was unavailable. Astra reviewed the patch and evidence directly,
+confirmed the cause of the teardown failure and approved the change.
+
+Five programs built and ran before and after formatting and
+passed a second formatting check. Their outputs matched the
+originals, including the exact price, the selected string
+overload and the result of the reader callback. The Java
+parameter checks worked with both source and jar dependencies.

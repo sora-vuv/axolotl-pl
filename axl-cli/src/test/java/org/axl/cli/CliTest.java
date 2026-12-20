@@ -102,6 +102,36 @@ class CliTest {
     }
 
     @Test
+    void fmtKeepsTheExactPriceWhenTwoFilesOverloadPrice(@TempDir Path tmp) throws Exception {
+        Path app = Files.createDirectories(tmp.resolve("src/app"));
+        Files.writeString(app.resolve("Exact.axl"), """
+                package app
+                fn price(amount: Int, vararg tags: String) -> Int = amount
+                """);
+        Files.writeString(app.resolve("Bulk.axl"), """
+                package app
+                fn price(amount: Float, vararg tags: Object) -> Int = Math.round(amount)
+                """);
+        Path main = Files.writeString(app.resolve("Main.axl"), """
+                package app
+                import fn app.Exact.price
+                import fn app.Bulk.price
+                import java.util.List
+                fn main() {
+                    val tags: List<String> = List.of("invoice")
+                    println(price(16_777_217, *tags))
+                }
+                """);
+        assertEquals(0, axl("run", main.toString()), err.toString());
+        assertEquals("16777217", out.toString().strip());
+        out.reset();
+        assertEquals(0, axl("fmt", app.toString()), err.toString());
+        assertEquals(0, axl("fmt", "--check", app.toString()), err.toString());
+        assertEquals(0, axl("run", main.toString()), err.toString());
+        assertEquals("16777217", out.toString().strip());
+    }
+
+    @Test
     void fmtRewritesFilesAndCheckListsThoseItWouldChange(@TempDir Path tmp) throws Exception {
         Path messy = Files.createDirectories(tmp.resolve("src/app")).resolve("Messy.axl");
         Path tidy = tmp.resolve("src/app/Tidy.axl");

@@ -670,6 +670,44 @@ class FormatterTest {
     }
 
     @Test
+    void keepsOverloadedImportsInSourceOrderEvenWhenOtherNamesMove() {
+        formats("""
+                package app
+
+                import java.util.List
+                // Choose the exact amount.
+                import fn app.Exact.price
+                import fn app.ZipCodes.check
+                import app.Currency
+                import fn app.Bulk.price // Float
+                import val app.Checks.check
+
+                fn total(tags: List<String>) = price(16_777_217, *tags)
+                """, """
+                package app
+
+                import app.Currency
+                // Choose the exact amount.
+                import fn app.Exact.price
+                import fn app.Bulk.price // Float
+                import fn app.ZipCodes.check
+                import val app.Checks.check
+                import java.util.List
+
+                fn total(tags: List<String>) = price(16_777_217, *tags)
+                """);
+    }
+
+    @Test
+    void rejectsReorderedOverloadsWithoutTheirDeclarations() {
+        String first = "import fn app.Rows.first\n";
+        String second = "import fn app.Numbers.first\n";
+        String other = "import java.io.StringReader\n";
+        assertNotNull(Formatter.mismatch("Main.axl", first + second + other, second + first + other));
+        assertNull(Formatter.mismatch("Main.axl", first + second + other, other + first + second));
+    }
+
+    @Test
     void movesCommentsAboveTheFirstImportWithIt() {
         formats("""
                 package app // The package.

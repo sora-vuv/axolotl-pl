@@ -498,8 +498,8 @@ final class Layout {
     }
 
     /**
-     * Sorts the imports by name, as one group, each with the comment lines above it. Imports that share
-     * a line with other code are left in their order.
+     * Sorts imports with their preceding comments. Imports that share a line with other code stay in order.
+     * Keep overloads together in source order, since a single file cannot resolve the other files' methods.
      */
     private void sortImports(List<Line> lines) {
         List<AxolotlParser.ImportDeclContext> imports = tree.importDecl();
@@ -555,10 +555,14 @@ final class Layout {
             groups.get(unit).add(line);
         }
         List<Integer> order = new ArrayList<>();
+        Map<String, String> firstByName = new HashMap<>();
+        List<String> keys = new ArrayList<>();
         for (int i = 0; i < units.size(); i++) {
             order.add(i);
+            var name = imports.get(i).qualifiedName();
+            keys.add(firstByName.computeIfAbsent(name.getStop().getText(), ignored -> name.getText()));
         }
-        order.sort(Comparator.comparing(i -> imports.get(i).qualifiedName().getText()));
+        order.sort(Comparator.comparing(keys::get));
         List<Line> sorted = new ArrayList<>();
         order.forEach(i -> sorted.addAll(groups.get(i)));
         for (int i = from; i <= to; i++) {
