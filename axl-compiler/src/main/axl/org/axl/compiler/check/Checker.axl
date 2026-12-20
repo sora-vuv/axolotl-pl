@@ -2098,13 +2098,23 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return true
     }
 
-    private fn sameType(a: TypeRef, b: TypeRef) -> Boolean {
-        if (a.name != b.name || a.nullable != b.nullable || a.args.size() != b.args.size()) {
+    private fn sameType(a: TypeRef, b: TypeRef) -> Boolean = sameType(a, file, b, file)
+
+    /** Different files can import different classes as Date, even inside {@code List<Date>}. */
+    private fn sameType(a: TypeRef, aFile: SourceFile, b: TypeRef, bFile: SourceFile) -> Boolean {
+        if (a.nullable != b.nullable || a.args.size() != b.args.size()) {
             return false
+        }
+        if (aFile === bFile || PRIMITIVE_ELEMENTS.contains(a.name) || PRIMITIVE_ELEMENTS.contains(b.name)) {
+            if (a.name != b.name) { return false }
+        } else {
+            if (a.name == TypeRef.ANY || b.name == TypeRef.ANY) { return false }
+            val name = className(aFile, a.name)
+            if (name == null || name != className(bFile, b.name)) { return false }
         }
         var i = 0
         while (i < a.args.size()) {
-            if (!sameType(a.args.get(i), b.args.get(i))) {
+            if (!sameType(a.args.get(i), aFile, b.args.get(i), bFile)) {
                 return false
             }
             i += 1
@@ -2391,9 +2401,18 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val element = spreadListElement(c.args.getLast())
         if (element == null) { return null }
         val first = fitting.getFirst()
+        if (first.params.size() > 1 && (fitting |> anyMatch { k -> k.file !== first.file })) {
+            // Both import fn and import val become static imports. Another owner can contribute
+            // Java overloads that the functions of the build alone do not account for.
+            val known = fitting |> map { k ->
+                val pkg = k.file.packageName
+                return (if (pkg == null || pkg.isEmpty()) "" else pkg + ".") + k.file.className + "." + c.name }
+            if (file.imports |> anyMatch { i -> i.kind != Import.Kind.TYPE && i.simpleName() == c.name && !known.contains(i.name) }) {
+                return null
+            }
+        }
         val choices = ArrayList<SpreadOverload>()
         for (k in fitting) {
-            if (k.params.size() > 1 && k.file != first.file) { return null }
             val param = Decl.elementType(k.params.getLast())
             if (!k.typeParams.isEmpty() || !param.args.isEmpty()) { return null }
             val name = if (!param.nullable && PRIMITIVE_ELEMENTS.contains(param.name)) param.name.toLowerCase(Locale.ROOT)
@@ -2405,10 +2424,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 val t = k.params.get(i).type
                 val original = first.params.get(i).type
                 if (t != null && PRIMITIVE_ELEMENTS.contains(t.name)) {
+                    if (k.file !== first.file && (original == null || !PRIMITIVE_ELEMENTS.contains(original.name))) { return null }
                     fixed.add(if (!t.nullable) t.name.toLowerCase(Locale.ROOT)
                         else if (t.name == "Int") "java.lang.Integer" else "java.lang." + t.name)
-                } else if (t != null && original != null && sameType(t, original)) {
-                    fixed.add(t.name)
+                } else if (t != null && original != null && sameType(t, k.file, original, first.file)) {
+                    // Use one spelling for a shared type, such as String and java.lang.String.
+                    fixed.add(original.name)
                 } else {
                     return null
                 }
@@ -2529,9 +2550,10 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val boxed = className(file, BOXES.getOrDefault(element.name, element.name))
         if (boxed == null) { return null }
         if (names.contains(boxed)) { return boxed }
-        if (classes.shape(boxed) == null) { return null }
+        val source = spreadSourceClass(element, boxed)
+        if (source == null) { return null }
         val refs = names |> filter { n -> !JAVA_PRIMITIVES.containsKey(n) }
-        val applicable = refs |> filter { n -> Implementations.javaSubtype(classes, boxed, n) }
+        val applicable = refs |> filter { n -> Implementations.javaSubtype(classes, source, n) }
         val best = applicable |> filter { n -> applicable |> allMatch { other -> Implementations.javaSubtype(classes, n, other) } }
         return if (best.size() == 1) best.getFirst() else null
     }
@@ -2539,10 +2561,21 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     private fn simpleSpreadType(name: String) -> Boolean =
         JAVA_PRIMITIVES.containsKey(name) || (!name.endsWith("[]") && !witness(name).isEmpty())
 
+    /** For an enum with no additional interfaces, all its Java supertypes come from Enum. */
+    private fn spreadSourceClass(element: TypeRef, boxed: String) -> String? {
+        if (classes.shape(boxed) != null) { return boxed }
+        val decl = Implementations.typeOrEnumNamed(file, siblings, element.name)?.decl
+        return if (decl is Decl.EnumDecl && decl.supertypes.isEmpty()) "java.lang.Enum" else null
+    }
+
     /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
     private fn className(declaring: SourceFile, name: String) -> String? {
-        val found = Implementations.typeNamed(declaring, siblings, name)
-        return if (found != null) Implementations.javaName(found.file, found.decl) else Libraries.classNamed(declaring, classes, name)?.name
+        // When looking from another file the list of siblings does not include the caller.
+        val found = Implementations.typeOrEnumNamed(declaring, siblings, name)
+            ?: (if (declaring === file) null else Implementations.typeOrEnumNamed(declaring, List.of(file), name))
+        if (found == null) { return Libraries.classNamed(declaring, classes, name)?.name }
+        if (found.file !== declaring && found.decl.isPrivate) { return null }
+        return Implementations.javaName(found.file, found.decl)
     }
 
     /**
@@ -2854,9 +2887,12 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         return file
     }
 
+    // Equal declarations at the same line and column in different files need their own imports.
     private fn declares(candidate: SourceFile, f: Decl.Function) -> Boolean = candidate.decls |> anyMatch { d ->
-        d == f || (d is Decl.ClassDecl && d.methods.contains(f)) || (d is Decl.DataClass && d.methods.contains(f)) ||
-            (d is Decl.Interface && d.methods.contains(f)) || (d is Decl.EnumDecl && d.methods.contains(f)) }
+        d === f || (d is Decl.ClassDecl && (d.methods |> anyMatch { m -> m === f })) ||
+            (d is Decl.DataClass && (d.methods |> anyMatch { m -> m === f })) ||
+            (d is Decl.Interface && (d.methods |> anyMatch { m -> m === f })) ||
+            (d is Decl.EnumDecl && (d.methods |> anyMatch { m -> m === f })) }
 
     /**
      * `super.read()` runs the method of the Java class that the class extends, as a method that overrides it needs; javac

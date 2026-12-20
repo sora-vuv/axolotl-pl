@@ -1,0 +1,4 @@
+package app
+
+fn select(key: Object, vararg tags: Object) -> String = key + " broad " + tags.size()
+fn mark(key: Object, vararg tags: Object) -> String = key + " broad " + tags.size()

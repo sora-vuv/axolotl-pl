@@ -3415,9 +3415,7 @@ import org.axl.compiler.check.Whens;
     /** `*xs` as the array Java takes for a `vararg` parameter: of a primitive type, of the class named, or the one Java infers. */
     private String spreadCode(String element, String code) {
         final var primitive = PRIMITIVE_NAMES.get(element);
-        final var inLang = element.startsWith("java.lang.") && element.indexOf('.', "java.lang.".length()) < 0;
-        final var named = (inLang ? element.substring("java.lang.".length()) : element);
-        final var helper = (primitive != null ? "Nulls." + primitive + "Array" : (element.isEmpty() ? "Nulls.spread" : "Nulls.<" + named + ">spread"));
+        final var helper = (primitive != null ? "Nulls." + primitive + "Array" : (element.isEmpty() ? "Nulls.spread" : "Nulls.<" + element + ">spread"));
         return helper + "(" + code + ")";
     }
     private String nameCode(Expr.Name n, boolean inLambda) {
@@ -6681,7 +6679,7 @@ import org.axl.compiler.check.Whens;
             "Int", "mapToInt", "Integer", "mapToInt", "Long", "mapToLong", "Double", "mapToDouble");
     private static final Set<String> PIPE_ARITHMETIC = Set.of("+", "-", "*", "/", "%");
     /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
-    public static final String PRIVATE_TYPES = "$Private";
+    public static final String PRIVATE_TYPES = Implementations.PRIVATE_TYPES;
     private static final Map<String, String> ARRAY_NAMES = Map.of("ByteArray", "byte", "CharArray", "char");
     private static final Set<String> PRIMITIVE_TYPES = Set.of("int", "long", "short", "byte", "char", "float", "double");
     private static final Set<String> COLLECTION_TYPES = Set.of("List", "Set", "Collection", "SortedSet", "NavigableSet");

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- A call such as `price(16_777_217, *tags)` can now select the exact integer overload when the two Axolotl functions come from separate files. Recompilation can change the array type and the method that runs. See [overloads and lists](docs/language.md) and [upgrading](docs/upgrading.md#generated-java-and-runtime).
+
 - The compiler keeps the Java parameter check when an unqualified call can reach a different method from an imported validator. This also applies to constructors. With competing imports or supertypes, qualify the validator to keep its exception message. See [parameter checks](docs/language.md#java-code-calling-axolotl).
 
 - `axl fmt` and editor formatting keep the order of imports with the same simple name. Sorting overloaded functions could change which method ran, drop a Java parameter check or cause a build error. See [formatter](docs/fmt.md).

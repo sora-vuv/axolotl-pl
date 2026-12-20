@@ -1,0 +1,15 @@
+package app
+
+import java.util.Date
+import java.util.List
+
+fn dates(tag: String, vararg items: Date) -> String = tag + " " + Date.class.getName() + " " + items.size()
+
+fn label(tag: String, vararg words: Object) -> String = tag + " objects " + words.size()
+fn price(amount: Float, vararg tags: Object) -> String = "float " + Math.round(amount) + " " + tags.size()
+
+fn alias(days: List<Date?>, vararg tags: Object) -> String = days.size() + " objects " + tags.size()
+fn count(day: Date, vararg items: Object) -> String = day.getTime() + " objects " + items.size()
+fn batch(days: List<Date>, vararg items: Object) -> String = days.size() + " objects " + items.size()
+fn missing(days: List<String?>, vararg items: Object) -> String = days.size() + " objects " + items.size()
+fn boxed(tag: String, vararg items: Int) -> String = tag + " primitive " + items

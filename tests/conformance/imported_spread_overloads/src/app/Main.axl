@@ -1,0 +1,52 @@
+package app
+
+import fn app.Broad.label
+import fn app.Exact.label
+import fn app.Broad.price
+import fn app.Exact.price
+import fn app.Broad.alias
+import fn app.Exact.alias
+import fn app.Broad.count
+import fn app.Exact.count
+import fn app.Broad.batch
+import fn app.Exact.batch
+import fn app.Broad.missing
+import fn app.Exact.missing
+import fn app.Broad.dates
+import fn app.Exact.dates
+import fn app.Broad.boxed
+import fn app.Exact.boxed
+import java.util.Collections
+import java.util.Date
+import java.util.List
+
+fn main() {
+    val tags: List<String> = List.of("one", "two")
+    val none: List<String> = List.of()
+    println(label("spread", *tags))
+    println(label("direct", "one", "two"))
+    println(label("empty", *none))
+    println(price(16_777_217, *tags))
+    println(price(16_777_217, "one", "two"))
+    Reverse.check(tags)
+
+    val optional: List<Date?> = List.of()
+    println(alias(optional, *tags))
+
+    // Equal function trees at the same coordinates, but each uses its own Date.
+    val days: List<Date> = List.of()
+    val sqlDays: List<java.sql.Date> = List.of()
+    println(dates("util", *days))
+    println(dates("sql", *sqlDays))
+
+    // Only the Object overload accepts the first argument. An int[] would count as one object.
+    val ids: List<Int> = List.of(1, 2)
+    println(count(Date(0L), *ids))
+    println(batch(days, *ids))
+    val missingDays: List<String?> = Collections.singletonList(null)
+    println(missing(missingDays, *tags))
+
+    val maybe: List<Int?> = Collections.singletonList(null)
+    println(boxed("null", *maybe))
+    println(boxed("ids", *ids))
+}

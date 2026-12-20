@@ -15,7 +15,7 @@ import org.jspecify.annotations.*;
         Nulls.param(message, "message");
         java.util.List<@Nullable Object> args$ = Nulls.varargs(args);
         if (value == null) {
-            throw new NullPointerException(String.format(message, Nulls.<Object>spread(args$)));
+            throw new NullPointerException(String.format(message, Nulls.<java.lang.Object>spread(args$)));
         }
         return value;
     }

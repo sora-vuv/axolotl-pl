@@ -1,0 +1,5 @@
+package lib
+
+enum Appendable { ENTRY }
+
+fn size(target: Appendable, vararg items: Int) -> String = target.toString() + " ints " + items.size()

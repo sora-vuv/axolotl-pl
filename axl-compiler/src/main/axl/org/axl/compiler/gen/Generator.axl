@@ -71,10 +71,10 @@ private val PRIMITIVE_SUMS: Map<String, String> = Map.of(
 private val PRIMITIVE_MAPS: Map<String, String> = Map.of(
     "Int", "mapToInt", "Integer", "mapToInt", "Long", "mapToLong", "Double", "mapToDouble")
 private val PIPE_ARITHMETIC: Set<String> = Set.of("+", "-", "*", "/", "%")
-// The buffers that Java's input and output read into and write from.
 /** What follows the file's name in the package-private class beside an interface that holds the private types of its file. */
-val PRIVATE_TYPES: String = "$Private"
+val PRIVATE_TYPES: String = Implementations.PRIVATE_TYPES
 
+// The buffers that Java's input and output read into and write from.
 private val ARRAY_NAMES: Map<String, String> = Map.of("ByteArray", "byte", "CharArray", "char")
 
 private val PRIMITIVE_TYPES: Set<String> = Set.of("int", "long", "short", "byte", "char", "float", "double")
@@ -3520,9 +3520,8 @@ class Generator(
     /** `*xs` as the array Java takes for a `vararg` parameter: of a primitive type, of the class named, or the one Java infers. */
     private fn spreadCode(element: String, code: String) -> String {
         val primitive = PRIMITIVE_NAMES.get(element)
-        val inLang = element.startsWith("java.lang.") && element.indexOf('.', "java.lang.".length()) < 0
-        val named = if (inLang) element.substring("java.lang.".length()) else element
-        val helper = if (primitive != null) "Nulls." + primitive + "Array" else if (element.isEmpty()) "Nulls.spread" else "Nulls.<" + named + ">spread"
+        // Even a java.lang class can share its simple name with a type in the caller.
+        val helper = if (primitive != null) "Nulls." + primitive + "Array" else if (element.isEmpty()) "Nulls.spread" else "Nulls.<" + element + ">spread"
         return helper + "(" + code + ")"
     }
 

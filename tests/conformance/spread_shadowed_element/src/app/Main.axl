@@ -1,0 +1,17 @@
+package app
+
+import fn app.Broad.mark
+import fn app.Exact.mark
+import java.util.List
+
+enum Appendable { ENTRY }
+
+fn main() {
+    val items: List<Appendable> = List.of(Appendable.ENTRY)
+    println(mark("entry", *items))
+    val text: List<java.lang.Appendable> = List.of(StringBuilder())
+    println(mark("text", *text))
+    val builders: List<StringBuilder> = List.of(StringBuilder())
+    println(mark("builder", *builders))
+    Reversed.check(items, builders)
+}

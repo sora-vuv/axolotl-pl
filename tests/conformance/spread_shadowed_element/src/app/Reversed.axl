@@ -1,0 +1,11 @@
+package app
+
+import app.Main.Appendable
+import fn app.Exact.mark
+import fn app.Broad.mark
+import java.util.List
+
+fn check(items: List<Appendable>, builders: List<StringBuilder>) {
+    println(mark("reversed", *items))
+    println(mark("reversed", *builders))
+}

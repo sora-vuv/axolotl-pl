@@ -139,11 +139,16 @@ private fn qualifiedName(file: SourceFile, name: String) -> String? {
     return null
 }
 
+/** The package-private holder beside an interface contains its file's private types. */
+val PRIVATE_TYPES: String = "$Private"
+
 /** `app.Shape` for the type of the file `Shape.axl`, `app.Shapes.Shape` for one nested in the class of `Shapes.axl`. */
 fn javaName(file: SourceFile, decl: Decl) -> String {
     val pkg = file.packageName
     val prefix = if (pkg == null) "" else pkg + "."
-    return if (decl.name == file.className) prefix + decl.name else prefix + file.className + "." + decl.name
+    if (decl.name == file.className) { return prefix + decl.name }
+    val held = decl.isPrivate && (file.decls |> anyMatch { d -> d is Decl.Interface && d.name == file.className })
+    return prefix + file.className + (if (held) PRIVATE_TYPES else "") + "." + decl.name
 }
 
 private fn methodsOf(decl: Decl) -> List<Decl.Function> = when (decl) {

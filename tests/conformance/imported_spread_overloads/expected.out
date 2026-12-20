@@ -1,0 +1,17 @@
+spread strings 2
+direct strings 2
+empty strings 0
+int 16777217 2
+int 16777217 2
+reverse strings 2
+reverse objects 1
+int 16777217 2
+float 16777216 1
+0 strings 2
+util java.util.Date 0
+sql java.sql.Date 0
+0 objects 2
+0 objects 2
+1 objects 2
+null boxed [null]
+ids primitive [1, 2]

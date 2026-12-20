@@ -1,0 +1,16 @@
+package app
+
+import fn app.Exact.label
+import fn app.Broad.label
+import fn app.Exact.price
+import fn app.Broad.price
+import java.util.List
+
+fn check(tags: List<String>) {
+    val amount: Int = 16_777_217
+    val objects: List<Object> = List.of("one")
+    println(label("reverse", *tags))
+    println(label("reverse", *objects))
+    println(price(amount, *tags))
+    println(price(amount, *objects))
+}

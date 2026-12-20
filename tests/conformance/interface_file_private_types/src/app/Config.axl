@@ -41,3 +41,10 @@ private enum Mode { PLAIN, PRETTY }
 private interface Step {
     fn apply(n: Int) -> Int
 }
+
+private fn count(vararg items: Mode) -> Int = items.size()
+
+fn demo() -> Int {
+    val modes: List<Mode> = List.of(Mode.PLAIN)
+    return count(*modes)
+}

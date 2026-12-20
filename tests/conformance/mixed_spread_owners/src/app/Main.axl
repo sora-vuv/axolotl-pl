@@ -1,0 +1,17 @@
+package app
+
+import fn app.Broad.select
+import fn app.Exact.select
+import fn app.Foreign.select
+import fn app.Broad.mark
+import fn app.Exact.mark
+import val app.Foreign.mark
+import java.util.List
+
+fn main() {
+    val tags: List<String> = List.of("one", "two")
+    // A String[] would make (String, Object...) and (Object, String...) incomparable.
+    println(select("fn", *tags))
+    // A static import of a field also brings in a method of the same name.
+    println(mark(mark, *tags))
+}

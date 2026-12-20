@@ -6798,3 +6798,37 @@ verified the bootstrap. All 146 compiler tests, 94 targeted
 conformance cases and the strict documentation build passed.
 JavaPoet, which imports its own parameter validators, passed
 387 tests with one skipped under its existing test configuration.
+
+## Round 196: spread a list across overloads in separate files
+
+In a price calculation, the same call with two strings returned
+16777217 when written out and 16777216 with `*tags`. The first
+import chose an object array and the overload that rounded the
+price to a float. A second program printed `spread objects 2` and
+`direct strings 2`. Keeping imports in order in round 194 stopped
+the formatter changing the answer. Writing the imports in the
+other order could still change it.
+
+The checker now compares the fixed parameters using the imports
+of each declaration, including types inside lists. It finds the
+file by declaration identity. Two functions can have identical
+syntax and positions and mean different things by `Date`. This
+also lets the existing numeric rules compare an integer and a
+float prefix across files. An extra owner without a matching
+Axolotl declaration can still prevent that comparison. Mixed
+Java and Axolotl overloads need separate work.
+
+Claude Code was unavailable. Direct review by Astra found two
+regressions. A local enum called `Appendable` hid the name of the
+Java interface in the generated array helper. The generator now
+keeps the qualified name. Eight existing Java snapshots changed
+only in that qualification. A private enum beside an interface
+lives in `Config$Private`. The checker now uses that name too.
+Both examples ran and Astra approved the third revision.
+
+Both import orders preserved 16777217 and selected the string
+overload. Gradle regenerated and verified the bootstrap. The 146
+compiler tests and 120 targeted conformance cases passed, including
+12 cases whose generated Java was checked during this round.
+All 28 targeted javac tests, 84 IntelliJ tests and the strict
+documentation build passed.

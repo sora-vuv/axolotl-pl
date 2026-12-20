@@ -10,6 +10,7 @@ import app.Config$Private.Mode;
 import app.Config$Private.Step;
 import static app.Config$Private.prefix;
 import static app.Config$Private.decorate;
+import static app.Config$Private.count;
 import static app.Config.*;
 
 @NullMarked public interface Config {
@@ -31,6 +32,10 @@ import static app.Config.*;
                 return "another";
             }
         }
+    }
+    public static int demo() {
+        final List<Mode> modes = List.of(Mode.PLAIN);
+        return count(Nulls.<app.Config$Private.Mode>spread(modes));
     }
 }
 
@@ -62,5 +67,9 @@ import static app.Config.*;
     enum Mode { PLAIN, PRETTY }
     interface Step {
         int apply(int n);
+    }
+    static int count(Mode... items) {
+        List<Mode> items$ = Nulls.varargs(items);
+        return items$.size();
     }
 }

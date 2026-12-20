@@ -1,0 +1,3 @@
+package app
+
+fn size(target: Appendable, vararg items: Object) -> String = target.toString() + " objects " + items.size()

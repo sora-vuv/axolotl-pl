@@ -2017,12 +2017,29 @@ import static org.axl.compiler.check.Implementations.erasedName;
         return true;
     }
     private boolean sameType(TypeRef a, TypeRef b) {
-        if (!a.name().equals(b.name()) || a.nullable() != b.nullable() || a.args().size() != b.args().size()) {
+        return sameType(a, file, b, file);
+    }
+    /** Different files can import different classes as Date, even inside {@code List<Date>}. */
+    private boolean sameType(TypeRef a, SourceFile aFile, TypeRef b, SourceFile bFile) {
+        if (a.nullable() != b.nullable() || a.args().size() != b.args().size()) {
             return false;
+        }
+        if (Nulls.identical(aFile, bFile) || PRIMITIVE_ELEMENTS.contains(a.name()) || PRIMITIVE_ELEMENTS.contains(b.name())) {
+            if (!a.name().equals(b.name())) {
+                return false;
+            }
+        } else {
+            if (a.name().equals(TypeRef.ANY) || b.name().equals(TypeRef.ANY)) {
+                return false;
+            }
+            final var name = className(aFile, a.name());
+            if (name == null || !java.util.Objects.equals(name, className(bFile, b.name()))) {
+                return false;
+            }
         }
         var i = 0;
         while (i < a.args().size()) {
-            if (!sameType(a.args().get(i), b.args().get(i))) {
+            if (!sameType(a.args().get(i), aFile, b.args().get(i), bFile)) {
                 return false;
             }
             i += 1;
@@ -2319,11 +2336,17 @@ import static org.axl.compiler.check.Implementations.erasedName;
             return null;
         }
         final var first = fitting.getFirst();
-        final var choices = new ArrayList<SpreadOverload>();
-        for (final var k : fitting) {
-            if (k.params().size() > 1 && !k.file().equals(first.file())) {
+        if (first.params().size() > 1 && (fitting.stream().anyMatch(k -> !Nulls.identical(k.file(), first.file())))) {
+            final var known = fitting.stream().map(Nulls.nonNull(k -> {
+                final var pkg = k.file().packageName();
+                return ((pkg == null || pkg.isEmpty() ? "" : pkg + ".")) + k.file().className() + "." + c.name();
+            })).toList();
+            if (file.imports().stream().anyMatch(i -> i.kind() != Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), c.name()) && !known.contains(i.name()))) {
                 return null;
             }
+        }
+        final var choices = new ArrayList<SpreadOverload>();
+        for (final var k : fitting) {
             final var param = Decl.elementType(k.params().getLast());
             if (!k.typeParams().isEmpty() || !param.args().isEmpty()) {
                 return null;
@@ -2339,10 +2362,13 @@ import static org.axl.compiler.check.Implementations.erasedName;
                 final var t = k.params().get(i).type();
                 final var original = first.params().get(i).type();
                 if (t != null && PRIMITIVE_ELEMENTS.contains(t.name())) {
+                    if (!Nulls.identical(k.file(), first.file()) && (original == null || !PRIMITIVE_ELEMENTS.contains(original.name()))) {
+                        return null;
+                    }
                     fixed.add((!t.nullable() ? t.name().toLowerCase(Locale.ROOT) :
                             (java.util.Objects.equals(t.name(), "Int") ? "java.lang.Integer" : "java.lang." + t.name())));
-                } else if (t != null && original != null && sameType(t, original)) {
-                    fixed.add(t.name());
+                } else if (t != null && original != null && sameType(t, k.file(), original, first.file())) {
+                    fixed.add(original.name());
                 } else {
                     return null;
                 }
@@ -2485,21 +2511,37 @@ import static org.axl.compiler.check.Implementations.erasedName;
         if (names.contains(boxed)) {
             return boxed;
         }
-        if (classes.shape(boxed) == null) {
+        final var source = spreadSourceClass(element, boxed);
+        if (source == null) {
             return null;
         }
         final var refs = names.stream().filter(n -> !JAVA_PRIMITIVES.containsKey(n)).toList();
-        final var applicable = refs.stream().filter(n -> Implementations.javaSubtype(classes, boxed, n)).toList();
+        final var applicable = refs.stream().filter(n -> Implementations.javaSubtype(classes, source, n)).toList();
         final var best = applicable.stream().filter(n -> applicable.stream().allMatch(other -> Implementations.javaSubtype(classes, n, other))).toList();
         return (best.size() == 1 ? best.getFirst() : null);
     }
     private boolean simpleSpreadType(String name) {
         return JAVA_PRIMITIVES.containsKey(name) || (!name.endsWith("[]") && !witness(name).isEmpty());
     }
+    /** For an enum with no additional interfaces, all its Java supertypes come from Enum. */
+    private @Nullable String spreadSourceClass(TypeRef element, String boxed) {
+        if (classes.shape(boxed) != null) {
+            return boxed;
+        }
+        final var decl = Nulls.map(Implementations.typeOrEnumNamed(file, siblings, element.name()), $n1 -> $n1.decl());
+        return (decl instanceof Decl.EnumDecl decl$1 && decl$1.supertypes().isEmpty() ? "java.lang.Enum" : null);
+    }
     /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
     private @Nullable String className(SourceFile declaring, String name) {
-        final var found = Implementations.typeNamed(declaring, siblings, name);
-        return (found != null ? Implementations.javaName(found.file(), found.decl()) : Nulls.map(Libraries.classNamed(declaring, classes, name), $n1 -> $n1.name()));
+        final var found = Nulls.or(Implementations.typeOrEnumNamed(declaring, siblings, name),
+                () -> ((Nulls.identical(declaring, file) ? null : Implementations.typeOrEnumNamed(declaring, List.of(file), name))));
+        if (found == null) {
+            return Nulls.map(Libraries.classNamed(declaring, classes, name), $n1 -> $n1.name());
+        }
+        if (!Nulls.identical(found.file(), declaring) && found.decl().isPrivate()) {
+            return null;
+        }
+        return Implementations.javaName(found.file(), found.decl());
     }
     /**
      * The class Java creates the array of a list after {@code *} of, written out for a class without type parameters: inferred
@@ -2806,9 +2848,10 @@ import static org.axl.compiler.check.Implementations.erasedName;
     }
     private boolean declares(SourceFile candidate, Decl.Function f) {
         return candidate.decls().stream().anyMatch(d ->
-                d.equals(f) || (d instanceof Decl.ClassDecl d$1 && d$1.methods().contains(f)) || (d instanceof Decl.DataClass d$2 && d$2.methods().contains(f)) ||
-                (d instanceof Decl.Interface d$3 && d$3.methods().contains(f)) ||
-                (d instanceof Decl.EnumDecl d$4 && d$4.methods().contains(f)));
+                Nulls.identical(d, f) || (d instanceof Decl.ClassDecl d$1 && (d$1.methods().stream().anyMatch(m -> Nulls.identical(m, f)))) ||
+                (d instanceof Decl.DataClass d$2 && (d$2.methods().stream().anyMatch(m -> Nulls.identical(m, f)))) ||
+                (d instanceof Decl.Interface d$3 && (d$3.methods().stream().anyMatch(m -> Nulls.identical(m, f)))) ||
+                (d instanceof Decl.EnumDecl d$4 && (d$4.methods().stream().anyMatch(m -> Nulls.identical(m, f)))));
     }
     /**
      * `super.read()` runs the method of the Java class that the class extends, as a method that overrides it needs; javac

@@ -244,13 +244,19 @@ import org.axl.compiler.ast.TypeRef;
         }
         return null;
     }
+    /** The package-private holder beside an interface contains its file's private types. */
+    public static final String PRIVATE_TYPES = "$Private";
     /** `app.Shape` for the type of the file `Shape.axl`, `app.Shapes.Shape` for one nested in the class of `Shapes.axl`. */
     public static String javaName(SourceFile file, Decl decl) {
         Nulls.param(file, "file");
         Nulls.param(decl, "decl");
         final var pkg = file.packageName();
         final var prefix = (pkg == null ? "" : pkg + ".");
-        return (java.util.Objects.equals(decl.name(), file.className()) ? prefix + decl.name() : prefix + file.className() + "." + decl.name());
+        if (java.util.Objects.equals(decl.name(), file.className())) {
+            return prefix + decl.name();
+        }
+        final var held = decl.isPrivate() && (file.decls().stream().anyMatch(d -> d instanceof Decl.Interface d$1 && d$1.name().equals(file.className())));
+        return prefix + file.className() + ((held ? PRIVATE_TYPES : "")) + "." + decl.name();
     }
     private static List<Decl.Function> methodsOf(Decl decl) {
         switch (decl) {

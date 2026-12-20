@@ -9,11 +9,11 @@ import java.util.List;
         default String words(String first, List<String> rest) {
             Nulls.param(first, "first");
             Nulls.param(rest, "rest");
-            return prefixed(first, Nulls.<String>spread(rest));
+            return prefixed(first, Nulls.<java.lang.String>spread(rest));
         }
         default String twice(List<String> parts) {
             Nulls.param(parts, "parts");
-            return this.join(Nulls.<String>spread(parts)) + "|" + join(Nulls.<String>spread(parts));
+            return this.join(Nulls.<java.lang.String>spread(parts)) + "|" + join(Nulls.<java.lang.String>spread(parts));
         }
     }
     public static final class Dashes implements Sentence {
@@ -24,16 +24,16 @@ import java.util.List;
         public String prefixed(String prefix, String... parts) {
             Nulls.param(prefix, "prefix");
             List<String> parts$ = Nulls.varargs(parts, "parts");
-            return prefix + ":" + join(Nulls.<String>spread(parts$));
+            return prefix + ":" + join(Nulls.<java.lang.String>spread(parts$));
         }
         public String all(List<String> parts) {
             Nulls.param(parts, "parts");
-            return join(Nulls.<String>spread(parts));
+            return join(Nulls.<java.lang.String>spread(parts));
         }
         public String viaThis(String prefix, List<String> parts) {
             Nulls.param(prefix, "prefix");
             Nulls.param(parts, "parts");
-            return this.prefixed(prefix, Nulls.<String>spread(parts));
+            return this.prefixed(prefix, Nulls.<java.lang.String>spread(parts));
         }
     }
     public static void main(String[] args) {

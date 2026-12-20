@@ -20,20 +20,20 @@ import java.util.stream.IntStream;
         System.out.println(Strings.widths(1L, null, 3L) + " " + Strings.widened());
         System.out.println(Strings.describe("a") + ", " + Strings.describe("a", "b") + ", " + Strings.describe());
         final var names = List.of("p", "q");
-        System.out.println(Strings.size(names) + ", " + Strings.size("p") + ", " + Strings.size(Nulls.<String>spread(names)));
-        System.out.println(Strings.join("+", Nulls.<String>spread(names)));
+        System.out.println(Strings.size(names) + ", " + Strings.size("p") + ", " + Strings.size(Nulls.<java.lang.String>spread(names)));
+        System.out.println(Strings.join("+", Nulls.<java.lang.String>spread(names)));
         System.out.println(Strings.sum(Nulls.intArray(List.of(4, 5))));
         System.out.println(Strings.listOf(Nulls.spread(names)).size());
         System.out.println(Strings.shown("a", "b"));
         System.out.println(new Tags("a").with("b", "c").names);
-        System.out.println(new Tags(Nulls.<String>spread(names)).names);
+        System.out.println(new Tags(Nulls.<java.lang.String>spread(names)).names);
         System.out.println(new Box<String>("x").plus("y", "z"));
         final Shout shout = new Prefix("> ");
         System.out.println(shout.twice("hi", "there"));
         System.out.println(Level.HIGH.shout("a", "b"));
-        final java.util.function.Supplier<String> joined = () -> Strings.join(",", Nulls.<String>spread(names));
+        final java.util.function.Supplier<String> joined = () -> Strings.join(",", Nulls.<java.lang.String>spread(names));
         System.out.println(joined.get());
-        System.out.println(String.format("%s-%s", Nulls.<Object>spread(names)) + " " + IntStream.of(Nulls.intArray(List.of(1, 2, 3))).sum());
-        System.out.println(Strings.objects(Nulls.<Object>spread(names)));
+        System.out.println(String.format("%s-%s", Nulls.<java.lang.Object>spread(names)) + " " + IntStream.of(Nulls.intArray(List.of(1, 2, 3))).sum());
+        System.out.println(Strings.objects(Nulls.<java.lang.Object>spread(names)));
     }
 }

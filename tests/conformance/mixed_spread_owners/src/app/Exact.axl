@@ -1,0 +1,4 @@
+package app
+
+fn select(key: Object, vararg tags: String) -> String = key + " exact " + tags.size()
+fn mark(key: Object, vararg tags: String) -> String = key + " exact " + tags.size()

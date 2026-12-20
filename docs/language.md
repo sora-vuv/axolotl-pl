@@ -1151,10 +1151,17 @@ This choice requires a numeric literal or a name with a written primitive type a
 a non-null list element type and varargs of reference types. A literal used as the only fixed argument
 can widen to a primitive before Java considers boxing it.
 
+The overloads can come from separate Axolotl files. For example, with `import fn app.Bulk.price` and
+`import fn app.Exact.price` the example above keeps the integer in either import order. The compiler compares
+fixed parameter types using each file's own imports, including inside type arguments. Two files may mean the
+same type by `String` and `java.lang.String`, but different types by `Date`.
+
 Give the list an explicit type if the compiler cannot infer it. The compiler may lack the element type for an
-inherited method or a generic factory. For other differences between fixed parameters, fixed parameters in separate
-Axolotl files, erased generic types or several equally specific matches, the choice of array can still depend
-on the order of the methods. A helper with a single signature can make the choice explicit.
+inherited method or a generic factory. The choice of array can still depend on the order of the methods when
+fixed parameters differ in other ways, a type is unknown or erased, or several matches are equally specific.
+For overloads with fixed parameters in separate files, another static import of that name can also prevent
+the comparison if its owner supplies no matching Axolotl declaration. This includes Java methods. A helper
+with a single signature can make the choice explicit.
 
 ### Arrays and buffers
 

@@ -39,8 +39,8 @@ import java.util.UUID;
     }
     public static void check(@Nullable Integer x) {
         final var items = Collections.singletonList(x);
-        System.out.println(describe(Nulls.<Integer>spread(Collections.singletonList(x))));
-        System.out.println(describe(Nulls.<Integer>spread(items)));
+        System.out.println(describe(Nulls.<java.lang.Integer>spread(Collections.singletonList(x))));
+        System.out.println(describe(Nulls.<java.lang.Integer>spread(items)));
     }
     public static String show(String... items) {
         List<String> items$ = Nulls.varargs(items, "items");
@@ -70,7 +70,7 @@ import java.util.UUID;
     public static final List<UUID> ids = List.of(item);
     public static void checkNames(String item) {
         Nulls.param(item, "item");
-        System.out.println(kind(Nulls.<Object>spread(List.of(item))));
+        System.out.println(kind(Nulls.<java.lang.Object>spread(List.of(item))));
         System.out.println(kind(Nulls.<java.util.UUID>spread(ids)));
     }
     public static void main(String[] args) {
@@ -79,24 +79,24 @@ import java.util.UUID;
         System.out.println(claims.claim("b", 1, 2, 3));
         System.out.println(claims.claim("c", 1L));
         final List<@Nullable Integer> flags = List.of(1, 2, 3);
-        System.out.println(claims.claim("d", Nulls.<Integer>spread(flags)));
-        System.out.println(claims.claim("e", Nulls.<Long>spread(List.of(1L))));
+        System.out.println(claims.claim("d", Nulls.<java.lang.Integer>spread(flags)));
+        System.out.println(claims.claim("e", Nulls.<java.lang.Long>spread(List.of(1L))));
         final List<@Nullable Long> empty = List.of();
-        System.out.println(claims.claim("f", Nulls.<Long>spread(empty)));
+        System.out.println(claims.claim("f", Nulls.<java.lang.Long>spread(empty)));
         System.out.println(describe(Nulls.intArray(List.of(1, 2))));
         check(null);
         final List<@Nullable String> names = Collections.singletonList(null);
-        System.out.println(show(Nulls.<Object>spread(names)));
+        System.out.println(show(Nulls.<java.lang.Object>spread(names)));
         final var counter = new Counter();
-        System.out.println(counter.count(Nulls.<Object>spread(List.of(1, 2))));
+        System.out.println(counter.count(Nulls.<java.lang.Object>spread(List.of(1, 2))));
         System.out.println(counter.local());
         final var wrapped = wrap("a");
-        System.out.println(kind(Nulls.<Object>spread(wrap("b"))));
-        System.out.println(kind(Nulls.<Object>spread(wrapped)));
+        System.out.println(kind(Nulls.<java.lang.Object>spread(wrap("b"))));
+        System.out.println(kind(Nulls.<java.lang.Object>spread(wrapped)));
         final var item = identity("abc");
         final var items = List.of(item);
-        System.out.println(kind(Nulls.<Object>spread(List.of(item))));
-        System.out.println(kind(Nulls.<Object>spread(items)));
+        System.out.println(kind(Nulls.<java.lang.Object>spread(List.of(item))));
+        System.out.println(kind(Nulls.<java.lang.Object>spread(items)));
         checkNames("local");
     }
 }

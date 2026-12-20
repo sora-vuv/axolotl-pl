@@ -8,15 +8,15 @@ import java.util.List;
     private Main() {}
     public static void check(List<String> names) {
         Nulls.param(names, "names");
-        System.out.println(Over.objectFirst(Nulls.<String>spread(names)));
-        System.out.println(Over.stringFirst(Nulls.<String>spread(names)));
+        System.out.println(Over.objectFirst(Nulls.<java.lang.String>spread(names)));
+        System.out.println(Over.stringFirst(Nulls.<java.lang.String>spread(names)));
     }
     public static void checkNullable(@Nullable Integer x) {
         final var values = Collections.singletonList(x);
-        System.out.println(Over.boxedFirst(Nulls.<Integer>spread(Collections.singletonList(x))));
-        System.out.println(Over.boxedFirst(Nulls.<Integer>spread(values)));
-        System.out.println(Over.numbers("direct", Nulls.<Integer>spread(Collections.singletonList(x))));
-        System.out.println(Over.numbers("local", Nulls.<Integer>spread(values)));
+        System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(Collections.singletonList(x))));
+        System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(values)));
+        System.out.println(Over.numbers("direct", Nulls.<java.lang.Integer>spread(Collections.singletonList(x))));
+        System.out.println(Over.numbers("local", Nulls.<java.lang.Integer>spread(values)));
     }
     public static List<Integer> values() {
         return List.of(7);
@@ -27,8 +27,8 @@ import java.util.List;
         }
         public void check() {
             final var local = values();
-            System.out.println(Over.boxedFirst(Nulls.<Integer>spread(values())));
-            System.out.println(Over.boxedFirst(Nulls.<Integer>spread(local)));
+            System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(values())));
+            System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(local)));
         }
     }
     public interface Inventory {
@@ -39,7 +39,7 @@ import java.util.List;
     }
     public static final class Stock implements Inventory {
         public String first() {
-            return Over.boxedFirst(Nulls.<Integer>spread(values()));
+            return Over.boxedFirst(Nulls.<java.lang.Integer>spread(values()));
         }
     }
     public static final class Derived extends Source {
@@ -48,36 +48,36 @@ import java.util.List;
         }
         public void check() {
             final var local = values();
-            System.out.println(Over.boxedFirst(Nulls.<Integer>spread(values())));
-            System.out.println(Over.boxedFirst(Nulls.<Integer>spread(local)));
+            System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(values())));
+            System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(local)));
             final var mixed = quantities(1);
-            System.out.println(Over.boxedFirst(Nulls.<Integer>spread(quantities(1))));
-            System.out.println(Over.boxedFirst(Nulls.<Integer>spread(mixed)));
+            System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(quantities(1))));
+            System.out.println(Over.boxedFirst(Nulls.<java.lang.Integer>spread(mixed)));
         }
     }
     public static void main(String[] args) {
         check(List.of("a", "b"));
         check(List.of());
         final var inferred = List.of("c");
-        System.out.println(Over.objectFirst(Nulls.<String>spread(inferred)));
+        System.out.println(Over.objectFirst(Nulls.<java.lang.String>spread(inferred)));
         final Over receiver = new Over();
-        System.out.println(Over.staticFirst(Nulls.<Object>spread(inferred)));
-        System.out.println(receiver.staticFirst(Nulls.<String>spread(inferred)));
-        System.out.println(receiver.instanceFirst(Nulls.<String>spread(inferred)));
-        System.out.println(Over.instanceFirst(Nulls.<Object>spread(inferred)));
+        System.out.println(Over.staticFirst(Nulls.<java.lang.Object>spread(inferred)));
+        System.out.println(receiver.staticFirst(Nulls.<java.lang.String>spread(inferred)));
+        System.out.println(receiver.instanceFirst(Nulls.<java.lang.String>spread(inferred)));
+        System.out.println(Over.instanceFirst(Nulls.<java.lang.Object>spread(inferred)));
         final List<Object> objects = List.of("s");
-        System.out.println(Over.stringFirst(Nulls.<Object>spread(objects)));
-        System.out.println(Over.stringFirst(Nulls.<Object>spread(List.of(1))));
-        System.out.println(Over.store(Nulls.<CharSequence>spread(inferred)));
-        System.out.println(Over.prefixed("id", Nulls.<Object>spread(inferred)));
-        System.out.println(Over.erasedPrefix(inferred, Nulls.<Object>spread(inferred)));
+        System.out.println(Over.stringFirst(Nulls.<java.lang.Object>spread(objects)));
+        System.out.println(Over.stringFirst(Nulls.<java.lang.Object>spread(List.of(1))));
+        System.out.println(Over.store(Nulls.<java.lang.CharSequence>spread(inferred)));
+        System.out.println(Over.prefixed("id", Nulls.<java.lang.Object>spread(inferred)));
+        System.out.println(Over.erasedPrefix(inferred, Nulls.<java.lang.Object>spread(inferred)));
         final List<List<String>> nested = List.of(inferred);
-        System.out.println(Over.erasedElement(Nulls.<Object>spread(nested)));
+        System.out.println(Over.erasedElement(Nulls.<java.lang.Object>spread(nested)));
         System.out.println(Over.numbers("int", Nulls.intArray(List.of(1, 2))));
         final List<Long> longs = List.of();
         System.out.println(Over.numbers("long", Nulls.longArray(longs)));
         final List<@Nullable Integer> boxed = Collections.singletonList(null);
-        System.out.println(Over.numbers("boxed", Nulls.<Integer>spread(boxed)));
+        System.out.println(Over.numbers("boxed", Nulls.<java.lang.Integer>spread(boxed)));
         checkNullable(null);
         new Scope().check();
         new Derived().check();

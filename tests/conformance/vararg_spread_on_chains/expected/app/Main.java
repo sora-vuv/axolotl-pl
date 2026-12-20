@@ -7,7 +7,7 @@ import java.util.List;
     private Main() {}
     public static String joined(String... parts) {
         List<String> parts$ = Nulls.varargs(parts, "parts");
-        return joiner().append(Nulls.<String>spread(parts$));
+        return joiner().append(Nulls.<java.lang.String>spread(parts$));
     }
     public static Joiner joiner() {
         return new Joiner("-");
@@ -28,8 +28,8 @@ import java.util.List;
     }
     public static void main(String[] args) {
         final var parts = List.of("a", "b");
-        System.out.println(joined(Nulls.<String>spread(parts)));
-        System.out.println(new Joiner("+").spaced().append(Nulls.<String>spread(parts)));
-        System.out.println(new StringBuilder("%s").append("+%s").toString().formatted(Nulls.<Object>spread(parts)));
+        System.out.println(joined(Nulls.<java.lang.String>spread(parts)));
+        System.out.println(new Joiner("+").spaced().append(Nulls.<java.lang.String>spread(parts)));
+        System.out.println(new StringBuilder("%s").append("+%s").toString().formatted(Nulls.<java.lang.Object>spread(parts)));
     }
 }
