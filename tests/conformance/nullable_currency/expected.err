@@ -1,0 +1,4 @@
+AXL102 app/Main.axl:9:53: error: the result of `getInstance()` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:10:69: error: the result of `getCurrency()` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:11:72: error: the result of `getCurrency()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:12:58: error: the result of `getCurrency()` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`

@@ -1,0 +1,34 @@
+package app
+
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
+import java.util.function.Function
+
+fn byCode(code: String) -> Currency = Currency.getInstance(code)
+fn lookup() -> Function<String, Currency> = Currency::getInstance
+
+fn byCountry(locale: Locale) -> String {
+    val currency = Currency.getInstance(locale)
+    return currency?.getCurrencyCode() ?: "none"
+}
+
+fn fromNumber(format: NumberFormat) -> String = format.getCurrency()?.getCurrencyCode() ?: "none"
+
+fn main() {
+    println(byCode("USD").getCurrencyCode())
+    println(lookup().apply("EUR")?.getCurrencyCode() ?: "none")
+    println(byCountry(Locale.US))
+    println(byCountry(Locale.of("", "AQ")))
+    val symbols = DecimalFormatSymbols(Locale.US)
+    symbols.setInternationalCurrencySymbol("ZZZ")
+    println(symbols.getCurrency()?.getCurrencyCode() ?: "none")
+    val format = DecimalFormat("0.00", symbols)
+    println(format.getCurrency()?.getCurrencyCode() ?: "none")
+    println(fromNumber(format))
+    format.setCurrency(byCode("JPY"))
+    println(fromNumber(format))
+    println(Fixed().getCurrency().getCurrencyCode())
+}

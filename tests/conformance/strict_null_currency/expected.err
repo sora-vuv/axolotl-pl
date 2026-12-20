@@ -1,0 +1,5 @@
+AXL102 app/Main.axl:10:39: error: the result of `getInstance()` may be null: the JDK method returns null when there is no value, but `currency` is not nullable; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:14:81: error: the result of `getCurrency()` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:15:45: error: `Currency::getInstance` may return null, but `Function.apply` returns `Currency` here; use a lambda with `?:`
+AXL102 app/Main.axl:16:55: error: `NumberFormat::getCurrency` may return null, but `Function.apply` returns `Currency` here; use a lambda with `?:`
+AXL102 app/Main.axl:17:54: error: the result of `getCurrency()` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`

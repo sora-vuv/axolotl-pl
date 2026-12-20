@@ -49,6 +49,26 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         return JAVA_21;
     }
 
+    public void testDistinguishesCurrencyByLocaleFromCurrencyByCode() {
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        var types = new PsiJavaTypes(file, true, List.of()).localTypes("app.Main", """
+                package app;
+                import java.text.DecimalFormat;
+                import java.util.Currency;
+                import java.util.Locale;
+                public class Main {
+                    static void $infer() {
+                        var code = Currency.getInstance("USD");
+                        var country = Currency.getInstance(Locale.US);
+                        var formatted = new DecimalFormat().getCurrency();
+                    }
+                }
+                """);
+        assertEquals(types.toString(), "java.util.Currency", types.get("code"));
+        assertEquals(types.toString(), JavaTypes.NULLABLE + "java.util.Currency", types.get("country"));
+        assertEquals(types.toString(), JavaTypes.NULLABLE + "java.util.Currency", types.get("formatted"));
+    }
+
     public void testDistinguishesDateTimeFormatterParseOverloads() {
         AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
         var types = new PsiJavaTypes(file, true, List.of()).localTypes("app.Main", """

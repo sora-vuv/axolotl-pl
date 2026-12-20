@@ -498,6 +498,9 @@ public final class JavaNullness {
         if (NULLABLE_IN_TRUSTED.contains(type + "." + name) || NULLABLE_IN_TRUSTED.contains(type + "." + name + "/" + arity)) {
             return false;
         }
+        if (currencyLookup(hierarchy, name, arity)) {
+            return "java.lang.String".equals(parameterType.apply(0));
+        }
         // What the compiler gives every enum: `valueOf` throws for a name that is not one of the constants.
         if (isStatic && hierarchy.contains("java.lang.Enum") && (name.equals("valueOf") && arity == 1 || name.equals("values") && arity == 0)) {
             return true;
@@ -511,7 +514,10 @@ public final class JavaNullness {
                 }
                 return !name.equals("query") && !nullByContract(hierarchy, name, arity);
             }
-            return !(pkg.equals("java.text") && name.startsWith("parse") && arity == 2);
+            if (pkg.equals("java.text")) {
+                return !(name.startsWith("parse") && arity == 2) && !nullByContract(hierarchy, name, arity);
+            }
+            return true;
         }
         if (NEVER_NULL_CLASSES.contains(type) || listed(NEVER_NULL_MEMBERS, hierarchy, name + "/" + arity)
                 || listed(NEVER_NULL_FACTORIES, hierarchy, name + "/" + arity)
@@ -619,7 +625,26 @@ public final class JavaNullness {
 
     /** {@code poll} of a {@code Queue<String>} returns null when the queue is empty, although {@code String} has no {@code ?}. */
     public static boolean nullByContract(List<String> hierarchy, String name, int arity) {
+        // A format can have a symbol without a valid currency code. Check the declaring class
+        // so a custom override can give a stronger guarantee than NumberFormat.
+        if (name.equals("getCurrency") && arity == 0 && !hierarchy.isEmpty()) {
+            return switch (hierarchy.getFirst()) {
+                case "java.text.NumberFormat", "java.text.DecimalFormat", "java.text.DecimalFormatSymbols" -> true;
+                default -> false;
+            };
+        }
         return listed(NULL_BY_CONTRACT, hierarchy, name + "/" + arity);
+    }
+
+    /** A country can have no currency. An invalid currency code throws instead. */
+    public static boolean nullByContract(List<String> hierarchy, String name, int arity, IntFunction<String> parameterType) {
+        return currencyLookup(hierarchy, name, arity)
+                ? "java.util.Locale".equals(parameterType.apply(0))
+                : nullByContract(hierarchy, name, arity);
+    }
+
+    private static boolean currencyLookup(List<String> hierarchy, String name, int arity) {
+        return name.equals("getInstance") && arity == 1 && hierarchy.contains("java.util.Currency");
     }
 
     /** A member of a library whose documentation says it never returns null: SLF4J, AssertJ, Mockito, JUnit, ANTLR's `start`. */

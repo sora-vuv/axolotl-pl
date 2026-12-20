@@ -6692,3 +6692,38 @@ configuration on demand, then reused the configuration cache. All
 three passed together with normal configuration. The strict docs
 build passed. Claude Code was unavailable. Astra reviewed the
 changes and evidence directly and found no material issues.
+
+## Round 193: looking up currencies by code and by country
+
+A CSV ledger grouped ten entries in USD, JPY, EUR and KWD. A Java
+caller summed integer minor units and got the same amounts as the
+Axolotl implementation using `BigDecimal` and `Map.merge`. Looking
+up the currency for Antarctica was a different matter. On JDK 21
+`Currency.getInstance(Locale.of("", "AQ"))` returned null. So did
+`getCurrency()` on `DecimalFormatSymbols` with the invalid code ZZZ
+and on a `DecimalFormat` using those symbols, even through a
+`NumberFormat` reference. All four assignments to `Currency` passed
+strict mode and failed when the program read the code.
+
+Both javac and IntelliJ now consult the parameter type for the
+two one-argument currency factories. A string code gives a currency
+or throws. The locale overload can return null. Both null modes
+check these results, including method references. The rules for
+number formats use the class that declares the method.
+
+Claude Code was unavailable. In a direct review Astra pointed out
+that matching all overrides would flag a custom implementation
+that promises `@NonNull`. Both modes reproduced that false positive.
+The final version keeps AXL102 for the inherited method and accepts
+the override. The test calls it and gets GBP. Astra approved the
+revision.
+
+The original four assignments now report AXL102 in both modes.
+With explicit handling of missing currencies, the Java and
+Axolotl ledgers agreed in both modes. The neighboring
+`NumberFormat.parse(text, position)` check still gave AXL104 in
+strict mode. All 71 targeted conformance cases, 144 compiler tests,
+64 javac tests (including ten documentation tests) and 76 IntelliJ
+tests passed. The strict documentation build passed.
+The Money library in the Kotlin developer corpus passed its
+nine tests against the new compiler, including the Java caller.

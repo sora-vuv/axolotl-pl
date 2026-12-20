@@ -211,7 +211,8 @@ final class PlatformValues {
     /** `poll` of a `Queue<String>` returns null when the queue is empty, although `String` has no `?`. */
     static boolean returnsNullByContract(ExecutableElement method) {
         return !method.getReturnType().getKind().isPrimitive() && method.getEnclosingElement() instanceof TypeElement owner
-                && JavaNullness.nullByContract(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size());
+                && JavaNullness.nullByContract(hierarchy(owner), method.getSimpleName().toString(), method.getParameters().size(),
+                        index -> qualifiedName(method.getParameters().get(index).asType()));
     }
 
     /** The canonical names of a class and of all its supertypes, through which the tables find overrides. */

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- The compiler now reports AXL102 for unhandled nulls from `Currency.getInstance(locale)` and `getCurrency()` on number formats and decimal format symbols. Looking up a currency by its string code still returns a currency or throws. See [upgrading](docs/upgrading.md#null-safety).
+
 - Gradle can now run the compiler bootstrap tasks and `:benchmarks:translateBenchmarks` directly with `--configure-on-demand`. Previously these tasks could fail during configuration unless another task had already configured the compiler or runtime.
 
 - Expressions such as `Box.read(key, { it.length() }) ?: -1` can now use the result of a generic Java call with an implicitly typed lambda or a method reference. The compiler resolves the call before choosing the numeric fallback overload. This fixes an ambiguous call to `Nulls.or` (AXL100).

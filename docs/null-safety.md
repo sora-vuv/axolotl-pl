@@ -318,6 +318,9 @@ Methods documented to return null in normal use:
 - files and paths: `File.list`, `listFiles`, `getParent` and `getParentFile`, `Path.getFileName`, `getParent` and
   `getRoot`, `Files.probeContentType`, `ZipFile.getEntry`, `JarFile.getManifest`, `Attributes.getValue`;
 - URLs: the parts of `URI` and `URL`, `URLConnection.getHeaderField`, `Headers.getFirst`;
+- currencies, including `Currency.getInstance(locale)` for a country without a currency and `getCurrency()` on
+  `DecimalFormatSymbols`, `NumberFormat` and `DecimalFormat` for an unknown currency code.
+  `Currency.getInstance("EUR")` looks up a code directly and throws for an invalid code;
 - dates and times, including `TemporalQuery.queryFrom` when the requested part is missing,
   `DateTimeFormatter.parseUnresolved` when parsing fails, `DateTimeFormatter.getChronology` without an override,
   `ZoneOffsetTransitionRule.getDayOfWeek` for a fixed date, and `Chronology.resolveDate` and `TemporalField.resolve`
@@ -479,7 +482,8 @@ annotations as `T?`, except what it trusts:
       `DateTimeFormatter.parse(text, query)` and `parseBest` in strict mode. On JDK 21 a query that finds no zone
       can return null even from `parseBest`, which tries the next query only if the first one throws.
       For example, `fmt.parse(text, TemporalQueries.zoneId())?.getId() ?: "UTC"` supplies a default;
-    - `java.text` (except a `parse` at a `ParsePosition`) and `java.math`;
+    - `java.text` (except a `parse` at a `ParsePosition`, `getCurrency()` and `AttributedCharacterIterator.getAttribute`)
+      and `java.math`;
     - the getters of `Class` and `java.lang.reflect` that always have a value, such as `getName`,
       `getSimpleName`, `getTypeName`, `getMethods` and `getDeclaredConstructors`; `getRecordComponents`,
       `getAnnotation`, `getSuperclass` and `getEnumConstants` are null for a class without them and

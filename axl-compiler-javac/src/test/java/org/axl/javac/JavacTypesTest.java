@@ -30,6 +30,27 @@ class JavacTypesTest {
             """;
 
     @Test
+    void distinguishesCurrencyByLocaleFromCurrencyByCode() {
+        String probe = """
+                package p;
+                import java.text.DecimalFormat;
+                import java.util.Currency;
+                import java.util.Locale;
+                public class Probe {
+                    static void $infer() {
+                        var code = Currency.getInstance("USD");
+                        var country = Currency.getInstance(Locale.US);
+                        var formatted = new DecimalFormat().getCurrency();
+                    }
+                }
+                """;
+        Map<String, String> types = new JavacTypes(List.of(), List.of(), true).localTypes("p.Probe", probe);
+        assertEquals("java.util.Currency", types.get("code"), types.toString());
+        assertEquals(JavaTypes.NULLABLE + "java.util.Currency", types.get("country"), types.toString());
+        assertEquals(JavaTypes.NULLABLE + "java.util.Currency", types.get("formatted"), types.toString());
+    }
+
+    @Test
     void distinguishesDateTimeFormatterParseOverloads() {
         String probe = """
                 package p;

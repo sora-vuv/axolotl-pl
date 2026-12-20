@@ -1,0 +1,17 @@
+package app
+
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
+import java.util.function.Function
+
+fn byCountry(locale: Locale) -> String {
+    val currency: Currency = Currency.getInstance(locale)
+    return currency.getCurrencyCode()
+}
+
+fn fromSymbols(symbols: DecimalFormatSymbols) -> String = symbols.getCurrency().getCurrencyCode()
+fn lookup() -> Function<Locale, Currency> = Currency::getInstance
+fn fromNumber() -> Function<NumberFormat, Currency> = NumberFormat::getCurrency
+fn inherited(format: Inherited) -> Currency = format.getCurrency()

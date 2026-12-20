@@ -87,7 +87,8 @@ final class PsiPlatformValues {
     static boolean returnsNullByContract(PsiMethod method) {
         return !(method.getReturnType() instanceof PsiPrimitiveType) && method.getContainingClass() != null
                 && JavaNullness.nullByContract(hierarchy(method.getContainingClass()), method.getName(),
-                        method.getParameterList().getParametersCount());
+                        method.getParameterList().getParametersCount(),
+                        index -> qualifiedName(method.getParameterList().getParameters()[index].getType()));
     }
 
     /** The member, the classes around it, its package and its Java module: where `@NullMarked` may stand. */
