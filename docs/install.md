@@ -71,7 +71,7 @@ dependencyResolutionManagement {
 // build.gradle.kts
 plugins {
     java
-    id("org.axl.lang") version "0.3.0"
+    id("org.axl.lang") version "0.4.0"
 }
 ```
 
@@ -93,7 +93,7 @@ The quickest start is then the archetype:
 
 ```
 mvn archetype:generate -DarchetypeGroupId=org.axl -DarchetypeArtifactId=axl-archetype-quickstart \
-    -DarchetypeVersion=0.3.0 -DgroupId=org.example -DartifactId=demo -Dpackage=org.example.demo
+    -DarchetypeVersion=0.4.0 -DgroupId=org.example -DartifactId=demo -Dpackage=org.example.demo
 ```
 
 For an existing project, copy the configuration from
@@ -160,7 +160,7 @@ The classes run with a `java` of your own,
 which needs the Axolotl runtime and the libraries of `-cp` on its classpath:
 
 ```
-RT=~/.m2/repository/org/axl/axl-runtime/0.3.0/axl-runtime-0.3.0.jar
+RT=~/.m2/repository/org/axl/axl-runtime/0.4.0/axl-runtime-0.4.0.jar
 java -cp out/classes:lib/sqlite-jdbc.jar:$RT app.Main
 ```
 
@@ -223,7 +223,7 @@ release page with *Settings | Plugins | Install Plugin from Disk*. To build it f
 ./gradlew :axl-intellij:buildPlugin
 ```
 
-The plugin is then `axl-intellij/build/distributions/axl-intellij-0.3.0.zip`. Gradle and Maven
+The plugin is then `axl-intellij/build/distributions/axl-intellij-0.4.0.zip`. Gradle and Maven
 projects are recognized on import. See [the IntelliJ plugin](intellij.md).
 
 ## VS Code and other editors
@@ -233,7 +233,7 @@ from source, which needs Node.js:
 
 ```
 ./gradlew :axl-lsp:vsix
-code --install-extension editors/vscode/axolotl-0.3.0.vsix
+code --install-extension editors/vscode/axolotl-0.4.0.vsix
 ```
 
 The extension starts the language server with the JDK from the `axl.java.home` setting,

@@ -45,7 +45,7 @@ rootProject.name = "hello-axl"
 ```kotlin
 plugins {
     application
-    id("org.axl.lang") version "0.3.0"
+    id("org.axl.lang") version "0.4.0"
 }
 
 application {

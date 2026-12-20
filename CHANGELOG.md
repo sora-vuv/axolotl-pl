@@ -382,7 +382,7 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 - `Float` is Java's `float`, as `Double` is `double`: Java callers' `value(3.14f)` picks an Axolotl `fn value(v: Float)` instead of a `Double` overload, and a class can override a `float` method or extend `java.lang.Number`. `1.5f` is a `Float` literal, `Float?` and type arguments are boxed, and the messages for a Java method that takes or gives `java.lang.Float` say to write `Float?`. **Breaking:** code that used `Float` as `java.lang.Float` writes `Float?` where it may be null.
 - An interface may give its methods a body, a Java default method: it reads the interface's values by name and calls its other methods, a class, data class or enum inherits it or writes its own, a `private fn` with a body is a helper of the interface, and `super.m(...)` calls the body of the one implemented interface that has it. The language server and IntelliJ read, find and complete them, and IntelliJ shows them to Java as default methods.
 
-## Unreleased
+## 0.4.0 (2026-12-20)
 
 - [Argument labels](docs/upgrading.md#constructor-arguments) can now give AXL001 when they match a different overload from the one selected by Java. A call could previously put a subtotal and its tax in the wrong fields without a warning.
 

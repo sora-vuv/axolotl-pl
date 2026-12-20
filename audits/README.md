@@ -150,7 +150,7 @@ eight retained applications.
 ./gradlew :axl-runtime:jar
 python3 audits/runtime-compat/verify.py --repo . --jdk "$JAVA_HOME" \
   --jspecify /path/to/jspecify-1.0.1.jar \
-  --runtime axl-runtime/build/libs/axl-runtime-0.3.0.jar \
+  --runtime axl-runtime/build/libs/axl-runtime-0.4.0.jar \
   --output-dir build/audits/runtime-compat
 ```
 

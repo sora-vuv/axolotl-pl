@@ -49,8 +49,8 @@ build publishes them for the functional tests of the plugin, in the version give
   `./gradlew :corpus:app-<directory>` builds one application, for example `:corpus:app-quarkus-shop`.
 - With `--offline`, the nested builds are offline too; this works once one run has filled the Gradle cache.
 - Once the artifacts are published, a build also runs directly, for example
-  `./gradlew -p corpus/ports -PaxlVersion=0.3.0 :jsemver:test` or
-  `./gradlew -p corpus/apps/quarkus-shop -PaxlVersion=0.3.0 build`, with the version of the root build.
+  `./gradlew -p corpus/ports -PaxlVersion=0.4.0 :jsemver:test` or
+  `./gradlew -p corpus/apps/quarkus-shop -PaxlVersion=0.4.0 build`, with the version of the root build.
 - `./gradlew :corpus:clean` deletes the build directories of the corpus.
 
 ## Changing the corpus

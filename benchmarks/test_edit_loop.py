@@ -47,7 +47,7 @@ class HarnessTest(unittest.TestCase):
     def fixture(self, root):
         repo = root / "repo"
         repo.mkdir()
-        (repo / "build.gradle.kts").write_text('allprojects {\n version = "0.3.0"\n}\n')
+        (repo / "build.gradle.kts").write_text('allprojects {\n version = "0.4.0"\n}\n')
         source = repo / "corpus/ports/commons-cli" / edit_loop.OPTION
         source.parent.mkdir(parents=True)
         source.write_bytes(b'package example\n// ' + edit_loop.MARKER + b'\n')
@@ -55,13 +55,13 @@ class HarnessTest(unittest.TestCase):
         java.parent.mkdir(parents=True)
         java.write_text('class Other {}')
         for module in edit_loop.MODULES:
-            directory = repo / "build/test-repo/org/axl" / module / "0.3.0"
+            directory = repo / "build/test-repo/org/axl" / module / "0.4.0"
             directory.mkdir(parents=True)
             for suffix in ("pom", "jar"):
-                (directory / f"{module}-0.3.0.{suffix}").write_text("fake artifact")
-        marker = repo / "build/test-repo/org/axl/lang/org.axl.lang.gradle.plugin/0.3.0"
+                (directory / f"{module}-0.4.0.{suffix}").write_text("fake artifact")
+        marker = repo / "build/test-repo/org/axl/lang/org.axl.lang.gradle.plugin/0.4.0"
         marker.mkdir(parents=True)
-        (marker / "org.axl.lang.gradle.plugin-0.3.0.pom").write_text("fake marker")
+        (marker / "org.axl.lang.gradle.plugin-0.4.0.pom").write_text("fake marker")
         launcher = root / "fake-gradle"
         launcher.write_text(FAKE_GRADLE)
         launcher.chmod(0o755)

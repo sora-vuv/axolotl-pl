@@ -12,7 +12,7 @@ The Gradle plugin works with `java-library` and `maven-publish`; publishing need
 plugins {
     `java-library`
     `maven-publish`
-    id("org.axl.lang") version "0.3.0"
+    id("org.axl.lang") version "0.4.0"
 }
 
 java {
