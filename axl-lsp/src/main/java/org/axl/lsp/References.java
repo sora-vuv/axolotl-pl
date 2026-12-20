@@ -14,6 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
 import org.axl.compiler.ast.Decl;
@@ -52,7 +53,7 @@ final class References {
      * How a use writes the name: as a name in scope, after a dot, as the wither of a data class field (`withRoom` for
      * `room`), as the label of an argument, or in a `{@link}` of a doc comment.
      */
-    enum Kind { NAME, MEMBER, WITHER, LABEL, LINK, AMBIGUOUS }
+    enum Kind { NAME, MEMBER, WITHER, LABEL, LINK, AMBIGUOUS, REFERENCE }
 
     // `{@link Type}`, `{@link Type#member}`; the arguments of a method in parentheses are left out.
     private static final Pattern LINK = Pattern.compile("\\{@link(?:plain)?\\s+((?:\\w+\\.)*\\w+)?(?:#(\\w+))?");
@@ -198,9 +199,7 @@ final class References {
                 Place target = target(current, parsed, line, start);
                 int end = current.utf16Column(line, token.getCharPositionInLine() + token.getStopIndex() - token.getStartIndex() + 1);
                 Range range = new Range(new Position(line, start), new Position(line, end));
-                Token previous = parsed.previous(token);
-                boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT
-                        || previous.getType() == AxolotlLexer.SAFE_DOT || previous.getType() == AxolotlLexer.COLONCOLON);
+                boolean member = Document.memberOperator(parsed.previous(token));
                 if (target != null && !target.equals(new Place(current.path, line, start))
                         && ambiguousCall(parsed, token, target, declarations)) {
                     unknown.add(new Use(current, range, Kind.AMBIGUOUS));
@@ -208,12 +207,62 @@ final class References {
                     Kind kind = !token.getText().equals(name) ? Kind.WITHER : member ? Kind.MEMBER
                             : Labels.isLabel(parsed, token) ? Kind.LABEL : Kind.NAME;
                     result.add(new Use(current, range, kind));
+                } else if (target == null && parsed.methodReference(token)) {
+                    if (possibleReference(parsed, token, declarations, name)) {
+                        unknown.add(new Use(current, range, Kind.REFERENCE));
+                    }
                 } else if (target == null && access(parsed, token) && receiverType(parsed, token) == null) {
                     unknown.add(new Use(current, range, Kind.MEMBER));
                 }
             }
         }
         return new Scan(result, unknown);
+    }
+
+    /** An unresolved reference may name any overload of its receiver, including an inherited one. */
+    private boolean possibleReference(Document document, Token token, Set<Place> declarations, String name) {
+        JavaModel java = workspace.javaModel(document.module);
+        ExecutableElement selected = java.calledMethod(document, token);
+        Set<TypeElement> owners = new LinkedHashSet<>();
+        if (selected != null && selected.getEnclosingElement() instanceof TypeElement declaring) {
+            // A JDK method on the class path has a known owner even though go-to-definition has no source for it.
+            owners.add(declaring);
+        } else {
+            TypeMirror type = receiverType(document, token);
+            TypeElement receiver = JavaModel.elementOf(type);
+            if (receiver == null || type.getKind() == TypeKind.ERROR) {
+                return true;
+            }
+            owners.add(receiver);
+            for (ExecutableElement method : java.overloads(receiver, document, token)) {
+                if (method.getEnclosingElement() instanceof TypeElement declaring) {
+                    owners.add(declaring);
+                }
+            }
+        }
+        for (Place place : declarations) {
+            if (!place.file().toString().endsWith(".axl")) {
+                continue;
+            }
+            Member member = memberAt(place, name);
+            Document file = parsedVersion(workspace.load(place.file()));
+            if (file.ast == null) {
+                continue;
+            }
+            if (member == null) {
+                // The file class and an interface's private holder both contain top-level functions.
+                for (TypeElement owner : owners) {
+                    Declarations.TypeAt at = axl.type(document.module, owner.getQualifiedName().toString());
+                    if (at != null && at.document().path.equals(file.path)
+                            && (at.decl() == null || at.decl().name().equals(file.ast.className()))) {
+                        return true;
+                    }
+                }
+            } else if (owners.contains(java.resolveType(file.ast, member.type().name()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Unknown argument types must not make a rename choose the first overload or miss another one's call. */
@@ -295,10 +344,9 @@ final class References {
         return line < 0 ? null : new Place(current.path, line, position.getCharacter());
     }
 
-    /** Whether a name is written after a dot, `x.left`, and not in an import. */
+    /** Whether a name is written after a member operator outside an import. */
     private static boolean access(Document document, Token token) {
-        Token previous = document.previous(token);
-        return previous != null && (previous.getType() == AxolotlLexer.DOT || previous.getType() == AxolotlLexer.SAFE_DOT)
+        return Document.memberOperator(document.previous(token))
                 && document.ast != null && document.ast.imports().stream().noneMatch(i -> i.pos().line() == token.getLine());
     }
 

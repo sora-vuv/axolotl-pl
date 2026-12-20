@@ -60,11 +60,16 @@ final class Definitions {
         String name = token.getText();
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);
         Token previous = document.previous(token);
-        if (previous != null && (previous.getType() == AxolotlLexer.DOT || previous.getType() == AxolotlLexer.SAFE_DOT)) {
+        if (Document.memberOperator(previous)) {
             Declarations.Found found = declarations.member(document, token, argumentTypes);
             if (found != null) {
                 return found.document() == document ? local(current, document, found.pos())
                         : List.of(location(found.document().path, found.document().position(found.pos())));
+            }
+            if (document.methodReference(token)) {
+                JavaModel java = workspace.javaModel(document.module);
+                Location target = java.declaration(java.calledMethod(document, token));
+                return target == null ? List.of() : List.of(target);
             }
             List<Location> javaMember = javaMember(document, token, argumentTypes);
             if (!javaMember.isEmpty()) {

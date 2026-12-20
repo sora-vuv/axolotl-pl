@@ -33,7 +33,6 @@ final class Completions {
             "CharArray");
     static final List<String> PIPE_STAGES = List.of("filter", "map", "flatMap", "mapResult", "peek", "sorted", "distinct",
             "limit", "skip", "forEach", "anyMatch", "allMatch", "noneMatch", "count", "first", "toSet", "join", "groupBy", "sum");
-    private static final Set<Integer> DOTS = Set.of(AxolotlLexer.DOT, AxolotlLexer.SAFE_DOT, AxolotlLexer.COLONCOLON);
     private static final Set<Integer> QUIET = Set.of(AxolotlLexer.STRING_LITERAL, AxolotlLexer.CHAR_LITERAL,
             AxolotlLexer.LINE_COMMENT, AxolotlLexer.BLOCK_COMMENT);
     private static final Pattern PIPE_STAGE = Pattern.compile("\\|>\\s*\\w*$");
@@ -360,7 +359,7 @@ final class Completions {
         } else if (last != null && last.getLine() - 1 != line) {
             return null;
         }
-        return last != null && DOTS.contains(last.getType()) ? last : null;
+        return Document.memberOperator(last) ? last : null;
     }
 
     /** A name, or a keyword typed as far as it goes: `is` of `isEmpty`. */

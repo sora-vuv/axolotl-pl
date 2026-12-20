@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- The language server now follows [method references](docs/lsp.md#method-references) when navigating and renaming. A local variable called `total` could previously take the place of the field in `invoice::total`, silently changing which method a rename selected.
+
 - `axl run` now includes local sources with a comment or semicolon after the package name. A skipped file could let an older class from a JAR run instead. The CLI and language server also agree about byte order marks and backticks in package declarations. See [running a program](docs/install.md#command-line).
 
 - A callback such as `Main::read` can now read from a `StringReader` even when the Java method has the same name but takes fewer arguments. Direct calls in a data class initializer also count, and a private overload cannot inherit a public callback's checked exceptions. See [checked exceptions](docs/language.md#checked-exceptions) and [upgrading](docs/upgrading.md#generated-java-and-runtime).

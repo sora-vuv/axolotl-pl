@@ -168,6 +168,210 @@ class RefactoringTest {
     }
 
     @Test
+    void keepsBoundReferencesSeparateFromLocalsInAnotherPackage() throws Exception {
+        String invoice = open("src/main/axl/billing/Invoice.axl", """
+                package billing
+
+                data class Invoice(val total: Int, val net: Int)
+                """);
+        String main = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import billing.Invoice
+                import java.util.function.IntSupplier
+
+                fn main() {
+                    val invoice = Invoice(120, 100)
+                    val total = 20
+                    val read: IntSupplier = invoice::total
+                    println(read.getAsInt() + total)
+                }
+                """);
+        assertEquals(List.of("Invoice.axl:2:23"), places(new Definitions(workspace).definition(main, 8, 38)));
+        assertEquals(List.of("Main.axl:7:8", "Main.axl:9:30"), references(main, 7, 9));
+        assertEquals(List.of("Invoice.axl:2:23", "Main.axl:8:37"), references(main, 8, 38));
+        assertEquals(List.of("Main.axl:7:8=net", "Main.axl:9:30=net"), edits(renames(false).rename(main, 7, 9, "net")));
+        List<String> field = List.of("Invoice.axl:2:23=gross", "Main.axl:8:37=gross");
+        assertEquals(field, edits(renames(false).rename(invoice, 2, 24, "gross")).stream().sorted().toList());
+        assertEquals(field, edits(renames(false).rename(main, 8, 38, "gross")).stream().sorted().toList());
+        assertTrue(refusal(() -> renames(false).rename(main, 8, 38, "net")).contains("has a member named `net`"));
+    }
+
+    @Test
+    void followsUnboundAccessorsAndBoundWithersAlongsideOrdinaryAccesses() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import java.util.function.IntFunction
+                import java.util.function.ToIntFunction
+
+                data class Invoice(val total: Int)
+                fn printInvoice(invoice: Invoice) {
+                    val read: ToIntFunction<Invoice> = Invoice::total
+                    val copy: IntFunction<Invoice> = invoice::withTotal
+                    val sum = invoice.total
+                    println(read.applyAsInt(copy.apply(sum)))
+                }
+                """);
+        assertEquals(List.of("Main.axl:5:23=gross", "Main.axl:7:48=gross", "Main.axl:8:46=withGross", "Main.axl:9:22=gross"),
+                edits(renames(false).rename(uri, 8, 47, "withGross")));
+        assertEquals(List.of("Main.axl:9:8=total", "Main.axl:10:39=total"), edits(renames(false).rename(uri, 9, 9, "total")));
+    }
+
+    @Test
+    void matchesSplitReferencesByReceiverEvenWhenTheNextReceiverIsOnTheSameLine() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import java.util.function.IntSupplier
+
+                data class A(val total: Int)
+                data class B(val total: Int)
+                data class C(val total: Int)
+                fn add(a: IntSupplier, b: IntSupplier, c: IntSupplier) -> Int = a.getAsInt() + b.getAsInt() + c.getAsInt()
+                fn sum(a: A, b: B, c: C) -> Int = add(a::
+                    total, b::
+                    total, c
+                    ::total)
+                fn sample() -> Int = add(A(1
+                    )::total, B(2
+                    )::total, C(3
+                    )::total)
+                """);
+        assertEquals(List.of("Main.axl:4:17"), places(new Definitions(workspace).definition(uri, 9, 5)));
+        assertEquals(List.of("Main.axl:5:17"), places(new Definitions(workspace).definition(uri, 10, 5)));
+        assertEquals(List.of("Main.axl:6:17"), places(new Definitions(workspace).definition(uri, 11, 7)));
+        assertEquals(List.of("Main.axl:4:17"), places(new Definitions(workspace).definition(uri, 13, 8)));
+        assertEquals(List.of("Main.axl:5:17"), places(new Definitions(workspace).definition(uri, 14, 8)));
+        assertEquals(List.of("Main.axl:6:17"), places(new Definitions(workspace).definition(uri, 15, 8)));
+        assertEquals(List.of("Main.axl:5:17=gross", "Main.axl:10:4=gross", "Main.axl:14:7=gross"),
+                edits(renames(false).rename(uri, 5, 18, "gross")));
+    }
+
+    @Test
+    void selectsOverloadedReferencesByFunctionalInterfaceAlongsideCalls() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import java.util.function.IntSupplier
+                import java.util.function.IntUnaryOperator
+
+                data class Rate(val value: Int) {
+                    fn value(extra: Int) -> Int = value + extra
+                }
+                fn add(a: IntSupplier, b: IntUnaryOperator, n: Int) -> Int = a.getAsInt() + b.applyAsInt(n)
+                fn both(r: Rate) -> Int = add(r::value, r::value, r.value(2))
+                """);
+        assertEquals(List.of("Main.axl:6:7", "Main.axl:9:43", "Main.axl:9:52"), references(uri, 9, 44));
+        assertEquals(List.of("Main.axl:6:7=adjust", "Main.axl:9:43=adjust", "Main.axl:9:52=adjust"),
+                edits(renames(false).rename(uri, 9, 44, "adjust")));
+        assertEquals(List.of("Main.axl:5:20"), places(new Definitions(workspace).definition(uri, 9, 34)));
+    }
+
+    @Test
+    void distinguishesStaticReferencesAndUnrelatedJavaMethodsFromLocals() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import java.util.function.IntSupplier
+                import java.util.function.IntUnaryOperator
+
+                fn length(n: Int) -> Int = n + 1
+                fn length(s: String) -> Int = s.length()
+                fn example(s: String) {
+                    val size = 1
+                    val read: IntSupplier = s::length
+                    val bump: IntUnaryOperator = Main::length
+                    println(bump.applyAsInt(size) + read.getAsInt())
+                }
+                """);
+        assertEquals(List.of("Main.axl:5:3", "Main.axl:10:39"), references(uri, 10, 40));
+        assertEquals(List.of("Main.axl:5:3=increment", "Main.axl:10:39=increment"),
+                edits(renames(false).rename(uri, 5, 4, "increment")));
+        assertEquals(List.of(), places(new Definitions(workspace).definition(uri, 9, 36)));
+    }
+
+    @Test
+    void followsPrivateFunctionsHeldBesideAnInterface() throws Exception {
+        String uri = open("src/main/axl/app/Config.axl", """
+                package app
+                import java.util.stream.Stream
+                interface Config {}
+                private data class Option(val name: String)
+                private fn decorate(s: String) -> String = "[" + s + "]"
+                fn example() -> String {
+                    val values = Stream.of("a").map(Config::decorate).toList()
+                    return values.getFirst() + Config.decorate("b")
+                }
+                """);
+        assertEquals(List.of("Config.axl:4:11", "Config.axl:6:44", "Config.axl:7:38"), references(uri, 6, 45));
+        assertEquals(List.of("Config.axl:4:11=wrap", "Config.axl:6:44=wrap", "Config.axl:7:38=wrap"),
+                edits(renames(false).rename(uri, 4, 12, "wrap")));
+    }
+
+    @Test
+    void followsAReferenceToAnOverloadInJavaSource() throws Exception {
+        write("src/main/java/app/Tax.java", """
+                package app;
+                public class Tax {
+                    public static int rate(int amount) { return amount / 5; }
+                    public static double rate(double amount) { return amount / 5; }
+                }
+                """);
+        workspace.open(List.of(project));
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import java.util.function.IntUnaryOperator
+
+                fn charge(rate: Int) -> Int {
+                    val tax: IntUnaryOperator = Tax::rate
+                    return tax.applyAsInt(rate)
+                }
+                """);
+        assertEquals(List.of("Tax.java:2:22"), places(new Definitions(workspace).definition(uri, 5, 38)));
+        String hover = new Hovers(workspace).hover(uri, 5, 38).getContents().getRight().getValue();
+        assertTrue(hover.contains("fn rate(amount: Int) -> Int"), hover);
+        assertEquals(List.of("Main.axl:4:10=price", "Main.axl:6:26=price"), edits(renames(false).rename(uri, 4, 11, "price")));
+    }
+
+    @Test
+    void refusesReorderedReferencesFromDeclarationsSharingOneSourceLine() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+                import java.util.function.IntSupplier
+                data class A(val total: Int)
+                data class B(val total: Int)
+                fn fromA(a: A) -> IntSupplier = a::total; data class Main(val n: Int) { fn fromB(b: B) -> IntSupplier = b::total }
+                """);
+        assertEquals(List.of(), places(new Definitions(workspace).definition(uri, 4, 36)));
+        assertEquals(List.of(), places(new Definitions(workspace).definition(uri, 4, 108)));
+        for (int line : List.of(2, 3)) {
+            assertEquals("Cannot rename: the target of the method reference at Main.axl:5 is not known",
+                    refusal(() -> renames(false).rename(uri, line, 18, "gross")));
+        }
+    }
+
+    @Test
+    void refusesUnresolvedMethodReferencesWithoutTreatingThemAsLocalNames() throws Exception {
+        String uri = open("src/main/axl/app/Main.axl", """
+                package app
+
+                import java.util.function.IntSupplier
+
+                data class Rate(val value: Int)
+                fn example(value: Int) {
+                    val read: IntSupplier = missing::value
+                    println(value + read.getAsInt())
+                }
+                """);
+        assertEquals(List.of(), places(new Definitions(workspace).definition(uri, 6, 38)));
+        assertEquals(List.of("Main.axl:5:11=amount", "Main.axl:7:12=amount"), edits(renames(false).rename(uri, 5, 12, "amount")));
+        assertEquals("Cannot rename: the target of the method reference at Main.axl:7 is not known",
+                refusal(() -> renames(false).rename(uri, 4, 21, "amount")));
+    }
+
+    @Test
     void findsAndRenamesOnlyTheChosenOverloadOnBothSidesOfAnInterface() throws Exception {
         String uri = open("src/main/axl/app/Main.axl", """
                 package app

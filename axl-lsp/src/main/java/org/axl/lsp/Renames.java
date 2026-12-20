@@ -143,7 +143,18 @@ final class Renames {
      * An unknown receiver or ambiguous call may be a use of the member, which a rename would leave unchanged and break.
      */
     private void checkKnown(Target target, List<References.Use> unknown) {
-        if (target.hierarchy().isEmpty() || unknown.isEmpty()) {
+        if (unknown.isEmpty()) {
+            return;
+        }
+        if (target.topLevel() instanceof Decl.Function || !target.hierarchy().isEmpty()) {
+            for (References.Use use : unknown) {
+                if (use.kind() == References.Kind.REFERENCE) {
+                    throw refused("the target of the method reference at " + use.document().path.getFileName() + ":"
+                            + (use.range().getStart().getLine() + 1) + " is not known");
+                }
+            }
+        }
+        if (target.hierarchy().isEmpty()) {
             return;
         }
         References.Use first = unknown.getFirst();
@@ -317,8 +328,7 @@ final class Renames {
             return;
         }
         for (Token token : parsed.tokens) {
-            Token previous = parsed.previous(token);
-            boolean member = previous != null && (previous.getType() == AxolotlLexer.DOT || previous.getType() == AxolotlLexer.SAFE_DOT);
+            boolean member = Document.memberOperator(parsed.previous(token));
             if (token.getType() == AxolotlLexer.IDENTIFIER && token.getText().equals(newName) && !member
                     && Outline.within(parsed, enclosing, Document.start(token)) && !Labels.isLabel(parsed, token)) {
                 int at = parsed.sameLineIn(current, token.getLine() - 1);

@@ -32,6 +32,21 @@ another package. Open files keep their unsaved text. If the caller
 still has an error elsewhere, the server uses the declarations it can
 translate to infer types in other files.
 
+## Method references
+
+In `val read: IntSupplier = invoice::total`, navigating from `total` opens the
+declaration on the invoice type. Renaming a local variable called `total`
+leaves this reference alone. Renaming the field changes the reference too,
+including a reference to its wither such as `invoice::withTotal`.
+
+For overloads the server uses the method selected by javac for the expected
+functional interface. A reference like `Invoice::total` has no argument list
+of its own. If the server cannot resolve a reference that might use the
+declaration, it can refuse the rename. Resolve errors in the expression and
+give the callback an explicit interface type. If two declarations contain
+references with the same name on one line, move them to separate lines.
+The generated Java can put the declarations in a different order.
+
 ## Source documentation in hovers
 
 Hover shows the resolved Axolotl declaration's doc comment between its signature

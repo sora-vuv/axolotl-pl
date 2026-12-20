@@ -85,10 +85,18 @@ final class Hovers {
             return null;
         }
         Supplier<List<String>> argumentTypes = () -> workspace.argumentTypes(document, token);
-        if (isMember(document, token)) {
+        if (Document.memberOperator(document.previous(token))) {
             Declarations.Found member = declarations.member(document, token, argumentTypes);
             if (member != null) {
                 return member.hiddenFrom(document, Document.start(token)) ? null : member.text();
+            }
+            if (document.methodReference(token)) {
+                JavaModel java = workspace.javaModel(document.module);
+                ExecutableElement method = java.calledMethod(document, token);
+                if (method == null || !(method.getEnclosingElement() instanceof TypeElement owner)) {
+                    return null;
+                }
+                return javaMemberText(java, owner.asType(), method) + "\n// " + owner.getQualifiedName();
             }
             return javaMember(document, token, argumentTypes);
         }
@@ -261,11 +269,6 @@ final class Hovers {
             return null;
         }
         return type.decl() != null ? declaration(type.decl()) : "class " + name;
-    }
-
-    private static boolean isMember(Document document, Token token) {
-        Token previous = document.previous(token);
-        return previous != null && (previous.getType() == AxolotlLexer.DOT || previous.getType() == AxolotlLexer.SAFE_DOT);
     }
 
     private String describe(Document document, Symbols.Symbol symbol) {

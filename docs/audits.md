@@ -7117,3 +7117,38 @@ matched a build from the project root, including both
 additional package variants. Gradle verified the bootstrap.
 All 188 CLI tests, 304 language server tests, 149 compiler
 tests and the strict documentation build passed.
+
+## Round 204: following method references through a rename
+
+A billing program added a local tax of 20 to a total of 120
+read through `invoice::total`. Renaming the local from
+`total` to `net` changed the method reference too. The
+program still built and printed 120. Renaming the field
+itself left the old reference behind and failed with AXL100.
+
+The language server now uses the method javac selected for
+the functional interface. References have their own entries
+in the call index, separate from calls with no arguments.
+Definitions, hovers and renames follow fields, withers,
+overloads and top-level functions. An unresolved reference
+can prevent a rename of its possible target.
+
+Claude Code was unavailable. An independent Astra agent
+reviewed the changes and tests directly. We reproduced four
+findings. A line break after `::` and a closing parenthesis
+on the next line could each shift a reference to the next
+receiver. The index now matches occurrences by source order
+and checks the mapped lines. An interface's private holder
+now leads back to its file. Finally, two declarations on
+one line can change order in Java. When their targets cannot
+be distinguished the server refuses the edit. Astra approved
+the fifth revision.
+
+We applied the edits returned over the protocol and ran the
+programs. Both billing renames preserved 140. Six separate
+field renames across the two multiline examples preserved
+6. Renaming `Config.decorate` updated the declaration, call
+and reference and preserved the output. Both ambiguous edits
+on one line were refused. All 313 language server tests
+passed, including 27 refactoring tests. The strict
+documentation build passed.

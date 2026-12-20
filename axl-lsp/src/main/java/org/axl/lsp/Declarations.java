@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import org.antlr.v4.runtime.Token;
@@ -47,8 +48,13 @@ final class Declarations {
         this.workspace = workspace;
     }
 
-    /** The declaration of the member named by a token after a dot; null when none is in an .axl file. */
+    /** The declaration of a member after a dot or `::`; null when none is in an .axl file. */
     Found member(Document document, Token name, Supplier<List<String>> argumentTypes) {
+        if (document.methodReference(name)) {
+            // The functional interface selects the overload, also for unbound references such as Invoice::total.
+            ExecutableElement target = workspace.javaModel(document.module).calledMethod(document, name);
+            return target == null ? null : selected(document.module, target);
+        }
         Token dot = document.previous(name);
         List<Receivers.Step> steps = dot == null ? null : workspace.receiverSteps(document, document, null, dot);
         if (steps == null || steps.isEmpty()) {
@@ -81,18 +87,38 @@ final class Declarations {
             }
             called = visible.getFirst();
         }
+        return selected(document.module, called);
+    }
+
+    /** A generated method can also be a top-level function, a field accessor or a wither. */
+    private Found selected(Module module, ExecutableElement called) {
         if (!(called.getEnclosingElement() instanceof TypeElement declaring)) {
             return null;
         }
-        TypeAt at = type(document.module, declaring.getQualifiedName().toString());
-        if (at == null || at.decl() == null) {
+        TypeAt at = type(module, declaring.getQualifiedName().toString());
+        boolean topLevel = called.getModifiers().contains(Modifier.STATIC);
+        if (at == null || !topLevel && at.decl() == null) {
             return null;
         }
-        List<Decl.Function> methods = methods(at.decl());
+        String written = called.getSimpleName().toString();
+        boolean held = topLevel && declaring.getSimpleName().toString().endsWith(Generator.PRIVATE_TYPES);
+        boolean split = topLevel && holdsPrivateFunctions(at.document());
+        List<Decl.Function> methods = topLevel ? at.document().ast.decls().stream()
+                .filter(d -> d instanceof Decl.Function && (!split || d.isPrivate() == held))
+                .map(d -> (Decl.Function) d).toList() : methods(at.decl());
         for (Decl.Function method : methods) {
-            if (method.name().equals(written) && called.equals(JavaModel.declaredMethod(declaring, written, methods, method))) {
-                Decl.ClassDecl hidden = method.isPrivate() && at.decl() instanceof Decl.ClassDecl c ? c : null;
+            if (method.name().equals(written) && called.equals(JavaModel.declaredMethod(declaring, written, methods, method, topLevel))) {
+                Decl.ClassDecl hidden = !topLevel && method.isPrivate() && at.decl() instanceof Decl.ClassDecl c ? c : null;
                 return new Found(at.document(), method.namePos(), Hovers.signature(method), hidden);
+            }
+        }
+        if (!topLevel && called.equals(JavaModel.declaredMethod(declaring, written, methods, null))) {
+            return inType(at.document(), at.decl(), written, () -> null);
+        }
+        if (!topLevel && at.decl() instanceof Decl.DataClass data && called.getParameters().size() == 1) {
+            Expr.Param field = witherField(data, written);
+            if (field != null) {
+                return new Found(at.document(), Outline.fieldName(at.document(), field), witherSignature(data, field));
             }
         }
         return null;
@@ -144,7 +170,13 @@ final class Declarations {
                 ? new Found(document, decl.namePos(), Hovers.declaration(decl)) : null;
     }
 
-    /** The .axl type of a qualified class name: the class of a file, or a type nested in it. */
+    /** The generator moves private functions beside the interface when private nested types need to see them. */
+    private static boolean holdsPrivateFunctions(Document file) {
+        return typeNamed(file.ast, file.ast.className()) instanceof Decl.Interface
+                && file.ast.decls().stream().anyMatch(d -> d.isPrivate() && References.isType(d));
+    }
+
+    /** The .axl type of a qualified class name: the class of a file, its private holder or a type nested in either. */
     TypeAt type(Module module, String qualifiedName) {
         Document file = axlFile(module, qualifiedName);
         if (file != null) {
@@ -153,6 +185,12 @@ final class Declarations {
         int dot = qualifiedName.lastIndexOf('.');
         String outerName = dot < 0 ? "" : qualifiedName.substring(0, dot);
         String holder = Generator.PRIVATE_TYPES;
+        if (qualifiedName.endsWith(holder)) {
+            Document owner = axlFile(module, qualifiedName.substring(0, qualifiedName.length() - holder.length()));
+            if (owner != null && holdsPrivateFunctions(owner)) {
+                return new TypeAt(owner, null);
+            }
+        }
         if (outerName.endsWith(holder)) {
             // The private types of an interface's file are nested in a class beside the interface.
             outerName = outerName.substring(0, outerName.length() - holder.length());

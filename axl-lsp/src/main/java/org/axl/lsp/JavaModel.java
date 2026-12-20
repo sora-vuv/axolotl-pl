@@ -3,6 +3,7 @@ package org.axl.lsp;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -627,10 +628,15 @@ final class JavaModel {
 
     /** Interface signatures and default methods are emitted separately, each group in source order. */
     static ExecutableElement declaredMethod(TypeElement owner, String name, List<Decl.Function> all, Decl.Function function) {
+        return declaredMethod(owner, name, all, function, false);
+    }
+
+    static ExecutableElement declaredMethod(TypeElement owner, String name, List<Decl.Function> all, Decl.Function function,
+                                            boolean topLevel) {
         int arity = function == null ? 0 : function.params().size();
         List<ExecutableElement> generated = ElementFilter.methodsIn(owner.getEnclosedElements()).stream()
                 .filter(m -> m.getSimpleName().contentEquals(name) && m.getParameters().size() == arity
-                        && !m.getModifiers().contains(Modifier.STATIC)).toList();
+                        && m.getModifiers().contains(Modifier.STATIC) == topLevel).toList();
         List<Decl.Function> declared = all.stream().filter(m -> m.name().equals(name) && m.params().size() == arity)
                 .sorted(Comparator.comparing(Implementations::hasBody)).toList();
         if (function == null) {
@@ -640,14 +646,23 @@ final class JavaModel {
         return generated.size() == declared.size() ? generated.get(declared.indexOf(function)) : null;
     }
 
+    // A method reference has no written argument list. Keep it separate from calls with no arguments.
+    private static final int REFERENCE = -1;
+
     private record Call(String name, int arity, long end, ExecutableElement method) {}
 
     /** The overload javac chose, preserving the distinction between primitive and boxed parameters and arguments. */
     ExecutableElement calledMethod(Document document, Token token) {
         GeneratedUnit translation = document.javaUnit();
         CompilationUnitTree unit = translation == null ? null : generated.get(translation.qualifiedName());
+        if (unit == null) {
+            return null;
+        }
+        if (document.methodReference(token)) {
+            return referencedMethod(document, token, translation, unit);
+        }
         Document.Arguments arguments = document.arguments(token);
-        if (unit == null || arguments == null) {
+        if (arguments == null) {
             return null;
         }
         int arity = arguments.list().size();
@@ -659,17 +674,62 @@ final class JavaModel {
         int start = document.firstTokenFrom(new Pos(token.getLine(), 1));
         int end = document.firstTokenFrom(new Pos(token.getLine() + 1, 1));
         List<? extends Token> written = document.tokens.subList(start, end).stream()
-                .filter(t -> t.getText().equals(token.getText()))
+                .filter(t -> t.getText().equals(token.getText()) && !document.methodReference(t))
                 .filter(t -> document.previous(t) == null || document.previous(t).getType() != AxolotlLexer.FN)
                 .filter(t -> document.callOpen(t) != null && document.arguments(t).list().size() == arity).toList();
         int index = written.indexOf(token);
         return index >= 0 && matches.size() == written.size() ? matches.get(index).method() : null;
     }
 
+    /**
+     * A reference can span lines at the receiver, its closing parenthesis or either side of ::.
+     * Java can put all of them on the receiver's line. Match occurrences of the same name in source
+     * order, using the line map to account for declarations emitted out of order.
+     */
+    private ExecutableElement referencedMethod(Document document, Token token, GeneratedUnit translation, CompilationUnitTree unit) {
+        List<? extends Token> written = document.tokens.stream()
+                .filter(t -> t.getText().equals(token.getText()) && document.methodReference(t)).toList();
+        int index = written.indexOf(token);
+        var candidates = calls.computeIfAbsent(translation.qualifiedName(), key -> calls(key, unit)).stream()
+                .filter(c -> c.arity() == REFERENCE && c.name().equals(token.getText()))
+                .sorted(Comparator.comparingInt(c -> translation.lineMap().axlLine((int) unit.getLineMap().getLineNumber(c.end() - 1))))
+                .toList();
+        if (index < 0 || candidates.size() != written.size()) {
+            return null;
+        }
+        Call candidate = candidates.get(index);
+        long generatedLine = unit.getLineMap().getLineNumber(candidate.end() - 1);
+        int line = translation.lineMap().axlLine((int) generatedLine);
+        // One source line may contain several declarations. The generator emits the file type first
+        // and private holders last. Within a single Java expression the written order still applies.
+        for (Call other : candidates) {
+            long otherLine = unit.getLineMap().getLineNumber(other.end() - 1);
+            if (otherLine != generatedLine && translation.lineMap().axlLine((int) otherLine) == line
+                    && !java.util.Objects.equals(candidate.method(), other.method())) {
+                return null;
+            }
+        }
+        int first = index == 0 ? 1 : written.get(index - 1).getLine();
+        return line >= first && line <= token.getLine() ? candidate.method() : null;
+    }
+
     private List<Call> calls(String qualified, CompilationUnitTree unit) {
         attribute(qualified, unit);
         List<Call> result = new ArrayList<>();
         new TreePathScanner<Void, Void>() {
+            @Override
+            public Void visitMemberReference(MemberReferenceTree reference, Void unused) {
+                long end = trees.getSourcePositions().getEndPosition(unit, reference);
+                if (reference.getMode() == MemberReferenceTree.ReferenceMode.INVOKE && end > 0) {
+                    Element target = trees.getElement(getCurrentPath());
+                    TypeMirror type = trees.getTypeMirror(getCurrentPath());
+                    boolean known = type != null && type.getKind() != TypeKind.ERROR;
+                    result.add(new Call(reference.getName().toString(), REFERENCE, end,
+                            known && target instanceof ExecutableElement method ? method : null));
+                }
+                return super.visitMemberReference(reference, unused);
+            }
+
             @Override
             public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
                 String name = switch (call.getMethodSelect()) {

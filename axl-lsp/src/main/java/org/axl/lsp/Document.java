@@ -597,6 +597,17 @@ final class Document {
         return low;
     }
 
+    /** The name following any of these operators belongs to the receiver, even if a local has that name. */
+    static boolean memberOperator(Token token) {
+        return token != null && (token.getType() == AxolotlLexer.DOT || token.getType() == AxolotlLexer.SAFE_DOT
+                || token.getType() == AxolotlLexer.COLONCOLON);
+    }
+
+    boolean methodReference(Token name) {
+        Token operator = previous(name);
+        return operator != null && operator.getType() == AxolotlLexer.COLONCOLON;
+    }
+
     /** The default-channel token after the given one, or null. */
     Token next(Token token) {
         for (int i = token.getTokenIndex() + 1; i > 0 && i < tokens.size(); i++) {
