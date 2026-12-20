@@ -40,9 +40,8 @@ import java.util.List;
         var n = 0;
         while (n < 6) {
             n += 1;
-            final var $c1 = n;
             try {
-                send($c1);
+                send(n);
             } catch (java.lang.Exception e) {
                 if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 continue;
@@ -166,9 +165,8 @@ import java.util.List;
         var last = 0;
         for (final var i : List.of(1, 2, 3)) {
             last = i;
-            final var $c1 = last;
             try {
-                send($c1);
+                send(last);
             } catch (java.lang.Exception e) {
                 if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 return Nulls.or(e.getMessage(), () -> "") + " after " + last;

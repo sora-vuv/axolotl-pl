@@ -23,9 +23,8 @@ import java.nio.charset.StandardCharsets;
             throw new IllegalStateException(e);
         }
         while (n > 0) {
-            final var $c1 = n;
             try {
-                out.write(buffer, 0, $c1);
+                out.write(buffer, 0, n);
             } catch (java.lang.Exception e) {
                 if (e instanceof java.lang.InterruptedException) java.lang.Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);

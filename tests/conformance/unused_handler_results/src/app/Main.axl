@@ -1,0 +1,13 @@
+package app
+
+import java.io.IOException
+
+fn demo() {
+    attempt java.io.File("x").getParent()
+        ?.trim() else e -> println(e)
+    attempt java.io.File("x")
+        .getParent()?.trim() else e -> println(e)
+    use (java.io.StringReader("x")) {
+        throw IOException("test")
+    } else e -> java.io.File("x").getParent()?.trim()
+}

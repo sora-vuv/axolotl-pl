@@ -1,0 +1,55 @@
+package app
+
+import java.io.IOException
+import java.io.PrintStream
+import java.util.List
+
+class Printer {
+    @Throws(IOException.class)
+    fn print(text: String) {
+        if (text.isEmpty()) { throw IOException("empty") }
+        println(text)
+    }
+}
+
+fn render(printer: Printer?, out: PrintStream?) {
+    attempt (printer?.print("hello")) else e -> println("failed")
+    attempt printer?.print("") else e: IOException -> (out?.println(e.toString()))
+    attempt (Printer().print("")) else e -> (println("caught"))
+}
+
+fn early(printer: Printer?, input: String) -> Result<Int, String> {
+    attempt (printer?.print(input)) else e -> return Err(e.toString())
+    return Ok(1)
+}
+
+fn count(text: String?) {
+    var value = 1
+    value += 1
+    attempt (Printer().print(text ?: String.valueOf(value))) else e -> println("failed")
+    value += 1
+    attempt Printer().print("") else e -> println(text ?: String.valueOf(value))
+    value += 1
+    attempt (Printer().print(text ?: String.valueOf(value))) else return
+}
+
+fn write(port: PrinterPort?, words: List<String>) {
+    attempt port?.write(words) else e -> println(e.toString())
+}
+
+fn main() {
+    val first = CharArray(1)
+    attempt java.io.File("safe/input.txt").getParent()
+        ?.getChars(0, 1, first, 0) else e -> println(e)
+    println(StringBuilder().append(first, 0, 1).toString())
+    write(PrinterPort(), List.of("sent"))
+    write(null, List.of("skipped"))
+    write(PrinterPort(), List.of())
+    render(Printer(), System.out)
+    render(null, System.out)
+    render(Printer(), null)
+    println(early(Printer(), ""))
+    println(early(null, ""))
+    println(early(Printer(), "ok"))
+    count(null)
+}

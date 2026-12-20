@@ -1,0 +1,3 @@
+AXL100 app/Main.axl:7:11: error: the result of `trim()` is not used; keep it in a `val` or remove the call
+AXL100 app/Main.axl:9:23: error: the result of `trim()` is not used; keep it in a `val` or remove the call
+AXL100 app/Main.axl:12:48: error: the result of `trim()` is not used; keep it in a `val` or remove the call

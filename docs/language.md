@@ -964,6 +964,11 @@ Opening includes evaluating the arguments. In `use (val input = open(try path())
 from `path()` reaches the same `else` as one from `open`. If `path()` returns an `Err`, `try` returns
 it from the function without calling `open` or running the handler.
 
+In a function returning a `Result`, the handler can also use `try` in an argument.
+In `else e -> println(try report(e))`, an `Err` from `report` leaves the function before
+`println` runs. On success the handler prints the value and execution continues after `use`.
+If the resource opened, it has already been closed or its `close()` has thrown.
+
 `use (hold(lock)) { ... }` holds a resource that the block does not read, such as a lock or a scope, in place of
 Java's `finally`: `hold` is your own function that gives an `AutoCloseable`, such as `fn hold(lock: Lock) -> Locked {
 lock.lock(); return Locked(lock) }` with `class Locked(private val lock: Lock) : AutoCloseable { fn close() {

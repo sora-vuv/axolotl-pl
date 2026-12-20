@@ -188,13 +188,6 @@ fn capturedIn(expr: Expr, analysis: Analysis, rootElvisInlined: Boolean) -> List
     return ArrayList<String>(captures.names)
 }
 
-/** The call of an `attempt` that leaves: its exit is a statement of its own, which copies what it needs itself. */
-fn inAttemptCall(body: Expr, analysis: Analysis) -> List<String> {
-    val captures = Captures(analysis)
-    captures.visit(body, true)
-    return ArrayList<String>(captures.names)
-}
-
 /** An `attempt` that becomes a Java `try`: its body and handler are no lambdas, so only nested ones count. */
 fn inTryCatch(a: Expr.Attempt, analysis: Analysis) -> List<String> {
     val captures = Captures(analysis)

@@ -2177,10 +2177,11 @@ class Generator(
         } else if (e is Expr.Try) {
             withCopies(line, e.inner, { -> unwrapTry(line, e) })
         } else if (e is Expr.Attempt) {
-            withCopies(line, e, { -> attemptStatement(line, e) })
+            attemptStatement(line, e)
         } else if (Chains.hasSafeStep(e)) {
-            val chain = flattened(e)
-            withCopiesOf(line, Captures.inStatementChain(chain, analysis), { -> safeChainStatement(line, chain) })
+            typeJavaLambdas(e)
+            val chain = deconstructed(flattened(e))
+            withCopiesOf(line, Captures.inStatementChain(chain, analysis), { -> safeChainStatement(line, chain, Lifts.needed(e)) })
         } else if (Lifts.needed(e)) {
             withCopies(line, e, { -> liftedStatement(line, e) })
         } else {
@@ -3437,10 +3438,13 @@ class Generator(
     }
 
     /** `a?.b()` as a statement: no lambda, so void methods work too. */
-    private fn safeChainStatement(line: Int, chain: Chains.Chain) {
+    private fn safeChainStatement(line: Int, chain: Chains.Chain, lift: Boolean) {
         val steps = chain.steps
         val first = indexOfFirstSafe(steps)
-        var current = liftedPrefix(line, chain, first)
+        var currentLine = startLine(chain.base)
+        // Use the usual receiver, including constructors and late reads, until a null check is needed.
+        var current = if (!lift && first > 0) chainCode(Chains.Chain(chain.base, steps.subList(0, first)), false)
+            else liftedPrefix(line, chain, first)
         var opened = 0
         var i = first
         while (i < steps.size()) {
@@ -3449,16 +3453,19 @@ class Generator(
                 val temp = newNull()
                 // A call before `?.` may return a primitive, which cannot be compared with null: box it.
                 val value = if (opened > 0) "Nulls.typed(" + current + ").value()" else current
-                em.line(line, "final var " + temp + " = " + value + ";")
+                em.line(currentLine, "final var " + temp + " = " + value + ";")
                 em.line(line, "if (" + temp + " != null) {")
                 em.indent()
                 opened += 1
-                current = temp
+                // Each safe step starts a new expression after the receiver has been stored.
+                currentLine = step.line
+                current = temp + stepText(step, false)
+            } else {
+                current += stepOnLine(step, false, steps, i, currentLine)
             }
-            current += stepText(step, false)
             i += 1
         }
-        em.line(line, current + ";")
+        em.line(currentLine, current + ";")
         var j = 0
         while (j < opened) {
             em.dedent()
@@ -4551,16 +4558,19 @@ class Generator(
         em.line(stmt.body.end.line, "} catch (" + caughtType(stmt.errorType) + " " + error + ") {")
         em.indent()
         keepInterrupt(stmt.body.end.line, error, stmt.errorType)
-        val inner = if (handler == null) null else withoutParens(handler)
         if (exit != null) {
             statement(exit)
-        } else if (inner is Expr.Throw) {
-            em.line(startLine(inner), "throw " + exprIn(inner.value, true) + ";")
         } else if (handler != null) {
-            em.line(startLine(handler), exprIn(handler, true) + ";")
+            handlerStatement(handler)
         }
         em.dedent()
         em.line(stmt.body.end.line, "}")
+    }
+
+    /** Lower the handler inside the catch. A `try` in a call may leave the function and a safe call may skip the call. */
+    private fn handlerStatement(handler: Expr) {
+        val inner = withoutParens(handler)
+        exprStatement(ExprStmt(Pos(startLine(inner), inner.pos.column), inner))
     }
 
     /**
@@ -4570,20 +4580,15 @@ class Generator(
     private fn attemptStatement(line: Int, a: Expr.Attempt) {
         val errorName = a.errorName
         val error = if (errorName != null) errorName else "$ex" + nextException()
-        val handler = withoutParens(a.handler)
         em.line(line, "try {")
         em.indent()
         declareCaught(line, a.errorType)
-        em.line(line, exprIn(a.body, true) + ";")
+        exprStatement(ExprStmt(a.pos, a.body))
         em.dedent()
         em.line(line, "} catch (" + caughtType(a.errorType) + " " + error + ") {")
         em.indent()
         keepInterrupt(line, error, a.errorType)
-        if (handler is Expr.Throw) {
-            em.line(startLine(handler), "throw " + exprIn(handler.value, true) + ";")
-        } else {
-            em.line(startLine(handler), exprIn(handler, true) + ";")
-        }
+        handlerStatement(a.handler)
         em.dedent()
         em.line(line, "}")
     }
@@ -4593,23 +4598,21 @@ class Generator(
         val line = stmt.pos.line
         val errorName = stmt.errorName
         val error = if (errorName != null) errorName else "$ex" + nextException()
-        withCopiesOf(line, Captures.inAttemptCall(stmt.body, analysis), { ->
-            em.line(line, "try {")
-            em.indent()
-            declareCaught(line, stmt.errorType)
-            em.line(line, exprIn(stmt.body, true) + ";")
-            em.dedent()
-            em.line(line, "} catch (" + caughtType(stmt.errorType) + " " + error + ") {")
-            em.indent()
-            keepInterrupt(line, error, stmt.errorType)
-            val exit = stmt.exit
-            // The loop goes on after the `try` anyway.
-            if (!(exit is Stmt.Jump && lastContinues.contains(stmt) && jumpCode(exit) == "continue;")) {
-                statement(exit)
-            }
-            em.dedent()
-            em.line(line, "}")
-        })
+        em.line(line, "try {")
+        em.indent()
+        declareCaught(line, stmt.errorType)
+        exprStatement(ExprStmt(stmt.pos, stmt.body))
+        em.dedent()
+        em.line(line, "} catch (" + caughtType(stmt.errorType) + " " + error + ") {")
+        em.indent()
+        keepInterrupt(line, error, stmt.errorType)
+        val exit = stmt.exit
+        // The loop goes on after the `try` anyway.
+        if (!(exit is Stmt.Jump && lastContinues.contains(stmt) && jumpCode(exit) == "continue;")) {
+            statement(exit)
+        }
+        em.dedent()
+        em.line(line, "}")
     }
 
     /**
@@ -6320,7 +6323,6 @@ class Generator(
 
     /** The receiver and the arguments before the first `?.` are evaluated eagerly; the rest only for non-null. */
     private fn chainLifted(line: Int, chain: Chains.Chain) -> Lifted {
-        passArraysToChain(chain)
         val first = indexOfFirstSafe(chain.steps)
         val prefix = liftedPrefix(line, chain, first)
         return Lifted(chainFrom(prefix, chain.steps, first, false, startLine(chain.base)), false)
@@ -6328,7 +6330,9 @@ class Generator(
 
     /** The chain up to its first `?.`, with the statements its `try`s need. */
     private fn liftedPrefix(line: Int, chain: Chains.Chain, firstSafe: Int) -> String {
+        passArraysToChain(chain)
         val steps = chain.steps
+        val created = constructorStep(chain)
         val base = lifted(line, chain.base)
         var current = heldQualifier(chain.base, firstStep(chain), base.code)
         // fixed: no evaluation can change what `current` denotes; a type or package name is fixed too.
@@ -6354,7 +6358,12 @@ class Generator(
                     current = temp
                 }
                 val argsText = if (hoisted) codes(operands(line, stepArgs)) else plainArgs(stepArgs)
-                current += "." + methodName(step) + "(" + argsText + ")"
+                if (i == created) {
+                    val path = current + "." + step.name
+                    current = "new " + path + diamond(path, null) + "(" + argsText + ")"
+                } else {
+                    current += "." + methodName(step) + "(" + argsText + ")"
+                }
                 fixed = false
                 typeOrPackage = false
             }

@@ -216,14 +216,6 @@ import org.axl.compiler.check.Analysis;
         }
         return new ArrayList<String>(captures.names);
     }
-    /** The call of an `attempt` that leaves: its exit is a statement of its own, which copies what it needs itself. */
-    public static List<String> inAttemptCall(Expr body, Analysis analysis) {
-        Nulls.param(body, "body");
-        Nulls.param(analysis, "analysis");
-        final var captures = new Captures(analysis);
-        captures.visit(body, true);
-        return new ArrayList<String>(captures.names);
-    }
     /** An `attempt` that becomes a Java `try`: its body and handler are no lambdas, so only nested ones count. */
     public static List<String> inTryCatch(Expr.Attempt a, Analysis analysis) {
         Nulls.param(a, "a");

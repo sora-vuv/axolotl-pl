@@ -6866,3 +6866,42 @@ The 146 compiler tests, 122 targeted conformance cases, 28 javac
 tests, 84 IntelliJ tests and the strict documentation build passed.
 The search for direct calls still counts an unrelated method with
 the same name and a different number of parameters.
+
+## Round 198: calls in resource handlers and statement attempts
+
+An application reads a log, parses each line with `mapResult`
+and totals the valid entries. The handler for a missing file
+prints a report that can itself fail. With
+`else e -> println(try note(e.toString()))`, the compiler stopped
+with an internal exception. The same happened in a `throw`.
+Several other handlers emitted Java that javac could not compile,
+including a safe call to a method returning void.
+
+The generator now uses ordinary statement generation inside
+the Java `try` and `catch` blocks. Resource closing and interrupt
+restoration still precede the handler. A failed `try` in a
+`use` handler leaves the function before the call. The call
+and handler of an `attempt` still reject an embedded `try`
+with AXL006. Two Java snapshots lost three unnecessary copies
+of local variables. Lambdas that need a copy still get one.
+
+Claude Code was unavailable. Direct review by Astra found a
+missing `new` in a qualified constructor before `?.` and a
+missing conversion of a list to a Java array. The revised
+generator handles ordinary and lifted constructor arguments,
+including `java.io.File(try note(text))`. A discarded result
+such as `trim()` now gets the same check as a standalone call.
+A second review caught a line number error when a safe call
+shared a line with the preceding step. Each segment now keeps
+its own source line.
+
+Astra approved the third revision. The AXL100 example moved from
+the start of `attempt` at 6:5 to `trim` at 7:23. An exception
+thrown by the called method pointed to the safe call on line 11.
+The original log reader returned 10, a parse error for a damaged
+entry and the reporting error for a missing file. Both illegal
+uses of `try` in `attempt` still gave AXL006. Gradle regenerated
+and verified the bootstrap. All 146 compiler tests passed.
+The 216 targeted conformance cases included 86 programs using
+safe calls. All passed, as did 21 SMAP tests, 14 javac tests
+and the strict documentation build.

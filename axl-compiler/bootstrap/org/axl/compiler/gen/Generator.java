@@ -2094,10 +2094,11 @@ import org.axl.compiler.check.Whens;
         } else if (e instanceof Expr.Try e$3) {
             withCopies(line, e$3.inner(), () -> unwrapTry(line, e$3));
         } else if (e instanceof Expr.Attempt e$4) {
-            withCopies(line, e$4, () -> attemptStatement(line, e$4));
+            attemptStatement(line, e$4);
         } else if (Chains.hasSafeStep(e)) {
-            final var chain = flattened(e);
-            withCopiesOf(line, Captures.inStatementChain(chain, analysis), () -> safeChainStatement(line, chain));
+            typeJavaLambdas(e);
+            final var chain = deconstructed(flattened(e));
+            withCopiesOf(line, Captures.inStatementChain(chain, analysis), () -> safeChainStatement(line, chain, Lifts.needed(e)));
         } else if (Lifts.needed(e)) {
             withCopies(line, e, () -> liftedStatement(line, e));
         } else {
@@ -3298,10 +3299,12 @@ import org.axl.compiler.check.Whens;
         return lifted(line, value).code();
     }
     /** `a?.b()` as a statement: no lambda, so void methods work too. */
-    private void safeChainStatement(int line, Chains.Chain chain) {
+    private void safeChainStatement(int line, Chains.Chain chain, boolean lift) {
         final var steps = chain.steps();
         final var first = indexOfFirstSafe(steps);
-        var current = liftedPrefix(line, chain, first);
+        var currentLine = startLine(chain.base());
+        var current = (!lift && first > 0 ? chainCode(new Chains.Chain(chain.base(), steps.subList(0, first)), false) :
+                liftedPrefix(line, chain, first));
         var opened = 0;
         var i = first;
         while (i < steps.size()) {
@@ -3309,16 +3312,18 @@ import org.axl.compiler.check.Whens;
             if (step.safe()) {
                 final var temp = newNull();
                 final var value = (opened > 0 ? "Nulls.typed(" + current + ").value()" : current);
-                em.line(line, "final var " + temp + " = " + value + ";");
+                em.line(currentLine, "final var " + temp + " = " + value + ";");
                 em.line(line, "if (" + temp + " != null) {");
                 em.indent();
                 opened += 1;
-                current = temp;
+                currentLine = step.line();
+                current = temp + stepText(step, false);
+            } else {
+                current += stepOnLine(step, false, steps, i, currentLine);
             }
-            current += stepText(step, false);
             i += 1;
         }
-        em.line(line, current + ";");
+        em.line(currentLine, current + ";");
         var j = 0;
         while (j < opened) {
             em.dedent();
@@ -4413,16 +4418,18 @@ import org.axl.compiler.check.Whens;
         em.line(stmt.body().end().line(), "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {");
         em.indent();
         keepInterrupt(stmt.body().end().line(), error, stmt.errorType());
-        final var inner = (handler == null ? null : withoutParens(handler));
         if (exit != null) {
             statement(exit);
-        } else if (inner instanceof Expr.Throw inner$1) {
-            em.line(startLine(inner$1), "throw " + exprIn(inner$1.value(), true) + ";");
         } else if (handler != null) {
-            em.line(startLine(handler), exprIn(handler, true) + ";");
+            handlerStatement(handler);
         }
         em.dedent();
         em.line(stmt.body().end().line(), "}");
+    }
+    /** Lower the handler inside the catch. A `try` in a call may leave the function and a safe call may skip the call. */
+    private void handlerStatement(Expr handler) {
+        final var inner = withoutParens(handler);
+        exprStatement(new ExprStmt(new Pos(startLine(inner), inner.pos().column()), inner));
     }
     /**
      * `attempt conn.commit() else e -> throw X` on a line of its own: the value is not used, so a call
@@ -4431,20 +4438,15 @@ import org.axl.compiler.check.Whens;
     private void attemptStatement(int line, Expr.Attempt a) {
         final var errorName = a.errorName();
         final var error = (errorName != null ? errorName : "$ex" + nextException());
-        final var handler = withoutParens(a.handler());
         em.line(line, "try {");
         em.indent();
         declareCaught(line, a.errorType());
-        em.line(line, exprIn(a.body(), true) + ";");
+        exprStatement(new ExprStmt(a.pos(), a.body()));
         em.dedent();
         em.line(line, "} catch (" + caughtType(a.errorType()) + " " + error + ") {");
         em.indent();
         keepInterrupt(line, error, a.errorType());
-        if (handler instanceof Expr.Throw handler$1) {
-            em.line(startLine(handler$1), "throw " + exprIn(handler$1.value(), true) + ";");
-        } else {
-            em.line(startLine(handler), exprIn(handler, true) + ";");
-        }
+        handlerStatement(a.handler());
         em.dedent();
         em.line(line, "}");
     }
@@ -4453,22 +4455,20 @@ import org.axl.compiler.check.Whens;
         final var line = stmt.pos().line();
         final var errorName = stmt.errorName();
         final var error = (errorName != null ? errorName : "$ex" + nextException());
-        withCopiesOf(line, Captures.inAttemptCall(stmt.body(), analysis), () -> {
-            em.line(line, "try {");
-            em.indent();
-            declareCaught(line, stmt.errorType());
-            em.line(line, exprIn(stmt.body(), true) + ";");
-            em.dedent();
-            em.line(line, "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {");
-            em.indent();
-            keepInterrupt(line, error, stmt.errorType());
-            final var exit = stmt.exit();
-            if (!(exit instanceof Stmt.Jump exit$1 && lastContinues.contains(stmt) && jumpCode(exit$1).equals("continue;"))) {
-                statement(exit);
-            }
-            em.dedent();
-            em.line(line, "}");
-        });
+        em.line(line, "try {");
+        em.indent();
+        declareCaught(line, stmt.errorType());
+        exprStatement(new ExprStmt(stmt.pos(), stmt.body()));
+        em.dedent();
+        em.line(line, "} catch (" + caughtType(stmt.errorType()) + " " + error + ") {");
+        em.indent();
+        keepInterrupt(line, error, stmt.errorType());
+        final var exit = stmt.exit();
+        if (!(exit instanceof Stmt.Jump exit$1 && lastContinues.contains(stmt) && jumpCode(exit$1).equals("continue;"))) {
+            statement(exit);
+        }
+        em.dedent();
+        em.line(line, "}");
     }
     /**
      * Restore the flag before the handler runs, also for subclasses defined by the caller.
@@ -6176,14 +6176,15 @@ import org.axl.compiler.check.Whens;
     }
     /** The receiver and the arguments before the first `?.` are evaluated eagerly; the rest only for non-null. */
     private Lifted chainLifted(int line, Chains.Chain chain) {
-        passArraysToChain(chain);
         final var first = indexOfFirstSafe(chain.steps());
         final var prefix = liftedPrefix(line, chain, first);
         return new Lifted(chainFrom(prefix, chain.steps(), first, false, startLine(chain.base())), false);
     }
     /** The chain up to its first `?.`, with the statements its `try`s need. */
     private String liftedPrefix(int line, Chains.Chain chain, int firstSafe) {
+        passArraysToChain(chain);
         final var steps = chain.steps();
+        final var created = constructorStep(chain);
         final var base = lifted(line, chain.base());
         var current = heldQualifier(chain.base(), firstStep(chain), base.code());
         var fixed = base.pure();
@@ -6206,7 +6207,12 @@ import org.axl.compiler.check.Whens;
                     current = temp;
                 }
                 final var argsText = (hoisted ? codes(operands(line, stepArgs)) : plainArgs(stepArgs));
-                current += "." + methodName(step) + "(" + argsText + ")";
+                if (i == created) {
+                    final var path = current + "." + step.name();
+                    current = "new " + path + diamond(path, null) + "(" + argsText + ")";
+                } else {
+                    current += "." + methodName(step) + "(" + argsText + ")";
+                }
                 fixed = false;
                 typeOrPackage = false;
             }
