@@ -1,0 +1,7 @@
+package app
+
+fn select(key: Object, vararg tags: String) -> String = key + " exact " + tags.size()
+fn mark(key: Object, vararg tags: String) -> String = key + " exact " + tags.size()
+fn pick(key: Object, vararg tags: String) -> String = key + " exact " + tags.size()
+fn store(key: Object, vararg tags: String) -> String = key + " exact " + tags.size()
+fn count(vararg xs: Int?) -> String = "boxed " + xs

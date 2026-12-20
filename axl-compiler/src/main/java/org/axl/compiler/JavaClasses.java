@@ -134,6 +134,14 @@ public interface JavaClasses {
     }
 
     /**
+     * The methods of that name a direct subclass in {@code packageName} inherits, including protected
+     * methods across packages and package-private methods inherited all the way to the subclass.
+     */
+    default List<Signature> inheritedSignatures(String qualifiedName, String name, String packageName) {
+        return signatures(qualifiedName, name);
+    }
+
+    /**
      * The fully qualified Java type of the parameter at index of a single method with that name
      * and arity, for an assignment that needs the invocation's target type. Null if the method
      * or an accessible concrete parameter type cannot be established.

@@ -1,0 +1,24 @@
+J strings 2
+A objects 2
+J strings 0
+J mark val 2
+J solo 2
+J mut CharSequence[]
+J int 16777217
+A float 16777216 2
+J fixed key
+J int 2
+A boxed [null]
+J nullable null
+A nullable [null]
+A int [1, 2]
+J boxed null
+J static Object[]
+A elsewhere 2
+J fewer
+A local 2
+A member 2
+J inherited Object[]
+J protected Object[]
+J package Object[]
+2

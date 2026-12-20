@@ -150,26 +150,57 @@ public final class ReflectedClasses implements JavaClasses {
 
     @Override
     public List<Signature> importedSignatures(String qualifiedName, String name, String packageName) {
+        return accessibleSignatures(qualifiedName, name, packageName, true);
+    }
+
+    @Override
+    public List<Signature> inheritedSignatures(String qualifiedName, String name, String packageName) {
+        return accessibleSignatures(qualifiedName, name, packageName, false);
+    }
+
+    private List<Signature> accessibleSignatures(String qualifiedName, String name, String packageName, boolean staticOnly) {
+        Class<?> owner = load(qualifiedName);
+        if (owner == null) { return List.of(); }
         List<Signature> found = new ArrayList<>();
         Set<List<Class<?>>> seen = new HashSet<>();
+        Set<List<Class<?>>> bridges = new HashSet<>();
         try {
-            // Static methods of superinterfaces are never inherited. A package-private method
-            // stops being inherited at the first subclass in another package.
+            // A package-private method stops being inherited at the first subclass in another package.
             boolean samePath = true;
-            for (Class<?> type = load(qualifiedName); type != null; type = type.getSuperclass()) {
+            for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+                if (!staticOnly && type.isInterface()) { break; }
                 boolean samePackage = type.getPackageName().equals(packageName);
                 samePath &= samePackage;
-                for (Method method : type.getDeclaredMethods()) {
+                Method[] declared = type.getDeclaredMethods();
+                for (Method method : declared) {
                     int flags = method.getModifiers();
-                    if (!method.getName().equals(name) || !Modifier.isStatic(flags) || Modifier.isPrivate(flags)
-                            || method.isSynthetic()) {
+                    if (!method.getName().equals(name) || (staticOnly && !Modifier.isStatic(flags))
+                            || Modifier.isPrivate(flags) || method.isSynthetic()) {
                         continue;
                     }
                     if (!Modifier.isPublic(flags) && !Modifier.isProtected(flags) && !samePath) {
                         continue;
                     }
-                    // A nearer declaration can hide a method even when the caller cannot import it.
-                    if (seen.add(List.of(method.getParameterTypes())) && (Modifier.isPublic(flags) || samePackage)) {
+                    List<Class<?>> parameters = List.of(method.getParameterTypes());
+                    // A bridge for a specialized parameter overrides a generic declaration. A visibility
+                    // bridge simply exposes a public method of a non-public parent, including its varargs.
+                    if (bridges.contains(parameters) && Arrays.stream(method.getGenericParameterTypes())
+                            .anyMatch(p -> p instanceof TypeVariable<?> || p instanceof GenericArrayType)) { continue; }
+                    if (seen.add(parameters) && (!staticOnly || Modifier.isPublic(flags) || samePackage)) {
+                        found.add(signature(method));
+                    }
+                }
+                if (!staticOnly) {
+                    for (Method method : declared) {
+                        if (method.isBridge() && method.getName().equals(name)) { bridges.add(List.of(method.getParameterTypes())); }
+                    }
+                }
+            }
+            // getMethods includes the public interface methods that have not been overridden.
+            if (!staticOnly) {
+                for (Method method : owner.getMethods()) {
+                    if (method.getName().equals(name) && method.getDeclaringClass().isInterface()
+                            && !Modifier.isStatic(method.getModifiers()) && !method.isSynthetic()) {
                         found.add(signature(method));
                     }
                 }

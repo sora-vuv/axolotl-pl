@@ -33,35 +33,85 @@ class ReflectedClassesTest {
 
     private final JavaClasses classes = ReflectedClasses.JDK;
 
-    public interface Named { static void pick(double x) {} }
+    public static class Generic<T> {
+        @SuppressWarnings("unchecked")
+        public T choose(T... values) { return values[0]; }
+    }
+
+    public static class Strings extends Generic<String> {
+        @Override
+        public String choose(String[] values) { return values[0]; }
+    }
+
+    static class Hidden {
+        public String pick(Object... values) { return ""; }
+    }
+
+    public static class Visible extends Hidden {}
+
+    @Test
+    void aVisibilityBridgeKeepsTheInheritedVararg() {
+        assertEquals(List.of(new JavaClasses.Signature(List.of("java.lang.Object[]"), true, false)),
+                classes.inheritedSignatures(Visible.class.getCanonicalName(), "pick", "other"));
+    }
+
+    @Test
+    void aBridgeHidesTheErasedVararg() {
+        assertEquals(List.of(new JavaClasses.Signature(List.of("java.lang.String[]"), false, false)),
+                classes.inheritedSignatures(Strings.class.getCanonicalName(), "choose", "other"));
+    }
+
+    public interface Named {
+        static void pick(double x) {}
+        default void pick(float... values) {}
+    }
 
     public static class Base {
         static void pick(String key, Object... values) {}
         protected static void pick(boolean flag) {}
         public static void pick(int... values) {}
+        protected void pick(byte... values) {}
+        void pick(short... values) {}
+        public void pick(String... values) {}
     }
 
-    public static final class Api extends Base implements Named {
+    public static class Api extends Base implements Named {
         static { if (true) { throw new AssertionError("metadata must not initialize a class"); } }
         public static void pick(int[] values) {}
         public static void pick(long n) {}
         private static void pick(char x) {}
-        public void pick(String text) {}
+        private void pick(double... values) {}
+        public void pick(String[] values) {}
     }
 
     @Test
-    void importsStaticOverloadsVisibleFromEachPackage() {
+    void importsAndInheritsOverloadsVisibleFromEachPackage() {
         String owner = Api.class.getCanonicalName();
         var local = new JavaClasses.Signature(List.of("java.lang.String", "java.lang.Object[]"), true, true);
+        var flag = new JavaClasses.Signature(List.of("boolean"), false, true);
         var same = classes.importedSignatures(owner, "pick", Api.class.getPackageName());
         assertEquals(4, same.size());
         assertTrue(same.contains(local));
-        assertTrue(same.contains(new JavaClasses.Signature(List.of("boolean"), false, true)));
+        assertTrue(same.contains(flag));
         var other = classes.importedSignatures(owner, "pick", "other");
         assertEquals(2, other.size());
         assertTrue(other.contains(new JavaClasses.Signature(List.of("int[]"), false, true)));
         assertTrue(other.contains(new JavaClasses.Signature(List.of("long"), false, true)));
         assertFalse(classes.signatures(owner, "pick", true).contains(local));
+
+        var defaults = new JavaClasses.Signature(List.of("float[]"), true, true);
+        assertEquals(List.of(defaults), classes.inheritedSignatures(Named.class.getCanonicalName(), "pick", "other"));
+        var away = classes.inheritedSignatures(owner, "pick", "other");
+        assertEquals(6, away.size());
+        assertTrue(away.containsAll(other));
+        assertTrue(away.containsAll(List.of(defaults, flag,
+                new JavaClasses.Signature(List.of("byte[]"), true, true),
+                new JavaClasses.Signature(List.of("java.lang.String[]"), false, true))));
+        var home = classes.inheritedSignatures(owner, "pick", Api.class.getPackageName());
+        assertEquals(8, home.size());
+        assertTrue(home.containsAll(away));
+        assertTrue(home.contains(local));
+        assertTrue(home.contains(new JavaClasses.Signature(List.of("short[]"), true, true)));
     }
 
     @FunctionalInterface

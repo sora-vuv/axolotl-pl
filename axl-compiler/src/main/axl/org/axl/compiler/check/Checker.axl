@@ -1552,10 +1552,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             }
             // Functions of a name from several files of the package are overloads.
             val imported = ArrayList<Decl.Function>()
-            for (i in file.imports) {
-                if (i.kind == Import.Kind.FN && i.simpleName() == c.name) {
-                    imported.addAll(functionsOfFile(i.name.substring(0, i.name.lastIndexOf('.')), c))
-                }
+            for (owner in importedOwners(c)) {
+                imported.addAll(functionsOfFile(owner, c))
             }
             return imported
         }
@@ -1580,23 +1578,35 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
+    /** For spread, account for all static imports. Importing a field can bring in a method of the same name. */
+    private fn importedOwners(c: Expr.Call) -> List<String> =
+        file.imports |> filter { i -> (i.kind == Import.Kind.FN || (c.spread && i.kind == Import.Kind.VAL)) &&
+            i.simpleName() == c.name && i.name.contains(".") } |> map { i -> i.name.substring(0, i.name.lastIndexOf('.')) }
+
     /** The functions of the file whose class has that name, `Parse` in this package or `util.Parse`. */
     private fn functionsOfFile(name: String, c: Expr.Call) -> List<Decl.Function> {
+        val owner = fileNamed(name)
+        if (owner == null) { return List.of() }
+        val declared = functionsNamed(functionsIn(owner.decls), c)
+        return if (owner === file) declared else declared |> filter { f -> !f.isPrivate }
+    }
+
+    private fn fileNamed(name: String) -> SourceFile? {
         val dot = name.lastIndexOf('.')
         val packageName = if (dot < 0) file.packageName else name.substring(0, dot)
         val className = name.substring(dot + 1)
         val ownPackage = if (packageName == null) file.packageName == null else packageName == file.packageName
         if (ownPackage && className == file.className) {
-            return functionsNamed(functionsIn(file.decls), c)
+            return file
         }
         for (sibling in siblings) {
             val theirs = sibling.packageName
             val same = if (packageName == null) theirs == null else packageName == theirs
             if (same && sibling.className == className) {
-                return functionsNamed(functionsIn(sibling.decls), c) |> filter { f -> !f.isPrivate }
+                return sibling
             }
         }
-        return List.of()
+        return null
     }
 
     /** A data class, class or interface of this file or of another file of the package. */
@@ -2358,17 +2368,45 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
      */
     private fn spreadArgument(c: Expr.Call) {
         val list = c.args.getLast()
-        val callees = callees(c)
+        val declared = c.target != null || c.safe || (currentMethods |> anyMatch { f -> f.name == c.name }) ||
+            (functionsIn(file.decls) |> anyMatch { f -> f.name == c.name })
+        val inherited: List<Decl.Function> = if (declared || currentSupertypes.isEmpty()) List.of()
+            else Implementations.overridable(file, siblings, currentSupertypes).methods |>
+                filter { m -> m.method.name == c.name } |> map { m -> m.method }
+        val local = declared || !inherited.isEmpty()
+        val build = if (inherited.isEmpty()) callees(c) else functionCallees(c, functionsNamed(inherited, c))
+        val library: List<JavaClasses.Signature> = if (local && !build.isEmpty()) List.of() else librarySignatures(c)
+        // A member, including an inherited Java method, hides static imports.
+        val callees: List<Callee> = if (local || library.isEmpty()) build else List.of()
+        val available = ArrayList<JavaClasses.Signature>(library)
+        var incomplete = false
+        if (!local && library.isEmpty()) {
+            for (owner in importedOwners(c)) {
+                if (fileNamed(owner) != null) { continue }
+                val methods = classes.importedSignatures(owner, c.name, file.packageName ?: "")
+                // An unresolved static import may supply overloads that the classpath does not expose.
+                if (methods.isEmpty()) { incomplete = true }
+                available.addAll(methods)
+            }
+        }
+        val signatures = available |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs && c.args.size() >= s.parameters.size() - 1) }
         val index = c.args.size() - 1
         val matching = callees |> filter { k -> k.vararg && k.params.size() - 1 == index }
         // An inaccessible primitive overload could pass one int[] to a public Object... method.
         // Leave an entirely private call to javac for its access diagnostic.
         val visible = matching |> filter { k -> !k.isPrivate || k.file == file }
         val fitting = if (visible.isEmpty()) matching else visible
-        val signatures = if (callees.isEmpty()) librarySignatures(c) else List.of()
         val javaFitting = signatures |> filter { s -> s.varargs && s.parameters.size() - 1 == index }
+        // A fixed method such as (String, Object[]) can make (Object, String...) ambiguous.
+        // With no fixed arguments there is no such trade-off. Keep choosing e.g. Integer[] for List<Int?>.
+        val uncertain = index > 0 && !fitting.isEmpty() && (incomplete ||
+            (signatures |> anyMatch { s -> !s.varargs && acceptsArray(s.parameters.getLast()) }))
+        val preferred = if (!uncertain && fitting.size() + javaFitting.size() > 1) spreadElement(c, fitting, javaFitting) else null
+        // Preserve the choice already possible within a single file when another import cannot be compared.
+        val selected = if (preferred == null && fitting.size() > 1 && (uncertain || !javaFitting.isEmpty()) &&
+                (index == 0 || (fitting |> allMatch { k -> k.file === fitting.getFirst().file }))) spreadElement(c, fitting, List.of())
+            else preferred
         if (!fitting.isEmpty()) {
-            val selected = if (fitting.size() > 1) buildSpreadElement(c, fitting) else null
             val callee = fitting.getFirst()
             val element = Decl.elementType(callee.params.getLast())
             spreads.put(list, if (selected != null) JAVA_PRIMITIVES.getOrDefault(selected, selected)
@@ -2376,7 +2414,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                 else if (!element.args.isEmpty() || callee.typeParams.contains(element.name)) ""
                 else witness(className(callee.file, element.name)))
         } else if (!javaFitting.isEmpty()) {
-            val name = javaSpreadElement(c, javaFitting)
+            val array = javaFitting.getFirst().parameters.getLast()
+            val name = selected ?: array.substring(0, array.length() - 2)
             val element = JAVA_PRIMITIVES.getOrDefault(name, "")
             if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
                 spreads.put(list, if (element.isEmpty()) witness(name) else element)
@@ -2396,23 +2435,18 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
     }
 
+    /** An array can also be passed as one object, including to an unbounded type variable. */
+    private fn acceptsArray(name: String) -> Boolean =
+        name.endsWith("[]") || name == "java.lang.Object" || name == "java.lang.Cloneable" ||
+            name == "java.io.Serializable" || (!name.contains(".") && !JAVA_PRIMITIVES.containsKey(name))
+
     /** Compare the declared prefixes before erasure. Different files may import different types by the same name. */
-    private fn buildSpreadElement(c: Expr.Call, fitting: List<Callee>) -> String? {
+    private fn spreadElement(c: Expr.Call, fitting: List<Callee>, javaFitting: List<JavaClasses.Signature>) -> String? {
         val element = spreadListElement(c.args.getLast())
         if (element == null) { return null }
-        val first = fitting.getFirst()
-        if (first.params.size() > 1 && (fitting |> anyMatch { k -> k.file !== first.file })) {
-            // Both import fn and import val become static imports. Another owner can contribute
-            // Java overloads that the functions of the build alone do not account for.
-            val known = fitting |> map { k ->
-                val pkg = k.file.packageName
-                return (if (pkg == null || pkg.isEmpty()) "" else pkg + ".") + k.file.className + "." + c.name }
-            if (file.imports |> anyMatch { i -> i.kind != Import.Kind.TYPE && i.simpleName() == c.name && !known.contains(i.name) }) {
-                return null
-            }
-        }
         val choices = ArrayList<SpreadOverload>()
         for (k in fitting) {
+            val first = fitting.getFirst()
             val param = Decl.elementType(k.params.getLast())
             if (!k.typeParams.isEmpty() || !param.args.isEmpty()) { return null }
             val name = if (!param.nullable && PRIMITIVE_ELEMENTS.contains(param.name)) param.name.toLowerCase(Locale.ROOT)
@@ -2429,7 +2463,13 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
                         else if (t.name == "Int") "java.lang.Integer" else "java.lang." + t.name)
                 } else if (t != null && original != null && sameType(t, k.file, original, first.file)) {
                     // Use one spelling for a shared type, such as String and java.lang.String.
-                    fixed.add(original.name)
+                    if (javaFitting.isEmpty()) {
+                        fixed.add(original.name)
+                    } else {
+                        val canonical = className(first.file, original.name)
+                        if (!original.args.isEmpty() || canonical == null || !simpleSpreadType(canonical)) { return null }
+                        fixed.add(canonical)
+                    }
                 } else {
                     return null
                 }
@@ -2437,25 +2477,19 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             }
             if (!element.nullable || param.nullable) { choices.add(SpreadOverload(fixed, name)) }
         }
-        return spreadOverload(c, element, choices)
-    }
-
-    private fn javaSpreadElement(c: Expr.Call, fitting: List<JavaClasses.Signature>) -> String {
-        val array = fitting.getFirst().parameters.getLast()
-        val first = array.substring(0, array.length() - 2)
-        if (fitting.size() == 1) { return first }
-        val element = spreadListElement(c.args.getLast())
-        if (element == null) { return first }
-        val choices = ArrayList<SpreadOverload>()
-        for (s in fitting) {
+        // Java signatures are erased. A matching nullable declaration of the build can safely
+        // receive nulls, while a narrower Java array might have non-null elements.
+        val nullable = if (element.nullable && !javaFitting.isEmpty()) spreadOverload(c, element, choices) else null
+        for (s in javaFitting) {
             val fixed = s.parameters.subList(0, s.parameters.size() - 1)
             val values = s.parameters.getLast()
             val name = values.substring(0, values.length() - 2)
             // Erased signatures can hide different type arguments, including on the fixed parameters.
-            if (!simpleSpreadType(name) || (fixed |> anyMatch { p -> !simpleSpreadType(p) })) { return first }
+            if (!simpleSpreadType(name) || (fixed |> anyMatch { p -> !simpleSpreadType(p) })) { return null }
             choices.add(SpreadOverload(fixed, name))
         }
-        return spreadOverload(c, element, choices) ?: first
+        if (nullable != null && (choices |> allMatch { k -> k.fixed.equals(choices.getFirst().fixed) })) { return nullable }
+        return spreadOverload(c, element, choices)
     }
 
     /**
@@ -2596,9 +2630,8 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         val own = !c.safe && (target == null || (target is Expr.Name && target.name == "this"))
         val typeName = if (target == null || c.safe) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
         val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
-        val found: List<JavaClasses.Signature> = if (own) inheritedSignatures(currentSupertypes, c.name, HashSet<String>())
+        return if (own) inheritedSignatures(currentSupertypes, c.name, HashSet<String>())
             else if (library == null) List.of() else classes.signatures(library.name, c.name, classReceiver(target) != null)
-        return found |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs && c.args.size() >= s.parameters.size() - 1) }
     }
 
     /** The methods of that name the Java supertypes give, also those of the supertypes of the types of the build among them. */
@@ -2617,7 +2650,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             } else if (found == null) {
                 val library = Libraries.classNamed(file, classes, t.name)
                 if (library != null) {
-                    result.addAll(classes.signatures(library.name, name))
+                    result.addAll(classes.inheritedSignatures(library.name, name, file.packageName ?: ""))
                 }
             }
         }
@@ -2831,7 +2864,11 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
             }
             return result
         }
-        return calledFunctions(c) |> map { f ->
+        return functionCallees(c, calledFunctions(c))
+    }
+
+    private fn functionCallees(c: Expr.Call, functions: List<Decl.Function>) -> List<Callee> {
+        return functions |> map { f ->
             Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of()), f.isPrivate) }
     }
 

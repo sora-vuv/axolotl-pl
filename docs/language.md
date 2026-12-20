@@ -1171,12 +1171,20 @@ The overloads can come from separate Axolotl files. For example, with `import fn
 fixed parameter types using each file's own imports, including inside type arguments. Two files may mean the
 same type by `String` and `java.lang.String`, but different types by `Date`.
 
+Java static imports also participate. For example, `import fn app.Words.select` can bring in a Java
+`select(String...)` alongside an Axolotl `select(vararg words: Object)`. With `words: List<String>`,
+`select(*words)` passes a `String[]` and calls the Java method. A static import of a field with
+`import val` can bring in methods too. Local and inherited methods can hide these imports.
+When an Axolotl overload with the same fixed parameters explicitly accepts null elements, the
+compiler can keep that overload for a nullable list element type. A Java signature alone does
+not tell the compiler which array elements admit null.
+
 Give the list an explicit type if the compiler cannot infer it. The compiler may lack the element type for an
 inherited method or a generic factory. The choice of array can still depend on the order of the methods when
 fixed parameters differ in other ways, a type is unknown or erased, or several matches are equally specific.
-For overloads with fixed parameters in separate files, another static import of that name can also prevent
-the comparison if its owner supplies no matching Axolotl declaration. This includes Java methods. A helper
-with a single signature can make the choice explicit.
+For overloads with fixed parameters in separate files, a static import from an unknown owner can prevent
+the comparison. A Java method that takes a plain array can also make a narrower array ambiguous.
+Qualify the call or use a helper with a single signature to make the choice explicit.
 
 ### Arrays and buffers
 

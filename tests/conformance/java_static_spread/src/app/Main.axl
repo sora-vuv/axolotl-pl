@@ -1,0 +1,11 @@
+package app
+
+import fn app.Words.select
+import java.util.List
+
+fn main() {
+    val words: List<String> = List.of("one", "two")
+    println(select(*words))
+    println(select("one", "two"))
+    println(Words.select(*words))
+}

@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- `select(*words)` can now use a statically imported Java varargs method, including alongside an Axolotl overload. A call could previously report AXL001 or choose the wider array. Recompiling can change which method runs. See [upgrading](docs/upgrading.md#generated-java-and-runtime).
+
 - Method references can now use the exceptions declared by their callback interface when the statically imported Java method has package access or is protected and the caller is in its declaring package. See [checked exceptions](docs/language.md#checked-exceptions).
 
 - Comparisons after a `map` keep the inferred numeric type, including nullable numbers. A filter could otherwise drop `-0.0` when looking for zero or match `NaN` with itself. See [upgrading](docs/upgrading.md#generated-java-and-runtime).

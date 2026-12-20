@@ -15,21 +15,28 @@ import org.junit.jupiter.api.io.TempDir;
 class JavacClassesTest {
 
     @Test
-    void importsStaticOverloadsVisibleFromEachPackage(@TempDir Path tmp) throws Exception {
+    void importsAndInheritsOverloadsVisibleFromEachPackage(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("sample"));
         Files.writeString(src.resolve("Api.java"), """
                 package sample;
-                interface Named { static void pick(double x) {} }
+                interface Named {
+                    static void pick(double x) {}
+                    default void pick(float... values) {}
+                }
                 class Base {
                     static void pick(String key, Object... values) {}
                     protected static void pick(boolean flag) {}
                     public static void pick(int... values) {}
+                    protected void pick(byte... values) {}
+                    void pick(short... values) {}
+                    public void pick(String... values) {}
                 }
                 public class Api extends Base implements Named {
                     public static void pick(int[] values) {}
                     public static void pick(long n) {}
                     private static void pick(char x) {}
-                    public void pick(String text) {}
+                    private void pick(double... values) {}
+                    public void pick(String[] values) {}
                 }
                 """);
         Files.writeString(Files.createDirectories(tmp.resolve("other")).resolve("Middle.java"),
@@ -50,6 +57,23 @@ class JavacClassesTest {
             assertFalse(throughOther.contains(local));
             assertTrue(throughOther.contains(flag));
             assertFalse(classes.signatures("sample.Api", "pick", true).contains(local));
+
+            var defaults = new JavaClasses.Signature(List.of("float[]"), true, true);
+            assertEquals(List.of(defaults), classes.inheritedSignatures("sample.Named", "pick", "other"));
+            var away = classes.inheritedSignatures("sample.Api", "pick", "other");
+            assertEquals(6, away.size());
+            assertTrue(away.containsAll(other));
+            assertTrue(away.containsAll(List.of(defaults, flag,
+                    new JavaClasses.Signature(List.of("byte[]"), true, true),
+                    new JavaClasses.Signature(List.of("java.lang.String[]"), false, true))));
+            var home = classes.inheritedSignatures("sample.Api", "pick", "sample");
+            assertEquals(8, home.size());
+            assertTrue(home.containsAll(away));
+            assertTrue(home.contains(local));
+            assertTrue(home.contains(new JavaClasses.Signature(List.of("short[]"), true, true)));
+            var back = classes.inheritedSignatures("sample.Leaf", "pick", "sample");
+            assertEquals(away.size(), back.size());
+            assertTrue(back.containsAll(away));
         }
     }
 

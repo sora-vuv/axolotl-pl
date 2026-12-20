@@ -141,6 +141,12 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     }
 
     @Override
+    public synchronized List<Signature> inheritedSignatures(String qualifiedName, String name, String packageName) {
+        String key = qualifiedName + "#" + name + "#inherit#" + packageName;
+        return signatures.computeIfAbsent(key, k -> readSignatures(qualifiedName, name, false, packageName));
+    }
+
+    @Override
     public synchronized String parameterType(String qualifiedName, String name, int arity, int index) {
         String key = qualifiedName + "#" + name + "#" + arity + "#" + index;
         if (!parameterTypes.containsKey(key)) {
@@ -345,12 +351,16 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
             if (packageName != null) {
                 // getAllMembers excludes overridden methods but can include hidden static declarations.
                 var methods = ElementFilter.methodsIn(elements.getAllMembers(type)).stream()
-                        .filter(m -> m.getSimpleName().contentEquals(name) && m.getModifiers().contains(Modifier.STATIC))
+                        .filter(m -> m.getSimpleName().contentEquals(name))
+                        .filter(m -> staticOnly ? m.getModifiers().contains(Modifier.STATIC) : inherited(type, m))
                         .toList();
                 return methods.stream()
-                        .filter(m -> m.getModifiers().contains(Modifier.PUBLIC) || (!m.getModifiers().contains(Modifier.PRIVATE)
-                                && elements.getPackageOf(m).getQualifiedName().contentEquals(packageName)))
-                        .filter(m -> m.getEnclosingElement() == type || methods.stream().noneMatch(other -> elements.hides(other, m)))
+                        .filter(m -> m.getModifiers().contains(Modifier.PUBLIC)
+                                || !staticOnly && m.getModifiers().contains(Modifier.PROTECTED)
+                                || !m.getModifiers().contains(Modifier.PRIVATE)
+                                && elements.getPackageOf(m).getQualifiedName().contentEquals(packageName))
+                        .filter(m -> !m.getModifiers().contains(Modifier.STATIC) || m.getEnclosingElement() == type
+                                || methods.stream().noneMatch(other -> elements.hides(other, m)))
                         .map(JavacClasses::signature).toList();
             }
             boolean constructors = name.equals("<init>");
@@ -370,6 +380,12 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         } finally {
             release();
         }
+    }
+
+    private static boolean inherited(TypeElement type, ExecutableElement method) {
+        // An interface contributes neither its static methods nor the members of Object javac lists for it.
+        return method.getEnclosingElement().getKind().isInterface()
+                ? !method.getModifiers().contains(Modifier.STATIC) : !type.getKind().isInterface();
     }
 
     private static Signature signature(ExecutableElement method) {

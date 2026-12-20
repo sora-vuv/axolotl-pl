@@ -144,9 +144,17 @@ public final class PsiJavaClasses implements JavaClasses {
     @Override
     public List<Signature> importedSignatures(String qualifiedName, String name, String packageName) {
         return answer(signatures, qualifiedName + "#" + name + "#import#" + packageName, qualifiedName,
-                cls -> members(cls, name).stream().filter(m -> importable(cls, m, packageName))
+                cls -> members(cls, name).stream().filter(m -> accessible(cls, m, packageName, true))
                         .map(PsiJavaClasses::signature).toList(),
                 jdk -> jdk.importedSignatures(qualifiedName, name, packageName));
+    }
+
+    @Override
+    public List<Signature> inheritedSignatures(String qualifiedName, String name, String packageName) {
+        return answer(signatures, qualifiedName + "#" + name + "#inherit#" + packageName, qualifiedName,
+                cls -> members(cls, name).stream().filter(m -> accessible(cls, m, packageName, false))
+                        .map(PsiJavaClasses::signature).toList(),
+                jdk -> jdk.inheritedSignatures(qualifiedName, name, packageName));
     }
 
     @Override
@@ -363,14 +371,16 @@ public final class PsiJavaClasses implements JavaClasses {
         return new Signature(parameters, method.isVarArgs(), !method.isConstructor() && PsiTypes.voidType().equals(method.getReturnType()));
     }
 
-    private static boolean importable(PsiClass cls, PsiMethod method, String packageName) {
-        if (!method.hasModifierProperty(PsiModifier.STATIC) || method.hasModifierProperty(PsiModifier.PRIVATE)) {
+    private static boolean accessible(PsiClass cls, PsiMethod method, String packageName, boolean staticOnly) {
+        PsiClass owner = method.getContainingClass();
+        if (staticOnly) {
+            if (!method.hasModifierProperty(PsiModifier.STATIC) || method.hasModifierProperty(PsiModifier.PRIVATE)) { return false; }
+        } else if (!inherited(method) || cls.isInterface() && owner != null && !owner.isInterface()) {
             return false;
         }
-        if (method.hasModifierProperty(PsiModifier.PUBLIC)) {
+        if (method.hasModifierProperty(PsiModifier.PUBLIC) || !staticOnly && method.hasModifierProperty(PsiModifier.PROTECTED)) {
             return true;
         }
-        PsiClass owner = method.getContainingClass();
         if (owner == null || !packageName.equals(PsiUtil.getPackageName(owner))) {
             return false;
         }

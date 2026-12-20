@@ -1,0 +1,34 @@
+package app
+
+import fn app.Broad.select
+import fn app.Exact.select
+import fn app.Foreign.select
+import fn app.Broad.mark
+import fn app.Exact.mark
+import val app.Foreign.mark
+import fn app.Broad.pick
+import fn app.Exact.pick
+import fn app.Foreign.pick
+import fn app.Broad.store
+import fn app.Exact.store
+import fn app.Foreign.store
+import fn app.Broad.count
+import fn app.Exact.count
+import fn app.Foreign.count
+import fn app.Broad.label
+import fn app.Foreign.label
+import java.util.Collections
+import java.util.List
+
+fn main() {
+    val tags: List<String> = List.of("one", "two")
+    // A String[] would make (String, Object...) and (Object, String...) incomparable.
+    println(select("fn", *tags))
+    // A static import of a field also brings in a method of the same name.
+    println(mark(mark, *tags))
+    println(pick("same", *tags))
+    println(store("array", *tags))
+    val values: List<Int?> = Collections.singletonList(null)
+    println(count(*values))
+    println(label("same file", *values))
+}

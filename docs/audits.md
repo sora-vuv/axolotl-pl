@@ -6971,3 +6971,67 @@ read, with no added throws clause. Gradle regenerated and
 verified the bootstrap. All 147 compiler tests, 45 targeted
 conformance cases, 29 javac tests, 85 IntelliJ tests and
 the strict documentation build passed.
+
+The full Gradle check of the round 197 commit `7f84aecb`
+finished in 23 minutes 20 seconds. The XML reports show
+5,963 tests passed and 76 skipped, all skips in the library
+ports. The Maven plugin passed 27 tests and all 14 Invoker
+projects. The application generated from the archetype passed
+its test. These counts precede rounds 198 and later.
+
+## Round 201: spreading a list into a statically imported Java method
+
+A program that imported both an Axolotl `select(Object...)`
+and a Java `select(String...)` printed `objects 2` for a list
+of words. The same two words passed separately, or the same
+list passed to `Words.select`, printed `strings 2`. With only
+the Java import the spread gave AXL001.
+
+The checker now includes Java methods available through
+`import fn` and `import val` in the comparison used to select
+an array. It uses the declaring file's names and compares
+fixed numeric parameters too. Members of the receiver can
+hide static imports, including inherited interface methods
+and Java methods with protected or package access. The
+three class models now expose inherited signatures separately
+from those available through a static import. An older
+implementation of `JavaClasses` can still supply its ordinary
+signatures by default.
+
+Java signatures here are erased. With a nullable element
+and the same fixed parameters, an Axolotl declaration that
+explicitly accepts nulls can keep the call. Unknown imports,
+plain arrays and incomparable fixed arguments can prevent
+narrowing. The checker does not attempt full Java overload
+resolution. The upgrade guide notes that recompiling a spread
+can change which implementation runs.
+
+Claude Code was unavailable. Independent direct reviews by
+Astra led to two revisions. The first attempt passed a
+`String[]` to an inherited Java method that wrote an integer,
+giving `ArrayStoreException` in two programs. An unrelated
+array overload could also make a nullable integer list select
+a primitive array and fail with AXL102. A suspected new
+ambiguity for `Object`, `Serializable` and `Cloneable` was
+already present in the baseline.
+
+The second review found that overloads in one file still
+needed their previous choice with a fixed argument. A default
+method of an Axolotl interface counted one `int[]` instead
+of two numbers. Reflection also lost a public varargs method
+behind a visibility bridge. The five programs now match
+commit `605eee2e`. A visibility bridge preserves the
+method and a bridge for a specialized
+parameter hides the erased varargs declaration. Astra
+approved the third version.
+
+All three calls printed `strings 2`. In each case `javap`
+showed the descriptor for `String[]`. The Java-only import
+worked too. The fixtures also check a writable `CharSequence[]`,
+the exact integer 16,777,217, an empty list, a nullable
+element, a field import and package access.
+
+Gradle regenerated and verified the bootstrap. All 149
+compiler tests, 105 targeted conformance cases, 29 javac
+tests, 85 IntelliJ tests and the strict documentation build
+passed.

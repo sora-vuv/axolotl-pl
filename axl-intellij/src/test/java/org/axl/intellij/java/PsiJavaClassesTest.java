@@ -608,14 +608,23 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of("x"), PsiJavaClasses.of(file).overridable("par.Dot").stream().map(JavaClasses.OverridableMethod::name).toList());
     }
 
-    public void testImportsStaticOverloadsVisibleFromEachPackage() {
-        myFixture.addClass("package sample; public interface Named { static void pick(double x) {} }");
+    public void testImportsAndInheritsOverloadsVisibleFromEachPackage() {
+        myFixture.addClass("""
+                package sample;
+                public interface Named {
+                    static void pick(double x) {}
+                    default void pick(float... values) {}
+                }
+                """);
         myFixture.addClass("""
                 package sample;
                 public class Base {
                     static void pick(String key, Object... values) {}
                     protected static void pick(boolean flag) {}
                     public static void pick(int... values) {}
+                    protected void pick(byte... values) {}
+                    void pick(short... values) {}
+                    public void pick(String... values) {}
                 }
                 """);
         myFixture.addClass("""
@@ -624,7 +633,8 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
                     public static void pick(int[] values) {}
                     public static void pick(long n) {}
                     private static void pick(char x) {}
-                    public void pick(String text) {}
+                    private void pick(double... values) {}
+                    public void pick(String[] values) {}
                 }
                 """);
         myFixture.addClass("package other; public class Middle extends sample.Api {}");
@@ -645,6 +655,23 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertFalse(throughOther.contains(local));
         assertTrue(throughOther.contains(flag));
         assertFalse(classes.signatures("sample.Api", "pick", true).contains(local));
+
+        var defaults = new JavaClasses.Signature(List.of("float[]"), true, true);
+        assertEquals(List.of(defaults), classes.inheritedSignatures("sample.Named", "pick", "other"));
+        var away = classes.inheritedSignatures("sample.Api", "pick", "other");
+        assertEquals(6, away.size());
+        assertTrue(away.containsAll(other));
+        assertTrue(away.containsAll(List.of(defaults, flag,
+                new JavaClasses.Signature(List.of("byte[]"), true, true),
+                new JavaClasses.Signature(List.of("java.lang.String[]"), false, true))));
+        var home = classes.inheritedSignatures("sample.Api", "pick", "sample");
+        assertEquals(8, home.size());
+        assertTrue(home.containsAll(away));
+        assertTrue(home.contains(local));
+        assertTrue(home.contains(new JavaClasses.Signature(List.of("short[]"), true, true)));
+        var back = classes.inheritedSignatures("sample.Leaf", "pick", "sample");
+        assertEquals(away.size(), back.size());
+        assertTrue(back.containsAll(away));
     }
 
     public void testReadsTheMethodsAClassHasAsJavacDoes() {
