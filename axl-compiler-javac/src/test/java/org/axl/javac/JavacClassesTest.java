@@ -15,6 +15,45 @@ import org.junit.jupiter.api.io.TempDir;
 class JavacClassesTest {
 
     @Test
+    void importsStaticOverloadsVisibleFromEachPackage(@TempDir Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("sample"));
+        Files.writeString(src.resolve("Api.java"), """
+                package sample;
+                interface Named { static void pick(double x) {} }
+                class Base {
+                    static void pick(String key, Object... values) {}
+                    protected static void pick(boolean flag) {}
+                    public static void pick(int... values) {}
+                }
+                public class Api extends Base implements Named {
+                    public static void pick(int[] values) {}
+                    public static void pick(long n) {}
+                    private static void pick(char x) {}
+                    public void pick(String text) {}
+                }
+                """);
+        Files.writeString(Files.createDirectories(tmp.resolve("other")).resolve("Middle.java"),
+                "package other; public class Middle extends sample.Api {}");
+        Files.writeString(src.resolve("Leaf.java"), "package sample; public class Leaf extends other.Middle {}");
+        try (var classes = new JavacClasses(List.of(), List.of(tmp))) {
+            var local = new JavaClasses.Signature(List.of("java.lang.String", "java.lang.Object[]"), true, true);
+            var flag = new JavaClasses.Signature(List.of("boolean"), false, true);
+            var same = classes.importedSignatures("sample.Api", "pick", "sample");
+            assertEquals(4, same.size());
+            assertTrue(same.contains(local));
+            assertTrue(same.contains(flag));
+            var other = classes.importedSignatures("sample.Api", "pick", "other");
+            assertEquals(2, other.size());
+            assertTrue(other.contains(new JavaClasses.Signature(List.of("int[]"), false, true)));
+            assertTrue(other.contains(new JavaClasses.Signature(List.of("long"), false, true)));
+            var throughOther = classes.importedSignatures("sample.Leaf", "pick", "sample");
+            assertFalse(throughOther.contains(local));
+            assertTrue(throughOther.contains(flag));
+            assertFalse(classes.signatures("sample.Api", "pick", true).contains(local));
+        }
+    }
+
+    @Test
     void readsOnlyDeclaredPublicFields(@TempDir Path tmp) throws Exception {
         Path src = Files.createDirectories(tmp.resolve("sample"));
         Files.writeString(src.resolve("Api.java"), """

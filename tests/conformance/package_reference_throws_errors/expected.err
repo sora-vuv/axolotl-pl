@@ -1,0 +1,1 @@
+AXL100 app/Reject.axl:6:77: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`, or annotate the function with `@Throws(IOException.class)` to declare it

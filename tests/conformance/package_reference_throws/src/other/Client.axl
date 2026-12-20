@@ -1,0 +1,9 @@
+package other
+
+import fn app.Rows.start
+import java.io.StringReader
+
+private fn initial(input: StringReader) -> String = Character.toString(input.read())
+
+// Neither of the non-public overloads can be imported here.
+fn text(line: String) -> String = start(line, Client::initial)

@@ -33,6 +33,37 @@ class ReflectedClassesTest {
 
     private final JavaClasses classes = ReflectedClasses.JDK;
 
+    public interface Named { static void pick(double x) {} }
+
+    public static class Base {
+        static void pick(String key, Object... values) {}
+        protected static void pick(boolean flag) {}
+        public static void pick(int... values) {}
+    }
+
+    public static final class Api extends Base implements Named {
+        static { if (true) { throw new AssertionError("metadata must not initialize a class"); } }
+        public static void pick(int[] values) {}
+        public static void pick(long n) {}
+        private static void pick(char x) {}
+        public void pick(String text) {}
+    }
+
+    @Test
+    void importsStaticOverloadsVisibleFromEachPackage() {
+        String owner = Api.class.getCanonicalName();
+        var local = new JavaClasses.Signature(List.of("java.lang.String", "java.lang.Object[]"), true, true);
+        var same = classes.importedSignatures(owner, "pick", Api.class.getPackageName());
+        assertEquals(4, same.size());
+        assertTrue(same.contains(local));
+        assertTrue(same.contains(new JavaClasses.Signature(List.of("boolean"), false, true)));
+        var other = classes.importedSignatures(owner, "pick", "other");
+        assertEquals(2, other.size());
+        assertTrue(other.contains(new JavaClasses.Signature(List.of("int[]"), false, true)));
+        assertTrue(other.contains(new JavaClasses.Signature(List.of("long"), false, true)));
+        assertFalse(classes.signatures(owner, "pick", true).contains(local));
+    }
+
     @FunctionalInterface
     public interface Confirmed { String apply(String value); default int size() { return 1; } }
 

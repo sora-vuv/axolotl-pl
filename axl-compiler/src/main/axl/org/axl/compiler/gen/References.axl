@@ -396,7 +396,9 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
         for (name in owners) {
             val library = Libraries.classNamed(file, classes, name)
             if (library == null) { return List.of() }
-            for (signature in classes.signatures(library.name, slot.method, owner == null)) {
+            val signatures = if (owner == null) classes.importedSignatures(library.name, slot.method, file.packageName ?: "")
+                else classes.signatures(library.name, slot.method)
+            for (signature in signatures) {
                 val parameters = signature.parameters
                 val fixed = if (signature.varargs()) parameters.size() - 1 else parameters.size()
                 if (slot.args.size() < fixed || (!signature.varargs() && slot.args.size() != fixed)) { continue }

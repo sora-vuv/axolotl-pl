@@ -31,6 +31,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.JavaCompiler;
@@ -128,9 +129,15 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     public synchronized List<Signature> signatures(String qualifiedName, String name, boolean staticOnly) {
         String key = qualifiedName + "#" + name + (staticOnly ? "#static" : "");
         if (!signatures.containsKey(key)) {
-            signatures.put(key, readSignatures(qualifiedName, name, staticOnly));
+            signatures.put(key, readSignatures(qualifiedName, name, staticOnly, null));
         }
         return signatures.get(key);
+    }
+
+    @Override
+    public synchronized List<Signature> importedSignatures(String qualifiedName, String name, String packageName) {
+        String key = qualifiedName + "#" + name + "#import#" + packageName;
+        return signatures.computeIfAbsent(key, k -> readSignatures(qualifiedName, name, true, packageName));
     }
 
     @Override
@@ -329,11 +336,22 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         }
     }
 
-    private List<Signature> readSignatures(String qualifiedName, String name, boolean staticOnly) {
+    private List<Signature> readSignatures(String qualifiedName, String name, boolean staticOnly, String packageName) {
         try {
             TypeElement type = typeNamed(qualifiedName);
             if (type == null) {
                 return List.of();
+            }
+            if (packageName != null) {
+                // getAllMembers excludes overridden methods but can include hidden static declarations.
+                var methods = ElementFilter.methodsIn(elements.getAllMembers(type)).stream()
+                        .filter(m -> m.getSimpleName().contentEquals(name) && m.getModifiers().contains(Modifier.STATIC))
+                        .toList();
+                return methods.stream()
+                        .filter(m -> m.getModifiers().contains(Modifier.PUBLIC) || (!m.getModifiers().contains(Modifier.PRIVATE)
+                                && elements.getPackageOf(m).getQualifiedName().contentEquals(packageName)))
+                        .filter(m -> m.getEnclosingElement() == type || methods.stream().noneMatch(other -> elements.hides(other, m)))
+                        .map(JavacClasses::signature).toList();
             }
             boolean constructors = name.equals("<init>");
             List<? extends Element> members = constructors ? type.getEnclosedElements() : elements.getAllMembers(type);
@@ -343,9 +361,7 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
                         && (!staticOnly || member.getModifiers().contains(Modifier.STATIC))
                         && (constructors ? member.getKind() == ElementKind.CONSTRUCTOR
                                 : member.getKind() == ElementKind.METHOD && member.getSimpleName().contentEquals(name))) {
-                    List<String> parameters = executable.getParameters().stream().map(p -> erased(p.asType())).toList();
-                    found.add(new Signature(parameters, executable.isVarArgs(),
-                            !constructors && executable.getReturnType().getKind() == TypeKind.VOID));
+                    found.add(signature(executable));
                 }
             }
             return found;
@@ -354,6 +370,12 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
         } finally {
             release();
         }
+    }
+
+    private static Signature signature(ExecutableElement method) {
+        List<String> parameters = method.getParameters().stream().map(p -> erased(p.asType())).toList();
+        return new Signature(parameters, method.isVarArgs(),
+                method.getKind() == ElementKind.METHOD && method.getReturnType().getKind() == TypeKind.VOID);
     }
 
     private String readParameterType(String qualifiedName, String name, int arity, int index) {

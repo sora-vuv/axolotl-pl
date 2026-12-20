@@ -6940,3 +6940,34 @@ matched and Gradle regenerated and verified the bootstrap.
 All 146 compiler tests, 138 targeted conformance cases, 40
 runtime tests, 22 javac tests and the strict documentation
 build passed.
+
+## Round 200: package access on a static import
+
+A Java library in the same package used a package-private
+method to read a row. Passing `Main::letter` to it gave AXL100
+in the body of `letter`, even though the callback allowed
+`IOException`. Conversely, skipping a protected overload that
+accepted a plain `Function` let the compiler add an unwarranted
+`throws` and report the error at the reference.
+
+The callback lookup now asks for the static methods available
+from the importing package. The javac, reflection and IntelliJ
+models check visibility in the declaring package, hidden
+signatures and package access along the superclass chain.
+A static method on an interface is available on the interface
+itself. Other implementations of `JavaClasses` keep their
+existing static lookup by default. Java still checks access
+to the types and modules involved.
+
+Claude Code was unavailable. An independent Astra agent
+reviewed the change directly and found no blocking issue.
+We clarified which method's declaring package matters in
+the changelog.
+
+With Java source and with a separate JAR, the example printed
+`a`, `b` and `d`. A client in another package saw only the
+public overload. The negative example gave AXL100 at the
+read, with no added throws clause. Gradle regenerated and
+verified the bootstrap. All 147 compiler tests, 45 targeted
+conformance cases, 29 javac tests, 85 IntelliJ tests and
+the strict documentation build passed.

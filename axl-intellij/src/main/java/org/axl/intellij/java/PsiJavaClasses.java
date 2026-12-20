@@ -44,9 +44,11 @@ import com.intellij.psi.util.InheritanceUtil;
 import com.intellij.psi.util.MethodSignatureUtil;
 import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.psi.util.PsiUtil;
 import com.intellij.psi.util.TypeConversionUtil;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -137,6 +139,14 @@ public final class PsiJavaClasses implements JavaClasses {
     public List<Signature> signatures(String qualifiedName, String name, boolean staticOnly) {
         return answer(signatures, qualifiedName + "#" + name + (staticOnly ? "#static" : ""), qualifiedName,
                 cls -> signaturesOf(cls, name, staticOnly), jdk -> jdk.signatures(qualifiedName, name, staticOnly));
+    }
+
+    @Override
+    public List<Signature> importedSignatures(String qualifiedName, String name, String packageName) {
+        return answer(signatures, qualifiedName + "#" + name + "#import#" + packageName, qualifiedName,
+                cls -> members(cls, name).stream().filter(m -> importable(cls, m, packageName))
+                        .map(PsiJavaClasses::signature).toList(),
+                jdk -> jdk.importedSignatures(qualifiedName, name, packageName));
     }
 
     @Override
@@ -341,12 +351,39 @@ public final class PsiJavaClasses implements JavaClasses {
         }
         for (PsiMethod method : constructors ? Arrays.asList(cls.getConstructors()) : members(cls, name)) {
             if (method.hasModifierProperty(PsiModifier.PUBLIC) && (!staticOnly || method.hasModifierProperty(PsiModifier.STATIC))) {
-                List<String> parameters = Arrays.stream(method.getParameterList().getParameters())
-                        .map(p -> erased(p.getType(), method)).toList();
-                found.add(new Signature(parameters, method.isVarArgs(), !constructors && PsiTypes.voidType().equals(method.getReturnType())));
+                found.add(signature(method));
             }
         }
         return found;
+    }
+
+    private static Signature signature(PsiMethod method) {
+        List<String> parameters = Arrays.stream(method.getParameterList().getParameters())
+                .map(p -> erased(p.getType(), method)).toList();
+        return new Signature(parameters, method.isVarArgs(), !method.isConstructor() && PsiTypes.voidType().equals(method.getReturnType()));
+    }
+
+    private static boolean importable(PsiClass cls, PsiMethod method, String packageName) {
+        if (!method.hasModifierProperty(PsiModifier.STATIC) || method.hasModifierProperty(PsiModifier.PRIVATE)) {
+            return false;
+        }
+        if (method.hasModifierProperty(PsiModifier.PUBLIC)) {
+            return true;
+        }
+        PsiClass owner = method.getContainingClass();
+        if (owner == null || !packageName.equals(PsiUtil.getPackageName(owner))) {
+            return false;
+        }
+        if (method.hasModifierProperty(PsiModifier.PROTECTED) || owner == cls) {
+            return true;
+        }
+        // Package-private methods are lost at the first subclass in another package.
+        Set<PsiClass> seen = new HashSet<>();
+        for (PsiClass type = cls; type != null && seen.add(type); type = type.getSuperClass()) {
+            if (type == owner) { return true; }
+            if (!packageName.equals(PsiUtil.getPackageName(type))) { return false; }
+        }
+        return false;
     }
 
     /**

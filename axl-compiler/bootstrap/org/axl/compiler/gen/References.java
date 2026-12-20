@@ -421,7 +421,9 @@ import org.axl.compiler.check.TypeInference;
             if (library == null) {
                 return List.of();
             }
-            for (final var signature : classes.signatures(library.name(), slot.method(), owner == null)) {
+            final var signatures = (owner == null ? classes.importedSignatures(library.name(), slot.method(), Nulls.<String>or(file.packageName(), () -> "")) :
+                    classes.signatures(library.name(), slot.method()));
+            for (final var signature : signatures) {
                 final var parameters = signature.parameters();
                 final var fixed = (signature.varargs() ? parameters.size() - 1 : parameters.size());
                 if (slot.args().size() < fixed || (!signature.varargs() && slot.args().size() != fixed)) {

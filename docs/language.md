@@ -929,7 +929,8 @@ Five places may let a checked exception through, because a Java signature declar
   written type, the result type of a function, the parameter of a Java method or constructor of a class it knows
   (also of an `import fn`), or of a local created by a constructor or static factory.
   For a call such as `first("abc", Main::letter)`, all static imports of `first` count, including an
-  `import val` that also imports methods. A reference can also be one of the method's varargs.
+  `import val` that also imports methods. Java methods with package access and `protected` methods
+  participate when the caller is in the declaring package. A reference can also be one of the method's varargs.
   The string rules out an overload taking a number. When a name or
   call takes its place, the compiler allows only exceptions common to the remaining callback interfaces.
   Qualify the call as `Rows.first(text, Main::letter)` to select a single owner. A chain such as

@@ -125,6 +125,15 @@ public interface JavaClasses {
     }
 
     /**
+     * The static methods of that name available to a static import from {@code packageName}
+     * (empty for the unnamed package). A model with package information includes accessible
+     * package-private and protected overloads. The owner can itself be a nested class.
+     */
+    default List<Signature> importedSignatures(String qualifiedName, String name, String packageName) {
+        return signatures(qualifiedName, name, true);
+    }
+
+    /**
      * The fully qualified Java type of the parameter at index of a single method with that name
      * and arity, for an assignment that needs the invocation's target type. Null if the method
      * or an accessible concrete parameter type cannot be established.

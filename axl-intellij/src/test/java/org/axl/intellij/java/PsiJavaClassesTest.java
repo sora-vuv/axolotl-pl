@@ -608,6 +608,45 @@ public class PsiJavaClassesTest extends LightJavaCodeInsightFixtureTestCase {
         assertEquals(List.of("x"), PsiJavaClasses.of(file).overridable("par.Dot").stream().map(JavaClasses.OverridableMethod::name).toList());
     }
 
+    public void testImportsStaticOverloadsVisibleFromEachPackage() {
+        myFixture.addClass("package sample; public interface Named { static void pick(double x) {} }");
+        myFixture.addClass("""
+                package sample;
+                public class Base {
+                    static void pick(String key, Object... values) {}
+                    protected static void pick(boolean flag) {}
+                    public static void pick(int... values) {}
+                }
+                """);
+        myFixture.addClass("""
+                package sample;
+                public class Api extends Base implements Named {
+                    public static void pick(int[] values) {}
+                    public static void pick(long n) {}
+                    private static void pick(char x) {}
+                    public void pick(String text) {}
+                }
+                """);
+        myFixture.addClass("package other; public class Middle extends sample.Api {}");
+        myFixture.addClass("package sample; public class Leaf extends other.Middle {}");
+        AxlFile file = (AxlFile) myFixture.addFileToProject("app/Main.axl", "package app\n");
+        JavaClasses classes = PsiJavaClasses.of(file);
+        var local = new JavaClasses.Signature(List.of("java.lang.String", "java.lang.Object[]"), true, true);
+        var flag = new JavaClasses.Signature(List.of("boolean"), false, true);
+        var same = classes.importedSignatures("sample.Api", "pick", "sample");
+        assertEquals(4, same.size());
+        assertTrue(same.contains(local));
+        assertTrue(same.contains(flag));
+        var other = classes.importedSignatures("sample.Api", "pick", "other");
+        assertEquals(2, other.size());
+        assertTrue(other.contains(new JavaClasses.Signature(List.of("int[]"), false, true)));
+        assertTrue(other.contains(new JavaClasses.Signature(List.of("long"), false, true)));
+        var throughOther = classes.importedSignatures("sample.Leaf", "pick", "sample");
+        assertFalse(throughOther.contains(local));
+        assertTrue(throughOther.contains(flag));
+        assertFalse(classes.signatures("sample.Api", "pick", true).contains(local));
+    }
+
     public void testReadsTheMethodsAClassHasAsJavacDoes() {
         addStreamTypes();
         myFixture.addClass("package par; public interface Make { static Make none() { return null; } void run(); }");

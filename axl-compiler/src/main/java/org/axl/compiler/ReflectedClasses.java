@@ -140,17 +140,50 @@ public final class ReflectedClasses implements JavaClasses {
                 }
             }
             for (Executable executable : executables) {
-                List<String> parameters = new ArrayList<>();
-                for (Type parameter : executable.getGenericParameterTypes()) {
-                    parameters.add(erased(parameter));
-                }
-                signatures.add(new Signature(parameters, executable.isVarArgs(),
-                        executable instanceof Method method && method.getReturnType() == void.class));
+                signatures.add(signature(executable));
             }
         } catch (LinkageError | TypeNotPresentException | java.lang.reflect.MalformedParameterizedTypeException e) {
             return new ArrayList<>();
         }
         return signatures;
+    }
+
+    @Override
+    public List<Signature> importedSignatures(String qualifiedName, String name, String packageName) {
+        List<Signature> found = new ArrayList<>();
+        Set<List<Class<?>>> seen = new HashSet<>();
+        try {
+            // Static methods of superinterfaces are never inherited. A package-private method
+            // stops being inherited at the first subclass in another package.
+            boolean samePath = true;
+            for (Class<?> type = load(qualifiedName); type != null; type = type.getSuperclass()) {
+                boolean samePackage = type.getPackageName().equals(packageName);
+                samePath &= samePackage;
+                for (Method method : type.getDeclaredMethods()) {
+                    int flags = method.getModifiers();
+                    if (!method.getName().equals(name) || !Modifier.isStatic(flags) || Modifier.isPrivate(flags)
+                            || method.isSynthetic()) {
+                        continue;
+                    }
+                    if (!Modifier.isPublic(flags) && !Modifier.isProtected(flags) && !samePath) {
+                        continue;
+                    }
+                    // A nearer declaration can hide a method even when the caller cannot import it.
+                    if (seen.add(List.of(method.getParameterTypes())) && (Modifier.isPublic(flags) || samePackage)) {
+                        found.add(signature(method));
+                    }
+                }
+            }
+        } catch (LinkageError | TypeNotPresentException | java.lang.reflect.MalformedParameterizedTypeException e) {
+            return List.of();
+        }
+        return found;
+    }
+
+    private static Signature signature(Executable executable) {
+        List<String> parameters = Arrays.stream(executable.getGenericParameterTypes()).map(ReflectedClasses::erased).toList();
+        return new Signature(parameters, executable.isVarArgs(),
+                executable instanceof Method method && method.getReturnType() == void.class);
     }
 
     /**
