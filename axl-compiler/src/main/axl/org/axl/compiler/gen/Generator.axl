@@ -6500,7 +6500,8 @@ class Generator(
         var index = 0
         // The type of the elements, as far as the source and the `map` stages tell.
         var element = elementTypeOf(sourceType)
-        // The type the last `map` lambda gives, when its one expression tells it; what a `sum` reads when `element` does not.
+        // The type the last `map` gives, for later lambdas as well as `sum`. Losing the type of a mapped
+        // `Double?` would compare boxed objects after `map` and numbers before it.
         var mapped: TypeRef? = null
         var primitiveMapping: String? = null
         // The type the lambdas read the elements as, which a `filter { it is Circle }` narrows.
@@ -6525,7 +6526,7 @@ class Generator(
             val readLater = later |> anyMatch { s -> !ORDER_STAGES.contains(s.name) }
             val written = if (mapsLater || (stage.name == "map" && (readLater || !whole))) null else elementTypeOf(target)
             val shown = if (stage.name == "sum") element ?: mapped else element
-            val mapType = if (stage.name == "map") analysis.mapResultTypes.get(stage) ?: mappedType(stage, single, read ?: mapped) else null
+            val mapType = if (stage.name == "map") analysis.mapResultTypes.get(stage) ?: mappedType(stage, single, read) else null
             // Keep an arithmetic tail of maps on primitives until sum. A later lambda that uses an
             // element as an object, or any other stage, keeps the reference stream before it.
             val primitiveMap = if (!expressionBody || mapType == null || mapType.nullable ||
@@ -6546,7 +6547,7 @@ class Generator(
             if (MAPPING_STAGES.contains(stage.name)) {
                 element = analysis.mapResultTypes.get(stage)
                 mapped = element ?: mapType
-                read = element
+                read = mapped
             } else {
                 read = keptElement(stage, element, written) ?: read
             }
@@ -6694,18 +6695,19 @@ class Generator(
     private fn mappedType(stage: Expr.Stage, body: Expr?, read: TypeRef?) -> TypeRef? {
         val lambda = stage.lambda
         val names = if (lambda == null) List.of() else stageParams(stage, lambda)
-        if (stage.name != "map" || body == null || names.size() != 1 || read == null) {
+        if (stage.name != "map" || body == null || names.size() != 1) {
             return null
         }
+        // A mapper can explicitly read a wider type, as in `map { x: Object? -> x }` over doubles.
+        val written = if (lambda == null || lambda.params.isEmpty()) null else lambda.params.getFirst().type
+        val input = written ?: read
+        if (input == null) { return null }
         val name = names.getFirst()
-        val outer = elementTypes.get(name)
-        elementTypes.put(name, read)
+        // The mapper's parameter hides a field even after lambdaCode has restored the outer scope.
+        val hadLocal = localTypes.containsKey(name)
+        val outer = localTypes.put(name, input)
         val type = receiverType(body)
-        if (outer == null) {
-            elementTypes.remove(name)
-        } else {
-            elementTypes.put(name, outer)
-        }
+        if (hadLocal) { localTypes.put(name, outer) } else { localTypes.remove(name) }
         return type
     }
 

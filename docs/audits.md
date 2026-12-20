@@ -6905,3 +6905,38 @@ and verified the bootstrap. All 146 compiler tests passed.
 The 216 targeted conformance cases included 86 programs using
 safe calls. All passed, as did 21 SMAP tests, 14 javac tests
 and the strict documentation build.
+
+## Round 199: numeric comparisons after a map
+
+A sales report filtered lines by their tax rate. Moving the field
+read from `filter { it.tax == rate }` into `map { it.tax }`
+changed the count for negative zero and for NaN. Even an identity
+map changed the answer. In a comparison of nullable discounts,
+taxes and amounts, 18 of 48 answers differed from Java using
+unboxed numbers. Comparisons against numeric literals also
+produced two false AXL102 diagnostics.
+
+The generator already inferred the result of a one-expression
+mapper for `sum`. It now makes that type available to the next
+lambda. A mapper that declares a wider parameter, for example
+`map { x: Object? -> x }`, keeps object equality. A written type
+can also supply information missing after a `flatMap`. When the
+compiler knows neither the source element type nor the mapper
+parameter type, a later comparison may still need an annotation.
+
+Claude Code was unavailable. In a direct review Astra found a
+field that hid a lambda parameter during inference. A mapper
+parameter called `rate` and the implicit `it` both reproduced
+the problem. The generator now binds the parameter as a local
+while inferring the body type and restores the previous binding.
+The test checks comparisons in the pipeline and reads both
+fields afterwards. Astra approved the revision.
+
+With and without NullAway all 48 answers matched. Six comparisons
+using wider types kept their previous results. Twelve unsafe
+dereferences still gave AXL102 in each mode. Both comparisons
+with literals compiled and ran. The 30-line conformance output
+matched and Gradle regenerated and verified the bootstrap.
+All 146 compiler tests, 138 targeted conformance cases, 40
+runtime tests, 22 javac tests and the strict documentation
+build passed.

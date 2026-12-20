@@ -287,6 +287,10 @@ They call `equals`, null-safe, except on numbers, booleans and characters that c
 without `?`, `NaN` differs from itself and `0.0` equals `-0.0`. The compiler reads the types of public Java fields
 declared directly on a known class, such as `Double.NaN`. For an inherited field or a field declared with a
 type parameter, assign the value to a typed local first to make the comparison numeric.
+The type of a single expression in `map` can also tell a later stage how to compare values.
+For a `Double?` field, `sales |> map { it.discount } |> filter { it == 0.0 }` keeps both signs of zero.
+If the input type is unknown, for example after `flatMap`, write it in the mapper
+as `map { sale: Sale -> sale.discount }` or in the filter as `filter { d: Double? -> d == 0.0 }`.
 Two nulls are equal. A value typed as `Object` still uses `equals`. A plain number next to a `Long?`, `Float?`
 or `Double?` takes its type (`l == 3`). `===` and `!==` test
 whether two references are the same object, which sentinels need; in `fn equals` write `this === other`, since

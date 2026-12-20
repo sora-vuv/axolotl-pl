@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- Comparisons after a `map` keep the inferred numeric type, including nullable numbers. A filter could otherwise drop `-0.0` when looking for zero or match `NaN` with itself. See [upgrading](docs/upgrading.md#generated-java-and-runtime).
+
 - A `use` handler such as `else e -> println(try report(e))` now returns an `Err` without crashing the compiler. Calls in statement forms of `use` and `attempt` also support parentheses, safe calls and mutable locals in the fallback of `?:`. The usual unused result check now applies to these safe calls. See [resources](docs/language.md#resources-with-use) and [upgrading](docs/upgrading.md#generated-java-and-runtime).
 
 - The compiler considers every static import when inferring checked exceptions for a method reference such as `first("abc", Main::letter)`. Reordering imports could cause a spurious AXL100. Recompile callers and see [upgrading](docs/upgrading.md#generated-java-and-runtime) for changes to generated `throws` clauses.

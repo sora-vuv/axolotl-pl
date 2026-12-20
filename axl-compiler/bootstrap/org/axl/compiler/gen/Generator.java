@@ -6360,8 +6360,7 @@ import org.axl.compiler.check.Whens;
             final var $c1 = mapped;
             final var shown = (stage.name().equals("sum") ? Nulls.<@Nullable TypeRef>or(element, () -> $c1) : element);
             final var $c2 = read;
-            final var $c3 = mapped;
-            final var mapType = (stage.name().equals("map") ? Nulls.<@Nullable TypeRef>or(analysis.mapResultTypes().get(stage), () -> mappedType(stage, single, Nulls.<@Nullable TypeRef>or($c2, () -> $c3))) : null);
+            final var mapType = (stage.name().equals("map") ? Nulls.<@Nullable TypeRef>or(analysis.mapResultTypes().get(stage), () -> mappedType(stage, single, $c2)) : null);
             final var primitiveMap = (!expressionBody || mapType == null || mapType.nullable() ||
                     !primitiveMapTail(later, mapType) ?
                     null :
@@ -6381,10 +6380,10 @@ import org.axl.compiler.check.Whens;
             if (MAPPING_STAGES.contains(stage.name())) {
                 element = analysis.mapResultTypes().get(stage);
                 mapped = Nulls.or(element, () -> mapType);
-                read = element;
+                read = mapped;
             } else {
-                final var $c4 = read;
-                read = Nulls.or(keptElement(stage, element, written), () -> $c4);
+                final var $c3 = read;
+                read = Nulls.or(keptElement(stage, element, written), () -> $c3);
             }
             index += 1;
         }
@@ -6539,17 +6538,22 @@ import org.axl.compiler.check.Whens;
     private @Nullable TypeRef mappedType(Expr.Stage stage, @Nullable Expr body, @Nullable TypeRef read) {
         final var lambda = stage.lambda();
         final List<String> names = (lambda == null ? List.of() : stageParams(stage, lambda));
-        if (!stage.name().equals("map") || body == null || names.size() != 1 || read == null) {
+        if (!stage.name().equals("map") || body == null || names.size() != 1) {
+            return null;
+        }
+        final var written = (lambda == null || lambda.params().isEmpty() ? null : lambda.params().getFirst().type());
+        final var input = Nulls.or(written, () -> read);
+        if (input == null) {
             return null;
         }
         final var name = names.getFirst();
-        final var outer = elementTypes.get(name);
-        elementTypes.put(name, read);
+        final var hadLocal = localTypes.containsKey(name);
+        final var outer = localTypes.put(name, input);
         final var type = receiverType(body);
-        if (outer == null) {
-            elementTypes.remove(name);
+        if (hadLocal) {
+            localTypes.put(name, outer);
         } else {
-            elementTypes.put(name, outer);
+            localTypes.remove(name);
         }
         return type;
     }
