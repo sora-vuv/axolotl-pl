@@ -1,0 +1,102 @@
+package shop
+
+import io.quarkus.test.junit.QuarkusTest
+import io.restassured.http.ContentType
+import org.junit.jupiter.api.Test
+import fn io.restassured.RestAssured.given
+import fn org.hamcrest.Matchers.containsString
+import fn org.hamcrest.Matchers.equalTo
+import fn org.hamcrest.Matchers.hasItem
+import fn org.hamcrest.Matchers.hasSize
+import fn org.hamcrest.Matchers.startsWith
+
+@QuarkusTest
+class ProductResourceTest {
+
+    @Test
+    fn createsReadsAndLists() {
+        val id = create("RT-1", "Red teapot", 1250L, 10)
+        given().`when`().get("/products/" + id).then()
+            .statusCode(200)
+            .body("sku", equalTo("RT-1"))
+            .body("price", equalTo("12.50 EUR"))
+            .body("lowStock", equalTo(false))
+        given().queryParam("q", "teapot").`when`().get("/products").then()
+            .statusCode(200)
+            .body("items.sku", hasItem("RT-1"))
+            .body("size", equalTo(20))
+    }
+
+    @Test
+    fn rejectsInvalidInput() {
+        given().contentType(ContentType.JSON).body("{\"sku\":\"x\",\"name\":\"\",\"priceCents\":-1,\"stock\":1}")
+            .`when`().post("/products").then()
+            .statusCode(400)
+            .body("violations", hasSize(3))
+        given().queryParam("size", 0).`when`().get("/products").then().statusCode(400)
+        given().contentType(ContentType.JSON).body("{\"name\":\"no sku\",\"priceCents\":1,\"stock\":1}")
+            .`when`().post("/products").then().statusCode(400)
+        given().contentType(ContentType.JSON).body("{broken").`when`().post("/products").then().statusCode(400)
+        given().queryParam("q", "x".repeat(51)).`when`().get("/products").then()
+            .statusCode(400)
+            .body("code", equalTo("bad-argument"))
+    }
+
+    @Test
+    fn mapsProblems() {
+        given().`when`().get("/products/999999").then()
+            .statusCode(404)
+            .body("code", equalTo("not-found"))
+        create("DUP-1", "Duplicate", 100L, 1)
+        given().contentType(ContentType.JSON).body(product("DUP-1", "Again", 100L, 1))
+            .`when`().post("/products").then()
+            .statusCode(409)
+            .body("code", equalTo("duplicate-sku"))
+    }
+
+    @Test
+    fn adjustsStockAndKeepsMovements() {
+        val id = create("MUG-1", "Mug", 800L, 5)
+        given().contentType(ContentType.JSON).body("{\"delta\":-3,\"reason\":\"sold\"}")
+            .`when`().post("/products/" + id + "/stock").then()
+            .statusCode(200)
+            .body("stock", equalTo(2))
+            .body("lowStock", equalTo(true))
+        given().contentType(ContentType.JSON).body("{\"delta\":-9,\"reason\":\"sold\"}")
+            .`when`().post("/products/" + id + "/stock").then()
+            .statusCode(409)
+            .body("message", containsString("only 2"))
+        given().`when`().get("/products/" + id + "/movements").then()
+            .statusCode(200)
+            .body("reason", equalTo(java.util.List.of("sold", "created")))
+        given().`when`().get("/info").then()
+            .statusCode(200)
+            .body("alerts", hasItem(startsWith("MUG-1 is low")))
+    }
+
+    @Test
+    fn bulkIsAllOrNothing() {
+        val body = "[" + product("BULK-1", "One", 1L, 1) + "," + product("BULK-1", "Two", 1L, 1) + "]"
+        given().contentType(ContentType.JSON).body(body).`when`().post("/products/bulk").then().statusCode(409)
+        given().queryParam("q", "One").`when`().get("/products").then()
+            .statusCode(200)
+            .body("items", hasSize(0))
+    }
+
+    @Test
+    fn deletes() {
+        val id = create("DEL-1", "Gone", 1L, 1)
+        given().`when`().delete("/products/" + id).then().statusCode(204)
+        given().`when`().delete("/products/" + id).then().statusCode(404)
+    }
+
+    private fn create(sku: String, name: String, priceCents: Long, stock: Int) -> Int =
+        given().contentType(ContentType.JSON).body(product(sku, name, priceCents, stock))
+            .`when`().post("/products").then()
+            .statusCode(201)
+            .header("Location", containsString("/products/"))
+            .extract().path("id")
+
+    private fn product(sku: String, name: String, priceCents: Long, stock: Int) -> String =
+        "{\"sku\":\"" + sku + "\",\"name\":\"" + name + "\",\"priceCents\":" + priceCents + ",\"stock\":" + stock + "}"
+}

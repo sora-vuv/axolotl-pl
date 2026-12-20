@@ -1,0 +1,18 @@
+package app
+
+import java.util.List
+
+fn unsafeItem(r: Result<List<String?>?, String>) -> String = when (r) {
+    is Ok -> r.value?.get(0).trim() ?: "empty"
+    is Err -> r.error
+}
+
+fn unsafeList(r: Result<List<String?>?, String>) -> String = when (r) {
+    is Ok -> r.value.get(0)?.trim() ?: "empty"
+    is Err -> r.error
+}
+
+fn noFallback(r: Result<List<String?>?, String>) -> String = when (r) {
+    is Ok -> r.value?.get(0)?.trim()
+    is Err -> r.error
+}

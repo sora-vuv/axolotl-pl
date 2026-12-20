@@ -1,0 +1,24 @@
+package app
+
+import java.util.List
+import legacy.Lookup
+
+fn names(keys: List<String>) -> Result<List<String>, String?> {
+    val values: List<String> = keys |> mapResult { Lookup.name(it)!! }
+    return Ok(values)
+}
+
+fn groups(keys: List<String>) -> Result<List<List<String>>, String?> {
+    val values: List<List<String>> = keys |> mapResult { Lookup.group(it)!! }
+    return Ok(values)
+}
+
+fn optional(keys: List<String>) -> Result<List<String?>, String> {
+    val values: List<String?> = keys |> mapResult { Lookup.optional(it) }
+    return Ok(values)
+}
+
+fn present(keys: List<String>) -> Result<List<String>, String> {
+    val values: List<String> = keys |> mapResult { Lookup.present(it) }
+    return Ok(values)
+}

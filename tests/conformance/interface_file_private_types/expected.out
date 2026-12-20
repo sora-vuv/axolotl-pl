@@ -1,0 +1,6 @@
+minimal PLAIN 3 6
+the minimal one: minimal PLAIN 3 6
+1
+[minimal:a, minimal:b]minimal:c
+0 1 false
+square 1.0

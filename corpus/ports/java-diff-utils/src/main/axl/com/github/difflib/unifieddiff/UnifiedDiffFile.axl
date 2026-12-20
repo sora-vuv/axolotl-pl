@@ -1,0 +1,151 @@
+package com.github.difflib.unifieddiff
+
+import com.github.difflib.patch.Patch
+
+// Data structure for one patched file from a unified diff file.
+class UnifiedDiffFile {
+    private var diffCommand: String? = null
+    private var fromFile: String? = null
+    private var fromTimestamp: String? = null
+    private var toFile: String? = null
+    private var renameFrom: String? = null
+    private var renameTo: String? = null
+    private var copyFrom: String? = null
+    private var copyTo: String? = null
+    private var toTimestamp: String? = null
+    private var index: String? = null
+    private var newFileMode: String? = null
+    private var oldMode: String? = null
+    private var newMode: String? = null
+    private var deletedFileMode: String? = null
+    private var binaryAdded: String? = null
+    private var binaryDeleted: String? = null
+    private var binaryEdited: String? = null
+    private var patch: Patch<String> = Patch<String>()
+    private var noNewLineAtTheEndOfTheFile: Boolean = false
+    private var similarityIndex: Int? = null
+
+    fn getDiffCommand() -> String? = diffCommand
+
+    fn setDiffCommand(diffCommand: String?) {
+        this.diffCommand = diffCommand
+    }
+
+    fn getFromFile() -> String? = fromFile
+
+    fn setFromFile(fromFile: String?) {
+        this.fromFile = fromFile
+    }
+
+    fn getToFile() -> String? = toFile
+
+    fn setToFile(toFile: String?) {
+        this.toFile = toFile
+    }
+
+    fn setIndex(index: String?) {
+        this.index = index
+    }
+
+    fn getIndex() -> String? = index
+
+    fn getPatch() -> Patch<String> = patch
+
+    fn getFromTimestamp() -> String? = fromTimestamp
+
+    fn setFromTimestamp(fromTimestamp: String?) {
+        this.fromTimestamp = fromTimestamp
+    }
+
+    fn getToTimestamp() -> String? = toTimestamp
+
+    fn setToTimestamp(toTimestamp: String?) {
+        this.toTimestamp = toTimestamp
+    }
+
+    fn getSimilarityIndex() -> Int? = similarityIndex
+
+    fn setSimilarityIndex(similarityIndex: Int?) {
+        this.similarityIndex = similarityIndex
+    }
+
+    fn getRenameFrom() -> String? = renameFrom
+
+    fn setRenameFrom(renameFrom: String?) {
+        this.renameFrom = renameFrom
+    }
+
+    fn getRenameTo() -> String? = renameTo
+
+    fn setRenameTo(renameTo: String?) {
+        this.renameTo = renameTo
+    }
+
+    fn getCopyFrom() -> String? = copyFrom
+
+    fn setCopyFrom(copyFrom: String?) {
+        this.copyFrom = copyFrom
+    }
+
+    fn getCopyTo() -> String? = copyTo
+
+    fn setCopyTo(copyTo: String?) {
+        this.copyTo = copyTo
+    }
+
+    fn setNewFileMode(newFileMode: String?) {
+        this.newFileMode = newFileMode
+    }
+
+    fn getNewFileMode() -> String? = newFileMode
+
+    fn getDeletedFileMode() -> String? = deletedFileMode
+
+    fn setDeletedFileMode(deletedFileMode: String?) {
+        this.deletedFileMode = deletedFileMode
+    }
+
+    fn getOldMode() -> String? = oldMode
+
+    fn setOldMode(oldMode: String?) {
+        this.oldMode = oldMode
+    }
+
+    fn getNewMode() -> String? = newMode
+
+    fn setNewMode(newMode: String?) {
+        this.newMode = newMode
+    }
+
+    fn getBinaryAdded() -> String? = binaryAdded
+
+    fn setBinaryAdded(binaryAdded: String?) {
+        this.binaryAdded = binaryAdded
+    }
+
+    fn getBinaryDeleted() -> String? = binaryDeleted
+
+    fn setBinaryDeleted(binaryDeleted: String?) {
+        this.binaryDeleted = binaryDeleted
+    }
+
+    fn getBinaryEdited() -> String? = binaryEdited
+
+    fn setBinaryEdited(binaryEdited: String?) {
+        this.binaryEdited = binaryEdited
+    }
+
+    fn isNoNewLineAtTheEndOfTheFile() -> Boolean = noNewLineAtTheEndOfTheFile
+
+    fn setNoNewLineAtTheEndOfTheFile(noNewLineAtTheEndOfTheFile: Boolean) {
+        this.noNewLineAtTheEndOfTheFile = noNewLineAtTheEndOfTheFile
+    }
+}
+
+fn from(fromFile: String?, toFile: String?, patch: Patch<String>) -> UnifiedDiffFile {
+    val file = UnifiedDiffFile()
+    file.setFromFile(fromFile)
+    file.setToFile(toFile)
+    file.patch = patch
+    return file
+}

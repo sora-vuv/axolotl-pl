@@ -1,0 +1,19 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+import org.junit.Before
+import org.junit.Test
+
+// JUnit 4's test methods may throw as well.
+class LegacyTest {
+    @Before
+    fn setUp() {
+        Thread.sleep(1L)
+    }
+
+    @Test
+    fn readsMissingFile() {
+        println(Files.readString(Path.of("/no/such/file")))
+    }
+}

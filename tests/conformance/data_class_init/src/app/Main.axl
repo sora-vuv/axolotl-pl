@@ -1,0 +1,52 @@
+package app
+
+import java.util.List
+
+data class Money(val units: Long, val currency: String) {
+    init {
+        if (units < 0L) {
+            throw IllegalArgumentException("negative amount: " + units)
+        }
+        check(currency)
+    }
+
+    fn plus(other: Money) -> Money = Money(units + other.units, currency)
+}
+
+fn check(currency: String) {
+    if (currency.length() != 3) {
+        throw IllegalArgumentException("not a currency: " + currency)
+    }
+}
+
+private data class Range(val low: Int, val high: Int) {
+    init {
+        val width = high - low
+        if (width < 0) {
+            throw IllegalArgumentException("empty range " + low + ".." + high)
+        }
+    }
+}
+
+data class Tags<T>(val items: List<T>) {
+    init {
+        if (items.isEmpty()) {
+            throw IllegalArgumentException("no tags")
+        }
+    }
+}
+
+fn tryRun(label: String, run: Runnable) {
+    attempt run.run() else e -> println(label + " failed: " + (e.getMessage() ?: ""))
+}
+
+fn main() {
+    println(Money(5L, "EUR").plus(Money(7L, "EUR")))
+    tryRun("negative", { -> println(Money(-1L, "EUR")) })
+    tryRun("currency", { -> println(Money(1L, "EURO")) })
+    tryRun("wither", { -> println(Money(1L, "EUR").withUnits(-2L)) })
+    println(Range(1, 3))
+    tryRun("range", { -> println(Range(3, 1)) })
+    println(Tags<String>(List.of("a")))
+    tryRun("tags", { -> println(Tags<String>(List.of())) })
+}

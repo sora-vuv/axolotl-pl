@@ -1,0 +1,70 @@
+package app
+
+import java.util.function.IntUnaryOperator
+import library.Numbers
+import fn library.Numbers.external
+
+class Main : Numbers()
+
+// Passing 16_777_217 as a Float loses the last bit before the function runs.
+fn value(x: Float) -> Int = Math.round(x)
+fn value(x: Int) -> Int = x
+
+fn first(x: Long) -> String = "long"
+fn first(x: Int) -> String = "int"
+
+fn second(x: Int) -> String = "int"
+fn second(x: Long) -> String = "long"
+
+fn boxed(x: Long?) -> String = "long"
+fn boxed(x: Int?) -> String = "int"
+
+fn kind(x: Float?) -> String = "float"
+fn kind(x: Number) -> String = "number"
+
+fn many(vararg xs: Long?) -> String = "long " + xs.size()
+fn many(vararg xs: Int) -> String = "int " + xs.size()
+
+// Text cannot take an integer. The other overloads agree on the first parameter.
+fn label(n: String, tag: String) -> String = tag + n
+fn label(n: Long?, tag: String) -> String = tag + (n ?: 0L)
+fn label(n: Long?, tag: Int) -> String = tag + " " + (n ?: 0L)
+
+fn count(n: Long?) -> Int = 1
+
+fn countText(n: Long?) -> Int = 1
+
+fn total(n: Long?) -> Long = n ?: 0L
+
+fn total(a: Long?, b: Long?) -> Long = (a ?: 0L) + (b ?: 0L)
+
+fn amount(n: Double) -> Double = n
+
+fn exact(n: Long) -> Long = n
+
+fn local(n: Long?) -> String = "outer"
+
+class Scope : Numbers() {
+    fn local(n: Long) -> String = "wide"
+    fn local(n: Int) -> String = "inner"
+
+    fn check() -> String = local(7) + " " + inherited(7)
+}
+
+fn inherited(n: Long?) -> Int = 3
+
+fn main() {
+    val read: IntUnaryOperator = Main::value
+    println(value(16_777_217))
+    println(Main.value(16_777_217))
+    println(read.applyAsInt(16_777_217))
+    println(first(7) + " " + second(-7) + " " + first(7L))
+    println(boxed(7) + " " + boxed(7L) + " " + kind(7))
+    println(many(1, 2) + " " + many(1L, 2L))
+    println(label(-7, "id ") + " " + label(7, 2))
+    println(count(7) + " " + count(7L) + " " + countText(7) + " " + total(7))
+    println(total(7, 8))
+    println(amount(-0) + " " + exact(-2147483648) + " " + exact(2147483648L))
+    println(Scope().check())
+    println(external(7) + " " + Numbers.external(7))
+}

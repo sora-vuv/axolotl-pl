@@ -1,0 +1,19 @@
+package app
+
+import fn app.Counts.first
+import fn app.Rows.first
+import fn app.Rows.many
+import java.io.StringReader
+
+private fn letter(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+private fn initial(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+fn main() {
+    println(first(("abc"), Main::letter))
+    val plain: String = first(12, { input, row -> "no checked exception" })
+    println(plain)
+    println(Reverse.reverse())
+    println(ThroughField.read())
+    println(many("yes", Main::initial, Main::initial))
+}

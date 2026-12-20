@@ -1,0 +1,5 @@
+AXL013 app/Main.axl:6:19: error: `join` takes the separator, if any: `|> join(", ")`
+AXL013 app/Main.axl:7:19: error: `join` takes the separator, if any: `|> join(", ")`
+AXL013 app/Main.axl:8:19: error: `toSet` takes no arguments
+AXL013 app/Main.axl:9:19: error: `groupBy` takes a lambda: `|> groupBy { ... }`
+AXL013 app/Main.axl:10:19: error: `sum` ends a pipe and must be its last stage

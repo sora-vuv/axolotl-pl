@@ -1,0 +1,28 @@
+package app
+
+// The types of a file see each other's private constructors and members in both directions, as Java's nested classes do.
+fn builder(name: String) -> Builder = Builder(name)
+
+class FieldSpec private constructor(val name: String, private val tag: Int) {
+    private fn describe() -> String = name + "#" + tag
+
+    fn toBuilder() -> Builder = Builder(name).tagged(tag)
+
+    fn peek(other: Builder) -> String = other.draft + other.size()
+}
+
+class Builder private constructor(private val name: String) {
+    private var draft: String = "draft"
+    private var tag: Int = 0
+
+    private fn size() -> Int = name.length()
+
+    fn tagged(value: Int) -> Builder {
+        tag = value
+        return this
+    }
+
+    fn build() -> FieldSpec = FieldSpec(name, tag)
+
+    fn describe(spec: FieldSpec) -> String = spec.describe() + "/" + spec.tag
+}

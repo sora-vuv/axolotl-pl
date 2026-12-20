@@ -1,0 +1,44 @@
+package app
+import java.util.List
+import java.util.Map
+import java.util.Set
+import java.util.Collections
+
+fn suffix(flag: Boolean, hide: Boolean, left: List<String?>, right: List<String?>) -> String {
+    val names = if (flag) left else right
+    val picks = if (hide) List.of() else names
+    return picks.getFirst() ?: "empty"
+}
+
+fn update(flag: Boolean, left: List<String>, right: List<String>) -> Int {
+    val names = if (flag) left else right
+    var chosen: List<*> = if (flag) names else List.of()
+    if (chosen.isEmpty()) { chosen = List.of(5) }
+    return chosen.size()
+}
+
+fn explicit(flag: Boolean, left: List<String>, right: List<String>) -> Int {
+    val names = if (flag) left else right
+    val chosen = if (flag) names else List.of<Int>()
+    return chosen.size()
+}
+
+fn sets(flag: Boolean, left: Set<String>, right: Set<String>) -> Set<String> {
+    val names = if (flag) left else right
+    val chosen = if (flag) names else Collections.emptySet()
+    return chosen
+}
+
+fn maps(flag: Boolean, left: Map<String, Int>, right: Map<String, Int>) -> Map<String, Int> {
+    val names = if (flag) left else right
+    val chosen = if (flag) Collections.emptyMap() else names
+    return chosen
+}
+
+fn check() {
+    println(suffix(true, false, java.util.Arrays.asList(null, "a"), List.of("b")))
+    println(update(true, List.of("a"), List.of("b")))
+    println(explicit(false, List.of("a"), List.of("b")))
+    println(sets(false, Set.of("a"), Set.of("b")))
+    println(maps(true, Map.of("a", 1), Map.of("b", 2)))
+}

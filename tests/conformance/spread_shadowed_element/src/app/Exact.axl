@@ -1,0 +1,3 @@
+package app
+
+fn mark(tag: String, vararg items: java.lang.Appendable) -> String = tag + " appendable " + items.size()

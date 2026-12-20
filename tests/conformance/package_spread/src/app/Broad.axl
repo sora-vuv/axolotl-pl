@@ -1,0 +1,9 @@
+package app
+
+fn select(key: Object, vararg tags: Object) -> String = key + " broad " + tags.size()
+fn mark(key: Object, vararg tags: Object) -> String = key + " broad " + tags.size()
+fn pick(key: Object, vararg tags: Object) -> String = key + " broad " + tags.size()
+fn store(key: Object, vararg tags: Object) -> String = key + " broad " + tags.size()
+fn count(vararg xs: Int) -> String = "primitive " + xs
+fn label(key: String, vararg xs: Int) -> String = key + " primitive " + xs
+fn label(key: String, vararg xs: Int?) -> String = key + " boxed " + xs

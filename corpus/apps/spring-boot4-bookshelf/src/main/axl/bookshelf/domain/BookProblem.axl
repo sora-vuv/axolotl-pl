@@ -1,0 +1,18 @@
+package bookshelf.domain
+
+// Why a request about books could not be carried out.
+sealed interface BookProblem
+
+data class BookNotFound(val id: Long) : BookProblem
+data class AuthorNotFound(val id: Long) : BookProblem
+data class DuplicateIsbn(val isbn: String) : BookProblem
+data class InvalidField(val field: String, val reason: String) : BookProblem
+data class ReviewNotFound(val id: Long) : BookProblem
+
+fn describe(problem: BookProblem) -> String = when (problem) {
+    is BookNotFound -> "no book with id " + problem.id
+    is AuthorNotFound -> "no author with id " + problem.id
+    is DuplicateIsbn -> "a book with ISBN " + problem.isbn + " exists already"
+    is InvalidField -> problem.field + ": " + problem.reason
+    is ReviewNotFound -> "no review with id " + problem.id
+}

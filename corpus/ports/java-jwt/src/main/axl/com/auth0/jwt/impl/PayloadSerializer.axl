@@ -1,0 +1,55 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.RegisteredClaims
+import com.fasterxml.jackson.core.JsonGenerator
+import java.io.IOException
+import java.lang.reflect.Array
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+
+/** Serializer for the claims of a payload: the audience is written as a string when it has a single value. */
+class PayloadSerializer : ClaimsSerializer<PayloadClaimsHolder>(PayloadClaimsHolder.class) {
+
+    fn writeClaim(entry: Map.Entry<String, Object?>, gen: JsonGenerator) {
+        if (RegisteredClaims.AUDIENCE == entry.getKey()) {
+            writeAudience(gen, entry)
+        } else {
+            super.writeClaim(entry, gen)
+        }
+    }
+
+    @Throws(IOException.class)
+    private fn writeAudience(gen: JsonGenerator, e: Map.Entry<String, Object?>) {
+        val value = e.getValue()
+        if (value is String) {
+            gen.writeFieldName(e.getKey())
+            gen.writeString(value)
+        } else {
+            val audArray = ArrayList<String?>()
+            if (value != null && value.getClass() == String.class.arrayType()) {
+                for (i in 0 until Array.getLength(value)) {
+                    val item = Array.get(value, i)
+                    audArray.add(if (item is String) item else null)
+                }
+            } else if (value is List) {
+                for (aud in value) {
+                    if (aud is String) {
+                        audArray.add(aud)
+                    }
+                }
+            }
+            if (audArray.size() == 1) {
+                gen.writeFieldName(e.getKey())
+                gen.writeString(audArray.get(0))
+            } else if (audArray.size() > 1) {
+                gen.writeFieldName(e.getKey())
+                gen.writeStartArray()
+                for (aud in audArray) {
+                    gen.writeString(aud)
+                }
+                gen.writeEndArray()
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+package app
+
+import java.util.List
+
+data class Order(val id: String, val subtotal: String, val discount: String, val total: Long)
+
+data class Player(val room: String, val hp: Int)
+
+fn joinAll(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+fn main() {
+    val a = Order(id = "1", sub = "10", discount = "1", total = 9L)
+    val b = Order(id = "1", discount = "1", subtotal = "10", total = 9L)
+    println(joinAll(separator = "-", parts = "a", parts = "b"))
+    println(List.of("a") |> map { s -> s.repeat(count = 2) })
+    val p = Player("hall", 3)
+    println(p.copy(room = "cellar", hp = 2))
+    println(a.toString() + b + p)
+}

@@ -1,0 +1,37 @@
+package app
+
+import app.Strings.Box
+import app.Strings.Level
+import app.Strings.Prefix
+import app.Strings.Shout
+import app.Strings.Tags
+import java.util.List
+import java.util.stream.IntStream
+
+fn main() {
+    println(Strings.join("-", "a", "b", "c"))
+    println(Strings.join("-"))
+    println(Strings.sum(1, 2, 3) + Strings.sum())
+    println(Strings.listOf("x", "y"))
+    println(Strings.count("a", null, "b"))
+    println(Strings.widths(1L, null, 3L) + " " + Strings.widened())
+    println(Strings.describe("a") + ", " + Strings.describe("a", "b") + ", " + Strings.describe())
+    val names = List.of("p", "q")
+    println(Strings.size(names) + ", " + Strings.size("p") + ", " + Strings.size(*names))
+    // `*` passes the elements of a list as the values.
+    println(Strings.join("+", *names))
+    println(Strings.sum(*List.of(4, 5)))
+    println(Strings.listOf(*names).size())
+    println(Strings.shown("a", "b"))
+    println(Tags("a").with("b", "c").names)
+    println(Tags(*names).names)
+    println(Box<String>("x").plus("y", "z"))
+    val shout: Shout = Prefix("> ")
+    println(shout.twice("hi", "there"))
+    println(Level.HIGH.shout("a", "b"))
+    val joined: java.util.function.Supplier<String> = { -> Strings.join(",", *names) }
+    println(joined.get())
+    // So does it for the varargs of a Java method.
+    println(String.format("%s-%s", *names) + " " + IntStream.of(*List.of(1, 2, 3)).sum())
+    println(Strings.objects(*names))
+}

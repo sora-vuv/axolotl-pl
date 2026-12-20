@@ -1,0 +1,6 @@
+package app
+
+// Two files of the package declare `limit`: an import says which one is meant.
+fn main() {
+    println(limit)
+}

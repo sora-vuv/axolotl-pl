@@ -1,0 +1,142 @@
+package bookshelf.jdbc
+
+import bookshelf.domain.Author
+import bookshelf.domain.Book
+import bookshelf.domain.BookDraft
+import bookshelf.domain.BookQuery
+import bookshelf.domain.BookStore
+import bookshelf.domain.Slice
+import java.sql.ResultSet
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import org.springframework.jdbc.core.RowMapper
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.support.GeneratedKeyHolder
+import org.springframework.stereotype.Repository
+
+@Repository
+class JdbcBookStore(private val jdbc: JdbcClient) : BookStore {
+
+    fn findBook(id: Long) -> Book? {
+        val rows = jdbc.sql(SELECT_BOOKS + " where b.id = :id").param("id", id).query(bookRow).list()
+        return withTags(rows) |> first
+    }
+
+    fn findBooks(query: BookQuery) -> Slice<Book> {
+        val where = StringBuilder(" where 1 = 1")
+        val params = HashMap<String, Object>()
+        val tag = query.tag
+        if (tag != null) {
+            where.append(" and exists (select 1 from book_tag t where t.book_id = b.id and t.tag = :tag)")
+            params.put("tag", tag.toLowerCase())
+        }
+        val text = query.text
+        if (text != null) {
+            where.append(" and lower(b.title) like :text")
+            params.put("text", "%" + text.toLowerCase() + "%")
+        }
+        val total = jdbc.sql("select count(*) from book b" + where).params(params).query(Long.class).single()
+        val rows = jdbc.sql(SELECT_BOOKS + where + " order by b.id limit :size offset :offset")
+            .params(params)
+            .param("size", query.size)
+            .param("offset", query.page * query.size)
+            .query(bookRow)
+            .list()
+        return Slice<Book>(withTags(rows), query.page, query.size, total)
+    }
+
+    fn isbnTaken(isbn: String, exceptId: Long?) -> Boolean {
+        val count = if (exceptId == null)
+            jdbc.sql("select count(*) from book where isbn = :isbn").param("isbn", isbn).query(Long.class).single()
+        else
+            jdbc.sql("select count(*) from book where isbn = :isbn and id <> :id")
+                .param("isbn", isbn)
+                .param("id", exceptId)
+                .query(Long.class)
+                .single()
+        return count > 0L
+    }
+
+    fn insertBook(draft: BookDraft) -> Long {
+        val keys = GeneratedKeyHolder()
+        jdbc.sql("insert into book (title, isbn, published, author_id) values (:title, :isbn, :year, :author)")
+            .param("title", draft.title)
+            .param("isbn", draft.isbn)
+            .param("year", draft.year)
+            .param("author", draft.authorId)
+            .update(keys, "id")
+        val id = keys.getKey()!!.longValue()
+        insertTags(id, draft.tags)
+        return id
+    }
+
+    fn updateBook(id: Long, draft: BookDraft) -> Boolean {
+        val count = jdbc.sql("update book set title = :title, isbn = :isbn, published = :year, author_id = :author where id = :id")
+            .param("title", draft.title)
+            .param("isbn", draft.isbn)
+            .param("year", draft.year)
+            .param("author", draft.authorId)
+            .param("id", id)
+            .update()
+        jdbc.sql("delete from book_tag where book_id = :id").param("id", id).update()
+        insertTags(id, draft.tags)
+        return count > 0
+    }
+
+    fn deleteBook(id: Long) -> Boolean = jdbc.sql("delete from book where id = :id").param("id", id).update() > 0
+
+    fn findAuthor(id: Long) -> Author? =
+        jdbc.sql("select id, name, born from author where id = :id").param("id", id).query(authorRow).optional().orElse(null)
+
+    fn authors() -> List<Author> = jdbc.sql("select id, name, born from author order by name").query(authorRow).list()
+
+    fn insertAuthor(name: String, born: Int?) -> Long {
+        val keys = GeneratedKeyHolder()
+        jdbc.sql("insert into author (name, born) values (:name, :born)").param("name", name).param("born", born).update(keys, "id")
+        return keys.getKey()!!.longValue()
+    }
+
+    private fn insertTags(id: Long, tags: List<String>) {
+        for (tag in tags) {
+            jdbc.sql("insert into book_tag (book_id, tag) values (:id, :tag)").param("id", id).param("tag", tag).update()
+        }
+    }
+
+    // Loads the tags of the rows with one query and builds the books.
+    private fn withTags(rows: List<BookRow>) -> List<Book> {
+        if (rows.isEmpty()) {
+            return List.of()
+        }
+        val ids = rows |> map { it.id }
+        val tagRows = jdbc.sql("select book_id, tag from book_tag where book_id in (:ids) order by tag")
+            .param("ids", ids)
+            .query({ rs, n -> TagRow(rs.getLong("book_id"), rs.getString("tag")!!) })
+            .list()
+        val byBook = HashMap<Long, List<String>>()
+        for (row in tagRows) {
+            byBook.computeIfAbsent(row.bookId, { k -> ArrayList<String>() }).add(row.tag)
+        }
+        return rows |> map { Book(it.id, it.title, it.isbn, it.year, it.author, byBook.getOrDefault(it.id, List.of())) }
+    }
+}
+
+private data class BookRow(val id: Long, val title: String, val isbn: String, val year: Int, val author: Author)
+
+private data class TagRow(val bookId: Long, val tag: String)
+
+private val SELECT_BOOKS = "select b.id, b.title, b.isbn, b.published, a.id as author_id, a.name as author_name, " +
+    "a.born as author_born from book b join author a on a.id = b.author_id"
+
+// A book row with its author, from SELECT_BOOKS.
+private class BookRowMapper : RowMapper<BookRow> {
+    fn mapRow(rs: ResultSet, rowNum: Int) -> BookRow {
+        val author = Author(rs.getLong("author_id"), rs.getString("author_name")!!, rs.getObject("author_born", Int.class))
+        return BookRow(rs.getLong("id"), rs.getString("title")!!, rs.getString("isbn")!!, rs.getInt("published"), author)
+    }
+}
+
+private val bookRow = BookRowMapper()
+
+private val authorRow: RowMapper<Author> = { rs, n -> Author(rs.getLong("id"), rs.getString("name")!!, rs.getObject("born", Int.class)) }

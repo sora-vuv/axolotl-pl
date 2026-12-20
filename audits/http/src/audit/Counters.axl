@@ -1,0 +1,74 @@
+package audit
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+class Store {
+    private val counters = ConcurrentHashMap<String, AtomicLong>()
+
+    @Throws(java.io.IOException.class)
+    private fn reply(ex: HttpExchange, status: Int, text: String) {
+        val body = text.getBytes(StandardCharsets.UTF_8)
+        ex.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8")
+        ex.getResponseHeaders().set("X-Virtual-Thread", String.valueOf(Thread.currentThread().isVirtual()))
+        ex.sendResponseHeaders(status, body.length)
+        use (val output = ex.getResponseBody()) { output.write(body) }
+    }
+
+    @Throws(java.io.IOException.class)
+    private fn route(ex: HttpExchange) {
+        val path = ex.getRequestURI().getPath()
+        if (path == null) { reply(ex, 400, "invalid path\n"); return }
+        val prefix = "/counters/"
+        if (!path.startsWith(prefix)) { reply(ex, 404, "not found\n"); return }
+        val key = path.substring(prefix.length())
+        if (!key.matches("[A-Za-z0-9_-]{1,32}")) { reply(ex, 400, "invalid key\n"); return }
+        val method = ex.getRequestMethod()
+        if (method == "POST") {
+            val counter = counters.computeIfAbsent(key, { name -> AtomicLong() })
+            reply(ex, 200, String.valueOf(counter.incrementAndGet()) + "\n")
+        } else if (method == "GET") {
+            val counter = counters.get(key)
+            if (counter == null) { reply(ex, 404, "missing\n") }
+            else { reply(ex, 200, String.valueOf(counter.get()) + "\n") }
+        } else if (method == "DELETE") {
+            val removed = counters.remove(key)
+            if (removed == null) { reply(ex, 404, "missing\n") }
+            else { reply(ex, 200, "deleted\n") }
+        } else {
+            ex.getResponseHeaders().set("Allow", "GET, POST, DELETE")
+            reply(ex, 405, "method not allowed\n")
+        }
+    }
+
+    fn handle(ex: HttpExchange) {
+        use (val request = ex) {
+            attempt route(request) else e -> throw IllegalStateException(e)
+        }
+    }
+}
+
+fn main() {
+    val server = attempt HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0) else e -> throw IllegalStateException(e)
+    val store = Store()
+    use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        server.setExecutor(executor)
+        server.createContext("/", { ex -> store.handle(ex) })
+        server.start()
+        val address = server.getAddress()
+        if (address == null) { throw IllegalStateException("server has no bound address") }
+        println("PORT " + address.getPort())
+        System.out.flush()
+        use (val input = BufferedReader(InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+            input.readLine()
+        } else e -> System.err.println("cannot read shutdown signal: " + e)
+        server.stop(0)
+    }
+}

@@ -1,0 +1,42 @@
+package app
+
+import io.quarkus.scheduler.Scheduled
+import jakarta.enterprise.event.Observes
+import jakarta.enterprise.event.ObservesAsync
+import jakarta.enterprise.inject.Disposes
+import jakarta.enterprise.inject.Produces
+import jakarta.ws.rs.GET
+import java.time.Clock
+import java.util.concurrent.atomic.AtomicInteger
+
+data class Ping(val n: Int)
+
+// Private methods that CDI, the scheduler and JAX-RS call are used, and so are their parameters.
+class Beans {
+    private val seen = AtomicInteger()
+
+    @Produces
+    private fn clock() -> Clock = Clock.systemUTC()
+
+    private fn close(@Disposes clock: Clock) {
+        seen.incrementAndGet()
+    }
+
+    private fn onPing(@Observes ping: Ping) {
+        seen.addAndGet(ping.n)
+    }
+
+    private fn onStart(@ObservesAsync event: String) {
+        seen.incrementAndGet()
+    }
+
+    @Scheduled(every = "10s")
+    private fn tick() {
+        seen.incrementAndGet()
+    }
+
+    @GET
+    private fn count() -> Int = seen.get()
+
+    private fn forgotten(n: Int) -> Int = n + 1
+}

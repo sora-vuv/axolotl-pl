@@ -1,0 +1,26 @@
+package app
+
+// Text with a `$` is meant as it is, unless the word after it is a value there: JavaPoet's `$L`, `$T` and `$S`, `"$1"`.
+val LIMIT: Int = 3
+
+class Greeter(val title: String) {
+    fn greet(name: String) -> String = "Hello, $name"
+
+    fn heading() -> String = "== $title =="
+
+    fn plain() -> String = "$unknown $L"
+}
+
+fn texts(count: Int) -> String {
+    val format = "package $L; class $T { $S }"
+    val price = "costs $5 or $1"
+    val limit = "at most $LIMIT"
+    val total = "$count items"
+    val local = "$format"
+    return format + price + limit + total + local + "$nobody"
+}
+
+fn main() {
+    println(texts(2))
+    println(Greeter("t").plain())
+}

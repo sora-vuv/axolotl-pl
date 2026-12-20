@@ -1,0 +1,19 @@
+package app
+
+import org.example.web.Exchange
+import org.example.web.Server
+
+// Several errors about the values of one package that strict mode does not trust: the first says how to trust it.
+fn serve() {
+    val server = Server.create(8080)
+    server.route("/", { ex -> ex.send(ex.path()) })
+    println(server.name().length())
+}
+
+// A typed lambda parameter is checked on entry.
+fn typed(server: Server) {
+    server.route("/", { ex: Exchange -> ex.send("ok") })
+}
+
+// Fewer errors keep the plain message.
+fn single(ex: Exchange) -> Int = ex.path().length()

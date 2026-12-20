@@ -1,0 +1,10 @@
+package app
+
+import fn app.Broad.size
+import fn lib.Exact.size
+import java.util.List
+
+fn main() {
+    val ids: List<Int> = List.of(1, 2)
+    println(size(StringBuilder("out"), *ids))
+}

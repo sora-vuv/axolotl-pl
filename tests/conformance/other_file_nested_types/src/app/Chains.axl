@@ -1,0 +1,26 @@
+package app
+
+import java.util.List
+
+data class Chain(val steps: List<String>, val name: String)
+
+class Link(var next: Chain?, val weight: Int) {
+    fn heavy() -> Boolean = weight > 3
+}
+
+sealed interface Node
+data class Leaf(val value: Int) : Node
+data class Branch(val left: Node, val right: Node) : Node
+
+interface Named {
+    val label: String
+}
+
+enum Kind { ONE, TWO }
+
+interface Walker {
+    fn walk(n: Node) -> Int
+    fn twice(n: Node) -> Int = walk(n) * 2
+}
+
+fn make() -> Chain = Chain(List.of("a"), "c")

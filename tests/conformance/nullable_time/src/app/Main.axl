@@ -1,0 +1,19 @@
+package app
+
+import java.text.ParsePosition
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalQueries
+
+fn lookup(start: LocalDateTime) -> ZoneId = TemporalQueries.zoneId().queryFrom(start)
+
+fn parseDate(text: String) -> String =
+    DateTimeFormatter.ISO_LOCAL_DATE.parseUnresolved(text, ParsePosition(0)).toString()
+
+// These two methods promise a value in their Javadoc. Only strict mode distrusts the query result.
+fn parseZone(text: String) -> ZoneId =
+    DateTimeFormatter.ISO_DATE_TIME.parse(text, TemporalQueries.zoneId())
+
+fn best(text: String) -> String =
+    DateTimeFormatter.ISO_DATE_TIME.parseBest(text, TemporalQueries.offset(), TemporalQueries.localDate()).toString()

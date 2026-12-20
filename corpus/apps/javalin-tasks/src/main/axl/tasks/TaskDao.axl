@@ -1,0 +1,35 @@
+package tasks
+
+import java.util.List
+import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper
+import org.jdbi.v3.sqlobject.customizer.Bind
+import org.jdbi.v3.sqlobject.statement.SqlQuery
+import org.jdbi.v3.sqlobject.statement.SqlUpdate
+import org.jdbi.v3.sqlobject.transaction.Transaction
+
+/** The same tables through JDBI's SqlObject API. */
+@RegisterConstructorMapper(Summary.class)
+interface TaskDao {
+    @SqlQuery("select id, title, priority from task order by priority desc, id")
+    fn summaries() -> List<Summary>
+
+    @SqlQuery("select count(*) from task where state = :state")
+    fn count(@Bind("state") state: String) -> Int
+
+    @SqlQuery("select tag from task_tag group by tag order by count(*) desc, tag limit :n")
+    fn topTags(@Bind("n") n: Int) -> List<String>
+
+    @SqlUpdate("delete from task where state = 'done'")
+    fn purgeDone() -> Int
+
+    @SqlUpdate("update task set priority = :priority where id = :id")
+    fn setPriority(@Bind("id") id: Long, @Bind("priority") priority: Int) -> Int
+
+    /** Moves every open task with a priority below `min` up to `min`, in one transaction. */
+    @Transaction
+    fn raise(min: Int) -> Int {
+        val low = summaries() |> filter { it.priority < min }
+        low |> forEach { setPriority(it.id, min) }
+        return low.size()
+    }
+}

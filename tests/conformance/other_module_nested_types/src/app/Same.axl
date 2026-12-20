@@ -1,0 +1,20 @@
+package app
+
+import java.util.List
+
+// The class Chains is in the jar, in this package, and is named without an import.
+fn total(chain: Chains.Chain) -> Int = chain.steps.size() + chain.name.length()
+
+fn describe(n: Chains.Node) -> String = when (n) {
+    is Chains.Leaf -> "leaf " + n.value
+    is Chains.Branch -> "branch of " + describe(n.left) + " and " + describe(n.right)
+}
+
+fn kind(k: Chains.Kind) -> String = when (k) {
+    Chains.Kind.ONE -> "one"
+    Chains.Kind.TWO -> "two"
+}
+
+fn renamed(chain: Chains.Chain) -> Chains.Chain = chain.withName("renamed")
+
+fn chains() -> List<Chains.Chain> = List.of(Chains.make(), Chains.Chain(List.of("x", "y"), "named"))

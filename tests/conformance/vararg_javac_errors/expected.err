@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:6:13: error: wrong arguments for `join`: expected (String, vararg String), got (String, Int)
+AXL100 app/Main.axl:7:13: error: wrong arguments for `join`: expected (String, vararg String), got (String, String, Int)

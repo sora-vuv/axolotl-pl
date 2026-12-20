@@ -1,0 +1,23 @@
+package com.github.difflib.patch
+
+import java.util.List
+
+// This delta contains equal lines of data. Therefore nothing is to do in applyTo and restore.
+data class EqualDelta<T>(val source: Chunk<T>, val target: Chunk<T>) : AbstractDelta<T> {
+    fn getSource() -> Chunk<T> = source
+    fn getTarget() -> Chunk<T> = target
+    fn getType() -> DeltaType = DeltaType.EQUAL
+
+    fn applyTo(result: List<T>) {
+    }
+
+    fn restore(result: List<T>) {
+    }
+
+    fn applyFuzzyToAt(result: List<T>, fuzz: Int, position: Int) {
+    }
+
+    fn withChunks(original: Chunk<T>, revised: Chunk<T>) -> AbstractDelta<T> = EqualDelta<T>(original, revised)
+
+    fn toString() -> String = "[EqualDelta, position: " + source.getPosition() + ", lines: " + source.getLines() + "]"
+}

@@ -1,0 +1,51 @@
+package app
+
+import java.util.HashMap
+import java.util.Map
+
+// A boxed value that may be null against a number, boolean or character of its type is compared without boxing the other.
+fn counted(counts: Map<String, Int>, key: String) -> Boolean = counts.get(key) == 3
+
+fn reversed(counts: Map<String, Int>, key: String) -> Boolean = 3 == counts.get(key)
+
+fn missing(counts: Map<String, Int>, key: String) -> Boolean = counts.get(key) != 3
+
+fn sized(sizes: Map<String, Long>, key: String) -> Boolean = sizes.get(key) == 3
+
+fn big(sizes: Map<String, Long>, key: String, limit: Long) -> Boolean = sizes.get(key) == limit
+
+fn flagged(flags: Map<String, Boolean>, key: String) -> Boolean = flags.get(key) == true
+
+fn marked(marks: Map<String, Character>, key: String) -> Boolean = marks.get(key) == 'x'
+
+fn main() {
+    val counts = HashMap<String, Int>()
+    counts.put("a", 3)
+    counts.put("b", 1000)
+    println(counted(counts, "a"))
+    println(counted(counts, "b"))
+    println(counted(counts, "c"))
+    println(reversed(counts, "a"))
+    println(reversed(counts, "c"))
+    println(missing(counts, "a"))
+    println(missing(counts, "c"))
+    val sizes = HashMap<String, Long>()
+    sizes.put("a", 3L)
+    sizes.put("b", 5000000000L)
+    println(sized(sizes, "a"))
+    println(sized(sizes, "c"))
+    println(big(sizes, "b", 5000000000L))
+    println(big(sizes, "c", 5000000000L))
+    val flags = HashMap<String, Boolean>()
+    flags.put("a", true)
+    flags.put("b", false)
+    println(flagged(flags, "a"))
+    println(flagged(flags, "b"))
+    println(flagged(flags, "c"))
+    val marks = HashMap<String, Character>()
+    marks.put("a", 'x')
+    marks.put("b", 'y')
+    println(marked(marks, "a"))
+    println(marked(marks, "b"))
+    println(marked(marks, "c"))
+}

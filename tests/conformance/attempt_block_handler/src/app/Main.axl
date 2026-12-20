@@ -1,0 +1,13 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+// A handler written as a block, as a Kotlin or Java `catch` would be.
+fn read(p: Path) -> String? {
+    val text = attempt Files.readString(p) else e -> {
+        println("rejected: " + e.getMessage())
+        return null
+    }
+    return text
+}

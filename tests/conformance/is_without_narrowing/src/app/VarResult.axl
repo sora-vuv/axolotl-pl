@@ -1,0 +1,11 @@
+package app
+
+fn fetched() -> Result<String, String> = Ok("x")
+
+// A test of a generic type such as `Result` gets the words for a `var` too, also on the line of the test.
+fn report() {
+    var json = fetched()
+    if (json is Err) { println("failed: " + json.error()) }
+    json = fetched()
+    println(json)
+}

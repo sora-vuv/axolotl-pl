@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:10:57: error: a lambda gives a lambda here, and Java cannot tell which interface the inner one is for; make it in a function whose result type names the interface, such as `fn job(n: Int) -> Callable<Int> = { -> ... }`, and call that in the lambda

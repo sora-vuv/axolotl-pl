@@ -1,0 +1,36 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.Lexer.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.expr.Token.Type
+import com.github.zafarkhaja.semver.util.Stream
+import java.util.ArrayList
+
+// A lexer for the SemVer expressions.
+class Lexer {
+    fn tokenize(input: String) -> Stream<Token> {
+        val tokens = ArrayList<Token>()
+        var rest = input
+        var tokenPos = 0
+        while (!rest.isEmpty()) {
+            var matched = false
+            for (tokenType in Type.values()) {
+                val matcher = tokenType.pattern.matcher(rest)
+                if (matcher.find()) {
+                    matched = true
+                    rest = matcher.replaceFirst("")
+                    if (tokenType != Type.WHITESPACE) {
+                        tokens.add(Token(tokenType, matcher.group(), tokenPos))
+                    }
+                    tokenPos += matcher.end()
+                    break
+                }
+            }
+            if (!matched) {
+                throw LexerException(rest)
+            }
+        }
+        tokens.add(Token(Type.EOI, null, tokenPos))
+        return Stream<Token>(tokens)
+    }
+}

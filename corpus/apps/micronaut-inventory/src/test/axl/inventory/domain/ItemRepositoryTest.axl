@@ -1,0 +1,60 @@
+package inventory.domain
+
+import io.micronaut.context.annotation.Property
+import io.micronaut.test.extensions.junit5.annotation.MicronautTest
+import jakarta.inject.Inject
+import java.time.Instant
+import java.util.List
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertFalse
+import fn org.junit.jupiter.api.Assertions.assertNotNull
+import fn org.junit.jupiter.api.Assertions.assertNull
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+// The queries Micronaut Data derives from the method names of ItemRepository, on H2.
+@MicronautTest
+@Property(name = "inventory.seed", value = "false")
+class ItemRepositoryTest {
+    @Inject
+    late var items: ItemRepository
+
+    @BeforeEach
+    fn fill() {
+        items.deleteAll()
+        items.saveAll(List.of(item("B-2", "Bolt", 1), item("A-1", "Anchor bolt", 9), item("C-3", "Cap", 0)))
+    }
+
+    @Test
+    fn savingGivesTheRecordAnId() {
+        val saved = items.save(item("D-4", "Dowel", 3))
+        assertNotNull(saved.id)
+        assertEquals(saved, items.findById(saved.id!!).orElseThrow())
+    }
+
+    @Test
+    fn findsBySkuOrNull() {
+        assertEquals("Cap", items.findBySku("C-3")?.name)
+        assertNull(items.findBySku("nope"))
+        assertTrue(items.existsBySku("A-1"))
+        assertFalse(items.existsBySku("a-1"))
+    }
+
+    @Test
+    fn derivedQueries() {
+        assertEquals(List.of("A-1", "B-2"), items.findByNameContainsIgnoreCaseOrderBySku("BOLT") |> map { it.sku })
+        assertEquals(List.of("C-3", "B-2"), items.findByQuantityLessThanOrderByQuantity(2) |> map { it.sku })
+        assertEquals(2L, items.countByQuantityLessThan(2))
+    }
+
+    @Test
+    fn adjustsOnlyWhenEnoughIsLeft() {
+        val id = items.findBySku("B-2")!!.id!!
+        assertEquals(0, items.adjustQuantity(id, -2, Instant.EPOCH))
+        assertEquals(1, items.adjustQuantity(id, 4, Instant.EPOCH))
+        assertEquals(5, items.findById(id).orElseThrow().quantity)
+    }
+}
+
+fn item(sku: String, name: String, quantity: Int) -> Item = Item(null, sku, name, quantity, 100L, Instant.parse("2026-01-01T00:00:00Z"))

@@ -1,0 +1,7 @@
+package app
+
+import java.util.List
+
+data class Grid(val cells: List<List<String>>) : Presets
+
+val basic: Grid = Grid(List.of(List.of("local")))

@@ -1,0 +1,42 @@
+package app
+
+import java.io.IOException
+import java.io.StringReader
+
+fn data() -> Result<String, String> = Ok("text")
+
+@Throws(IOException.class)
+fn failed(task: Runnable) -> Result<String, String> {
+    task.run()
+    throw IOException()
+}
+
+fn body() -> Result<Int, String> {
+    use (val reader = StringReader(try data())) {
+        return Ok(reader.read())
+    } else e: NumberFormatException -> return Err("wrong type")
+}
+
+fn lifted() -> Result<String, String> {
+    use (StringReader(try failed({ -> println("ok") }))) {
+        return Ok("fine")
+    } else e: NumberFormatException -> return Err("wrong type")
+}
+
+fn withCount(task: Runnable, count: Int) -> Result<String, String> {
+    task.run()
+    return Ok("count " + count)
+}
+
+// The lambda has its own throws contract. The other argument belongs to the opening.
+fn inside() -> Result<String, String> {
+    use (StringReader(try withCount({ -> println(StringReader("a").read()) }, 0))) {
+        return Ok("fine")
+    } else e: NumberFormatException -> return Err("wrong type")
+}
+
+fn outside() -> Result<String, String> {
+    use (StringReader(try withCount({ -> println("ok") }, StringReader("outside").read()))) {
+        return Ok("fine")
+    } else e: NumberFormatException -> return Err("wrong type")
+}

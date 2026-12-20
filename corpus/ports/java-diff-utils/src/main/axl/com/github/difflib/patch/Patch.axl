@@ -1,0 +1,229 @@
+package com.github.difflib.patch
+
+import com.github.difflib.algorithm.Change
+import java.io.Serializable
+import java.util.ArrayList
+import java.util.List
+import com.github.difflib.patch.ChangeDelta
+import com.github.difflib.patch.DeleteDelta
+import com.github.difflib.patch.EqualDelta
+import com.github.difflib.patch.InsertDelta
+import fn com.github.difflib.patch.AbstractDelta.verifyAndApplyTo
+
+// Describes the patch holding all deltas between the original and revised texts.
+// PORT: the methods that throw PatchFailedException (applyTo, applyToExisting, applyFuzzy) come from PatchApi.
+class Patch<T>(private val estimatedPatchSize: Int) : Serializable, PatchApi<T> {
+    constructor() = this(10)
+
+    private val deltas: List<AbstractDelta<T>> = ArrayList<AbstractDelta<T>>(estimatedPatchSize)
+
+    val CONFLICT_PRODUCES_EXCEPTION: ConflictOutput<T> = { verifyChunk, delta, result ->
+        throw PatchFailedException("could not apply patch due to " + verifyChunk.toString())
+    }
+
+    private var conflictOutput: ConflictOutput<T> = CONFLICT_PRODUCES_EXCEPTION
+
+    fn tryApplyToExisting(target: List<T>) -> Result<Void?, PatchFailedException> {
+        val it = getDeltas().listIterator(deltas.size())
+        while (it.hasPrevious()) {
+            val delta = it.previous()
+            val valid = verifyAndApplyTo(delta, target)
+            if (valid != VerifyChunk.OK) {
+                attempt conflictOutput.processConflict(valid, delta, target) else e: PatchFailedException -> return Err(e)
+            }
+        }
+        return Ok(null)
+    }
+
+    // Creates a new list, containing the result of the patch applied with fuzz.
+    fn tryApplyFuzzy(target: List<T>, maxFuzz: Int) -> Result<List<T>, PatchFailedException> {
+        val ctx = PatchApplyingContext<T>(ArrayList<T>(target), maxFuzz)
+        // the difference between patch's position and actually applied position
+        var lastPatchDelta = 0
+        for (delta in getDeltas()) {
+            ctx.defaultPosition = delta.getSource().getPosition() + lastPatchDelta
+            val patchPosition = findPositionFuzzy(ctx, delta)
+            if (0 <= patchPosition) {
+                delta.applyFuzzyToAt(ctx.result, ctx.currentFuzz, patchPosition)
+                lastPatchDelta = patchPosition - delta.getSource().getPosition() + delta.getTarget().size() - delta.getSource().size()
+                ctx.lastPatchEnd = delta.getSource().last() + lastPatchDelta
+            } else {
+                attempt conflictOutput.processConflict(VerifyChunk.CONTENT_DOES_NOT_MATCH_TARGET, delta, ctx.result) else e: PatchFailedException -> return Err(e)
+            }
+        }
+        return Ok(ctx.result)
+    }
+
+    // negative for not found
+    private fn findPositionFuzzy(ctx: PatchApplyingContext<T>, delta: AbstractDelta<T>) -> Int {
+        var fuzz = 0
+        while (fuzz <= ctx.maxFuzz) {
+            ctx.currentFuzz = fuzz
+            val foundPosition = findPositionWithFuzz(ctx, delta, fuzz)
+            if (foundPosition >= 0) {
+                return foundPosition
+            }
+            fuzz += 1
+        }
+        return -1
+    }
+
+    // negative for not found
+    private fn findPositionWithFuzz(ctx: PatchApplyingContext<T>, delta: AbstractDelta<T>, fuzz: Int) -> Int {
+        if (delta.getSource().verifyChunk(ctx.result, fuzz, ctx.defaultPosition) == VerifyChunk.OK) {
+            return ctx.defaultPosition
+        }
+        ctx.beforeOutRange = false
+        ctx.afterOutRange = false
+        // moreDelta >= 0: just for overflow guard, not a normal condition
+        var moreDelta = 0
+        while (moreDelta >= 0) {
+            val pos = findPositionWithFuzzAndMoreDelta(ctx, delta, fuzz, moreDelta)
+            if (pos >= 0) {
+                return pos
+            }
+            if (ctx.beforeOutRange && ctx.afterOutRange) {
+                break
+            }
+            moreDelta += 1
+        }
+        return -1
+    }
+
+    // negative for not found
+    private fn findPositionWithFuzzAndMoreDelta(ctx: PatchApplyingContext<T>, delta: AbstractDelta<T>, fuzz: Int, moreDelta: Int) -> Int {
+        // range check: can't apply before end of last patch
+        if (!ctx.beforeOutRange) {
+            val beginAt = ctx.defaultPosition - moreDelta + fuzz
+            // We can't apply patch before end of last patch.
+            if (beginAt <= ctx.lastPatchEnd) {
+                ctx.beforeOutRange = true
+            }
+        }
+        // range check: can't apply after end of result
+        if (!ctx.afterOutRange) {
+            val beginAt = ctx.defaultPosition + moreDelta + delta.getSource().size() - fuzz
+            if (ctx.result.size() < beginAt) {
+                ctx.afterOutRange = true
+            }
+        }
+        if (!ctx.beforeOutRange) {
+            val before = delta.getSource().verifyChunk(ctx.result, fuzz, ctx.defaultPosition - moreDelta)
+            if (before == VerifyChunk.OK) {
+                return ctx.defaultPosition - moreDelta
+            }
+        }
+        if (!ctx.afterOutRange) {
+            val after = delta.getSource().verifyChunk(ctx.result, fuzz, ctx.defaultPosition + moreDelta)
+            if (after == VerifyChunk.OK) {
+                return ctx.defaultPosition + moreDelta
+            }
+        }
+        return -1
+    }
+
+    // Alter normal conflict output behaviour to e.g. include some conflict statements in the result,
+    // like git does it.
+    fn withConflictOutput(conflictOutput: ConflictOutput<T>) -> Patch<T> {
+        this.conflictOutput = conflictOutput
+        return this
+    }
+
+    // Restore the text to the original. Opposite to applyTo() method.
+    fn restore(target: List<T>) -> List<T> {
+        val result = ArrayList<T>(target)
+        restoreToExisting(result)
+        return result
+    }
+
+    // Restores all changes within the given list. Opposite to applyToExisting() method.
+    fn restoreToExisting(target: List<T>) {
+        val it = getDeltas().listIterator(deltas.size())
+        while (it.hasPrevious()) {
+            it.previous().restore(target)
+        }
+    }
+
+    // Add the given delta to this patch.
+    fn addDelta(delta: AbstractDelta<T>) {
+        deltas.add(delta)
+    }
+
+    // Get the list of computed deltas.
+    fn getDeltas() -> List<AbstractDelta<T>> {
+        deltas.sort({ a, b -> Integer.compare(a.getSource().getPosition(), b.getSource().getPosition()) })
+        return deltas
+    }
+
+    fn toString() -> String = "Patch{" + "deltas=" + deltas + "}"
+}
+
+private class PatchApplyingContext<T>(val result: List<T>, val maxFuzz: Int) {
+    // the position last patch applied to.
+    var lastPatchEnd: Int = -1
+    // passing values from find to apply
+    var currentFuzz: Int = 0
+    var defaultPosition: Int = 0
+    var beforeOutRange: Boolean = false
+    var afterOutRange: Boolean = false
+}
+
+// Git like merge conflict output.
+val CONFLICT_PRODUCES_MERGE_CONFLICT: ConflictOutput<String> = { verifyChunk, delta, result ->
+    val source = delta.getSource()
+    if (result.size() > source.getPosition()) {
+        val orgData = ArrayList<String>()
+        var i = 0
+        while (i < source.size()) {
+            orgData.add(result.get(source.getPosition()))
+            result.remove(source.getPosition())
+            i += 1
+        }
+        orgData.add(0, "<<<<<< HEAD")
+        orgData.add("======")
+        orgData.addAll(source.getLines())
+        orgData.add(">>>>>>> PATCH")
+        result.addAll(source.getPosition(), orgData)
+    } else {
+        throw UnsupportedOperationException("Not supported yet.")
+    }
+}
+
+fn generate<T>(original: List<T>, revised: List<T>, changes: List<Change>) -> Patch<T> = generate(original, revised, changes, false)
+
+private fn buildChunk<T>(start: Int, end: Int, data: List<T>) -> Chunk<T> = Chunk<T>(start, ArrayList<T>(data.subList(start, end)))
+
+fn generate<T>(original: List<T>, revised: List<T>, allChanges: List<Change>, includeEquals: Boolean) -> Patch<T> {
+    val patch = Patch<T>(allChanges.size())
+    var startOriginal = 0
+    var startRevised = 0
+    var changes = allChanges
+    if (includeEquals) {
+        val sorted = ArrayList<Change>(allChanges)
+        sorted.sort({ a, b -> Integer.compare(a.startOriginal, b.startOriginal) })
+        changes = sorted
+    }
+    for (change in changes) {
+        if (includeEquals && startOriginal < change.startOriginal) {
+            patch.addDelta(EqualDelta<T>(
+                buildChunk(startOriginal, change.startOriginal, original),
+                buildChunk(startRevised, change.startRevised, revised)))
+        }
+        val orgChunk = buildChunk(change.startOriginal, change.endOriginal, original)
+        val revChunk = buildChunk(change.startRevised, change.endRevised, revised)
+        when (change.deltaType) {
+            DeltaType.DELETE -> patch.addDelta(DeleteDelta<T>(orgChunk, revChunk))
+            DeltaType.INSERT -> patch.addDelta(InsertDelta<T>(orgChunk, revChunk))
+            DeltaType.CHANGE -> patch.addDelta(ChangeDelta<T>(orgChunk, revChunk))
+            DeltaType.EQUAL -> {}
+        }
+        startOriginal = change.endOriginal
+        startRevised = change.endRevised
+    }
+    if (includeEquals && startOriginal < original.size()) {
+        patch.addDelta(EqualDelta<T>(
+            buildChunk(startOriginal, original.size(), original),
+            buildChunk(startRevised, revised.size(), revised)))
+    }
+    return patch
+}

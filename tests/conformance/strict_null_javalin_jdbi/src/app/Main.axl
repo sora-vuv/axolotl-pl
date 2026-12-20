@@ -1,0 +1,66 @@
+package app
+
+import io.javalin.Javalin
+import io.javalin.http.Context
+import io.javalin.testtools.JavalinTest
+import java.util.List
+import java.util.Optional
+import org.jdbi.v3.core.Jdbi
+import org.jdbi.v3.core.mapper.RowMapper
+import org.jdbi.v3.core.result.ResultBearing
+
+interface Dao {
+    fn raise() -> Int
+}
+
+// What Javalin passes to its configuration, handlers, listeners, validators and tests, and gives back, which strict
+// mode trusts without being told.
+fn create() -> Javalin {
+    val app = Javalin.create({ config -> config.showJavalinBanner = false })
+    app.sse("/events", { client -> client.sendEvent("hello") })
+    app.ws("/echo", { ws -> ws.onConnect({ -> }) })
+    app.events({ events -> events.serverStopped({ -> }) })
+    return app
+}
+
+fn limit(ctx: Context) -> Int = ctx.queryParamAsClass("limit", Int.class).check({ it >= 1 }, "must be positive").getOrDefault(20)
+
+fn body(ctx: Context) -> String = ctx.bodyAsClass(String.class)
+
+fn checked(ctx: Context) -> String = ctx.bodyValidator(String.class).check({ s -> !s.isBlank() }, "must not be blank").get()
+
+fn served(app: Javalin) = JavalinTest.test(app, { server, client -> println(client.port() + server.hashCode()) })
+
+// What JDBI gives and passes to its callbacks and row mappers.
+fn database() -> Jdbi {
+    val jdbi = Jdbi.create("jdbc:h2:mem:tasks")
+    jdbi.useHandle({ h -> h.execute("create table task (id bigint, title varchar(200))") })
+    return jdbi
+}
+
+fn titles(jdbi: Jdbi) -> List<String> = jdbi.withHandle({ h ->
+    h.createQuery("select title from task").map({ rs, ctx -> rs.getString("title") ?: "" }).list()
+})
+
+fn find(jdbi: Jdbi, id: Long) -> Optional<String> = jdbi.withHandle({ h ->
+    h.createQuery("select title from task where id = :id").bind("id", id).map({ rs, ctx -> rs.getString(1) ?: "" }).findOne()
+})
+
+// A row mapper kept in a `val` is called by JDBI as well.
+val titleOf: RowMapper<String> = { rs, ctx -> rs.getString("title") ?: "" }
+
+fn kept(jdbi: Jdbi) -> List<String> = jdbi.withHandle({ h -> h.createQuery("select title from task").map(titleOf).list() })
+
+fn keys(jdbi: Jdbi) -> ResultBearing = jdbi.withHandle({ h -> h.createUpdate("insert into task (title) values ('a')").executeAndReturnGeneratedKeys("id") })
+
+fn raised(jdbi: Jdbi) -> Int = jdbi.withExtension(Dao.class, { dao -> dao.raise() })
+
+fn dao(jdbi: Jdbi) -> Dao = jdbi.onDemand(Dao.class)
+
+// What may be null stays untrusted: the value a nullable validator checks, a default that may be null, and the one row
+// of a query, which is null for a SQL NULL.
+fn nullable(ctx: Context) -> Int = ctx.queryParamAsClass("limit", Int.class).allowNullable().check({ it >= 1 }, "must be positive").hashCode()
+
+fn fallback(ctx: Context, given: Int?) -> Int = ctx.queryParamAsClass("limit", Int.class).getOrDefault(given)
+
+fn newest(jdbi: Jdbi) -> Long = jdbi.withHandle({ h -> h.createQuery("select max(id) from task").map({ rs, ctx -> rs.getLong(1) }).one() })

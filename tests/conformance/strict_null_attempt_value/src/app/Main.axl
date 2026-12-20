@@ -1,0 +1,79 @@
+package app
+
+import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.databind.ObjectMapper
+
+// `readValue` and `readTree` give null for the JSON `null`: in strict mode the value of every form of `attempt` that
+// holds them may be null, as the call itself.
+fn thrown(json: String) -> Int {
+    val v = attempt ObjectMapper().readValue(json, String.class) else e -> throw IllegalStateException(e)
+    return v.length()
+}
+
+fn typed(json: String) -> Int {
+    val v = attempt ObjectMapper().readValue(json, String.class) else e: JsonProcessingException -> throw IllegalStateException(e)
+    return v.length()
+}
+
+fn inline(json: String) -> Boolean = (attempt ObjectMapper().readTree(json) else e -> throw IllegalStateException(e)).isArray()
+
+fn environment() -> Int {
+    val v = attempt System.getenv("AXL_SURELY_NOT_SET") else e -> throw IllegalStateException(e)
+    return v.length()
+}
+
+fn inlineEnvironment() -> Int = (attempt System.getenv("AXL_SURELY_NOT_SET") else e -> throw IllegalStateException(e)).length()
+
+fn afterErr(json: String) -> Int {
+    val r = attempt ObjectMapper().readValue(json, String.class) else e -> e
+    if (r is Err) {
+        return 0
+    }
+    return r.value().length()
+}
+
+fn insideOk(json: String) -> Int {
+    val r = attempt ObjectMapper().readValue(json, String.class) else e -> e
+    return if (r is Ok) r.value().length() else 0
+}
+
+fn branches(json: String) -> Int {
+    val r = attempt ObjectMapper().readValue(json, String.class) else e -> e
+    return when (r) {
+        is Ok -> r.value().length()
+        is Err -> 0
+    }
+}
+
+fn tried(json: String) -> Result<Int, Exception> {
+    val s = try attempt ObjectMapper().readValue(json, String.class) else e -> e
+    return Ok(s.length())
+}
+
+fn fallback(json: String) -> Int {
+    val s = (attempt ObjectMapper().readValue(json, String.class) else e -> e).getOrElse("none")
+    return s.length()
+}
+
+fn mapped(json: String) -> Result<Int, Exception> {
+    val r = attempt ObjectMapper().readValue(json, String.class) else e -> e
+    return r.map({ it.length() })
+}
+
+fn used(json: String) -> Int {
+    use (val parser = ObjectMapper().createParser(json)) {
+        return parser.getTextLength()
+    } else e -> throw IllegalStateException(e)
+}
+
+fn written(json: String) -> Result<String, String> = attempt ObjectMapper().readValue(json, String.class) else e -> "bad"
+
+// `!!` turns a null into an exception, which `attempt` handles; a `Result` with `?` holds the null.
+fn checked(json: String) -> Int {
+    val v = attempt ObjectMapper().readValue(json, String.class)!! else e -> throw IllegalStateException(e)
+    return v.length()
+}
+
+fn checkedResult(json: String) -> Result<String, String> = attempt ObjectMapper().readValue(json, String.class)!! else e -> "bad"
+
+fn nullable(json: String) -> Result<String?, String> = attempt ObjectMapper().readValue(json, String.class) else e -> "bad"

@@ -1,0 +1,6 @@
+package app
+
+// Functions of a name in several files of the package are overloads.
+fn label(c: Circle) -> String = "circle " + c.r()
+
+fn makeShape() -> Shape = Square(3.0)

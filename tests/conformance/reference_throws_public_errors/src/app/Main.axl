@@ -1,0 +1,9 @@
+package app
+
+fn main() {
+    val web = Web()
+    val controller = Controller(1L)
+    web.get("/slow", controller::slow)
+    web.get("/read", controller::read)
+    controller.slow("now")
+}

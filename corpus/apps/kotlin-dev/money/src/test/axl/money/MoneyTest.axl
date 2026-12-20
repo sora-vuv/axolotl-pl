@@ -1,0 +1,83 @@
+package money
+
+import java.math.BigDecimal
+import java.util.Currency
+import java.util.List
+import java.util.Locale
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertThrows
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+val EUR: Currency = Currency.getInstance("EUR")
+
+fn eur(minor: Long) -> Money = Money(minor, EUR)
+
+class MoneyTest {
+    @Test
+    fn parsesAmountAndCode() {
+        assertEquals(Ok(eur(1250L)), Money.parse("12.50 EUR"))
+        assertEquals(Ok(eur(1250L)), Money.parse("  12.5eur "))
+        assertEquals(Ok(eur(-300L)), Money.parse("-3 EUR"))
+        assertEquals("100 JPY", Money.parseOrThrow("100 JPY").format())
+    }
+
+    @Test
+    fn rejectsBadInput() {
+        assertEquals(Err(BadFormat("12,50 EUR")), Money.parse("12,50 EUR"))
+        assertEquals(Err(BadFormat("EUR")), Money.parse("EUR"))
+        assertEquals(Err(UnknownCurrency("XYZ")), Money.parse("1 XYZ"))
+        assertEquals(Err(TooManyDecimals("1.234", "EUR", 2)), Money.parse("1.234 EUR"))
+        assertEquals(Err(TooManyDecimals("1.5", "JPY", 0)), Money.parse("1.5 JPY"))
+    }
+
+    @Test
+    fn addsAndSubtracts() {
+        assertEquals(Ok(eur(350L)), eur(100L).plus(eur(250L)))
+        assertEquals(Ok(eur(-150L)), eur(100L).minus(eur(250L)))
+        val usd = Money.parseOrThrow("1 USD")
+        assertEquals(Err(CurrencyMismatch("EUR", "USD")), eur(1L).plus(usd))
+        assertEquals(Err(Overflow()), eur(Long.MAX_VALUE).plus(eur(1L)))
+    }
+
+    @Test
+    fn multipliesWithBankersRounding() {
+        assertEquals(eur(125L), eur(250L).times(BigDecimal("0.5")))
+        assertEquals(eur(2L), eur(5L).times(BigDecimal("0.5")))
+        assertEquals(eur(4L), eur(7L).times(BigDecimal("0.5")))
+    }
+
+    @Test
+    fn splitsWithoutLosingCents() {
+        assertEquals(List.of(eur(334L), eur(333L), eur(333L)), eur(1000L).split(3))
+        assertEquals(List.of(eur(-334L), eur(-333L), eur(-333L)), eur(-1000L).split(3))
+        val total = Money.sum(eur(1001L).split(7))
+        assertEquals(Ok(eur(1001L)), total)
+        assertThrows(IllegalArgumentException.class, { -> eur(1L).split(0) })
+    }
+
+    @Test
+    fn formats() {
+        assertEquals("12.50 EUR", eur(1250L).format())
+        assertEquals("12.50 EUR", eur(1250L).toString())
+        assertEquals("-0.05 EUR", eur(-5L).format())
+        assertTrue(eur(1250L).format(Locale.GERMANY).contains("12,50"))
+        assertEquals("$12.50", Money.parseOrThrow("12.50 USD").format(Locale.US))
+    }
+
+    @Test
+    fn compares() {
+        assertTrue(eur(1L).compareTo(eur(2L)) < 0)
+        assertThrows(IllegalArgumentException.class, { -> eur(1L).compareTo(Money.parseOrThrow("1 USD")) })
+    }
+
+    @Test
+    fn messagesExplainErrors() {
+        assertEquals("unknown currency: XYZ", UnknownCurrency("XYZ").message())
+        val r = Money.parse("1.234 EUR")
+        assertTrue(r is Err)
+        if (r is Err) {
+            assertEquals("EUR takes at most 2 decimals: 1.234", r.error().message())
+        }
+    }
+}

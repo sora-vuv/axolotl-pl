@@ -1,0 +1,130 @@
+/*
+ * Copyright (C) 2014 Google, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Type
+import java.lang.reflect.WildcardType
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import javax.lang.model.element.TypeParameterElement
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.immutableList
+
+/**
+ * Returns a type that represents an unknown type that extends {@code bound}. For example, if
+ * {@code bound} is {@code CharSequence.class}, this returns {@code ? extends CharSequence}. If
+ * {@code bound} is {@code Object.class}, this returns {@code ?}, which is shorthand for {@code
+ * ? extends Object}.
+ */
+fn subtypeOf(upperBound: TypeName) -> WildcardTypeName =
+    create(Collections.singletonList(upperBound), Collections.emptyList(), Collections.emptyList())
+
+fn subtypeOf(upperBound: Type) -> WildcardTypeName = subtypeOf(TypeName.get(upperBound))
+
+/**
+ * Returns a type that represents an unknown supertype of {@code bound}. For example, if {@code
+ * bound} is {@code String.class}, this returns {@code ? super String}.
+ */
+fn supertypeOf(lowerBound: TypeName) -> WildcardTypeName =
+    create(Collections.singletonList(TypeName.OBJECT), Collections.singletonList(lowerBound), Collections.emptyList())
+
+fn supertypeOf(lowerBound: Type) -> WildcardTypeName = supertypeOf(TypeName.get(lowerBound))
+
+fn get(type: Type) -> TypeName = TypeName.get(type)
+
+fn get(mirror: javax.lang.model.type.WildcardType) -> TypeName =
+    get(mirror, LinkedHashMap<TypeParameterElement, TypeVariableName>())
+
+fn get(
+    mirror: javax.lang.model.type.WildcardType,
+    typeVariables: Map<TypeParameterElement, TypeVariableName>
+) -> TypeName {
+    val extendsBound = mirror.getExtendsBound()
+    if (extendsBound == null) {
+        val superBound = mirror.getSuperBound()
+        if (superBound == null) {
+            return subtypeOf(Object.class)
+        } else {
+            return supertypeOf(TypeName.get(superBound, typeVariables))
+        }
+    } else {
+        return subtypeOf(TypeName.get(extendsBound, typeVariables))
+    }
+}
+
+fn get(wildcardName: WildcardType) -> TypeName = get(wildcardName, LinkedHashMap<Type, TypeVariableName>())
+
+fn get(wildcardName: WildcardType, map: Map<Type, TypeVariableName>) -> TypeName =
+    create(
+        TypeName.list(List.of(wildcardName.getUpperBounds()), map),
+        TypeName.list(List.of(wildcardName.getLowerBounds()), map),
+        Collections.emptyList())
+
+/** Builds a wildcard, checking its bounds. Every construction goes through here. */
+fn create(upperBounds: List<TypeName>, lowerBounds: List<TypeName>, annotations: List<AnnotationSpec>) -> WildcardTypeName {
+    val upper: List<TypeName> = immutableList(upperBounds)
+    val lower: List<TypeName> = immutableList(lowerBounds)
+
+    checkArgument(upper.size() == 1, "unexpected extends bounds: %s", upperBounds.toString())
+    for (upperBound in upper) {
+        checkArgument(!upperBound.isPrimitive() && upperBound != TypeName.VOID,
+            "invalid upper bound: %s", upperBound)
+    }
+    for (lowerBound in lower) {
+        checkArgument(!lowerBound.isPrimitive() && lowerBound != TypeName.VOID,
+            "invalid lower bound: %s", lowerBound)
+    }
+    return WildcardTypeName(upper, lower, immutableList(annotations))
+}
+
+class WildcardTypeName private constructor(
+    val upperBounds: List<TypeName>,
+    val lowerBounds: List<TypeName>,
+    val annotations: List<AnnotationSpec>
+) : TypeName {
+    private var cachedString: String? = null
+
+    fn annotations() -> List<AnnotationSpec> = annotations
+
+    fn annotated(annotations: List<AnnotationSpec>) -> WildcardTypeName =
+        create(upperBounds, lowerBounds, concatAnnotations(annotations))
+
+    fn withoutAnnotations() -> WildcardTypeName = create(upperBounds, lowerBounds, Collections.emptyList())
+
+    fn emit(out: CodeWriter) -> CodeWriter {
+        if (lowerBounds.size() == 1) {
+            return out.emit("? super $T", lowerBounds.get(0))
+        }
+        return if (upperBounds.get(0) == TypeName.OBJECT) out.emit("?")
+            else out.emit("? extends $T", upperBounds.get(0))
+    }
+
+    fn equals(o: Object?) -> Boolean = TypeName.sameTypeName(this, o)
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val cached = cachedString
+        if (cached != null) {
+            return cached
+        }
+        val result = TypeName.render(this)
+        cachedString = result
+        return result
+    }
+}

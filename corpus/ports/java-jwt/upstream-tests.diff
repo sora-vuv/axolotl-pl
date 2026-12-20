@@ -1,0 +1,703 @@
+diff -ruN a/src/test/java/com/auth0/jwt/JWTCreatorJavaOnlyTest.java b/src/test/java/com/auth0/jwt/JWTCreatorJavaOnlyTest.java
+--- /dev/null
++++ b/src/test/java/com/auth0/jwt/JWTCreatorJavaOnlyTest.java
+@@ -0,0 +1,226 @@
++package com.auth0.jwt;
++
++import com.auth0.jwt.algorithms.Algorithm;
++import com.auth0.jwt.interfaces.ECDSAKeyProvider;
++import com.auth0.jwt.interfaces.RSAKeyProvider;
++import com.fasterxml.jackson.databind.ObjectMapper;
++import com.fasterxml.jackson.databind.node.ObjectNode;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.ExpectedException;
++
++import java.nio.charset.StandardCharsets;
++import java.security.interfaces.ECPrivateKey;
++import java.security.interfaces.RSAPrivateKey;
++import java.time.Instant;
++import java.util.*;
++
++import static org.hamcrest.MatcherAssert.assertThat;
++import static org.hamcrest.Matchers.*;
++import static org.junit.Assert.assertTrue;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++
++/**
++ * The tests of JWTCreatorTest that need Java: arrays as arguments and as the values of a map or a list, a map whose
++ * key is null or of another type, and a null name for a method whose parameter is not nullable.
++ */
++public class JWTCreatorJavaOnlyTest {
++
++    private static final String PRIVATE_KEY_FILE_RSA = "src/test/resources/rsa-private.pem";
++    private static final String PRIVATE_KEY_FILE_EC_256 = "src/test/resources/ec256-key-private.pem";
++
++    @Rule
++    public ExpectedException exception = ExpectedException.none();
++
++
++    @Test
++    public void shouldThrowOnNullCustomClaimName() {
++        exception.expect(IllegalArgumentException.class);
++        exception.expectMessage("The Custom Claim's name can't be null.");
++        JWTCreator.init()
++                .withClaim(null, "value");
++    }
++
++    @Test
++    public void shouldAcceptCustomMapClaimOfBasicObjectTypes() throws Exception {
++        Map<String, Object> data = new HashMap<>();
++
++        // simple types
++        data.put("string", "abc");
++        data.put("integer", 1);
++        data.put("long", Long.MAX_VALUE);
++        data.put("double", 123.456d);
++        data.put("date", new Date(123000L));
++        data.put("instant", Instant.ofEpochSecond(123));
++        data.put("boolean", true);
++
++        // array types
++        data.put("intArray", new Integer[]{3, 5});
++        data.put("longArray", new Long[]{Long.MAX_VALUE, Long.MIN_VALUE});
++        data.put("stringArray", new String[]{"string"});
++
++        data.put("list", Arrays.asList("a", "b", "c"));
++
++        Map<String, Object> sub = new HashMap<>();
++        sub.put("subKey", "subValue");
++
++        data.put("map", sub);
++
++        String jwt = JWTCreator.init()
++                .withClaim("data", data)
++                .sign(Algorithm.HMAC256("secret"));
++
++        assertThat(jwt, is(notNullValue()));
++        String[] parts = jwt.split("\\.");
++
++        String body = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
++        ObjectMapper mapper = new ObjectMapper();
++        Map<String, Object> map = (Map<String, Object>) mapper.readValue(body, Map.class).get("data");
++
++        assertThat(map.get("string"), is("abc"));
++        assertThat(map.get("integer"), is(1));
++        assertThat(map.get("long"), is(Long.MAX_VALUE));
++        assertThat(map.get("double"), is(123.456d));
++
++        assertThat(map.get("date"), is(123));
++        assertThat(map.get("instant"), is(123));
++        assertThat(map.get("boolean"), is(true));
++
++        // array types
++        assertThat(map.get("intArray"), is(Arrays.asList(3, 5)));
++        assertThat(map.get("longArray"), is(Arrays.asList(Long.MAX_VALUE, Long.MIN_VALUE)));
++        assertThat(map.get("stringArray"), is(Collections.singletonList("string")));
++
++        // list
++        assertThat(map.get("list"), is(Arrays.asList("a", "b", "c")));
++        assertThat(map.get("map"), is(sub));
++
++    }
++
++    @SuppressWarnings("unchecked")
++
++    @Test
++    public void shouldAcceptCustomListClaimOfBasicObjectTypes() throws Exception {
++        List<Object> data = new ArrayList<>();
++
++        // simple types
++        data.add("abc");
++        data.add(1);
++        data.add(Long.MAX_VALUE);
++        data.add(123.456d);
++        data.add(new Date(123000L));
++        data.add(Instant.ofEpochSecond(123));
++        data.add(true);
++
++        // array types
++        data.add(new Integer[]{3, 5});
++        data.add(new Long[]{Long.MAX_VALUE, Long.MIN_VALUE});
++        data.add(new String[]{"string"});
++
++        data.add(Arrays.asList("a", "b", "c"));
++
++        Map<String, Object> sub = new HashMap<>();
++        sub.put("subKey", "subValue");
++
++        data.add(sub);
++
++        String jwt = JWTCreator.init()
++                .withClaim("data", data)
++                .sign(Algorithm.HMAC256("secret"));
++
++        assertThat(jwt, is(notNullValue()));
++        String[] parts = jwt.split("\\.");
++
++        String body = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
++        ObjectMapper mapper = new ObjectMapper();
++        List<Object> list = (List<Object>) mapper.readValue(body, Map.class).get("data");
++
++        assertThat(list.get(0), is("abc"));
++        assertThat(list.get(1), is(1));
++        assertThat(list.get(2), is(Long.MAX_VALUE));
++        assertThat(list.get(3), is(123.456d));
++        assertThat(list.get(4), is(123));
++        assertThat(list.get(5), is(123));
++        assertThat(list.get(6), is(true));
++
++        // array types
++        assertThat(list.get(7), is(Arrays.asList(3, 5)));
++        assertThat(list.get(8), is(Arrays.asList(Long.MAX_VALUE, Long.MIN_VALUE)));
++        assertThat(list.get(9), is(Arrays.asList("string")));
++
++        // list
++        assertThat(list.get(10), is(Arrays.asList("a", "b", "c")));
++        assertThat(list.get(11), is(sub));
++    }
++
++    @Test
++    public void shouldRefuseCustomListClaimForUnknownArrayType() {
++        List<Object> list = new ArrayList<>();
++        list.add(new Object[]{"test"});
++
++        exception.expect(IllegalArgumentException.class);
++
++        JWTCreator.init()
++                .withClaim("list", list)
++                .sign(Algorithm.HMAC256("secret"));
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    @Test
++    public void shouldRefuseCustomMapClaimForNonStringKey() {
++        Map data = new HashMap<>();
++        data.put(new Object(), "value");
++
++        exception.expect(IllegalArgumentException.class);
++
++        JWTCreator.init()
++                .withClaim("pojo", (Map<String, Object>) data)
++                .sign(Algorithm.HMAC256("secret"));
++    }
++
++    @Test
++    public void shouldAcceptCustomArrayClaimOfTypeString() {
++        String jwt = JWTCreator.init()
++                .withArrayClaim("name", new String[]{"text", "123", "true"})
++                .sign(Algorithm.HMAC256("secret"));
++
++        assertThat(jwt, is(notNullValue()));
++        String[] parts = jwt.split("\\.");
++        assertThat(parts[1], is("eyJuYW1lIjpbInRleHQiLCIxMjMiLCJ0cnVlIl19"));
++    }
++
++    @Test
++    public void shouldAcceptCustomArrayClaimOfTypeInteger() {
++        String jwt = JWTCreator.init()
++                .withArrayClaim("name", new Integer[]{1, 2, 3})
++                .sign(Algorithm.HMAC256("secret"));
++
++        assertThat(jwt, is(notNullValue()));
++        String[] parts = jwt.split("\\.");
++        assertThat(parts[1], is("eyJuYW1lIjpbMSwyLDNdfQ"));
++    }
++
++    @Test
++    public void shouldAcceptCustomArrayClaimOfTypeLong() {
++        String jwt = JWTCreator.init()
++                .withArrayClaim("name", new Long[]{1L, 2L, 3L})
++                .sign(Algorithm.HMAC256("secret"));
++
++        assertThat(jwt, is(notNullValue()));
++        String[] parts = jwt.split("\\.");
++        assertThat(parts[1], is("eyJuYW1lIjpbMSwyLDNdfQ"));
++    }
++
++    @Test
++    public void shouldRefuseCustomClaimForNullMapKey() {
++        Map<String, Object> data = new HashMap<>();
++        data.put(null, "subValue");
++
++        exception.expect(IllegalArgumentException.class);
++
++        JWTCreator.init()
++                .withClaim("pojo", data)
++                .sign(Algorithm.HMAC256("secret"));
++    }
++}
+diff -ruN a/src/test/java/com/auth0/jwt/JWTVerifierNullArraysTest.java b/src/test/java/com/auth0/jwt/JWTVerifierNullArraysTest.java
+--- /dev/null
++++ b/src/test/java/com/auth0/jwt/JWTVerifierNullArraysTest.java
+@@ -0,0 +1,191 @@
++package com.auth0.jwt;
++
++import com.auth0.jwt.algorithms.Algorithm;
++import com.auth0.jwt.exceptions.*;
++import com.auth0.jwt.interfaces.Claim;
++import com.auth0.jwt.interfaces.DecodedJWT;
++import com.auth0.jwt.interfaces.Verification;
++import org.junit.Rule;
++import org.junit.Test;
++import org.junit.rules.ExpectedException;
++import java.time.Clock;
++import java.time.Duration;
++import java.time.Instant;
++import java.time.ZoneId;
++import java.util.Collections;
++import java.util.Date;
++import java.util.function.BiPredicate;
++import static org.hamcrest.MatcherAssert.assertThat;
++import static org.hamcrest.Matchers.*;
++import static org.junit.Assert.assertThrows;
++import static org.mockito.Mockito.mock;
++
++/**
++ * The tests of JWTVerifierTest that pass null where Axolotl writes no null: a null array to a method with varargs,
++ * {@code (String[]) null}, and a null name to a method whose parameter is not nullable. They stay in Java.
++ */
++public class JWTVerifierNullArraysTest {
++
++    private final Clock mockNow = Clock.fixed(Instant.ofEpochSecond(1477592), ZoneId.of("UTC"));
++    private final Clock mockOneSecondEarlier = Clock.offset(mockNow, Duration.ofSeconds(-1));
++    private final Clock mockOneSecondLater = Clock.offset(mockNow, Duration.ofSeconds(1));
++
++    @Rule
++    public ExpectedException exception = ExpectedException.none();
++
++    @Test
++    public void shouldValidateIssuer() {
++        String token = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M";
++        DecodedJWT jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withIssuer("auth0")
++                .build()
++                .verify(token);
++        assertThat(jwt, is(notNullValue()));
++
++        //  "iss": ["auth0", "okta"]
++        IncorrectClaimException e = assertThrows(null, IncorrectClaimException.class, ()-> {
++            String token1 = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M";
++            JWTVerifier.init(Algorithm.HMAC256("secret"))
++                    .withIssuer((String[]) null)
++                    .build()
++                    .verify(token1);
++        });
++
++        assertThat(e.getClaimName(), is("iss"));
++    }
++
++    @Test
++    public void shouldNotReplaceWhenMultipleChecksAreAdded() {
++        JWTVerifier verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withAudience((String[]) null)
++                .withAudience()
++                .withAnyOfAudience((String[]) null)
++                .withAnyOfAudience()
++                .build();
++
++        assertThat(verifier.expectedChecks.size(), is(7)); //3 extra mandatory checks exp, nbf, iat
++    }
++
++    @Test
++    public void shouldNotRemoveClaimWhenPassingNull() {
++        Algorithm algorithm = mock(Algorithm.class);
++        JWTVerifier verifier = JWTVerifier.init(algorithm)
++                .withIssuer("iss")
++                .withIssuer((String) null)
++                .build();
++
++        assertThat(verifier.expectedChecks, is(notNullValue()));
++        assertThat(verifier.expectedChecks.size(), is(5));
++
++        verifier = JWTVerifier.init(algorithm)
++                .withIssuer("iss")
++                .withIssuer((String[]) null)
++                .build();
++
++        assertThat(verifier.expectedChecks, is(notNullValue()));
++        assertThat(verifier.expectedChecks.size(), is(5));
++    }
++
++    @Test
++    public void shouldNotRemoveIssuerWhenPassingNullReference() {
++        Algorithm algorithm = mock(Algorithm.class);
++        JWTVerifier verifier = JWTVerifier.init(algorithm)
++                .withIssuer((String) null)
++                .build();
++
++        assertThat(verifier.expectedChecks, is(notNullValue()));
++        assertThat(verifier.expectedChecks.size(), is(4));
++
++        verifier = JWTVerifier.init(algorithm)
++                .withIssuer((String[]) null)
++                .build();
++
++        assertThat(verifier.expectedChecks, is(notNullValue()));
++        assertThat(verifier.expectedChecks.size(), is(4));
++
++        verifier = JWTVerifier.init(algorithm)
++                .withIssuer()
++                .build();
++
++        assertThat(verifier.expectedChecks, is(notNullValue()));
++        assertThat(verifier.expectedChecks.size(), is(4));
++
++        String emptyIss = "  ";
++        verifier = JWTVerifier.init(algorithm)
++                .withIssuer(emptyIss)
++                .build();
++
++        assertThat(verifier.expectedChecks, is(notNullValue()));
++    }
++
++    @Test
++    public void shouldCheckForNullValuesInIssuer() {
++        // iss = null
++        String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOm51bGx9.OoiCLipSfflWxkFX2rytvtwEiJ8eAL0opkdXY_ap0qA";
++        DecodedJWT jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withIssuer((String) null)
++                .withIssuer((String[]) null)
++                .withIssuer()
++                .build()
++                .verify(token);
++        assertThat(jwt, is(notNullValue()));
++    }
++
++    @Test
++    public void shouldCheckForNullValuesInCustomClaims() {
++        // jti = null
++        String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjdXN0b20iOm51bGx9.inAuN3Q9UZ6WgbB63O43B1ero2MTqnfzzumr_5qYIls";
++        DecodedJWT jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withClaim("custom", (Boolean) null)
++                .withClaim("custom", (Integer) null)
++                .withClaim("custom", (Long) null)
++                .withClaim("custom", (Double) null)
++                .withClaim("custom", (String) null)
++                .withClaim("custom", (Date) null)
++                .withClaim("custom", (Instant) null)
++                .withClaim("custom", (BiPredicate<Claim, DecodedJWT>) null)
++                .withArrayClaim("custom", (String[]) null)
++                .withArrayClaim("custom", (Integer[]) null)
++                .withArrayClaim("custom", (Long[]) null)
++                .build()
++                .verify(token);
++        assertThat(jwt, is(notNullValue()));
++    }
++
++    @Test
++    public void shouldCheckForNullValuesForAudience() {
++        // aud = null
++        String token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiYXVkIjpudWxsfQ.bpPyquk3b8KepErKgTidjJ1ZwiOGuoTxam2_x7cElKI";
++        DecodedJWT jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withAudience((String[]) null)
++                .withAudience((String) null)
++                .withAudience()
++                .withAnyOfAudience((String[]) null)
++                .withAnyOfAudience((String) null)
++                .withAnyOfAudience()
++                .build()
++                .verify(token);
++        assertThat(jwt, is(notNullValue()));
++    }
++
++    @Test
++    public void shouldThrowOnNullCustomClaimName() {
++        exception.expect(IllegalArgumentException.class);
++        exception.expectMessage("The Custom Claim's name can't be null.");
++        JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withClaim(null, "value");
++    }
++
++    @Test
++    public void shouldThrowWhenVerifyingClaimPresenceWhenClaimNameIsNull() {
++        exception.expect(IllegalArgumentException.class);
++        exception.expectMessage("The Custom Claim's name can't be null.");
++
++        JWTCreator.init()
++                .withClaim("custom", "value")
++                .sign(Algorithm.HMAC256("secret"));
++
++        JWTVerifier.init(Algorithm.HMAC256("secret"))
++                .withClaimPresence(null);
++    }
++}
+diff -ruN a/src/test/java/com/auth0/jwt/JavaUserTest.java b/src/test/java/com/auth0/jwt/JavaUserTest.java
+--- /dev/null
++++ b/src/test/java/com/auth0/jwt/JavaUserTest.java
+@@ -0,0 +1,250 @@
++package com.auth0.jwt;
++
++import com.auth0.jwt.algorithms.Algorithm;
++import com.auth0.jwt.exceptions.AlgorithmMismatchException;
++import com.auth0.jwt.exceptions.IncorrectClaimException;
++import com.auth0.jwt.exceptions.InvalidClaimException;
++import com.auth0.jwt.exceptions.JWTCreationException;
++import com.auth0.jwt.exceptions.JWTDecodeException;
++import com.auth0.jwt.exceptions.JWTVerificationException;
++import com.auth0.jwt.exceptions.MissingClaimException;
++import com.auth0.jwt.exceptions.SignatureVerificationException;
++import com.auth0.jwt.exceptions.TokenExpiredException;
++import com.auth0.jwt.interfaces.Claim;
++import com.auth0.jwt.interfaces.DecodedJWT;
++import com.auth0.jwt.interfaces.RSAKeyProvider;
++import com.auth0.jwt.interfaces.Verification;
++import org.junit.Test;
++
++import java.security.KeyPair;
++import java.security.KeyPairGenerator;
++import java.security.interfaces.RSAPrivateKey;
++import java.security.interfaces.RSAPublicKey;
++import java.time.Clock;
++import java.time.Duration;
++import java.time.Instant;
++import java.time.ZoneId;
++import java.util.Arrays;
++import java.util.Date;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++import static org.junit.Assert.assertArrayEquals;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++import static org.junit.Assert.fail;
++
++/**
++ * What a Java user writes against the library: the examples of the upstream README and EXAMPLES.md, with the
++ * checked results they print, and the exceptions a caller catches. This class is plain Java and does not change.
++ */
++public class JavaUserTest {
++
++    @Test
++    public void createsAndVerifiesATokenWithTheFluentBuilder() throws Exception {
++        Algorithm algorithm = Algorithm.HMAC256("secret");
++        Map<String, Object> headerMap = new HashMap<>();
++        headerMap.put("kid", "k1");
++        String token = JWT.create()
++                .withHeader(headerMap)
++                .withIssuer("auth0")
++                .withSubject("user")
++                .withAudience("a", "b")
++                .withJWTId("id-1")
++                .withClaim("string-claim", "string-value")
++                .withClaim("number-claim", 42)
++                .withClaim("long-claim", 42L)
++                .withClaim("double-claim", 1.5)
++                .withClaim("bool-claim", true)
++                .withClaim("datetime-claim", Instant.ofEpochSecond(1700000000L))
++                .withArrayClaim("array-claim", new String[]{"x", "y"})
++                .withArrayClaim("int-array-claim", new Integer[]{1, 2})
++                .withClaim("list-claim", Arrays.asList("p", "q"))
++                .withExpiresAt(new Date(System.currentTimeMillis() + 60_000))
++                .sign(algorithm);
++
++        JWTVerifier verifier = JWT.require(algorithm)
++                .withIssuer("auth0")
++                .acceptLeeway(1)
++                .withClaim("number-claim", 42)
++                .withClaimPresence("some-claim-that-just-needs-to-be-present-not")
++                .build();
++        try {
++            verifier.verify(token);
++            fail("the claim presence check should have failed");
++        } catch (MissingClaimException e) {
++            assertEquals("some-claim-that-just-needs-to-be-present-not", e.getClaimName());
++        }
++
++        DecodedJWT jwt = JWT.require(algorithm)
++                .withIssuer("auth0", "other")
++                .withAudience("a", "b")
++                .withAnyOfAudience("b", "z")
++                .withClaim("number-claim", 42)
++                .withClaim("long-claim", 42L)
++                .withClaim("bool-claim", true)
++                .withClaim("string-claim", "string-value")
++                .withClaim("datetime-claim", Instant.ofEpochSecond(1700000000L))
++                .withClaim("string-claim", (claim, decodedJWT) -> "string-value".equals(claim.asString()) && decodedJWT.getIssuer() != null)
++                .withArrayClaim("array-claim", "x")
++                .withArrayClaim("int-array-claim", 1, 2)
++                .build()
++                .verify(token);
++        assertEquals("auth0", jwt.getIssuer());
++        assertEquals("user", jwt.getSubject());
++        assertEquals(Arrays.asList("a", "b"), jwt.getAudience());
++        assertEquals("id-1", jwt.getId());
++        assertEquals("k1", jwt.getKeyId());
++        assertEquals("JWT", jwt.getType());
++        assertEquals("HS256", jwt.getAlgorithm());
++        assertEquals("string-value", jwt.getClaim("string-claim").asString());
++        assertEquals(Integer.valueOf(42), jwt.getClaim("number-claim").asInt());
++        assertEquals(Double.valueOf(1.5), jwt.getClaim("double-claim").asDouble());
++        assertEquals(Boolean.TRUE, jwt.getClaim("bool-claim").asBoolean());
++        assertEquals(Instant.ofEpochSecond(1700000000L), jwt.getClaim("datetime-claim").asInstant());
++        assertArrayEquals(new String[]{"x", "y"}, jwt.getClaim("array-claim").asArray(String.class));
++        assertEquals(Arrays.asList("p", "q"), jwt.getClaim("list-claim").asList(String.class));
++        assertTrue(jwt.getClaim("missing").isMissing());
++        assertNull(jwt.getClaim("missing").asString());
++        assertTrue(jwt.getClaims().containsKey("iss"));
++        assertTrue(jwt.getExpiresAt().after(new Date()));
++        assertTrue(jwt.getExpiresAtAsInstant().isAfter(Instant.now()));
++        assertEquals(token, jwt.getToken());
++        assertEquals(3, token.split("\\.").length);
++    }
++
++    @Test
++    public void decodesWithoutVerifying() {
++        String token = JWT.create().withIssuer("auth0").sign(Algorithm.none());
++        DecodedJWT jwt = JWT.decode(token);
++        assertEquals("auth0", jwt.getIssuer());
++        assertEquals("", jwt.getSignature());
++        DecodedJWT again = new JWT().decodeJwt(token);
++        assertEquals(jwt.getPayload(), again.getPayload());
++        try {
++            JWT.decode("not.a.token.at.all");
++            fail();
++        } catch (JWTDecodeException e) {
++            assertTrue(e.getMessage().contains("3 parts"));
++        }
++    }
++
++    @Test
++    public void theExceptionsHaveTheirHierarchyAndDetails() {
++        Algorithm algorithm = Algorithm.HMAC256("secret");
++        Clock clock = Clock.fixed(Instant.ofEpochSecond(2000), ZoneId.of("UTC"));
++        String expired = JWT.create().withExpiresAt(Instant.ofEpochSecond(1000)).sign(algorithm);
++        Verification verification = JWT.require(algorithm);
++        try {
++            ((JWTVerifier.BaseVerification) verification).build(clock).verify(expired);
++            fail();
++        } catch (TokenExpiredException e) {
++            assertEquals(Instant.ofEpochSecond(1000), e.getExpiredOn());
++            assertTrue(e instanceof JWTVerificationException);
++        }
++
++        String token = JWT.create().withIssuer("auth0").sign(algorithm);
++        try {
++            JWT.require(algorithm).withIssuer("someone else").build().verify(token);
++            fail();
++        } catch (IncorrectClaimException e) {
++            InvalidClaimException asParent = e;
++            assertEquals("iss", e.getClaimName());
++            assertEquals("auth0", e.getClaimValue().asString());
++            assertTrue(asParent instanceof JWTVerificationException);
++        }
++        try {
++            JWT.require(Algorithm.HMAC256("another secret")).build().verify(token);
++            fail();
++        } catch (SignatureVerificationException e) {
++            assertTrue(e.getMessage().endsWith("HmacSHA256"));
++        }
++        try {
++            JWT.require(Algorithm.HMAC512("secret")).build().verify(token);
++            fail();
++        } catch (AlgorithmMismatchException e) {
++            JWTVerificationException parent = e;
++            assertTrue(parent.getMessage().contains("doesn't match"));
++        }
++        try {
++            JWT.create().sign((Algorithm) null);
++            fail();
++        } catch (IllegalArgumentException e) {
++            assertEquals("The Algorithm cannot be null.", e.getMessage());
++        }
++        try {
++            JWT.create().withClaim("x", new HashMap<String, Object>() {{ put("k", new Object()); }}).sign(algorithm);
++            fail();
++        } catch (IllegalArgumentException e) {
++            assertTrue(e.getMessage().startsWith("Expected map"));
++        }
++        // JWTCreationException is the parent of SignatureGenerationException
++        try {
++            JWT.create().sign(Algorithm.RSA256(new RSAKeyProvider() {
++                @Override
++                public RSAPublicKey getPublicKeyById(String keyId) {
++                    return null;
++                }
++
++                @Override
++                public RSAPrivateKey getPrivateKey() {
++                    return null;
++                }
++
++                @Override
++                public String getPrivateKeyId() {
++                    return null;
++                }
++            }));
++            fail();
++        } catch (JWTCreationException e) {
++            assertEquals(com.auth0.jwt.exceptions.SignatureGenerationException.class, e.getClass());
++        }
++    }
++
++    @Test
++    public void aKeyProviderAndACustomAlgorithmAreImplementedInJava() throws Exception {
++        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
++        generator.initialize(2048);
++        KeyPair pair = generator.generateKeyPair();
++        RSAKeyProvider provider = new RSAKeyProvider() {
++            @Override
++            public RSAPublicKey getPublicKeyById(String keyId) {
++                return "kid-1".equals(keyId) ? (RSAPublicKey) pair.getPublic() : null;
++            }
++
++            @Override
++            public RSAPrivateKey getPrivateKey() {
++                return (RSAPrivateKey) pair.getPrivate();
++            }
++
++            @Override
++            public String getPrivateKeyId() {
++                return "kid-1";
++            }
++        };
++        Algorithm rsa = Algorithm.RSA256(provider);
++        String token = JWT.create().withIssuer("auth0").sign(rsa);
++        assertEquals("kid-1", JWT.decode(token).getKeyId());
++        assertEquals("auth0", JWT.require(rsa).build().verify(token).getIssuer());
++
++        Algorithm custom = new Algorithm("CUSTOM", "custom-description") {
++            @Override
++            public void verify(DecodedJWT jwt) {
++                if (!"c2ln".equals(jwt.getSignature())) {
++                    throw new com.auth0.jwt.exceptions.SignatureVerificationException(this);
++                }
++            }
++
++            @Override
++            public byte[] sign(byte[] contentBytes) {
++                return "sig".getBytes();
++            }
++        };
++        String customToken = JWT.create().withSubject("s").sign(custom);
++        assertEquals("c2ln", JWT.decode(customToken).getSignature());
++        assertEquals("s", JWT.require(custom).build().verify(customToken).getSubject());
++    }
++}
+diff -ruN a/src/test/java/com/auth0/jwt/JsonMatcher.java b/src/test/java/com/auth0/jwt/JsonMatcher.java
+--- a/src/test/java/com/auth0/jwt/JsonMatcher.java
++++ b/src/test/java/com/auth0/jwt/JsonMatcher.java
+@@ -1,5 +1,6 @@
+ package com.auth0.jwt;
+ 
++import org.jspecify.annotations.Nullable;
+ import org.hamcrest.Description;
+ import org.hamcrest.Matcher;
+ import org.hamcrest.TypeSafeDiagnosingMatcher;
+@@ -60,11 +61,11 @@
+         }
+     }
+ 
+-    public static JsonMatcher hasEntry(String key, Object value) {
++    public static JsonMatcher hasEntry(String key, @Nullable Object value) {
+         return new JsonMatcher(key, value, null);
+     }
+ 
+-    public static JsonMatcher hasEntry(String key, Matcher valueMatcher) {
++    public static JsonMatcher hasEntry(String key, @Nullable Matcher valueMatcher) {
+         return new JsonMatcher(key, null, valueMatcher);
+     }
+ 

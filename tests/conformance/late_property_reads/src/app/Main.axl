@@ -1,0 +1,29 @@
+package app
+
+class Ledger {
+    late var spec: String
+
+    fn own() -> String = spec + this.spec
+
+    // The class's code reads another object's late property too.
+    fn other(ledger: Ledger) -> String = ledger.spec
+}
+
+@Proxied
+class Service {
+    late var name: String
+
+    fn name() -> String = name
+
+    // The other object may be a proxy, whose own fields are never set.
+    fn same(other: Service) -> Boolean = name.equals(other.name)
+}
+
+fn outside(ledger: Ledger) -> String = ledger.spec
+
+fn set(ledger: Ledger) {
+    ledger.spec = "set"
+}
+
+// A class that frameworks subclass reports the read through its proxy, as for any property.
+fn proxied(service: Service) -> String = service.name

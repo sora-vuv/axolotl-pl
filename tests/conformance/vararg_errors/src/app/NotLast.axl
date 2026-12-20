@@ -1,0 +1,3 @@
+package app
+
+fn format(vararg parts: String, separator: String) -> String = String.join(separator, parts)

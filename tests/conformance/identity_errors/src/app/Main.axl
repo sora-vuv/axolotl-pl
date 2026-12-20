@@ -1,0 +1,22 @@
+package app
+
+// `==` on `this` in `equals` calls `equals` again; `===` tests the object. A number has no identity.
+class Version(val major: Int) {
+    fn equals(other: Object?) -> Boolean {
+        if (this == other) {
+            return true
+        }
+        return other != this && other is Version
+    }
+
+    fn hashCode() -> Int = major
+
+    fn same(that: Version) -> Boolean = this == that
+}
+
+fn numbers(a: Int, b: Int, c: Int?) -> Boolean {
+    val x = a === b
+    val y = a !== 5
+    val z = c === a
+    return x && y && z
+}

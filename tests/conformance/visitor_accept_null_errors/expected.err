@@ -1,0 +1,2 @@
+AXL102 app/Main.axl:9:74: error: the value is `null`, but `accept` takes a type argument written without `?` here; add `?` to the `Void` of the visitor's supertype, or call `visitor.visit(x)`, which passes null itself
+AXL102 app/Main.axl:11:77: error: the value is `null`, but `accept` takes a type argument written without `?` here; add `?` to the `Void` of the visitor's supertype, or call `visitor.visit(x)`, which passes null itself

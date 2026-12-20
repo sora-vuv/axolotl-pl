@@ -1,0 +1,31 @@
+package bookshelf.domain
+
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertFalse
+import fn org.junit.jupiter.api.Assertions.assertNull
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+
+class IsbnsTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = { "978-0-306-40615-7", "9780306406157", "0-306-40615-2", "080442957X", "0-8044-2957-x", "978 0 261 10221 7" })
+    fn acceptsValidIsbns(isbn: String) {
+        assertTrue(Isbns.isValid(isbn), isbn)
+        assertNull(Isbns.problem(isbn))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "978-0-306-40615-8", "0-306-40615-3", "97803064061X7", "abcdefghij", "", "12345678901" })
+    fn rejectsInvalidIsbns(isbn: String) {
+        assertFalse(Isbns.isValid(isbn), isbn)
+    }
+
+    @org.junit.jupiter.api.Test
+    fn explainsWhatIsWrong() {
+        assertEquals("an ISBN has 10 or 13 digits", Isbns.problem("123"))
+        assertEquals("not a valid ISBN-10", Isbns.problem("0306406153"))
+        assertEquals("9780306406157", Isbns.normalize("978-0 306-40615-7"))
+    }
+}

@@ -1,0 +1,4 @@
+AXL100 app/Other.axl:4:33: error: `scale` is private to `Ruler` and can only be used in app/Shapes.axl
+AXL100 app/Other.axl:4:43: error: `Ruler(Int)` is private to `Ruler`; only the code of `Ruler` can use it
+AXL100 app/Shapes.axl:10:37: error: `scale` is private to `Ruler`; only the code of `Ruler` and the types of its file can use it
+AXL100 app/Shapes.axl:12:23: error: this constructor is private to `Ruler`; only the code of `Ruler` and the types of its file can use it

@@ -1,0 +1,592 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.commons.cli
+
+// Port of HelpFormatter.java (the classic, deprecated formatter of the main package).
+// API differences forced by the language:
+// - appendOptions and appendWrappedText cannot declare `throws IOException`: every append to an Appendable
+//   goes through put(), which turns an IOException into an UncheckedIOException;
+// - the private constructor that the builder calls is public;
+// - the protected optionComparator, createPadding, findWrapPos, renderOptions, renderWrappedText and rtrim are public;
+// - the class is final.
+
+import java.io.IOException
+import java.io.PrintWriter
+import java.io.UncheckedIOException
+import java.util.ArrayList
+import java.util.Arrays
+import java.util.Collection
+import java.util.Collections
+import java.util.Comparator
+import java.util.List
+import java.util.Objects
+import java.util.function.Function
+import java.util.function.Supplier
+import org.apache.commons.cli.help.AbstractHelpFormatter
+import org.apache.commons.cli.help.OptionFormatter
+
+private val HEADER_OPTIONS = "Options"
+private val HEADER_SINCE = "Since"
+private val HEADER_DESCRIPTION = "Description"
+
+/** Default number of characters per line */
+val DEFAULT_WIDTH = 74
+
+/** Default padding to the left of each line */
+val DEFAULT_LEFT_PAD = 1
+
+/** Number of space characters to be prefixed to each description line */
+val DEFAULT_DESC_PAD = 3
+
+/** The string to display at the beginning of the usage statement */
+val DEFAULT_SYNTAX_PREFIX = "usage: "
+
+/** Default prefix for shortOpts */
+val DEFAULT_OPT_PREFIX: String = OptionFormatter.DEFAULT_OPT_PREFIX
+
+/** Default prefix for long Option */
+val DEFAULT_LONG_OPT_PREFIX: String = OptionFormatter.DEFAULT_LONG_OPT_PREFIX
+
+/** Default separator displayed between a long Option and its value */
+val DEFAULT_LONG_OPT_SEPARATOR = " "
+
+/** Default name for an argument */
+val DEFAULT_ARG_NAME = "arg"
+
+private val DEFAULT_DEPRECATED_FORMAT: Function<Option, String> = { o -> "[Deprecated] " + getDescription(o) }
+
+/** Creates a new builder. */
+fn builder() -> Builder = Builder()
+
+private fn createDefaultPrintWriter() -> PrintWriter = PrintWriter(System.out)
+
+/** Gets the option description or an empty string if the description is {@code null}. */
+fn getDescription(option: Option) -> String = option.getDescription() ?: ""
+
+/** Appends text to an Appendable; the IOException that Axolotl code cannot pass on becomes unchecked. */
+private fn put(appendable: Appendable, text: CharSequence?) {
+    attempt appendable.append(text) else e: IOException -> throw UncheckedIOException(e)
+}
+
+/** Builds {@link HelpFormatter}. */
+class Builder : Supplier<HelpFormatter> {
+    private var deprecatedFormatFunction: Function<Option, String>? = DEFAULT_DEPRECATED_FORMAT
+    private var printStream: PrintWriter = createDefaultPrintWriter()
+    private var showSince = false
+
+    fn get() -> HelpFormatter = HelpFormatter(deprecatedFormatFunction, printStream, showSince)
+
+    /** Sets the output PrintWriter, defaults to wrapping {@link System#out}. */
+    fn setPrintWriter(printWriter: PrintWriter) -> Builder {
+        this.printStream = Objects.requireNonNull(printWriter, "printWriter")
+        return this
+    }
+
+    /** Sets whether to show deprecated options. */
+    fn setShowDeprecated(useDefaultFormat: Boolean) -> Builder = setShowDeprecated(if (useDefaultFormat) DEFAULT_DEPRECATED_FORMAT else null)
+
+    /** Sets whether to show deprecated options. */
+    fn setShowDeprecated(deprecatedFormatFunction: Function<Option, String>?) -> Builder {
+        this.deprecatedFormatFunction = deprecatedFormatFunction
+        return this
+    }
+
+    /** Sets whether to show the date the option was first added. */
+    fn setShowSince(showSince: Boolean) -> Builder {
+        this.showSince = showSince
+        return this
+    }
+}
+
+/** This class implements the {@code Comparator} interface for comparing Options. */
+private class OptionComparator : Comparator<Option>, java.io.Serializable {
+    fn compare(opt1: Option, opt2: Option) -> Int = opt1.getKey().compareToIgnoreCase(opt2.getKey())
+}
+
+/** A formatter of help messages for command line options. */
+@Deprecated
+class HelpFormatter(
+    private val deprecatedFormatFunction: Function<Option, String>?,
+    private val printWriter: PrintWriter,
+    private val showSince: Boolean
+) {
+    /** Constructs a new instance using the default values. */
+    constructor() = this(null, createDefaultPrintWriter(), false)
+
+    /** Number of characters per line */
+    @Deprecated
+    var defaultWidth = DEFAULT_WIDTH
+    /** Amount of padding to the left of each line */
+    @Deprecated
+    var defaultLeftPad = DEFAULT_LEFT_PAD
+    /** The number of characters of padding to be prefixed to each description line */
+    @Deprecated
+    var defaultDescPad = DEFAULT_DESC_PAD
+    /** The string to display at the beginning of the usage statement */
+    @Deprecated
+    var defaultSyntaxPrefix = DEFAULT_SYNTAX_PREFIX
+    /** The new line string */
+    @Deprecated
+    var defaultNewLine = System.lineSeparator()
+    /** The shortOpt prefix */
+    @Deprecated
+    var defaultOptPrefix = DEFAULT_OPT_PREFIX
+    /** The long Opt prefix */
+    @Deprecated
+    var defaultLongOptPrefix = DEFAULT_LONG_OPT_PREFIX
+    /** The name of the argument */
+    @Deprecated
+    var defaultArgName = DEFAULT_ARG_NAME
+    /** Comparator used to sort the options when they output in help text. Defaults to case-insensitive alphabetical sorting by option key */
+    var optionComparator: Comparator<Option>? = OptionComparator()
+    private var longOptSeparator = DEFAULT_LONG_OPT_SEPARATOR
+
+    /** Appends the usage clause for an Option to a StringBuilder. */
+    private fn appendOption(buff: StringBuilder, option: Option, required: Boolean) {
+        if (!required) {
+            buff.append("[")
+        }
+        if (option.getOpt() != null) {
+            buff.append(OptionFormatter.DEFAULT_OPT_PREFIX).append(option.getOpt())
+        } else {
+            buff.append(OptionFormatter.DEFAULT_LONG_OPT_PREFIX).append(option.getLongOpt())
+        }
+        // if the Option has a value and a non blank argname
+        val argName = option.getArgName()
+        if (option.hasArg() && (argName == null || !argName.isEmpty())) {
+            buff.append(if (option.getOpt() == null) longOptSeparator else " ")
+            buff.append("<").append(argName ?: getArgName()).append(">")
+        }
+        // if the Option is not a required option
+        if (!required) {
+            buff.append("]")
+        }
+    }
+
+    /** Appends the usage clause for an OptionGroup to a StringBuilder. */
+    private fn appendOptionGroup(buff: StringBuilder, optionGroup: OptionGroup) {
+        if (!optionGroup.isRequired()) {
+            buff.append("[")
+        }
+        val optList = ArrayList<Option>(optionGroup.getOptions())
+        val comparator = getOptionComparator()
+        if (comparator != null) {
+            Collections.sort(optList, comparator)
+        }
+        // for each option in the OptionGroup
+        val it = optList.iterator()
+        while (it.hasNext()) {
+            // whether the option is required or not is handled at group level
+            appendOption(buff, it.next(), true)
+            if (it.hasNext()) {
+                buff.append(AbstractHelpFormatter.DEFAULT_OPTION_GROUP_SEPARATOR)
+            }
+        }
+        if (!optionGroup.isRequired()) {
+            buff.append("]")
+        }
+    }
+
+    /** Renders the specified Options and return the rendered Options in a StringBuffer. */
+    fn appendOptions<A : Appendable>(sb: A, width: Int, options: Options, leftPad: Int, descPad: Int) -> A {
+        val lpad = createPadding(leftPad)
+        val dpad = createPadding(descPad)
+        // first create list containing only <lpad>-a,--aaa where -a is opt and --aaa is long opt; in parallel look for
+        // the longest opt string this list will be then used to sort options ascending
+        var max = 0
+        val maxSince = if (showSince) determineMaxSinceLength(options) + leftPad else 0
+        val prefixList = ArrayList<StringBuilder>()
+        val optList = options.helpOptions()
+        val comparator = getOptionComparator()
+        if (comparator != null) {
+            Collections.sort(optList, comparator)
+        }
+        for (option in optList) {
+            val optBuf = StringBuilder()
+            if (option.getOpt() == null) {
+                optBuf.append(lpad).append("   ").append(getLongOptPrefix()).append(option.getLongOpt())
+            } else {
+                optBuf.append(lpad).append(getOptPrefix()).append(option.getOpt())
+                if (option.hasLongOpt()) {
+                    optBuf.append(',').append(getLongOptPrefix()).append(option.getLongOpt())
+                }
+            }
+            if (option.hasArg()) {
+                val argName = option.getArgName()
+                if (argName != null && argName.isEmpty()) {
+                    // if the option has a blank argname
+                    optBuf.append(' ')
+                } else {
+                    optBuf.append(if (option.hasLongOpt()) longOptSeparator else " ")
+                    optBuf.append("<").append(argName ?: getArgName()).append(">")
+                }
+            }
+            prefixList.add(optBuf)
+            max = Math.max(optBuf.length() + maxSince, max)
+        }
+        val nextLineTabStop = max + descPad
+        if (showSince) {
+            val optHeader = StringBuilder(HEADER_OPTIONS).append(createPadding(max - maxSince - HEADER_OPTIONS.length() + leftPad))
+                .append(HEADER_SINCE)
+            optHeader.append(createPadding(max - optHeader.length())).append(lpad).append(HEADER_DESCRIPTION)
+            appendWrappedText(sb, width, nextLineTabStop, optHeader.toString())
+            put(sb, getNewLine())
+        }
+        var x = 0
+        val it = optList.iterator()
+        while (it.hasNext()) {
+            val option = it.next()
+            val optBuf = StringBuilder(prefixList.get(x).toString())
+            x += 1
+            if (optBuf.length() < max) {
+                optBuf.append(createPadding(max - maxSince - optBuf.length()))
+                if (showSince) {
+                    optBuf.append(lpad).append(option.getSince() ?: OptionFormatter.DEFAULT_OPT_PREFIX)
+                }
+                optBuf.append(createPadding(max - optBuf.length()))
+            }
+            optBuf.append(dpad)
+            val format = deprecatedFormatFunction
+            if (format != null && option.isDeprecated()) {
+                optBuf.append(format.apply(option).trim())
+            } else if (option.getDescription() != null) {
+                optBuf.append(option.getDescription())
+            }
+            appendWrappedText(sb, width, nextLineTabStop, optBuf.toString())
+            if (it.hasNext()) {
+                put(sb, getNewLine())
+            }
+        }
+        return sb
+    }
+
+    /** Renders the specified text and return the rendered Options in a StringBuffer. */
+    fn appendWrappedText<A : Appendable>(appendable: A, width: Int, nextLineTabStop: Int, text: String) -> A {
+        if (width <= 0) {
+            return appendable
+        }
+        var render = text
+        var nextLineTabStopPos = nextLineTabStop
+        var pos = findWrapPos(render, width, 0)
+        if (pos == -1) {
+            put(appendable, rtrim(render))
+            return appendable
+        }
+        put(appendable, rtrim(render.substring(0, pos)))
+        put(appendable, getNewLine())
+        if (nextLineTabStopPos >= width) {
+            // stops infinite loop happening
+            nextLineTabStopPos = 1
+        }
+        // all following lines must be padded with nextLineTabStop space characters
+        val padding = createPadding(nextLineTabStopPos)
+        while (true) {
+            render = padding + render.substring(pos).trim()
+            pos = findWrapPos(render, width, 0)
+            if (pos == -1) {
+                put(appendable, render)
+                return appendable
+            }
+            if (render.length() > width && pos == nextLineTabStopPos - 1) {
+                pos = width
+            }
+            put(appendable, rtrim(render.substring(0, pos)))
+            put(appendable, getNewLine())
+        }
+    }
+
+    /** Creates a String of padding of length {@code len}. */
+    fn createPadding(len: Int) -> String {
+        val padding = CharArray(len)
+        Arrays.fill(padding, ' ')
+        return String(padding)
+    }
+
+    private fn determineMaxSinceLength(options: Options) -> Int {
+        val minLen = HEADER_SINCE.length()
+        val len: Int = options.getOptions().stream().map({ o ->
+            val since = o.getSince()
+            return if (since == null) minLen else since.length()
+        }).max(Integer::compareTo).orElse(minLen)
+        return if (len < minLen) minLen else len
+    }
+
+    /** Finds the next text wrap position after {@code startPos} for the text in {@code text} with the column width {@code width}. */
+    fn findWrapPos(text: String, width: Int, startPos: Int) -> Int {
+        // the line ends before the max wrap pos or a new line char found
+        var pos = text.indexOf(Char.LF, startPos)
+        if (pos != -1 && pos <= width) {
+            return pos + 1
+        }
+        pos = text.indexOf(Char.TAB, startPos)
+        if (pos != -1 && pos <= width) {
+            return pos + 1
+        }
+        if (startPos + width >= text.length()) {
+            return -1
+        }
+        // look for the last whitespace character before startPos+width
+        pos = startPos + width
+        while (pos >= startPos) {
+            val c = text.charAt(pos)
+            if (c == Char.SP || c == Char.LF || c == Char.CR) {
+                break
+            }
+            pos -= 1
+        }
+        // if we found it - just return
+        if (pos > startPos) {
+            return pos
+        }
+        // if we didn't find one, simply chop at startPos+width
+        pos = startPos + width
+        return if (pos == text.length()) -1 else pos
+    }
+
+    /** Gets the 'argName'. */
+    fn getArgName() -> String = defaultArgName
+
+    /** Gets the 'descPadding'. */
+    fn getDescPadding() -> Int = defaultDescPad
+
+    /** Gets the 'leftPadding'. */
+    fn getLeftPadding() -> Int = defaultLeftPad
+
+    /** Gets the 'longOptPrefix'. */
+    fn getLongOptPrefix() -> String = defaultLongOptPrefix
+
+    /** Gets the separator displayed between a long option and its value. */
+    fn getLongOptSeparator() -> String = longOptSeparator
+
+    /** Gets the 'newLine'. */
+    fn getNewLine() -> String = defaultNewLine
+
+    /** Comparator used to sort the options when they output in help text. */
+    fn getOptionComparator() -> Comparator<Option>? = optionComparator
+
+    /** Gets the 'optPrefix'. */
+    fn getOptPrefix() -> String = defaultOptPrefix
+
+    /** Gets the 'syntaxPrefix'. */
+    fn getSyntaxPrefix() -> String = defaultSyntaxPrefix
+
+    /** Gets the 'width'. */
+    fn getWidth() -> Int = defaultWidth
+
+    /** Prints the help for {@code options} with the specified command line syntax. */
+    fn printHelp(width: Int, cmdLineSyntax: String?, header: String?, options: Options, footer: String?) {
+        printHelp(width, cmdLineSyntax, header, options, footer, false)
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. */
+    fn printHelp(width: Int, cmdLineSyntax: String?, header: String?, options: Options, footer: String?, autoUsage: Boolean) {
+        val pw = PrintWriter(printWriter)
+        printHelp(pw, width, cmdLineSyntax, header, options, getLeftPadding(), getDescPadding(), footer, autoUsage)
+        pw.flush()
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. */
+    fn printHelp(pw: PrintWriter, width: Int, cmdLineSyntax: String?, header: String?, options: Options, leftPad: Int, descPad: Int,
+        footer: String?) {
+        printHelp(pw, width, cmdLineSyntax, header, options, leftPad, descPad, footer, false)
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. */
+    fn printHelp(pw: PrintWriter, width: Int, cmdLineSyntax: String?, header: String?, options: Options, leftPad: Int, descPad: Int,
+        footer: String?, autoUsage: Boolean) {
+        if (cmdLineSyntax == null || cmdLineSyntax.isEmpty()) {
+            throw IllegalArgumentException("cmdLineSyntax not provided")
+        }
+        if (autoUsage) {
+            printUsage(pw, width, cmdLineSyntax, options)
+        } else {
+            printUsage(pw, width, cmdLineSyntax)
+        }
+        if (header != null && !header.isEmpty()) {
+            printWrapped(pw, width, header)
+        }
+        printOptions(pw, width, options, leftPad, descPad)
+        if (footer != null && !footer.isEmpty()) {
+            printWrapped(pw, width, footer)
+        }
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. This method prints help information to System.out. */
+    fn printHelp(cmdLineSyntax: String?, options: Options) {
+        printHelp(getWidth(), cmdLineSyntax, null, options, null, false)
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. This method prints help information to System.out. */
+    fn printHelp(cmdLineSyntax: String?, options: Options, autoUsage: Boolean) {
+        printHelp(getWidth(), cmdLineSyntax, null, options, null, autoUsage)
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. This method prints help information to System.out. */
+    fn printHelp(cmdLineSyntax: String?, header: String?, options: Options, footer: String?) {
+        printHelp(cmdLineSyntax, header, options, footer, false)
+    }
+
+    /** Prints the help for {@code options} with the specified command line syntax. This method prints help information to System.out. */
+    fn printHelp(cmdLineSyntax: String?, header: String?, options: Options, footer: String?, autoUsage: Boolean) {
+        printHelp(getWidth(), cmdLineSyntax, header, options, footer, autoUsage)
+    }
+
+    /** Prints the help for the specified Options to the specified writer, using the specified width, left padding and description padding. */
+    fn printOptions(pw: PrintWriter, width: Int, options: Options, leftPad: Int, descPad: Int) {
+        pw.println(appendOptions(StringBuilder(), width, options, leftPad, descPad))
+    }
+
+    /** Prints the cmdLineSyntax to the specified writer, using the specified width. */
+    fn printUsage(pw: PrintWriter, width: Int, cmdLineSyntax: String) {
+        val argPos = cmdLineSyntax.indexOf(' ') + 1
+        printWrapped(pw, width, getSyntaxPrefix().length() + argPos, getSyntaxPrefix() + cmdLineSyntax)
+    }
+
+    /** Prints the usage statement for the specified application. */
+    fn printUsage(pw: PrintWriter, width: Int, app: String, options: Options) {
+        // initialize the string buffer
+        val buff = StringBuilder(getSyntaxPrefix()).append(app).append(Char.SP)
+        // create a list for processed option groups
+        val processedGroups: Collection<OptionGroup> = ArrayList()
+        val optList = ArrayList<Option>(options.getOptions())
+        val comparator = getOptionComparator()
+        if (comparator != null) {
+            Collections.sort(optList, comparator)
+        }
+        // iterate over the options
+        val it = optList.iterator()
+        while (it.hasNext()) {
+            // get the next Option
+            val option = it.next()
+            // check if the option is part of an OptionGroup
+            val group = options.getOptionGroup(option)
+            // if the option is part of a group
+            if (group != null) {
+                // and if the group has not already been processed
+                if (!processedGroups.contains(group)) {
+                    // add the group to the processed list
+                    processedGroups.add(group)
+                    // add the usage clause
+                    appendOptionGroup(buff, group)
+                }
+                // otherwise the option was displayed in the group previously so ignore it.
+            } else {
+                // if the Option is not part of an OptionGroup
+                appendOption(buff, option, option.isRequired())
+            }
+            if (it.hasNext()) {
+                buff.append(Char.SP)
+            }
+        }
+        // call printWrapped
+        printWrapped(pw, width, buff.toString().indexOf(' ') + 1, buff.toString())
+    }
+
+    /** Prints the specified text to the specified PrintWriter. */
+    fn printWrapped(pw: PrintWriter, width: Int, nextLineTabStop: Int, text: String) {
+        pw.println(renderWrappedTextBlock(StringBuilder(text.length()), width, nextLineTabStop, text))
+    }
+
+    /** Prints the specified text to the specified PrintWriter. */
+    fn printWrapped(pw: PrintWriter, width: Int, text: String) {
+        printWrapped(pw, width, 0, text)
+    }
+
+    /** Renders the specified Options and return the rendered Options in a StringBuffer. */
+    fn renderOptions(sb: StringBuffer, width: Int, options: Options, leftPad: Int, descPad: Int) -> StringBuffer =
+        appendOptions(sb, width, options, leftPad, descPad)
+
+    /** Renders the specified text and return the rendered Options in a StringBuffer. */
+    fn renderWrappedText(sb: StringBuffer, width: Int, nextLineTabStop: Int, text: String) -> StringBuffer =
+        appendWrappedText(sb, width, nextLineTabStop, text)
+
+    /** Renders the specified text width a maximum width. This method differs from renderWrappedText by not removing leading spaces after a new line. */
+    private fn renderWrappedTextBlock<A : Appendable>(appendable: A, width: Int, nextLineTabStop: Int, text: String) -> A {
+        var firstLine = true
+        for (line in text.lines().toList()) {
+            if (!firstLine) {
+                put(appendable, getNewLine())
+            } else {
+                firstLine = false
+            }
+            appendWrappedText(appendable, width, nextLineTabStop, line)
+        }
+        return appendable
+    }
+
+    /** Removes the trailing whitespace from the specified String. */
+    fn rtrim(s: String?) -> String? {
+        if (s == null || s.isEmpty()) {
+            return s
+        }
+        var pos = s.length()
+        while (pos > 0 && Character.isWhitespace(s.charAt(pos - 1))) {
+            pos -= 1
+        }
+        return s.substring(0, pos)
+    }
+
+    /** Sets the 'argName'. */
+    fn setArgName(name: String) {
+        this.defaultArgName = name
+    }
+
+    /** Sets the 'descPadding'. */
+    fn setDescPadding(padding: Int) {
+        this.defaultDescPad = padding
+    }
+
+    /** Sets the 'leftPadding'. */
+    fn setLeftPadding(padding: Int) {
+        this.defaultLeftPad = padding
+    }
+
+    /** Sets the 'longOptPrefix'. */
+    fn setLongOptPrefix(prefix: String) {
+        this.defaultLongOptPrefix = prefix
+    }
+
+    /** Sets the separator displayed between a long option and its value. */
+    fn setLongOptSeparator(longOptSeparator: String) {
+        this.longOptSeparator = longOptSeparator
+    }
+
+    /** Sets the 'newLine'. */
+    fn setNewLine(newline: String) {
+        this.defaultNewLine = newline
+    }
+
+    /** Sets the comparator used to sort the options when they output in help text. Passing in a null comparator will keep the options in the order they were declared. */
+    fn setOptionComparator(comparator: Comparator<Option>?) {
+        this.optionComparator = comparator
+    }
+
+    /** Sets the 'optPrefix'. */
+    fn setOptPrefix(prefix: String) {
+        this.defaultOptPrefix = prefix
+    }
+
+    /** Sets the 'syntaxPrefix'. */
+    fn setSyntaxPrefix(prefix: String) {
+        this.defaultSyntaxPrefix = prefix
+    }
+
+    /** Sets the 'width'. */
+    fn setWidth(width: Int) {
+        this.defaultWidth = width
+    }
+}

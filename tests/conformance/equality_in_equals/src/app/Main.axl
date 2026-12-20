@@ -1,0 +1,28 @@
+package app
+
+// In `equals`, `this === other` tests identity: `this == other` would call `equals` from `equals`. Elsewhere `==` calls it.
+class Version(val major: Int, val label: String) {
+
+    @Override
+    fn equals(other: Object?) -> Boolean {
+        if (this === other) {
+            return true
+        }
+        return other is Version && major == other.major && label == other.label
+    }
+
+    @Override
+    fn hashCode() -> Int = major + label.hashCode()
+
+    fn same(that: Version) -> Boolean = this == that
+}
+
+fn main() {
+    val a = Version(1, "x")
+    println(a.same(a))
+    println(a.equals(Version(1, "x")))
+    println(a.equals(Version(2, "x")))
+    println(a == Version(1, "x"))
+    println(a.same(Version(1, "x")))
+    println(a != Version(1, "y"))
+}

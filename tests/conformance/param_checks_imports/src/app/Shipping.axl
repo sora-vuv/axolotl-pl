@@ -1,0 +1,22 @@
+package app
+
+import fn app.Checks.check
+import fn app.Checks.equals
+import fn app.ZipCodes.check
+import fn app.Checks.accepts
+import val app.ZipCodes.accepts
+import fn java.util.Objects.requireNonNull
+import fn app.ZipCodes.requireNonNull
+import fn app.Validation.verify
+import fn app.ZipCodes.verify
+
+fn valid(zip: String) -> Boolean = check(zip)
+fn throughField(zip: String) -> Boolean = accepts(zip)
+fn mixed(zip: String) -> Boolean = verify(zip)
+fn hidden(zip: String) -> Boolean = requireNonNull(zip)
+fn qualified(zip: String) -> String = java.util.Objects.requireNonNull(zip, "explicit")
+
+class Parcel(private val zip: String) {
+    val valid: Boolean = check(zip)
+    fn same(text: String) -> Boolean = equals(text)
+}

@@ -1,0 +1,20 @@
+package app
+
+import lib.Convert
+
+// A parameter written with a type without `?` is not null: the lambda checks it on entry, as a public function does.
+// An untyped parameter, or one written with `?`, may be null when the library passes it.
+fn main() {
+    println(Convert.convert("ab", { s: String -> s.length() }))
+    println(Convert.convert("abc", { s: String ->
+        val n = s.length()
+        return n * 2
+    }))
+    println(Convert.convert("abcd", { s: String? -> s?.length() ?: -1 }))
+    println(Convert.failure({ s: String -> s.length() }))
+    println(Convert.failure({ s: String ->
+        println("not reached")
+        return s.isEmpty()
+    }))
+    println(Convert.failure({ s: String? -> s?.length() ?: -1 }))
+}

@@ -1,0 +1,65 @@
+package shop
+
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotNull
+import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.DELETE
+import jakarta.ws.rs.DefaultValue
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.POST
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
+import jakarta.ws.rs.core.MediaType
+import java.net.URI
+import java.util.List
+import org.jboss.resteasy.reactive.RestPath
+import org.jboss.resteasy.reactive.RestResponse
+
+@Path("/products")
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+class ProductResource(private val service: ProductService) {
+
+    @GET
+    fn list(
+        @QueryParam("q") q: String?,
+        @QueryParam("page") @DefaultValue("0") @Min(0) page: Int,
+        @QueryParam("size") @Min(1) @Max(100) size: Int?
+    ) -> Page<ProductView> = service.list(q, page, size)
+
+    @GET
+    @Path("/{id}")
+    fn get(@RestPath id: Long) -> ProductView = service.view(orThrow(service.get(id)))
+
+    @POST
+    fn create(@Valid @NotNull request: NewProduct) -> RestResponse<ProductView> {
+        val product = orThrow(service.create(request))
+        val created: RestResponse.ResponseBuilder<ProductView> = RestResponse.ResponseBuilder.created(URI.create("/products/" + product.id!!))!!
+        return created.entity(service.view(product)).build()!!
+    }
+
+    @POST
+    @Path("/bulk")
+    fn createAll(@Valid @NotNull request: List<NewProduct>) -> List<ProductView> =
+        orThrow(service.createAll(request)) |> map { service.view(it) }
+
+    @POST
+    @Path("/{id}/stock")
+    fn adjust(@PathParam("id") id: Long, @Valid @NotNull change: StockChange) -> ProductView =
+        service.view(orThrow(service.adjust(id, change)))
+
+    @GET
+    @Path("/{id}/movements")
+    fn movements(@RestPath id: Long) -> List<MovementView> = orThrow(service.movements(id))
+
+    @DELETE
+    @Path("/{id}")
+    fn delete(@RestPath id: Long) -> RestResponse<Void> {
+        orThrow(service.delete(id))
+        return RestResponse.noContent()!!
+    }
+}

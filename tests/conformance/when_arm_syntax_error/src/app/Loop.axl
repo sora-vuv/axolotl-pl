@@ -1,0 +1,11 @@
+package app
+
+import java.util.List
+
+// A loop is no value: in a branch it goes inside braces.
+fn show(r: Result<List<String>, String>) {
+    when (r) {
+        is Ok -> for (line in r.value()) { println(line) }
+        is Err -> println(r.error())
+    }
+}

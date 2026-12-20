@@ -1,0 +1,12 @@
+package app
+
+import lib.Interceptor
+
+// Also reported in a file with an error that javac finds.
+class Audit : Interceptor {
+    fn afterCompletion(request: String, ex: Exception) {
+        println(request)
+    }
+}
+
+fn bad(n: Int) -> Int = n.length()

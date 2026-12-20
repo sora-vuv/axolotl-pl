@@ -1,0 +1,9 @@
+AXL001 app/Main.axl:12:29: error: `Order` has no parameter `sub`; the value here goes to `subtotal`
+AXL001 app/Main.axl:13:29: error: the value here goes to `subtotal`, not to `discount`: the arguments of `Order` keep the order of its parameters, where `discount` comes after `subtotal`
+AXL001 app/Main.axl:14:51: error: only the first value of the `vararg` parameter `parts` takes its label; leave out `parts =` here
+AXL001 app/Main.axl:15:49: error: which function `repeat(...)` calls is not known here, so its labels cannot be checked; give the value it is called on a type, or leave out the labels
+AXL001 app/Main.axl:17:15: error: a data class has no `copy`, but each of its fields has a method that returns a copy with that field changed: `p.withRoom(...).withHp(...)`
+AXL001 app/Pair.axl:4:35: error: `this(...)` passes its values to the class's parameters in their order and takes no labels; leave out `left =`
+AXL001 app/Planet.axl:4:11: error: labels name the parameters of a function or a constructor that a call passes values to; the values of an enum constant take none, so leave out `mass =`
+AXL001 app/Stage.axl:5:58: error: labels name the parameters of a function or a constructor that a call passes values to; the arguments of a pipe stage take none, so leave out `n =`
+AXL001 app/Worker.axl:3:42: error: labels name the parameters of a function or a constructor that a call passes values to; the arguments of the class a class extends take none, so leave out `name =`

@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:10:56: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`

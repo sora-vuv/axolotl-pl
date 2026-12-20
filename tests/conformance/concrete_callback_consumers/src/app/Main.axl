@@ -1,0 +1,25 @@
+package app
+
+import java.util.Comparator
+import java.util.List
+import java.util.ArrayList
+import java.util.function.Function
+import java.util.function.UnaryOperator
+
+fn take(callback: Function<String?, String>) -> String = callback.apply(null)!!
+fn identityNullable(callback: Function<String?, String?>) -> String = callback.apply(null) ?: "identity"
+fn unaryNullable(callback: UnaryOperator<String?>) -> String = callback.apply(null) ?: "unary"
+fn compare(callback: Comparator<String?>) -> Int = callback.compare(null, "x")
+fn nested(callback: Function<List<String?>, List<String?>>, values: List<String?>) -> Boolean = callback.apply(values)!!.getFirst() == null
+fn main() {
+    val callback = CallbackApi.nullable("kept")!!
+    val alias = callback
+    println(take(alias))
+    println(identityNullable(Function.identity()))
+    println(unaryNullable(UnaryOperator.identity()))
+    println(compare(Comparator.nullsFirst(Comparator.naturalOrder())))
+    println(compare(Comparator.nullsLast(Comparator.naturalOrder())))
+    val values = ArrayList<String?>()
+    values.add(null)
+    println(nested(Function.identity(), values))
+}

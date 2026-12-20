@@ -1,0 +1,4 @@
+AXL102 app/Main.axl:16:66: error: `s` may be null: it holds a value of a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:27:91: error: `s` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:36:33: error: `m` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:36:68: error: `s` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`

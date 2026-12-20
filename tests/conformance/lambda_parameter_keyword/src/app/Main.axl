@@ -1,0 +1,5 @@
+package app
+
+import java.util.function.Function
+
+fn trimmer() -> Function<String, String> = { fn -> fn.trim() }

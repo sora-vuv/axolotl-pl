@@ -1,0 +1,6 @@
+package app
+
+fn nameLength() -> Int {
+    val name = Character.getName(65)
+    return name.length()
+}

@@ -1,0 +1,93 @@
+package inventory.domain
+
+import inventory.aop.Timed
+import inventory.config.InventoryConfig
+import inventory.domain.Problem.DuplicateSku
+import inventory.domain.Problem.NotEnoughStock
+import inventory.domain.Problem.NotFound
+import io.micronaut.context.event.ApplicationEventPublisher
+import io.micronaut.transaction.TransactionOperations
+import jakarta.inject.Singleton
+import jakarta.transaction.Transactional
+import java.sql.Connection
+import java.time.Clock
+import java.time.Instant
+import java.util.ArrayList
+import java.util.List
+
+@Singleton
+@Transactional
+class InventoryService(
+    private val items: ItemRepository,
+    private val clock: Clock,
+    private val config: InventoryConfig,
+    private val events: ApplicationEventPublisher<LowStock>,
+    private val transactions: TransactionOperations<Connection>
+) {
+
+    @Timed
+    fn find(id: Long) -> Result<Item, Problem> {
+        val item = items.findById(id).orElse(null)
+        return if (item == null) Err(NotFound(id, "no item " + id)) else Ok(item)
+    }
+
+    @Timed
+    fn search(text: String?, max: Int?) -> List<Item> {
+        val limit = Math.min(Math.max(max ?: config.pageSize, 1), config.maxPageSize)
+        val found = if (text == null || text.isBlank()) items.findAll() else items.findByNameContainsIgnoreCaseOrderBySku(text.trim())
+        return found |> sorted { a, b -> a.sku.compareTo(b.sku) } |> limit(limit)
+    }
+
+    @Timed
+    fn create(draft: Draft) -> Result<Item, Problem> {
+        val sku = draft.sku.trim().toUpperCase()
+        if (items.existsBySku(sku)) {
+            return Err(DuplicateSku(sku, "sku " + sku + " exists"))
+        }
+        val saved = items.save(Item(null, sku, draft.name.trim(), draft.quantity, draft.priceCents, now()))
+        notifyIfLow(saved)
+        return Ok(saved)
+    }
+
+    @Timed
+    fn adjust(id: Long, delta: Int) -> Result<Item, Problem> {
+        val before = try find(id)
+        if (items.adjustQuantity(id, delta, now()) == 0) {
+            return Err(NotEnoughStock(id, "item " + id + " has " + before.quantity + ", cannot take " + (-delta)))
+        }
+        val after = try find(id)
+        notifyIfLow(after)
+        return Ok(after)
+    }
+
+    // All or nothing: an Err returns normally, so the transaction is marked for rollback by hand.
+    @Timed
+    fn importAll(drafts: List<Draft>) -> Result<List<Item>, Problem> {
+        val saved = ArrayList<Item>()
+        for (draft in drafts) {
+            val result = create(draft)
+            if (result is Err) {
+                transactions.findTransactionStatus().ifPresent({ status -> status.setRollbackOnly() })
+                return Err(result.error())
+            }
+            saved.add(result.value())
+        }
+        return Ok(saved)
+    }
+
+    fn delete(id: Long) -> Result<Long, Problem> {
+        val item = try find(id)
+        items.delete(item)
+        return Ok(id)
+    }
+
+    fn lowStock() -> List<Item> = items.findByQuantityLessThanOrderByQuantity(config.lowStockThreshold + 1)
+
+    private fn notifyIfLow(item: Item) {
+        if (item.quantity <= config.lowStockThreshold) {
+            events.publishEvent(LowStock(item.id!!, item.sku, item.quantity))
+        }
+    }
+
+    private fn now() -> Instant = Instant.now(clock)
+}

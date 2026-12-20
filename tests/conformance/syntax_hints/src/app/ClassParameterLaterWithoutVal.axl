@@ -1,0 +1,8 @@
+package app
+
+class Box(
+    private val first: String,
+    second: String
+) {
+    fn get() -> String = first
+}

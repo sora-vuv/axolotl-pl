@@ -1,0 +1,31 @@
+package app
+
+import java.io.BufferedReader
+import java.io.StringReader
+import java.nio.file.Path
+
+// What the JDK gives as null for a missing value is handled with `?:`, a null check or `?.`.
+fn setting(name: String) -> String = System.getenv(name) ?: "unset"
+
+fn lines(text: String) -> Int {
+    val r = BufferedReader(StringReader(text))
+    var count = 0
+    while (true) {
+        val line = attempt r.readLine() else e -> throw IllegalStateException(e)
+        if (line == null) {
+            break
+        }
+        count += line.length()
+    }
+    return count
+}
+
+fn parse(s: String) -> Result<Int, String> = attempt Integer.parseInt(s) else e -> e.getMessage() ?: e.toString()
+
+fn main() {
+    println(setting("AXL_SURELY_NOT_SET"))
+    println(lines("ab\ncde"))
+    println(parse("x"))
+    println(Path.of("/").getFileName()?.toString() ?: "root")
+    println(RuntimeException().getMessage() ?: "no message")
+}

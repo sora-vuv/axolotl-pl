@@ -1,0 +1,9 @@
+package app
+
+import fn app.Rows.first
+import val app.Counts.first
+import java.io.StringReader
+
+private fn indirect(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+fn read() -> String = first(System.nanoTime(), Field::indirect)

@@ -1,0 +1,3 @@
+package app
+
+fn pick(first: Int, when: Int) -> Int = first

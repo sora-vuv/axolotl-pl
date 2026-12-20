@@ -1,0 +1,4 @@
+package lib
+
+// A library whose classes share their names with nested ones and with the JDK's `List`.
+fn item() -> Item = Item()

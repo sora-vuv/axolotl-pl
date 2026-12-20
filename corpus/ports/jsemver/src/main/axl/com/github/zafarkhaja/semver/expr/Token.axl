@@ -1,0 +1,61 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.Lexer.Token. Axolotl nests types one level deep, in the class of their file,
+// so Lexer.Token.Type cannot be written; Token and Token.Type live here instead.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.util.Stream.ElementType
+import java.util.regex.Pattern
+
+// Valid token types.
+enum Type(val pattern: Pattern) : ElementType<Token> {
+    NUMERIC(regexp("0|[1-9][0-9]*")),
+    DOT(regexp("\\.")),
+    HYPHEN(regexp("-")),
+    EQUAL(regexp("=")),
+    NOT_EQUAL(regexp("!=")),
+    GREATER(regexp(">(?!=)")),
+    GREATER_EQUAL(regexp(">=")),
+    LESS(regexp("<(?!=)")),
+    LESS_EQUAL(regexp("<=")),
+    TILDE(regexp("~")),
+    WILDCARD(regexp("[\\*xX]")),
+    CARET(regexp("\\^")),
+    AND(regexp("&&?")),
+    OR(regexp("\\|\\|?")),
+    NOT(regexp("!(?!=)")),
+    LEFT_PAREN(regexp("\\(")),
+    RIGHT_PAREN(regexp("\\)")),
+    WHITESPACE(regexp("\\s+")),
+    EOI(regexp("?!"));
+
+    fn toString() -> String = name() + "(" + pattern + ")"
+
+    fn isMatchedBy(token: Token?) -> Boolean = token != null && this == token.type
+}
+
+// A token of the SemVer expression language.
+class Token(val type: Type, private val lexemeOrNull: String?, val position: Int) {
+    val lexeme: String = lexemeOrNull ?: ""
+
+    fn equals(other: Object?) -> Boolean {
+        if (this === other) {
+            return true
+        }
+        if (other !is Token) {
+            return false
+        }
+        return type == other.type && lexeme == other.lexeme && position == other.position
+    }
+
+    fn hashCode() -> Int {
+        var hash = 5
+        hash = 71 * hash + type.hashCode()
+        hash = 71 * hash + lexeme.hashCode()
+        hash = 71 * hash + position
+        return hash
+    }
+
+    fn toString() -> String = String.format("%s(%s) at position %d", type.name(), lexeme, position)
+}
+
+private fn regexp(regexp: String) -> Pattern = Pattern.compile("^(" + regexp + ")")

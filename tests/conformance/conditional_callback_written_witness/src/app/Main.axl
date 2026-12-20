@@ -1,0 +1,39 @@
+package app
+
+import java.util.List
+import java.util.ArrayList
+import java.util.function.Function
+import java.util.function.Consumer
+import java.util.function.UnaryOperator
+import java.util.concurrent.atomic.AtomicInteger
+
+fn apply<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+fn accept<T>(callback: Consumer<T>, value: T) { callback.accept(value) }
+fn selected(flag: Boolean, a: Function<String?, String>, b: Function<String?, String>, input: String) -> String = apply(if (flag) a else b, input)
+fn mixed(flag: Boolean, callback: Function<String?, String>, input: String) -> String = apply(if (flag) callback else ({ item -> item ?: "empty" }), input)
+fn choose(callback: Function<String, String>) -> Object = callback
+fn generic<T, R>(callback: Function<T, R>, value: T) -> Object = callback
+fn inherited(flag: Boolean, callback: UnaryOperator<String>) -> Boolean = choose(if (flag) callback else ({ text -> "safe" })) is UnaryOperator<*>
+fn inheritedGeneric(flag: Boolean, callback: UnaryOperator<String>) -> Boolean = generic(if (flag) callback else ({ text -> "safe" }), "x") is UnaryOperator<*>
+
+fn main() {
+    val echo: Function<String?, String> = { text -> text ?: "null" }
+    val other: Function<String?, String> = { text -> "other" }
+    println(selected(true, echo, other, "kept"))
+    println(selected(false, echo, other, "kept"))
+    println(mixed(false, echo, "safe"))
+    val calls = AtomicInteger()
+    println(apply(if (calls.incrementAndGet() == 1) echo else ({ text -> "wrong" }), "once"))
+    println(calls.get())
+    val values = ArrayList<String?>()
+    values.add(null)
+    val size: Function<List<String?>, Int> = { entries -> entries.size() }
+    println(apply(if (true) size else ({ entries -> entries.size() + 10 }), values))
+    val append: Consumer<List<String?>> = { entries -> entries.add(null) }
+    accept(if (true) append else ({ entries -> entries.clear() }), values)
+    println(values.size())
+    val unary: UnaryOperator<String> = { text -> text }
+    println(inherited(true, unary))
+    println(inherited(false, unary))
+    println(inheritedGeneric(false, unary))
+}

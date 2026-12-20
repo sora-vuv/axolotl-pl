@@ -1,0 +1,30 @@
+// Copyright (c) 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.io.Writer
+import java.util.Arrays
+
+// Enables human readable JSON output by inserting whitespace between values after commas and colons.
+class PrettyPrint private constructor(private val indentChars: CharArray?) : WriterConfig {
+    fn createWriter(writer: Writer) -> JsonWriter = JsonWriter(writer, true, indentChars)
+}
+
+// Print every value on a separate line. Use tabs (`\t`) for indentation.
+fn singleLine() -> PrettyPrint = PrettyPrint(null)
+
+// Print every value on a separate line. Use the given number of spaces for indentation.
+fn indentWithSpaces(number: Int) -> PrettyPrint {
+    if (number < 0) {
+        throw IllegalArgumentException("number is negative")
+    }
+    val chars = CharArray(number)
+    Arrays.fill(chars, ' ')
+    return PrettyPrint(chars)
+}
+
+// Do not break lines, but still insert whitespace between values.
+fn indentWithTabs() -> PrettyPrint {
+    val chars = CharArray(1)
+    Arrays.fill(chars, '\t')
+    return PrettyPrint(chars)
+}

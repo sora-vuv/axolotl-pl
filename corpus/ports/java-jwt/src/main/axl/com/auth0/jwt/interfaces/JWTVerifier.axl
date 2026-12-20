@@ -1,0 +1,26 @@
+package com.auth0.jwt.interfaces
+
+import com.auth0.jwt.exceptions.JWTVerificationException
+
+/** Used to verify the JWT for its signature and claims. */
+interface JWTVerifier {
+    /**
+     * Performs the verification against the given Token.
+     *
+     * @param token to verify.
+     * @return a verified and decoded JWT.
+     * @throws JWTVerificationException if any of the verification steps fail
+     */
+    @Throws(JWTVerificationException.class)
+    fn verify(token: String?) -> DecodedJWT
+
+    /**
+     * Performs the verification against the given Decoded JWT.
+     *
+     * @param jwt to verify.
+     * @return a verified and decoded JWT.
+     * @throws JWTVerificationException if any of the verification steps fail
+     */
+    @Throws(JWTVerificationException.class)
+    fn verify(jwt: DecodedJWT) -> DecodedJWT
+}

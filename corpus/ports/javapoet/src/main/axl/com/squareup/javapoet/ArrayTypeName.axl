@@ -1,0 +1,102 @@
+/*
+ * Copyright (C) 2014 Google, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.GenericArrayType
+import java.lang.reflect.Type
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import javax.lang.model.element.TypeParameterElement
+import javax.lang.model.type.ArrayType
+import fn com.squareup.javapoet.Util.checkNotNull
+
+/** Returns an array type whose elements are all instances of {@code componentType}. */
+fn of(componentType: TypeName) -> ArrayTypeName =
+    ArrayTypeName(checkNotNull(componentType, "rawType == null"), Collections.emptyList())
+
+/** Returns an array type whose elements are all instances of {@code componentType}. */
+fn of(componentType: Type) -> ArrayTypeName = of(TypeName.get(componentType))
+
+fn get(type: Type) -> TypeName = TypeName.get(type)
+
+/** Returns an array type equivalent to {@code mirror}. */
+fn get(mirror: ArrayType) -> ArrayTypeName = get(mirror, LinkedHashMap<TypeParameterElement, TypeVariableName>())
+
+fn get(mirror: ArrayType, typeVariables: Map<TypeParameterElement, TypeVariableName>) -> ArrayTypeName =
+    of(TypeName.get(mirror.getComponentType(), typeVariables))
+
+/** Returns an array type equivalent to {@code type}. */
+fn get(type: GenericArrayType) -> ArrayTypeName = get(type, LinkedHashMap<Type, TypeVariableName>())
+
+fn get(type: GenericArrayType, map: Map<Type, TypeVariableName>) -> ArrayTypeName =
+    of(TypeName.get(type.getGenericComponentType(), map))
+
+class ArrayTypeName private constructor(val componentType: TypeName, val annotations: List<AnnotationSpec>) : TypeName {
+    private var cachedString: String? = null
+
+    fn annotations() -> List<AnnotationSpec> = annotations
+
+    fn annotated(annotations: List<AnnotationSpec>) -> ArrayTypeName =
+        ArrayTypeName(componentType, concatAnnotations(annotations))
+
+    fn withoutAnnotations() -> ArrayTypeName = ArrayTypeName(componentType, Collections.emptyList())
+
+    fn emit(out: CodeWriter) -> CodeWriter = emit(out, false)
+
+    fn emit(out: CodeWriter, varargs: Boolean) -> CodeWriter {
+        emitLeafType(out)
+        return emitBrackets(out, varargs)
+    }
+
+    private fn emitLeafType(out: CodeWriter) -> CodeWriter {
+        val nested = TypeName.asArray(componentType)
+        if (nested != null) {
+            return nested.emitLeafType(out)
+        }
+        return componentType.emit(out)
+    }
+
+    private fn emitBrackets(out: CodeWriter, varargs: Boolean) -> CodeWriter {
+        if (isAnnotated()) {
+            out.emit(" ")
+            emitAnnotations(out)
+        }
+
+        val nested = TypeName.asArray(componentType)
+        if (nested == null) {
+            // Last bracket.
+            return out.emit(if (varargs) "..." else "[]")
+        }
+        out.emit("[]")
+        return nested.emitBrackets(out, varargs)
+    }
+
+    fn equals(o: Object?) -> Boolean = TypeName.sameTypeName(this, o)
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val cached = cachedString
+        if (cached != null) {
+            return cached
+        }
+        val result = TypeName.render(this)
+        cachedString = result
+        return result
+    }
+}

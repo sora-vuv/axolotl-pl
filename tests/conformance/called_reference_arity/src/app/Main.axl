@@ -1,0 +1,27 @@
+package app
+
+import fn app.Rows.first
+import java.io.StringReader
+import java.util.List
+
+private fn read(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+private fn map(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+class Local {
+    private fn read(input: StringReader, vararg rows: Int) -> String = Character.toString(input.read())
+
+    fn apply() -> String = first("beta", this::read)
+}
+
+private data class Title(val name: String)
+
+fn main() {
+    println(first("alpha", Main::read))
+    println(Local().apply())
+    println(first("gamma", Main::map))
+    println(first("delta", Callbacks::read))
+    println(first("echo", Callbacks::annotated))
+    println(List.of("x") |> map { it.repeat(2) } |> first)
+    println(Title("old").withName("new").name)
+}

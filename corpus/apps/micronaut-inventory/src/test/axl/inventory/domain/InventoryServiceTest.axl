@@ -1,0 +1,53 @@
+package inventory.domain
+
+import inventory.domain.Problem.DuplicateSku
+import inventory.domain.Problem.NotEnoughStock
+import io.micronaut.context.annotation.Property
+import io.micronaut.test.annotation.MockBean
+import io.micronaut.test.extensions.junit5.annotation.MicronautTest
+import jakarta.inject.Inject
+import java.time.Instant
+import java.util.Optional
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import fn org.mockito.ArgumentMatchers.any
+import fn org.mockito.ArgumentMatchers.anyInt
+import fn org.mockito.ArgumentMatchers.anyLong
+import fn org.mockito.BDDMockito.given
+import org.mockito.Mockito
+import fn org.mockito.Mockito.never
+import fn org.mockito.Mockito.verify
+
+// The service against a mocked repository: no database, no seeding, no scheduled report.
+@MicronautTest(transactional = false)
+@Property(name = "inventory.seed", value = "false")
+@Property(name = "inventory.report.enabled", value = "false")
+class InventoryServiceTest {
+    @Inject
+    late var service: InventoryService
+
+    @Inject
+    late var items: ItemRepository
+
+    @MockBean(ItemRepository.class)
+    fn items() -> ItemRepository = Mockito.mock(ItemRepository.class)
+
+    @Test
+    fn refusesADuplicateSku() {
+        given(items.existsBySku("BOLT-1")).willReturn(true)
+        val result = service.create(Draft(" bolt-1 ", "Bolt", 1, 10L))
+        assertEquals(Err(DuplicateSku("BOLT-1", "sku BOLT-1 exists")), result)
+        verify(items, never()).save(any())
+    }
+
+    @Test
+    fn reportsNotEnoughStock() {
+        given(items.findById(7L)).willReturn(Optional.of(Item(7L, "A", "a", 2, 1L, Instant.EPOCH)))
+        given(items.adjustQuantity(anyLong(), anyInt(), any())).willReturn(0)
+        val result = service.adjust(7L, -5)
+        if (result is Ok) {
+            throw AssertionError("expected an error, got " + result)
+        }
+        assertEquals(NotEnoughStock(7L, "item 7 has 2, cannot take 5"), result.error())
+    }
+}

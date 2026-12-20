@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:23:26: warning: Conversion from long to float may lose precision; use an explicit cast to float if this was intentional (Error Prone check LongFloatConversion; @SuppressWarnings("LongFloatConversion") turns it off)
+AXL100 app/Main.axl:24:28: warning: Conversion from long to float may lose precision; use an explicit cast to float if this was intentional

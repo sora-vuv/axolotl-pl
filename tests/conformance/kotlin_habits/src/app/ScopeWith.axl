@@ -1,0 +1,7 @@
+package app
+
+fn show(s: String) {
+    with(s) {
+        println(length())
+    }
+}

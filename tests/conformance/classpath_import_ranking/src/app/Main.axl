@@ -1,0 +1,6 @@
+package app
+
+// `java.util.List` before the nested `List` annotations of the classpath, and a top-level class before a nested one.
+data class Request(val tags: List<String>)
+
+fn item(i: Item) -> Item = i

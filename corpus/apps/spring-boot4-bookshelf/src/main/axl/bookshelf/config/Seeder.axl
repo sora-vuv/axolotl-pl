@@ -1,0 +1,44 @@
+package bookshelf.config
+
+import bookshelf.domain.BookDraft
+import bookshelf.domain.BookService
+import java.util.List
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
+import org.springframework.boot.ApplicationArguments
+import org.springframework.boot.ApplicationRunner
+import org.springframework.stereotype.Component
+
+// Puts a few books into an empty database at startup, when bookshelf.seed.enabled is true.
+@Component
+class Seeder(private val books: BookService, private val properties: BookshelfProperties) : ApplicationRunner {
+
+    fn run(args: ApplicationArguments) {
+        if (!properties.seed.enabled || books.authors().size() > 0) {
+            return
+        }
+        val tolkien = books.addAuthor("J. R. R. Tolkien", 1892)
+        if (tolkien is Err) {
+            return
+        }
+        val leGuin = books.addAuthor("Ursula K. Le Guin", 1929)
+        if (leGuin is Err) {
+            return
+        }
+        val drafts = List.of(
+            BookDraft("The Hobbit", "978-0-261-10221-7", 1937, tolkien.value().id, List.of("fantasy", "classic")),
+            BookDraft("The Lord of the Rings", "978-0-261-10320-7", 1954, tolkien.value().id, List.of("fantasy")),
+            BookDraft("A Wizard of Earthsea", "978-0-547-77374-2", 1968, leGuin.value().id, List.of("fantasy", "classic")),
+            BookDraft("The Left Hand of Darkness", "978-0-441-47812-5", 1969, leGuin.value().id, List.of("science fiction"))
+        )
+        for (draft in drafts) {
+            val created = books.create(draft)
+            if (created is Err) {
+                log.warn("seed book {} not added: {}", draft.title, created.error())
+            }
+        }
+        log.info("seeded {} books", drafts.size())
+    }
+}
+
+private val log: Logger = LoggerFactory.getLogger(Seeder.class)

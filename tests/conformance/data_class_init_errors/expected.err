@@ -1,0 +1,6 @@
+AXL008 app/Main.axl:5:9: error: an `init` block checks the values `Name` is made with and cannot change them; give the changed value where it is made, as in a function that returns `Name(...)`
+AXL001 app/Main.axl:7:13: error: an `init` block runs to its end, where Java sets the fields, so it has no `return`; to reject the values, `throw`
+AXL001 app/Main.axl:9:17: error: `init` runs before the fields of `Name` are set, so it has no `this` yet; read the values by their names
+AXL001 app/Main.axl:10:17: error: `shout` is a method of `Name`, which reads the fields, and `init` runs before they are set; call a function of the file with the values instead
+AXL001 app/Main.axl:11:17: error: `withUpper` is a method of `Name`, which reads the fields, and `init` runs before they are set; call a function of the file with the values instead
+AXL001 app/Twice.axl:7:5: error: a data class has one `init` block, which runs before its fields are set; put the checks together in the first

@@ -1,0 +1,10 @@
+package app
+
+fn countDown(n: Int) {
+    var i = n
+    when (n) {
+        0 -> println("none")
+        else ->
+            while (i > 0) { i -= 1 }
+    }
+}

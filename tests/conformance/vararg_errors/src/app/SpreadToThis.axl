@@ -1,0 +1,7 @@
+package app
+
+import java.util.List
+
+class Names(val first: String, val rest: List<String>) {
+    constructor(vararg all: String) = this(all.get(0), *all)
+}

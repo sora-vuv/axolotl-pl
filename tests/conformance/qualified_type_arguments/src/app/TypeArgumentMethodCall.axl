@@ -1,0 +1,7 @@
+package app
+
+import java.util.Optional
+
+fn shown(value: Optional<Object>) -> String {
+    return value.map<String>({ v -> v.toString() }).orElse("none")
+}

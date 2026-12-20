@@ -1,0 +1,15 @@
+package shop
+
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Produces
+import jakarta.inject.Singleton
+import java.time.Clock
+import java.time.ZoneId
+
+@ApplicationScoped
+class Producers {
+    // The clock of the shop, in its zone.
+    @Produces
+    @Singleton
+    fn clock(config: ShopConfig) -> Clock = Clock.system(ZoneId.of(config.zone()))
+}

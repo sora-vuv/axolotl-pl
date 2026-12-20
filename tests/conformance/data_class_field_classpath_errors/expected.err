@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:8:71: error: read the field `tags` of `Records.View` with parentheses, `tags()`, or import `lib.Records.View` so that the translator knows its fields

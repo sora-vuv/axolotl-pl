@@ -1,0 +1,59 @@
+// Copyright (c) 2013 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.io.IOException
+import java.io.Writer
+import java.nio.CharBuffer
+
+// A lightweight writing buffer to reduce the amount of write operations to be performed on the underlying writer.
+// This implementation is not thread-safe. It deliberately deviates from the contract of Writer. In particular, it
+// does not flush or close the wrapped writer nor does it ensure that the wrapped writer is open.
+class WritingBuffer(private val writer: Writer, private val bufferSize: Int) : Writer() {
+    private val buffer = CharArray(bufferSize)
+    private var fill = 0
+
+    constructor(writer: Writer) = this(writer, 16)
+
+    fn write(c: Int) {
+        if (fill > buffer.length - 1) {
+            flush()
+        }
+        // Writer.write(int) writes the 16 low-order bits, as Java's (char) does.
+        CharBuffer.wrap(buffer).put(fill, Character(Math.floorMod(c, 65536)))
+        fill += 1
+    }
+
+    fn write(cbuf: CharArray, off: Int, len: Int) {
+        if (fill > buffer.length - len) {
+            flush()
+            if (len > buffer.length) {
+                attempt writer.write(cbuf, off, len) else e: IOException -> throw Checked.sneaky(e)
+                return
+            }
+        }
+        System.arraycopy(cbuf, off, buffer, fill, len)
+        fill += len
+    }
+
+    fn write(str: String, off: Int, len: Int) {
+        if (fill > buffer.length - len) {
+            flush()
+            if (len > buffer.length) {
+                attempt writer.write(str, off, len) else e: IOException -> throw Checked.sneaky(e)
+                return
+            }
+        }
+        str.getChars(off, off + len, buffer, fill)
+        fill += len
+    }
+
+    // Flushes the internal buffer but does not flush the wrapped writer.
+    fn flush() {
+        attempt writer.write(buffer, 0, fill) else e: IOException -> throw Checked.sneaky(e)
+        fill = 0
+    }
+
+    // Does not close or flush the wrapped writer.
+    fn close() {
+    }
+}

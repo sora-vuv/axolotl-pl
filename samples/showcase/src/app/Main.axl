@@ -1,0 +1,26 @@
+package app
+
+sealed interface Input
+data class Text(val raw: String) : Input
+data class Missing(val label: String?) : Input
+enum Mode { SINGLE, DOUBLE }
+
+class Reader(val mode: Mode) {
+    fn read(input: Input) -> Result<Int, String> = when (input) {
+        is Text -> parse(input.raw(), mode)
+        is Missing -> Err(input.label()?.trim() ?: "missing")
+    }
+}
+
+fn parse(s: String, mode: Mode) -> Result<Int, String> {
+    val n = attempt Integer.parseInt(s) else e -> "invalid: " + s
+    val value = try n
+    return Ok(if (mode == Mode.DOUBLE) value * 2 else value)
+}
+
+fn main() {
+    val reader = Reader(Mode.DOUBLE)
+    println(reader.read(Text("21")))
+    println(reader.read(Text("oops")))
+    println(reader.read(Missing(null)))
+}

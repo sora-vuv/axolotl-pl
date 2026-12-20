@@ -1,0 +1,3 @@
+AXL001 app/Main.axl:6:17: warning: `downTo` is deprecated and will be removed; read both bounds once in order and count up with a `for` loop. Check that the count fits before subtracting the bounds
+AXL001 app/Main.axl:9:25: warning: `step` is deprecated and will be removed; read both bounds and the step once in order, check the step is positive and count up with a `for` loop. Check that the arithmetic fits
+AXL001 app/Main.axl:12:21: warning: `downTo` with `step` is deprecated and will be removed; read both bounds and the step once in order, check the step is positive and count up with a `for` loop. Check that the arithmetic fits

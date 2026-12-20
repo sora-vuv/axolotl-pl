@@ -1,0 +1,39 @@
+package app
+
+import java.util.List
+
+// `getValue` gives the first value and the inherited `getValues` all of them: a `String?` could not override a
+// `String[]`, and a getter next to its plural is a common pattern, so neither gets the near-miss warning.
+class Opt(private val values: List<String>) : Values {
+    fn valuesList() -> List<String> = values
+
+    fn getValue() -> String? = if (values.isEmpty()) null else values.get(0)
+}
+
+// A `String` cannot override an `int`; the misspelled handlers of the same results still get the warning.
+class Checks : Service() {
+    fn Count() -> String = "count"
+
+    fn Check(request: String) {
+        println("checked " + request)
+    }
+
+    fn handle(request: String) {
+        println("handled " + request)
+    }
+
+    @SuppressWarnings("AXL001")
+    fn wach(request: String) {
+        println("not a watch " + request)
+    }
+}
+
+fn main() {
+    val o = Opt(List.of("a", "b"))
+    println((o.getValue() ?: "-") + " " + o.getValues().length)
+    val c = Checks()
+    println(c.Count() + " " + c.count())
+    c.check("x")
+    c.handles("y")
+    c.wach("z")
+}

@@ -1,0 +1,4 @@
+Ok[value=x]
+Ok[value=ANN]
+Err[error=TooLong[name=bartholomew]]
+Err[error=NotFound[id=3]]

@@ -1,0 +1,6 @@
+package app
+
+data class Point(val x: Int, val y: Int) {
+    fn withX(other: Int) -> Point = Point(other, y)
+    fn withY() -> Point = Point(x, 0)
+}

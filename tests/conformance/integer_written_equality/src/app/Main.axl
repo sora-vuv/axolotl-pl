@@ -1,0 +1,11 @@
+package app
+
+// `Integer` and `java.lang.Long` as written hold null like `Int?` and `Long?`, so `==` compares their values.
+fn same(a: Integer, b: Integer) -> Boolean = a == b
+
+fn differ(a: java.lang.Long, b: java.lang.Long) -> Boolean = a != b
+
+fn main() {
+    println(same(1000, 1000))
+    println(differ(5000000000L, 5000000000L))
+}

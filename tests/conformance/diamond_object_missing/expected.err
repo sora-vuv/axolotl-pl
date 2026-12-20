@@ -1,0 +1,5 @@
+AXL100 app/Missing.axl:12:5: error: `HashMap()` takes its type arguments from the type it is stored as, and here there is none, so any value could go in; write the type arguments, `HashMap<String, Int>()`, or the type of the `val`, `val v: HashMap<String, Int> = HashMap()`
+AXL100 app/Missing.axl:16:32: error: the declared type does not determine `B` for `Extra()`; write the type arguments on `Extra`
+AXL100 app/Missing.axl:17:29: error: the declared type does not determine `E` for `ArrayList()`; write the type arguments on `ArrayList`
+AXL100 app/Missing.axl:18:26: error: the declared type does not determine `E` for `ArrayList()`; write the type arguments on `ArrayList`
+AXL100 app/Missing.axl:22:12: error: the declared type does not determine `E` for `ArrayList()`; write the type arguments on `ArrayList`

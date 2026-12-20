@@ -1,0 +1,20 @@
+package app
+
+import java.util.HashMap
+import java.util.Map
+
+// After `!!` a number is not null, so `==` compares the values, also above the cache of small boxes.
+fn same(m: Map<String, Int>) -> Boolean {
+    val a = m.get("a")!!
+    val b = m.get("b")!!
+    return a == b && m.get("a")!! == m.get("b")!! && a != 3
+}
+
+fn main() {
+    val m = HashMap<String, Int>()
+    m.put("a", 1000)
+    m.put("b", 1000)
+    println(same(m))
+    m.put("b", 1001)
+    println(same(m))
+}

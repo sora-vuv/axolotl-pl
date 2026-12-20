@@ -1,0 +1,86 @@
+package inventory.config
+
+import inventory.aop.Timings
+import inventory.domain.Draft
+import inventory.domain.InventoryService
+import io.micronaut.context.ApplicationContext
+import io.micronaut.context.annotation.Property
+import io.micronaut.test.extensions.junit5.annotation.MicronautTest
+import jakarta.inject.Inject
+import jakarta.inject.Named
+import java.time.Duration
+import java.util.Map
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertFalse
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+@MicronautTest
+@Property(name = "inventory.low-stock-threshold", value = "5")
+@Property(name = "inventory.report-interval", value = "50ms")
+class ConfigTest {
+    @Inject
+    late var config: InventoryConfig
+
+    @Inject
+    late var context: ApplicationContext
+
+    @Inject
+    late var service: InventoryService
+
+    @Inject
+    late var timings: Timings
+
+    @Inject
+    late var report: StockReport
+
+    @Inject
+    @Named("banner")
+    late var banner: String
+
+    @Test
+    fn bindsPropertiesAndDefaults() {
+        assertEquals(5, config.lowStockThreshold)
+        assertEquals(100, config.maxPageSize)
+        assertEquals(Duration.ofMillis(50L), config.reportInterval)
+        assertEquals("== inventory ==", banner)
+    }
+
+    @Test
+    fn publishesLowStockEventsToTheListener() {
+        val alerts = context.getBean(LowStockAlerts.class)
+        val before = alerts.alerts().size()
+        service.create(Draft("LOW-1", "Low", 4, 1L))
+        assertEquals(before + 1, alerts.alerts().size())
+        assertEquals("LOW-1", alerts.alerts().get(before).sku())
+    }
+
+    @Test
+    fn listenerNeedsItsProperty() {
+        val properties: Map<String, Object> = Map.of("inventory.alerts.enabled", "false", "inventory.seed", "false", "datasources.default.url", "jdbc:h2:mem:other")
+        use (val other = ApplicationContext.run(properties)) {
+            assertFalse(other.containsBean(LowStockAlerts.class))
+            assertTrue(other.containsBean(InventoryService.class))
+        }
+    }
+
+    @Test
+    fn interceptorTimesServiceCallsAlsoFromInside() {
+        val created = service.create(Draft("TIMED-1", "Timed", 10, 1L))
+        if (created is Err) {
+            throw AssertionError(created.error().message)
+        }
+        val before = timings.callsOf("InventoryService.find")
+        service.adjust(created.value().id!!, 1)
+        assertEquals(before + 2, timings.callsOf("InventoryService.find"))
+    }
+
+    @Test
+    fn scheduledJobRuns() {
+        val deadline = System.currentTimeMillis() + 5000L
+        while (report.runs() < 2 && System.currentTimeMillis() < deadline) {
+            attempt Thread.sleep(20L) else e -> throw IllegalStateException(e)
+        }
+        assertTrue(report.runs() >= 2, "runs: " + report.runs())
+    }
+}

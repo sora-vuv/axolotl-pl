@@ -1,0 +1,56 @@
+package inventory.web
+
+import inventory.domain.Draft
+import inventory.domain.Item
+import io.micronaut.core.annotation.Introspected
+import io.micronaut.serde.annotation.Serdeable
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotEmpty
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.PositiveOrZero
+import jakarta.validation.constraints.Size
+import java.time.Instant
+import java.util.List
+import java.util.Map
+
+// Body of POST /items. Required fields are nullable so that a missing one is a validation error with its name.
+@Serdeable
+data class ItemRequest(
+    @NotBlank @Pattern(regexp = "[A-Za-z0-9-]{2,20}") val sku: String?,
+    @NotBlank @Size(max = 80) val name: String?,
+    @NotNull @PositiveOrZero val quantity: Int?,
+    @NotNull @PositiveOrZero val priceCents: Long?
+)
+
+// Body of POST /items/batch; each item is validated too.
+@Serdeable
+data class BatchRequest(@NotEmpty @Size(max = 50) @Valid val items: List<ItemRequest>)
+
+// Body of POST /items/{id}/adjust.
+@Serdeable
+data class AdjustRequest(@NotNull @Min(-1000) @Max(1000) val delta: Int?)
+
+@Serdeable
+data class ItemView(val id: Long, val sku: String, val name: String, val quantity: Int, val price: String, val updatedAt: Instant)
+
+@Serdeable
+data class ItemList(val items: List<ItemView>, val count: Int)
+
+@Serdeable
+data class ProblemView(val status: Int, val message: String)
+
+// Not serialized by Serde: introspected so that the info endpoint can list its properties.
+@Introspected
+data class Settings(val pageSize: Int, val maxPageSize: Int, val lowStockThreshold: Int, val zone: String)
+
+@Serdeable
+data class InfoView(val name: String, val banner: String, val settings: Map<String, Object?>, val timings: Map<String, Long>, val alerts: Int)
+
+fn draftOf(request: ItemRequest) -> Draft = Draft(request.sku!!, request.name!!, request.quantity!!, request.priceCents!!)
+
+fn viewOf(item: Item) -> ItemView =
+    ItemView(item.id!!, item.sku, item.name, item.quantity, String.format("%d.%02d", item.priceCents / 100, item.priceCents % 100), item.updatedAt)

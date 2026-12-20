@@ -1,0 +1,58 @@
+package com.auth0.jwt.algorithms
+
+import com.auth0.jwt.JWT
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.exceptions.SignatureVerificationException
+import fn org.hamcrest.MatcherAssert.assertThat
+import fn org.hamcrest.Matchers.`is`
+import fn org.hamcrest.Matchers.isA
+import fn org.hamcrest.Matchers.nullValue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExpectedException
+
+
+class NoneAlgorithmTest {
+    @Rule
+    val exception: ExpectedException = ExpectedException.none()
+
+    @Test
+    fn shouldPassNoneVerification() {
+        val algorithm = Algorithm.none()
+        val jwt = "eyJhbGciOiJub25lIiwiY3R5IjoiSldUIn0.eyJpc3MiOiJhdXRoMCJ9."
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailNoneVerificationWhenTokenHasTwoParts() {
+        exception.expect(JWTDecodeException.class)
+        exception.expectMessage("The token was expected to have 3 parts, but got 2.")
+        val jwt = "eyJhbGciOiJub25lIiwiY3R5IjoiSldUIn0.eyJpc3MiOiJhdXRoMCJ9"
+        val algorithm = Algorithm.none()
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailNoneVerificationWhenSignatureIsPresent() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: none")
+        val jwt = "eyJhbGciOiJub25lIiwiY3R5IjoiSldUIn0.eyJpc3MiOiJhdXRoMCJ9.Ox-WRXRaGAuWt2KfPvWiGcCrPqZtbp_4OnQzZXaTfss"
+        val algorithm = Algorithm.none()
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldReturnNullSigningKeyId() {
+        assertThat(Algorithm.none().getSigningKeyId(), `is`(nullValue()))
+    }
+
+    @Test
+    fn shouldThrowWhenSignatureNotValidBase64() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectCause(isA(IllegalArgumentException.class))
+
+        val jwt = "eyJhbGciOiJub25lIiwiY3R5IjoiSldUIn0.eyJpc3MiOiJhdXRoMCJ9.Ox-WRXRaGAuWt2KfPvW+iGcCrPqZtbp_4OnQzZXaTfss"
+        val algorithm = Algorithm.none()
+        algorithm.verify(JWT.decode(jwt))
+    }
+}

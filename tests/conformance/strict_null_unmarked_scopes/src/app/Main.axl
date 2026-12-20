@@ -1,0 +1,11 @@
+package app
+
+import lib.Legacy
+import lib.Unmarked
+
+// The innermost @NullMarked or @NullUnmarked decides: the method, the classes around it, the package.
+fn a() -> Int = Legacy.name(false).length()
+
+fn b() -> Int = Unmarked.name(false).length()
+
+fn c() -> Int = Legacy.marked().length() + Unmarked.markedAgain().length() + Unmarked.Inner.name().length()

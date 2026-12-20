@@ -1,0 +1,80 @@
+package app
+
+import java.util.Collections
+import java.util.List
+
+fn check(names: List<String>) {
+    println(Over.objectFirst(*names))
+    println(Over.stringFirst(*names))
+}
+
+fn checkNullable(x: Int?) {
+    val values = Collections.singletonList(x)
+    println(Over.boxedFirst(*Collections.singletonList(x)))
+    println(Over.boxedFirst(*values))
+    println(Over.numbers("direct", *Collections.singletonList(x)))
+    println(Over.numbers("local", *values))
+}
+
+fn values() -> List<Int> = List.of(7)
+
+class Scope() {
+    fn values() -> List<Int?> = Collections.singletonList(null)
+
+    fn check() {
+        val local = values()
+        println(Over.boxedFirst(*values()))
+        println(Over.boxedFirst(*local))
+    }
+}
+
+interface Inventory {
+    fn values(vararg labels: String) -> List<Int?> = Collections.singletonList(if (labels.isEmpty()) null else labels.size())
+}
+
+class Stock : Inventory {
+    fn first() -> String = Over.boxedFirst(*values())
+}
+
+class Derived : Source() {
+    fn quantities(n: Long) -> List<Int> = List.of(if (n == 0L) 0 else 7)
+
+    fn check() {
+        val local = values()
+        println(Over.boxedFirst(*values()))
+        println(Over.boxedFirst(*local))
+        val mixed = quantities(1)
+        println(Over.boxedFirst(*quantities(1)))
+        println(Over.boxedFirst(*mixed))
+    }
+}
+
+fn main() {
+    check(List.of("a", "b"))
+    check(List.of())
+    val inferred = List.of("c")
+    println(Over.objectFirst(*inferred))
+    val receiver: Over = Over()
+    println(Over.staticFirst(*inferred))
+    println(receiver.staticFirst(*inferred))
+    println(receiver.instanceFirst(*inferred))
+    println(Over.instanceFirst(*inferred))
+    val objects: List<Object> = List.of("s")
+    println(Over.stringFirst(*objects))
+    println(Over.stringFirst(*List.of(1)))
+    println(Over.store(*inferred))
+    println(Over.prefixed("id", *inferred))
+    println(Over.erasedPrefix(inferred, *inferred))
+    val nested: List<List<String>> = List.of(inferred)
+    println(Over.erasedElement(*nested))
+    println(Over.numbers("int", *List.of(1, 2)))
+    val longs: List<Long> = List.of()
+    println(Over.numbers("long", *longs))
+    val boxed: List<Int?> = Collections.singletonList(null)
+    println(Over.numbers("boxed", *boxed))
+    checkNullable(null)
+    Scope().check()
+    Derived().check()
+    println(Stock().first())
+    println(Over.boxedFirst(*values()))
+}

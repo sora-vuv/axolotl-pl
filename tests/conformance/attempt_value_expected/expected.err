@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:11:76: error: type mismatch: expected `List<String>`, found `List<Result<String, String>>`: `attempt` gives a `Result`; for the value itself, throw in the `else`, as in `else e -> throw IllegalStateException(e)`, or give a value for a failure with `getOrElse`: `(attempt ... else e -> e).getOrElse(fallback)`

@@ -1,0 +1,16 @@
+package dtos
+
+import app.Marker
+
+@Marker
+data class ItemView(val id: Long)
+
+@Marker(value = "shelves")
+class Shelf {
+    fn size() -> Int = 1
+}
+
+sealed interface Stock
+
+@Marker
+class Bin : Stock

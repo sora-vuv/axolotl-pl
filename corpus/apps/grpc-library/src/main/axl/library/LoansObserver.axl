@@ -1,0 +1,43 @@
+package library
+
+import io.grpc.Status
+import io.grpc.stub.StreamObserver
+import library.proto.LoanEvent
+import library.proto.LoanRequest
+
+/** The server side of Loans: answers every borrow or return with an event, as they come. */
+class LoansObserver(private val store: BookStore, private val events: StreamObserver<LoanEvent>) : StreamObserver<LoanRequest> {
+
+    fn onNext(request: LoanRequest) {
+        when (request.getActionCase()) {
+            LoanRequest.ActionCase.BORROW -> {
+                val id = request.getBorrow().getBookId()
+                answer(id, store.borrow(id), LoanEvent.Kind.BORROWED)
+            }
+            LoanRequest.ActionCase.RETURN -> {
+                val id = request.getReturn().getBookId()
+                answer(id, store.giveBack(id), LoanEvent.Kind.RETURNED)
+            }
+            LoanRequest.ActionCase.ACTION_NOT_SET -> {
+                events.onError(Status.INVALID_ARGUMENT.withDescription("a loan request needs borrow or return").asRuntimeException())
+            }
+        }
+    }
+
+    private fn answer(id: String, result: Result<Int, String>, kind: LoanEvent.Kind) {
+        val event = LoanEvent.newBuilder().setBookId(id).setAt(now())
+        when (result) {
+            is Ok -> event.setKind(kind).setCopiesLeft(result.value())
+            is Err -> event.setKind(LoanEvent.Kind.REFUSED).setReason(result.error())
+        }
+        events.onNext(event.build())
+    }
+
+    fn onError(t: Throwable) {
+        println("Loans: client failed: " + Status.fromThrowable(t))
+    }
+
+    fn onCompleted() {
+        events.onCompleted()
+    }
+}

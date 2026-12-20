@@ -1,0 +1,16 @@
+package app
+
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+
+// `List` is not imported; the errors that only follow from it are left out.
+data class Run(val checks: List<String>)
+
+fn check(url: String) -> String = url.trim()
+
+fn go(urls: List<String>) {
+    use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        val futures = urls |> map { url -> CompletableFuture.supplyAsync({ -> check(url) }, executor) }
+        CompletableFuture.allOf(futures).join()
+    }
+}

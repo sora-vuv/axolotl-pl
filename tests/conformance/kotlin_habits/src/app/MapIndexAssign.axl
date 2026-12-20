@@ -1,0 +1,7 @@
+package app
+
+import java.util.HashMap
+
+fn store(m: HashMap<String, Int>) {
+    m["a"] = 1
+}

@@ -1,0 +1,129 @@
+package com.auth0.jwt.algorithms
+
+import com.auth0.jwt.exceptions.SignatureGenerationException
+import com.auth0.jwt.exceptions.SignatureVerificationException
+import com.auth0.jwt.interfaces.DecodedJWT
+import com.auth0.jwt.interfaces.RSAKeyProvider
+import java.security.InvalidKeyException
+import java.security.NoSuchAlgorithmException
+import java.security.SignatureException
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.security.spec.AlgorithmParameterSpec
+import java.util.Base64
+
+/**
+ * Subclass representing an RSA signing algorithm
+ *
+ * This class is thread-safe.
+ */
+class RSAAlgorithm(
+    private val crypto: CryptoHelper,
+    private val id: String,
+    private val algorithm: String,
+    private val params: AlgorithmParameterSpec?,
+    private val provider: RSAKeyProvider?
+) : Algorithm(id, algorithm) {
+
+    private val keyProvider: RSAKeyProvider = providerOrFail(provider)
+
+    // Visible for testing
+    constructor(crypto: CryptoHelper, id: String, algorithm: String, keyProvider: RSAKeyProvider?) =
+        this(crypto, id, algorithm, null, keyProvider)
+
+    constructor(id: String, algorithm: String, params: AlgorithmParameterSpec?, keyProvider: RSAKeyProvider?) =
+        this(CryptoHelper(), id, algorithm, params, keyProvider)
+
+    constructor(id: String, algorithm: String, keyProvider: RSAKeyProvider?) =
+        this(CryptoHelper(), id, algorithm, null, keyProvider)
+
+    fn verify(jwt: DecodedJWT) {
+        val valid = attempt checkSignature(jwt) else e -> throw failure(this, e)
+        if (!valid) {
+            throw SignatureVerificationException(this)
+        }
+    }
+
+    fn sign(headerBytes: ByteArray, payloadBytes: ByteArray) -> ByteArray =
+        attempt signHeaderAndPayload(headerBytes, payloadBytes) else e -> throw generationFailure(this, e)
+
+    fn sign(contentBytes: ByteArray) -> ByteArray =
+        attempt signContent(contentBytes) else e -> throw generationFailure(this, e)
+
+    fn getSigningKeyId() -> String? = keyProvider.getPrivateKeyId()
+
+    @Throws({ NoSuchAlgorithmException.class, SignatureException.class, InvalidKeyException.class })
+    private fn checkSignature(jwt: DecodedJWT) -> Boolean {
+        val signatureBytes = Base64.getUrlDecoder().decode(jwt.getSignature())
+        val publicKey = keyProvider.getPublicKeyById(jwt.getKeyId())
+        if (publicKey == null) {
+            throw IllegalStateException("The given Public Key is null.")
+        }
+        return crypto.verifySignatureFor(getDescription(), publicKey, params, jwt.getHeader(), jwt.getPayload(), signatureBytes)
+    }
+
+    @Throws({ NoSuchAlgorithmException.class, SignatureException.class, InvalidKeyException.class })
+    private fn signHeaderAndPayload(headerBytes: ByteArray, payloadBytes: ByteArray) -> ByteArray {
+        val privateKey = keyProvider.getPrivateKey()
+        if (privateKey == null) {
+            throw IllegalStateException("The given Private Key is null.")
+        }
+        return crypto.createSignatureFor(getDescription(), privateKey, params, headerBytes, payloadBytes)
+    }
+
+    @Throws({ NoSuchAlgorithmException.class, SignatureException.class, InvalidKeyException.class })
+    private fn signContent(contentBytes: ByteArray) -> ByteArray {
+        val privateKey = keyProvider.getPrivateKey()
+        if (privateKey == null) {
+            throw IllegalStateException("The given Private Key is null.")
+        }
+        return crypto.createSignatureFor(getDescription(), privateKey, params, contentBytes)
+    }
+}
+
+private fn providerOrFail(keyProvider: RSAKeyProvider?) -> RSAKeyProvider {
+    if (keyProvider == null) {
+        throw IllegalArgumentException("The Key Provider cannot be null.")
+    }
+    return keyProvider
+}
+
+// Visible for testing
+fn providerForKeys(publicKey: RSAPublicKey?, privateKey: RSAPrivateKey?) -> RSAKeyProvider {
+    if (publicKey == null && privateKey == null) {
+        throw IllegalArgumentException("Both provided Keys cannot be null.")
+    }
+    return KeysProvider(publicKey, privateKey)
+}
+
+private class KeysProvider(
+    private val publicKey: RSAPublicKey?,
+    private val privateKey: RSAPrivateKey?
+) : RSAKeyProvider {
+    fn getPublicKeyById(keyId: String?) -> RSAPublicKey? = publicKey
+
+    fn getPrivateKey() -> RSAPrivateKey? = privateKey
+
+    fn getPrivateKeyId() -> String? = null
+}
+
+private fn failure(algorithm: Algorithm, e: Exception) -> SignatureVerificationException {
+    if (e is NoSuchAlgorithmException || e is SignatureException || e is InvalidKeyException ||
+        e is IllegalArgumentException || e is IllegalStateException) {
+        return SignatureVerificationException(algorithm, e)
+    }
+    if (e is RuntimeException) {
+        throw e
+    }
+    throw IllegalStateException(e)
+}
+
+private fn generationFailure(algorithm: Algorithm, e: Exception) -> SignatureGenerationException {
+    if (e is NoSuchAlgorithmException || e is SignatureException || e is InvalidKeyException || e is IllegalStateException) {
+        return SignatureGenerationException(algorithm, e)
+    }
+    if (e is RuntimeException) {
+        throw e
+    }
+    throw IllegalStateException(e)
+}

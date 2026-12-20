@@ -1,0 +1,6 @@
+package com.auth0.jwt.impl
+
+import java.util.Map
+
+/** Holds the claims of a JWT header, to be serialized by the HeaderSerializer. */
+class HeaderClaimsHolder(private val claims: Map<String, Object?>?) : ClaimsHolder(claims)

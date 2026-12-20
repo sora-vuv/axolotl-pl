@@ -1,0 +1,133 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.interfaces.Claim
+import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.core.ObjectCodec
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.JsonNode
+import java.io.IOException
+import java.time.DateTimeException
+import java.time.Instant
+import java.util.ArrayList
+import java.util.Date
+import java.util.List
+import java.util.Map
+
+/**
+ * A claim backed by a node of a Jackson tree. The method that gives an array is in the Java interface ClaimArrays.
+ */
+class JsonNodeClaim private constructor(
+    private val data: JsonNode?,
+    private val codec: ObjectCodec
+) : ClaimArrays {
+
+    // The node, or null when the claim is missing or null.
+    private fn present() -> JsonNode? = if (data == null || data.isMissingNode() || data.isNull()) null else data
+
+    fn asBoolean() -> Boolean? {
+        val node = present()
+        return if (node == null || !node.isBoolean()) null else node.asBoolean()
+    }
+
+    fn asInt() -> Int? {
+        val node = present()
+        return if (node == null || !node.isNumber()) null else node.asInt()
+    }
+
+    fn asLong() -> Long? {
+        val node = present()
+        return if (node == null || !node.isNumber()) null else node.asLong()
+    }
+
+    fn asDouble() -> Double? {
+        val node = present()
+        return if (node == null || !node.isNumber()) null else node.asDouble()
+    }
+
+    fn asString() -> String? {
+        val node = present()
+        return if (node == null || !node.isTextual()) null else node.asText()
+    }
+
+    fn asDate() -> Date? {
+        val node = present()
+        if (node == null || !node.canConvertToLong()) {
+            return null
+        }
+        val seconds = node.asLong()
+        return Date(seconds * 1000L)
+    }
+
+    fn asInstant() -> Instant? {
+        val node = present()
+        if (node == null || !node.canConvertToLong()) {
+            return null
+        }
+        val seconds = node.asLong()
+        return attempt Instant.ofEpochSecond(seconds) else e: DateTimeException ->
+            throw JWTDecodeException(
+                String.format("The claim value (%s) is outside the valid Instant epoch-second range.", seconds), e
+            )
+    }
+
+    @Throws(JWTDecodeException.class)
+    fn asList<T : Object>(clazz: Class<T>) -> List<T>? {
+        val node = present()
+        if (node == null || !node.isArray()) {
+            return null
+        }
+        val list = ArrayList<T>()
+        for (i in 0 until node.size()) {
+            list.add(attempt codec.treeToValue(node.get(i), clazz) else e: JsonProcessingException ->
+                throw JWTDecodeException("Couldn't map the Claim's array contents to " + clazz.getSimpleName(), e))
+        }
+        return list
+    }
+
+    @Throws(JWTDecodeException.class)
+    fn asMap() -> Map<String, Object>? {
+        val node = present()
+        if (node == null || !node.isObject()) {
+            return null
+        }
+        val mapType = TypeReference<Map<String, Object>>() {}
+        use (val parser = codec.treeAsTokens(node)) {
+            return parser!!.readValueAs(mapType)
+        } else e: IOException -> throw JWTDecodeException("Couldn't map the Claim value to Map", e)
+    }
+
+    @Throws(JWTDecodeException.class)
+    fn as<T : Object>(clazz: Class<T>) -> T? {
+        val node = present()
+        if (node == null) {
+            return null
+        }
+        return attempt codec.treeToValue(node, clazz) else e: JsonProcessingException ->
+            throw JWTDecodeException("Couldn't map the Claim value to " + clazz.getSimpleName(), e)
+    }
+
+    fn isNull() -> Boolean {
+        val node = data
+        return node != null && !node.isMissingNode() && node.isNull()
+    }
+
+    fn isMissing() -> Boolean = data == null || data.isMissingNode()
+
+    fn toString() -> String {
+        val node = data
+        if (node == null || node.isMissingNode()) {
+            return "Missing claim"
+        } else if (node.isNull()) {
+            return "Null claim"
+        }
+        return node.toString()
+    }
+}
+
+fn extractClaim(claimName: String, tree: Map<String, JsonNode>, objectCodec: ObjectCodec) -> Claim {
+    val node = tree.get(claimName)
+    return claimFromNode(node, objectCodec)
+}
+
+fn claimFromNode(node: JsonNode?, objectCodec: ObjectCodec) -> Claim = JsonNodeClaim(node, objectCodec)

@@ -1,0 +1,22 @@
+package app
+
+import java.util.List
+import java.util.Optional
+import java.util.Set
+import java.util.stream.Stream
+
+fn names(name: String?) {
+    println(Stream.of(name).map(Optional::ofNullable).toList())
+    println(Stream.ofNullable(name).map(Optional::of).toList())
+    println(Stream.ofNullable(name).map(List::of).toList())
+    println(Stream.ofNullable(name).map(Set::of).toList())
+    println(Stream.of(name).map(custom.Optional::of).toList())
+    println(Optional.of("nickname").map({ key -> name }).isEmpty())
+}
+
+fn main() {
+    names(null)
+    names("Axolotl")
+    Batch.sample()
+    Bags.check(null)
+}

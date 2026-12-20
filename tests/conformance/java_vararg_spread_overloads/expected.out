@@ -1,0 +1,30 @@
+strings String[] 2
+strings String[] 2
+strings String[] 0
+strings String[] 0
+strings String[] 1
+static Object[] 1
+instance String[] 1
+instance String[] 1
+static Object[] 1
+objects Object[] 1
+objects Object[] 1
+sequences CharSequence[] 1
+id Object[] 1
+prefix Object[] 1
+nested Object[] 1
+int int[]
+long long[]
+boxed Integer[]
+boxed null
+boxed null
+direct Integer[]
+local Integer[]
+boxed null
+boxed null
+boxed null
+boxed null
+boxed null
+boxed null
+boxed null
+primitive 7

@@ -1,0 +1,42 @@
+package app
+
+import java.util.List
+import java.util.Optional
+import java.util.concurrent.CompletableFuture
+
+data class Input(val title: String?, val priority: Int)
+data class Pair(val left: String, val right: Int)
+
+class Plain(val left: String)
+
+// The `it` of `mapResult` reads the fields of the list's elements, and a check narrows them.
+fn titles(inputs: List<Input>) -> Result<List<String>, String> {
+    val titles: List<String> = inputs |> mapResult { if (it.title == null) Err("no title") else Ok(it.title) }
+    return Ok(titles)
+}
+
+fn main() {
+    println(titles(List.of(Input("a", 1), Input("b", 2))))
+    println(titles(List.of(Input(null, 1))))
+    // A lambda parameter whose type javac infers.
+    val f = CompletableFuture.completedFuture(Pair("x", 1))
+        .thenCombine(CompletableFuture.completedFuture(2), { p, n -> p.right + n })
+    println(f.join())
+    // A local set from a generic Java method, also in a chain and after a check.
+    val first = Optional.of(Pair("y", 3)).get()
+    println(first.left + first.right)
+    val nested = Optional.of(Input("z", 4)).get()
+    if (nested.title != null) {
+        println(nested.title.length())
+    }
+    // What a function of another file returns, also inside a lambda.
+    val a = view("1")
+    println(a.tags)
+    List.of("2").forEach({ t ->
+        val c = view(t)
+        println(c.id)
+    })
+    // A class property stays a field.
+    val plain = Optional.of(Plain("p")).get()
+    println(plain.left)
+}

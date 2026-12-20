@@ -1,0 +1,50 @@
+package app
+
+import java.util.List
+import java.util.Collections
+
+fn mixed(show: Boolean, ready: Boolean, a: List<String>, b: List<Int>) -> Int {
+    val items = if (ready) a else b
+    val chosen = if (show) List.of() else items
+    return chosen.size()
+}
+
+fn different(show: Boolean, ready: Boolean, a: List<String>, b: List<String>) -> Int {
+    val items = if (ready) a else b
+    val chosen = if (show) items else Collections.singletonList(1)
+    return chosen.size()
+}
+
+fn wrap<T>(items: List<T>) -> List<T> = items
+fn generic(show: Boolean, ready: Boolean, a: List<String>, b: List<String>) -> Int {
+    val items = if (ready) wrap(a) else wrap(b)
+    val chosen = if (show) items else List.of()
+    return chosen.size()
+}
+
+class OtherFactory {
+    fn of() -> List<Int> = List.of(1)
+}
+
+fn shadowed(show: Boolean, ready: Boolean, a: List<String>, b: List<String>) -> Int {
+    val List = OtherFactory()
+    val items = if (ready) a else b
+    val chosen = if (show) items else List.of()
+    return chosen.size()
+}
+
+fn nullable(show: Boolean, ready: Boolean, a: List<String?>, b: List<String>) -> Int {
+    val items = if (ready) a else b
+    val chosen = if (show) items else List.of()
+    return chosen.size()
+}
+
+fn controls() {
+    val a = List.of("a")
+    val b = List.of("b")
+    println(mixed(false, false, a, List.of(1)))
+    println(different(false, true, a, b))
+    println(generic(true, false, a, b))
+    println(shadowed(false, false, a, b))
+    println(nullable(true, false, List.of(), b))
+}

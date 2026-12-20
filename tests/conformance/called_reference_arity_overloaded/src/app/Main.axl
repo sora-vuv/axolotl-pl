@@ -1,0 +1,17 @@
+package app
+
+import java.io.StringReader
+
+private fn read(input: StringReader, row: Int) -> String = Character.toString(input.read())
+private fn read(input: StringReader) -> String = "plain"
+
+fn parse(input: StringReader, row: Int) -> String = "ok"
+private fn parse(text: String, row: Int) -> Int = StringReader(text).read()
+
+val reader: Rows.Reader<String> = Main::read
+val parser: Rows.Reader<String> = Main::parse
+
+fn main() {
+    println(Rows.first("a", reader))
+    println(Rows.first("b", parser))
+}

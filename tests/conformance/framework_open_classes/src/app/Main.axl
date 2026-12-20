@@ -1,0 +1,77 @@
+package app
+
+import org.springframework.context.annotation.Configuration
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+// Spring subclasses these, so they are not final in Java: @Service carries @Component, and so does @Configuration.
+@Service
+class Accounts(val owner: String) {
+    fn describe() -> String = "accounts of " + owner
+
+    fn count<T>(vararg items: T) -> Int = items.size()
+}
+
+@Configuration
+class Settings {
+    fn name() -> String = "settings"
+}
+
+// An annotation on a method opens the class too.
+class Ledger {
+    @Transactional
+    fn post(amount: Int) -> String = "posted " + amount
+}
+
+@Audited
+class Report {
+    fn title() -> String = "report"
+}
+
+sealed interface Shape {
+    fn area() -> Int
+}
+
+@Service
+class Circle(val radius: Int) : Shape {
+    fn area() -> Int = 3 * radius * radius
+}
+
+// A proxy passes calls on to the bean and has fields of its own, so the state is read through a method.
+@Service
+class Tally {
+    var calls: Int = 0
+
+    @Transactional
+    fn record() {
+        calls += 1
+    }
+
+    fn calls() -> Int = calls
+}
+
+// Without such an annotation a class stays final, and so does a data class with one.
+class Plain {
+    fn text() -> String = "plain"
+}
+
+@Service
+data class Point(val x: Int, val y: Int)
+
+fn main() {
+    val accounts = Proxies.around(Accounts("ann"))
+    println(accounts.describe() + ", " + accounts.count("a", "b"))
+    println(Proxies.around(Settings()).name())
+    println(Proxies.around(Ledger()).post(5))
+    println(Proxies.around(Report()).title())
+    val shape: Shape = Proxies.around(Circle(2))
+    val kind = when (shape) {
+        is Circle -> "a circle of area " + shape.area()
+    }
+    println(kind)
+    val tally = Proxies.around(Tally())
+    tally.record()
+    tally.record()
+    println("recorded " + tally.calls())
+    println(Plain().text() + " " + Point(1, 2))
+}

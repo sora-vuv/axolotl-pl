@@ -1,0 +1,101 @@
+package inventory.web
+
+import inventory.web.Dtos.ItemList
+import inventory.web.Dtos.ItemView
+import io.micronaut.http.HttpRequest
+import io.micronaut.http.HttpStatus
+import io.micronaut.http.client.HttpClient
+import io.micronaut.http.client.annotation.Client
+import io.micronaut.http.client.exceptions.HttpClientResponseException
+import io.micronaut.test.extensions.junit5.annotation.MicronautTest
+import jakarta.inject.Inject
+import java.util.List
+import java.util.Map
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertThrows
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+@MicronautTest
+class ItemApiTest {
+    @Inject
+    @Client("/")
+    late var client: HttpClient
+
+    @Test
+    fn listsTheSeededItems() {
+        val list = client.toBlocking().retrieve(HttpRequest.GET("/items?q=m6"), ItemList.class)
+        assertEquals(2, list.count)
+        assertEquals("BOLT-M6", list.items.get(0).sku)
+    }
+
+    @Test
+    fn createsAnItemAndPointsToIt() {
+        val body = Map.of("sku", "api-1", "name", "Api item", "quantity", 7, "priceCents", 250)
+        val response = client.toBlocking().exchange(HttpRequest.POST("/items", body), ItemView.class)
+        assertEquals(HttpStatus.CREATED, response.getStatus())
+        val created = response.body()!!
+        assertEquals("API-1", created.sku)
+        assertEquals("2.50", created.price)
+        assertEquals("/items/" + created.id, response.header("Location"))
+    }
+
+    @Test
+    fn reportsEveryInvalidField() {
+        val body = Map.of("sku", "x", "name", " ")
+        val e = assertThrows(HttpClientResponseException.class, { -> client.toBlocking().exchange(HttpRequest.POST("/items", body), ItemView.class) })
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus())
+        val text = e.getResponse().getBody(String.class).orElse("")
+        for (field in List.of("request.sku", "request.name", "request.quantity", "request.priceCents")) {
+            assertTrue(text.contains(field), field + " in " + text)
+        }
+    }
+
+    @Test
+    fn answers404ForAMissingItem() {
+        val e = assertThrows(HttpClientResponseException.class, { -> client.toBlocking().retrieve("/items/999") })
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus())
+        assertTrue(e.getResponse().getBody(String.class).orElse("").contains("no item 999"))
+    }
+
+    @Test
+    fn refusesToTakeMoreThanThereIs() {
+        val e = assertThrows(HttpClientResponseException.class, { -> client.toBlocking().exchange(HttpRequest.POST("/items/3/adjust", Map.of("delta", -100)), ItemView.class) })
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.getStatus())
+    }
+
+    @Test
+    fn convertsThePriceWithRetries() {
+        val price = client.toBlocking().retrieve("/items/1/price?currency=GBP")
+        assertTrue(price.contains("\"currency\":\"GBP\""), price)
+    }
+
+    @Test
+    fn importsAllOrNothing() {
+        val good = Map.of("sku", "BATCH-1", "name", "Batch one", "quantity", 5, "priceCents", 10)
+        val duplicate = Map.of("sku", "BOLT-M6", "name", "Again", "quantity", 5, "priceCents", 10)
+        val e = assertThrows(HttpClientResponseException.class, { -> client.toBlocking().exchange(HttpRequest.POST("/items/batch", Map.of("items", List.of(good, duplicate))), ItemList.class) })
+        assertEquals(HttpStatus.CONFLICT, e.getStatus())
+        val after = client.toBlocking().retrieve(HttpRequest.GET("/items?q=batch"), ItemList.class)
+        assertEquals(0, after.count)
+        val response = client.toBlocking().exchange(HttpRequest.POST("/items/batch", Map.of("items", List.of(good))), ItemList.class)
+        assertEquals(HttpStatus.CREATED, response.getStatus())
+    }
+
+    @Test
+    fn validatesEachItemOfABatch() {
+        val bad = Map.of("sku", "B", "name", "Bad", "quantity", 5, "priceCents", 10)
+        val e = assertThrows(HttpClientResponseException.class, { -> client.toBlocking().exchange(HttpRequest.POST("/items/batch", Map.of("items", List.of(bad))), ItemList.class) })
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus())
+        val text = e.getResponse().getBody(String.class).orElse("")
+        assertTrue(text.contains("request.items[0].sku"), text)
+    }
+
+    @Test
+    fn infoShowsTheNameSettingsAndTimings() {
+        val info = client.toBlocking().retrieve("/info")
+        for (part in List.of("\"name\":\"inventory\"", "\"banner\":\"== inventory ==\"", "\"lowStockThreshold\":3", "InventoryService.search")) {
+            assertTrue(info.contains(part), part + " in " + info)
+        }
+    }
+}

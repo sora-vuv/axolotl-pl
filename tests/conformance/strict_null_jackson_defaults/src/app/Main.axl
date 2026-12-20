@@ -1,0 +1,16 @@
+package app
+
+import com.fasterxml.jackson.databind.JsonNode
+
+// `asText` and `asString` with a default give the default for a missing node or a JSON null, as the two-argument
+// `System.getProperty` does: a default that is not null gives a value that is not null.
+fn city(user: JsonNode) -> String = user.path("address").path("city").asText("?")
+
+fn name(user: JsonNode) -> String = user.path("name").asString("?")
+
+fn title(post: tools.jackson.databind.JsonNode) -> String = post.path("title").asText("")
+
+fn body(post: tools.jackson.databind.JsonNode) -> String = post.path("body").asString("")
+
+// A default that may be null gives a value that may be null.
+fn given(user: JsonNode, fallback: String?) -> String = user.path("name").asText(fallback)

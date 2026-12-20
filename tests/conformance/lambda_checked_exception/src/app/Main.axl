@@ -1,0 +1,24 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.List
+import java.util.concurrent.Executors
+
+// A lambda may throw what the method of its interface declares; the message names that method when the
+// type of the lambda is written.
+fn main() {
+    val task: Runnable = { -> println(Files.readString(Path.of("a"))) }
+    task.run()
+    List.of("b") |> forEach { println(Files.readString(Path.of(it))) }
+    val executor = Executors.newSingleThreadExecutor()
+    executor.execute({ ->
+        if (Path.of("c").isAbsolute()) {
+            println("{")
+        } else {
+            println(Files.readString(Path.of("c")))
+        }
+    })
+    val handled: Runnable = { -> println(attempt Files.readString(Path.of("d")) else e -> throw IllegalStateException(e)) }
+    handled.run()
+}

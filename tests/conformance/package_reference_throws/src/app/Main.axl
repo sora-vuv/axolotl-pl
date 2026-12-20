@@ -1,0 +1,13 @@
+package app
+
+import fn app.Rows.local
+import fn app.Rows.nearby
+import java.io.StringReader
+
+private fn letter(input: StringReader) -> String = Character.toString(input.read())
+
+fn main() {
+    println(local("alpha", Main::letter))
+    println(nearby("beta", Main::letter))
+    println(other.Client.text("delta"))
+}

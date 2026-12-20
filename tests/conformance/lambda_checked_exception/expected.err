@@ -1,0 +1,3 @@
+AXL100 app/Main.axl:11:45: error: this call can throw `IOException`, but `Runnable.run`, which the lambda implements, does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`
+AXL100 app/Main.axl:13:45: error: this call can throw `IOException`, but the method of the interface that the lambda implements does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`
+AXL100 app/Main.axl:19:27: error: this call can throw `IOException`, but the method of the interface that the lambda implements does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`

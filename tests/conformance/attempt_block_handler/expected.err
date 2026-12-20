@@ -1,0 +1,1 @@
+AXL001 app/Main.axl:8:54: error: the handler of `attempt` is one expression, the error of the `Result`, not a block; to run statements when it fails, keep the `Result`: `val r = attempt ... else e -> e`, then `if (r is Err) { ...; return }` and `r.value()` after it

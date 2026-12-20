@@ -1,0 +1,2 @@
+AXL104 app/Main.axl:28:45: error: the result of `getDeadline()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:30:28: error: the result of `get()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`

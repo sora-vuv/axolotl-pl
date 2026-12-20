@@ -1,0 +1,16 @@
+package app
+
+class Job : Runnable {
+    fn run() {
+        println("ran")
+    }
+
+    @Override
+    fn runNow() {
+        run()
+    }
+}
+
+fn main() {
+    Job().runNow()
+}

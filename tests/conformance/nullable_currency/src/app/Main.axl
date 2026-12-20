@@ -1,0 +1,12 @@
+package app
+
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
+
+fn byCountry(locale: Locale) -> Currency = Currency.getInstance(locale)
+fn fromSymbols(symbols: DecimalFormatSymbols) -> Currency = symbols.getCurrency()
+fn fromDecimal(format: DecimalFormat) -> String = format.getCurrency().getCurrencyCode()
+fn fromNumber(format: NumberFormat) -> Currency = format.getCurrency()

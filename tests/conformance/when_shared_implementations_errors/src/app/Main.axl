@@ -1,0 +1,17 @@
+package app
+
+sealed interface Shape
+interface Named
+sealed interface Item
+data class Circle(val radius: Int) : Shape, Named, Item
+data class Square(val side: Int) : Shape, Named, Item
+data class Text(val text: String) : Item
+
+fn incomplete(s: Item) -> Int = when (s) {
+    is Circle -> s.radius
+    is Square -> s.side
+}
+fn open(s: Named) -> Int = when (s) {
+    is Circle -> s.radius
+    is Square -> s.side
+}

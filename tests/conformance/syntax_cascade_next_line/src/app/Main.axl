@@ -1,0 +1,11 @@
+package app
+
+// The statement after one with a message is not reported again because the parser took it to go on.
+fn size(n: Int) -> String {
+    val label = when {
+        n < 0 -> "negative"
+        else -> "other"
+    }
+    println(label)
+    return label
+}

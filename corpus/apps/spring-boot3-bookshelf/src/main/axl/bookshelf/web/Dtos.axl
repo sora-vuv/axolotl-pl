@@ -1,0 +1,48 @@
+package bookshelf.web
+
+import bookshelf.domain.Author
+import bookshelf.domain.Book
+import bookshelf.domain.BookDraft
+import com.fasterxml.jackson.annotation.JsonSetter
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Size
+import java.util.List
+
+// What clients send and receive. Requests are checked by Bean Validation before the controller sees them.
+//
+// The required fields of requests are nullable: Jackson builds the record before validation runs, so a missing
+// `title: String` would fail in the record's null check with a bare "Failed to read request" instead of a field
+// error, and a missing `year: Int` would be 0. Missing or null `tags` are an empty list; a null tag is rejected while
+// the record is built. (`List<String>?` would let a null tag through: the record checks the elements only of
+// collections that are not nullable.)
+
+// Error Prone takes Bean Validation's @NotNull for a nullness annotation and warns about `@NotNull Int?`.
+@SuppressWarnings("MultipleNullnessAnnotations")
+data class BookRequest(
+    @NotBlank @Size(max = 200) val title: String?,
+    @NotBlank @ValidIsbn val isbn: String?,
+    @NotNull @Min(1450) val year: Int?,
+    @NotNull val authorId: Long?,
+    @JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.AS_EMPTY) @Size(max = 10) val tags: List<String>
+)
+
+data class AuthorRequest(@NotBlank @Size(max = 200) val name: String?, @Min(0) val born: Int?)
+
+data class AuthorResponse(val id: Long, val name: String, val born: Int?)
+
+data class BookResponse(val id: Long, val title: String, val isbn: String, val year: Int, val author: AuthorResponse, val tags: List<String>)
+
+data class PageResponse<T>(val items: List<T>, val page: Int, val size: Int, val total: Long)
+
+data class FieldError(val field: String, val message: String)
+
+// A request that passed validation as a draft; `!!` holds because of the annotations.
+fn toDraft(request: BookRequest) -> BookDraft =
+    BookDraft(request.title!!, request.isbn!!, request.year!!, request.authorId!!, request.tags)
+
+fn toResponse(author: Author) -> AuthorResponse = AuthorResponse(author.id, author.name, author.born)
+
+fn toResponse(book: Book) -> BookResponse =
+    BookResponse(book.id, book.title, book.isbn, book.year, toResponse(book.author), book.tags)

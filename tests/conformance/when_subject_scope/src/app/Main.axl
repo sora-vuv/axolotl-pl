@@ -1,0 +1,64 @@
+package app
+
+sealed interface Shape
+interface Named
+data class Circle(val radius: Int) : Shape, Named
+data class Square(val side: Int) : Shape, Named
+
+val s: Named = Square(9)
+fn pick() -> Shape = Circle(3)
+
+fn direct() -> Int = when (when (val s = pick()) {
+    is Circle -> s
+    else -> s
+}) {
+    is Circle -> 3
+    is Square -> 5
+}
+
+fn viaLocal() -> Int {
+    val z = when (val s = pick()) {
+        is Circle -> s
+        else -> s
+    }
+    return when (z) {
+        is Circle -> 3
+        is Square -> 5
+    }
+}
+
+fn narrowed(n: Named) -> Int = when (when (n) {
+    is Shape -> n
+    else -> throw IllegalArgumentException("expected Shape")
+}) {
+    is Circle -> 3
+    is Square -> 5
+}
+
+fn armLocal(flag: Boolean) -> Int {
+    val z = when (flag) {
+        true -> { val s = pick(); s }
+        else -> { val s = pick(); s }
+    }
+    return when (z) {
+        is Circle -> 3
+        is Square -> 5
+    }
+}
+
+fn rebound(n: Named) -> Int = when (n) {
+    is Shape -> when (val s = n) {
+        is Circle -> s.radius
+        is Square -> s.side
+    }
+    else -> 0
+}
+
+fn main() {
+    println(direct())
+    println(viaLocal())
+    println(narrowed(s))
+    println(armLocal(true))
+    println(rebound(Circle(3)))
+    println(rebound(Square(5)))
+}

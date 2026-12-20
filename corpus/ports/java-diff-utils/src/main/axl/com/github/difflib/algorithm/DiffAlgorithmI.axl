@@ -1,0 +1,8 @@
+package com.github.difflib.algorithm
+
+import java.util.List
+
+interface DiffAlgorithmI<T> {
+    // Computes the changeset to patch the source list to the target list.
+    fn computeDiff(source: List<T>, target: List<T>, progress: DiffAlgorithmListener?) -> List<Change>
+}

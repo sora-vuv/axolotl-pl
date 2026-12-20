@@ -1,0 +1,268 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.Closeable
+import java.io.Flushable
+import java.io.IOException
+import java.lang.reflect.Array
+import java.sql.Blob
+import java.sql.Clob
+import java.sql.ResultSet
+import java.sql.SQLException
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+import java.util.concurrent.locks.ReentrantLock
+import java.util.stream.Stream
+import val org.apache.commons.csv.Constants.CR
+import val org.apache.commons.csv.Constants.LF
+import val org.apache.commons.csv.Constants.SP
+import fn org.apache.commons.csv.Locked.hold
+
+// The elements of an array of objects as a list, or null if the value is not one. The original tests
+// `value instanceof Object[]`; Axolotl has no array types, so this goes through reflection.
+private fn objectArrayElements(value: Object?) -> List<Object?>? {
+    if (value == null) {
+        return null
+    }
+    val type = value.getClass()
+    val component = type.getComponentType()
+    if (!type.isArray() || component == null || component.isPrimitive()) {
+        return null
+    }
+    val elements = ArrayList<Object?>()
+    for (i in 0 until Array.getLength(value)) {
+        elements.add(Array.get(value, i))
+    }
+    return elements
+}
+
+// Prints values in a CSV format.
+class CSVPrinter(private val out: Appendable, private val formatArg: CSVFormat) : Flushable, Closeable, CSVPrinterApi {
+    private val appendable: Appendable = Objects.requireNonNull(out, "appendable")
+    private val format: CSVFormat = Objects.requireNonNull(formatArg, "format").copy()
+
+    // True if we just began a new record.
+    private var newRecord = true
+    private var recordCount = 0L
+    private val lock = ReentrantLock()
+
+    // The constructor prints the header comments and the header; Axolotl constructors have no body.
+    private val started: Boolean = printHeader()
+
+    private fn printHeader() -> Boolean {
+        // TODO: Is it a good idea to do this here instead of on the first call to a print method?
+        // It seems a pain to have to track whether the header has already been printed or not.
+        val headerComments = format.getHeaderCommentList()
+        if (headerComments != null) {
+            for (line in headerComments) {
+                printComment(line)
+            }
+        }
+        val header = format.getHeaderList()
+        if (header != null && !format.getSkipHeaderRecord()) {
+            printRecord(header)
+        }
+        return true
+    }
+
+    private fn append(csq: CharSequence?) {
+        attempt appendable.append(csq) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    private fn append(c: Character) {
+        attempt appendable.append(c.charValue()) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    fn close() {
+        close(false)
+    }
+
+    // Closes the underlying stream with an optional flush first.
+    fn close(flush: Boolean) {
+        if (flush || format.getAutoFlush()) {
+            flush()
+        }
+        val target = appendable
+        if (target is Closeable) {
+            attempt target.close() else e: IOException -> throw Checked.sneaky(e)
+        }
+    }
+
+    // Outputs the record separator and increments the record count.
+    private fn endOfRecord() {
+        println()
+        recordCount += 1
+    }
+
+    // Flushes the underlying stream.
+    fn flush() {
+        val target = appendable
+        if (target is Flushable) {
+            attempt target.flush() else e: IOException -> throw Checked.sneaky(e)
+        }
+    }
+
+    // Gets the target Appendable.
+    fn getOut() -> Appendable = appendable
+
+    // Gets the record count printed.
+    fn getRecordCount() -> Long = recordCount
+
+    // Prints the string as the next value on the line. The value will be escaped or encapsulated as needed.
+    fn print(value: Object?) {
+        use (val held = hold(lock)) {
+            printRaw(value)
+        }
+    }
+
+    // Prints a comment on a new line among the delimiter-separated values.
+    fn printComment(comment: String?) {
+        use (val held = hold(lock)) {
+            val marker = format.getCommentMarker()
+            if (comment == null || marker == null) {
+                return
+            }
+            if (!newRecord) {
+                println()
+            }
+            append(marker)
+            append(SP)
+            var i = 0
+            while (i < comment.length()) {
+                val c = comment.charAt(i)
+                if (c == CR || c == LF) {
+                    if (c == CR && i + 1 < comment.length() && comment.charAt(i + 1) == LF) {
+                        i += 1
+                    }
+                    printCommentSeparator()
+                    append(marker)
+                    append(SP)
+                } else {
+                    append(c)
+                }
+                i += 1
+            }
+            printCommentSeparator()
+        }
+    }
+
+    private fn printCommentSeparator() {
+        val recordSeparator = format.getRecordSeparator()
+        if (recordSeparator != null) {
+            append(recordSeparator)
+        }
+        newRecord = true
+    }
+
+    // Prints headers for a result set based on its metadata.
+    fn printHeaders(resultSet: ResultSet) {
+        use (val held = hold(lock)) {
+            val header = format.builder().setHeader(resultSet).get().getHeaderList()
+            if (header != null) {
+                for (name in header) {
+                    print(name)
+                }
+            }
+            println()
+        }
+    }
+
+    // Outputs the record separator.
+    fn println() {
+        use (val held = hold(lock)) {
+            format.println(appendable)
+            newRecord = true
+        }
+    }
+
+    private fn printRaw(value: Object?) {
+        format.print(value, appendable, newRecord)
+        newRecord = false
+    }
+
+    // Prints the given values as a single record of delimiter-separated values followed by the record separator.
+    fn printRecord(values: Iterable<*>) {
+        use (val held = hold(lock)) {
+            for (value in values) {
+                print(value)
+            }
+            endOfRecord()
+        }
+    }
+
+    // Prints the given values as a single record of delimiter-separated values followed by the record separator.
+    fn printRecord(stream: Stream<*>) {
+        use (val held = hold(lock)) {
+            if (stream.isParallel()) {
+                stream.forEachOrdered({ v -> printRaw(v) })
+            } else {
+                stream.forEachOrdered({ v -> print(v) })
+            }
+            endOfRecord()
+        }
+    }
+
+    private fn printRecordObject(value: Object?) {
+        val elements = objectArrayElements(value)
+        if (elements != null) {
+            printRecord(elements)
+        } else if (value is Iterable) {
+            printRecord(value)
+        } else {
+            val single: List<Object?> = java.util.Collections.singletonList(value)
+            printRecord(single)
+        }
+    }
+
+    // Prints all the objects in the given Iterable handling nested collections/arrays as records.
+    fn printRecords(values: Iterable<*>) {
+        var count = 0L
+        for (value in values) {
+            if (!format.useRow(count + 1)) {
+                break
+            }
+            printRecordObject(value)
+            count += 1
+        }
+    }
+
+    // Prints all the objects in the given JDBC result set.
+    fn printRecords(resultSet: ResultSet) {
+        val columnCount = attempt resultSet.getMetaData().getColumnCount() else e: SQLException -> throw Checked.sneaky(e)
+        var rowCount = 0L
+        while (format.useRow(rowCount + 1) && (attempt resultSet.next() else e: SQLException -> throw Checked.sneaky(e))) {
+            use (val held = hold(lock)) {
+                for (i in 1..columnCount) {
+                    val objectValue = attempt resultSet.getObject(i) else e: SQLException -> throw Checked.sneaky(e)
+                    if (objectValue is Clob) {
+                        use (val reader = objectValue.getCharacterStream()) {
+                            print(reader)
+                        } else e -> throw Checked.sneaky(e)
+                    } else if (objectValue is Blob) {
+                        use (val inputStream = objectValue.getBinaryStream()) {
+                            print(inputStream)
+                        } else e -> throw Checked.sneaky(e)
+                    } else {
+                        print(objectValue)
+                    }
+                }
+                endOfRecord()
+            }
+            rowCount += 1
+        }
+    }
+
+    // Prints all the objects with metadata in the given JDBC result set based on the header boolean.
+    fn printRecords(resultSet: ResultSet, printHeader: Boolean) {
+        if (printHeader) {
+            printHeaders(resultSet)
+        }
+        printRecords(resultSet)
+    }
+
+    // Prints all the objects in the given stream handling nested collections/arrays as records.
+    fn printRecords(values: Stream<*>) {
+        format.limit(values).forEachOrdered({ v -> printRecordObject(v) })
+    }
+}

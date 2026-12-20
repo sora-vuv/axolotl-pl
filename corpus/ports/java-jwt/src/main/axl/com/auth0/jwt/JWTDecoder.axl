@@ -1,0 +1,86 @@
+package com.auth0.jwt
+
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.impl.JWTParser
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.DecodedJWT
+import com.auth0.jwt.interfaces.Header
+import com.auth0.jwt.interfaces.Payload
+import java.io.Serializable
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.Base64
+import java.util.Date
+import java.util.List
+import java.util.Map
+
+private val serialVersionUID: Long = 1873362438023312895L
+
+/**
+ * The JWTDecoder class holds the decode method to parse a given JWT token into it's JWT representation.
+ *
+ * This class is thread-safe.
+ */
+class JWTDecoder(private val converter: JWTParser, private val jwt: String?) : DecodedJWT, Serializable {
+
+    private val parts: List<String> = List.of(TokenUtils.splitToken(jwt))
+    private val header: Header = headerOf(converter, parts)
+    private val payload: Payload = payloadOf(converter, parts)
+
+    constructor(jwt: String?) = this(JWTParser(), jwt)
+
+    fn getAlgorithm() -> String? = header.getAlgorithm()
+
+    fn getType() -> String? = header.getType()
+
+    fn getContentType() -> String? = header.getContentType()
+
+    fn getKeyId() -> String? = header.getKeyId()
+
+    fn getHeaderClaim(name: String) -> Claim = header.getHeaderClaim(name)
+
+    fn getIssuer() -> String? = payload.getIssuer()
+
+    fn getSubject() -> String? = payload.getSubject()
+
+    fn getAudience() -> List<String?>? = payload.getAudience()
+
+    fn getExpiresAt() -> Date? = payload.getExpiresAt()
+
+    fn getExpiresAtAsInstant() -> Instant? = payload.getExpiresAtAsInstant()
+
+    fn getNotBefore() -> Date? = payload.getNotBefore()
+
+    fn getNotBeforeAsInstant() -> Instant? = payload.getNotBeforeAsInstant()
+
+    fn getIssuedAt() -> Date? = payload.getIssuedAt()
+
+    fn getIssuedAtAsInstant() -> Instant? = payload.getIssuedAtAsInstant()
+
+    fn getId() -> String? = payload.getId()
+
+    fn getClaim(name: String) -> Claim = payload.getClaim(name)
+
+    fn getClaims() -> Map<String, Claim> = payload.getClaims()
+
+    fn getHeader() -> String = parts.get(0)
+
+    fn getPayload() -> String = parts.get(1)
+
+    fn getSignature() -> String = parts.get(2)
+
+    fn getToken() -> String = String.format("%s.%s.%s", parts.get(0), parts.get(1), parts.get(2))
+}
+
+private fn decodePart(part: String) -> String =
+    attempt String(Base64.getUrlDecoder().decode(part), StandardCharsets.UTF_8) else e: IllegalArgumentException ->
+        throw JWTDecodeException("The input is not a valid base 64 encoded string.", e)
+
+private fn headerOf(converter: JWTParser, parts: List<String>) -> Header =
+    converter.parseHeader(decodePart(parts.get(0))) ?: throw nullJson("null")
+
+private fn payloadOf(converter: JWTParser, parts: List<String>) -> Payload =
+    converter.parsePayload(decodePart(parts.get(1))) ?: throw nullJson("null")
+
+private fn nullJson(json: String) -> JWTDecodeException =
+    JWTDecodeException(String.format("The string '%s' doesn't have a valid JSON format.", json))

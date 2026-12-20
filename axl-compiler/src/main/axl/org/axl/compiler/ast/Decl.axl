@@ -1,0 +1,169 @@
+package org.axl.compiler.ast
+
+import java.util.List
+
+sealed interface Decl {
+    val pos: Pos
+
+    /** Where the declared name is, for errors about the name. */
+    val namePos: Pos
+
+    val name: String
+
+    val isPrivate: Boolean
+
+    val annotations: List<Annotation>
+}
+
+/** `@Name(args)` before a declaration; the generated Java carries it as it is. */
+data class Annotation(val pos: Pos, val name: String, val args: List<AnnotationArg>)
+
+/** `name = value` or a bare value; `elements` holds the values of `{ a, b }`, with no value then. */
+data class AnnotationArg(val name: String?, val value: Expr?, val elements: List<AnnotationArg>)
+
+/**
+ * Exactly one of exprBody and body is set, except for a method an interface requires, which has neither; returnType is null for void.
+ * vararg: the last parameter is {@code vararg ids: String}, Java's {@code String... ids}, whose type here is the {@code List<String>} the body reads.
+ */
+data class Function(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val params: List<Expr.Param>,
+    val returnType: TypeRef?,
+    val exprBody: Expr?,
+    val body: Stmt.Block?,
+    val annotations: List<Annotation>,
+    val typeParams: List<TypeParam>,
+    val vararg: Boolean
+) : Decl
+
+/** {@code T} or {@code T : Comparable<T>}: a type the declaration works with, whatever it is. */
+data class TypeParam(val pos: Pos, val name: String, val bound: TypeRef?)
+
+data class Value(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val type: TypeRef?,
+    val init: Expr,
+    val annotations: List<Annotation>
+) : Decl
+
+/** An immutable class: a Java record. supertypes are interfaces of the same file. */
+data class DataClass(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val fields: List<Expr.Param>,
+    val supertypes: List<TypeRef>,
+    val annotations: List<Annotation>,
+    val typeParams: List<TypeParam>,
+    /** The methods of its body, for the interfaces it implements. */
+    val methods: List<Function>,
+    /** `init { ... }`: Java's compact canonical constructor, which checks the fields' values before they are set; null without one. */
+    val init: Stmt.Block?,
+    /** `constructor(a: Int) = this(a, 0)`: the record constructors that pass their values to the canonical one. */
+    val constructors: List<Constructor>
+) : Decl
+
+/** members are the values it requires, such as `val pos: Pos`. */
+data class Interface(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val isSealed: Boolean,
+    val members: List<Expr.Param>,
+    /** Signatures without a body, which a class that implements the interface writes, and default methods with one. */
+    val methods: List<Function>,
+    val supertypes: List<TypeRef>,
+    val annotations: List<Annotation>,
+    val typeParams: List<TypeParam>
+) : Decl
+
+/**
+ * A class with state and methods. A property without init is a parameter of the constructor; methods
+ * are functions that read the properties by name.
+ */
+data class ClassDecl(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val parameters: List<Property>,
+    val properties: List<Property>,
+    val methods: List<Function>,
+    val supertypes: List<TypeRef>,
+    val annotations: List<Annotation>,
+    val typeParams: List<TypeParam>,
+    /** `: Thread(name)`: the first supertype is a Java class to extend, with these constructor arguments; null when none. */
+    val superArgs: List<Expr>?,
+    val constructors: List<Constructor>,
+    /** Where `constructor` is written before the parameters, as in `class Parser private constructor(...)`; null when not. */
+    val constructorPos: Pos?,
+    /** `class Parser private constructor(...)`: the constructor the parameters make is private. */
+    val privateConstructor: Boolean,
+    /** `class Builder @Deprecated constructor()`: the annotations of the constructor the parameters make. */
+    val constructorAnnotations: List<Annotation>
+) : Decl
+
+/**
+ * `constructor(opt: String?) = this(opt, null)` in a class or data class: another Java constructor, which passes its
+ * arguments to the class's parameters or the data class's fields. namePos is where `constructor` is, thisPos where the call of `this` is; vararg as for a function.
+ */
+data class Constructor(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val params: List<Expr.Param>,
+    val args: List<Expr>,
+    val thisPos: Pos,
+    val annotations: List<Annotation>,
+    val vararg: Boolean
+)
+
+/** An enumeration of constants, with fields each constant gives and methods all of them share. */
+data class EnumDecl(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val constants: List<String>,
+    val annotations: List<Annotation>,
+    /** `enum Planet(val mass: Double)`: the fields every constant gives a value for. */
+    val fields: List<Expr.Param>,
+    /** The arguments of each constant, in the order of the constants: `EARTH(5.97e24)`. */
+    val arguments: List<List<Expr>>,
+    /** The interfaces after the colon. */
+    val supertypes: List<TypeRef>,
+    /** The methods after the constants, which read the fields by name as a data class's do. */
+    val methods: List<Function>,
+    /** Where each constant starts, in the order of the constants. */
+    val constantPositions: List<Pos>
+) : Decl
+
+/** isLate: `late var spec: CommandSpec`, which has no value until a framework sets it, and no init. */
+data class Property(
+    val pos: Pos,
+    val namePos: Pos,
+    val isPrivate: Boolean,
+    val name: String,
+    val type: TypeRef?,
+    val init: Expr?,
+    val mutable: Boolean,
+    val annotations: List<Annotation>,
+    val isLate: Boolean
+)
+
+/** Whether a function takes that many arguments: as many as its parameters, or with a `vararg` any number for the last. */
+fn takes(f: Function, arity: Int) -> Boolean = f.params.size() == arity || (f.vararg && arity >= f.params.size() - 1)
+
+/** `withRoom` for the field `room`: the method of every data class that returns a copy with that field changed. */
+fn witherName(field: String) -> String = "with" + Character.toUpperCase(field.charAt(0)) + field.substring(1)
+
+/** The type of the values a {@code vararg} parameter takes: {@code String} of the {@code List<String>} it is in the body. */
+fn elementType(vararg: Expr.Param) -> TypeRef = vararg.type!!.args.getFirst()

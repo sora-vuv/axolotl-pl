@@ -1,0 +1,4 @@
+AXL100 app/Main.axl:39:13: error: `calls` of `Counter` is read through a framework's proxy, which has its own fields; read it through a method of `Counter` (`Counter` is open because `@Timed` carries Micronaut's `@Around`)
+AXL100 app/Main.axl:39:33: error: `created` of `Items` is read through a framework's proxy, which has its own fields; read it through a method of `Items` (`Items` is open because Micronaut validates the arguments of its methods)
+AXL100 app/Main.axl:39:56: error: `last` of `Prices` is read through a framework's proxy, which has its own fields; read it through a method of `Prices` (`Prices` is open because `allOpen` names it)
+AXL100 app/Main.axl:39:76: error: `title` of `Report` is read through a framework's proxy, which has its own fields; read it through a method of `Report` (`Report` is open because `@Audited` carries `@Proxied`, which `allOpen` lists)

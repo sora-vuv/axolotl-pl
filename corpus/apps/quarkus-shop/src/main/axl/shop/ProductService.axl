@@ -1,0 +1,90 @@
+package shop
+
+import io.quarkus.narayana.jta.QuarkusTransaction
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.event.Event
+import jakarta.transaction.Transactional
+import java.time.Clock
+import java.time.Instant
+import java.util.List
+
+@ApplicationScoped
+class ProductService(
+    private val movements: MovementRepository,
+    private val prices: PriceFormatter,
+    private val changed: Event<StockChanged>,
+    private val config: ShopConfig,
+    private val clock: Clock
+) {
+    fn list(q: String?, page: Int, size: Int?) -> Page<ProductView> {
+        if (q != null && q.length() > 50) {
+            throw IllegalArgumentException("the search text is longer than 50 characters")
+        }
+        val pageSize = size ?: config.pageSize()
+        val items = search(q, page, pageSize) |> map { view(it) }
+        return Page<ProductView>(items, page, pageSize)
+    }
+
+    fn get(id: Long) -> Result<Product, Problem> {
+        val product: Product? = Product.findById(id)
+        if (product == null) {
+            return Err(NotFound(id))
+        }
+        return Ok(product)
+    }
+
+    @Transactional
+    fn create(request: NewProduct) -> Result<Product, Problem> {
+        if (findBySku(request.sku) != null) {
+            return Err(DuplicateSku(request.sku))
+        }
+        val product = Product(request.sku, request.name, request.priceCents, request.stock)
+        product.persist()
+        movements.persist(Movement(null, product.id!!, request.stock, "created", Instant.now(clock)))
+        return Ok(product)
+    }
+
+    // All or nothing: a duplicate after the first writes marks the transaction for rollback.
+    @Transactional
+    fn createAll(requests: List<NewProduct>) -> Result<List<Product>, Problem> {
+        val created = requests |> mapResult { created(create(it)) }
+        return Ok(created)
+    }
+
+    @Transactional
+    fn adjust(id: Long, change: StockChange) -> Result<Product, Problem> {
+        val product = try get(id)
+        val delta = change.delta ?: 0
+        if (product.stock + delta < 0) {
+            return Err(InsufficientStock(product.sku, product.stock, -delta))
+        }
+        product.stock = product.stock + delta
+        movements.persist(Movement(null, product.id!!, delta, change.reason, Instant.now(clock)))
+        changed.fire(StockChanged(product.sku, product.stock))
+        return Ok(product)
+    }
+
+    @Transactional
+    fn delete(id: Long) -> Result<Long, Problem> {
+        val product = try get(id)
+        movements.deleteForProduct(id)
+        product.delete()
+        return Ok(id)
+    }
+
+    fn movements(id: Long) -> Result<List<MovementView>, Problem> {
+        val product = try get(id)
+        return Ok(movements.forProduct(product.id!!) |> map { MovementView(it.delta, it.reason, it.at) })
+    }
+
+    fn view(p: Product) -> ProductView =
+        ProductView(p.id!!, p.sku, p.name, prices.format(p.priceCents), p.stock, p.stock <= config.lowStock().threshold())
+}
+
+// Marks the running transaction for rollback when a step fails, so that the writes before it are undone.
+private fn created(result: Result<Product, Problem>) -> Result<Product, Problem> {
+    if (result is Err) {
+        QuarkusTransaction.setRollbackOnly()
+    }
+    return result
+}

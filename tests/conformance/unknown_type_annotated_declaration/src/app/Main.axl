@@ -1,0 +1,8 @@
+package app
+
+// The types of Dtos.axl carry annotations, which come before their modifiers in Java; the message still finds them.
+fn view() -> ItemView = ItemView(1L)
+
+fn shelf() -> Shelf = Shelf()
+
+fn bin() -> Bin = Bin()

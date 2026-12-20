@@ -1,0 +1,2 @@
+# The test inputs of the ports are kept byte for byte, as upstream has them (CSV-290/psql.csv has CRLF line ends).
+ports/*/src/test/resources/** -text

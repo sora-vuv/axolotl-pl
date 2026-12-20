@@ -1,0 +1,15 @@
+package app
+
+fn main() {
+    val callback = CallbackApi.nullable("direct")!!
+    val alias = callback
+    println(CallbackApi.take(alias))
+    val instance = CallbackApi(CallbackApi.nullable("member")!!)
+    println(instance.member())
+    println(CallbackApi.Child().member())
+    println(CallbackApi.spread(CallbackApi.nullable("spread")!!))
+    val input: String? = null
+    println(CallbackApi.generic(CallbackApi.nullable(input)!!) == null)
+    println(CallbackApi.nn("nonnull"))
+    println(CallbackApi.MethodApi.take(alias))
+}

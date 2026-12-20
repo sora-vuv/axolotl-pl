@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:4:28: error: unknown type `Map` (and 3 more uses in this file); add `import java.util.Map`
+AXL100 app/Main.axl:6:15: error: unknown type `List` (and 1 more use in this file); add `import java.util.List`

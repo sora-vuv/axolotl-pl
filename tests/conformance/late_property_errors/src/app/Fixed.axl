@@ -1,0 +1,5 @@
+package app
+
+class Fixed {
+    late val spec: String
+}

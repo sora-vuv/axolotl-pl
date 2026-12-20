@@ -1,0 +1,1 @@
+AXL001 app/Main.axl:15:17: error: the constructor of `Shelf` without arguments is for JPA, which sets the fields after it; pass their values: `Shelf(id, name)`

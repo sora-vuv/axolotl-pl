@@ -1,0 +1,36 @@
+package app
+
+import java.io.StringReader
+import java.util.ArrayList
+import java.util.List
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
+
+// Strict null mode trusts javax.xml.parsers and the getters of org.w3c.dom that always give a node or text; `item`,
+// `getTextContent` and the like give null for an index out of range or a kind of node without text, and stay nullable.
+fn titles(xml: String) -> List<String> {
+    val factory = DocumentBuilderFactory.newInstance()
+    val doc = attempt factory.newDocumentBuilder().parse(InputSource(StringReader(xml))) else e -> throw IllegalStateException(e)
+    val nodes = doc.getElementsByTagName("title")
+    val titles = ArrayList<String>()
+    for (i in 0 until nodes.getLength()) {
+        val node = nodes.item(i)
+        if (node is Element) {
+            titles.add(node.getAttribute("lang") + ": " + (node.getTextContent() ?: "").trim())
+        }
+    }
+    return titles
+}
+
+// `start` of a thread builder always gives the thread.
+fn runs() -> Thread {
+    val thread = Thread.ofVirtual().name("worker").start({ -> println("running") })
+    attempt thread.join() else e -> println("interrupted")
+    return thread
+}
+
+fn main() {
+    println(titles("<books><title lang='en'>Axolotl</title><title lang='de'> Molch </title></books>"))
+    println(runs().isAlive())
+}

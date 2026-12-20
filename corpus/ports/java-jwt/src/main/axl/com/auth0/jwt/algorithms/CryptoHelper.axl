@@ -1,0 +1,306 @@
+package com.auth0.jwt.algorithms
+
+import java.nio.charset.StandardCharsets
+import java.security.InvalidAlgorithmParameterException
+import java.security.InvalidKeyException
+import java.security.MessageDigest
+import java.security.NoSuchAlgorithmException
+import java.security.PrivateKey
+import java.security.PublicKey
+import java.security.Signature
+import java.security.SignatureException
+import java.security.spec.AlgorithmParameterSpec
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+/** The byte of the separator between the header and the payload of a token, a period. */
+private val JWT_PART_SEPARATOR: ByteArray = ".".getBytes(StandardCharsets.UTF_8)
+
+/**
+ * Class used to perform the signature hash calculations.
+ *
+ * This class is thread-safe.
+ */
+class CryptoHelper {
+
+    /**
+     * Verify signature for JWT header and payload.
+     *
+     * @param algorithm      algorithm name.
+     * @param secretBytes    algorithm secret.
+     * @param header         JWT header.
+     * @param payload        JWT payload.
+     * @param signatureBytes JWT signature.
+     * @return true if signature is valid.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class })
+    fn verifySignatureFor(algorithm: String, secretBytes: ByteArray, header: String, payload: String, signatureBytes: ByteArray) -> Boolean =
+        verifySignatureFor(
+            algorithm,
+            secretBytes,
+            header.getBytes(StandardCharsets.UTF_8),
+            payload.getBytes(StandardCharsets.UTF_8),
+            signatureBytes
+        )
+
+    /**
+     * Verify signature for JWT header and payload.
+     *
+     * @param algorithm      algorithm name.
+     * @param secretBytes    algorithm secret.
+     * @param headerBytes    JWT header.
+     * @param payloadBytes   JWT payload.
+     * @param signatureBytes JWT signature.
+     * @return true if signature is valid.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class })
+    fn verifySignatureFor(algorithm: String, secretBytes: ByteArray, headerBytes: ByteArray, payloadBytes: ByteArray, signatureBytes: ByteArray) -> Boolean =
+        MessageDigest.isEqual(createSignatureFor(algorithm, secretBytes, headerBytes, payloadBytes), signatureBytes)
+
+    /**
+     * Verify signature for JWT header and payload.
+     *
+     * @param algorithm      algorithm name.
+     * @param publicKey      algorithm public key.
+     * @param header         JWT header.
+     * @param payload        JWT payload.
+     * @param signatureBytes JWT signature.
+     * @return true if signature is valid.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn verifySignatureFor(algorithm: String, publicKey: PublicKey, header: String, payload: String, signatureBytes: ByteArray) -> Boolean =
+        verifySignatureFor(
+            algorithm,
+            publicKey,
+            header.getBytes(StandardCharsets.UTF_8),
+            payload.getBytes(StandardCharsets.UTF_8),
+            signatureBytes
+        )
+
+    /**
+     * Verify signature for JWT header and payload using a public key and algorithm parameters.
+     *
+     * @param algorithm      algorithm name.
+     * @param publicKey      the public key to use for verification.
+     * @param params         the algorithm parameters, or null to use the algorithm defaults.
+     * @param header         JWT header.
+     * @param payload        JWT payload.
+     * @param signatureBytes JWT signature.
+     * @return true if signature is valid.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn verifySignatureFor(
+        algorithm: String,
+        publicKey: PublicKey,
+        params: AlgorithmParameterSpec?,
+        header: String,
+        payload: String,
+        signatureBytes: ByteArray
+    ) -> Boolean =
+        verifySignatureFor(
+            algorithm,
+            publicKey,
+            params,
+            header.getBytes(StandardCharsets.UTF_8),
+            payload.getBytes(StandardCharsets.UTF_8),
+            signatureBytes
+        )
+
+    /**
+     * Verify signature for JWT header and payload using a public key.
+     *
+     * @param algorithm      algorithm name.
+     * @param publicKey      the public key to use for verification.
+     * @param headerBytes    JWT header.
+     * @param payloadBytes   JWT payload.
+     * @param signatureBytes JWT signature.
+     * @return true if signature is valid.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn verifySignatureFor(algorithm: String, publicKey: PublicKey, headerBytes: ByteArray, payloadBytes: ByteArray, signatureBytes: ByteArray) -> Boolean {
+        val noParams: AlgorithmParameterSpec? = null
+        return verifySignatureFor(algorithm, publicKey, noParams, headerBytes, payloadBytes, signatureBytes)
+    }
+
+    /**
+     * Verify signature for JWT header and payload using a public key and algorithm parameters.
+     *
+     * @param algorithm      algorithm name.
+     * @param publicKey      the public key to use for verification.
+     * @param params         the algorithm parameters, or null to use the algorithm defaults.
+     * @param headerBytes    JWT header.
+     * @param payloadBytes   JWT payload.
+     * @param signatureBytes JWT signature.
+     * @return true if signature is valid.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn verifySignatureFor(
+        algorithm: String,
+        publicKey: PublicKey,
+        params: AlgorithmParameterSpec?,
+        headerBytes: ByteArray,
+        payloadBytes: ByteArray,
+        signatureBytes: ByteArray
+    ) -> Boolean {
+        val s = Signature.getInstance(algorithm)
+        setParameterIfPresent(s, params)
+        s.initVerify(publicKey)
+        s.update(headerBytes)
+        s.update(JWT_PART_SEPARATOR)
+        s.update(payloadBytes)
+        return s.verify(signatureBytes)
+    }
+
+    /**
+     * Create signature for JWT header and payload using a private key.
+     *
+     * @param algorithm    algorithm name.
+     * @param privateKey   the private key to use for signing.
+     * @param headerBytes  JWT header.
+     * @param payloadBytes JWT payload.
+     * @return the signature bytes.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     * @throws SignatureException       if this signature object is not initialized properly
+     *                                  or if this signature algorithm is unable to process the input data provided.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn createSignatureFor(algorithm: String, privateKey: PrivateKey, headerBytes: ByteArray, payloadBytes: ByteArray) -> ByteArray {
+        val noParams: AlgorithmParameterSpec? = null
+        return createSignatureFor(algorithm, privateKey, noParams, headerBytes, payloadBytes)
+    }
+
+    /**
+     * Create signature for JWT header and payload using a private key and algorithm parameters.
+     *
+     * @param algorithm    algorithm name.
+     * @param privateKey   the private key to use for signing.
+     * @param params       the algorithm parameters, or null to use the algorithm defaults.
+     * @param headerBytes  JWT header.
+     * @param payloadBytes JWT payload.
+     * @return the signature bytes.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     * @throws SignatureException       if this signature object is not initialized properly
+     *                                  or if this signature algorithm is unable to process the input data provided.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn createSignatureFor(
+        algorithm: String,
+        privateKey: PrivateKey,
+        params: AlgorithmParameterSpec?,
+        headerBytes: ByteArray,
+        payloadBytes: ByteArray
+    ) -> ByteArray {
+        val s = Signature.getInstance(algorithm)
+        setParameterIfPresent(s, params)
+        s.initSign(privateKey)
+        s.update(headerBytes)
+        s.update(JWT_PART_SEPARATOR)
+        s.update(payloadBytes)
+        return s.sign()
+    }
+
+    /**
+     * Create signature for JWT header and payload.
+     *
+     * @param algorithm    algorithm name.
+     * @param secretBytes  algorithm secret.
+     * @param headerBytes  JWT header.
+     * @param payloadBytes JWT payload.
+     * @return the signature bytes.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class })
+    fn createSignatureFor(algorithm: String, secretBytes: ByteArray, headerBytes: ByteArray, payloadBytes: ByteArray) -> ByteArray {
+        val mac = Mac.getInstance(algorithm)
+        mac.init(SecretKeySpec(secretBytes, algorithm))
+        mac.update(headerBytes)
+        mac.update(JWT_PART_SEPARATOR)
+        return mac.doFinal(payloadBytes)
+    }
+
+    /**
+     * Create signature.
+     * To get the correct JWT Signature, ensure the content is in the format {HEADER}.{PAYLOAD}
+     *
+     * @param algorithm    algorithm name.
+     * @param secretBytes  algorithm secret.
+     * @param contentBytes the content to be signed.
+     * @return the signature bytes.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class })
+    fn createSignatureFor(algorithm: String, secretBytes: ByteArray, contentBytes: ByteArray) -> ByteArray {
+        val mac = Mac.getInstance(algorithm)
+        mac.init(SecretKeySpec(secretBytes, algorithm))
+        return mac.doFinal(contentBytes)
+    }
+
+    /**
+     * Create signature using a private key.
+     * To get the correct JWT Signature, ensure the content is in the format {HEADER}.{PAYLOAD}
+     *
+     * @param algorithm    algorithm name.
+     * @param privateKey   the private key to use for signing.
+     * @param contentBytes the content to be signed.
+     * @return the signature bytes.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     * @throws SignatureException       if this signature object is not initialized properly
+     *                                  or if this signature algorithm is unable to process the input data provided.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn createSignatureFor(algorithm: String, privateKey: PrivateKey, contentBytes: ByteArray) -> ByteArray {
+        val noParams: AlgorithmParameterSpec? = null
+        return createSignatureFor(algorithm, privateKey, noParams, contentBytes)
+    }
+
+    /**
+     * Create signature using a private key and algorithm parameters.
+     * To get the correct JWT Signature, ensure the content is in the format {HEADER}.{PAYLOAD}
+     *
+     * @param algorithm    algorithm name.
+     * @param privateKey   the private key to use for signing.
+     * @param params       the algorithm parameters, or null to use the algorithm defaults.
+     * @param contentBytes the content to be signed.
+     * @return the signature bytes.
+     * @throws NoSuchAlgorithmException if the algorithm is not supported.
+     * @throws InvalidKeyException      if the given key is inappropriate for initializing the specified algorithm.
+     * @throws SignatureException       if this signature object is not initialized properly
+     *                                  or if this signature algorithm is unable to process the input data provided.
+     */
+    @Throws({ NoSuchAlgorithmException.class, InvalidKeyException.class, SignatureException.class })
+    fn createSignatureFor(algorithm: String, privateKey: PrivateKey, params: AlgorithmParameterSpec?, contentBytes: ByteArray) -> ByteArray {
+        val s = Signature.getInstance(algorithm)
+        setParameterIfPresent(s, params)
+        s.initSign(privateKey)
+        s.update(contentBytes)
+        return s.sign()
+    }
+
+    @Throws(NoSuchAlgorithmException.class)
+    private fn setParameterIfPresent(s: Signature, params: AlgorithmParameterSpec?) {
+        if (params != null) {
+            // Remapped to NoSuchAlgorithmException to keep the throws clause unchanged. The params are
+            // library-controlled (see Algorithm#pssParams), so this branch is effectively unreachable; it only
+            // fires if a provider rejects the fixed PSS spec entirely.
+            attempt s.setParameter(params) else e: InvalidAlgorithmParameterException ->
+                throw NoSuchAlgorithmException("The algorithm parameters are invalid for the signature algorithm.", e)
+        }
+    }
+}

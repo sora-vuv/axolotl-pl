@@ -1,0 +1,28 @@
+AXL100 app/ArgsAsList.axl:4:18: error: `args` is a Java array of `String`, which has no method `get(Int)`; turn it into a list with `List.of(args)`, or read its `length`
+AXL100 app/ArrayElement.axl:7:18: error: `data` is a Java array of `byte`, which has no method `get(Int)`; read an element with `ByteBuffer.wrap(data).get(0)`, with `import java.nio.ByteBuffer`, or read its `length`
+AXL100 app/ArrayElement.axl:9:17: error: `row` is a Java array of `char`, which has no method `get(Int)`; read an element with `CharBuffer.wrap(row).get(1)`, with `import java.nio.CharBuffer`, or read its `length`
+AXL100 app/ArrayElement.axl:11:19: error: `codes` is a Java array of `Int`, which has no method `get(Int)`; read an element with `IntBuffer.wrap(codes).get(1)`, with `import java.nio.IntBuffer`, or read its `length`
+AXL100 app/BracesAfterEquals.axl:3:17: error: a function body in braces comes without `=`: `fn f(...) -> Type { ... }`; after `=`, braces make a lambda
+AXL100 app/ImportedTwice.axl:4:1: error: `List` is already imported from `java.util`; use the other one by its full name instead
+AXL100 app/ListForValues.axl:12:21: error: type mismatch: expected `Enum<E>`, found `List<Color>`; a list is passed as an array only when every overload takes one there; pass the values one by one, or use `addAll`
+AXL100 app/ListForValues.axl:15:17: error: type mismatch: expected `String`, found `List<String>`; a list is passed as an array only when every overload takes one there; pass the values one by one, or use `addAll`
+AXL100 app/PrintlnTwoValues.axl:4:5: error: `println` takes one value; join them with `+`, as in `println(a + " " + b)`
+AXL100 app/TypeArgumentCount.axl:5:13: error: `Map` takes 2 type arguments, as in `Map<String, Int>`
+AXL100 app/Types.axl:5:18: error: unknown type `java.util.Lisst`; check the spelling
+AXL100 app/Types.axl:6:26: error: `Math` has no function or value `maxx`
+AXL010 app/Types.axl:14:4: error: `twice` is already declared with the same parameter types
+AXL100 app/Types.axl:17:13: error: the value of type `String` has no method `foo()`
+AXL105 app/Types.axl:21:5: error: `try` needs a `Result`, found `Int`
+AXL101 app/Types.axl:26:5: error: `try`: the error is `Map<String, Int>`, but the function returns errors of type `String`; convert it with `mapErr`
+AXL101 app/Types.axl:32:5: error: `try`: the error is `String`, but the function returns errors of type `Map<String, Int>`; convert it with `mapErr`
+AXL100 app/Types.axl:37:5: error: the lambda returns `Int`, but `Boolean` is expected
+AXL100 app/Types.axl:38:21: error: the lambda has the wrong number of parameters; for one parameter write `{ x -> ... }` or use `it`
+AXL100 app/Types.axl:42:15: error: `Int` is a primitive value and has no members
+AXL100 app/Types.axl:43:17: error: `<` cannot be applied to `String` and `Int`
+AXL100 app/Types.axl:44:9: error: `v` cannot hold the result of a function that returns nothing
+AXL100 app/Types.axl:45:13: error: this function returns nothing, so its result cannot be used as a value
+AXL100 app/Types.axl:48:65: error: type mismatch: expected `String`, found `Int`
+AXL100 app/Types.axl:52:28: error: a lambda whose body is a `?.` call returns that call's value, but nothing is expected here; write it with a null check: `{ -> if (x != null) { x.m() } }`
+AXL100 app/Types.axl:57:12: error: this call can throw `InterruptedException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`, or annotate the function with `@Throws(InterruptedException.class)` to declare it
+AXL100 app/UnclosedTypeArguments.axl:6:14: error: `ArrayList` is a type; to create one, close its type arguments: `ArrayList<String>()`
+AXL100 app/VoidResult.axl:3:8: error: a function that returns nothing has no result type; remove `-> Void`

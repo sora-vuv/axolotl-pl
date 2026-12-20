@@ -1,0 +1,34 @@
+package app
+
+import java.util.List
+import java.util.Optional
+import java.util.stream.Stream
+
+fn nickname(name: String) -> String? = null
+fn entries(name: String) -> List<String?>? = null
+
+fn missing(name: String) -> Int {
+    val value = Optional.of(name).map({ nickname(it) }).orElse(null)
+    return value.length()
+}
+
+fn fallback(name: String, other: String?) -> Int =
+    Optional.of(name).map({ nickname(it) }).orElse(other).length()
+
+fn nested(name: String) -> Int =
+    Optional.of(name).map({ entries(it) }).orElse(List.of()).getFirst().length()
+
+fn stream(name: String) -> Int =
+    Stream.of(name).map({ nickname(it) }).toList().getFirst().length()
+
+fn wrong(name: String) -> Optional<String>? = null
+fn flat(name: String) -> Int =
+    Optional.of(name).flatMap({ wrong(it) }).orElse("unknown").length()
+
+class Box<T>(val value: T) {
+    fn map<U>(fnc: java.util.function.Function<T, U>) -> Box<U> = Box(fnc.apply(value))
+    fn first() -> T = value
+}
+
+fn custom(name: String) -> Int =
+    Box(name).map({ nickname(it) }).first().length()

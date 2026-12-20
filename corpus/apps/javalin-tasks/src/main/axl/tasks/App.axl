@@ -1,0 +1,179 @@
+package tasks
+
+import com.fasterxml.jackson.core.JacksonException
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.ObjectMapper
+import io.javalin.Javalin
+import fn io.javalin.apibuilder.ApiBuilder.get
+import fn io.javalin.apibuilder.ApiBuilder.path
+import fn io.javalin.apibuilder.ApiBuilder.post
+import io.javalin.http.Context
+import io.javalin.http.HttpStatus
+import io.javalin.json.JavalinJackson
+import io.javalin.validation.ValidationException
+import java.net.http.HttpClient
+import java.time.Clock
+import java.util.List
+import java.util.Map
+import java.util.Optional
+import java.util.Set
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+import org.jdbi.v3.core.Jdbi
+import org.slf4j.LoggerFactory
+
+/** A problem turned into an exception, for the exception handler. */
+class ProblemException(val problem: Problem) : RuntimeException(describe(problem))
+
+/** Everything the routes need. */
+class Services(val jdbi: Jdbi, val clock: Clock) {
+    val mapper: ObjectMapper = mapper()
+    val events = Events(mapper)
+    val store = TaskStore(jdbi, clock)
+    val dao: TaskDao = jdbi.onDemand(TaskDao.class)
+    val tasks = TaskService(store, events, clock)
+    val executor = Executors.newVirtualThreadPerTaskExecutor()
+    val reporter = Reporter(store, dao, HttpClient.newBuilder().executor(executor).build(), executor)
+    val hits = ConcurrentHashMap<String, AtomicLong>()
+}
+
+private val log = LoggerFactory.getLogger("tasks")
+
+val STATES: Set<String> = Set.of("open", "in_progress", "done")
+
+fn status(problem: Problem) -> HttpStatus = when (problem) {
+    is NotFound -> HttpStatus.NOT_FOUND
+    is BadTransition -> HttpStatus.CONFLICT
+    is Invalid -> HttpStatus.BAD_REQUEST
+}
+
+/** Answers with the task, or throws the problem for the exception handler. */
+fn respond(ctx: Context, result: Result<Task, Problem>, ok: HttpStatus) {
+    when (result) {
+        is Ok -> ctx.status(ok).json(view(result.value()))
+        is Err -> throw ProblemException(result.error)
+    }
+}
+
+fn idOf(ctx: Context) -> Long = ctx.pathParamAsClass("id", Long.class).check({ it > 0L }, "must be positive").get()
+
+/** The application with its routes, not yet started. */
+fn create(services: Services) -> Javalin {
+    val admin = Admin(services)
+    val app = Javalin.create({ config ->
+        config.useVirtualThreads = true
+        config.showJavalinBanner = false
+        config.jsonMapper(JavalinJackson(services.mapper, true))
+        config.router.apiBuilder({ ->
+            path("/admin", { ->
+                post("/purge", admin::purge)
+                post("/raise", admin::raise)
+                get("/slow", admin.slow)
+            })
+        })
+    })
+
+    app.before({ ctx ->
+        ctx.attribute("started", System.nanoTime())
+        services.hits.computeIfAbsent(ctx.method().name() + " " + ctx.path(), { k -> AtomicLong() }).incrementAndGet()
+    })
+    app.after({ ctx ->
+        val started: Long? = ctx.attribute("started")
+        if (started != null) {
+            ctx.header("X-Elapsed-Micros", String.valueOf((System.nanoTime() - started) / 1000L))
+        }
+    })
+
+    app.get("/health", { ctx -> ctx.result("ok") })
+
+    app.get("/tasks", { ctx ->
+        val limit = ctx.queryParamAsClass("limit", Int.class)
+            .check({ it >= 1 && it <= 100 }, "must be between 1 and 100")
+            .getOrDefault(20)
+        val state = Optional.ofNullable(ctx.queryParam("state"))
+            .map({ it.trim().toLowerCase() })
+            .filter({ it.length() > 0 })
+            .orElse(null)
+        if (state != null && !STATES.contains(state)) {
+            throw ProblemException(Invalid("state", "must be one of " + STATES))
+        }
+        val tasks = services.tasks.list(state, ctx.queryParam("tag"), limit)
+        ctx.json(tasks |> map { view(it) })
+    })
+
+    app.get("/tasks/{id}", { ctx -> respond(ctx, services.tasks.get(idOf(ctx)), HttpStatus.OK) })
+
+    app.post("/tasks", { ctx ->
+        val input = ctx.bodyAsClass(NewTask.class)
+        respond(ctx, services.tasks.create(input), HttpStatus.CREATED)
+    })
+
+    app.post("/tasks/bulk", { ctx ->
+        val inputs: List<NewTask> = ctx.bodyAsClass(TypeReference<List<NewTask>>() {}.getType())
+        val result = services.tasks.createAll(inputs)
+        when (result) {
+            is Ok -> ctx.status(HttpStatus.CREATED).json(result.value() |> map { view(it) })
+            is Err -> throw ProblemException(result.error)
+        }
+    })
+
+    app.post("/tasks/{id}/start", { ctx ->
+        val body = ctx.bodyValidator(Start.class).check({ s -> !s.assignee.isBlank() }, "assignee must not be blank").get()
+        respond(ctx, services.tasks.start(idOf(ctx), body.assignee), HttpStatus.OK)
+    })
+    app.post("/tasks/{id}/done", { ctx -> respond(ctx, services.tasks.finish(idOf(ctx)), HttpStatus.OK) })
+    app.post("/tasks/{id}/reopen", { ctx -> respond(ctx, services.tasks.reopen(idOf(ctx)), HttpStatus.OK) })
+
+    app.delete("/tasks/{id}", { ctx ->
+        val result = services.tasks.delete(idOf(ctx))
+        if (result is Err) {
+            throw ProblemException(result.error)
+        }
+        ctx.status(HttpStatus.NO_CONTENT)
+    })
+
+    app.get("/summaries", { ctx -> ctx.json(services.dao.summaries()) })
+
+    app.get("/report", { ctx ->
+        val base = "http://localhost:" + ctx.port()
+        ctx.future({ -> services.reporter.report(base).thenAccept({ r -> ctx.json(r) }) })
+    })
+
+    app.get("/stats", { ctx ->
+        val hits = services.hits.entrySet() |> map { Map.entry(it.getKey(), it.getValue().get()) }
+        ctx.json(Map.of("hits", hits, "listeners", services.events.listeners(), "sent", services.events.sent()))
+    })
+
+    app.sse("/events", { client -> services.events.join(client) })
+
+    app.ws("/echo", { ws ->
+        ws.onMessage({ msg -> msg.send(msg.message().toUpperCase()) })
+    })
+
+    app.exception(ProblemException.class, { e, ctx ->
+        val status = status(e.problem)
+        ctx.status(status).json(ErrorBody(status.getCode(), status.getMessage(), List.of(describe(e.problem))))
+    })
+    app.exception(ValidationException.class, { e, ctx ->
+        val details = e.getErrors().entrySet() |> map { it.getKey() + ": " + (it.getValue() |> map { v -> v.getMessage() }) }
+        ctx.status(HttpStatus.BAD_REQUEST).json(ErrorBody(400, "Bad Request", details))
+    })
+    app.exception(JacksonException.class, { e, ctx ->
+        ctx.status(HttpStatus.BAD_REQUEST).json(ErrorBody(400, "Bad Request", List.of("unreadable body: " + e.getOriginalMessage())))
+    })
+    app.exception(Exception.class, { e, ctx ->
+        log.error("unexpected failure of " + ctx.method() + " " + ctx.path(), e)
+        ctx.status(HttpStatus.INTERNAL_SERVER_ERROR).json(ErrorBody(500, "Internal Server Error", List.of(e.toString())))
+    })
+    return app
+}
+
+fn main() {
+    val port = Integer.parseInt(System.getenv("PORT") ?: "7070")
+    val services = Services(database("tasks"), Clock.systemUTC())
+    val app = create(services)
+    app.events({ events -> events.serverStopped({ -> services.executor.close() }) })
+    app.start(port)
+    Runtime.getRuntime().addShutdownHook(Thread({ -> app.stop() }))
+}

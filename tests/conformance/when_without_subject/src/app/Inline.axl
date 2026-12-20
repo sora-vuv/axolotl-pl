@@ -1,0 +1,6 @@
+package app
+
+fn label(n: Int) -> String {
+    val s = when { n > 0 -> "positive"; else -> "other" }
+    return s
+}

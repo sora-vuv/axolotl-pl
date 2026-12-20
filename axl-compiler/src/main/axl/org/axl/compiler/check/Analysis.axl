@@ -1,0 +1,47 @@
+package org.axl.compiler.check
+
+import java.util.List
+import java.util.Map
+import java.util.Set
+import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.TypeRef
+
+/**
+ * Facts about names the generator relies on.
+ *
+ * implicitIt: lambdas without parameters whose body uses `it`.
+ * mutableRefs: references to `var` locals.
+ * stableNames: references to locals, parameters and top-level values of the file, which no call can
+ * change while an expression is evaluated.
+ * staticNames: references that are not Axolotl declarations: Java classes and packages.
+ * fieldNames: references to the parameters and properties of a class, the fields of a data class or an enum and
+ * the values of an interface, by name in their methods.
+ * mapResultTypes: element type of the list each `mapResult` stage builds.
+ * superOwners: the `super` of a call of a default method, with the interface it reaches it through: `Notes.super`.
+ * spreads: the lists after `*` in calls, with the type of the `vararg` parameter's values: a primitive such as `Int`, the
+ * qualified class whose array the method takes, or an empty string where Java infers it.
+ * tryLambdas: lambdas that return a `Result` and have a `try` in them, which returns the `Err` from the lambda.
+ * lambdaTypes: the types of the parameters of lambdas, by position, that the Axolotl function, method or constructor they
+ * are passed to, or the type they are stored as, tells; null for a parameter that is written or not known.
+ * overloadLabels: labels that depend on overload resolution, including calls that may inherit a Java method.
+ */
+data class Analysis(
+    val mutableRefs: Set<Expr.Name>,
+    val implicitIt: Set<Expr.Lambda>,
+    val stableNames: Set<Expr.Name>,
+    val staticNames: Set<Expr.Name>,
+    val fieldNames: Set<Expr.Name>,
+    val mapResultTypes: Map<Expr.Stage, TypeRef>,
+    val superOwners: Map<Expr.Name, String>,
+    val spreads: Map<Expr, String>,
+    val tryLambdas: Set<Expr.Lambda>,
+    val lambdaTypes: Map<Expr.Lambda, List<TypeRef?>>,
+    val overloadLabels: Set<Expr.Label>
+) {
+    constructor(mutableRefs: Set<Expr.Name>, implicitIt: Set<Expr.Lambda>, stableNames: Set<Expr.Name>,
+                staticNames: Set<Expr.Name>, fieldNames: Set<Expr.Name>, mapResultTypes: Map<Expr.Stage, TypeRef>,
+                superOwners: Map<Expr.Name, String>, spreads: Map<Expr, String>, tryLambdas: Set<Expr.Lambda>,
+                lambdaTypes: Map<Expr.Lambda, List<TypeRef?>>) =
+        this(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads,
+            tryLambdas, lambdaTypes, Set.of())
+}

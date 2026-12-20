@@ -1,0 +1,23 @@
+package app
+
+import java.util.List
+import java.util.Map
+import java.util.Optional
+
+sealed interface Problem
+data class NotFound(val id: Long) : Problem
+data class TooLong(val name: String) : Problem
+
+val names: Map<Long, String> = Map.of(1L, "ann", 2L, "bartholomew")
+
+// `map` gives the `Result` that the function returns, which the `Err` of `orElse` fits.
+fn find(id: Long) -> Result<String, Problem> = Optional.ofNullable(names.get(id)).map({ Ok(it) }).orElse(Err(NotFound(id)))
+
+fn brief(name: String) -> Result<String, Problem> = if (name.length() > 5) Err(TooLong(name)) else Ok(name)
+
+fn main() {
+    val first: Result<String, Problem> = Optional.of("x").map({ Ok(it) }).orElseGet({ -> Err(NotFound(0L)) })
+    println(first)
+    // `flatMap` chains a function that returns a `Result`, where `try` cannot be used.
+    List.of(1L, 2L, 3L).forEach({ id -> println(find(id).flatMap({ brief(it) }).map({ it.toUpperCase() })) })
+}

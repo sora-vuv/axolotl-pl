@@ -1,0 +1,39 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+class JsonLiteral(private val value: String) : JsonValue() {
+    private val isNull = "null" == value
+    private val isTrue = "true" == value
+    private val isFalse = "false" == value
+
+    fn write(writer: JsonWriter) {
+        writer.writeLiteral(value)
+    }
+
+    fn toString() -> String = value
+
+    fn hashCode() -> Int = value.hashCode()
+
+    fn isNull() -> Boolean = isNull
+
+    fn isTrue() -> Boolean = isTrue
+
+    fn isFalse() -> Boolean = isFalse
+
+    fn isBoolean() -> Boolean = isTrue || isFalse
+
+    fn asBoolean() -> Boolean = if (isNull) super.asBoolean() else isTrue
+
+    fn equals(object: Object?) -> Boolean {
+        if (this === object) {
+            return true
+        }
+        if (object == null || getClass() != object.getClass()) {
+            return false
+        }
+        if (object !is JsonLiteral) {
+            return false
+        }
+        return value == object.value
+    }
+}

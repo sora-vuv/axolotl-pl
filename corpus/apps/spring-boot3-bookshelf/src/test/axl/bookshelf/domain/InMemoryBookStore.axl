@@ -1,0 +1,63 @@
+package bookshelf.domain
+
+import java.util.Comparator
+import java.util.List
+import java.util.Objects
+import java.util.TreeMap
+
+// The BookStore of the unit tests: two maps instead of a database.
+class InMemoryBookStore : BookStore {
+    private val books = TreeMap<Long, Book>()
+    private val authorsById = TreeMap<Long, Author>()
+    private var nextId = 1L
+
+    fn findBook(id: Long) -> Book? = books.get(id)
+
+    fn findBooks(query: BookQuery) -> Slice<Book> {
+        val tag = query.tag
+        val text = query.text
+        val matching = books.values()
+            |> filter { tag == null || it.tags.contains(tag) }
+            |> filter { text == null || it.title.toLowerCase().contains(text.toLowerCase()) }
+        val items = matching |> skip(query.page * query.size) |> limit(query.size)
+        return Slice<Book>(items, query.page, query.size, matching.size())
+    }
+
+    fn isbnTaken(isbn: String, exceptId: Long?) -> Boolean =
+        books.values() |> anyMatch { it.isbn == isbn && it.id != exceptId }
+
+    fn insertBook(draft: BookDraft) -> Long {
+        val id = newId()
+        books.put(id, toBook(id, draft))
+        return id
+    }
+
+    fn updateBook(id: Long, draft: BookDraft) -> Boolean {
+        if (!books.containsKey(id)) {
+            return false
+        }
+        books.put(id, toBook(id, draft))
+        return true
+    }
+
+    fn deleteBook(id: Long) -> Boolean = books.remove(id) != null
+
+    fn findAuthor(id: Long) -> Author? = authorsById.get(id)
+
+    fn authors() -> List<Author> = authorsById.values() |> sorted(Comparator.comparing(Author::name))
+
+    fn insertAuthor(name: String, born: Int?) -> Long {
+        val id = newId()
+        authorsById.put(id, Author(id, name, born))
+        return id
+    }
+
+    private fn newId() -> Long {
+        val id = nextId
+        nextId += 1
+        return id
+    }
+
+    private fn toBook(id: Long, draft: BookDraft) -> Book =
+        Book(id, draft.title, draft.isbn, draft.year, authorsById.get(draft.authorId)!!, draft.tags)
+}

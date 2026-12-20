@@ -1,0 +1,183 @@
+package org.axl.compiler.check
+
+import java.util.HashSet
+import java.util.List
+import java.util.Set
+import org.axl.compiler.JavaClasses
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.Import
+import org.axl.compiler.ast.SourceFile
+
+/*
+ * What frameworks need of the Java class of an Axolotl class: Spring gives some annotations their behaviour through
+ * a subclass, a proxy or an enhanced `@Configuration` class, and Micronaut its advice through a subclass it generates,
+ * which a final class does not allow; JPA creates an entity through a constructor without arguments. Axolotl code
+ * still cannot extend the class.
+ */
+
+// The kotlin-spring preset and the other annotations Spring implements with a proxy, also when an annotation
+// carries one of them, as `@Service`, `@Repository` and `@Configuration` carry `@Component`.
+private val OPEN_ANNOTATIONS: Set<String> = Set.of(
+    "org.springframework.stereotype.Component",
+    "org.springframework.transaction.annotation.Transactional",
+    "jakarta.transaction.Transactional",
+    "org.springframework.scheduling.annotation.Async",
+    "org.springframework.cache.annotation.Cacheable",
+    "org.springframework.cache.annotation.CachePut",
+    "org.springframework.cache.annotation.CacheEvict",
+    "org.springframework.cache.annotation.Caching",
+    "org.springframework.validation.annotation.Validated",
+    "org.springframework.retry.annotation.Retryable",
+    "org.springframework.resilience.annotation.Retryable",
+    "org.springframework.security.access.prepost.PreAuthorize",
+    "org.springframework.security.access.prepost.PostAuthorize",
+    "org.springframework.security.access.annotation.Secured",
+    "org.springframework.boot.test.context.SpringBootTest")
+
+// Micronaut's advice, which its annotations such as `@Retryable`, `@Cacheable`, `@Refreshable` and `@MockBean` carry,
+// and those of them that do so through annotations the classpath may lack.
+private val MICRONAUT_OPEN_ANNOTATIONS: Set<String> = Set.of(
+    "io.micronaut.aop.Around",
+    "io.micronaut.aop.Introduction",
+    "io.micronaut.aop.InterceptorBinding",
+    "io.micronaut.transaction.annotation.Transactional",
+    "io.micronaut.runtime.context.scope.Refreshable",
+    "io.micronaut.retry.annotation.Retryable",
+    "io.micronaut.cache.annotation.Cacheable")
+
+// What makes a class a Micronaut bean, carried by `@Singleton`, `@Controller`, `@Factory` and the like.
+private val MICRONAUT_BEANS: Set<String> = Set.of(
+    "io.micronaut.context.annotation.Bean", "io.micronaut.context.annotation.DefaultScope", "jakarta.inject.Scope")
+
+// Bean Validation's annotations that make Micronaut validate a method's parameters or result.
+private val VALIDATING: Set<String> = Set.of(
+    "jakarta.validation.Valid", "jakarta.validation.Constraint", "javax.validation.Valid", "javax.validation.Constraint")
+
+private val ENTITY_ANNOTATIONS: Set<String> = Set.of(
+    "jakarta.persistence.Entity", "jakarta.persistence.Embeddable", "jakarta.persistence.MappedSuperclass",
+    "javax.persistence.Entity", "javax.persistence.Embeddable", "javax.persistence.MappedSuperclass")
+
+// Annotations whose framework sets the field once the object is built: picocli's options and parameters, Spring's,
+// Micronaut's, MicroProfile Config's and Jakarta's field injection, JAX-RS's `@Context`, and the mocks of Mockito,
+// Spring's tests and Quarkus's tests. Most set a final field too, by reflection; Micronaut and Quarkus skip it.
+private val SET_BY_REFLECTION: Set<String> = Set.of(
+    "picocli.CommandLine.Option",
+    "picocli.CommandLine.Parameters",
+    "org.springframework.beans.factory.annotation.Autowired",
+    "org.springframework.beans.factory.annotation.Value",
+    "io.micronaut.context.annotation.Value",
+    "io.micronaut.context.annotation.Property",
+    "org.eclipse.microprofile.config.inject.ConfigProperty",
+    "jakarta.inject.Inject",
+    "javax.inject.Inject",
+    "jakarta.ws.rs.core.Context",
+    "javax.ws.rs.core.Context",
+    "org.mockito.Mock",
+    "org.springframework.test.context.bean.override.mockito.MockitoBean",
+    "io.quarkus.test.InjectMock",
+    "io.quarkus.test.junit.mockito.InjectMock")
+
+// The test and lifecycle methods of JUnit 5 and JUnit 4, which only the test engine calls and which may therefore throw
+// checked exceptions, as Java's `throws Exception` lets them.
+private val TEST_METHODS: Set<String> = Set.of(
+    "org.junit.jupiter.api.Test",
+    "org.junit.jupiter.params.ParameterizedTest",
+    "org.junit.jupiter.api.RepeatedTest",
+    "org.junit.jupiter.api.TestFactory",
+    "org.junit.jupiter.api.TestTemplate",
+    "org.junit.jupiter.api.BeforeEach",
+    "org.junit.jupiter.api.AfterEach",
+    "org.junit.jupiter.api.BeforeAll",
+    "org.junit.jupiter.api.AfterAll",
+    "org.junit.Test",
+    "org.junit.Before",
+    "org.junit.After")
+
+// The annotations of java.lang, which a file uses without an import.
+private val JAVA_LANG: Set<String> = Set.of("Deprecated", "FunctionalInterface", "Override", "SafeVarargs", "SuppressWarnings")
+
+/**
+ * Whether the class or one of its methods carries an annotation of the presets or of `extra`, the build's own, or
+ * Micronaut validates its methods, or `extra` names the class itself, as for a class that tests mock.
+ */
+fn isOpen(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses, extra: List<String>) -> Boolean {
+    val wanted = HashSet<String>(OPEN_ANNOTATIONS)
+    wanted.addAll(MICRONAUT_OPEN_ANNOTATIONS)
+    wanted.addAll(extra)
+    return carries(file, c.annotations, classes, wanted) || (c.methods |> anyMatch { m -> carries(file, m.annotations, classes, wanted) }) ||
+        validatedBean(file, c, classes) || extra.contains(canonicalName(file, c))
+}
+
+/**
+ * Micronaut's validation adds advice to a bean whose non-private methods have a parameter or a result with `@Valid` or
+ * a constraint such as `@NotBlank`, without an annotation on the class or the method.
+ */
+private fn validatedBean(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses) -> Boolean {
+    if (classes.shape("io.micronaut.validation.Validated") == null) {
+        return false
+    }
+    val bean = carries(file, c.annotations, classes, MICRONAUT_BEANS) ||
+        carries(file, c.constructorAnnotations, classes, Set.of("jakarta.inject.Inject"))
+    return bean && (c.methods |> anyMatch { m -> !m.isPrivate && (carries(file, m.annotations, classes, VALIDATING) ||
+        (m.params |> anyMatch { p -> carries(file, p.annotations, classes, VALIDATING) })) })
+}
+
+/** `app.Main.Prices`, or `app.Prices` in a file that is that class. */
+private fn canonicalName(file: SourceFile, c: Decl.ClassDecl) -> String {
+    val pkg = file.packageName
+    val prefix = if (pkg == null) "" else pkg + "."
+    return if (c.name == file.className) prefix + c.name else prefix + file.className + "." + c.name
+}
+
+/** A class JPA creates and fills: an entity, an embeddable or a mapped superclass. */
+fn isEntity(file: SourceFile, c: Decl.ClassDecl, classes: JavaClasses) -> Boolean = carries(file, c.annotations, classes, ENTITY_ANNOTATIONS)
+
+/** The annotation of a property whose framework sets the field by reflection, or null. */
+fn setByReflection(file: SourceFile, annotations: List<Decl.Annotation>) -> Decl.Annotation? {
+    for (a in annotations) {
+        if (SET_BY_REFLECTION.contains(qualifiedAnnotation(file, a.name))) {
+            return a
+        }
+    }
+    return null
+}
+
+/** A method of JUnit's test engine, by the annotations written on it: its Java declares `throws Exception`. */
+fn isTestMethod(file: SourceFile, annotations: List<Decl.Annotation>) -> Boolean =
+    annotations |> anyMatch { a -> TEST_METHODS.contains(qualifiedAnnotation(file, a.name)) }
+
+private fn carries(file: SourceFile, annotations: List<Decl.Annotation>, classes: JavaClasses, wanted: Set<String>) -> Boolean {
+    val seen = HashSet<String>()
+    return annotations |> anyMatch { a -> standsFor(qualifiedAnnotation(file, a.name), classes, wanted, seen) }
+}
+
+/** The annotation is wanted, or the annotations on its type are, read from the classpath. */
+private fn standsFor(name: String, classes: JavaClasses, wanted: Set<String>, seen: Set<String>) -> Boolean {
+    if (wanted.contains(name)) {
+        return true
+    }
+    if (name.startsWith("java.lang.") || !seen.add(name)) {
+        return false
+    }
+    return classes.annotations(name) |> anyMatch { a -> standsFor(a, classes, wanted, seen) }
+}
+
+/** `@Service` imported, `@org.springframework.stereotype.Service`, or one of the file's package or of java.lang. */
+private fn qualifiedAnnotation(file: SourceFile, name: String) -> String {
+    val dot = name.indexOf(".")
+    val first = if (dot < 0) name else name.substring(0, dot)
+    for (imp in file.imports) {
+        if (imp.kind == Import.Kind.TYPE && imp.simpleName() == first) {
+            return imp.name + name.substring(first.length())
+        }
+    }
+    if (dot >= 0) {
+        return name
+    }
+    val pkg = file.packageName
+    if (JAVA_LANG.contains(name)) {
+        return "java.lang." + name
+    }
+    return if (pkg == null) name else pkg + "." + name
+}
+

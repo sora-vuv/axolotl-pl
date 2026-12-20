@@ -1,0 +1,2 @@
+AXL001 app/Main.axl:9:37: warning: `<>` is deprecated and will be removed in 0.5; write `ArrayList(...)`, which takes the type arguments from its arguments or the type it is stored as; `axl fix` removes it
+AXL001 app/Main.axl:12:16: warning: `<>` is deprecated and will be removed in 0.5; write `Box(...)`, which takes the type arguments from its arguments or the type it is stored as; `axl fix` removes it

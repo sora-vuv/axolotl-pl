@@ -1,0 +1,14 @@
+package app
+
+// Appendable has three `append` methods; the message says which one is missing.
+class Partial : Appendable {
+    fn append(csq: CharSequence?) -> Appendable = this
+
+    fn append(csq: CharSequence?, start: Int, end: Int) -> Appendable = this
+}
+
+class Counting : CharSequence {
+    fn length() -> Int = 0
+
+    fn subSequence(start: Int, end: Int) -> CharSequence = this
+}

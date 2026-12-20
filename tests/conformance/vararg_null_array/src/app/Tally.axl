@@ -1,0 +1,12 @@
+package app
+
+// A Java caller's `(String[]) null` is read as no values, as if it had passed none.
+class Tally {
+    fn count(vararg values: String) -> Int = values.size()
+
+    fn countNullable(vararg values: String?) -> Int = values.size()
+
+    fn sum(vararg values: Int) -> Int = values |> sum
+
+    fn join(vararg values: String) -> String = String.join(",", values)
+}

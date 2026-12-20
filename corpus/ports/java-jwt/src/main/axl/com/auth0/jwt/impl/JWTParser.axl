@@ -1,0 +1,73 @@
+package com.auth0.jwt.impl
+
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.interfaces.Header
+import com.auth0.jwt.interfaces.JWTPartsParser
+import com.auth0.jwt.interfaces.Payload
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.ObjectReader
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.module.SimpleModule
+import java.io.IOException
+
+private val DEFAULT_OBJECT_MAPPER: ObjectMapper = createDefaultObjectMapper()
+private val DEFAULT_PAYLOAD_READER: ObjectReader = DEFAULT_OBJECT_MAPPER.readerFor(Payload.class)
+private val DEFAULT_HEADER_READER: ObjectReader = DEFAULT_OBJECT_MAPPER.readerFor(Header.class)
+
+/** Parses the parts of a JWT with Jackson. */
+class JWTParser private constructor(
+    private val payloadReader: ObjectReader,
+    private val headerReader: ObjectReader
+) : JWTPartsParser {
+
+    constructor() = this(DEFAULT_PAYLOAD_READER, DEFAULT_HEADER_READER)
+
+    constructor(mapper: ObjectMapper) = this(
+        registered(mapper).readerFor(Payload.class),
+        mapper.readerFor(Header.class)
+    )
+
+    @Throws(JWTDecodeException.class)
+    fn parsePayload(json: String?) -> Payload? {
+        if (json == null) {
+            throw decodeException()
+        }
+        return attempt payloadReader.readValue(json) else e: IOException -> throw decodeException(json)
+    }
+
+    @Throws(JWTDecodeException.class)
+    fn parseHeader(json: String?) -> Header? {
+        if (json == null) {
+            throw decodeException()
+        }
+        return attempt headerReader.readValue(json) else e: IOException -> throw decodeException(json)
+    }
+}
+
+fn addDeserializers(mapper: ObjectMapper) {
+    val module = SimpleModule()
+    module.addDeserializer(Payload.class, PayloadDeserializer())
+    module.addDeserializer(Header.class, HeaderDeserializer())
+    mapper.registerModule(module)
+}
+
+fn getDefaultObjectMapper() -> ObjectMapper = DEFAULT_OBJECT_MAPPER
+
+private fn registered(mapper: ObjectMapper) -> ObjectMapper {
+    addDeserializers(mapper)
+    return mapper
+}
+
+private fn createDefaultObjectMapper() -> ObjectMapper {
+    val mapper = ObjectMapper()
+    mapper.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+    mapper.setSerializationInclusion(JsonInclude.Include.NON_EMPTY)
+    addDeserializers(mapper)
+    return mapper
+}
+
+private fn decodeException() -> JWTDecodeException = decodeException(null)
+
+private fn decodeException(json: String?) -> JWTDecodeException =
+    JWTDecodeException(String.format("The string '%s' doesn't have a valid JSON format.", json))

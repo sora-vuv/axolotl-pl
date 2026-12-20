@@ -1,0 +1,7 @@
+package inventory
+
+import io.micronaut.runtime.Micronaut
+
+fn main() {
+    Micronaut.run(Application.class, args)
+}

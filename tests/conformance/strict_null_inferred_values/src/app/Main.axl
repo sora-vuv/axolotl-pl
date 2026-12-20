@@ -1,0 +1,20 @@
+package app
+
+import lib.Rows
+
+// A value without a written type that strict mode alone makes nullable: the error is at the declaration, not at each use.
+private val rows = Rows.current()
+
+val names = Rows.names()
+
+// A written type says what the author expects.
+val written: Rows? = Rows.current()
+
+val checked: Rows = Rows.current()!!
+
+fn main() {
+    println(rows.getString(1))
+}
+
+val columns = Rows.COLUMNS
+

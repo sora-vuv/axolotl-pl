@@ -1,0 +1,103 @@
+package tasks
+
+import java.time.Clock
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.util.List
+import java.util.Map
+import java.util.Optional
+import java.util.stream.Collectors
+import org.jdbi.v3.core.Handle
+import org.jdbi.v3.core.Jdbi
+import org.jdbi.v3.core.mapper.RowMapper
+
+/** A task row without its tags. */
+data class Row(val id: Long, val title: String, val priority: Int, val status: Status, val createdAt: Instant)
+
+val rowMapper: RowMapper<Row> = { rs, ctx ->
+    val doneAt = rs.getObject("done_at", OffsetDateTime.class)
+    return Row(
+        rs.getLong("id"),
+        rs.getString("title")!!,
+        rs.getInt("priority"),
+        statusOf(rs.getString("state")!!, rs.getString("assignee"), doneAt?.toInstant()),
+        rs.getObject("created_at", OffsetDateTime.class)!!.toInstant()
+    )
+}
+
+/** Tasks in H2 through JDBI's fluent API. */
+class TaskStore(private val jdbi: Jdbi, private val clock: Clock) {
+
+    fn find(id: Long) -> Optional<Task> = jdbi.withHandle({ h ->
+        h.createQuery("select * from task where id = :id")
+            .bind("id", id)
+            .map(rowMapper)
+            .findOne()
+            .map({ row -> withTags(h, List.of(row)).get(0) })
+    })
+
+    fn list(state: String?, tag: String?, limit: Int) -> List<Task> = jdbi.withHandle({ h ->
+        val rows = h.createQuery("select * from task t where (:state is null or t.state = :state) and (:tag is null or exists (select 1 from task_tag g where g.task_id = t.id and g.tag = :tag)) order by t.priority desc, t.id limit :limit")
+            .bind("state", state)
+            .bind("tag", tag)
+            .bind("limit", limit)
+            .map(rowMapper)
+            .list()
+        return withTags(h, rows)
+    })
+
+    fn insert(draft: Draft) -> Task = jdbi.inTransaction({ h ->
+        val now = clock.instant()
+        val id = h.createUpdate("insert into task (title, priority, state, created_at) values (:title, :priority, 'open', :createdAt)")
+            .bind("title", draft.title)
+            .bind("priority", draft.priority)
+            .bind("createdAt", now.atOffset(ZoneOffset.UTC))
+            .executeAndReturnGeneratedKeys("id")
+            .mapTo(Long.class)
+            .one()
+        if (!draft.tags.isEmpty()) {
+            val batch = h.prepareBatch("insert into task_tag (task_id, tag) values (:id, :tag)")
+            for (tag in draft.tags) {
+                batch.bind("id", id).bind("tag", tag).add()
+            }
+            batch.execute()
+        }
+        return Task(id, draft.title, draft.priority, draft.tags, Open(), now)
+    })
+
+    fn setStatus(id: Long, status: Status) -> Int = jdbi.withHandle({ h ->
+        val assignee: String? = if (status is InProgress) status.assignee else null
+        val doneAt: OffsetDateTime? = if (status is Done) status.at.atOffset(ZoneOffset.UTC) else null
+        return h.createUpdate("update task set state = :state, assignee = :assignee, done_at = :doneAt where id = :id")
+            .bind("state", stateName(status))
+            .bind("assignee", assignee)
+            .bind("doneAt", doneAt)
+            .bind("id", id)
+            .execute()
+    })
+
+    fn delete(id: Long) -> Boolean = jdbi.withHandle({ h -> h.execute("delete from task where id = ?", id) > 0 })
+
+    fn countByState() -> Map<String, Long> = jdbi.withHandle({ h ->
+        h.createQuery("select state, count(*) as n from task group by state")
+            .map({ rs, ctx -> Map.entry(rs.getString("state")!!, rs.getLong("n")) })
+            .list()
+            .stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue))
+    })
+
+    private fn withTags(h: Handle, rows: List<Row>) -> List<Task> {
+        if (rows.isEmpty()) {
+            return List.of()
+        }
+        val ids = rows |> map { it.id }
+        val tags: Map<Long, List<String>> = h.createQuery("select task_id, tag from task_tag where task_id in (<ids>) order by tag")
+            .bindList("ids", ids)
+            .map({ rs, ctx -> Map.entry(rs.getLong("task_id"), rs.getString("tag")!!) })
+            .list()
+            .stream()
+            .collect(Collectors.groupingBy(Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())))
+        return rows |> map { Task(it.id, it.title, it.priority, tags.getOrDefault(it.id, List.of()), it.status, it.createdAt) }
+    }
+}

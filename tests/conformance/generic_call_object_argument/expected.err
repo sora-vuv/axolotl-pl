@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:6:74: error: type mismatch: expected `Box<View>`, found `Box<Object>`; Java takes `Object` for a type argument that the arguments of a generic call do not give, write explicit type arguments on a qualified call, or put that call in a `val` with its type written, such as `val builder: Builder<View> = Builder.create(...)`, and go on from it

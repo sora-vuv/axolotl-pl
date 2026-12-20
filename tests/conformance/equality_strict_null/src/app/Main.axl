@@ -1,0 +1,20 @@
+package app
+
+import java.nio.file.Path
+import java.util.Optional
+
+// A value from a Java library may be null in strict mode, so `==` on it never calls `equals` on it directly.
+fn names(p: Path, q: Path) -> Boolean = p.getFileName() == q.getFileName()
+
+fn environment(s: String) -> Boolean = System.getenv("AXL_UNSET_VARIABLE") == s
+
+fn trimmed(s: String) -> Boolean = s.trim() == s
+
+fn optional(o: Optional<String>, s: String) -> Boolean = o.get() == s && s == o.get() && o.orElse(null) == s
+
+fn main() {
+    println(names(Path.of("a/b"), Path.of("c/b")))
+    println(environment("x"))
+    println(trimmed(" x"))
+    println(optional(Optional.of("x"), "x"))
+}

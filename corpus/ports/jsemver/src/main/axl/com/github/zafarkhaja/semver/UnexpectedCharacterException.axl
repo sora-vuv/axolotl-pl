@@ -1,0 +1,50 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's UnexpectedCharacterException.
+package com.github.zafarkhaja.semver
+
+import com.github.zafarkhaja.semver.VersionParser.CharType
+import com.github.zafarkhaja.semver.util.Stream.ElementType
+import com.github.zafarkhaja.semver.util.UnexpectedElementException
+import java.util.List
+
+private val serialVersionUID: Long = 0L
+
+// Thrown when the version parser meets a character it did not expect.
+// getExpectedCharTypes(), which gives an array, is in the Java interface UnexpectedCharacterArrays.
+class UnexpectedCharacterException(
+    private val unexpected: Character?,
+    private val position: Int,
+    private val expected: List<CharType>
+) : ParseException(createMessage(unexpected, position, expected)), UnexpectedCharacterArrays {
+
+    constructor(cause: UnexpectedElementException) = this(
+        characterOf(cause.getUnexpectedElement()),
+        cause.getPosition(),
+        charTypesOf(cause.getExpectedElementTypes())
+    )
+
+    fn getUnexpectedCharacter() -> Character? = unexpected
+
+    fn getPosition() -> Int = position
+
+    fn expectedCharTypes() -> List<CharType> = expected
+
+    fn toString() -> String = getMessage() ?: ""
+}
+
+private fn characterOf(element: Object?) -> Character? = if (element is Character) element else null
+
+private fn charTypesOf(types: List<ElementType<*>>) -> List<CharType> = types |> filter { it is CharType }
+
+private fn createMessage(unexpected: Character?, position: Int, expected: List<CharType>) -> String {
+    var msg = String.format(
+        "Unexpected character %s(%s) at position %d",
+        VersionParser.forCharacter(unexpected),
+        unexpected,
+        position
+    )
+    if (expected.size() > 0) {
+        msg += String.format(", expecting %s", expected.toString())
+    }
+    return msg
+}

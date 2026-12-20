@@ -1,0 +1,6 @@
+package app
+
+interface Names {
+    fn all() -> java.util.List<String> = List.copyOf(names())
+    fn names() -> java.util.List<String>
+}

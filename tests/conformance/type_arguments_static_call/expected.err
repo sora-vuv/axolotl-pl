@@ -1,0 +1,2 @@
+AXL001 app/Main.axl:5:15: error: `GET` is a method of `Requests`, and uppercase call names keep constructor syntax; remove `<Object>` and give the type to the value instead: `val v: Requests<Object> = Requests.GET(...)`
+AXL001 app/Main.axl:6:16: error: `PATH` is a method of `Requests`, and uppercase call names keep constructor syntax; remove `<Object>` and give the type to the value instead: `val v: String = Requests.PATH(...)`

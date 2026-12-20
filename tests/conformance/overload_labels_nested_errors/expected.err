@@ -1,0 +1,5 @@
+AXL001 app/Main.axl:14:26: error: in the selected overload of `price`, the value here goes to `tax`, not to `net`
+AXL001 app/Main.axl:19:25: error: in the selected overload of `Box`, the value here goes to `net`, not to `tax`
+AXL001 app/Main.axl:20:25: error: in the selected overload of `Box`, the value here goes to `tax`, not to `net`
+AXL001 app/Main.axl:23:63: error: in the selected overload of `price`, the value here goes to `tax`, not to `net`
+AXL001 app/Main.axl:25:9: error: in the selected overload of `price`, the value here goes to `net`, not to `tax`

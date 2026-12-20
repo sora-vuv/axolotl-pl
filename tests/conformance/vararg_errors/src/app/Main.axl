@@ -1,0 +1,44 @@
+package app
+
+import java.util.List
+
+fn join(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+fn total(parts: List<String>) -> Int = parts.size()
+
+fn anything(vararg values: Object) -> Int = values.size()
+
+interface Shout {
+    fn shout(vararg words: String) -> String
+
+    fn whisper(words: List<String>) -> String
+}
+
+class Loud : Shout {
+    fn shout(words: List<String>) -> String = ""
+
+    fn whisper(vararg words: String) -> String = ""
+}
+
+class Tags(val names: List<String>) {
+    constructor(vararg names: String) = this(names)
+}
+
+fn main() {
+    val names = List.of("a", "b")
+    // A list is one value only where the values may be lists.
+    println(join("-", names))
+    println(anything(names))
+    println(join("-", "a", *names))
+    println(join(*names))
+    println(total(*names))
+    println(List.of(names).get(0).contains(*names))
+    println(Tags(names).names)
+    println(join("-", null))
+    println(maybe(null))
+    val typed: List<String> = names
+    println(typed.addAll(*names))
+    println(java.nio.file.Paths.get(*names))
+}
+
+fn maybe(vararg values: String?) -> Int = values.size()

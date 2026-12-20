@@ -1,0 +1,29 @@
+package app
+
+import lib.LocalBuilder
+import lib.Mapper
+
+// A method that returns its own class or the builder's self type gives back the receiver: trusted.
+fn configured(b: Mapper.Builder) -> Mapper.Builder = b.addModule("time").indent(2).addModule("jdk8")
+
+fn copied(m: Mapper) -> Mapper = m.copy().copy()
+
+// The rest stays untrusted: a static factory, what `build` makes, getters and finders, and what says @Nullable.
+fn made() -> Mapper.Builder = Mapper.builder()
+
+fn built(b: Mapper.Builder) -> Mapper = b.build()
+
+fn parent(m: Mapper) -> Mapper = m.getParent()
+
+fn child(m: Mapper) -> Mapper = m.findChild("a")
+
+fn fallback(m: Mapper) -> Mapper = m.fallback()
+
+// A step inherited from a base whose self type is bounded by a class it extends, and the first step after a factory
+// that gives the builder with a wildcard: trusted too.
+fn retried(b: LocalBuilder) -> LocalBuilder = b.retry().addModule("a").retry()
+
+fn afterWildcard() -> Mapper = LocalBuilder.forAddress("h")!!.addModule("a").addModule("b").build()!!
+
+// A class literal is never null.
+fn mapperName() -> String = Mapper.class.getName()

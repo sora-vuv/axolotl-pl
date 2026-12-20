@@ -1,0 +1,26 @@
+package app
+
+import java.util.List
+import java.util.ArrayList
+import java.util.Map
+import java.util.HashMap
+import java.util.function.Function
+
+class Flipped<A, B>() : HashMap<B, A>()
+fn apply<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+fn echo<T>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+fn selected(flag: Boolean, callback: Function<String, String>, value: String) -> String? = echo(if (flag) callback else callback, value)
+fn projected(flag: Boolean, callback: Function<Map<Int, String?>, Int>, values: Flipped<String?, Int>) -> Int = apply(if (flag) callback else callback, values)
+fn main() {
+    val identity: Function<String, String> = { text -> text }
+    println(selected(true, identity, "kept"))
+    val values = Flipped<String?, Int>()
+    values.put(1, null)
+    val size: Function<Map<Int, String?>, Int> = { entries -> entries.size() }
+    println(projected(false, size, values))
+    val items = ArrayList<String?>()
+    items.add(null)
+    val same: Function<List<String?>, List<String?>> = { entries -> entries }
+    println(echo(same, items).getFirst())
+    println(items.size())
+}

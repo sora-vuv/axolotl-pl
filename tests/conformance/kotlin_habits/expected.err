@@ -1,0 +1,59 @@
+AXL001 app/AsCast.axl:3:31: error: Axolotl has no casts; test the type with `is`: `if (o is String) { ... }`
+AXL001 app/BacktickName.axl:6:29: error: backticks quote only a name that is an Axolotl keyword, such as Mockito's `when`; write this one as it is: `System.in`
+AXL001 app/ClassReference.axl:4:19: error: Axolotl has no `::class`; the class of a type is `String.class`
+AXL001 app/ColonResult.axl:3:13: error: the result type comes after `->`: `fn f(...) -> Int`
+AXL001 app/Companion.axl:4:5: error: Axolotl has no `companion object`; write its functions and values at the top of the file, outside the class: they are shared by the whole program, as in `fn create() -> ...`
+AXL001 app/Const.axl:3:1: error: Axolotl has no `const`; a top-level `val` is already constant, so remove `const`
+AXL001 app/Constructor.axl:3:11: error: write the parameters right after the class name: `class Box(val v: Int)`
+AXL001 app/DataClassVar.axl:3:30: error: a data class cannot change; declare its fields with `val`
+AXL001 app/DataObject.axl:5:1: error: Axolotl has no `data object`; for a case without values, as of a sealed interface, write an empty data class, `data class Quit() : Command`, or an enum that implements the interface
+AXL001 app/DefaultParameter.axl:3:41: error: Axolotl has no default values; add an overload that leaves the value out and passes it on: `fn greet(name: String) -> String = greet(name, "hi")`
+AXL001 app/Destructuring.axl:4:9: error: Axolotl has no destructuring; declare each value: `val a = p.a()`
+AXL001 app/DestructuringIndex.axl:6:17: error: Axolotl has no destructuring; count with the index: `for (i in 0 until xs.size()) { val x = xs.get(i) ... }`
+AXL001 app/DestructuringLoop.axl:7:17: error: Axolotl has no destructuring; loop over the entries and read each one: `for (entry in m.entrySet()) { val k = entry.getKey(); val v = entry.getValue() ... }`
+AXL001 app/DestructuringMap.axl:6:17: error: Axolotl has no destructuring; loop over the entries and read each one: `for (entry in m.entrySet()) { val k = entry.getKey(); val v = entry.getValue() ... }`
+AXL001 app/ElvisBreak.axl:8:19: error: `break` cannot be the fallback of `?:`; check first: `if (x == null) { break }`, and `x` is not null after it
+AXL001 app/ElvisContinue.axl:8:26: error: `continue` cannot be the fallback of `?:`; keep the value in a `val` and check that: `val v = m.get(k)`, then `if (v == null) { continue }`
+AXL001 app/ElvisReturn.axl:4:15: error: `return` cannot be the fallback of `?:`; check first: `if (s == null) { return 0 }`, and `s` is not null after it
+AXL001 app/ElvisReturnCall.axl:6:24: error: `return` cannot be the fallback of `?:`; keep the value in a `val` and check that: `val v = m.get("k")`, then `if (v == null) { return -1 }`
+AXL001 app/EnumClass.axl:3:6: error: write `enum Color { ... }` without `class`
+AXL001 app/Extension.axl:3:10: error: Axolotl has no extension functions; take the value as the first parameter: `fn shout(s: String)`
+AXL001 app/FatArrow.axl:4:7: error: write `->` after the condition of a `when` branch, and in a lambda
+AXL001 app/GenericFunction.axl:5:4: error: the type parameters go after the name of the function: `fn first<T>(xs: List<T>) -> T?`
+AXL001 app/InfixTo.axl:4:23: error: Axolotl has no `to`; a map takes keys and values in turn: `Map.of("a", 1)`
+AXL001 app/InitBlock.axl:4:5: error: a class has no `init` block; give each property its value where it is declared
+AXL001 app/InterfaceParentheses.axl:4:23: error: an interface takes no `()`: `: I`
+AXL001 app/Lateinit.axl:4:5: error: Axolotl has no `lateinit`; write `late var name: String` for a property that a framework or a setup method sets after the object is made, or give the `var` a value
+AXL001 app/LoopLabel.axl:6:10: error: Axolotl has no labels such as `outer@`; `break` and `continue` work on the loop around them, and to leave an outer loop, move the loops into a function and `return` from it
+AXL001 app/LoopLabel.axl:9:25: error: Axolotl has no labels; `continue` works on the loop around it, so remove `@outer`; to leave an outer loop, move the loops into a function and `return` from it
+AXL001 app/MapIndex.axl:5:42: error: Axolotl has no `[]` indexing; call `get` on a map: `m.get("a")`
+AXL001 app/MapIndexAssign.axl:6:6: error: Axolotl has no `[]` indexing; call `put` on a map: `m.put("a", 1)`
+AXL001 app/NamedArguments.axl:6:19: error: the value here goes to `name`, not to `greeting`: the arguments of `greet` keep the order of its parameters, where `greeting` comes after `name`
+AXL001 app/NamedRange.axl:6:20: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
+AXL001 app/NotInKotlin.axl:5:44: error: Axolotl has no `!in`; write `!xs.contains(x)`
+AXL001 app/NumberAs.axl:5:15: error: Axolotl has no casts; a `Double` becomes an `Int` with `Double.valueOf(x).intValue()`, which drops the fraction as a cast does, or `Math.toIntExact(Math.round(x))`, which rounds; a `Long` with `Math.toIntExact(x)`
+AXL001 app/ObjectDeclaration.axl:3:1: error: Axolotl has no `object`; functions and values at the top of a file are already shared by the whole program
+AXL001 app/Override.axl:4:5: error: Axolotl has no `override`; remove it
+AXL001 app/PairTo.axl:4:15: error: Axolotl has no `to` or `Pair`; use a data class, or `Map.entry(1, 2)`
+AXL001 app/Ranges.axl:4:18: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
+AXL001 app/ReturnLabel.axl:6:32: error: Axolotl has no labels; a `return` in a lambda ends only the lambda, so remove `@forEach`
+AXL001 app/SafeAsCast.axl:3:32: error: Axolotl has no casts; test the type with `is`: `if (o is String) { ... }`
+AXL001 app/SafeLet.axl:5:12: error: Axolotl has no `let`; check for null instead: `if (s != null) { ... }`
+AXL001 app/ScopeLet.axl:4:19: error: Axolotl has no `let`; keep the value in a `val` and use it in the statements after: `val v = s`
+AXL001 app/ScopeRun.axl:3:35: error: Axolotl has no `run`; keep the object in a `val` and call its methods on it: `val v = s`
+AXL001 app/ScopeTakeIf.axl:3:46: error: Axolotl has no `takeIf`; test the value with `if`: `val v = if (...) s else null`
+AXL001 app/ScopeWith.axl:4:13: error: Axolotl has no `with`; keep the object in a `val` and call its methods on it: `val v = s`
+AXL001 app/SealedClass.axl:3:8: error: a sealed type is a `sealed interface Shape`; its data classes implement it: `: Shape`
+AXL001 app/SealedObject.axl:5:1: error: Axolotl has no `object`; for a case without values, as of a sealed interface, write an empty data class, `data class Look() : Event`, or an enum that implements the interface
+AXL001 app/TextBlock.axl:3:20: error: Axolotl has no raw strings or text blocks (`"""`); write one string with `\n`, or join the lines with `+`
+AXL001 app/TopLevelVar.axl:3:1: error: top-level values cannot change; use `val`, or keep the state in a class
+AXL001 app/TrailingLambda.axl:7:16: error: a lambda argument goes inside the parentheses: `xs.forEach({ ... })`; for a collection, use a pipe: `xs |> forEach { ... }`
+AXL001 app/TrailingLambdaCall.axl:4:12: error: a lambda argument goes inside the parentheses: `run({ ... })`
+AXL001 app/TrailingLambdaValue.axl:5:58: error: a lambda argument goes inside the parentheses: `.mapToLong({ ... })`
+AXL001 app/Typealias.axl:3:1: error: Axolotl has no `typealias`; write the type itself
+AXL001 app/Until.axl:5:19: error: Axolotl has no ranges (`until`, `..`) outside the header of a `for`; count with `for (i in 0 until n) { ... }`, or use `java.util.stream.IntStream.range(from, to)`
+AXL001 app/UseLambda.axl:8:23: error: Axolotl has no `.use { }`; a `use` block closes the resource after it: `use (val r = reader) { ... }`
+AXL001 app/Vararg.axl:3:11: error: a class parameter or field cannot be `vararg`; declare it as a `List`, and to let a class take the values one by one, add `constructor(vararg xs: ...) = this(xs)`
+AXL001 app/WhenGuard.axl:8:15: error: a `when` arm has no guard; test both with `if`: `if (s is Square && s.side > 3) ...`
+AXL001 app/WhenRange.axl:4:8: error: Axolotl has no ranges; test the bounds with `if` and `else if`: `if (n >= 1 && n <= 3) ...`
+AXL001 app/WhenUntil.axl:4:10: error: Axolotl has no ranges; test the bounds with `if` and `else if`: `if (n >= 0 && n < 3) ...`

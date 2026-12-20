@@ -1,0 +1,80 @@
+package ledger
+
+import com.fasterxml.jackson.databind.MappingIterator
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.dataformat.csv.CsvMapper
+import com.fasterxml.jackson.dataformat.csv.CsvParser
+import com.fasterxml.jackson.dataformat.csv.CsvSchema
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+// Bookings as CSV, with a header line, or as JSON, an array of objects; the extension of the file tells which.
+
+enum FileFormat { CSV, JSON }
+
+fn formatOf(path: Path) -> FileFormat {
+    val name = path.toString().toLowerCase()
+    if (name.endsWith(".csv")) {
+        return FileFormat.CSV
+    }
+    if (name.endsWith(".json")) {
+        return FileFormat.JSON
+    }
+    throw IllegalArgumentException(path.toString() + ": not a .csv or .json file")
+}
+
+val json: JsonMapper = JsonMapper.builder()
+    .addModule(JavaTimeModule())
+    .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    .enable(SerializationFeature.INDENT_OUTPUT)
+    .build()
+
+val csv: CsvMapper = CsvMapper.builder()
+    .addModule(JavaTimeModule())
+    .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    .enable(CsvParser.Feature.EMPTY_STRING_AS_NULL)
+    .enable(CsvParser.Feature.TRIM_SPACES)
+    .build()
+
+val csvSchema: CsvSchema = csv.schemaFor(Entry.class).withHeader()
+
+// Reads the bookings of one file. `call` may throw what Jackson and java.nio throw, as Callable.call declares Exception.
+class EntryFile(val path: Path) : Callable<List<Entry>> {
+    fn call() -> List<Entry> {
+        if (formatOf(path) == FileFormat.JSON) {
+            return json.readValue(path.toFile(), json.getTypeFactory().constructCollectionType(List.class, Entry.class))
+        }
+        val rows: MappingIterator<Entry> = csv.readerFor(Entry.class).with(csvSchema).readValues(path.toFile())
+        return rows.readAll()
+    }
+}
+
+// Reads the files in parallel, a virtual thread for each, and gives their bookings in the order of the files.
+class EntryFiles(val files: List<Path>) : Callable<List<Entry>> {
+    fn call() -> List<Entry> {
+        val all = ArrayList<Entry>()
+        use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            val futures = files |> map { executor.submit(EntryFile(it)) }
+            for (future in futures) {
+                all.addAll(future.get())
+            }
+        }
+        return all
+    }
+}
+
+// Writes bookings in the format of the file's extension.
+class EntryWriter(val path: Path, val entries: List<Entry>) : Callable<Path> {
+    fn call() -> Path {
+        when (formatOf(path)) {
+            FileFormat.CSV -> csv.writer(csvSchema).writeValue(path.toFile(), entries)
+            FileFormat.JSON -> json.writeValue(path.toFile(), entries)
+        }
+        return path
+    }
+}

@@ -1,0 +1,15 @@
+AXL001 app/DefaultValue.axl:3:23: error: Axolotl has no default values; add an overload that leaves the value out and passes it on
+AXL017 app/Main.axl:18:14: error: the parameter `words` is not `vararg` here, but the interface `Shout` requires `fn shout(vararg words: String) -> String`
+AXL017 app/Main.axl:20:16: error: the parameter `words` is `vararg` here, but the interface `Shout` requires `fn whisper(words: List<String>) -> String`
+AXL100 app/Main.axl:30:23: error: a list is not one of the values of the `vararg` parameter `parts`; to pass its elements, write `*names`
+AXL001 app/Main.axl:32:29: error: the list after `*` gives all the values of the `vararg` parameter, so it comes right after one value for each parameter before that one
+AXL001 app/Main.axl:33:19: error: the list after `*` gives all the values of the `vararg` parameter, so it comes right after one value for each parameter before that one
+AXL001 app/Main.axl:34:20: error: `total` has no `vararg` parameter for the elements of the list after `*`; pass the list itself
+AXL001 app/Main.axl:35:45: error: `*` passes the elements of a list to a `vararg` parameter, and which method `contains(...)` calls is not known here; give the value it is called on a type
+AXL100 app/Main.axl:37:23: error: a lone `null` would be the whole array of the `vararg` parameter `parts` in Java, not one of its values, which cannot be null
+AXL100 app/Main.axl:38:19: error: a lone `null` would be the whole array of the `vararg` parameter `values` in Java, not one of its values; to pass one null value, write `*Collections.singletonList(null)`
+AXL001 app/Main.axl:40:27: error: `addAll` has no `vararg` parameter for the elements of the list after `*`; pass the list itself
+AXL001 app/Main.axl:41:38: error: the list after `*` gives all the values of the `vararg` parameter, so it comes right after one value for each parameter before that one
+AXL001 app/NotLast.axl:3:11: error: only the last parameter can be `vararg`: it takes all the values after the others
+AXL001 app/SpreadToThis.axl:6:57: error: `this(...)` passes values to the class's parameters, which take a list itself, not its elements with `*`
+AXL001 app/TwoVarargs.axl:3:31: error: only one parameter can be `vararg`

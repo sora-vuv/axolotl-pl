@@ -1,0 +1,9 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.Not.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.Version
+
+class Not(private val expr: Expression) : Expression {
+    fn interpret(version: Version) -> Boolean = !expr.interpret(version)
+}

@@ -1,0 +1,12 @@
+.gradle/
+build/
+target/
+out/
+.idea/
+*.iml
+.kotlin/
+node_modules/
+*.vsix
+.intellijPlatform/
+__pycache__/
+*.hprof

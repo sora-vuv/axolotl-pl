@@ -1,0 +1,12 @@
+package app
+
+class Ruler private constructor(private val unit: Int) {
+    private fn scale() -> Int = unit
+
+    constructor() = this(1)
+}
+
+// A function of a file that has no type of its name is not one of its types.
+fn viaFunction(r: Ruler) -> Int = r.scale()
+
+fn fresh() -> Ruler = Ruler(2)

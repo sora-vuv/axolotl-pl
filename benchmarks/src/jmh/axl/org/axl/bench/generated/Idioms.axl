@@ -1,0 +1,41 @@
+package org.axl.bench.generated
+
+import java.util.List
+import java.util.Map
+
+data class Manifest(val route: String, val stops: List<List<String>>,
+                    val zones: Map<String, List<String>>, val notes: List<List<String?>>?)
+
+fn sumDoubled(xs: List<Int>) -> Int = xs |> map { it * 2 } |> sum
+
+fn sumChained(xs: List<Int>) -> Int = xs |> map { it * 2 } |> map { it + 1 } |> sum
+
+fn sumDoubles(xs: List<Double>) -> Double = xs |> sum
+
+fn countThrees(counts: Map<String, Int>, keys: List<String>) -> Int {
+    var n = 0
+    for (key in keys) {
+        if (counts.get(key) == 3) {
+            n += 1
+        }
+    }
+    return n
+}
+
+fn parseSum(texts: List<String>) -> Result<Int, String> {
+    var total = 0
+    for (text in texts) {
+        total += try parse(text)
+    }
+    return Ok(total)
+}
+
+private fn parse(text: String) -> Result<Int, String> = attempt Integer.parseInt(text) else "not a number: " + text
+
+fn firstBig(rows: List<List<Int>>) -> Int {
+    var total = 0
+    for (row in rows) {
+        total += row |> filter { it > 3 } |> first ?: 0
+    }
+    return total
+}

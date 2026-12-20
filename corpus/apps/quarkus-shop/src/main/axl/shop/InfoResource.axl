@@ -1,0 +1,19 @@
+package shop
+
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.core.MediaType
+import org.eclipse.microprofile.config.inject.ConfigProperty
+
+@Path("/info")
+@Produces(MediaType.APPLICATION_JSON)
+class InfoResource(
+    @ConfigProperty(name = "shop.greeting") private val greeting: String,
+    private val config: ShopConfig,
+    private val watcher: LowStockWatcher,
+    private val report: StockReport
+) {
+    @GET
+    fn info() -> Info = Info(greeting, config.currency(), Product.count(), watcher.alerts(), report.runs())
+}

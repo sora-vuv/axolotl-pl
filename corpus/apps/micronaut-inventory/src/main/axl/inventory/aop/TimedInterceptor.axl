@@ -1,0 +1,17 @@
+package inventory.aop
+
+import io.micronaut.aop.InterceptorBean
+import io.micronaut.aop.MethodInterceptor
+import io.micronaut.aop.MethodInvocationContext
+import jakarta.inject.Singleton
+
+// Times every method annotated with @Timed and hands the duration to Timings, also when the method throws.
+@Singleton
+@InterceptorBean(Timed.class)
+class TimedInterceptor(private val timings: Timings) : MethodInterceptor<Object, Object> {
+    fn intercept(context: MethodInvocationContext<Object, Object>) -> Object? {
+        use (timings.start(context.getDeclaringType().getSimpleName() + "." + context.getMethodName())) {
+            return context.proceed()
+        }
+    }
+}

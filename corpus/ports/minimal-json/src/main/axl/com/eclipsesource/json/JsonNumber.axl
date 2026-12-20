@@ -1,0 +1,40 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.util.Objects
+
+// The Java superclass NumberValue gives `float asFloat()`, which Axolotl cannot declare.
+// The explicit check keeps the original message; with the compiler's parameter checks (the default) it is never
+// reached, since their message comes first.
+class JsonNumber(private val text: String) : NumberValue() {
+    private val string: String = Objects.requireNonNull(text, "string is null")
+
+    fn toString() -> String = string
+
+    fn write(writer: JsonWriter) {
+        writer.writeNumber(string)
+    }
+
+    fn isNumber() -> Boolean = true
+
+    fn asInt() -> Int = Integer.parseInt(string, 10)
+
+    fn asLong() -> Long = Long.parseLong(string, 10)
+
+    fn asDouble() -> Double = Double.parseDouble(string)
+
+    fn hashCode() -> Int = string.hashCode()
+
+    fn equals(object: Object?) -> Boolean {
+        if (this === object) {
+            return true
+        }
+        if (object == null || getClass() != object.getClass()) {
+            return false
+        }
+        if (object !is JsonNumber) {
+            return false
+        }
+        return string == object.string
+    }
+}

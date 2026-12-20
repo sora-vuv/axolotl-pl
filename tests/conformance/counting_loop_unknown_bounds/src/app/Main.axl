@@ -1,0 +1,35 @@
+package app
+
+import java.util.concurrent.ThreadLocalRandom
+
+// Bounds whose types only javac knows (each range holds one number): an int counts with an Int, a long with a Long.
+fn main() {
+    for (i in 0 until ThreadLocalRandom.current().nextInt(2, 3)) {
+        println(i)
+    }
+    for (i in 1..ThreadLocalRandom.current().nextLong(60, 61) step 20) {
+        println(i + Long.MAX_VALUE - 41)
+    }
+    // Only javac sees the Long returned by nextLong. Read both bounds and the step once, in order.
+    var visits = 0
+    for (i in ThreadLocalRandom.current().nextLong(start(), 2147483649L) downTo end() step by()) {
+        println(i)
+        visits += 1
+        if (visits == 2) { break }
+    }
+}
+
+fn start() -> Long {
+    print("from ")
+    return 2147483648L
+}
+
+fn end() -> Int {
+    print("to ")
+    return 2147483647
+}
+
+fn by() -> Int {
+    print("step ")
+    return 2
+}

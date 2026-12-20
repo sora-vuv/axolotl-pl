@@ -1,0 +1,333 @@
+package com.auth0.jwt.algorithms
+
+import com.auth0.jwt.exceptions.SignatureGenerationException
+import com.auth0.jwt.exceptions.SignatureVerificationException
+import com.auth0.jwt.interfaces.DecodedJWT
+import com.auth0.jwt.interfaces.ECDSAKeyProvider
+import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.security.InvalidKeyException
+import java.security.NoSuchAlgorithmException
+import java.security.SignatureException
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
+import java.util.Base64
+
+/**
+ * Subclass representing an Elliptic Curve signing algorithm
+ *
+ * This class is thread-safe.
+ */
+class ECDSAAlgorithm(
+    private val crypto: CryptoHelper,
+    private val id: String,
+    private val algorithm: String,
+    private val ecNumberSize: Int,
+    private val provider: ECDSAKeyProvider?
+) : Algorithm(id, algorithm) {
+
+    private val keyProvider: ECDSAKeyProvider = providerOrFail(provider)
+
+    constructor(id: String, algorithm: String, ecNumberSize: Int, keyProvider: ECDSAKeyProvider?) =
+        this(CryptoHelper(), id, algorithm, ecNumberSize, keyProvider)
+
+    fn verify(jwt: DecodedJWT) {
+        val valid = attempt checkSignature(jwt) else e -> throw failure(this, e)
+        if (!valid) {
+            throw SignatureVerificationException(this)
+        }
+    }
+
+    fn sign(headerBytes: ByteArray, payloadBytes: ByteArray) -> ByteArray =
+        attempt signHeaderAndPayload(headerBytes, payloadBytes) else e -> throw generationFailure(this, e)
+
+    fn sign(contentBytes: ByteArray) -> ByteArray =
+        attempt signContent(contentBytes) else e -> throw generationFailure(this, e)
+
+    fn getSigningKeyId() -> String? = keyProvider.getPrivateKeyId()
+
+    @Throws({ NoSuchAlgorithmException.class, SignatureException.class, InvalidKeyException.class })
+    private fn checkSignature(jwt: DecodedJWT) -> Boolean {
+        val signatureBytes = Base64.getUrlDecoder().decode(jwt.getSignature())
+        val publicKey = keyProvider.getPublicKeyById(jwt.getKeyId())
+        if (publicKey == null) {
+            throw IllegalStateException("The given Public Key is null.")
+        }
+        validateSignatureStructure(signatureBytes, publicKey)
+        return crypto.verifySignatureFor(getDescription(), publicKey, jwt.getHeader(), jwt.getPayload(), JOSEToDER(signatureBytes))
+    }
+
+    @Throws({ NoSuchAlgorithmException.class, SignatureException.class, InvalidKeyException.class })
+    private fn signHeaderAndPayload(headerBytes: ByteArray, payloadBytes: ByteArray) -> ByteArray {
+        val privateKey = keyProvider.getPrivateKey()
+        if (privateKey == null) {
+            throw IllegalStateException("The given Private Key is null.")
+        }
+        val signature = crypto.createSignatureFor(getDescription(), privateKey, headerBytes, payloadBytes)
+        return DERToJOSE(signature)
+    }
+
+    @Throws({ NoSuchAlgorithmException.class, SignatureException.class, InvalidKeyException.class })
+    private fn signContent(contentBytes: ByteArray) -> ByteArray {
+        val privateKey = keyProvider.getPrivateKey()
+        if (privateKey == null) {
+            throw IllegalStateException("The given Private Key is null.")
+        }
+        val signature = crypto.createSignatureFor(getDescription(), privateKey, contentBytes)
+        return DERToJOSE(signature)
+    }
+
+    // Visible for testing
+    @Throws(SignatureException.class)
+    fn DERToJOSE(derSignature: ByteArray) -> ByteArray {
+        val der = ByteBuffer.wrap(derSignature)
+        // DER Structure: http://crypto.stackexchange.com/a/1797
+        val derEncoded = der.get(0) == 0x30 && derSignature.length != ecNumberSize * 2
+        if (!derEncoded) {
+            throw SignatureException("Invalid DER signature format.")
+        }
+
+        val joseSignature = ByteArray(ecNumberSize * 2)
+
+        // Skip 0x30
+        var offset = 1
+        if (der.get(1) == -127) {
+            // Skip sign
+            offset += 1
+        }
+
+        // Convert to unsigned. Should match DER length - offset
+        val encodedLength = Byte.toUnsignedInt(der.get(offset))
+        offset += 1
+        if (encodedLength != derSignature.length - offset) {
+            throw SignatureException("Invalid DER signature format.")
+        }
+
+        // Skip 0x02
+        offset += 1
+
+        // Obtain R number length (Includes padding) and skip it
+        val rlength: Int = der.get(offset)
+        offset += 1
+        if (rlength > ecNumberSize + 1) {
+            throw SignatureException("Invalid DER signature format.")
+        }
+        val rpadding = ecNumberSize - rlength
+        // Retrieve R number
+        System.arraycopy(
+            derSignature, offset + Math.max(-rpadding, 0),
+            joseSignature, Math.max(rpadding, 0), rlength + Math.min(rpadding, 0)
+        )
+
+        // Skip R number and 0x02
+        offset += rlength + 1
+
+        // Obtain S number length. (Includes padding)
+        val slength: Int = der.get(offset)
+        offset += 1
+        if (slength > ecNumberSize + 1) {
+            throw SignatureException("Invalid DER signature format.")
+        }
+        val spadding = ecNumberSize - slength
+        // Retrieve S number
+        System.arraycopy(
+            derSignature, offset + Math.max(-spadding, 0),
+            joseSignature, ecNumberSize + Math.max(spadding, 0), slength + Math.min(spadding, 0)
+        )
+
+        return joseSignature
+    }
+
+    /**
+     * Added check for extra protection against CVE-2022-21449.
+     * This method ensures the signature's structure is as expected.
+     *
+     * @param joseSignature is the signature from the JWT
+     * @param publicKey     public key used to verify the JWT
+     * @throws SignatureException if the signature's structure is not as per expectation
+     */
+    // Visible for testing
+    @Throws(SignatureException.class)
+    fn validateSignatureStructure(joseSignature: ByteArray, publicKey: ECPublicKey) {
+        // check signature length, moved this check from JOSEToDER method
+        if (joseSignature.length != ecNumberSize * 2) {
+            throw SignatureException("Invalid JOSE signature format.")
+        }
+
+        if (isAllZeros(joseSignature)) {
+            throw SignatureException("Invalid signature format.")
+        }
+
+        // get R
+        val rBytes = ByteArray(ecNumberSize)
+        System.arraycopy(joseSignature, 0, rBytes, 0, ecNumberSize)
+        if (isAllZeros(rBytes)) {
+            throw SignatureException("Invalid signature format.")
+        }
+
+        // get S
+        val sBytes = ByteArray(ecNumberSize)
+        System.arraycopy(joseSignature, ecNumberSize, sBytes, 0, ecNumberSize)
+        if (isAllZeros(sBytes)) {
+            throw SignatureException("Invalid signature format.")
+        }
+
+        // moved this check from JOSEToDER method
+        val rPadding = countPadding(joseSignature, 0, ecNumberSize)
+        val sPadding = countPadding(joseSignature, ecNumberSize, joseSignature.length)
+
+        val rLength = ecNumberSize - rPadding
+        val sLength = ecNumberSize - sPadding
+
+        val length = 2 + rLength + 2 + sLength
+
+        if (length > 255) {
+            throw SignatureException("Invalid JOSE signature format.")
+        }
+
+        val order = publicKey.getParams().getOrder()!!
+        val r = BigInteger(1, rBytes)
+        val s = BigInteger(1, sBytes)
+
+        // R and S must be less than N
+        if (order.compareTo(r) <= 0) {
+            throw SignatureException("Invalid signature format.")
+        }
+        if (order.compareTo(s) <= 0) {
+            throw SignatureException("Invalid signature format.")
+        }
+    }
+
+    // Visible for testing
+    @Throws(SignatureException.class)
+    fn JOSEToDER(joseSignature: ByteArray) -> ByteArray {
+        // Retrieve R and S number's length and padding.
+        val rPadding = countPadding(joseSignature, 0, ecNumberSize)
+        val sPadding = countPadding(joseSignature, ecNumberSize, joseSignature.length)
+        val rLength = ecNumberSize - rPadding
+        val sLength = ecNumberSize - sPadding
+
+        val length = 2 + rLength + 2 + sLength
+
+        val derSignature = if (length > 0x7f) ByteArray(3 + length) else ByteArray(2 + length)
+        val der = ByteBuffer.wrap(derSignature)
+        var offset = 1
+        if (length > 0x7f) {
+            putByte(der, 1, 0x81)
+            offset = 2
+        }
+
+        // DER Structure: http://crypto.stackexchange.com/a/1797
+        // Header with signature length info
+        putByte(der, 0, 0x30)
+        putByte(der, offset, length % 256)
+        offset += 1
+
+        // Header with "min R" number length
+        putByte(der, offset, 0x02)
+        offset += 1
+        putByte(der, offset, rLength)
+        offset += 1
+
+        // R number
+        if (rPadding < 0) {
+            // Sign
+            putByte(der, offset, 0x00)
+            offset += 1
+            System.arraycopy(joseSignature, 0, derSignature, offset, ecNumberSize)
+            offset += ecNumberSize
+        } else {
+            val copyLength = Math.min(ecNumberSize, rLength)
+            System.arraycopy(joseSignature, rPadding, derSignature, offset, copyLength)
+            offset += copyLength
+        }
+
+        // Header with "min S" number length
+        putByte(der, offset, 0x02)
+        offset += 1
+        putByte(der, offset, sLength)
+        offset += 1
+
+        // S number
+        if (sPadding < 0) {
+            // Sign
+            putByte(der, offset, 0x00)
+            offset += 1
+            System.arraycopy(joseSignature, ecNumberSize, derSignature, offset, ecNumberSize)
+        } else {
+            System.arraycopy(joseSignature, ecNumberSize + sPadding, derSignature, offset, Math.min(ecNumberSize, sLength))
+        }
+
+        return derSignature
+    }
+
+    private fn isAllZeros(bytes: ByteArray) -> Boolean {
+        for (b in bytes) {
+            if (b != 0) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fn countPadding(bytes: ByteArray, fromIndex: Int, toIndex: Int) -> Int {
+        val buf = ByteBuffer.wrap(bytes)
+        var padding = 0
+        while (fromIndex + padding < toIndex && buf.get(fromIndex + padding) == 0) {
+            padding += 1
+        }
+        return if (Byte.toUnsignedInt(buf.get(fromIndex + padding)) > 0x7f) padding - 1 else padding
+    }
+}
+
+// Java's (byte) cast: the low eight bits of the number.
+private fn putByte(buf: ByteBuffer, index: Int, value: Int) {
+    buf.put(index, Integer.valueOf(value).byteValue())
+}
+
+private fn providerOrFail(keyProvider: ECDSAKeyProvider?) -> ECDSAKeyProvider {
+    if (keyProvider == null) {
+        throw IllegalArgumentException("The Key Provider cannot be null.")
+    }
+    return keyProvider
+}
+
+// Visible for testing
+fn providerForKeys(publicKey: ECPublicKey?, privateKey: ECPrivateKey?) -> ECDSAKeyProvider {
+    if (publicKey == null && privateKey == null) {
+        throw IllegalArgumentException("Both provided Keys cannot be null.")
+    }
+    return KeysProvider(publicKey, privateKey)
+}
+
+private class KeysProvider(
+    private val publicKey: ECPublicKey?,
+    private val privateKey: ECPrivateKey?
+) : ECDSAKeyProvider {
+    fn getPublicKeyById(keyId: String?) -> ECPublicKey? = publicKey
+
+    fn getPrivateKey() -> ECPrivateKey? = privateKey
+
+    fn getPrivateKeyId() -> String? = null
+}
+
+private fn failure(algorithm: Algorithm, e: Exception) -> SignatureVerificationException {
+    if (e is NoSuchAlgorithmException || e is SignatureException || e is InvalidKeyException ||
+        e is IllegalStateException || e is IllegalArgumentException) {
+        return SignatureVerificationException(algorithm, e)
+    }
+    if (e is RuntimeException) {
+        throw e
+    }
+    throw IllegalStateException(e)
+}
+
+private fn generationFailure(algorithm: Algorithm, e: Exception) -> SignatureGenerationException {
+    if (e is NoSuchAlgorithmException || e is SignatureException || e is InvalidKeyException || e is IllegalStateException) {
+        return SignatureGenerationException(algorithm, e)
+    }
+    if (e is RuntimeException) {
+        throw e
+    }
+    throw IllegalStateException(e)
+}

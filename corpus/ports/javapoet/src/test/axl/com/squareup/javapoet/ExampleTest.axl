@@ -1,0 +1,129 @@
+package com.squareup.javapoet
+
+import java.io.File
+import java.nio.file.Files
+import java.util.List
+import javax.lang.model.element.Modifier
+import org.junit.Test
+import fn com.google.common.truth.Truth.assertThat
+
+/**
+ * The examples of JavaPoet's README, written in Axolotl: the library is used from Axolotl code, with
+ * its format strings, {@code Object...} arguments and builders.
+ */
+class ExampleTest {
+    @Test
+    fn helloWorld() {
+        val main = MethodSpec.methodBuilder("main")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(TypeName.VOID)
+            .addParameter(ArrayTypeName.of(String.class), "args")
+            .addStatement("$T.out.println($S)", System.class, "Hello, JavaPoet!")
+            .build()
+
+        val helloWorld = TypeSpec.classBuilder("HelloWorld")
+            .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+            .addMethod(main)
+            .build()
+
+        val javaFile = JavaFile.builder("com.example.helloworld", helloWorld).build()
+
+        assertThat(javaFile.toString()).isEqualTo(
+            "package com.example.helloworld;\n" +
+            "\n" +
+            "import java.lang.String;\n" +
+            "import java.lang.System;\n" +
+            "\n" +
+            "public final class HelloWorld {\n" +
+            "  public static void main(String[] args) {\n" +
+            "    System.out.println(\"Hello, JavaPoet!\");\n" +
+            "  }\n" +
+            "}\n")
+    }
+
+    @Test
+    fn controlFlow() {
+        val main = MethodSpec.methodBuilder("main")
+            .addCode("" +
+                "int total = 0;\n" +
+                "for (int i = 0; i < 10; i++) {\n" +
+                "  total += i;\n" +
+                "}\n")
+            .build()
+        assertThat(main.toString()).isEqualTo("" +
+            "void main() {\n" +
+            "  int total = 0;\n" +
+            "  for (int i = 0; i < 10; i++) {\n" +
+            "    total += i;\n" +
+            "  }\n" +
+            "}\n")
+
+        val fluent = MethodSpec.methodBuilder("main")
+            .addStatement("int total = 0")
+            .beginControlFlow("for (int i = 0; i < 10; i++)")
+            .addStatement("total += i")
+            .endControlFlow()
+            .build()
+        assertThat(fluent.toString()).isEqualTo(main.toString())
+    }
+
+    @Test
+    fn literalsStringsTypesAndNames() {
+        val hexDigit = MethodSpec.methodBuilder("hexDigit")
+            .addParameter(TypeName.INT, "i")
+            .returns(TypeName.CHAR)
+            .addStatement("return (char) (i < 10 ? i + '0' : i - 10 + 'a')")
+            .build()
+        val byteToHex = MethodSpec.methodBuilder("byteToHex")
+            .addParameter(TypeName.INT, "b")
+            .returns(String.class)
+            .addStatement("char[] result = new char[2]")
+            .addStatement("result[0] = $N((b >>> 4) & 0xf)", hexDigit)
+            .addStatement("result[1] = $N(b & 0xf)", hexDigit)
+            .addStatement("return new String(result)")
+            .build()
+        assertThat(byteToHex.toString()).contains("result[0] = hexDigit((b >>> 4) & 0xf);")
+
+        val today = MethodSpec.methodBuilder("today")
+            .returns(ClassName.get("java.util", "Date"))
+            .addStatement("return new $T()", ClassName.get("java.util", "Date"))
+            .build()
+        assertThat(today.toString()).isEqualTo("" +
+            "java.util.Date today() {\n" +
+            "  return new java.util.Date();\n" +
+            "}\n")
+    }
+
+    @Test
+    fn genericsAndNamedArguments() {
+        val hoverboard = ClassName.get("com.mattel", "Hoverboard")
+        val list = ClassName.get("java.util", "List")
+        val arrayList = ClassName.get("java.util", "ArrayList")
+        val listOfHoverboards = ParameterizedTypeName.get(list, hoverboard)
+
+        val beyond = MethodSpec.methodBuilder("beyond")
+            .returns(listOfHoverboards)
+            .addStatement("$T result = new $T<>()", listOfHoverboards, arrayList)
+            .addStatement("result.add(new $T())", hoverboard)
+            .addStatement("return result")
+            .build()
+
+        val javaFile = JavaFile.builder("com.example", TypeSpec.classBuilder("Hoverboards").addMethod(beyond).build()).build()
+        assertThat(javaFile.toString()).contains("List<Hoverboard> result = new ArrayList<>();")
+
+        val map = java.util.LinkedHashMap<String, Object>()
+        map.put("count", 3)
+        map.put("type", String.class)
+        val named = CodeBlock.builder().addNamed("$count:L $type:T", map).build()
+        assertThat(named.toString()).isEqualTo("3 java.lang.String")
+    }
+
+    @Test
+    fn writesTheFile() {
+        val dir = Files.createTempDirectory("javapoet")
+        val type = TypeSpec.classBuilder("Written").addModifiers(Modifier.PUBLIC).build()
+        val path = JavaFile.builder("a.b", type).build().writeToPath(dir)
+        assertThat(path.endsWith("a/b/Written.java")).isTrue()
+        assertThat(Files.readString(path)).isEqualTo("package a.b;\n\npublic class Written {\n}\n")
+    }
+}

@@ -1,0 +1,52 @@
+package bookshelf.reviews
+
+import bookshelf.domain.BookProblem
+import bookshelf.domain.BookProblem.BookNotFound
+import bookshelf.domain.BookProblem.InvalidField
+import bookshelf.domain.BookProblem.ReviewNotFound
+import bookshelf.domain.BookStore
+import java.time.Clock
+import java.time.Instant
+import java.util.List
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+// What a client asks to add; the service checks it.
+data class ReviewDraft(val stars: Int, val text: String, val reviewer: String?)
+
+data class ReviewSummary(val bookId: Long, val count: Long, val average: Double?, val reviews: List<Review>)
+
+@Service
+@Transactional
+class ReviewService(private val reviews: ReviewRepository, private val books: BookStore, private val clock: Clock) {
+
+    fn add(bookId: Long, draft: ReviewDraft) -> Result<Review, BookProblem> {
+        if (books.findBook(bookId) == null) {
+            return Err(BookNotFound(bookId))
+        }
+        if (draft.stars < 1 || draft.stars > 5) {
+            return Err(InvalidField("stars", "must be between 1 and 5"))
+        }
+        val reviewer = draft.reviewer?.trim()
+        val name = if (reviewer == null || reviewer.isEmpty()) null else reviewer
+        return Ok(reviews.save(Review(null, bookId, draft.stars, draft.text.trim(), name, Instant.now(clock))))
+    }
+
+    @Transactional(readOnly = true)
+    fn forBook(bookId: Long) -> Result<ReviewSummary, BookProblem> {
+        if (books.findBook(bookId) == null) {
+            return Err(BookNotFound(bookId))
+        }
+        val list = reviews.findByBookIdOrderByCreatedAtDescIdDesc(bookId)
+        return Ok(ReviewSummary(bookId, reviews.countByBookId(bookId), reviews.averageStars(bookId), list))
+    }
+
+    fn delete(id: Long) -> Result<Long, BookProblem> {
+        val review = reviews.findById(id).orElse(null)
+        if (review == null) {
+            return Err(ReviewNotFound(id))
+        }
+        reviews.delete(review)
+        return Ok(id)
+    }
+}

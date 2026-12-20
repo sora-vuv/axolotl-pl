@@ -1,0 +1,28 @@
+package app
+
+import java.util.List
+
+fn price(amount: Float, vararg tags: Object) -> String = "float " + Math.round(amount) + " " + tags.size()
+fn price(amount: Int, vararg tags: String) -> String = "int " + amount + " " + tags.size()
+
+fn reverse(amount: Int, vararg tags: String) -> String = "int " + amount + " " + tags.size()
+fn reverse(amount: Float, vararg tags: Object) -> String = "float " + Math.round(amount) + " " + tags.size()
+
+fn main() {
+    val names: List<String> = List.of("invoice")
+    val none: List<String> = List.of()
+    val objects: List<Object> = List.of("invoice")
+    val n: Int = 16_777_217
+    println(price(n, "invoice"))
+    println(price(n, *names))
+    println(price(-16_777_217, *none))
+    println(reverse(n, *names))
+    println(reverse(n, *objects))
+    println(Prices.write(16_777_217, *names))
+    println(Prices.write(n, *List.of("invoice")))
+    println(Prices.write(16_777_217L, *names))
+    println(Prices.reverse(16_777_217L, *names))
+    println(Prices.reverse(16_777_217, *objects))
+    println(Prices.boxed(16_777_217, *names))
+    println(Prices.wide("id", 9_007_199_254_740_993L, *names))
+}

@@ -1,0 +1,5 @@
+package app
+
+data class Body(val a: Int) {
+    constructor(a: String) { }
+}

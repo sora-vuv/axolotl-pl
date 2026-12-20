@@ -1,0 +1,16 @@
+package app
+
+import java.util.List
+import java.util.Map
+
+data class Manifest(val stops: List<List<String>>,
+                    val zones: Map<String, List<String>>,
+                    val notes: List<Map<String, List<Int>?>?>?)
+
+data class Rows<T>(val rows: List<List<T>>)
+
+data class Strict<T : Object>(val rows: List<List<T>>)
+
+fn main() {
+    Incoming.check()
+}

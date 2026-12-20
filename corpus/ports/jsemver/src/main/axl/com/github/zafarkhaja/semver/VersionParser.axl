@@ -1,0 +1,228 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's VersionParser.
+package com.github.zafarkhaja.semver
+
+import com.github.zafarkhaja.semver.util.Stream
+import com.github.zafarkhaja.semver.util.Stream.ElementType
+import com.github.zafarkhaja.semver.util.UnexpectedElementException
+import java.util.ArrayList
+import java.util.List
+
+// Valid character types.
+enum CharType : ElementType<Character> {
+    DIGIT, LETTER, DOT, HYPHEN, PLUS, EOI, ILLEGAL;
+
+    fn isMatchedBy(chr: Character?) -> Boolean = when (this) {
+        DIGIT -> chr != null && chr >= '0' && chr <= '9'
+        LETTER -> chr != null && ((chr >= 'a' && chr <= 'z') || (chr >= 'A' && chr <= 'Z'))
+        DOT -> chr != null && chr == '.'
+        HYPHEN -> chr != null && chr == '-'
+        PLUS -> chr != null && chr == '+'
+        EOI -> chr == null
+        ILLEGAL -> List.of(CharType.values())
+            |> filter { it != ILLEGAL }
+            |> noneMatch { it.isMatchedBy(chr) }
+    }
+}
+
+// The major, minor and patch numbers of a version.
+private data class VersionCore(val major: Long, val minor: Long, val patch: Long)
+
+// A parser for the SemVer Version, a hand-written recursive descent over a stream of characters.
+class VersionParser(private val input: String?, private val isStrictModeOn: Boolean) : VersionParserStatics(), Parser<Version> {
+    private val chars: Stream<Character> = Stream<Character>(charactersOf(input))
+
+    constructor(input: String?) = this(input, true)
+
+    // The input is given to the constructor; this parameter is not used.
+    fn parse(input: String) -> Version = parseValidSemVer()
+
+    private fn parseValidSemVer() -> Version {
+        val core = parseVersionCore()
+        var preRelease: List<String> = List.of()
+        var build: List<String> = List.of()
+        var next = consumeNextCharacter(List.of(CharType.HYPHEN, CharType.PLUS, CharType.EOI))
+        if (CharType.HYPHEN.isMatchedBy(next)) {
+            preRelease = parsePreRelease()
+            next = consumeNextCharacter(List.of(CharType.PLUS, CharType.EOI))
+        }
+        if (CharType.PLUS.isMatchedBy(next)) {
+            build = parseBuild()
+        }
+        consumeNextCharacter(List.of(CharType.EOI))
+        return Version.ofIds(core.major, core.minor, core.patch, preRelease, build)
+    }
+
+    private fn parseVersionCore() -> VersionCore {
+        val major = numericIdentifier()
+        var minor = 0L
+        if (isStrictModeOn || chars.positiveLookahead(List.of(CharType.DOT))) {
+            consumeNextCharacter(List.of(CharType.DOT))
+            minor = numericIdentifier()
+        }
+        var patch = 0L
+        if (isStrictModeOn || chars.positiveLookahead(List.of(CharType.DOT))) {
+            consumeNextCharacter(List.of(CharType.DOT))
+            patch = numericIdentifier()
+        }
+        return VersionCore(major, minor, patch)
+    }
+
+    private fn parsePreRelease() -> List<String> {
+        ensureValidLookahead(List.of(CharType.DIGIT, CharType.LETTER, CharType.HYPHEN))
+        val idents = ArrayList<String>()
+        while (true) {
+            idents.add(preReleaseIdentifier())
+            if (!chars.positiveLookahead(List.of(CharType.DOT))) {
+                break
+            }
+            consumeNextCharacter(List.of(CharType.DOT))
+        }
+        return idents
+    }
+
+    private fn preReleaseIdentifier() -> String {
+        checkForEmptyIdentifier()
+        val boundary = nearestCharType(List.of(CharType.DOT, CharType.PLUS, CharType.EOI))
+        if (chars.positiveLookaheadBefore(boundary, List.of(CharType.LETTER, CharType.HYPHEN))) {
+            return alphanumericIdentifier()
+        }
+        return String.valueOf(numericIdentifier())
+    }
+
+    private fn parseBuild() -> List<String> {
+        ensureValidLookahead(List.of(CharType.DIGIT, CharType.LETTER, CharType.HYPHEN))
+        val idents = ArrayList<String>()
+        while (true) {
+            idents.add(buildIdentifier())
+            if (!chars.positiveLookahead(List.of(CharType.DOT))) {
+                break
+            }
+            consumeNextCharacter(List.of(CharType.DOT))
+        }
+        return idents
+    }
+
+    private fn buildIdentifier() -> String {
+        checkForEmptyIdentifier()
+        val boundary = nearestCharType(List.of(CharType.DOT, CharType.EOI))
+        if (chars.positiveLookaheadBefore(boundary, List.of(CharType.LETTER, CharType.HYPHEN))) {
+            return alphanumericIdentifier()
+        }
+        return digits()
+    }
+
+    private fn numericIdentifier() -> Long {
+        checkForLeadingZeroes()
+        return attempt Long.parseLong(digits()) else e: NumberFormatException -> throw ParseException("Numeric identifier overflow")
+    }
+
+    private fn alphanumericIdentifier() -> String {
+        val sb = StringBuilder()
+        while (true) {
+            sb.append(consumeNextCharacter(List.of(CharType.DIGIT, CharType.LETTER, CharType.HYPHEN)))
+            if (!chars.positiveLookahead(List.of(CharType.DIGIT, CharType.LETTER, CharType.HYPHEN))) {
+                break
+            }
+        }
+        return sb.toString()
+    }
+
+    private fn digits() -> String {
+        val sb = StringBuilder()
+        while (true) {
+            sb.append(consumeNextCharacter(List.of(CharType.DIGIT)))
+            if (!chars.positiveLookahead(List.of(CharType.DIGIT))) {
+                break
+            }
+        }
+        return sb.toString()
+    }
+
+    private fn nearestCharType(types: List<CharType>) -> CharType {
+        for (chr in chars) {
+            for (type in types) {
+                if (type.isMatchedBy(chr)) {
+                    return type
+                }
+            }
+        }
+        return CharType.EOI
+    }
+
+    private fn checkForLeadingZeroes() {
+        val la1 = chars.lookahead(1)
+        val la2 = chars.lookahead(2)
+        if (la1 != null && la1 == '0' && CharType.DIGIT.isMatchedBy(la2)) {
+            throw ParseException("Numeric identifier MUST NOT contain leading zeroes")
+        }
+    }
+
+    private fn checkForEmptyIdentifier() {
+        val la = chars.lookahead(1)
+        if (CharType.DOT.isMatchedBy(la) || CharType.PLUS.isMatchedBy(la) || CharType.EOI.isMatchedBy(la)) {
+            throw ParseException(
+                "Identifiers MUST NOT be empty",
+                UnexpectedCharacterException(
+                    la,
+                    chars.currentOffset(),
+                    List.of(CharType.DIGIT, CharType.LETTER, CharType.HYPHEN)
+                )
+            )
+        }
+    }
+
+    private fn consumeNextCharacter(expected: List<CharType>) -> Character? =
+        attempt chars.consume(expected) else e: UnexpectedElementException -> throw UnexpectedCharacterException(e)
+
+    private fn ensureValidLookahead(expected: List<CharType>) {
+        if (!chars.positiveLookahead(expected)) {
+            throw UnexpectedCharacterException(chars.lookahead(1), chars.currentOffset(), expected)
+        }
+    }
+}
+
+private fn charactersOf(input: String?) -> List<Character> {
+    if (input == null || input.isEmpty()) {
+        throw IllegalArgumentException("Input string is NULL or empty")
+    }
+    val elements = ArrayList<Character>()
+    for (i in 0 until input.length()) {
+        elements.add(input.charAt(i))
+    }
+    return elements
+}
+
+// The type of a character, or null when none matches (ILLEGAL matches every other character).
+fn forCharacter(chr: Character?) -> CharType? {
+    for (type in CharType.values()) {
+        if (type.isMatchedBy(chr)) {
+            return type
+        }
+    }
+    return null
+}
+
+fn parseValidSemVer(version: String) -> Version = parseValidSemVer(version, true)
+
+fn parseValidSemVer(version: String, strictModeOn: Boolean) -> Version = VersionParser(version, strictModeOn).parseValidSemVer()
+
+fn parseVersionCore(versionCore: String) -> Version {
+    val core = VersionParser(versionCore).parseVersionCore()
+    return Version.of(core.major, core.minor, core.patch)
+}
+
+// parsePreRelease and parseBuild with arrays, as the original has them, are in VersionParserStatics.
+fn parsePreReleaseIds(preRelease: String) -> List<String> {
+    val parser = VersionParser(preRelease)
+    val result = parser.parsePreRelease()
+    parser.ensureValidLookahead(List.of(CharType.EOI))
+    return result
+}
+
+fn parseBuildIds(build: String) -> List<String> {
+    val parser = VersionParser(build)
+    val result = parser.parseBuild()
+    parser.ensureValidLookahead(List.of(CharType.EOI))
+    return result
+}

@@ -1,0 +1,16 @@
+package app
+
+import java.util.Collections
+import java.util.List
+
+fn first(r: Result<List<String?>?, String>) -> String = when (r) {
+    is Ok -> r.value?.get(0)?.trim() ?: "empty"
+    is Err -> r.error
+}
+
+fn main() {
+    println(first(Ok(null)))
+    println(first(Ok(Collections.singletonList(null))))
+    println(first(Ok(List.of(" A "))))
+    println(first(Err("failed")))
+}

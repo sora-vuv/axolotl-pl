@@ -1,0 +1,86 @@
+package app
+
+import java.util.Collections
+import java.util.List
+import java.util.Arrays
+import java.util.stream.Stream
+
+data class Line(val qty: Int, val cents: Long, val weight: Double)
+
+// The sum of known elements is made on primitives, so that no partial sum is boxed.
+fn pieces(lines: List<Line>) -> Int = lines |> map { it.qty } |> sum
+
+fn cents(lines: List<Line>) -> Long = lines |> filter { it.qty > 1 } |> map { it.cents } |> sum
+
+fn weight(lines: List<Line>) -> Double = lines |> map { it.weight } |> sum
+
+fn doubled(xs: List<Int>) -> Int = xs |> map { it * 2 } |> sum
+
+fn total(xs: List<Long>) -> Long = xs |> sum
+
+// Doubles are added one after the other, not with the compensation of DoubleStream.sum.
+fn tenths(n: Int) -> Double = Collections.nCopies(n, 0.1) |> sum
+
+fn mappedDoubles(xs: List<Double>) -> Double = xs |> map { it } |> sum
+
+fn defaults(xs: List<Int?>) -> Int = xs |> map { it ?: 0 } |> sum
+
+fn chained(xs: List<Int>) -> Int = xs |> map { it * 2 } |> map { it + 1 } |> sum
+
+fn chainedLongs(xs: List<Int>) -> Long = xs |> map { it * 2 } |> filter { it > 0 }
+    |> map { it * 1000000000L } |> sum
+
+fn chainedDoubles(xs: List<Int>) -> Double = xs |> map { it * 2 } |> map { it * 0.5 } |> sum
+
+fn objectMapper(xs: List<Int>) -> Int = xs |> map { it * 2 } |> map { it.intValue() + 1 } |> sum
+
+fn widening(xs: List<Int>) -> Double = xs |> map { it * 3L } |> map { it * 0.5 } |> sum
+
+fn traced(trace: StringBuilder, n: Int) -> Long {
+    trace.append(n)
+    return n
+}
+
+fn ordered(xs: List<Int>, trace: StringBuilder) -> Long = xs
+    |> filter { it > 0 }
+    |> map { traced(trace, it) }
+    |> sum
+
+fn tracedChain(xs: List<Int>, trace: StringBuilder) -> Long = xs
+    |> map { traced(trace, it) } |> map { it + 1L } |> sum
+
+fn main() {
+    val lines = List.of(Line(2, 150L, 0.5), Line(1, 900L, 0.25), Line(5, 150L, 1.0))
+    println(pieces(lines))
+    println(cents(lines))
+    println(weight(lines))
+    println(doubled(List.of(1, 2, 3)))
+    println(doubled(List.of()))
+    println(total(List.of(5000000000L, 5000000000L)))
+    println(tenths(10))
+    println(tenths(0))
+    println(weight(List.of()))
+    println(doubled(List.of(1073741824)))
+    println(mappedDoubles(List.of(1.0e16, 1.0, 1.0, -1.0e16)))
+    println(mappedDoubles(List.of(-0.0)))
+    println(mappedDoubles(List.of()))
+    // Adding the last two terms first loses the 1.0. Check both primitive paths and a boxed map.
+    val xs = List.of(1.0e16, -1.0e16, 1.0)
+    val amounts: Stream<Double> = xs.parallelStream()
+    println(amounts |> sum)
+    println(xs.parallelStream() |> map { it * 1.0 } |> sum)
+    println(xs.parallelStream() |> map { return it } |> sum)
+    println(defaults(Arrays.asList(1, null, 3)))
+    val trace = StringBuilder()
+    println(ordered(List.of(3, -1, 2, 1), trace))
+    println(trace.toString())
+    println(chained(List.of(1, 2, 3)))
+    println(chained(List.of()))
+    println(chainedLongs(List.of(1, 2, 3)))
+    println(chainedDoubles(List.of(1, 2, 3)))
+    println(objectMapper(List.of(1, 2, 3)))
+    println(widening(List.of(1, 2, 3)))
+    trace.setLength(0)
+    println(tracedChain(List.of(3, -1, 2, 1), trace))
+    println(trace.toString())
+}

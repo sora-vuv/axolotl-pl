@@ -1,0 +1,28 @@
+package app
+
+import java.io.BufferedReader
+import java.io.File
+import java.io.StringReader
+import java.nio.file.Path
+
+// The JDK documents these methods to return null for a missing setting, the end of the input, a missing file or
+// resource, a path without that part, or an exception made without a message, also in the default null mode.
+fn home() -> Int = System.getenv("AXL_SURELY_NOT_SET").length()
+
+fn firstLine(text: String) -> Int {
+    val r = BufferedReader(StringReader(text))
+    val line: String = attempt r.readLine() else e -> throw IllegalStateException(e)
+    return line.length()
+}
+
+fn parse(s: String) -> Result<Int, String> = attempt Integer.parseInt(s) else e -> e.getMessage()
+
+fn files(dir: File) {
+    for (f in dir.listFiles()) {
+        println(f)
+    }
+}
+
+fn name(p: Path) -> String = p.getFileName().toString()
+
+fn resource() -> String = Main.class.getResource("/x.txt").toString()

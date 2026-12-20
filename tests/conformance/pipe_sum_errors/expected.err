@@ -1,0 +1,1 @@
+AXL100 app/Main.axl:6:62: error: `sum` adds `Int`, `Long` or `Double` elements, and these are `BigDecimal`; for others, reduce the stream, as in `xs.stream().reduce(BigDecimal.ZERO, { a, b -> a.add(b) })`

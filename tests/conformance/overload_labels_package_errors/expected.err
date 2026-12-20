@@ -1,0 +1,2 @@
+AXL001 app/Main.axl:6:22: error: in the selected overload of `Fee`, the value here goes to `cents`, not to `tax`
+AXL001 app/Main.axl:7:23: error: in the selected overload of `reprice`, the value here goes to `cents`, not to `tax`

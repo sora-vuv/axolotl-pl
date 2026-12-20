@@ -1,0 +1,21 @@
+package app
+
+import core.Stock
+import core.Stock.Entry
+
+fn show(r: Result<Stock<String?, String>, String>) -> String = when (r) {
+    is Ok -> when (val stock = r.value) {
+        is Entry -> {
+            val label = stock.label?.trim() ?: "missing"
+            val note = if (stock.note != null) stock.note.trim() else "-"
+            stock.zone.trim() + " " + label + " " + note
+        }
+    }
+    is Err -> r.error
+}
+
+fn main() {
+    println(show(Ok(Entry<String, String?>(" A ", null, null))))
+    println(show(Ok(Entry<String, String?>(" B ", " rice ", " sale "))))
+    println(show(Err("no stock")))
+}

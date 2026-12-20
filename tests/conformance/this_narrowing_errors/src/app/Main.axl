@@ -1,0 +1,24 @@
+package app
+
+sealed interface Shape {
+    fn name() -> String = when (this) {
+        is Circle -> "circle " + side
+        is Square -> "square " + side
+    }
+
+    fn area() -> Double {
+        if (this is Circle) {
+            return side
+        }
+        return 0.0
+    }
+
+    fn outside() -> Double = radius
+}
+
+data class Circle(val radius: Double) : Shape
+data class Square(val side: Double) : Shape
+
+fn main() {
+    println(Circle(1.0).name())
+}

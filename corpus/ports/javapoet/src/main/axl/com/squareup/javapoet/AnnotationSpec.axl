@@ -1,0 +1,260 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.annotation.Annotation
+import java.lang.reflect.Array
+import java.lang.reflect.Method
+import java.util.ArrayList
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import java.util.Objects
+import javax.lang.model.element.AnnotationMirror
+import javax.lang.model.element.AnnotationValue
+import javax.lang.model.element.TypeElement
+import javax.lang.model.element.VariableElement
+import javax.lang.model.type.TypeMirror
+import javax.lang.model.util.SimpleAnnotationValueVisitor8
+import javax.lang.model.SourceVersion
+import fn com.squareup.javapoet.Util.characterLiteralWithoutSingleQuotes
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.immutableMultimap
+
+val VALUE: String = "value"
+
+fn get(annotation: Annotation) -> AnnotationSpec = get(annotation, false)
+
+fn get(annotation: Annotation, includeDefaultValues: Boolean) -> AnnotationSpec {
+    val builder = builder(annotation.annotationType())
+    val methods = ArrayList<Method>(List.of(annotation.annotationType().getDeclaredMethods()))
+    methods.sort({ a: Method, b: Method -> a.getName().compareTo(b.getName()) })
+    for (method in methods) {
+        val value = attempt method.invoke(annotation)!! else e -> throw RuntimeException("Reflecting " + annotation + " failed!", e)
+        if (!includeDefaultValues) {
+            if (Objects.deepEquals(value, method.getDefaultValue())) {
+                continue
+            }
+        }
+        if (value.getClass().isArray()) {
+            for (i in 0 until Array.getLength(value)) {
+                builder.addMemberForValue(method.getName(), Array.get(value, i)!!)
+            }
+            continue
+        }
+        if (value is Annotation) {
+            builder.addMember(method.getName(), "$L", get(value))
+            continue
+        }
+        builder.addMemberForValue(method.getName(), value)
+    }
+    return builder.build()
+}
+
+fn get(annotation: AnnotationMirror) -> AnnotationSpec {
+    val element = annotation.getAnnotationType().asElement()
+    if (element !is TypeElement) {
+        throw ClassCastException("not a type element: " + String.valueOf(element))
+    }
+    val builder = builder(ClassName.get(element))
+    val visitor = Visitor(builder)
+    val elementValues = annotation.getElementValues()
+    for (executableElement in elementValues.keySet()) {
+        val name = executableElement.getSimpleName().toString()
+        val value = elementValues.get(executableElement)!!
+        value.accept(visitor, name)
+    }
+    return builder.build()
+}
+
+/** Annotation value visitor adding members to the given builder instance. */
+private class Visitor(private val builder: Builder) : SimpleAnnotationValueVisitor8<Builder, String>(builder) {
+    fn defaultAction(o: Object, name: String) -> Builder = builder.addMemberForValue(name, o)
+
+    fn visitAnnotation(a: AnnotationMirror, name: String) -> Builder = builder.addMember(name, "$L", get(a))
+
+    fn visitEnumConstant(c: VariableElement, name: String) -> Builder =
+        builder.addMember(name, "$T.$L", c.asType(), c.getSimpleName())
+
+    fn visitType(t: TypeMirror, name: String) -> Builder = builder.addMember(name, "$T.class", t)
+
+    fn visitArray(values: List<AnnotationValue>, name: String) -> Builder {
+        for (value in values) {
+            value.accept(this, name)
+        }
+        return builder
+    }
+}
+
+fn builder(type: ClassName) -> Builder {
+    checkNotNull(type, "type == null")
+    return Builder(type)
+}
+
+fn builder(type: Class<*>) -> Builder {
+    checkNotNull(type, "clazz == null")
+    return builder(ClassName.get(type))
+}
+
+/** A generated annotation on a declaration. */
+class AnnotationSpec private constructor(val type: TypeName, val members: Map<String, List<CodeBlock>>) {
+    fn emit(codeWriter: CodeWriter, inline: Boolean) {
+        val whitespace = if (inline) "" else "\n"
+        val memberSeparator = if (inline) ", " else ",\n"
+        if (members.isEmpty()) {
+            // @Singleton
+            codeWriter.emit("@$T", type)
+        } else if (members.size() == 1 && members.containsKey("value")) {
+            // @Named("foo")
+            codeWriter.emit("@$T(", type)
+            emitAnnotationValues(codeWriter, whitespace, memberSeparator, members.get("value")!!)
+            codeWriter.emit(")")
+        } else {
+            // Inline:
+            //   @Column(name = "updated_at", nullable = false)
+            //
+            // Not inline:
+            //   @Column(
+            //       name = "updated_at",
+            //       nullable = false
+            //   )
+            codeWriter.emit("@$T(" + whitespace, type)
+            codeWriter.indent(2)
+            val i = members.entrySet().iterator()
+            while (i.hasNext()) {
+                val entry = i.next()
+                codeWriter.emit("$L = ", entry.getKey())
+                emitAnnotationValues(codeWriter, whitespace, memberSeparator, entry.getValue())
+                if (i.hasNext()) {
+                    codeWriter.emit(memberSeparator)
+                }
+            }
+            codeWriter.unindent(2)
+            codeWriter.emit(whitespace + ")")
+        }
+    }
+
+    private fn emitAnnotationValues(
+        codeWriter: CodeWriter,
+        whitespace: String,
+        memberSeparator: String,
+        values: List<CodeBlock>
+    ) {
+        if (values.size() == 1) {
+            codeWriter.indent(2)
+            codeWriter.emit(values.get(0))
+            codeWriter.unindent(2)
+            return
+        }
+
+        codeWriter.emit("{" + whitespace)
+        codeWriter.indent(2)
+        var first = true
+        for (codeBlock in values) {
+            if (!first) {
+                codeWriter.emit(memberSeparator)
+            }
+            codeWriter.emit(codeBlock)
+            first = false
+        }
+        codeWriter.unindent(2)
+        codeWriter.emit(whitespace + "}")
+    }
+
+    fn toBuilder() -> Builder {
+        val builder = Builder(type)
+        for (entry in members.entrySet()) {
+            builder.members.put(entry.getKey(), ArrayList<CodeBlock>(entry.getValue()))
+        }
+        return builder
+    }
+
+    fn equals(o: Object?) -> Boolean {
+        if (this === o) {
+            return true
+        }
+        if (o == null) {
+            return false
+        }
+        if (getClass() != o.getClass()) {
+            return false
+        }
+        return toString() == o.toString()
+    }
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val out = StringBuilder()
+        val codeWriter = CodeWriter(out)
+        codeWriter.emit("$L", this)
+        return out.toString()
+    }
+}
+
+class Builder(private val type: TypeName) {
+    val members: Map<String, List<CodeBlock>> = LinkedHashMap<String, List<CodeBlock>>()
+
+    fn addMember(name: String, format: String, vararg args: Object?) -> Builder =
+        addMember(name, CodeBlock.of(format, *args))
+
+    fn addMember(name: String, codeBlock: CodeBlock) -> Builder {
+        val values = members.computeIfAbsent(name, { k -> ArrayList<CodeBlock>() })
+        values.add(codeBlock)
+        return this
+    }
+
+    /**
+     * Delegates to {@link #addMember(String, String, Object...)}, with parameter {@code format}
+     * depending on the given {@code value} object. Falls back to {@code "$L"} literal format if
+     * the class of the given {@code value} object is not supported.
+     */
+    @SuppressWarnings("GetClassOnEnum")
+    fn addMemberForValue(memberName: String, value: Object) -> Builder {
+        checkNotNull(memberName, "memberName == null")
+        checkNotNull(value, "value == null, constant non-null value expected for %s", memberName)
+        checkArgument(SourceVersion.isName(memberName), "not a valid name: %s", memberName)
+        if (value is Class) {
+            return addMember(memberName, "$T.class", value)
+        }
+        if (value is Enum) {
+            return addMember(memberName, "$T.$L", value.getClass(), value.name())
+        }
+        if (value is String) {
+            return addMember(memberName, "$S", value)
+        }
+        if (value is Float) {
+            return addMember(memberName, "$Lf", value)
+        }
+        if (value is Long) {
+            return addMember(memberName, "$LL", value)
+        }
+        if (value is Character) {
+            return addMember(memberName, "'$L'", characterLiteralWithoutSingleQuotes(value))
+        }
+        return addMember(memberName, "$L", value)
+    }
+
+    fn build() -> AnnotationSpec {
+        for (name in members.keySet()) {
+            checkNotNull(name, "name == null")
+            checkArgument(SourceVersion.isName(name), "not a valid name: %s", name)
+        }
+        return AnnotationSpec(type, immutableMultimap(members))
+    }
+}
+

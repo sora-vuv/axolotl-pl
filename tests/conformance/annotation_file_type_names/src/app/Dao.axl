@@ -1,0 +1,19 @@
+package app
+
+// The annotation of the type the file is named after names other types of the file.
+data class Summary(val id: Long, val title: String)
+
+enum Level { LOW, HIGH }
+
+@Mapper(value = Summary.class, also = { Level.class })
+interface Dao {
+    fn summary() -> Summary = Summary(1L, "a")
+}
+
+class Impl : Dao
+
+fn main() {
+    val mapper = Dao.class.getAnnotation(Mapper.class)!!
+    println(mapper.value().getSimpleName())
+    println(Impl().summary())
+}

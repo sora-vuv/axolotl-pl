@@ -1,0 +1,2 @@
+AXL102 app/Main.axl:11:27: error: `s` may be null: it holds a value of a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:13:49: error: `s` may be null: it holds a value of a type argument written with `?`; use `?.`, `?:`, a null check or `!!`

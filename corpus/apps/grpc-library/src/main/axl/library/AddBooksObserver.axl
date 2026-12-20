@@ -1,0 +1,34 @@
+package library
+
+import io.grpc.Status
+import io.grpc.stub.StreamObserver
+import java.util.ArrayList
+import java.util.HashMap
+import library.proto.AddBooksSummary
+import library.proto.Book
+
+/** The server side of AddBooks: stores each book the client streams, answers with a summary at the end. */
+class AddBooksObserver(private val store: BookStore, private val response: StreamObserver<AddBooksSummary>) : StreamObserver<Book> {
+    private val ids = ArrayList<String>()
+    private val perGenre = HashMap<String, Int>()
+
+    fn onNext(book: Book) {
+        val stored = store.add(book)
+        ids.add(stored.getId())
+        perGenre.merge(stored.getGenre().name(), 1, Integer::sum)
+    }
+
+    fn onError(t: Throwable) {
+        println("AddBooks: client failed: " + Status.fromThrowable(t))
+    }
+
+    fn onCompleted() {
+        response.onNext(AddBooksSummary.newBuilder()
+            .setAdded(ids.size())
+            .addAllIds(ids)
+            .putAllPerGenre(perGenre)
+            .setFinished(now())
+            .build())
+        response.onCompleted()
+    }
+}

@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package library.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "library.proto";
+option java_outer_classname = "LibraryProto";
+
+enum Genre {
+  GENRE_UNSPECIFIED = 0;
+  FICTION = 1;
+  SCIENCE = 2;
+  HISTORY = 3;
+}
+
+message Author {
+  string name = 1;
+  optional int32 born = 2;
+}
+
+message Book {
+  // Nested message.
+  message Stock {
+    int32 copies = 1;
+    string shelf = 2;
+  }
+
+  string id = 1;
+  string isbn = 2;
+  string title = 3;
+  optional string subtitle = 4;
+  repeated Author authors = 5;
+  Genre genre = 6;
+  map<string, string> tags = 7;
+  Stock stock = 8;
+  google.protobuf.Timestamp added = 9;
+}
+
+message GetBookRequest {
+  oneof key {
+    string id = 1;
+    string isbn = 2;
+  }
+}
+
+message ListBooksRequest {
+  Genre genre = 1;          // GENRE_UNSPECIFIED lists every genre
+  optional int32 limit = 2;
+  int32 delay_millis = 3;   // pause between books, to try deadlines and cancellation
+}
+
+message AddBooksSummary {
+  int32 added = 1;
+  repeated string ids = 2;
+  map<string, int32> per_genre = 3;
+  google.protobuf.Timestamp finished = 4;
+}
+
+message LoanRequest {
+  message Borrow {
+    string book_id = 1;
+    string reader = 2;
+  }
+  message Return {
+    string book_id = 1;
+  }
+  oneof action {
+    Borrow borrow = 1;
+    Return return = 2;
+  }
+}
+
+message LoanEvent {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    BORROWED = 1;
+    RETURNED = 2;
+    REFUSED = 3;
+  }
+  string book_id = 1;
+  Kind kind = 2;
+  int32 copies_left = 3;
+  optional string reason = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+message PingRequest {
+  string token = 1;         // calls with the same token share the failure counter
+  int32 fail_first = 2;     // fail the first n calls of the token with UNAVAILABLE
+  int32 delay_millis = 3;   // answer after this delay
+}
+
+message PingReply {
+  int32 attempt = 1;
+  string client = 2;
+  optional int64 deadline_millis = 3;   // what the server saw of the caller's deadline
+}
+
+service Library {
+  rpc GetBook(GetBookRequest) returns (Book);
+  rpc ListBooks(ListBooksRequest) returns (stream Book);
+  rpc AddBooks(stream Book) returns (AddBooksSummary);
+  rpc Loans(stream LoanRequest) returns (stream LoanEvent);
+  rpc Ping(PingRequest) returns (PingReply);
+}

@@ -1,0 +1,85 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+
+// Java callers see `String... parts`; the body reads a List<String>.
+fn join(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+// `int...`: Java callers pass ints, and the body reads a List<Int>.
+fn sum(vararg xs: Int) -> Int {
+    var total = 0
+    for (x in xs) {
+        total += x
+    }
+    return total
+}
+
+// `@SafeVarargs`: a Java caller passing lists gets no unchecked warning.
+fn listOf<T>(vararg items: T) -> List<T> = items
+
+fn count(vararg names: String?) -> Long = names |> filter { it != null } |> count
+
+fn widths(vararg sizes: Long?) -> String = sizes.toString()
+
+// Java boxes an `Int` 2 as an Integer, which is no Long.
+fn widened() -> String = widths(2, null)
+
+// Java picks the overload without varargs first, as Axolotl's calls do.
+fn describe(name: String) -> String = "one " + name
+
+fn describe(vararg names: String) -> String = "many " + names.size()
+
+fn size(names: List<String>) -> String = "list of " + names.size()
+
+fn size(vararg names: String) -> String = "values " + names.size()
+
+private fn hidden(vararg names: String) -> Int = names.size()
+
+fn shown(vararg names: String) -> Int = hidden(*names)
+
+class Tags(val names: List<String>) {
+    constructor(vararg names: String) = this(names)
+
+    fn with(vararg more: String) -> Tags {
+        val all = ArrayList<String>(names)
+        all.addAll(more)
+        return Tags(all)
+    }
+}
+
+class Box<T>(val items: List<T>) {
+    constructor(vararg items: T) = this(items)
+
+    fn plus(vararg more: T) -> List<T> {
+        val all = ArrayList<T>(items)
+        all.addAll(more)
+        return all
+    }
+}
+
+interface Shout {
+    fn shout(vararg words: String) -> String
+
+    fn twice(vararg words: String) -> String = shout(*words) + shout(*words)
+}
+
+data class Prefix(val text: String) : Shout {
+    fn shout(vararg words: String) -> String = text + String.join(" ", words).toUpperCase()
+}
+
+enum Level : Shout {
+    LOW, HIGH;
+
+    fn shout(vararg words: String) -> String = name() + ":" + words.size()
+}
+
+// The elements of a List<String> are the values of `Object...`, not one array of strings.
+fn objects(vararg values: Object) -> Int = values.size()
+
+/**
+ * The lengths of the words, each with the number of words added.
+ *
+ * @param words the words, as many as there are
+ */
+fn lengths(vararg words: String) -> List<Int> = words |> map { w -> w.length() + words.size() }

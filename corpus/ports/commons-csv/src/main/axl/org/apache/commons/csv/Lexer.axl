@@ -1,0 +1,364 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.Closeable
+import java.nio.CharBuffer
+import java.util.Arrays
+import java.util.List
+import val org.apache.commons.csv.Constants.BACKSPACE
+import val org.apache.commons.csv.Constants.CR
+import val org.apache.commons.csv.Constants.CRLF
+import val org.apache.commons.csv.Constants.EOF
+import val org.apache.commons.csv.Constants.FF
+import val org.apache.commons.csv.Constants.LF
+import val org.apache.commons.csv.Constants.TAB
+import val org.apache.commons.csv.Constants.UNDEFINED
+import fn org.apache.commons.csv.Constants.toChar
+import org.apache.commons.csv.Token.Type
+
+private val CR_STRING = Character.toString(CR)
+private val LF_STRING = Character.toString(LF)
+
+private fn nullToDisabled(c: Character?) -> Int = if (c == null) UNDEFINED else c.charValue()
+
+// Lexical analyzer.
+class Lexer(private val format: CSVFormat, private val reader: ExtendedBufferedReader) : Closeable {
+    private val delimiter: CharArray = format.getDelimiterCharArray()
+    private val escape: Int = nullToDisabled(format.getEscapeCharacter())
+    private val quoteChar: Int = nullToDisabled(format.getQuoteCharacter())
+    private val commentStart: Int = nullToDisabled(format.getCommentMarker())
+    private val ignoreSurroundingSpaces: Boolean = format.getIgnoreSurroundingSpaces()
+    private val ignoreEmptyLines: Boolean = format.getIgnoreEmptyLines()
+    private val lenientEof: Boolean = format.getLenientEof()
+    private val trailingData: Boolean = format.getTrailingData()
+    private val delimiterBuf = CharArray(delimiter.length - 1)
+    private val escapeDelimiterBuf = CharArray(2 * delimiter.length - 1)
+    private var firstEol: String? = null
+    private var isLastTokenDelimiter = false
+
+    // Appends the next escaped character to the token's content.
+    private fn appendNextEscapedCharacterToToken(token: Token) {
+        if (isEscapeDelimiter()) {
+            token.content.append(delimiter)
+            token.isEscaped = true
+        } else {
+            val unescaped = readEscape()
+            if (unescaped == EOF) {
+                token.content.append(toChar(escape)).append(toChar(reader.getLastChar()))
+            } else {
+                token.content.append(toChar(unescaped))
+                token.isEscaped = true
+            }
+        }
+    }
+
+    // Closes resources.
+    fn close() {
+        reader.close()
+    }
+
+    // Returns the number of bytes read
+    fn getBytesRead() -> Long = reader.getBytesRead()
+
+    // Returns the current character position
+    fn getCharacterPosition() -> Long = reader.getPosition()
+
+    // Returns the current line number
+    fn getCurrentLineNumber() -> Long = reader.getLineNumber()
+
+    fn getFirstEol() -> String? = firstEol
+
+    fn isClosed() -> Boolean = reader.isClosed()
+
+    fn isCommentStart(ch: Int) -> Boolean = ch == commentStart
+
+    // Determine whether the next characters constitute a delimiter through ExtendedBufferedReader.peek(char[]).
+    fn isDelimiter(ch: Int) -> Boolean {
+        isLastTokenDelimiter = false
+        val delim = CharBuffer.wrap(delimiter)
+        if (ch != delim.get(0)) {
+            return false
+        }
+        if (delimiter.length == 1) {
+            isLastTokenDelimiter = true
+            return true
+        }
+        Arrays.fill(delimiterBuf, '\u0000')
+        reader.peek(delimiterBuf)
+        val buf = CharBuffer.wrap(delimiterBuf)
+        for (i in 0 until delimiterBuf.length) {
+            if (buf.get(i) != delim.get(i + 1)) {
+                return false
+            }
+        }
+        val count = reader.read(delimiterBuf, 0, delimiterBuf.length)
+        isLastTokenDelimiter = count != EOF
+        return isLastTokenDelimiter
+    }
+
+    // Tests if the given character is a delimiter character.
+    private fn isDelimiterChar(ch: Int) -> Boolean {
+        for (delimiterChar in delimiter) {
+            if (ch == delimiterChar) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // Tests if the given char is the end of the file.
+    fn isEndOfFile(ch: Int) -> Boolean = ch == EOF
+
+    // Tests if the given char is the escape character.
+    fn isEscape(ch: Int) -> Boolean = ch == escape
+
+    // Tests if the next characters constitute an escape delimiter through ExtendedBufferedReader.peek(char[]).
+    fn isEscapeDelimiter() -> Boolean {
+        Arrays.fill(escapeDelimiterBuf, '\u0000')
+        reader.peek(escapeDelimiterBuf)
+        val buf = CharBuffer.wrap(escapeDelimiterBuf)
+        val delim = CharBuffer.wrap(delimiter)
+        if (buf.get(0) != delim.get(0)) {
+            return false
+        }
+        for (i in 1 until delimiter.length) {
+            if (buf.get(2 * i) != delim.get(i) || buf.get(2 * i - 1) != escape) {
+                return false
+            }
+        }
+        val count = reader.read(escapeDelimiterBuf, 0, escapeDelimiterBuf.length)
+        return count != EOF
+    }
+
+    private fn isMetaChar(ch: Int) -> Boolean = ch == escape || ch == quoteChar || ch == commentStart
+
+    fn isQuoteChar(ch: Int) -> Boolean = ch == quoteChar
+
+    // Tests if the current character represents the start of a line: a CR, LF, or is at the start of the file.
+    fn isStartOfLine(ch: Int) -> Boolean = ch == LF || ch == CR || ch == UNDEFINED
+
+    // Returns the next token. A token corresponds to a term, a record change or an end-of-file indicator.
+    fn nextToken(token: Token) -> Token {
+        // Get the last read char (required for empty line detection)
+        var lastChar = reader.getLastChar()
+        // read the next char and set eol
+        var c = reader.read()
+        // Note: The following call will swallow LF if c == CR. But we don't need to know if the last char was CR or LF
+        // - they are equivalent here.
+        var eol = readEndOfLine(c)
+        // empty line detection: eol AND (last char was EOL or beginning)
+        if (ignoreEmptyLines) {
+            while (eol && isStartOfLine(lastChar)) {
+                // Go on char ahead ...
+                lastChar = c
+                c = reader.read()
+                eol = readEndOfLine(c)
+                // reached the end of the file without any content (empty line at the end)
+                if (isEndOfFile(c)) {
+                    token.type = Type.EOF
+                    // don't set token.isReady here because no content
+                    return token
+                }
+            }
+        }
+        // Did we reach EOF during the last iteration already? EOF
+        if (isEndOfFile(lastChar) || (!isLastTokenDelimiter && isEndOfFile(c))) {
+            token.type = Type.EOF
+            // don't set token.isReady here because no content
+            return token
+        }
+        if (isStartOfLine(lastChar) && isCommentStart(c)) {
+            val line = reader.readLine()
+            if (line == null) {
+                token.type = Type.EOF
+                // don't set token.isReady here because no content
+                return token
+            }
+            val comment = line.trim()
+            token.content.append(comment)
+            token.type = Type.COMMENT
+            return token
+        }
+        // Important: make sure a new char gets consumed in each iteration
+        while (token.type == Type.INVALID) {
+            // ignore whitespaces at beginning of a token
+            var foundDelimiter = false
+            if (ignoreSurroundingSpaces) {
+                while (Character.isWhitespace(toChar(c)) && !eol) {
+                    if (isDelimiter(c)) {
+                        foundDelimiter = true
+                        break
+                    }
+                    c = reader.read()
+                    eol = readEndOfLine(c)
+                }
+            }
+            // ok, start of token reached: encapsulated, or token
+            if (foundDelimiter || isDelimiter(c)) {
+                // empty token return TOKEN("")
+                token.type = Type.TOKEN
+            } else if (eol) {
+                // empty token return EORECORD("")
+                // noop: token.content.append("");
+                token.type = Type.EORECORD
+            } else if (isQuoteChar(c)) {
+                // consume encapsulated token
+                parseEncapsulatedToken(token)
+            } else if (isEndOfFile(c)) {
+                // end of file return EOF()
+                // noop: token.content.append("");
+                token.type = Type.EOF
+                token.isReady = true // there is data at EOF
+            } else {
+                // next token must be a simple token
+                // add removed blanks when not ignoring whitespace chars...
+                parseSimpleToken(token, c)
+            }
+        }
+        return token
+    }
+
+    // Parses an encapsulated token.
+    private fn parseEncapsulatedToken(token: Token) -> Token {
+        token.isQuoted = true
+        // Save current line number in case needed for IOE
+        val startLineNumber = getCurrentLineNumber()
+        while (true) {
+            var c = reader.read()
+            if (isQuoteChar(c)) {
+                if (isQuoteChar(reader.peek())) {
+                    // double or escaped encapsulator -> add single encapsulator to token
+                    c = reader.read()
+                    token.content.append(toChar(c))
+                } else {
+                    // token finish mark (encapsulator) reached: ignore whitespace till delimiter
+                    while (true) {
+                        c = reader.read()
+                        if (isDelimiter(c)) {
+                            token.type = Type.TOKEN
+                            return token
+                        }
+                        if (isEndOfFile(c)) {
+                            token.type = Type.EOF
+                            token.isReady = true // There is data at EOF
+                            return token
+                        }
+                        if (readEndOfLine(c)) {
+                            token.type = Type.EORECORD
+                            return token
+                        }
+                        if (trailingData) {
+                            token.content.append(toChar(c))
+                        } else if (!Character.isWhitespace(toChar(c))) {
+                            // error invalid char between token and next delimiter
+                            throw Checked.sneaky(CSVException(
+                                "Invalid character between encapsulated token and delimiter at line: %,d, position: %,d",
+                                List.of(getCurrentLineNumber(), getCharacterPosition())))
+                        }
+                    }
+                }
+            } else if (isEscape(c)) {
+                appendNextEscapedCharacterToToken(token)
+            } else if (isEndOfFile(c)) {
+                if (lenientEof) {
+                    token.type = Type.EOF
+                    token.isReady = true // There is data at EOF
+                    return token
+                }
+                // error condition (end of file before end of token)
+                throw Checked.sneaky(CSVException("(startline %,d) EOF reached before encapsulated token finished",
+                    List.of(startLineNumber)))
+            } else {
+                // consume character
+                token.content.append(toChar(c))
+            }
+        }
+    }
+
+    // Parses a simple token.
+    private fn parseSimpleToken(token: Token, ch: Int) -> Token {
+        // Faster to use while(true)+break than while(token.type == INVALID)
+        var cur = ch
+        while (true) {
+            if (readEndOfLine(cur)) {
+                token.type = Type.EORECORD
+                break
+            }
+            if (isEndOfFile(cur)) {
+                token.type = Type.EOF
+                token.isReady = true // There is data at EOF
+                break
+            }
+            if (isDelimiter(cur)) {
+                token.type = Type.TOKEN
+                break
+            }
+            // continue
+            if (isEscape(cur)) {
+                appendNextEscapedCharacterToToken(token)
+            } else {
+                token.content.append(toChar(cur))
+            }
+            cur = reader.read() // continue
+        }
+        if (ignoreSurroundingSpaces) {
+            trimTrailingSpaces(token.content)
+        }
+        return token
+    }
+
+    // Greedily accepts \n, \r and \r\n. This checker consumes silently the second control-character...
+    fn readEndOfLine(ch: Int) -> Boolean {
+        // check if we have \r\n...
+        var cur = ch
+        if (cur == CR && reader.peek() == LF) {
+            // note: does not change ch outside of this method!
+            cur = reader.read()
+            // Save the EOL state
+            if (firstEol == null) {
+                firstEol = CRLF
+            }
+        }
+        // save EOL state here.
+        if (firstEol == null) {
+            if (cur == LF) {
+                firstEol = LF_STRING
+            } else if (cur == CR) {
+                firstEol = CR_STRING
+            }
+        }
+        return cur == LF || cur == CR
+    }
+
+    // Handle an escape sequence. The current character must be the escape character.
+    fn readEscape() -> Int {
+        // the escape char has just been read (normally a backslash)
+        val ch: Int = reader.read()
+        when (ch) {
+            'r' -> return CR
+            'n' -> return LF
+            't' -> return TAB
+            'b' -> return BACKSPACE
+            'f' -> return FF
+            CR, LF, FF, TAB, BACKSPACE -> return ch // TODO is this correct?
+            EOF -> throw Checked.sneaky(CSVException("EOF while processing escape sequence", List.of()))
+            else -> {
+                if (isMetaChar(ch) || isDelimiterChar(ch)) {
+                    return ch
+                }
+                // indicate unexpected char - available from in.getLastChar()
+                return EOF
+            }
+        }
+    }
+
+    fn trimTrailingSpaces(buffer: StringBuilder) {
+        var length = buffer.length()
+        while (length > 0 && Character.isWhitespace(buffer.charAt(length - 1))) {
+            length -= 1
+        }
+        if (length != buffer.length()) {
+            buffer.setLength(length)
+        }
+    }
+}

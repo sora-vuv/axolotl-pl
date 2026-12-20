@@ -1,0 +1,3 @@
+package app
+
+fn label(s: Square) -> String = "square " + s.side()

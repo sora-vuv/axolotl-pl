@@ -1,0 +1,26 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.function.Supplier
+
+fn source() -> Supplier<List<String?>?> = { -> ArrayList<String?>() }
+fn absent() -> Supplier<List<String?>?> = { -> null }
+fn nested() -> Supplier<List<List<String?>?>?> = { -> ArrayList<List<String?>?>() }
+
+fn main() {
+    val values = source().get()!!
+    values.add(null)
+    values.add("kept")
+    println(values.size())
+    println(values.getFirst()?.length() ?: 0)
+    println(values.getLast()?.length() ?: 0)
+    println(source().get()!!.add(null))
+    val outer = nested().get()!!
+    outer.add(values)
+    outer.add(null)
+    println(outer.getFirst()!!.getLast()?.length() ?: 0)
+    println(outer.getLast()?.size() ?: -1)
+    val failed = attempt absent().get()!! else "missing"
+    println(failed is Err)
+}

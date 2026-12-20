@@ -1,0 +1,19 @@
+package app
+
+import java.util.concurrent.Callable
+
+fn yes(b: Boolean) -> String = if (b) "yes" else "no"
+
+// The result type of a generic function of another source set names the function's type variable, which the test does not know.
+fn main() {
+    val outcome = Retry.run({ -> "done" })
+    println(yes(outcome is Outcome.Success))
+    println(outcome.attempts())
+    val other = Retry.failing({ -> 3 })
+    println(yes(other is Outcome.Success) + " " + yes(other is Outcome.GaveUp))
+    if (outcome is Outcome.Success) {
+        println(outcome.history)
+    }
+    val boxed: Outcome<String> = Retry.run({ -> "typed" })
+    println(yes(boxed is Outcome.Success))
+}

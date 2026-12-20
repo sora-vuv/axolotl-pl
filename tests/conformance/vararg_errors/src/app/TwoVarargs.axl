@@ -1,0 +1,3 @@
+package app
+
+fn pairs(vararg keys: String, vararg values: Int) -> Int = keys.size() + values.size()

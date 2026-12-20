@@ -1,0 +1,922 @@
+package org.axl.compiler.parse
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+import java.util.Set
+import org.antlr.v4.runtime.ParserRuleContext
+import org.antlr.v4.runtime.Token
+import org.antlr.v4.runtime.tree.TerminalNode
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.Decl.Annotation
+import org.axl.compiler.ast.Decl.AnnotationArg
+import org.axl.compiler.ast.Decl.ClassDecl
+import org.axl.compiler.ast.Decl.DataClass
+import org.axl.compiler.ast.Decl.EnumDecl
+import org.axl.compiler.ast.Decl.Function
+import org.axl.compiler.ast.Decl.Interface
+import org.axl.compiler.ast.Decl.Property
+import org.axl.compiler.ast.Decl.Value
+import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.Expr.Arm
+import org.axl.compiler.ast.Expr.Attempt
+import org.axl.compiler.ast.Expr.Binary
+import org.axl.compiler.ast.Expr.Call
+import org.axl.compiler.ast.Expr.Cond
+import org.axl.compiler.ast.Expr.Conditional
+import org.axl.compiler.ast.Expr.Elvis
+import org.axl.compiler.ast.Expr.GenericNew
+import org.axl.compiler.ast.Expr.Is
+import org.axl.compiler.ast.Expr.Lambda
+import org.axl.compiler.ast.Expr.Literal
+import org.axl.compiler.ast.Expr.ClassLiteral
+import org.axl.compiler.ast.Expr.Member
+import org.axl.compiler.ast.Expr.MethodRef
+import org.axl.compiler.ast.Expr.Name
+import org.axl.compiler.ast.Expr.NotNull
+import org.axl.compiler.ast.Expr.Param
+import org.axl.compiler.ast.Expr.Paren
+import org.axl.compiler.ast.Expr.Pipe
+import org.axl.compiler.ast.Expr.Stage
+import org.axl.compiler.ast.Expr.Throw
+import org.axl.compiler.ast.Expr.Try
+import org.axl.compiler.ast.Expr.Unary
+import org.axl.compiler.ast.Expr.When
+import org.axl.compiler.ast.Import
+import org.axl.compiler.ast.Pos
+import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.ast.Stmt
+import org.axl.compiler.ast.Stmt.Assign
+import org.axl.compiler.ast.Stmt.Block
+import org.axl.compiler.ast.Stmt.ExprStmt
+import org.axl.compiler.ast.Stmt.For
+import org.axl.compiler.ast.Stmt.If
+import org.axl.compiler.ast.Stmt.Local
+import org.axl.compiler.ast.Stmt.Return
+import org.axl.compiler.ast.Stmt.While
+import org.axl.compiler.ast.TypeRef
+import org.axl.compiler.parse.AxolotlParser.AdditiveContext
+import org.axl.compiler.parse.AxolotlParser.ArgumentLabelContext
+import org.axl.compiler.parse.AxolotlParser.ArgumentsContext
+import org.axl.compiler.parse.AxolotlParser.AssignOpContext
+import org.axl.compiler.parse.AxolotlParser.AssignStatementContext
+import org.axl.compiler.parse.AxolotlParser.AnnotationArgContext
+import org.axl.compiler.parse.AxolotlParser.AnnotationContext
+import org.axl.compiler.parse.AxolotlParser.AnnotationValueContext
+import org.axl.compiler.parse.AxolotlParser.AttemptExitContext
+import org.axl.compiler.parse.AxolotlParser.AttemptExitStatementContext
+import org.axl.compiler.parse.AxolotlParser.AttemptExpressionContext
+import org.axl.compiler.parse.AxolotlParser.BlockContext
+import org.axl.compiler.parse.AxolotlParser.BreakStatementContext
+import org.axl.compiler.parse.AxolotlParser.CallSuffixContext
+import org.axl.compiler.parse.AxolotlParser.ClassDeclContext
+import org.axl.compiler.parse.AxolotlParser.ClassMemberContext
+import org.axl.compiler.parse.AxolotlParser.ClassParamContext
+import org.axl.compiler.parse.AxolotlParser.ComparisonContext
+import org.axl.compiler.parse.AxolotlParser.CompilationUnitContext
+import org.axl.compiler.parse.AxolotlParser.ConjunctionContext
+import org.axl.compiler.parse.AxolotlParser.ConstructorDeclContext
+import org.axl.compiler.parse.AxolotlParser.ConstructorMemberContext
+import org.axl.compiler.parse.AxolotlParser.ContinueStatementContext
+import org.axl.compiler.parse.AxolotlParser.CountStatementContext
+import org.axl.compiler.parse.AxolotlParser.DataClassDeclContext
+import org.axl.compiler.parse.AxolotlParser.DisjunctionContext
+import org.axl.compiler.parse.AxolotlParser.ElvisContext
+import org.axl.compiler.parse.AxolotlParser.EmptyStatementContext
+import org.axl.compiler.parse.AxolotlParser.EnumDeclContext
+import org.axl.compiler.parse.AxolotlParser.EqualityContext
+import org.axl.compiler.parse.AxolotlParser.ExpressionContext
+import org.axl.compiler.parse.AxolotlParser.ExpressionStatementContext
+import org.axl.compiler.parse.AxolotlParser.FieldContext
+import org.axl.compiler.parse.AxolotlParser.ForStatementContext
+import org.axl.compiler.parse.AxolotlParser.FunctionBodyContext
+import org.axl.compiler.parse.AxolotlParser.FunctionDeclContext
+import org.axl.compiler.parse.AxolotlParser.GenericConstructorContext
+import org.axl.compiler.parse.AxolotlParser.HandlerParamContext
+import org.axl.compiler.parse.AxolotlParser.IdentifierContext
+import org.axl.compiler.parse.AxolotlParser.IfBranchContext
+import org.axl.compiler.parse.AxolotlParser.IfPrimaryContext
+import org.axl.compiler.parse.AxolotlParser.IfStatementContext
+import org.axl.compiler.parse.AxolotlParser.IfStatementAltContext
+import org.axl.compiler.parse.AxolotlParser.ImportDeclContext
+import org.axl.compiler.parse.AxolotlParser.InterfaceDeclContext
+import org.axl.compiler.parse.AxolotlParser.InterfaceMethodContext
+import org.axl.compiler.parse.AxolotlParser.IsCheckContext
+import org.axl.compiler.parse.AxolotlParser.LambdaContext
+import org.axl.compiler.parse.AxolotlParser.LateMemberContext
+import org.axl.compiler.parse.AxolotlParser.LambdaParamContext
+import org.axl.compiler.parse.AxolotlParser.LambdaPrimaryContext
+import org.axl.compiler.parse.AxolotlParser.LiteralPrimaryContext
+import org.axl.compiler.parse.AxolotlParser.ClassSuffixContext
+import org.axl.compiler.parse.AxolotlParser.MemberSuffixContext
+import org.axl.compiler.parse.AxolotlParser.MethodMemberContext
+import org.axl.compiler.parse.AxolotlParser.MethodRefSuffixContext
+import org.axl.compiler.parse.AxolotlParser.MultiplicativeContext
+import org.axl.compiler.parse.AxolotlParser.NamePrimaryContext
+import org.axl.compiler.parse.AxolotlParser.NotNullSuffixContext
+import org.axl.compiler.parse.AxolotlParser.ParamContext
+import org.axl.compiler.parse.AxolotlParser.ParenPrimaryContext
+import org.axl.compiler.parse.AxolotlParser.PipeStageContext
+import org.axl.compiler.parse.AxolotlParser.PostfixAltContext
+import org.axl.compiler.parse.AxolotlParser.PostfixExpressionContext
+import org.axl.compiler.parse.AxolotlParser.PostfixSuffixContext
+import org.axl.compiler.parse.AxolotlParser.PrefixExpressionContext
+import org.axl.compiler.parse.AxolotlParser.PrimaryContext
+import org.axl.compiler.parse.AxolotlParser.PropertyMemberContext
+import org.axl.compiler.parse.AxolotlParser.QualifiedNameContext
+import org.axl.compiler.parse.AxolotlParser.ReturnStatementContext
+import org.axl.compiler.parse.AxolotlParser.StatementContext
+import org.axl.compiler.parse.AxolotlParser.ThrowExpressionContext
+import org.axl.compiler.parse.AxolotlParser.TopLevelContext
+import org.axl.compiler.parse.AxolotlParser.TryExpressionContext
+import org.axl.compiler.parse.AxolotlParser.TypeArgContext
+import org.axl.compiler.parse.AxolotlParser.TypeContext
+import org.axl.compiler.parse.AxolotlParser.TypeParamsContext
+import org.axl.compiler.parse.AxolotlParser.UseStatementContext
+import org.axl.compiler.parse.AxolotlParser.UnaryExpressionContext
+import org.axl.compiler.parse.AxolotlParser.ValDeclContext
+import org.axl.compiler.parse.AxolotlParser.ValStatementContext
+import org.axl.compiler.parse.AxolotlParser.VarStatementContext
+import org.axl.compiler.parse.AxolotlParser.WhenArmContext
+import org.axl.compiler.parse.AxolotlParser.WhenConditionContext
+import org.axl.compiler.parse.AxolotlParser.WhenExpressionContext
+import org.axl.compiler.parse.AxolotlParser.WhenPrimaryContext
+import org.axl.compiler.parse.AxolotlParser.WhileStatementContext
+
+/* Turns an ANTLR parse tree without syntax errors into the AST. */
+
+/**
+ * docs: the text of each doc comment by the position of the token after it. The tree comes from a parse without errors,
+ * so every rule has its last token (`stop`) and children, and every token its text.
+ */
+fn build(path: String, className: String, ctx: CompilationUnitContext, docs: Map<Pos, String>) -> SourceFile {
+    val packageDecl = ctx.packageDecl()
+    val packagePos: Pos? = if (packageDecl == null) null else pos(packageDecl.start)
+    val packageName: String? = if (packageDecl == null) null else packageDecl.qualifiedName().getText()
+    val imports = ArrayList<Import>()
+    for (imp in ctx.importDecl()) {
+        imports.add(Import(pos(imp.start), importKind(imp), imp.qualifiedName().getText()))
+    }
+    val decls = ArrayList<Decl>()
+    for (top in ctx.topLevel()) {
+        val decl = buildTopLevel(top)
+        if (decl != null) {
+            decls.add(decl)
+        }
+    }
+    return SourceFile(path, className, packagePos, packageName, imports, decls, docs)
+}
+
+fn pos(token: Token) -> Pos = Pos(token.getLine(), token.getCharPositionInLine() + 1)
+
+private fn importKind(imp: ImportDeclContext) -> Import.Kind {
+    val kind = imp.kind
+    if (kind == null) {
+        return Import.Kind.TYPE
+    }
+    return if (kind.getType() == AxolotlLexer.FN) Import.Kind.FN else Import.Kind.VAL
+}
+
+private fn buildTopLevel(top: TopLevelContext) -> Decl? {
+    val function = top.functionDecl()
+    if (function != null) {
+        return buildFunction(function)
+    }
+    val data = top.dataClassDecl()
+    if (data != null) {
+        return DataClass(pos(data.start), pos(data.identifier().start), data.PRIVATE() != null,
+            nameOf(data.identifier()), buildFields(data.field()), buildTypes(data.type()), buildAnnotations(data.annotation()),
+            buildTypeParams(data.typeParams()), data.functionDecl() |> map { f -> buildFunction(f) }, buildInit(data),
+            data.constructorDecl() |> map { k -> buildConstructor(k) })
+    }
+    val enumeration = top.enumDecl()
+    if (enumeration != null) {
+        return buildEnum(enumeration)
+    }
+    val classDecl = top.classDecl()
+    if (classDecl != null) {
+        return buildClass(classDecl)
+    }
+    val iface = top.interfaceDecl()
+    if (iface != null) {
+        return Interface(pos(iface.start), pos(iface.identifier().start), iface.PRIVATE() != null,
+            nameOf(iface.identifier()), iface.SEALED() != null, buildFields(iface.field()),
+            iface.interfaceMethod() |> map { m -> buildSignature(m) }, buildTypes(iface.type()), buildAnnotations(iface.annotation()),
+            buildTypeParams(iface.typeParams()))
+    }
+    val value = top.valDecl()
+    if (value != null) {
+        return Value(pos(value.start), pos(value.identifier().start), value.PRIVATE() != null,
+            nameOf(value.identifier()), typeOrNull(value.type()), buildExpr(value.expression()), buildAnnotations(value.annotation()))
+    }
+    return null
+}
+
+/** The one `init` block of a data class, which becomes its one compact constructor. */
+private fn buildInit(data: DataClassDeclContext) -> Stmt.Block? {
+    val blocks = data.initBlock()
+    if (blocks.size() > 1) {
+        throw Rejected(pos(blocks.get(1).start), "a data class has one `init` block, which runs before its fields are set; " +
+            "put the checks together in the first")
+    }
+    return if (blocks.isEmpty()) null else buildBlock(blocks.getFirst().block())
+}
+
+private fn buildEnum(enumeration: EnumDeclContext) -> Decl.EnumDecl {
+    val constants = enumeration.enumConstant() |> map { c -> nameOf(c.identifier()) }
+    val arguments = enumeration.enumConstant() |> map { c -> unlabeled(c.arguments(), "the values of an enum constant") }
+    return EnumDecl(pos(enumeration.start), pos(enumeration.identifier().start), enumeration.PRIVATE() != null,
+        nameOf(enumeration.identifier()), constants, buildAnnotations(enumeration.annotation()), buildFields(enumeration.field()),
+        arguments, buildTypes(enumeration.type()), enumeration.functionDecl() |> map { f -> buildFunction(f) },
+        enumeration.enumConstant() |> map { c -> pos(c.start) })
+}
+
+private fn buildClass(ctx: ClassDeclContext) -> Decl.ClassDecl {
+    val parameters = ArrayList<Property>()
+    for (p in ctx.classParam()) {
+        parameters.add(Property(pos(p.start), pos(p.identifier().start), p.PRIVATE() != null, nameOf(p.identifier()),
+            buildType(p.type()), null, p.VAR() != null, buildAnnotations(p.annotation()), false))
+    }
+    val properties = ArrayList<Property>()
+    val methods = ArrayList<Decl.Function>()
+    val constructors = ArrayList<Decl.Constructor>()
+    for (member in ctx.classMember()) {
+        if (member is ConstructorMemberContext) {
+            constructors.add(buildConstructor(member.constructorDecl()))
+        } else if (member is PropertyMemberContext) {
+            properties.add(Property(pos(member.start), pos(member.identifier().start), member.PRIVATE() != null,
+                nameOf(member.identifier()), typeOrNull(member.type()), buildExpr(member.expression()), member.VAR() != null,
+                buildAnnotations(member.annotation()), false))
+        } else if (member is LateMemberContext) {
+            properties.add(buildLate(member))
+        } else if (member is MethodMemberContext) {
+            methods.add(buildFunction(member.functionDecl()))
+        } else {
+            throw IllegalStateException("unknown member " + member.getClass())
+        }
+    }
+    val superArgs: List<Expr>? = if (hasSuperArgs(ctx)) unlabeled(ctx.arguments(), "the arguments of the class a class extends") else null
+    val primary = ctx.primaryConstructor()
+    return ClassDecl(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
+        parameters, properties, methods, buildTypes(ctx.type()), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+        superArgs, constructors, if (primary == null) null else pos(primary.IDENTIFIER().getSymbol()),
+        primary != null && primary.PRIVATE() != null,
+        if (primary == null) List.of() else buildAnnotations(primary.annotation()))
+}
+
+/**
+ * `late var spec: CommandSpec`: a Java field without a value, which a framework sets by reflection after the object is
+ * made. A `val` is a final field, which only the constructor sets; a primitive is 0 or false from the start, which
+ * would read as a value; a nullable type needs no `late`, since `null` already says that nothing is there.
+ */
+private fn buildLate(ctx: LateMemberContext) -> Property {
+    val name = nameOf(ctx.identifier())
+    val written = ctx.type()
+    val example = "`late var " + name + ": " + (if (written == null) "Type" else written.getText().replace("?", "")) + "`"
+    if (ctx.VAL() != null) {
+        throw Rejected(pos(ctx.VAL().getSymbol()), "a late property is a `var`, which a framework sets after the object is made; " +
+            "a `val` is set only by the constructor: " + example)
+    }
+    if (written == null) {
+        throw Rejected(pos(ctx.identifier().start), "a late property needs its type, since it has no value to tell it: " + example)
+    }
+    val type = buildType(written)
+    if (ctx.expression() != null) {
+        throw Rejected(pos(ctx.expression().start), "a late property has no value until something sets it; with a value, " +
+            "leave out `late`: `var " + name + ": " + written.getText() + " = ...`")
+    }
+    if (type.nullable) {
+        throw Rejected(pos(written.start), "a late property is not nullable: reading it before it is set fails; a property " +
+            "that may stay empty is `var " + name + ": " + written.getText() + " = null`")
+    }
+    if (LATE_PRIMITIVES.contains(type.name)) {
+        throw Rejected(pos(written.start), "a late property needs a class type: `" + type.name + "` is 0 or false before it " +
+            "is set, which reads as a value; give it one: `var " + name + ": " + type.name + " = ...`")
+    }
+    return Property(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, name, type, null, true,
+        buildAnnotations(ctx.annotation()), true)
+}
+
+private val LATE_PRIMITIVES: Set<String> = Set.of("Int", "Long", "Boolean", "Double", "Float")
+
+/** `constructor(a: String) = this(a, 0)`: only a call of `this`, which Java makes the first statement of the constructor. */
+private fn buildConstructor(ctx: ConstructorDeclContext) -> Decl.Constructor {
+    val value = ctx.functionBody().expression()
+    if (value == null) {
+        throw Rejected(pos(ctx.functionBody().start), "a constructor has no body: it passes its values on to the class's " +
+            "parameters, as in `constructor(name: String) = this(name, 0)`")
+    }
+    val call = buildExpr(value)
+    if (call !is Expr.Call || call.target != null || call.name != "this") {
+        throw Rejected(pos(value.start), "a constructor passes its values on to the class's parameters with `this(...)`, " +
+            "as in `constructor(name: String) = this(name, 0)`")
+    }
+    if (call.spread) {
+        throw Rejected(call.args.getLast().pos, "`this(...)` passes values to the class's parameters, which take a list " +
+            "itself, not its elements with `*`")
+    }
+    val label = call.labels |> filter { l -> l != null } |> first
+    if (label != null) {
+        throw Rejected(label.pos, "`this(...)` passes its values to the class's parameters in their order and takes no " +
+            "labels; leave out `" + label.name + " =`")
+    }
+    return Decl.Constructor(pos(ctx.start), pos(ctx.IDENTIFIER().getSymbol()), ctx.PRIVATE() != null, buildParams(ctx.param()),
+        call.args, call.pos, buildAnnotations(ctx.annotation()), hasVararg(ctx.param()))
+}
+
+/** `: Thread(name)` or `: Thread()`: a `(` after the colon, as the class parameters' `(` comes before it. */
+private fn hasSuperArgs(ctx: ClassDeclContext) -> Boolean {
+    val colon = ctx.COLON()
+    if (colon == null) {
+        return false
+    }
+    return ctx.LPAREN() |> anyMatch { paren -> paren.getSymbol().getTokenIndex() > colon.getSymbol().getTokenIndex() }
+}
+
+private fn buildFields(contexts: List<FieldContext>) -> List<Expr.Param> =
+    contexts |> map { f -> Param(pos(f.start), nameOf(f.identifier()), buildType(f.type()), buildAnnotations(f.annotation())) }
+
+private fn buildTypes(contexts: List<TypeContext>) -> List<TypeRef> = contexts |> map { t -> buildType(t) }
+
+private fn buildFunction(ctx: FunctionDeclContext) -> Decl.Function {
+    val params = buildParams(ctx.param())
+    val body = ctx.functionBody()
+    val bodyExpr = body.expression()
+    val bodyBlock = body.block()
+    val exprBody: Expr? = if (bodyExpr == null) null else buildExpr(bodyExpr)
+    val block: Stmt.Block? = if (bodyBlock == null) null else buildBlock(bodyBlock)
+    return Function(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
+        params, typeOrNull(ctx.type()), exprBody, block, buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+        hasVararg(ctx.param()))
+}
+
+private fn buildTypeParams(ctx: TypeParamsContext?) -> List<Decl.TypeParam> {
+    if (ctx == null) {
+        return List.of()
+    }
+    return ctx.typeParam() |> map { p -> Decl.TypeParam(pos(p.start), nameOf(p.identifier()), typeOrNull(p.type())) }
+}
+
+/** A method of an interface: a function without a body, which each implementation writes, or a default method with one. */
+private fn buildSignature(ctx: InterfaceMethodContext) -> Decl.Function {
+    val body = ctx.functionBody()
+    val bodyExpr = body?.expression()
+    val bodyBlock = body?.block()
+    return Function(pos(ctx.start), pos(ctx.identifier().start), ctx.PRIVATE() != null, nameOf(ctx.identifier()),
+        buildParams(ctx.param()), typeOrNull(ctx.type()), if (bodyExpr == null) null else buildExpr(bodyExpr),
+        if (bodyBlock == null) null else buildBlock(bodyBlock), buildAnnotations(ctx.annotation()), buildTypeParams(ctx.typeParams()),
+        hasVararg(ctx.param()))
+}
+
+/** A `vararg` parameter's type is the list its body reads. */
+private fn buildParams(contexts: List<ParamContext>) -> List<Expr.Param> {
+    val params = ArrayList<Expr.Param>()
+    for (p in contexts) {
+        val written = buildType(p.type())
+        val type = if (p.IDENTIFIER() == null) written else TypeRef(written.pos, "java.util.List", List.of(written), false, List.of())
+        params.add(Param(pos(p.start), nameOf(p.identifier()), type, buildAnnotations(p.annotation())))
+    }
+    return params
+}
+
+/** Whether the last parameter is `vararg`, which only the last can be, as in Java. */
+private fn hasVararg(contexts: List<ParamContext>) -> Boolean {
+    val marked = contexts |> filter { p -> p.IDENTIFIER() != null }
+    if (marked.size() > 1) {
+        throw Rejected(pos(marked.get(1).start), "only one parameter can be `vararg`")
+    }
+    if (!marked.isEmpty() && contexts.getLast().IDENTIFIER() == null) {
+        throw Rejected(pos(marked.getFirst().start), "only the last parameter can be `vararg`: it takes all the values after the others")
+    }
+    return !marked.isEmpty()
+}
+
+private fn buildAnnotations(contexts: List<AnnotationContext>) -> List<Decl.Annotation> =
+    contexts |> map { a -> Annotation(pos(a.start), a.qualifiedName().getText(), buildAnnotationArgs(a.annotationArg())) }
+
+private fn buildAnnotationArgs(contexts: List<AnnotationArgContext>) -> List<Decl.AnnotationArg> =
+    contexts |> map { arg -> annotationValue(if (arg.identifier() == null) null else nameOf(arg.identifier()), arg.annotationValue()) }
+
+private fn annotationValue(name: String?, ctx: AnnotationValueContext) -> Decl.AnnotationArg {
+    val expression = ctx.expression()
+    if (expression != null) {
+        return AnnotationArg(name, buildExpr(expression), List.of())
+    }
+    val elements: List<Decl.AnnotationArg> = ctx.annotationValue() |> map { v -> annotationValue(null, v) }
+    return AnnotationArg(name, null, elements)
+}
+
+private fn buildBlock(ctx: BlockContext) -> Stmt.Block =
+    Block(pos(ctx.start), buildStatements(ctx.statement()), pos(ctx.stop!!))
+
+private fn buildStatements(contexts: List<StatementContext>) -> List<Stmt> {
+    val result = ArrayList<Stmt>()
+    for (ctx in contexts) {
+        val stmt = buildStatement(ctx)
+        if (stmt != null) {
+            result.add(stmt)
+        }
+    }
+    return result
+}
+
+private fn buildStatement(ctx: StatementContext) -> Stmt? = when (ctx) {
+    is ValStatementContext -> buildVal(ctx)
+    is VarStatementContext -> {
+        val decl = ctx.varDecl()
+        Local(pos(decl.start), pos(decl.identifier().start), nameOf(decl.identifier()), typeOrNull(decl.type()),
+            buildExpr(decl.expression()), true)
+    }
+    is ReturnStatementContext -> buildReturn(ctx)
+    is UseStatementContext -> buildUse(ctx)
+    is BreakStatementContext -> Stmt.Jump(pos(ctx.start), true)
+    is ContinueStatementContext -> Stmt.Jump(pos(ctx.start), false)
+    is IfStatementAltContext -> buildIf(ctx.ifStatement())
+    is WhileStatementContext -> While(pos(ctx.start), buildExpr(ctx.expression()), buildBlock(ctx.block()))
+    is ForStatementContext -> For(pos(ctx.start), pos(ctx.identifier().start), nameOf(ctx.identifier()),
+        buildExpr(ctx.expression()), buildBlock(ctx.block()))
+    is CountStatementContext -> buildCount(ctx)
+    is AttemptExitStatementContext -> buildAttemptExit(ctx)
+    is AssignStatementContext -> buildAssign(ctx)
+    is ExpressionStatementContext -> ExprStmt(pos(ctx.start), buildExpr(ctx.expression()))
+    is EmptyStatementContext -> null
+    else -> throw IllegalStateException("unknown statement " + ctx.getClass())
+}
+
+private fn buildCount(ctx: CountStatementContext) -> Stmt.Count {
+    val kind = ctx.countKind()
+    val dots = kind.DOT()
+    if (!dots.isEmpty() && dots.get(1).getSymbol().getStartIndex() != dots.get(0).getSymbol().getStopIndex() + 1) {
+        throw Rejected(pos(kind.start), "write `..` without a space between the dots")
+    }
+    val countStep = ctx.countStep()
+    val step: Expr? = if (countStep == null) null else buildExpr(countStep.expression())
+    return Stmt.Count(pos(ctx.start), pos(ctx.identifier().start), nameOf(ctx.identifier()), buildExpr(ctx.expression(0)),
+        kind.getText(), buildExpr(ctx.expression(1)), step, buildBlock(ctx.block()))
+}
+
+private fn buildVal(ctx: ValStatementContext) -> Stmt.Local {
+    val decl = ctx.valDecl()
+    if (decl.PRIVATE() != null) {
+        throw Rejected(pos(ctx.start), "`private` is only allowed on top-level declarations")
+    }
+    return Local(pos(decl.start), pos(decl.identifier().start), nameOf(decl.identifier()), typeOrNull(decl.type()),
+        buildExpr(decl.expression()), false)
+}
+
+private fn buildUse(ctx: UseStatementContext) -> Stmt.Use {
+    val param = ctx.handlerParam()
+    val handler: Expr? = if (ctx.expression().size() > 1) buildExpr(ctx.expression(1)) else null
+    val exit = ctx.attemptExit()
+    val name = ctx.identifier()
+    return Stmt.Use(pos(ctx.start), if (name == null) null else pos(name.start), if (name == null) null else nameOf(name), typeOrNull(ctx.type()),
+        buildExpr(ctx.expression(0)), buildBlock(ctx.block()), handlerName(param), handlerNamePos(param), handlerType(param), handler,
+        if (exit == null) null else buildExit(exit))
+}
+
+/** `e` of `else e ->` and `else e: IOException ->`; null without a name. */
+private fn handlerName(ctx: HandlerParamContext?) -> String? = if (ctx == null) null else nameOf(ctx.identifier())
+
+private fn handlerNamePos(ctx: HandlerParamContext?) -> Pos? = if (ctx == null) null else pos(ctx.identifier().start)
+
+private fn handlerType(ctx: HandlerParamContext?) -> TypeRef? = if (ctx == null) null else typeOrNull(ctx.type())
+
+private fn buildReturn(ctx: ReturnStatementContext) -> Stmt.Return {
+    val value = ctx.expression()
+    val result: Expr? = if (value == null) null else buildExpr(value)
+    return Return(pos(ctx.start), result)
+}
+
+private fn buildAttemptExit(ctx: AttemptExitStatementContext) -> Stmt.AttemptExit {
+    val param = ctx.handlerParam()
+    return Stmt.AttemptExit(pos(ctx.start), buildExpr(ctx.expression()), handlerName(param), handlerNamePos(param), handlerType(param),
+        buildExit(ctx.attemptExit()))
+}
+
+private fn buildExit(ctx: AttemptExitContext) -> Stmt {
+    if (ctx.RETURN() == null) {
+        return Stmt.Jump(pos(ctx.start), ctx.BREAK() != null)
+    }
+    val value = ctx.expression()
+    return Return(pos(ctx.start), if (value == null) null else buildExpr(value))
+}
+
+private fn buildAssign(ctx: AssignStatementContext) -> Stmt.Assign =
+    assignment(pos(ctx.start), ctx.postfixExpression(), ctx.assignOp(), ctx.expression())
+
+private fn assignment(start: Pos, targetCtx: PostfixExpressionContext, op: AssignOpContext, valueCtx: ExpressionContext) -> Stmt.Assign {
+    val target = buildPostfix(targetCtx)
+    val assignable = target is Expr.Name || target is Expr.Member
+    if (!assignable) {
+        throw Rejected(target.pos, "only a variable or a field can be assigned")
+    }
+    if (hasSafeStep(target)) {
+        throw Rejected(target.pos, "cannot assign through `?.`; check for null first: `if (x != null) { x.f = v }`")
+    }
+    return Assign(start, target, op.getText(), buildExpr(valueCtx))
+}
+
+private fn buildIf(ctx: IfStatementContext) -> Stmt.If =
+    If(pos(ctx.start), buildExpr(ctx.expression()), buildBlock(ctx.block(0)), elseBranch(ctx))
+
+private fn elseBranch(ctx: IfStatementContext) -> Stmt? {
+    val nested = ctx.ifStatement()
+    if (nested != null) {
+        return buildIf(nested)
+    }
+    if (ctx.block().size() > 1) {
+        return buildBlock(ctx.block(1))
+    }
+    return null
+}
+
+private fn buildExpr(ctx: ExpressionContext) -> Expr {
+    val source = buildDisjunction(ctx.disjunction())
+    if (ctx.pipeStage().isEmpty()) {
+        return source
+    }
+    val stages = ctx.pipeStage() |> map { stage -> buildStage(stage) }
+    val pipe = Pipe(source.pos, source, stages)
+    val fallback = ctx.additive()
+    return if (fallback == null) pipe else Elvis(pipe.pos, pipe, buildAdditive(fallback))
+}
+
+private fn buildStage(stage: PipeStageContext) -> Expr.Stage {
+    val lambdaCtx = stage.lambda()
+    val lambda: Expr.Lambda? = if (lambdaCtx == null) null else buildLambda(lambdaCtx)
+    return Stage(pos(stage.start), nameOf(stage.identifier()), unlabeled(stage.arguments(), "the arguments of a pipe stage"), lambda)
+}
+
+private fn buildDisjunction(ctx: DisjunctionContext) -> Expr {
+    val operands = ctx.conjunction() |> map { c -> buildConjunction(c) }
+    return leftFold(ctx, operands)
+}
+
+private fn buildConjunction(ctx: ConjunctionContext) -> Expr {
+    val operands = ctx.equality() |> map { c -> buildEquality(c) }
+    return leftFold(ctx, operands)
+}
+
+private fn buildEquality(ctx: EqualityContext) -> Expr {
+    val operands = ctx.comparison() |> map { c -> buildComparison(c) }
+    return leftFold(ctx, operands)
+}
+
+private fn buildComparison(ctx: ComparisonContext) -> Expr {
+    val operands = ctx.isCheck() |> map { c -> buildIsCheck(c) }
+    return leftFold(ctx, operands)
+}
+
+private fn buildIsCheck(ctx: IsCheckContext) -> Expr {
+    val target = buildElvis(ctx.elvis())
+    if (ctx.IS() == null) {
+        return target
+    }
+    val type = ctx.qualifiedName()
+    return Is(target.pos, target, TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), ctx.BANG() != null)
+}
+
+private fn buildElvis(ctx: ElvisContext) -> Expr {
+    val operands = ctx.additive() |> map { a -> buildAdditive(a) }
+    // Right-nested so that `a ?: b ?: c` evaluates c only when both a and b are null.
+    var result = operands.getLast()
+    var i = operands.size() - 2
+    while (i >= 0) {
+        result = Elvis(operands.get(i).pos, operands.get(i), result)
+        i -= 1
+    }
+    return result
+}
+
+private fn buildAdditive(ctx: AdditiveContext) -> Expr {
+    val operands = ctx.multiplicative() |> map { m -> buildMultiplicative(m) }
+    return leftFold(ctx, operands)
+}
+
+private fn buildMultiplicative(ctx: MultiplicativeContext) -> Expr {
+    val operands = ctx.prefixExpression() |> map { p -> buildPrefix(p) }
+    return leftFold(ctx, operands)
+}
+
+/** Operators are the terminal children between the operand subtrees. */
+private fn leftFold(ctx: ParserRuleContext, operands: List<Expr>) -> Expr {
+    val operators = ArrayList<String>()
+    for (child in ctx.children!!) {
+        if (child is TerminalNode) {
+            operators.add(child.getText()!!)
+        }
+    }
+    var result = operands.getFirst()
+    var i = 1
+    while (i < operands.size()) {
+        result = Binary(result.pos, nullTested(operators.get(i - 1), result, operands.get(i)), result, operands.get(i))
+        i += 1
+    }
+    return result
+}
+
+/** `x === null` is `x == null`: null is the same object only as itself, so the null checks of the compiler need one form. */
+private fn nullTested(op: String, left: Expr, right: Expr) -> String {
+    if ((op != "===" && op != "!==") || !(isNullLiteral(left) || isNullLiteral(right))) {
+        return op
+    }
+    return op.substring(0, 2)
+}
+
+private fn isNullLiteral(e: Expr) -> Boolean = e is Expr.Literal && e.text == "null"
+
+private fn buildPrefix(ctx: PrefixExpressionContext) -> Expr = when (ctx) {
+    is UnaryExpressionContext -> buildUnary(ctx)
+    is TryExpressionContext -> Try(pos(ctx.start), buildPrefix(ctx.prefixExpression()))
+    is ThrowExpressionContext -> Throw(pos(ctx.start), buildPrefix(ctx.prefixExpression()))
+    is AttemptExpressionContext -> buildAttempt(ctx)
+    is PostfixAltContext -> buildPostfix(ctx.postfixExpression())
+    else -> throw IllegalStateException("unknown expression " + ctx.getClass())
+}
+
+private fn buildUnary(ctx: UnaryExpressionContext) -> Expr {
+    if (ctx.BANGBANG() != null) {
+        return Unary(pos(ctx.start), "!", Unary(pos(ctx.start), "!", buildPrefix(ctx.prefixExpression())))
+    }
+    return Unary(pos(ctx.start), ctx.start.getText()!!, buildPrefix(ctx.prefixExpression()))
+}
+
+private fn buildAttempt(ctx: AttemptExpressionContext) -> Expr {
+    val param = ctx.handlerParam()
+    return Attempt(pos(ctx.start), buildExpr(ctx.expression(0)), handlerName(param), handlerNamePos(param), handlerType(param),
+        buildExpr(ctx.expression(1)))
+}
+
+private fn hasSafeStep(e: Expr) -> Boolean = when (e) {
+    is Expr.Member -> e.safe || hasSafeStep(e.target)
+    is Expr.Call -> {
+        val target = e.target
+        e.safe || (target != null && hasSafeStep(target))
+    }
+    else -> false
+}
+
+private fn buildPostfix(ctx: PostfixExpressionContext) -> Expr {
+    var current = buildPrimary(ctx.primary())
+    val suffixes = ctx.postfixSuffix()
+    var i = 0
+    while (i < suffixes.size()) {
+        val suffix = suffixes.get(i)
+        if (suffix is MemberSuffixContext) {
+            val call = callAfter(suffixes, i)
+            val member = nameOf(suffix.identifier())
+            val memberPos = pos(suffix.identifier().start)
+            val safe = suffix.SAFE_DOT() != null
+            if (call != null) {
+                current = Call(memberPos, current, member, callArguments(call), safe, call.spread() != null, callLabels(call), callTypeArguments(call))
+                i += 1
+            } else {
+                current = Member(memberPos, current, member, safe)
+            }
+        } else if (suffix is CallSuffixContext) {
+            current = namedCall(current, suffix)
+        } else if (suffix is MethodRefSuffixContext) {
+            current = MethodRef(pos(suffix.start), current, nameOf(suffix.identifier()))
+        } else if (suffix is NotNullSuffixContext) {
+            current = NotNull(pos(suffix.start), current)
+        } else if (suffix is ClassSuffixContext) {
+            current = ClassLiteral(pos(suffix.CLASS().getSymbol()), current)
+        } else {
+            throw IllegalStateException("unknown suffix " + suffix.getClass())
+        }
+        i += 1
+    }
+    return current
+}
+
+private fn callAfter(suffixes: List<PostfixSuffixContext>, index: Int) -> CallSuffixContext? {
+    if (index + 1 >= suffixes.size()) {
+        return null
+    }
+    val next = suffixes.get(index + 1)
+    if (next is CallSuffixContext) {
+        return next
+    }
+    return null
+}
+
+private fn callTypeArguments(call: CallSuffixContext) -> List<TypeRef> {
+    val args = call.typeArgs()
+    return if (args == null) List.of() else args.type() |> map { t -> buildType(t) }
+}
+
+private fn namedCall(target: Expr, call: CallSuffixContext) -> Expr {
+    if (call.typeArgs() != null) {
+        throw Rejected(pos(call.start), "explicit method type arguments need a qualified call; write `Owner.name<Type>(...)` or `receiver.name<Type>(...)`")
+    }
+    if (target !is Expr.Name) {
+        throw Rejected(pos(call.start), "only a named function can be called")
+    }
+    return Call(target.pos, null, target.name, callArguments(call), false, call.spread() != null, callLabels(call), callTypeArguments(call))
+}
+
+/** The label of each argument of a call, null for one without; the list after `*` has none. */
+private fn callLabels(call: CallSuffixContext) -> List<Expr.Label?> {
+    val labels = ArrayList<Expr.Label?>(buildLabels(call.arguments()))
+    if (call.spread() != null) {
+        labels.add(null)
+    }
+    return labels
+}
+
+private fn buildLabels(ctx: ArgumentsContext?) -> List<Expr.Label?> {
+    val labels = ArrayList<Expr.Label?>()
+    if (ctx == null) {
+        return labels
+    }
+    var pending: Expr.Label? = null
+    for (child in ctx.children!!) {
+        if (child is ArgumentLabelContext) {
+            pending = Expr.Label(pos(child.start), nameOf(child.identifier()))
+        } else if (child is ExpressionContext) {
+            labels.add(pending)
+            pending = null
+        }
+    }
+    return labels
+}
+
+/** The arguments of what is not a call, which take no labels: the values of an enum constant or a superclass. */
+private fn unlabeled(ctx: ArgumentsContext?, what: String) -> List<Expr> {
+    val label = if (ctx == null) null else ctx.argumentLabel() |> first
+    if (label != null) {
+        throw Rejected(pos(label.start), "labels name the parameters of a function or a constructor that a call passes values " +
+            "to; " + what + " take none, so leave out `" + nameOf(label.identifier()) + " =`")
+    }
+    return buildArguments(ctx)
+}
+
+/** The arguments of a call, with the list of `*xs` last. */
+private fn callArguments(call: CallSuffixContext) -> List<Expr> {
+    val spread = call.spread()
+    if (spread == null) {
+        return buildArguments(call.arguments())
+    }
+    val args = ArrayList<Expr>(buildArguments(call.arguments()))
+    args.add(buildExpr(spread.expression()))
+    return args
+}
+
+private fn buildArguments(ctx: ArgumentsContext?) -> List<Expr> {
+    if (ctx == null) {
+        return List.of()
+    }
+    return ctx.expression() |> map { e -> buildExpr(e) }
+}
+
+private fn buildPrimary(ctx: PrimaryContext) -> Expr = when (ctx) {
+    is LiteralPrimaryContext -> Literal(pos(ctx.start), ctx.getText())
+    is NamePrimaryContext -> Name(pos(ctx.start), nameOf(ctx.identifier()))
+    is ParenPrimaryContext -> Paren(pos(ctx.start), buildExpr(ctx.expression()))
+    is LambdaPrimaryContext -> buildLambda(ctx.lambda())
+    is WhenPrimaryContext -> buildWhen(ctx.whenExpression())
+    is IfPrimaryContext -> buildConditional(ctx)
+    is GenericConstructorContext -> buildGenericNew(ctx)
+    else -> throw IllegalStateException("unknown primary " + ctx.getClass())
+}
+
+private fn buildConditional(ctx: IfPrimaryContext) -> Expr =
+    Conditional(pos(ctx.start), buildExpr(ctx.expression()), branchValue(ctx.ifBranch(0)), branchValue(ctx.ifBranch(1)))
+
+/** `a` or `{ a }`: braces hold the value alone, or an `if` statement whose braces do. */
+private fn branchValue(ctx: IfBranchContext) -> Expr {
+    val block = ctx.block()
+    if (block == null) {
+        val value = buildExpr(ctx.expression())
+        if (value is Expr.Lambda) {
+            throw Rejected(value.pos, "a lambda as a branch of an `if` that gives a value goes in parentheses: " +
+                "`if (c) ({ x -> x }) else other`")
+        }
+        return value
+    }
+    val value = blockValue(block)
+    if (value == null) {
+        throw Rejected(pos(block.start), "the braces of an `if` that gives a value hold the value alone, `if (c) { a } " +
+            "else { b }`; do the rest before the `if`, or in a branch of a `when`")
+    }
+    return value
+}
+
+private fn blockValue(block: BlockContext) -> Expr? {
+    val statements = block.statement()
+    val only = if (statements.size() == 1) statements.getFirst() else null
+    if (only is ExpressionStatementContext) {
+        return buildExpr(only.expression())
+    }
+    return if (only is IfStatementAltContext) ifValue(only.ifStatement()) else null
+}
+
+private fn ifValue(ctx: IfStatementContext) -> Expr? {
+    val nested = ctx.ifStatement()
+    val then = blockValue(ctx.block(0))
+    val otherwise = if (nested != null) ifValue(nested) else if (ctx.block().size() > 1) blockValue(ctx.block(1)) else null
+    return if (then == null || otherwise == null) null else Conditional(pos(ctx.start), buildExpr(ctx.expression()), then, otherwise)
+}
+
+private fn buildGenericNew(ctx: GenericConstructorContext) -> Expr {
+    val typeArgs = ctx.typeArgs().type() |> map { t -> buildType(t) }
+    val path = ctx.qualifiedName().identifier() |> map { i -> nameOf(i) }
+    return GenericNew(pos(ctx.start), String.join(".", path), typeArgs, buildArguments(ctx.arguments()), ctx.LBRACE() != null,
+        buildLabels(ctx.arguments()))
+}
+
+private fn buildWhen(ctx: WhenExpressionContext) -> Expr {
+    val arms = ArrayList<Expr.Arm>()
+    for (arm in ctx.whenArm()) {
+        arms.add(buildArm(arm))
+    }
+    val binding = ctx.identifier()
+    val bindingName: String? = if (binding == null) null else nameOf(binding)
+    val bindingPos: Pos? = if (binding == null) null else pos(binding.start)
+    return When(pos(ctx.start), bindingName, bindingPos, buildExpr(ctx.expression()), arms, pos(ctx.stop!!))
+}
+
+private fn buildArm(arm: WhenArmContext) -> Expr.Arm {
+    val conditions = ArrayList<Expr.Cond>()
+    for (condition in arm.whenCondition()) {
+        conditions.add(buildCondition(condition))
+    }
+    val blockCtx = arm.block()
+    val body: List<Stmt> = if (blockCtx != null) buildStatements(blockCtx.statement()) else List.of(armStatement(arm))
+    return Arm(pos(arm.start), conditions, body, blockCtx != null)
+}
+
+/** The one statement of an arm without braces: its value, or a jump, a `return` or an assignment, statements elsewhere too. */
+private fn armStatement(arm: WhenArmContext) -> Stmt {
+    val returnWord = arm.RETURN()
+    if (returnWord != null) {
+        val value = arm.expression()
+        return Return(pos(returnWord.getSymbol()), if (value == null) null else buildExpr(value))
+    }
+    val breakWord = arm.BREAK()
+    if (breakWord != null) {
+        return Stmt.Jump(pos(breakWord.getSymbol()), true)
+    }
+    val continueWord = arm.CONTINUE()
+    if (continueWord != null) {
+        return Stmt.Jump(pos(continueWord.getSymbol()), false)
+    }
+    val op = arm.assignOp()
+    if (op != null) {
+        return assignment(pos(arm.postfixExpression().start), arm.postfixExpression(), op, arm.expression())
+    }
+    val ifCtx = arm.ifStatement()
+    if (ifCtx != null) {
+        return buildIf(ifCtx)
+    }
+    return ExprStmt(pos(arm.expression().start), buildExpr(arm.expression()))
+}
+
+private fn buildCondition(condition: WhenConditionContext) -> Expr.Cond {
+    if (condition.IS() != null) {
+        val type = condition.qualifiedName()
+        return Cond(pos(condition.start), TypeRef(pos(type.start), type.getText(), List.of(), false, List.of()), null)
+    }
+    // A literal, a negative number or the name of a constant such as `Color.RED`, as Java writes them too.
+    return Cond(pos(condition.start), null, Literal(pos(condition.start), condition.getText()))
+}
+
+private fn buildLambda(ctx: LambdaContext) -> Expr.Lambda {
+    val params = ArrayList<Expr.Param>()
+    for (p in ctx.lambdaParam()) {
+        params.add(Param(pos(p.start), lambdaParamName(p), typeOrNull(p.type()), List.of()))
+    }
+    return Lambda(pos(ctx.start), params, ctx.ARROW() != null, buildStatements(ctx.statement()), pos(ctx.stop!!))
+}
+
+/**
+ * `_` names a parameter that the body does not read. Java 21 has no unnamed variables, so it becomes a name from its
+ * position, which no source can write (`$` is not allowed in names) and which is distinct for several `_`.
+ */
+private fn lambdaParamName(p: LambdaParamContext) -> String {
+    val name = nameOf(p.identifier())
+    return if (name == "_") "$unused" + p.start.getLine() + "_" + p.start.getCharPositionInLine() else name
+}
+
+private fn typeOrNull(ctx: TypeContext?) -> TypeRef? {
+    if (ctx == null) {
+        return null
+    }
+    return buildType(ctx)
+}
+
+private fn buildType(ctx: TypeContext) -> TypeRef {
+    val args = ctx.typeArg() |> map { t -> buildTypeArg(t) }
+    return TypeRef(pos(ctx.start), ctx.qualifiedName().getText(), args, ctx.QUESTION() != null, List.of())
+}
+
+private fn buildTypeArg(ctx: TypeArgContext) -> TypeRef {
+    val type = ctx.type()
+    if (type == null) {
+        return TypeRef(pos(ctx.start), TypeRef.ANY, List.of(), false, List.of())
+    }
+    val built = buildType(type)
+    return TypeRef(built.pos, built.name, built.args, built.nullable, buildAnnotations(ctx.annotation()))
+}
+
+private fn nameOf(ctx: IdentifierContext) -> String = ctx.getText()

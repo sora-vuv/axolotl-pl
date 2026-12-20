@@ -1,0 +1,66 @@
+package app
+
+import java.io.IOException
+import java.io.PrintStream
+import java.util.List
+
+class Log : AutoCloseable {
+    fn close() { println("closed") }
+}
+
+fn note(text: String) -> Result<String, String> {
+    println("note " + text)
+    return if (text == "bad") Err("cannot log") else Ok(text)
+}
+
+fn read(text: String) -> Result<Int, String> {
+    use (Log()) {
+        if (text == "ok") { return Ok(1) }
+        throw IOException(text)
+    } else e: IOException -> (println(try note(e.getMessage() ?: "io")))
+    return Ok(0)
+}
+
+fn fail(text: String) -> Result<Int, String> {
+    use (Log()) {
+        throw IOException(text)
+    } else e -> throw IllegalStateException(try note(text))
+}
+
+fn records() -> Result<Int, String> {
+    use (Log()) {
+        throw IOException("bad log")
+    } else e -> println(List.of("first", "bad", "last") |> mapResult { note(it) })
+    return Ok(0)
+}
+
+fn progress(text: String?, out: PrintStream?) {
+    var count = 0
+    use (Log()) {
+        count += 1
+        throw IOException("partial")
+    } else e -> (println(text ?: String.valueOf(count)))
+    use (Log()) {
+        throw IOException("retry")
+    } else e -> out?.println("retry")
+}
+
+fn parent(text: String) -> Result<String, String> {
+    val first = CharArray(1)
+    use (Log()) {
+        throw IOException("missing")
+    } else e -> java.io.File(try note(text)).getParent()?.getChars(0, 1, first, 0)
+    return Ok(StringBuilder().append(first, 0, 1).toString())
+}
+
+fn main() {
+    println(parent("input/test"))
+    println(parent("bad"))
+    println(read("ok"))
+    println(read("empty"))
+    println(read("bad"))
+    println(fail("bad"))
+    attempt fail("boom") else e -> println(e.toString())
+    println(records())
+    progress(null, System.out)
+}

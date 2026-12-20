@@ -1,0 +1,2 @@
+AXL104 app/Main.axl:17:13: error: a type argument of the value comes from Java code without nullness annotations and may hold null, but `exact` takes a type argument written without `?` there; `!!` does not reach inside a type argument, so if the Java code never puts null there, name it in `trustedPackages` or `--trust`
+AXL104 app/Main.axl:18:12: error: a type argument of the value comes from Java code without nullness annotations and may hold null, but `rows` takes a type argument written without `?` there; drop the nulls first: `|> filter { it != null }`

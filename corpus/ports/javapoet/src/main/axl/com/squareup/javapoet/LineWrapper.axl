@@ -1,0 +1,131 @@
+package com.squareup.javapoet
+
+import java.io.IOException
+import java.io.UncheckedIOException
+
+/**
+ * Implements soft line wrapping on an appendable. To use, append characters using {@link #append}
+ * or soft-wrapping spaces using {@link #wrappingSpace}.
+ */
+class LineWrapper(private val out: Appendable, private val indent: String, private val columnLimit: Int) {
+    private var closed: Boolean = false
+
+    /** Characters written since the last wrapping space that haven't yet been flushed. */
+    private val buffer = StringBuilder()
+
+    /** The number of characters since the most recent newline. Includes both out and the buffer. */
+    private var column: Int = 0
+
+    /** -1 if we have no buffering; otherwise the number of {@code indent}s to write after wrapping. */
+    private var indentLevel: Int = -1
+
+    /** Null if we have no buffering; otherwise the type to pass to the next call to {@link #flush}. */
+    private var nextFlush: FlushType? = null
+
+    /** The last emitted char or {@link Character#MIN_VALUE} if nothing emitted yet. */
+    private var last: Character = Character.MIN_VALUE
+
+    /** @return the last emitted char or {@link Character#MIN_VALUE} if nothing emitted yet. */
+    fn lastChar() -> Character = last
+
+    /** Emit {@code s}. This may be buffered to permit line wraps to be inserted. */
+    fn append(s: String) {
+        if (closed) {
+            throw IllegalStateException("closed")
+        }
+
+        val pending = nextFlush
+        if (pending != null) {
+            val nextNewline = s.indexOf('\n')
+
+            // If s doesn't cause the current line to cross the limit, buffer it and return. We'll decide
+            // whether or not we have to wrap it later.
+            if (nextNewline == -1 && column + s.length() <= columnLimit) {
+                buffer.append(s)
+                column += s.length()
+                return
+            }
+
+            // Wrap if appending s would overflow the current line.
+            val wrap = nextNewline == -1 || column + nextNewline > columnLimit
+            flush(if (wrap) FlushType.WRAP else pending)
+        }
+
+        write(s)
+        val lastNewline = s.lastIndexOf('\n')
+        column = if (lastNewline != -1) s.length() - lastNewline - 1 else column + s.length()
+    }
+
+    /** Emit either a space or a newline character. */
+    fn wrappingSpace(indentLevel: Int) {
+        if (closed) {
+            throw IllegalStateException("closed")
+        }
+
+        val pending = nextFlush
+        if (pending != null) {
+            flush(pending)
+        }
+        column += 1 // Increment the column even though the space is deferred to next call to flush().
+        nextFlush = FlushType.SPACE
+        this.indentLevel = indentLevel
+    }
+
+    /** Emit a newline character if the line will exceed it's limit, otherwise do nothing. */
+    fn zeroWidthSpace(indentLevel: Int) {
+        if (closed) {
+            throw IllegalStateException("closed")
+        }
+
+        if (column == 0) {
+            return
+        }
+        val pending = nextFlush
+        if (pending != null) {
+            flush(pending)
+        }
+        nextFlush = FlushType.EMPTY
+        this.indentLevel = indentLevel
+    }
+
+    /** Flush any outstanding text and forbid future writes to this line wrapper. */
+    fn close() {
+        val pending = nextFlush
+        if (pending != null) {
+            flush(pending)
+        }
+        closed = true
+    }
+
+    /** Write the space followed by any buffered text that follows it. */
+    private fn flush(flushType: FlushType) {
+        if (flushType == FlushType.WRAP) {
+            write("\n")
+            for (i in 0 until indentLevel) {
+                write(indent)
+            }
+            column = indentLevel * indent.length()
+            column += buffer.length()
+        } else if (flushType == FlushType.SPACE) {
+            write(" ")
+        }
+
+        write(buffer)
+        buffer.delete(0, buffer.length())
+        indentLevel = -1
+        nextFlush = null
+    }
+
+    /** Appends to the underlying appendable, which may throw an {@code IOException} (rethrown unchecked), and records the last char. */
+    private fn write(s: CharSequence) {
+        val length = s.length()
+        if (length != 0) {
+            last = s.charAt(length - 1)
+        }
+        attempt out.append(s) else e: IOException -> throw UncheckedIOException(e)
+    }
+}
+
+enum FlushType {
+    WRAP, SPACE, EMPTY
+}

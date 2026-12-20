@@ -1,0 +1,101 @@
+package tasks
+
+import io.javalin.Javalin
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.net.http.WebSocket
+import java.time.Duration
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import fn org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/** Collects the text messages of a WebSocket. */
+class Messages : WebSocket.Listener {
+    val received = CopyOnWriteArrayList<String>()
+    val done = CompletableFuture<String>()
+
+    fn onText(socket: WebSocket, data: CharSequence, last: Boolean) -> CompletionStage<*>? {
+        received.add(data.toString())
+        done.complete(data.toString())
+        socket.request(1L)
+        return null
+    }
+}
+
+/** The service on a real port, through java.net.http. */
+class LiveServerTest {
+    late var app: Javalin
+    late var base: String
+    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2L)).build()
+
+    @BeforeEach
+    fn start() {
+        app = create(freshServices()).start(0)
+        base = "http://localhost:" + app.port()
+    }
+
+    @AfterEach
+    fn stop() {
+        app.stop()
+    }
+
+    private fn send(method: String, path: String, json: String) -> HttpResponse<String> {
+        val request = HttpRequest.newBuilder(URI.create(base + path))
+            .method(method, HttpRequest.BodyPublishers.ofString(json))
+            .header("Content-Type", "application/json")
+            .build()
+        return attempt http.send(request, HttpResponse.BodyHandlers.ofString()) else e -> throw IllegalStateException(e)
+    }
+
+    @Test
+    fn reportCallsTheServiceItself() {
+        send("POST", "/tasks", "{\"title\":\"a\",\"tags\":[\"x\",\"y\"]}")
+        send("POST", "/tasks", "{\"title\":\"b\",\"tags\":[\"x\"]}")
+        val report = send("GET", "/report", "")
+        assertThat(report.statusCode()).isEqualTo(200)
+        val body: Report = attempt mapper().readValue(report.body(), Report.class) else e -> throw IllegalStateException(e)
+        assertThat(body.total).isEqualTo(2L)
+        assertThat(body.topTags).containsExactly("x", "y")
+        assertThat(body.health).isEqualTo("200 ok")
+    }
+
+    @Test
+    fn manyClientsAtOnceOnVirtualThreads() {
+        use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            val futures = List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+                |> map { n -> CompletableFuture.supplyAsync({ -> send("POST", "/tasks", "{\"title\":\"t" + n + "\"}").statusCode() }, executor) }
+            CompletableFuture.allOf(futures).join()
+            assertThat(futures |> map { it.join() } |> filter { it == 201 } |> count).isEqualTo(20L)
+        }
+        assertThat(send("GET", "/stats", "").body()).contains("{\"POST /tasks\":20}")
+        assertThat(send("GET", "/tasks?limit=100", "").body().split("\"id\"").length).isEqualTo(21)
+    }
+
+    @Test
+    fn webSocketEchoesInUpperCase() {
+        val messages = Messages()
+        val socket = http.newWebSocketBuilder().buildAsync(URI.create(base.replace("http", "ws") + "/echo"), messages).orTimeout(2L, TimeUnit.SECONDS).join()
+        socket.sendText("hello", true).join()
+        assertThat(messages.done.orTimeout(2L, TimeUnit.SECONDS).join()).isEqualTo("HELLO")
+        socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").join()
+    }
+
+    @Test
+    fn serverSentEventsReportChanges() {
+        val request = HttpRequest.newBuilder(URI.create(base + "/events")).header("Accept", "text/event-stream").build()
+        val lines = http.sendAsync(request, HttpResponse.BodyHandlers.ofLines())
+        val events = lines.thenApply({ r -> r.body() |> filter { it.startsWith("event:") } |> limit(2) })
+        attempt Thread.sleep(200L) else e -> throw IllegalStateException(e)
+        send("POST", "/tasks", "{\"title\":\"seen\"}")
+        assertThat(events.orTimeout(3L, TimeUnit.SECONDS).join()).containsExactly("event: hello", "event: created")
+    }
+}

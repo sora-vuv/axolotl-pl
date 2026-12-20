@@ -1,0 +1,8 @@
+package com.github.difflib.patch
+
+// Thrown whenever a delta cannot be applied as a patch to a given text.
+class PatchFailedException(private val msg: String?) : DiffException(msg) {
+    constructor() = this(null)
+}
+
+private val serialVersionUID: Long = 1L

@@ -1,0 +1,17 @@
+package app
+
+import lombok.NonNull
+import org.jetbrains.annotations.NotNull
+
+// Nullness annotations of other libraries say what `?` says, whether imported or written in full.
+fn a(@NotNull s: String) -> String = s
+
+fn b(@NonNull s: String) -> String = s
+
+fn c(@javax.annotation.Nonnull s: String) -> String = s
+
+fn d(@org.springframework.lang.Nullable s: String?) -> String? = s
+
+fn main() {
+    println(a("x") + b("y") + c("z") + d(null))
+}

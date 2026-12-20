@@ -1,0 +1,27 @@
+package app
+
+import io.quarkus.test.InjectMock
+import jakarta.inject.Inject
+import jakarta.ws.rs.core.Context
+import java.time.Clock
+import org.eclipse.microprofile.config.inject.ConfigProperty
+
+// Quarkus leaves a final field with `@ConfigProperty` as it is; a class parameter is constructor injection.
+class Settings(@ConfigProperty(name = "app.zone") val zone: String) {
+    @ConfigProperty(name = "app.name")
+    val name: String = "unset"
+
+    @ConfigProperty(name = "app.region")
+    late var region: String
+
+    @Inject
+    val clock: Clock? = null
+
+    @Context
+    val context: Clock? = null
+}
+
+class SettingsTest {
+    @InjectMock
+    val settings: Settings? = null
+}

@@ -1,0 +1,19 @@
+package app
+
+import fn app.Rows.first
+import fn app.Counts.first
+import java.io.StringReader
+
+private fn wrong(input: StringReader, row: Int) -> String = Character.toString(input.read())
+private fn mixed(input: StringReader, row: Int) -> String = Character.toString(input.read())
+private fn indirect(input: StringReader, row: Int) -> String = Character.toString(input.read())
+private fn called(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+fn main() {
+    println(first(7, Rejected::wrong))
+    println(first("abc", Rejected::mixed))
+    println(first(8, Rejected::mixed))
+    println(first(System.nanoTime(), Rejected::indirect))
+    println(first("abc", Rejected::called))
+    println(called(StringReader("x"), 0))
+}

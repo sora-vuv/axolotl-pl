@@ -1,0 +1,16 @@
+package app
+
+import marked.Names
+import support.Slugs
+
+val GREETING = Slugs.slug("Hi There")
+
+fn main() {
+    println(GREETING)
+    val slug = Slugs.slug(" Hello World ")
+    println(slug.length())
+    println(Slugs.SEPARATOR.length())
+    Slugs.each("a bb", { word -> println(word.length()) })
+    println(Names.first("Ada Lovelace").length())
+    println(Names.nickname("Lovelace")?.length() ?: 0)
+}

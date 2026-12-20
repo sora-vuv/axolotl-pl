@@ -1,0 +1,9 @@
+package app
+
+class Other {
+    fn use(r: Ruler) -> Int = r.scale() + Ruler(3).unit
+}
+
+fn main() {
+    println(Other().use(Ruler()))
+}

@@ -1,0 +1,12 @@
+package app
+
+import java.util.function.Function
+
+fn constant() -> Function<String, Int> = { _ -> _.length() }
+
+fn plain(_: Int) -> Int = 1
+
+fn main() {
+    val _ = 5
+    println(constant().apply("x"))
+}

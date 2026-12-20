@@ -1,0 +1,9 @@
+package app.other
+
+import app.Controller
+
+// Another package calls them as it calls Java methods that declare what they throw.
+fn direct(controller: Controller) {
+    attempt controller.read("x") else e -> println("failed: " + e.getClass().getSimpleName())
+    controller.plain("direct")
+}

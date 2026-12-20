@@ -1,0 +1,8 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's Parser.
+package com.github.zafarkhaja.semver
+
+// A parser of strings into objects of type T.
+interface Parser<T> {
+    fn parse(input: String) -> T
+}

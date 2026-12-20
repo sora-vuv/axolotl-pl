@@ -1,0 +1,17 @@
+package app
+
+import javax.lang.model.type.ArrayType
+import javax.lang.model.type.PrimitiveType
+import javax.lang.model.type.TypeMirror
+import javax.lang.model.util.SimpleTypeVisitor8
+
+// The `?` of a type argument written in `extends` reaches the call: `accept(visitor, null)` takes `Void?`.
+class Describer : SimpleTypeVisitor8<String, Void?>() {
+    fn visitPrimitive(t: PrimitiveType, p: Void?) -> String = "primitive"
+
+    fn visitArray(t: ArrayType, p: Void?) -> String? = "array of " + t.getComponentType().accept(this, p)
+}
+
+fn describe(mirror: TypeMirror) -> String? = mirror.accept(Describer(), null)
+
+fn describeVia(mirror: TypeMirror) -> String? = Describer().visit(mirror)

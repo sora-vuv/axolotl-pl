@@ -1,0 +1,3 @@
+package bookshelf.domain
+
+data class Author(val id: Long, val name: String, val born: Int?)

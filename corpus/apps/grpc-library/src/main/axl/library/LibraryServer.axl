@@ -1,0 +1,33 @@
+package library
+
+import io.grpc.Server
+import io.grpc.ServerBuilder
+import io.grpc.ServerInterceptors
+import java.util.List
+import java.util.concurrent.TimeUnit
+
+/** Starts the Library service on the port of the first argument (50051 by default) and runs until stopped. */
+fn main() {
+    val arguments = List.of(args)
+    val port = if (arguments.isEmpty()) 50051 else Integer.parseInt(arguments.get(0))
+    val server = start(port, BookStore.seeded())
+    Runtime.getRuntime().addShutdownHook(Thread({ -> stop(server) }))
+    println("library server listening on " + port)
+    attempt server.awaitTermination() else e -> println("interrupted: " + e)
+}
+
+fn start(port: Int, store: BookStore) -> Server {
+    val server = ServerBuilder.forPort(port)
+        .addService(ServerInterceptors.intercept(LibraryService(store), ClientIdInterceptor("library-" + port)))
+        .build()
+    return attempt server.start() else e -> throw IllegalStateException("cannot listen on " + port, e)
+}
+
+fn stop(server: Server) {
+    println("library server stopping")
+    server.shutdown()
+    val stopped = (attempt server.awaitTermination(5L, TimeUnit.SECONDS) else e -> false).getOrElse(false)
+    if (!stopped) {
+        server.shutdownNow()
+    }
+}

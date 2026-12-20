@@ -1,0 +1,41 @@
+package app
+
+import jakarta.servlet.http.HttpServletRequest
+import tools.jackson.databind.JavaType
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
+
+// What Jackson and the Servlet API document as never null, which strict mode trusts without being told.
+fn title(patch: JsonNode) -> String = patch.path("title").asString()
+
+fn text(patch: ObjectNode) -> String = patch.path("title").asText()
+
+fn count(patch: JsonNode) -> Int = patch.values().size()
+
+fn pageType(mapper: ObjectMapper) -> JavaType = mapper.getTypeFactory().constructParametricType(Object.class, String.class)
+
+fn json(mapper: ObjectMapper, value: Object) -> String = mapper.writeValueAsString(value)
+
+fn api(request: HttpServletRequest) -> Boolean = request.getRequestURI().startsWith("/api/")
+
+fn sessionId(request: HttpServletRequest) -> String = request.getSession().getId()
+
+fn parameters(request: HttpServletRequest) -> Int = request.getParameterMap().size()
+
+// What they document as null for a missing value stays untrusted.
+fn field(patch: ObjectNode) -> JsonNode = patch.get("title")
+
+fn value(patch: JsonNode) -> String = patch.stringValue()
+
+fn read(mapper: ObjectMapper, content: String) -> String = mapper.readValue(content, String.class)
+
+fn tree(mapper: ObjectMapper, content: String) -> JsonNode = mapper.readTree(content)
+
+fn header(request: HttpServletRequest) -> String = request.getHeader("X-Request-Id")
+
+fn parameter(request: HttpServletRequest) -> String = request.getParameter("page")
+
+fn query(request: HttpServletRequest) -> String = request.getQueryString()
+
+fn existing(request: HttpServletRequest) -> Boolean = request.getSession(false).isNew()

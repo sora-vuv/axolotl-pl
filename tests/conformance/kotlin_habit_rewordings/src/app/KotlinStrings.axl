@@ -1,0 +1,5 @@
+package app
+
+fn orEmpty(s: String?) -> String = s.orEmpty()
+
+fn lower(s: String) -> String = s.lowercase()

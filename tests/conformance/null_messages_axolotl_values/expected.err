@@ -1,0 +1,2 @@
+AXL102 app/Main.axl:8:44: error: `result.error().getMessage()` may be null: copy it to a `val` and check that, or use `?.`, `?:` or `!!`
+AXL102 app/Main.axl:13:34: error: `jdbc.queryForObject("select 1", Int.class)` may be null, but it is used as a number; give a default with `?:`, as in `(jdbc.queryForObject("select 1", Int.class) ?: 0)`

@@ -1,0 +1,49 @@
+package com.github.difflib.text.deltamerge
+
+import com.github.difflib.patch.AbstractDelta
+import com.github.difflib.patch.ChangeDelta
+import com.github.difflib.patch.Chunk
+import java.util.ArrayList
+import java.util.List
+import java.util.function.Predicate
+
+// Provides utility features for merge inline deltas.
+
+// Merge inline DiffDeltas that only consist of equalities, if the predicate says so.
+fn mergeInlineDeltas(deltaMergeInfo: InlineDeltaMergeInfo, replaceEquality: Predicate<List<String>>) -> List<AbstractDelta<String>> {
+    val originalDeltas = deltaMergeInfo.getDeltas()
+    if (originalDeltas.size() < 2) {
+        return originalDeltas
+    }
+    val newDeltas = ArrayList<AbstractDelta<String>>()
+    newDeltas.add(originalDeltas.get(0))
+    var i = 1
+    while (i < originalDeltas.size()) {
+        val previousDelta = newDeltas.get(newDeltas.size() - 1)
+        val currentDelta = originalDeltas.get(i)
+        val equalities = deltaMergeInfo.getOrigList().subList(
+            previousDelta.getSource().getPosition() + previousDelta.getSource().size(),
+            currentDelta.getSource().getPosition())
+        if (replaceEquality.test(equalities)) {
+            // Merge the previous delta, the equality and the current delta into one
+            // ChangeDelta and replace the previous delta by this new ChangeDelta.
+            val allSourceLines = ArrayList<String>()
+            allSourceLines.addAll(previousDelta.getSource().getLines())
+            allSourceLines.addAll(equalities)
+            allSourceLines.addAll(currentDelta.getSource().getLines())
+            val allTargetLines = ArrayList<String>()
+            allTargetLines.addAll(previousDelta.getTarget().getLines())
+            allTargetLines.addAll(equalities)
+            allTargetLines.addAll(currentDelta.getTarget().getLines())
+            val replacement = ChangeDelta<String>(
+                Chunk<String>(previousDelta.getSource().getPosition(), allSourceLines),
+                Chunk<String>(previousDelta.getTarget().getPosition(), allTargetLines))
+            newDeltas.remove(newDeltas.size() - 1)
+            newDeltas.add(replacement)
+        } else {
+            newDeltas.add(currentDelta)
+        }
+        i += 1
+    }
+    return newDeltas
+}

@@ -1,0 +1,8 @@
+package app
+
+fn stored(name: String?) -> Int = Box.ofNullable(name).get().length()
+fn regular(name: String?) -> Int = Box.of(name).get().length()
+fn local(name: String?) -> Int {
+    val box = Box.ofNullable(name)
+    return box.get().length()
+}

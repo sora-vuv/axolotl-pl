@@ -1,0 +1,107 @@
+package app
+
+import java.util.List
+
+// `p.name` reads a data class field also where an `is` test narrowed `p` to the data class.
+sealed interface Shape
+data class Point(val x: Double, val y: Double)
+data class Circle(val radius: Double, val center: Point) : Shape
+data class Square(val side: Double) : Shape
+data class Box<T>(val item: T, val label: String)
+
+fn area(shape: Shape) -> Double = when (shape) {
+    is Circle -> 3.0 * shape.radius * shape.radius
+    is Square -> shape.side * shape.side
+}
+
+fn radiusIf(shape: Shape) -> Double {
+    if (shape is Circle) {
+        return shape.radius
+    }
+    return 0.0
+}
+
+fn radiusAfter(x: Shape) -> Double {
+    if (x !is Circle) {
+        return 0.0
+    }
+    return x.radius
+}
+
+fn radiusAfterOther(x: Shape) -> Double {
+    if (x is Square) {
+        return x.side
+    }
+    return x.radius
+}
+
+fn big(shape: Shape) -> Boolean = shape is Circle && shape.radius > 1.0
+
+fn small(shape: Shape) -> Boolean = shape !is Circle || shape.radius < 1.0
+
+fn describe(shape: Shape) -> String {
+    if (shape is Circle && shape.center.x > 0.0) {
+        return "right " + shape.radius
+    }
+    return "other"
+}
+
+fn make() -> Shape = Circle(2.0, Point(1.0, 2.0))
+
+fn subject() -> Double = when (val s = make()) {
+    is Circle -> s.radius
+    is Square -> s.side
+}
+
+fn ifValue(s: Shape) -> Double = if (s is Circle) s.radius else 0.0
+
+fn local() -> Double {
+    val s = make()
+    if (s is Circle) {
+        return s.center.x
+    }
+    return 0.0
+}
+
+fn piped(shapes: List<Shape>) -> List<Double> = shapes |> filter { it is Circle } |> map { it.radius }
+
+fn pipedNamed(shapes: List<Shape>) -> List<Double> =
+    shapes |> filter { s -> s is Circle } |> limit(5) |> map { s -> s.center.y }
+
+fn inLambda(shapes: List<Shape>) -> List<Double> = shapes |> map { if (it is Circle) it.radius else 0.0 }
+
+fn loop(shapes: List<Shape>) {
+    for (s in shapes) {
+        if (s is Square) {
+            println("square " + s.side)
+        }
+    }
+}
+
+fn center(shape: Shape) -> Double = when (shape) {
+    is Circle -> shape.center.x + shape.center.y
+    else -> 0.0
+}
+
+fn label(o: Object) -> String = if (o is Box) o.label else "-"
+
+fn main() {
+    val c = make()
+    val q = Square(3.0)
+    println(area(c) + area(q))
+    println(radiusIf(c))
+    println(radiusAfter(c) + radiusAfter(q))
+    println(radiusAfterOther(c) + radiusAfterOther(q))
+    println(big(c) && !big(q))
+    println(small(q))
+    println(describe(c) + describe(q))
+    println(subject())
+    println(ifValue(c))
+    println(local())
+    println(piped(List.of(c, q)))
+    println(pipedNamed(List.of(c, q)))
+    println(inLambda(List.of(c, q)))
+    loop(List.of(c, q))
+    println(center(c))
+    println(label(Box<String>("x", "box")) + label("y"))
+}

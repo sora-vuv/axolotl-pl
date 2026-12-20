@@ -1,0 +1,3 @@
+AXL102 app/Main.axl:15:81: error: the result of `getProperty()` may be null: it gives its default, the last argument, which may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:17:59: error: the result of `getProperty("version")` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:21:25: error: value `USER` may be null: use `?.`, `?:` or check `if (USER != null)`

@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push validates the current branch state; stop spending runner time on its predecessor.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      # The open-source cache provider: the default one is proprietary and only a preview for private repositories.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      # The Maven plugin builds with its own local repository; the Axolotl artifacts in it are rebuilt anyway.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            build/maven-repo
+            !build/maven-repo/org/axl
+            ~/.m2/wrapper
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml', 'axl-maven-plugin/.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ runner.os }}-
+      # A full check can configure the projects that supply these tasks' inputs first.
+      - name: Check task configuration on demand
+        if: runner.os == 'Linux'
+        run: |
+          ./gradlew --configure-on-demand --dry-run :axl-cli:verifyBootstrap :axl-cli:compileCompilerSources
+          ./gradlew --configure-on-demand --dry-run :benchmarks:translateBenchmarks
+      - run: ./gradlew check --continue
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-reports-${{ matrix.os }}
+          retention-days: 5
+          path: '**/build/reports/tests/'
+
+  # A version bumped in some files and not in others fails here rather than when a release is cut.
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check version guard regressions
+        run: python3 -m unittest discover -s .github/scripts -p 'test_check_versions.py'
+      - run: .github/scripts/check-versions.sh
+      - name: Check edit-loop measurement harness
+        run: python3 -m unittest discover -s benchmarks -p 'test_edit_loop.py'
+
+  vsix:
+    runs-on: ubuntu-latest
+    steps:
+      # Restoring the Gradle cache, which holds an IntelliJ IDE, can fill the disk of the runner.
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: ./gradlew :axl-lsp:vsix
+      - name: Validate VS Code package
+        run: |
+          test -s editors/vscode/axolotl-*.vsix
+          unzip -tq editors/vscode/axolotl-*.vsix
+      - id: archive
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: axolotl-vsix
+          retention-days: 5
+          if-no-files-found: error
+          path: editors/vscode/axolotl-*.vsix
+      - if: steps.archive.outcome == 'failure'
+        run: echo "::warning::VSIX verified but unavailable for download. Check the artifact upload log."
+
+  intellij:
+    runs-on: ubuntu-latest
+    steps:
+      # verifyPlugin downloads several IDE builds, more than the runner has free by default.
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: ./gradlew :axl-intellij:buildPlugin :axl-intellij:verifyPlugin
+      - name: Validate IntelliJ package
+        run: |
+          test -s axl-intellij/build/distributions/axl-intellij-*.zip
+          unzip -tq axl-intellij/build/distributions/axl-intellij-*.zip
+      - id: archive
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: axolotl-intellij
+          retention-days: 5
+          if-no-files-found: error
+          path: axl-intellij/build/distributions/axl-intellij-*.zip
+      - if: steps.archive.outcome == 'failure'
+        run: echo "::warning::IntelliJ ZIP verified but unavailable for download. Check the artifact upload log."
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            .github/workflows/ci.yml
+            installers/guides/requirements.txt
+      - run: pip install mkdocs==1.6.1 -r installers/guides/requirements.txt
+      - name: Check guide generator
+        run: python -m unittest discover -s installers/guides -p 'test_make.py'
+      - run: mkdocs build --strict

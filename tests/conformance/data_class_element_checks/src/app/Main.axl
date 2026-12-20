@@ -1,0 +1,23 @@
+package app
+
+import java.util.List
+import java.util.Map
+import java.util.Set
+
+// A library that builds a data class, as Jackson does from JSON, cannot put a null into a collection whose elements may
+// not be null: the record checks them when it is created.
+data class Request(val title: String, val tags: List<String>, val scores: Map<String, Int>, val notes: List<String?>,
+                   val ids: Set<Long>)
+
+data class Box<T>(val items: List<T>)
+
+// An optional collection may be missing, but one that is there has no null elements.
+data class Optional(val tags: List<String>?, val labels: Map<String, String>?, val notes: List<String?>?)
+
+data class Strict<T : Object>(val items: List<T>)
+
+fn main() {
+    for (line in Requests.attempts()) {
+        println(line)
+    }
+}

@@ -1,0 +1,8 @@
+package app
+import java.util.stream.Stream
+
+fn check(name: String?) {
+    println(Bag.of(name).size())
+    println(Stream.of(name).map(Bag::of).toList().size())
+    println(Bag.of(name).contains(name))
+}

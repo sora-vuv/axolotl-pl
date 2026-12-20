@@ -1,0 +1,31 @@
+package tasks
+
+import io.javalin.http.Context
+import io.javalin.http.Handler
+import io.javalin.http.HttpStatus
+import java.util.Map
+
+/** The handlers of /admin, used as method references. */
+class Admin(private val services: Services) {
+
+    fn purge(ctx: Context) {
+        val removed = services.dao.purgeDone()
+        ctx.json(Map.of("removed", removed))
+    }
+
+    fn raise(ctx: Context) {
+        val min = ctx.queryParamAsClass("min", Int.class).check({ it >= 1 && it <= 5 }, "must be between 1 and 5").get()
+        val raised = services.jdbi.withExtension(TaskDao.class, { dao -> dao.raise(min) })
+        ctx.json(Map.of("raised", raised))
+    }
+
+    /**
+     * Sleeps on the request's virtual thread. A lambda typed `Handler` may throw `InterruptedException`; a method used
+     * as `admin::slow` may not.
+     */
+    val slow: Handler = { ctx ->
+        val ms = ctx.queryParamAsClass("ms", Long.class).check({ it >= 0L && it <= 2000L }, "must be between 0 and 2000").getOrDefault(100L)
+        Thread.sleep(ms)
+        ctx.status(HttpStatus.OK).json(Map.of("slept", ms, "virtual", Thread.currentThread().isVirtual()))
+    }
+}

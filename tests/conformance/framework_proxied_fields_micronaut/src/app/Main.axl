@@ -1,0 +1,39 @@
+package app
+
+import io.micronaut.http.annotation.Controller
+import jakarta.inject.Singleton
+import jakarta.validation.Valid
+
+// The message says what opened each class: an annotation that carries Micronaut's advice, Micronaut's validation,
+// a class that `allOpen` names, and an annotation that carries one `allOpen` lists.
+@Singleton
+class Counter {
+    var calls: Int = 0
+
+    @Timed
+    fn count() {
+        calls += 1
+    }
+}
+
+@Controller("/items")
+class Items {
+    var created: Int = 0
+
+    fn create(@Valid name: String) -> String {
+        created += 1
+        return name
+    }
+}
+
+class Prices {
+    var last: Long = 0L
+}
+
+@Audited
+class Report {
+    var title: String = ""
+}
+
+fn report(counter: Counter, items: Items, prices: Prices, report: Report) -> String =
+    counter.calls + " " + items.created + " " + prices.last + " " + report.title

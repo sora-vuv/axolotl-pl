@@ -1,0 +1,45 @@
+package tasks
+
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import com.fasterxml.jackson.module.paramnames.ParameterNamesModule
+import java.time.Instant
+import java.util.List
+
+/** The body of POST /tasks. Fields are nullable: missing ones are reported by `draft`. */
+data class NewTask(val title: String?, val priority: Int?, val tags: List<String>?)
+
+/** The body of POST /tasks/{id}/start. */
+data class Start(val assignee: String)
+
+/** A task as the API shows it. */
+data class TaskView(
+    val id: Long,
+    val title: String,
+    val priority: Int,
+    val tags: List<String>,
+    val state: String,
+    val assignee: String?,
+    val doneAt: Instant?,
+    val createdAt: Instant
+)
+
+data class ErrorBody(val status: Int, val error: String, val details: List<String>)
+
+fn view(task: Task) -> TaskView {
+    val status = task.status
+    val assignee: String? = if (status is InProgress) status.assignee else null
+    val doneAt: Instant? = if (status is Done) status.at else null
+    return TaskView(task.id, task.title, task.priority, task.tags, stateName(status), assignee, doneAt, task.createdAt)
+}
+
+/** The mapper of the API and the tests. */
+fn mapper() -> ObjectMapper = JsonMapper.builder()
+    .addModule(JavaTimeModule())
+    .addModule(ParameterNamesModule())
+    .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+    .build()

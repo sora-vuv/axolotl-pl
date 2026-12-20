@@ -1,0 +1,91 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Set
+
+fn append(xs: List<String>) -> Result<Int, String> {
+    xs.add("later")
+    return Ok(xs.size())
+}
+
+fn describe(before: List<Object>, after: Int) -> String = before.toString() + " -> " + after
+fn wrapped(before: Result<List<Object>, String>, after: Int) -> String = before.toString() + " -> " + after
+
+fn snapshot() -> Result<String, String> {
+    val xs = ArrayList<String>()
+    xs.add("first")
+    return Ok(describe(List.copyOf(xs), try append(xs)))
+}
+
+fn labeled() -> Result<String, String> {
+    val xs = ArrayList<String>()
+    xs.add("first")
+    return Ok(describe(before = List.copyOf(xs), after = try append(xs)))
+}
+
+fn nested() -> Result<String, String> {
+    val xs = ArrayList<String>()
+    xs.add("first")
+    return Ok(wrapped(Ok(List.copyOf(xs)), try append(xs)))
+}
+
+fn viaJava() -> Result<String, String> {
+    val xs = ArrayList<String>()
+    xs.add("first")
+    return Ok(Receiver.open(xs).take(List.copyOf(xs), try append(xs)))
+}
+
+fn custom() -> Result<String, String> {
+    val xs = ArrayList<String>()
+    xs.add("first")
+    return Ok(Receiver.open(xs).take(Receiver.copyOf(xs), try append(xs)).trim())
+}
+
+fn nestedJava() -> Result<String, String> {
+    val xs = ArrayList<String>()
+    xs.add("first")
+    return Ok(Receiver.open(xs).take(List.copyOf(Receiver.of(xs)), try append(xs)))
+}
+
+fn asText(xs: List<Appendable>, n: Int) -> String = xs.size() + " -> " + n
+
+fn appendText(xs: List<StringBuilder>) -> Result<Int, String> {
+    xs.add(StringBuilder())
+    return Ok(xs.size())
+}
+
+fn shadow<Appendable>(xs: List<StringBuilder>) -> Result<String, String> =
+    Ok(asText(List.copyOf(xs), try appendText(xs)))
+
+class Reader<Appendable>() {
+    fn run(xs: List<StringBuilder>) -> Result<String, String> =
+        Ok(asText(List.copyOf(xs), try appendText(xs)))
+}
+
+fn next() -> Result<Int, String> {
+    println("next")
+    return Err("absent")
+}
+
+fn consume(keys: Set<Int>, n: Int) -> Int = keys.size() + n
+
+fn duplicate(first: Int, second: Int) -> Result<Int, String> =
+    Ok(consume(Set.of(first, second), try next()))
+
+fn javaDuplicate(first: Int, second: Int) -> Result<Int, String> =
+    Ok(Receiver.consume(Set.of(first, second), try next()))
+
+fn main() {
+    println(snapshot())
+    println(labeled())
+    println(nested())
+    println(viaJava())
+    println(custom())
+    println(nestedJava())
+    println(shadow(ArrayList<StringBuilder>()))
+    println(Reader<String>().run(ArrayList<StringBuilder>()))
+    attempt println(duplicate(1, 1)) else e -> println("duplicate")
+    attempt println(javaDuplicate(1, 1)) else e -> println("java duplicate")
+    println(duplicate(1, 2))
+}

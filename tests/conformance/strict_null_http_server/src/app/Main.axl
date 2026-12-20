@@ -1,0 +1,35 @@
+package app
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpHandler
+import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.nio.charset.StandardCharsets
+
+// What the JDK's HTTP server documents as always there, which strict mode trusts without being told, and the
+// exchange it passes to a handler.
+fn serve() -> HttpServer {
+    val server = attempt HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0) else e -> throw IllegalStateException(e)
+    server.createContext("/hello", { ex ->
+        ex.getResponseHeaders().add("Content-Type", "text/plain")
+        val text = ex.getRequestMethod() + " " + ex.getRequestURI() + " " + ex.getProtocol()
+        val body = text.getBytes(StandardCharsets.UTF_8)
+        ex.sendResponseHeaders(200, body.length)
+        use (val out = ex.getResponseBody()) {
+            out.write(body)
+        }
+    })
+    return server
+}
+
+fn path(ex: HttpExchange) -> String = ex.getHttpContext().getPath() + ex.getRemoteAddress().getPort()
+
+val handler: HttpHandler = { ex -> ex.close() }
+
+// What it gives as null stays untrusted: a header or attribute that is not there, the address of a server not yet bound.
+fn header(ex: HttpExchange) -> String = ex.getRequestHeaders().getFirst("Accept")
+
+fn attribute(ex: HttpExchange) -> Object = ex.getAttribute("user")
+
+fn port(server: HttpServer) -> Int = server.getAddress().getPort()

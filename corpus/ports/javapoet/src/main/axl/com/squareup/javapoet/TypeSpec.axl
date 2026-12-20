@@ -1,0 +1,825 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.ParameterizedType
+import java.lang.reflect.Type
+import java.util.ArrayList
+import java.util.Arrays
+import java.util.Collections
+import java.util.EnumSet
+import java.util.HashSet
+import java.util.LinkedHashMap
+import java.util.LinkedHashSet
+import java.util.List
+import java.util.Locale
+import java.util.Map
+import java.util.Set
+import javax.lang.model.SourceVersion
+import javax.lang.model.element.Element
+import javax.lang.model.element.Modifier
+import javax.lang.model.element.TypeElement
+import javax.lang.model.type.DeclaredType
+import javax.lang.model.type.NoType
+import javax.lang.model.type.TypeMirror
+import javax.lang.model.util.ElementFilter
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkArgumentNotNull
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.checkState
+import fn com.squareup.javapoet.Util.immutableList
+import fn com.squareup.javapoet.Util.immutableMap
+import fn com.squareup.javapoet.Util.immutableSet
+import fn com.squareup.javapoet.Util.requireExactlyOneOf
+import fn com.squareup.javapoet.Util.union
+
+fn classBuilder(name: String) -> Builder = newBuilder(Kind.CLASS, checkNotNull(name, "name == null"), null)
+
+fn classBuilder(className: ClassName) -> Builder =
+    classBuilder(checkNotNull(className, "className == null").simpleName())
+
+fn interfaceBuilder(name: String) -> Builder = newBuilder(Kind.INTERFACE, checkNotNull(name, "name == null"), null)
+
+fn interfaceBuilder(className: ClassName) -> Builder =
+    interfaceBuilder(checkNotNull(className, "className == null").simpleName())
+
+fn enumBuilder(name: String) -> Builder = newBuilder(Kind.ENUM, checkNotNull(name, "name == null"), null)
+
+fn enumBuilder(className: ClassName) -> Builder =
+    enumBuilder(checkNotNull(className, "className == null").simpleName())
+
+fn anonymousClassBuilder(typeArgumentsFormat: String, vararg args: Object?) -> Builder =
+    anonymousClassBuilder(CodeBlock.of(typeArgumentsFormat, *args))
+
+fn anonymousClassBuilder(typeArguments: CodeBlock) -> Builder = newBuilder(Kind.CLASS, null, typeArguments)
+
+fn annotationBuilder(name: String) -> Builder = newBuilder(Kind.ANNOTATION, checkNotNull(name, "name == null"), null)
+
+fn annotationBuilder(className: ClassName) -> Builder =
+    annotationBuilder(checkNotNull(className, "className == null").simpleName())
+
+private fn newBuilder(kind: Kind, name: String?, anonymousTypeArguments: CodeBlock?) -> Builder {
+    checkArgument(name == null || SourceVersion.isName(name), "not a valid name: %s", name)
+    return Builder(kind, name, anonymousTypeArguments)
+}
+
+/**
+ * Creates a dummy type spec for type-resolution only (in CodeWriter)
+ * while emitting the type declaration but before entering the type body.
+ */
+private fn forTypeResolution(type: TypeSpec) -> TypeSpec = TypeSpec(
+    type.kind,
+    type.name,
+    null,
+    type.javadoc,
+    Collections.emptyList(),
+    Collections.emptySet(),
+    Collections.emptyList(),
+    null,
+    Collections.emptyList(),
+    Collections.emptyMap(),
+    Collections.emptyList(),
+    type.staticBlock,
+    type.initializerBlock,
+    Collections.emptyList(),
+    Collections.emptyList(),
+    Collections.emptySet(),
+    Collections.emptyList(),
+    Collections.emptySet())
+
+/** A generated class, interface, or enum declaration. */
+class TypeSpec private constructor(
+    val kind: Kind,
+    val name: String?,
+    val anonymousTypeArguments: CodeBlock?,
+    val javadoc: CodeBlock,
+    val annotations: List<AnnotationSpec>,
+    val modifiers: Set<Modifier>,
+    val typeVariables: List<TypeVariableName>,
+    val superclass: TypeName?,
+    val superinterfaces: List<TypeName>,
+    val enumConstants: Map<String, TypeSpec>,
+    val fieldSpecs: List<FieldSpec>,
+    val staticBlock: CodeBlock,
+    val initializerBlock: CodeBlock,
+    val methodSpecs: List<MethodSpec>,
+    val typeSpecs: List<TypeSpec>,
+    val nestedTypesSimpleNames: Set<String>,
+    val originatingElements: List<Element>,
+    val alwaysQualifiedNames: Set<String>
+) {
+    fn hasModifier(modifier: Modifier) -> Boolean = modifiers.contains(modifier)
+
+    fn toBuilder() -> Builder {
+        val builder = Builder(kind, name, anonymousTypeArguments)
+        builder.addJavadoc(javadoc)
+        builder.annotations.addAll(annotations)
+        builder.modifiers.addAll(modifiers)
+        builder.typeVariables.addAll(typeVariables)
+        if (superclass != null && superclass != ClassName.OBJECT) {
+            builder.superclass(superclass)
+        }
+        builder.superinterfaces.addAll(superinterfaces)
+        builder.enumConstants.putAll(enumConstants)
+        builder.fieldSpecs.addAll(fieldSpecs)
+        builder.methodSpecs.addAll(methodSpecs)
+        builder.typeSpecs.addAll(typeSpecs)
+        builder.addBlocks(staticBlock, initializerBlock)
+        builder.originatingElements.addAll(originatingElements)
+        builder.alwaysQualifiedNames.addAll(alwaysQualifiedNames)
+        return builder
+    }
+
+    fn emit(codeWriter: CodeWriter, enumName: String?, implicitModifiers: Set<Modifier>) {
+        // Nested classes interrupt wrapped line indentation. Stash the current wrapping state and put
+        // it back afterwards when this type is complete.
+        val previousStatementLine = codeWriter.statementLine
+        codeWriter.statementLine = -1
+
+        use (Finally({ -> codeWriter.statementLine = previousStatementLine })) {
+            if (enumName != null) {
+                codeWriter.emitJavadoc(javadoc)
+                codeWriter.emitAnnotations(annotations, false)
+                codeWriter.emit("$L", enumName)
+                if (!anonymousTypeArguments!!.formatParts.isEmpty()) {
+                    codeWriter.emit("(")
+                    codeWriter.emit(anonymousTypeArguments)
+                    codeWriter.emit(")")
+                }
+                if (fieldSpecs.isEmpty() && methodSpecs.isEmpty() && typeSpecs.isEmpty()) {
+                    return // Avoid unnecessary braces "{}".
+                }
+                codeWriter.emit(" {\n")
+            } else if (anonymousTypeArguments != null) {
+                val supertype = if (!superinterfaces.isEmpty()) superinterfaces.get(0) else superclass
+                codeWriter.emit("new $T(", supertype)
+                codeWriter.emit(anonymousTypeArguments)
+                codeWriter.emit(") {\n")
+            } else {
+                // Push an empty type (specifically without nested types) for type-resolution.
+                codeWriter.pushType(forTypeResolution(this))
+
+                codeWriter.emitJavadoc(javadoc)
+                codeWriter.emitAnnotations(annotations, false)
+                codeWriter.emitModifiers(modifiers, union(implicitModifiers, kind.asMemberModifiers))
+                if (kind == Kind.ANNOTATION) {
+                    codeWriter.emit("$L $L", "@interface", name)
+                } else {
+                    codeWriter.emit("$L $L", kind.name().toLowerCase(Locale.US), name)
+                }
+                codeWriter.emitTypeVariables(typeVariables)
+
+                val superType = superclass!!
+                val extendsTypes: List<TypeName> = if (kind == Kind.INTERFACE) superinterfaces
+                    else if (superType == ClassName.OBJECT) Collections.emptyList()
+                    else Collections.singletonList(superType)
+                val implementsTypes: List<TypeName> = if (kind == Kind.INTERFACE) Collections.emptyList() else superinterfaces
+
+                if (!extendsTypes.isEmpty()) {
+                    codeWriter.emit(" extends")
+                    var firstType = true
+                    for (type in extendsTypes) {
+                        if (!firstType) {
+                            codeWriter.emit(",")
+                        }
+                        codeWriter.emit(" $T", type)
+                        firstType = false
+                    }
+                }
+
+                if (!implementsTypes.isEmpty()) {
+                    codeWriter.emit(" implements")
+                    var firstType = true
+                    for (type in implementsTypes) {
+                        if (!firstType) {
+                            codeWriter.emit(",")
+                        }
+                        codeWriter.emit(" $T", type)
+                        firstType = false
+                    }
+                }
+
+                codeWriter.popType()
+
+                codeWriter.emit(" {\n")
+            }
+
+            codeWriter.pushType(this)
+            codeWriter.indent()
+            var firstMember = true
+            val needsSeparator = kind == Kind.ENUM
+                && (!fieldSpecs.isEmpty() || !methodSpecs.isEmpty() || !typeSpecs.isEmpty())
+            val i = enumConstants.entrySet().iterator()
+            while (i.hasNext()) {
+                val enumConstant = i.next()
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                enumConstant.getValue().emit(codeWriter, enumConstant.getKey(), Collections.emptySet())
+                firstMember = false
+                if (i.hasNext()) {
+                    codeWriter.emit(",\n")
+                } else if (!needsSeparator) {
+                    codeWriter.emit("\n")
+                }
+            }
+
+            if (needsSeparator) {
+                codeWriter.emit(";\n")
+            }
+
+            // Static fields.
+            for (fieldSpec in fieldSpecs) {
+                if (!fieldSpec.hasModifier(Modifier.STATIC)) {
+                    continue
+                }
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                fieldSpec.emit(codeWriter, kind.implicitFieldModifiers)
+                firstMember = false
+            }
+
+            if (!staticBlock.isEmpty()) {
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                codeWriter.emit(staticBlock)
+                firstMember = false
+            }
+
+            // Non-static fields.
+            for (fieldSpec in fieldSpecs) {
+                if (fieldSpec.hasModifier(Modifier.STATIC)) {
+                    continue
+                }
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                fieldSpec.emit(codeWriter, kind.implicitFieldModifiers)
+                firstMember = false
+            }
+
+            // Initializer block.
+            if (!initializerBlock.isEmpty()) {
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                codeWriter.emit(initializerBlock)
+                firstMember = false
+            }
+
+            // Constructors.
+            for (methodSpec in methodSpecs) {
+                if (!methodSpec.isConstructor()) {
+                    continue
+                }
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                methodSpec.emit(codeWriter, name, kind.implicitMethodModifiers)
+                firstMember = false
+            }
+
+            // Methods (static and non-static).
+            for (methodSpec in methodSpecs) {
+                if (methodSpec.isConstructor()) {
+                    continue
+                }
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                methodSpec.emit(codeWriter, name, kind.implicitMethodModifiers)
+                firstMember = false
+            }
+
+            // Types.
+            for (typeSpec in typeSpecs) {
+                if (!firstMember) {
+                    codeWriter.emit("\n")
+                }
+                typeSpec.emit(codeWriter, null, kind.implicitTypeModifiers)
+                firstMember = false
+            }
+
+            codeWriter.unindent()
+            codeWriter.popType()
+            codeWriter.popTypeVariables(typeVariables)
+
+            codeWriter.emit("}")
+            if (enumName == null && anonymousTypeArguments == null) {
+                codeWriter.emit("\n") // If this type isn't also a value, include a trailing newline.
+            }
+        }
+    }
+
+    fn equals(o: Object?) -> Boolean {
+        if (this === o) {
+            return true
+        }
+        if (o == null) {
+            return false
+        }
+        if (getClass() != o.getClass()) {
+            return false
+        }
+        return toString() == o.toString()
+    }
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val out = StringBuilder()
+        val codeWriter = CodeWriter(out)
+        emit(codeWriter, null, Collections.emptySet())
+        return out.toString()
+    }
+}
+
+@SuppressWarnings("ImmutableEnumChecker")
+enum Kind(
+    val implicitFieldModifiers: Set<Modifier>,
+    val implicitMethodModifiers: Set<Modifier>,
+    val implicitTypeModifiers: Set<Modifier>,
+    val asMemberModifiers: Set<Modifier>
+) {
+    CLASS(
+        Collections.emptySet(),
+        Collections.emptySet(),
+        Collections.emptySet(),
+        Collections.emptySet()),
+
+    INTERFACE(
+        immutableSet(List.of(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)),
+        immutableSet(List.of(Modifier.PUBLIC, Modifier.ABSTRACT)),
+        immutableSet(List.of(Modifier.PUBLIC, Modifier.STATIC)),
+        immutableSet(List.of(Modifier.STATIC))),
+
+    ENUM(
+        Collections.emptySet(),
+        Collections.emptySet(),
+        Collections.emptySet(),
+        Collections.singleton(Modifier.STATIC)),
+
+    ANNOTATION(
+        immutableSet(List.of(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)),
+        immutableSet(List.of(Modifier.PUBLIC, Modifier.ABSTRACT)),
+        immutableSet(List.of(Modifier.PUBLIC, Modifier.STATIC)),
+        immutableSet(List.of(Modifier.STATIC)))
+}
+
+/** Runs an action when it is closed: the {@code finally} of a {@code use} block, which Axolotl lacks. */
+private class Finally(private val action: Runnable) : AutoCloseable {
+    fn close() {
+        action.run()
+    }
+}
+
+class Builder(
+    private val kind: Kind,
+    private val name: String?,
+    private val anonymousTypeArguments: CodeBlock?
+) {
+    private val javadoc = CodeBlock.builder()
+    private var superclass: TypeName = ClassName.OBJECT
+    private val staticBlock = CodeBlock.builder()
+    private val initializerBlock = CodeBlock.builder()
+
+    val enumConstants: Map<String, TypeSpec> = LinkedHashMap<String, TypeSpec>()
+    val annotations: List<AnnotationSpec> = ArrayList<AnnotationSpec>()
+    val modifiers: List<Modifier> = ArrayList<Modifier>()
+    val typeVariables: List<TypeVariableName> = ArrayList<TypeVariableName>()
+    val superinterfaces: List<TypeName> = ArrayList<TypeName>()
+    val fieldSpecs: List<FieldSpec> = ArrayList<FieldSpec>()
+    val methodSpecs: List<MethodSpec> = ArrayList<MethodSpec>()
+    val typeSpecs: List<TypeSpec> = ArrayList<TypeSpec>()
+    val originatingElements: List<Element> = ArrayList<Element>()
+    val alwaysQualifiedNames: Set<String> = LinkedHashSet<String>()
+
+    fn addJavadoc(format: String, vararg args: Object?) -> Builder {
+        javadoc.add(format, *args)
+        return this
+    }
+
+    fn addJavadoc(block: CodeBlock) -> Builder {
+        javadoc.add(block)
+        return this
+    }
+
+    fn addAnnotations(annotationSpecs: Iterable<AnnotationSpec>?) -> Builder {
+        for (annotationSpec in checkArgumentNotNull(annotationSpecs, "annotationSpecs == null")) {
+            this.annotations.add(annotationSpec)
+        }
+        return this
+    }
+
+    fn addAnnotation(annotationSpec: AnnotationSpec) -> Builder {
+        checkNotNull(annotationSpec, "annotationSpec == null")
+        this.annotations.add(annotationSpec)
+        return this
+    }
+
+    fn addAnnotation(annotation: ClassName) -> Builder {
+        checkNotNull(annotation, "type == null")
+        return addAnnotation(AnnotationSpec.builder(annotation).build())
+    }
+
+    fn addAnnotation(annotation: Class<*>) -> Builder {
+        checkNotNull(annotation, "clazz == null")
+        return addAnnotation(ClassName.get(annotation))
+    }
+
+    fn addModifiers(vararg modifiers: Modifier) -> Builder {
+        this.modifiers.addAll(modifiers)
+        return this
+    }
+
+    fn addTypeVariables(typeVariables: Iterable<TypeVariableName>?) -> Builder {
+        for (typeVariable in checkArgumentNotNull(typeVariables, "typeVariables == null")) {
+            this.typeVariables.add(typeVariable)
+        }
+        return this
+    }
+
+    fn addTypeVariable(typeVariable: TypeVariableName) -> Builder {
+        typeVariables.add(typeVariable)
+        return this
+    }
+
+    fn superclass(superclass: TypeName) -> Builder {
+        checkState(this.kind == Kind.CLASS, "only classes have super classes, not " + this.kind)
+        checkState(this.superclass == ClassName.OBJECT, "superclass already set to " + this.superclass)
+        checkArgument(!superclass.isPrimitive(), "superclass may not be a primitive")
+        this.superclass = superclass
+        return this
+    }
+
+    fn superclass(superclass: Type) -> Builder = superclass(superclass, true)
+
+    fn superclass(superclass: Type, avoidNestedTypeNameClashes: Boolean) -> Builder {
+        superclass(TypeName.get(superclass))
+        if (avoidNestedTypeNameClashes) {
+            val clazz = getRawType(superclass)
+            if (clazz != null) {
+                avoidClashesWithNestedClasses(clazz)
+            }
+        }
+        return this
+    }
+
+    fn superclass(superclass: TypeMirror) -> Builder = superclass(superclass, true)
+
+    fn superclass(superclass: TypeMirror, avoidNestedTypeNameClashes: Boolean) -> Builder {
+        superclass(TypeName.get(superclass))
+        if (avoidNestedTypeNameClashes && superclass is DeclaredType) {
+            val superInterfaceElement = superclass.asElement()
+            if (superInterfaceElement is TypeElement) {
+                avoidClashesWithNestedClasses(superInterfaceElement)
+            }
+        }
+        return this
+    }
+
+    fn addSuperinterfaces<T : TypeName>(superinterfaces: Iterable<T>?) -> Builder {
+        for (superinterface in checkArgumentNotNull(superinterfaces, "superinterfaces == null")) {
+            addSuperinterface(superinterface)
+        }
+        return this
+    }
+
+    fn addSuperinterface(superinterface: TypeName?) -> Builder {
+        this.superinterfaces.add(checkArgumentNotNull(superinterface, "superinterface == null"))
+        return this
+    }
+
+    fn addSuperinterface(superinterface: Type) -> Builder = addSuperinterface(superinterface, true)
+
+    fn addSuperinterface(superinterface: Type, avoidNestedTypeNameClashes: Boolean) -> Builder {
+        addSuperinterface(TypeName.get(superinterface))
+        if (avoidNestedTypeNameClashes) {
+            val clazz = getRawType(superinterface)
+            if (clazz != null) {
+                avoidClashesWithNestedClasses(clazz)
+            }
+        }
+        return this
+    }
+
+    fn addSuperinterface(superinterface: TypeMirror) -> Builder = addSuperinterface(superinterface, true)
+
+    fn addSuperinterface(superinterface: TypeMirror, avoidNestedTypeNameClashes: Boolean) -> Builder {
+        addSuperinterface(TypeName.get(superinterface))
+        if (avoidNestedTypeNameClashes && superinterface is DeclaredType) {
+            val superInterfaceElement = superinterface.asElement()
+            if (superInterfaceElement is TypeElement) {
+                avoidClashesWithNestedClasses(superInterfaceElement)
+            }
+        }
+        return this
+    }
+
+    private fn getRawType(type: Type) -> Class<*>? {
+        if (type is Class) {
+            return type
+        } else if (type is ParameterizedType) {
+            return getRawType(type.getRawType())
+        } else {
+            return null
+        }
+    }
+
+    fn addEnumConstant(name: String) -> Builder = addEnumConstant(name, anonymousClassBuilder("").build())
+
+    fn addEnumConstant(name: String, typeSpec: TypeSpec) -> Builder {
+        enumConstants.put(name, typeSpec)
+        return this
+    }
+
+    fn addFields(fieldSpecs: Iterable<FieldSpec>?) -> Builder {
+        for (fieldSpec in checkArgumentNotNull(fieldSpecs, "fieldSpecs == null")) {
+            addField(fieldSpec)
+        }
+        return this
+    }
+
+    fn addField(fieldSpec: FieldSpec) -> Builder {
+        fieldSpecs.add(fieldSpec)
+        return this
+    }
+
+    fn addField(type: TypeName, name: String, vararg modifiers: Modifier) -> Builder =
+        addField(FieldSpec.builder(type, name, *modifiers).build())
+
+    fn addField(type: Type, name: String, vararg modifiers: Modifier) -> Builder =
+        addField(TypeName.get(type), name, *modifiers)
+
+    fn addStaticBlock(block: CodeBlock) -> Builder {
+        staticBlock.beginControlFlow("static").add(block).endControlFlow()
+        return this
+    }
+
+    fn addInitializerBlock(block: CodeBlock) -> Builder {
+        if (kind != Kind.CLASS && kind != Kind.ENUM) {
+            throw UnsupportedOperationException(kind + " can't have initializer blocks")
+        }
+        initializerBlock.add("{\n")
+            .indent()
+            .add(block)
+            .unindent()
+            .add("}\n")
+        return this
+    }
+
+    /** Adds blocks of a built type as they are, without the braces that the add methods wrap them in. */
+    fn addBlocks(staticBlock: CodeBlock, initializerBlock: CodeBlock) -> Builder {
+        this.initializerBlock.add(initializerBlock)
+        this.staticBlock.add(staticBlock)
+        return this
+    }
+
+    fn addMethods(methodSpecs: Iterable<MethodSpec>?) -> Builder {
+        for (methodSpec in checkArgumentNotNull(methodSpecs, "methodSpecs == null")) {
+            addMethod(methodSpec)
+        }
+        return this
+    }
+
+    fn addMethod(methodSpec: MethodSpec) -> Builder {
+        methodSpecs.add(methodSpec)
+        return this
+    }
+
+    fn addTypes(typeSpecs: Iterable<TypeSpec>?) -> Builder {
+        for (typeSpec in checkArgumentNotNull(typeSpecs, "typeSpecs == null")) {
+            addType(typeSpec)
+        }
+        return this
+    }
+
+    fn addType(typeSpec: TypeSpec) -> Builder {
+        typeSpecs.add(typeSpec)
+        return this
+    }
+
+    fn addOriginatingElement(originatingElement: Element) -> Builder {
+        originatingElements.add(originatingElement)
+        return this
+    }
+
+    fn alwaysQualify(vararg simpleNames: String) -> Builder {
+        for (name in simpleNames) {
+            checkArgument(name != null, "null entry in simpleNames array: %s", *simpleNames)
+            alwaysQualifiedNames.add(name)
+        }
+        return this
+    }
+
+    /**
+     * Call this to always fully qualify any types that would conflict with possibly nested types of
+     * this {@code typeElement}. For example - if the following type was passed in as the
+     * typeElement:
+     *
+     * <pre><code>
+     *   class Foo {
+     *     class NestedTypeA {
+     *
+     *     }
+     *     class NestedTypeB {
+     *
+     *     }
+     *   }
+     * </code></pre>
+     *
+     * <p>
+     * Then this would add {@code "NestedTypeA"} and {@code "NestedTypeB"} as names that should
+     * always be qualified via {@link #alwaysQualify(String...)}. This way they would avoid
+     * possible import conflicts when this JavaFile is written.
+     *
+     * @param typeElement the {@link TypeElement} with nested types to avoid clashes with.
+     * @return this builder instance.
+     */
+    fn avoidClashesWithNestedClasses(typeElement: TypeElement) -> Builder {
+        for (nestedType in ElementFilter.typesIn(typeElement.getEnclosedElements())) {
+            alwaysQualify(nestedType.getSimpleName().toString())
+        }
+        val superclass = typeElement.getSuperclass()
+        if (superclass !is NoType && superclass is DeclaredType) {
+            val superclassElement = superclass.asElement()
+            if (superclassElement is TypeElement) {
+                avoidClashesWithNestedClasses(superclassElement)
+            }
+        }
+        for (superinterface in typeElement.getInterfaces()) {
+            if (superinterface is DeclaredType) {
+                val superinterfaceElement = superinterface.asElement()
+                if (superinterfaceElement is TypeElement) {
+                    avoidClashesWithNestedClasses(superinterfaceElement)
+                }
+            }
+        }
+        return this
+    }
+
+    /**
+     * Call this to always fully qualify any types that would conflict with possibly nested types of
+     * this {@code clazz}. For example - if the following type was passed in as the
+     * class:
+     *
+     * <pre><code>
+     *   class Foo {
+     *     class NestedTypeA {
+     *
+     *     }
+     *     class NestedTypeB {
+     *
+     *     }
+     *   }
+     * </code></pre>
+     *
+     * <p>
+     * Then this would add {@code "NestedTypeA"} and {@code "NestedTypeB"} as names that should
+     * always be qualified via {@link #alwaysQualify(String...)}. This way they would avoid
+     * possible import conflicts when this JavaFile is written.
+     *
+     * @param clazz the {@link Class} with nested types to avoid clashes with.
+     * @return this builder instance.
+     */
+    fn avoidClashesWithNestedClasses(clazz: Class<*>) -> Builder {
+        for (nestedType in clazz.getDeclaredClasses()!!) {
+            alwaysQualify(nestedType.getSimpleName())
+        }
+        val superclass = clazz.getSuperclass()
+        if (superclass != null && Object.class != superclass) {
+            avoidClashesWithNestedClasses(superclass)
+        }
+        for (superinterface in clazz.getInterfaces()) {
+            avoidClashesWithNestedClasses(superinterface)
+        }
+        return this
+    }
+
+    fn build() -> TypeSpec {
+        for (annotationSpec in annotations) {
+            checkNotNull(annotationSpec, "annotationSpec == null")
+        }
+
+        if (!modifiers.isEmpty()) {
+            checkState(anonymousTypeArguments == null, "forbidden on anonymous types.")
+            for (modifier in modifiers) {
+                checkArgument(modifier != null, "modifiers contain null")
+            }
+        }
+
+        for (superinterface in superinterfaces) {
+            checkArgument(superinterface != null, "superinterfaces contains null")
+        }
+
+        if (!typeVariables.isEmpty()) {
+            checkState(anonymousTypeArguments == null, "typevariables are forbidden on anonymous types.")
+            for (typeVariableName in typeVariables) {
+                checkArgument(typeVariableName != null, "typeVariables contain null")
+            }
+        }
+
+        for (enumConstant in enumConstants.entrySet()) {
+            checkState(kind == Kind.ENUM, "%s is not enum", this.name)
+            checkArgument(enumConstant.getValue().anonymousTypeArguments != null,
+                "enum constants must have anonymous type arguments")
+            checkArgument(SourceVersion.isName(name), "not a valid enum constant: %s", name)
+        }
+
+        for (fieldSpec in fieldSpecs) {
+            if (kind == Kind.INTERFACE || kind == Kind.ANNOTATION) {
+                requireExactlyOneOf(fieldSpec.modifiers, Modifier.PUBLIC, Modifier.PRIVATE)
+                val check = EnumSet.of(Modifier.STATIC, Modifier.FINAL)
+                checkState(fieldSpec.modifiers.containsAll(check), "%s %s.%s requires modifiers %s",
+                    kind, name, fieldSpec.name, check)
+            }
+        }
+
+        for (methodSpec in methodSpecs) {
+            if (kind == Kind.INTERFACE) {
+                requireExactlyOneOf(methodSpec.modifiers, Modifier.PUBLIC, Modifier.PRIVATE)
+                if (methodSpec.modifiers.contains(Modifier.PRIVATE)) {
+                    checkState(!methodSpec.hasModifier(Modifier.DEFAULT),
+                        "%s %s.%s cannot be private and default", kind, name, methodSpec.name)
+                    checkState(!methodSpec.hasModifier(Modifier.ABSTRACT),
+                        "%s %s.%s cannot be private and abstract", kind, name, methodSpec.name)
+                } else {
+                    requireExactlyOneOf(methodSpec.modifiers, Modifier.ABSTRACT, Modifier.STATIC,
+                        Modifier.DEFAULT)
+                }
+            } else if (kind == Kind.ANNOTATION) {
+                checkState(methodSpec.modifiers == kind.implicitMethodModifiers,
+                    "%s %s.%s requires modifiers %s",
+                    kind, name, methodSpec.name, kind.implicitMethodModifiers)
+            }
+            if (kind != Kind.ANNOTATION) {
+                checkState(methodSpec.defaultValue == null, "%s %s.%s cannot have a default value",
+                    kind, name, methodSpec.name)
+            }
+            if (kind != Kind.INTERFACE) {
+                checkState(!methodSpec.hasModifier(Modifier.DEFAULT), "%s %s.%s cannot be default",
+                    kind, name, methodSpec.name)
+            }
+        }
+
+        for (typeSpec in typeSpecs) {
+            checkArgument(typeSpec.modifiers.containsAll(kind.implicitTypeModifiers),
+                "%s %s.%s requires modifiers %s", kind, name, typeSpec.name,
+                kind.implicitTypeModifiers)
+        }
+
+        val isAbstract = modifiers.contains(Modifier.ABSTRACT) || kind != Kind.CLASS
+        for (methodSpec in methodSpecs) {
+            checkArgument(isAbstract || !methodSpec.hasModifier(Modifier.ABSTRACT),
+                "non-abstract type %s cannot declare abstract method %s", name, methodSpec.name)
+        }
+
+        val superclassIsObject = superclass == ClassName.OBJECT
+        val interestingSupertypeCount = (if (superclassIsObject) 0 else 1) + superinterfaces.size()
+        checkArgument(anonymousTypeArguments == null || interestingSupertypeCount <= 1,
+            "anonymous type has too many supertypes")
+
+        val nestedTypesSimpleNames = HashSet<String>(typeSpecs.size())
+        val originatingElementsMutable = ArrayList<Element>()
+        originatingElementsMutable.addAll(originatingElements)
+        for (typeSpec in typeSpecs) {
+            nestedTypesSimpleNames.add(typeSpec.name!!)
+            originatingElementsMutable.addAll(typeSpec.originatingElements)
+        }
+
+        return TypeSpec(
+            kind,
+            name,
+            anonymousTypeArguments,
+            javadoc.build(),
+            immutableList(annotations),
+            immutableSet(modifiers),
+            immutableList(typeVariables),
+            superclass,
+            immutableList(superinterfaces),
+            immutableMap(enumConstants),
+            immutableList(fieldSpecs),
+            staticBlock.build(),
+            initializerBlock.build(),
+            immutableList(methodSpecs),
+            immutableList(typeSpecs),
+            nestedTypesSimpleNames,
+            immutableList(originatingElementsMutable),
+            immutableSet(alwaysQualifiedNames))
+    }
+}

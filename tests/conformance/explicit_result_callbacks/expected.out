@@ -1,0 +1,12 @@
+Ok[value=42]
+Err[error=invalid]
+Err[error=negative]
+Err[error=worker-failed]
+Err[error=worker-failed]
+Ok[value=0]
+counts=6:3:4:2
+completion=[second, first]
+ordered=[Err[error=blocked], Ok[value=3]]
+Ok[value=9]
+Err[error=null]
+Err[error=exception]

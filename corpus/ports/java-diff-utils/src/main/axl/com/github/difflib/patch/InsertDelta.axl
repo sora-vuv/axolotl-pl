@@ -1,0 +1,28 @@
+package com.github.difflib.patch
+
+import java.util.List
+import fn com.github.difflib.patch.AbstractDelta.insertLines
+import fn com.github.difflib.patch.AbstractDelta.removeLines
+
+// Describes the insert-delta between original and revised texts.
+data class InsertDelta<T>(val source: Chunk<T>, val target: Chunk<T>) : AbstractDelta<T> {
+    fn getSource() -> Chunk<T> = source
+    fn getTarget() -> Chunk<T> = target
+    fn getType() -> DeltaType = DeltaType.INSERT
+
+    fn applyTo(result: List<T>) {
+        insertLines(result, source.getPosition(), target.getLines())
+    }
+
+    fn restore(result: List<T>) {
+        removeLines(result, target.getPosition(), target.size())
+    }
+
+    fn applyFuzzyToAt(result: List<T>, fuzz: Int, position: Int) {
+        throw UnsupportedOperationException("InsertDelta does not supports applying patch fuzzy")
+    }
+
+    fn withChunks(original: Chunk<T>, revised: Chunk<T>) -> AbstractDelta<T> = InsertDelta<T>(original, revised)
+
+    fn toString() -> String = "[InsertDelta, position: " + source.getPosition() + ", lines: " + target.getLines() + "]"
+}

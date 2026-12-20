@@ -1,0 +1,61 @@
+package bookshelf.web
+
+import fn bookshelf.web.BookApiTest.json
+import bookshelf.web.Dtos.AuthorResponse
+import bookshelf.web.Dtos.BookRequest
+import bookshelf.web.Dtos.BookResponse
+import bookshelf.web.Dtos.PageResponse
+import tools.jackson.databind.JavaType
+import tools.jackson.databind.ObjectMapper
+import java.util.List
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertNull
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.json.JsonTest
+
+// Jackson with the application's ObjectMapper: records, nullable fields, lists and a generic record.
+@JsonTest
+class DtoJsonTest @Autowired constructor(private val mapper: ObjectMapper) {
+
+    @Test
+    fn readsARequestWithMissingAndNullValues() {
+        val request = read("{'title': 'T', 'isbn': null}", BookRequest.class)
+        assertEquals("T", request.title)
+        assertNull(request.isbn)
+        assertNull(request.year)
+        assertEquals(List.of(), request.tags)
+    }
+
+    @Test
+    fn rejectsANullTag() {
+        val result = attempt mapper.readValue(json("{'title': 'T', 'tags': ['a', null]}"), BookRequest.class) else e -> e
+        if (result is Ok) {
+            throw AssertionError("read " + result.value())
+        }
+        val message = result.error().getMessage() ?: ""
+        assertTrue(message.contains("parameter tags[1] of the BookRequest constructor must not be null"), message)
+    }
+
+    @Test
+    fn writesAResponseWithNestedRecordsAndNulls() {
+        val response = BookResponse(1L, "T", "9780306406157", 2000, AuthorResponse(2L, "A", null), List.of("x"))
+        val text = attempt mapper.writeValueAsString(response) else e -> throw IllegalStateException(e)
+        assertEquals(json("{'id':1,'title':'T','isbn':'9780306406157','year':2000,'author':{'id':2,'name':'A','born':null},'tags':['x']}"), text)
+        assertEquals(response, read(text, BookResponse.class))
+    }
+
+    @Test
+    fn readsAGenericPage() {
+        // TypeReference<PageResponse<AuthorResponse>>() {} is an anonymous subclass, which Axolotl cannot write.
+        val type: JavaType = mapper.getTypeFactory().constructParametricType(PageResponse.class, AuthorResponse.class)
+        val text = json("{'items': [{'id': 1, 'name': 'A', 'born': 1900}], 'page': 0, 'size': 10, 'total': 1}")
+        val page: PageResponse<AuthorResponse> = attempt mapper.readValue(text, type) else e -> throw IllegalStateException(e)
+        assertEquals(PageResponse<AuthorResponse>(List.of(AuthorResponse(1L, "A", 1900)), 0, 10, 1L), page)
+        assertEquals("A", page.items.get(0).name)
+    }
+
+    private fn read<T>(text: String, type: Class<T>) -> T =
+        attempt mapper.readValue(json(text), type) else e -> throw IllegalStateException(e)
+}

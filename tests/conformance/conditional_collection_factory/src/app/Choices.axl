@@ -1,0 +1,20 @@
+package app
+import java.util.List
+
+class Prices(val a: List<Int>) {
+    fn size(flag: Boolean, b: List<String>, id: Int) -> Int {
+        val count = when (id) {
+            1 -> {
+                val a: List<String> = List.of("x")
+                a.size()
+            }
+            else -> 0
+        }
+        val items = if (flag) a else b
+        val chosen = if (flag) items else List.of()
+        return count + chosen.size()
+    }
+}
+fn check() {
+    println(Prices(List.of(2, 3)).size(true, List.of("a"), 1))
+}

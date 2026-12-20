@@ -1,0 +1,11 @@
+package app
+
+sealed interface Shape {
+    fn area() -> Double
+}
+
+data class Square(val side: Double) : Shape {
+    fn area() -> Double = side * side
+}
+
+fn parse(text: String) -> Result<Shape, String> = Ok(Square(2.0))

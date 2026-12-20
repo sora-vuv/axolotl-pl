@@ -1,0 +1,31 @@
+package app
+
+import java.util.ArrayList
+import java.util.Comparator
+import java.util.List
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.function.IntPredicate
+import java.util.function.ToIntFunction
+
+// A functional interface of primitives is called with numbers, never with null, so its method references need no lambda.
+fn raise(peak: AtomicInteger, now: Int) -> Int = peak.accumulateAndGet(now, Math::max)
+
+fn raiseLong(peak: AtomicLong, now: Long) -> Long = peak.accumulateAndGet(now, Math::max)
+
+fn main() {
+    val peak = AtomicInteger(3)
+    raise(peak, 9)
+    raise(peak, 5)
+    println(peak.get())
+    val big = AtomicLong(1L)
+    println(raiseLong(big, 7L))
+    val digit: IntPredicate = Character::isDigit
+    println(digit.test(55))
+    val length: ToIntFunction<String> = String::length
+    println(length.applyAsInt("axolotl"))
+    val words: List<String> = List.of("ccc", "a", "bb")
+    val sorted = ArrayList<String>(words)
+    sorted.sort(Comparator.comparingInt(String::length))
+    println(sorted)
+}

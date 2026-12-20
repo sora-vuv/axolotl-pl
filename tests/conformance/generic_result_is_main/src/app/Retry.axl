@@ -1,0 +1,14 @@
+package app
+
+import java.util.List
+import java.util.concurrent.Callable
+
+fn run<T : Object>(task: Callable<T>) -> Outcome<T> {
+    val r = attempt task.call() else e -> e
+    if (r is Ok) {
+        return Success<T>(r.value(), List.of("ok"))
+    }
+    return GaveUp<T>(r.error().getMessage() ?: "failed", List.of("failed"))
+}
+
+fn failing<T : Object>(task: Callable<T>) -> Outcome<T> = GaveUp<T>("no", List.of())

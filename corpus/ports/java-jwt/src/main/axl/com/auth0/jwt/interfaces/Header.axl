@@ -1,0 +1,19 @@
+package com.auth0.jwt.interfaces
+
+/** Class that represents a Json Web Token Header. */
+interface Header {
+    /** Getter for the Algorithm "alg" claim, or null if it's not available. */
+    fn getAlgorithm() -> String?
+
+    /** Getter for the Type "typ" claim, or null if it's not available. */
+    fn getType() -> String?
+
+    /** Getter for the Content Type "cty" claim, or null if it's not available. */
+    fn getContentType() -> String?
+
+    /** Get the value of the "kid" claim, or null if it's not available. */
+    fn getKeyId() -> String?
+
+    /** Get a Private Claim given its name. If the Claim wasn't specified in the Header, a NullClaim will be returned. */
+    fn getHeaderClaim(name: String) -> Claim
+}

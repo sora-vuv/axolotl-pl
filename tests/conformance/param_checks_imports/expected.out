@@ -1,0 +1,11 @@
+true false true true
+parameter zip of Shipping.valid must not be null
+parameter zip of the Parcel constructor must not be null
+parameter text of Parcel.same must not be null
+parameter zip of Shipping.throughField must not be null
+parameter zip of Shipping.mixed must not be null
+parameter zip of Shipping.hidden must not be null
+parameter zip of Local.valid must not be null
+parameter zip of the Gate constructor must not be null
+parameter text of Gate.valid must not be null
+explicit

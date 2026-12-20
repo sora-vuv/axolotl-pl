@@ -1,0 +1,140 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+
+// For small, stable bounds and a positive step, counting up visits the same values as the original loop, also with
+// `continue` and `break` in the body.
+
+fn downOriginal(a: Int, b: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (i in a downTo b) {
+        if (i % 2 == 0) {
+            continue
+        }
+        if (i == -2) {
+            break
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn downRewritten(a: Int, b: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (j in 0..(a - b)) {
+        val i = a - j
+        if (i % 2 == 0) {
+            continue
+        }
+        if (i == -2) {
+            break
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn upOriginal(a: Int, b: Int, k: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (i in a..b step k) {
+        if (i % 3 == 0) {
+            continue
+        }
+        if (i == 7) {
+            break
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn upRewritten(a: Int, b: Int, k: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (j in 0 until (b - a + k) / k) {
+        val i = a + j * k
+        if (i % 3 == 0) {
+            continue
+        }
+        if (i == 7) {
+            break
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn untilOriginal(a: Int, b: Int, k: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (i in a until b step k) {
+        if (i % 3 == 0) {
+            continue
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn untilRewritten(a: Int, b: Int, k: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (j in 0 until (b - a + k - 1) / k) {
+        val i = a + j * k
+        if (i % 3 == 0) {
+            continue
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn downStepOriginal(a: Int, b: Int, k: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (i in a downTo b step k) {
+        if (i % 3 == 0) {
+            continue
+        }
+        if (i == -4) {
+            break
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn downStepRewritten(a: Int, b: Int, k: Int) -> List<Int> {
+    val seen = ArrayList<Int>()
+    for (j in 0 until (a - b + k) / k) {
+        val i = a - j * k
+        if (i % 3 == 0) {
+            continue
+        }
+        if (i == -4) {
+            break
+        }
+        seen.add(i)
+    }
+    return seen
+}
+
+fn main() {
+    var different = 0
+    for (a in -5..9) {
+        for (b in -5..9) {
+            if (!downOriginal(a, b).equals(downRewritten(a, b))) {
+                different += 1
+            }
+            for (k in 1..4) {
+                if (!upOriginal(a, b, k).equals(upRewritten(a, b, k))) {
+                    different += 1
+                }
+                if (!untilOriginal(a, b, k).equals(untilRewritten(a, b, k))) {
+                    different += 1
+                }
+                if (!downStepOriginal(a, b, k).equals(downStepRewritten(a, b, k))) {
+                    different += 1
+                }
+            }
+        }
+    }
+    println("different: " + different)
+}

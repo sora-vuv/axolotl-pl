@@ -1,0 +1,7 @@
+AXL001 app/Counter.axl:4:21: error: a late property needs a class type: `Int` is 0 or false before it is set, which reads as a value; give it one: `var count: Int = ...`
+AXL001 app/Fixed.axl:4:10: error: a late property is a `var`, which a framework sets after the object is made; a `val` is set only by the constructor: `late var spec: String`
+AXL001 app/Optional.axl:4:20: error: a late property is not nullable: reading it before it is set fails; a property that may stay empty is `var spec: String? = null`
+AXL001 app/Point.axl:3:18: error: only a property in the braces of a class can be `late`, as in `class Command { late var spec: CommandSpec }`: frameworks set the fields of objects, while a top-level value, a parameter and a field of a data class get their values when they are made
+AXL001 app/TopLevel.axl:3:1: error: only a property in the braces of a class can be `late`, as in `class Command { late var spec: CommandSpec }`: frameworks set the fields of objects, while a top-level value, a parameter and a field of a data class get their values when they are made
+AXL001 app/Untyped.axl:4:14: error: a late property needs its type, since it has no value to tell it: `late var spec: Type`
+AXL001 app/Valued.axl:4:29: error: a late property has no value until something sets it; with a value, leave out `late`: `var spec: String = ...`

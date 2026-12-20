@@ -1,0 +1,5 @@
+package app
+import java.util.ArrayList
+import java.util.List
+
+fn wrong(values: ArrayList<String?>?) -> List<String> = values ?: List.of()

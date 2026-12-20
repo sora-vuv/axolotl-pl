@@ -1,0 +1,1165 @@
+package com.auth0.jwt
+
+import java.util.List
+
+import fn com.auth0.jwt.TestSupport.asBase
+import com.auth0.jwt.algorithms.Algorithm
+import com.auth0.jwt.exceptions.AlgorithmMismatchException
+import com.auth0.jwt.exceptions.IncorrectClaimException
+import com.auth0.jwt.exceptions.MissingClaimException
+import com.auth0.jwt.exceptions.TokenExpiredException
+import com.auth0.jwt.interfaces.Claim
+import com.auth0.jwt.interfaces.DecodedJWT
+import com.auth0.jwt.interfaces.Verification
+import fn org.hamcrest.MatcherAssert.assertThat
+import fn org.hamcrest.Matchers.`is`
+import fn org.hamcrest.Matchers.instanceOf
+import fn org.hamcrest.Matchers.notNullValue
+import fn org.junit.Assert.assertThrows
+import fn org.mockito.Mockito.mock
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Collections
+import java.util.Date
+import java.util.function.BiPredicate
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExpectedException
+import val com.auth0.jwt.TestSupport.NULL_BOOLEAN
+import val com.auth0.jwt.TestSupport.NULL_DATE
+import val com.auth0.jwt.TestSupport.NULL_DOUBLE
+import val com.auth0.jwt.TestSupport.NULL_INSTANT
+import val com.auth0.jwt.TestSupport.NULL_INT
+import val com.auth0.jwt.TestSupport.NULL_LONG
+import val com.auth0.jwt.TestSupport.NULL_PREDICATE
+import val com.auth0.jwt.TestSupport.NULL_STRING
+
+
+class JWTVerifierTest {
+    private val mockNow = Clock.fixed(Instant.ofEpochSecond(1477592), ZoneId.of("UTC"))
+    private val mockOneSecondEarlier = Clock.offset(mockNow, Duration.ofSeconds(-1))
+    private val mockOneSecondLater = Clock.offset(mockNow, Duration.ofSeconds(1))
+    @Rule
+    val exception: ExpectedException = ExpectedException.none()
+
+    @Test
+    fn shouldThrowWhenInitializedWithoutAlgorithm() {
+        val e = assertThrows(null, IllegalArgumentException.class, { -> JWTVerifier.init(null) })
+        assertThat(e.getMessage(), `is`("The Algorithm cannot be null."))
+    }
+
+    @Test
+    fn shouldThrowWhenAlgorithmDoesntMatchTheTokensAlgorithm() {
+        val e = assertThrows(null, AlgorithmMismatchException.class, { ->
+            val verifier = JWTVerifier.init(Algorithm.HMAC512("secret")).build()
+            verifier.verify("eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.s69x7Mmu4JqwmdxiK6sesALO7tcedbFsKEEITUxw9ho")
+        })
+        assertThat(e.getMessage(), `is`("The provided Algorithm doesn't match the one defined in the JWT's Header."))
+    }
+
+    @Test
+    fn shouldValidateMultipleIssuers() {
+        val auth0Token = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+        val otherIssuertoken = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJvdGhlcklzc3VlciJ9.k4BCOJJl-c0_Y-49VD_mtt-u0QABKSV5i3W-RKc74co"
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withIssuer("otherIssuer", "auth0")
+                .build()
+
+        assertThat(verifier.verify(auth0Token), `is`(notNullValue()))
+        assertThat(verifier.verify(otherIssuertoken), `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidIssuer() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsImN0eSI6IkpXVCJ9.eyJpc3MiOiJhdXRoMCJ9.mZ0m_N1J4PgeqWmi903JuUoDRZDBPB7HwkS4nVyWH1M"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withIssuer("invalid")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'iss' value doesn't match the required issuer."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.ISSUER))
+        assertThat(e.getClaimValue().asString(), `is`("auth0"))
+    }
+
+    @Test
+    fn shouldThrowOnNullIssuer() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOm51bGx9.OoiCLipSfflWxkFX2rytvtwEiJ8eAL0opkdXY_ap0qA"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withIssuer("auth0")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'iss' value doesn't match the required issuer."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.ISSUER))
+        assertThat(e.getClaimValue().isNull(), `is`(true))
+    }
+
+    @Test
+    fn shouldThrowOnMissingIssuer() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val jwt = JWTCreator.init()
+                    .sign(Algorithm.HMAC256("secret"))
+
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withIssuer("nope")
+                    .build()
+                    .verify(jwt)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'iss' is not present in the JWT."))
+        assertThat(e.getClaimName(), `is`("iss"))
+    }
+
+    @Test
+    fn shouldValidateSubject() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.Rq8IxqeX7eA6GgYxlcHdPFVRNFFZc5rEI3MQTZZbK3I"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withSubject("1234567890")
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidSubject() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.Rq8IxqeX7eA6GgYxlcHdPFVRNFFZc5rEI3MQTZZbK3I"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withSubject("invalid")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'sub' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.SUBJECT))
+        assertThat(e.getClaimValue().asString(), `is`("1234567890"))
+    }
+
+    @Test
+    fn shouldAcceptAudienceWhenWithAudienceContainsAll() {
+        // Token 'aud': ["Mark"]
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJNYXJrIn0.xWB6czYI0XObbVhLAxe55TwChWZg7zO08RxONWU2iY4"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withAudience("Mark")
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+
+        // Token 'aud': ["Mark", "David"]
+        val tokenArr = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIl19.6WfbIt8m61f9WlCYIQn5CThvw4UNyC66qrPaoinfssw"
+        val jwtArr = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withAudience("Mark", "David")
+                .build()
+                .verify(tokenArr)
+
+        assertThat(jwtArr, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldAllowWithAnyOfAudienceVerificationToOverrideWithAudience() {
+        // Token 'aud' = ["Mark", "David", "John"]
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIiwiSm9obiJdfQ.DX5xXiCaYvr54x_iL0LZsJhK7O6HhAdHeDYkgDeb0Rw"
+        val verification = JWTVerifier.init(Algorithm.HMAC256("secret")).withAudience("Mark", "Jim")
+
+        val outcome = attempt verification.build().verify(token) else e -> e
+        if (outcome !is Err) {
+            throw AssertionError("expected an exception")
+        }
+        val exception = outcome.error
+
+        assertThat(exception, `is`(notNullValue()))
+        assertThat(exception, `is`(instanceOf(IncorrectClaimException.class)))
+        assertThat(exception.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret")).withAnyOfAudience("Mark", "Jim").build().verify(token)
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldAllowWithAudienceVerificationToOverrideWithAnyOfAudience() {
+        // Token 'aud' = ["Mark", "David", "John"]
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIiwiSm9obiJdfQ.DX5xXiCaYvr54x_iL0LZsJhK7O6HhAdHeDYkgDeb0Rw"
+        val verification = JWTVerifier.init(Algorithm.HMAC256("secret")).withAnyOfAudience("Jim")
+
+        val outcome = attempt verification.build().verify(token) else e -> e
+        if (outcome !is Err) {
+            throw AssertionError("expected an exception")
+        }
+        val exception = outcome.error
+
+        assertThat(exception, `is`(notNullValue()))
+        assertThat(exception, `is`(instanceOf(IncorrectClaimException.class)))
+        assertThat(exception.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret")).withAudience("Mark").build().verify(token)
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldAcceptAudienceWhenWithAudienceAndPartialExpected() {
+        // Token 'aud' = ["Mark", "David", "John"]
+        val tokenArr = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIiwiSm9obiJdfQ.DX5xXiCaYvr54x_iL0LZsJhK7O6HhAdHeDYkgDeb0Rw"
+        val jwtArr = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withAudience("John")
+                .build()
+                .verify(tokenArr)
+
+        assertThat(jwtArr, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldAcceptAudienceWhenAnyOfAudienceAndAllContained() {
+        // Token 'aud' = ["Mark", "David", "John"]
+        val tokenArr = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIiwiSm9obiJdfQ.DX5xXiCaYvr54x_iL0LZsJhK7O6HhAdHeDYkgDeb0Rw"
+        val jwtArr = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withAnyOfAudience("Mark", "David", "John")
+                .build()
+                .verify(tokenArr)
+
+        assertThat(jwtArr, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowWhenAudienceHasNoneOfExpectedAnyOfAudience() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            // Token 'aud' = ["Mark", "David", "John"]
+            val tokenArr = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIiwiSm9obiJdfQ.DX5xXiCaYvr54x_iL0LZsJhK7O6HhAdHeDYkgDeb0Rw"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withAnyOfAudience("Joe", "Jim")
+                    .build()
+                    .verify(tokenArr)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.AUDIENCE))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("Mark","David","John")))
+    }
+
+    @Test
+    fn shouldThrowWhenAudienceClaimDoesNotContainAllExpected() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            // Token 'aud' = ["Mark", "David", "John"]
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiTWFyayIsIkRhdmlkIiwiSm9obiJdfQ.DX5xXiCaYvr54x_iL0LZsJhK7O6HhAdHeDYkgDeb0Rw"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withAudience("Mark", "Joe")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.AUDIENCE))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("Mark","David","John")))
+    }
+
+    @Test
+    fn shouldThrowWhenAudienceClaimIsNull() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            // Token 'aud': null
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiYXVkIjpudWxsfQ.bpPyquk3b8KepErKgTidjJ1ZwiOGuoTxam2_x7cElKI"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withAudience("nope")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.AUDIENCE))
+        assertThat(e.getClaimValue().isNull(), `is`(true))
+    }
+
+    @Test
+    fn shouldThrowWhenAudienceClaimIsMissing() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.Rq8IxqeX7eA6GgYxlcHdPFVRNFFZc5rEI3MQTZZbK3I"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withAudience("nope")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'aud' is not present in the JWT."))
+        assertThat(e.getClaimName(), `is`("aud"))
+    }
+
+    @Test
+    fn shouldThrowWhenAudienceClaimIsNullWithAnAudience() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            // Token 'aud': [null]
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiYXVkIjpbbnVsbF19.2cBf7FbkX52h8Vmjnl1DY1PYe_J_YP0KsyeoeYmuca8"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withAnyOfAudience("nope")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.AUDIENCE))
+        assertThat(e.getClaimValue().asList(String.class), `is`(Collections.singletonList(NULL_STRING)))
+    }
+
+    @Test
+    fn shouldThrowWhenExpectedEmptyList() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            // Token 'aud': 'wide audience'
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJ3aWRlIGF1ZGllbmNlIn0.c9anq03XepcuEKWEVsPk9cck0sIIfrT6hHbBsCar49o"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withAnyOfAudience()
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'aud' value doesn't contain the required audience."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.AUDIENCE))
+        assertThat(e.getClaimValue().asString(), `is`("wide audience"))
+    }
+
+    @Test
+    fn shouldThrowWhenExpectedArrayClaimIsMissing() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhcnJheSI6WzEsMiwzXX0.wKNFBcMdwIpdF9rXRxvexrzSM6umgSFqRO1WZj992YM"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withArrayClaim("missing", 1, 2, 3)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'missing' is not present in the JWT."))
+        assertThat(e.getClaimName(), `is`("missing"))
+    }
+
+    @Test
+    fn shouldThrowWhenExpectedClaimIsMissing() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjbGFpbSI6InRleHQifQ.aZ27Ze35VvTqxpaSIK5ZcnYHr4SrvANlUbDR8fw9qsQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("missing", "text")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'missing' is not present in the JWT."))
+        assertThat(e.getClaimName(), `is`("missing"))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidCustomClaimValueOfTypeString() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjpbInNvbWV0aGluZyJdfQ.3ENLez6tU_fG0SVFrGmISltZPiXLSHaz_dyn-XFTEGQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("name", "value")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'name' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("name"))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("something")))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidCustomClaimValueOfTypeInteger() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjpbInNvbWV0aGluZyJdfQ.3ENLez6tU_fG0SVFrGmISltZPiXLSHaz_dyn-XFTEGQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("name", 123)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'name' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("name"))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("something")))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidCustomClaimValueOfTypeDouble() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjpbInNvbWV0aGluZyJdfQ.3ENLez6tU_fG0SVFrGmISltZPiXLSHaz_dyn-XFTEGQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("name", 23.45)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'name' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("name"))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("something")))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidCustomClaimValueOfTypeBoolean() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjpbInNvbWV0aGluZyJdfQ.3ENLez6tU_fG0SVFrGmISltZPiXLSHaz_dyn-XFTEGQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("name", true)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'name' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("name"))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("something")))
+    }
+
+
+    @Test
+    fn shouldThrowOnInvalidCustomClaimValueOfTypeDate() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjpbInNvbWV0aGluZyJdfQ.3ENLez6tU_fG0SVFrGmISltZPiXLSHaz_dyn-XFTEGQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("name", Date())
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'name' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("name"))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("something")))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidCustomClaimValue() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjpbInNvbWV0aGluZyJdfQ.3ENLez6tU_fG0SVFrGmISltZPiXLSHaz_dyn-XFTEGQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("name", "check")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'name' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("name"))
+        assertThat(e.getClaimValue().asList(String.class), `is`(List.of("something")))
+    }
+
+    @Test
+    fn shouldValidateCustomClaimOfTypeString() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjoidmFsdWUifQ.Jki8pvw6KGbxpMinufrgo6RDL1cu7AtNMJYVh6t-_cE"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", "value")
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomClaimOfTypeInteger() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjoxMjN9.XZAudnA7h3_Al5kJydzLjw6RzZC3Q6OvnLEYlhNW7HA"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", 123)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomClaimOfTypeLong() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjo5MjIzMzcyMDM2ODU0Nzc2MDB9.km-IwQ5IDnTZFmuJzhSgvjTzGkn_Z5X29g4nAuVC56I"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", 922337203685477600L)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomClaimOfTypeDouble() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjoyMy40NX0.7pyX2OmEGaU9q15T8bGFqRm-d3RVTYnqmZNZtxMKSlA"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", 23.45)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomClaimOfTypeBoolean() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjp0cnVlfQ.FwQ8VfsZNRqBa9PXMinSIQplfLU4-rkCLfIlTLg_MV0"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", true)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomClaimOfTypeDate() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjoxNDc4ODkxNTIxfQ.mhioumeok8fghQEhTKF3QtQAksSvZ_9wIhJmgZLhJ6c"
+        val date = Date(1478891521123L)
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", date)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldNotRemoveCustomClaimOfTypeDateWhenNull() {
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("name", Date())
+                .withClaim("name", NULL_DATE)
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verifier.expectedChecks.size(), `is`(5))
+    }
+
+    @Test
+    fn shouldValidateCustomArrayClaimOfTypeString() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.eyJuYW1lIjpbInRleHQiLCIxMjMiLCJ0cnVlIl19.lxM8EcmK1uSZRAPd0HUhXGZJdauRmZmLjoeqz4J9yAA"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withArrayClaim("name", "text", "123", "true")
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomArrayClaimOfTypeInteger() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.eyJuYW1lIjpbMSwyLDNdfQ.UEuMKRQYrzKAiPpPLhIVawWkKWA1zj0_GderrWUIyFE"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withArrayClaim("name", 1, 2, 3)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomArrayClaimOfTypeLong() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.eyJuYW1lIjpbNTAwMDAwMDAwMDAxLDUwMDAwMDAwMDAwMiw1MDAwMDAwMDAwMDNdfQ.vzV7S0gbV9ZAVxChuIt4XZuSVTxMH536rFmoHzxmayM"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withArrayClaim("name", 500000000001L, 500000000002L, 500000000003L)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomArrayClaimOfTypeLongWhenValueIsInteger() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.eyJuYW1lIjpbMSwyLDNdfQ.UEuMKRQYrzKAiPpPLhIVawWkKWA1zj0_GderrWUIyFE"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withArrayClaim("name", 1L, 2L, 3L)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateCustomArrayClaimOfTypeLongWhenValueIsIntegerAndLong() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.eyJuYW1lIjpbMSw1MDAwMDAwMDAwMDIsNTAwMDAwMDAwMDAzXX0.PQjb2rPPpYjM2sItZEzZcjS2YbfPCp6xksTSPjpjTQA"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withArrayClaim("name", 1L, 500000000002L, 500000000003L)
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    // Generic Delta
+    @Test
+    fn shouldAddDefaultLeewayToDateClaims() {
+        val algorithm = mock(Algorithm.class)
+        val verification = asBase(JWTVerifier.init(algorithm))
+        val verifier = verification
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verification.getLeewayFor(RegisteredClaims.ISSUED_AT), `is`(0L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.EXPIRES_AT), `is`(0L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.NOT_BEFORE), `is`(0L))
+    }
+
+    @Test
+    fn shouldAddCustomLeewayToDateClaims() {
+        val algorithm = mock(Algorithm.class)
+        val verification = asBase(JWTVerifier.init(algorithm))
+        val verifier = verification
+                .acceptLeeway(1234L)
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verification.getLeewayFor(RegisteredClaims.ISSUED_AT), `is`(1234L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.EXPIRES_AT), `is`(1234L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.NOT_BEFORE), `is`(1234L))
+    }
+
+    @Test
+    fn shouldOverrideDefaultIssuedAtLeeway() {
+        val algorithm = mock(Algorithm.class)
+        val verification = asBase(JWTVerifier.init(algorithm))
+        val verifier = verification
+                .acceptLeeway(1234L)
+                .acceptIssuedAt(9999L)
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verification.getLeewayFor(RegisteredClaims.ISSUED_AT), `is`(9999L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.EXPIRES_AT), `is`(1234L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.NOT_BEFORE), `is`(1234L))
+    }
+
+    @Test
+    fn shouldOverrideDefaultExpiresAtLeeway() {
+        val algorithm = mock(Algorithm.class)
+        val verification = asBase(JWTVerifier.init(algorithm))
+        val verifier = verification
+                .acceptLeeway(1234L)
+                .acceptExpiresAt(9999L)
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verification.getLeewayFor(RegisteredClaims.ISSUED_AT), `is`(1234L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.EXPIRES_AT), `is`(9999L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.NOT_BEFORE), `is`(1234L))
+    }
+
+    @Test
+    fn shouldOverrideDefaultNotBeforeLeeway() {
+        val algorithm = mock(Algorithm.class)
+        val verification = asBase(JWTVerifier.init(algorithm))
+        val verifier = verification
+                .acceptLeeway(1234L)
+                .acceptNotBefore(9999L)
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verification.getLeewayFor(RegisteredClaims.ISSUED_AT), `is`(1234L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.EXPIRES_AT), `is`(1234L))
+        assertThat(verification.getLeewayFor(RegisteredClaims.NOT_BEFORE), `is`(9999L))
+    }
+
+    @Test
+    fn shouldThrowOnNegativeCustomLeeway() {
+        exception.expect(IllegalArgumentException.class)
+        exception.expectMessage("Leeway value can't be negative.")
+        val algorithm = mock(Algorithm.class)
+        JWTVerifier.init(algorithm)
+                .acceptLeeway(-1)
+    }
+
+    // Expires At
+
+    @Test
+    fn shouldValidateExpiresAtWithLeeway() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE0Nzc1OTJ9.isvT0Pqx0yjnZk53mUFSeYFJLDs-Ls9IsNAm86gIdZo"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")).acceptExpiresAt(2))
+        val jwt = verification
+                .build(mockOneSecondLater)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateExpiresAtIfPresent() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE0Nzc1OTJ9.isvT0Pqx0yjnZk53mUFSeYFJLDs-Ls9IsNAm86gIdZo"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+        val jwt = verification
+                .build(mockOneSecondEarlier)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowWhenExpiresAtIsNow() {
+        // exp must be > now
+        val e = assertThrows(null, TokenExpiredException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE0Nzc1OTJ9.isvT0Pqx0yjnZk53mUFSeYFJLDs-Ls9IsNAm86gIdZo"
+            val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+            verification
+                    .build(mockNow)
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Token has expired on 1970-01-18T02:26:32Z."))
+        assertThat(e.getExpiredOn(), `is`(Instant.ofEpochSecond(1477592L)))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidExpiresAtIfPresent() {
+        val e = assertThrows(null, TokenExpiredException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE0Nzc1OTJ9.isvT0Pqx0yjnZk53mUFSeYFJLDs-Ls9IsNAm86gIdZo"
+            val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+            verification
+                    .build(mockOneSecondLater)
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Token has expired on 1970-01-18T02:26:32Z."))
+        assertThat(e.getExpiredOn(), `is`(Instant.ofEpochSecond(1477592L)))
+    }
+
+    @Test
+    fn shouldThrowOnNegativeExpiresAtLeeway() {
+        exception.expect(IllegalArgumentException.class)
+        exception.expectMessage("Leeway value can't be negative.")
+        val algorithm = mock(Algorithm.class)
+        JWTVerifier.init(algorithm)
+                .acceptExpiresAt(-1)
+    }
+
+    // Not before
+    @Test
+    fn shouldValidateNotBeforeWithLeeway() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYmYiOjE0Nzc1OTJ9.wq4ZmnSF2VOxcQBxPLfeh1J2Ozy1Tj5iUaERm3FKaw8"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")).acceptNotBefore(2))
+        val jwt = verification
+                .build(mockOneSecondEarlier)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidNotBeforeIfPresent() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYmYiOjE0Nzc1OTJ9.wq4ZmnSF2VOxcQBxPLfeh1J2Ozy1Tj5iUaERm3FKaw8"
+            val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+            verification
+                    .build(mockOneSecondEarlier)
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Token can't be used before 1970-01-18T02:26:32Z."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.NOT_BEFORE))
+        assertThat(e.getClaimValue().asLong(), `is`(1477592L))
+    }
+
+    @Test
+    fn shouldValidateNotBeforeIfPresent() {
+        val token = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJuYmYiOjE0Nzc1OTN9.f4zVV0TbbTG5xxDjSoGZ320JIMchGoQCWrnT5MyQdT0"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+        val jwt = verification
+                .build(mockOneSecondLater)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldAcceptNotBeforeEqualToNow() {
+        val token = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJuYmYiOjE0Nzc1OTJ9.71XBtRmkAa4iKnyhbS4NPW-Xr26eAVAdHZgmupS7a5o"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+        val jwt = verification
+                .build(mockNow)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnNegativeNotBeforeLeeway() {
+        exception.expect(IllegalArgumentException.class)
+        exception.expectMessage("Leeway value can't be negative.")
+        val algorithm = mock(Algorithm.class)
+        JWTVerifier.init(algorithm)
+                .acceptNotBefore(-1)
+    }
+
+    // Issued At with future date
+    @Test
+    fn shouldThrowOnFutureIssuedAt() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE0Nzc1OTJ9.CWq-6pUXl1bFg81vqOUZbZrheO2kUBd2Xr3FUZmvudE"
+            val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+
+            val jwt = verification.build(mockOneSecondEarlier).verify(token)
+            assertThat(jwt, `is`(notNullValue()))
+        })
+        assertThat(e.getMessage(), `is`("The Token can't be used before 1970-01-18T02:26:32Z."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.ISSUED_AT))
+        assertThat(e.getClaimValue().asLong(), `is`(1477592L))
+    }
+
+    // Issued At with future date and ignore flag
+    @Test
+    fn shouldSkipIssuedAtVerificationWhenFlagIsPassed() {
+        val token = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE0Nzc1OTJ9.CWq-6pUXl1bFg81vqOUZbZrheO2kUBd2Xr3FUZmvudE"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+        verification.ignoreIssuedAt()
+
+        val jwt = verification.build(mockOneSecondEarlier).verify(token)
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidIssuedAtIfPresent() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE0Nzc1OTJ9.0WJky9eLN7kuxLyZlmbcXRL3Wy8hLoNCEk5CCl2M4lo"
+            val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+            verification
+                    .build(mockOneSecondEarlier)
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Token can't be used before 1970-01-18T02:26:32Z."))
+        assertThat(e.getClaimName(), `is`(RegisteredClaims.ISSUED_AT))
+        assertThat(e.getClaimValue().asLong(), `is`(1477592L))
+    }
+
+    @Test
+    fn shouldOverrideAcceptIssuedAtWhenIgnoreIssuedAtFlagPassedAndSkipTheVerification() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE0Nzc1OTJ9.0WJky9eLN7kuxLyZlmbcXRL3Wy8hLoNCEk5CCl2M4lo"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")).acceptIssuedAt(1).ignoreIssuedAt())
+        val jwt = verification
+                .build(mockOneSecondEarlier)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldValidateIssuedAtIfPresent() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE0Nzc1OTJ9.0WJky9eLN7kuxLyZlmbcXRL3Wy8hLoNCEk5CCl2M4lo"
+        val verification = asBase(JWTVerifier.init(Algorithm.HMAC256("secret")))
+        val jwt = verification
+                .build(mockNow)
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnNegativeIssuedAtLeeway() {
+        exception.expect(IllegalArgumentException.class)
+        exception.expectMessage("Leeway value can't be negative.")
+        val algorithm = mock(Algorithm.class)
+        JWTVerifier.init(algorithm)
+                .acceptIssuedAt(-1)
+    }
+
+    @Test
+    fn shouldValidateJWTId() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJqd3RfaWRfMTIzIn0.0kegfXUvwOYioP8PDaLMY1IlV8HOAzSVz3EGL7-jWF4"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withJWTId("jwt_id_123")
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowOnInvalidJWTId() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJqd3RfaWRfMTIzIn0.0kegfXUvwOYioP8PDaLMY1IlV8HOAzSVz3EGL7-jWF4"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withJWTId("invalid")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'jti' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("jti"))
+        assertThat(e.getClaimValue().asString(), `is`("jwt_id_123"))
+    }
+
+    @Test
+    fn shouldSkipClaimValidationsIfNoClaimsRequired() {
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.t-IDcSemACt8x4iTMCda8Yhe3iZaWbvV5XKSTbuAn0M"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .build()
+                .verify(token)
+
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowWhenVerifyingClaimPresenceButClaimNotPresent() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val jwt = JWTCreator.init()
+                    .withClaim("custom", "")
+                    .sign(Algorithm.HMAC256("secret"))
+
+            val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaimPresence("missing")
+                    .build()
+
+            verifier.verify(jwt)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'missing' is not present in the JWT."))
+        assertThat(e.getClaimName(), `is`("missing"))
+    }
+
+    @Test
+    fn shouldVerifyStringClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", "")
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyBooleanClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", true)
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyIntegerClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", 123)
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyLongClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", 922337203685477600L)
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyDoubleClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", 12.34)
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyListClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", Collections.singletonList("item"))
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyMapClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("custom", Collections.singletonMap("key", "value"))
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("custom")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldVerifyStandardClaimPresence() {
+        val jwt = JWTCreator.init()
+                .withClaim("aud", "any value")
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaimPresence("aud")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldSuccessfullyVerifyClaimWithPredicate() {
+        val jwt = JWTCreator.init()
+                .withClaim("claimName", "claimValue")
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("claimName", { claim, decodedJWT -> "claimValue" == claim.asString() })
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowWhenPredicateReturnsFalse() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val jwt = JWTCreator.init()
+                    .withClaim("claimName", "claimValue")
+                    .sign(Algorithm.HMAC256("secret"))
+
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("claimName", { claim, decodedJWT -> "nope" == claim.asString() })
+                    .build()
+                    .verify(jwt)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'claimName' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("claimName"))
+        assertThat(e.getClaimValue().asString(), `is`("claimValue"))
+    }
+
+    @Test
+    fn shouldNotRemovePredicateCheckForNull() {
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withClaim("claimName", { claim, decodedJWT -> "nope" == claim.asString() })
+                .withClaim("claimName", NULL_PREDICATE)
+                .build()
+
+        assertThat(verifier.expectedChecks, `is`(notNullValue()))
+        assertThat(verifier.expectedChecks.size(), `is`(5))
+    }
+
+    @Test
+    fn shouldSuccessfullyVerifyClaimWithNull() {
+        val jwt = JWTCreator.init()
+                .withNullClaim("claimName")
+                .sign(Algorithm.HMAC256("secret"))
+
+        val verifier = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withNullClaim("claimName")
+                .build()
+
+        val decodedJWT = verifier.verify(jwt)
+        assertThat(decodedJWT, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldThrowWhenNullClaimHasValue() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val jwt = JWTCreator.init()
+                    .withClaim("claimName", "value")
+                    .sign(Algorithm.HMAC256("secret"))
+
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withNullClaim("claimName")
+                    .build()
+                    .verify(jwt)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'claimName' value doesn't match the required one."))
+        assertThat(e.getClaimName(), `is`("claimName"))
+        assertThat(e.getClaimValue().asString(), `is`("value"))
+    }
+
+    @Test
+    fn shouldThrowWhenNullClaimIsMissing() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val jwt = JWTCreator.init()
+                    .withClaim("claimName", "value")
+                    .sign(Algorithm.HMAC256("secret"))
+
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withNullClaim("anotherClaimName")
+                    .build()
+                    .verify(jwt)
+        })
+        assertThat(e.getMessage(), `is`("The Claim 'anotherClaimName' is not present in the JWT."))
+        assertThat(e.getClaimName(), `is`("anotherClaimName"))
+    }
+
+    @Test
+    fn shouldCheckForNullValuesForSubject() {
+        // sub = null
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOm51bGx9.y5brmQQ05OYwVvlTg83njUrz6tfpdyWNh17LHU6DxmI"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withSubject(null)
+                .build()
+                .verify(token)
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+    @Test
+    fn shouldCheckForNullValuesInJwtId() {
+        // jti = null
+        val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOm51bGx9.z_MDyl8uPGH0q0jeB54wbYt3bwKXamU_3MO8LofGvZs"
+        val jwt = JWTVerifier.init(Algorithm.HMAC256("secret"))
+                .withJWTId(null)
+                .build()
+                .verify(token)
+        assertThat(jwt, `is`(notNullValue()))
+    }
+
+
+    @Test
+    fn shouldCheckForClaimPresenceEvenForNormalClaimChecks() {
+        val e = assertThrows(null, MissingClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiYXVkIjpudWxsfQ.bpPyquk3b8KepErKgTidjJ1ZwiOGuoTxam2_x7cElKI"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("custom", true)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getClaimName(), `is`("custom"))
+    }
+
+    @Test
+    fn shouldCheckForWrongLongClaim() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjdXN0b20iOjF9.00btiK0sv8pQ2T-hOr9GC5x2osi7--Bsk4pS5cTikqQ"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withClaim("custom", 2L)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getClaimName(), `is`("custom"))
+        assertThat(e.getClaimValue().asLong(), `is`(1L))
+    }
+
+    @Test
+    fn shouldCheckForWrongLongArrayClaim() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjdXN0b20iOlsxXX0.R9ZSmgtJng062rcEc59u4VKCq89Yk5VlkN9BuMTMvr0"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withArrayClaim("custom", 2L)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getClaimName(), `is`("custom"))
+    }
+
+    @Test
+    fn shouldCheckForWrongStringArrayClaim() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjdXN0b20iOlsxXX0.R9ZSmgtJng062rcEc59u4VKCq89Yk5VlkN9BuMTMvr0"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withArrayClaim("custom", "2L")
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getClaimName(), `is`("custom"))
+    }
+
+    @Test
+    fn shouldCheckForWrongIntegerArrayClaim() {
+        val e = assertThrows(null, IncorrectClaimException.class, { ->
+            val token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjdXN0b20iOlsxXX0.R9ZSmgtJng062rcEc59u4VKCq89Yk5VlkN9BuMTMvr0"
+            JWTVerifier.init(Algorithm.HMAC256("secret"))
+                    .withArrayClaim("custom", 2)
+                    .build()
+                    .verify(token)
+        })
+        assertThat(e.getClaimName(), `is`("custom"))
+    }
+}

@@ -1,0 +1,16 @@
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=95, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+2
+4
+Row[subtotal=100, vat=20, currency=EUR]
+Charge[tax=20, net=100, currency=EUR]
+Charge[tax=20, net=95, currency=EUR]

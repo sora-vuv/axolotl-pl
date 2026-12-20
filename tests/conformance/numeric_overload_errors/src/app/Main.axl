@@ -1,0 +1,12 @@
+package app
+
+fn boxed(x: Long?) -> Int = 1
+fn boxed(x: Double?) -> Int = 2
+
+fn pair(x: Long, y: Int) -> Int = 1
+fn pair(x: Int, y: Long) -> Int = 2
+
+fn main() {
+    println(boxed(7))
+    println(pair(7, 7))
+}

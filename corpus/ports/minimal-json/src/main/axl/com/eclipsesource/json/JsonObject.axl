@@ -1,0 +1,317 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+// Needed for `Iterable<Member>` in the class header, as in the original (see probe nested-type-in-header).
+import com.eclipsesource.json.JsonObject.Member
+import java.io.IOException
+import java.io.Reader
+import java.io.Serializable
+import java.nio.ByteBuffer
+import java.util.ArrayList
+import java.util.Arrays
+import java.util.Collections
+import java.util.Iterator
+import java.util.List
+import java.util.Objects
+
+// Reads a JSON object from the given reader.
+@Deprecated
+fn readFrom(reader: Reader) -> JsonObject = attempt JsonValue.readFrom(reader).asObject()
+    else e: IOException -> throw Checked.sneaky(e)
+
+// Reads a JSON object from the given string.
+@Deprecated
+fn readFrom(string: String) -> JsonObject = JsonValue.readFrom(string).asObject()
+
+// Returns an unmodifiable JsonObject for the specified one.
+fn unmodifiableObject(object: JsonObject) -> JsonObject =
+    JsonObject(Collections.unmodifiableList(object.names), Collections.unmodifiableList(object.values))
+
+private fn checked(object: JsonObject) -> JsonObject = Objects.requireNonNull(object, "object is null")
+
+// Named indexOf in spirit; a function of the file cannot share the name of the method indexOf (AXL010).
+private fn buildTable(names: List<String>) -> HashIndexTable {
+    val table = HashIndexTable()
+    for (i in 0 until names.size()) {
+        table.add(names.get(i), i)
+    }
+    return table
+}
+
+// Represents a JSON object, a set of name/value pairs, where the names are strings and the values are JSON values.
+// The float methods come from the Java interface JsonObjectFloats.
+class JsonObject private constructor(private val names: List<String>, private val values: List<JsonValue>) :
+    JsonValue(), Iterable<Member>, JsonObjectFloats {
+    // The original keeps the table in a transient field and rebuilds it in readObject; Axolotl has no transient,
+    // so the table is serialized with the object.
+    private val table = buildTable(names)
+
+    // Creates a new empty JsonObject.
+    constructor() = this(ArrayList<String>(), ArrayList<JsonValue>())
+
+    // Creates a new JsonObject, initialized with the contents of the specified JSON object.
+    constructor(object: JsonObject) =
+        this(ArrayList<String>(checked(object).names), ArrayList<JsonValue>(object.values))
+
+    fn add(name: String, value: Int) -> JsonObject {
+        add(name, Json.value(value))
+        return this
+    }
+
+    fn add(name: String, value: Long) -> JsonObject {
+        add(name, Json.value(value))
+        return this
+    }
+
+    fn add(name: String, value: Double) -> JsonObject {
+        add(name, Json.value(value))
+        return this
+    }
+
+    fn add(name: String, value: Boolean) -> JsonObject {
+        add(name, Json.value(value))
+        return this
+    }
+
+    fn add(name: String, value: String?) -> JsonObject {
+        add(name, Json.value(value))
+        return this
+    }
+
+    fn add(name: String, value: JsonValue) -> JsonObject {
+        Objects.requireNonNull(name, "name is null")
+        Objects.requireNonNull(value, "value is null")
+        table.add(name, names.size())
+        names.add(name)
+        values.add(value)
+        return this
+    }
+
+    fn set(name: String, value: Int) -> JsonObject {
+        set(name, Json.value(value))
+        return this
+    }
+
+    fn set(name: String, value: Long) -> JsonObject {
+        set(name, Json.value(value))
+        return this
+    }
+
+    fn set(name: String, value: Double) -> JsonObject {
+        set(name, Json.value(value))
+        return this
+    }
+
+    fn set(name: String, value: Boolean) -> JsonObject {
+        set(name, Json.value(value))
+        return this
+    }
+
+    fn set(name: String, value: String?) -> JsonObject {
+        set(name, Json.value(value))
+        return this
+    }
+
+    fn set(name: String, value: JsonValue) -> JsonObject {
+        Objects.requireNonNull(name, "name is null")
+        Objects.requireNonNull(value, "value is null")
+        val index = indexOf(name)
+        if (index != -1) {
+            values.set(index, value)
+        } else {
+            table.add(name, names.size())
+            names.add(name)
+            values.add(value)
+        }
+        return this
+    }
+
+    fn remove(name: String) -> JsonObject {
+        Objects.requireNonNull(name, "name is null")
+        val index = indexOf(name)
+        if (index != -1) {
+            table.remove(index)
+            names.remove(index)
+            values.remove(index)
+        }
+        return this
+    }
+
+    fn contains(name: String) -> Boolean = names.contains(name)
+
+    fn merge(object: JsonObject) -> JsonObject {
+        Objects.requireNonNull(object, "object is null")
+        for (member in object) {
+            set(member.getName(), member.getValue())
+        }
+        return this
+    }
+
+    fn get(name: String) -> JsonValue? {
+        Objects.requireNonNull(name, "name is null")
+        val index = indexOf(name)
+        return if (index != -1) values.get(index) else null
+    }
+
+    fn getInt(name: String, defaultValue: Int) -> Int {
+        val value = get(name)
+        return if (value != null) value.asInt() else defaultValue
+    }
+
+    fn getLong(name: String, defaultValue: Long) -> Long {
+        val value = get(name)
+        return if (value != null) value.asLong() else defaultValue
+    }
+
+    fn getDouble(name: String, defaultValue: Double) -> Double {
+        val value = get(name)
+        return if (value != null) value.asDouble() else defaultValue
+    }
+
+    fn getBoolean(name: String, defaultValue: Boolean) -> Boolean {
+        val value = get(name)
+        return if (value != null) value.asBoolean() else defaultValue
+    }
+
+    fn getString(name: String, defaultValue: String?) -> String? {
+        val value = get(name)
+        return if (value != null) value.asString() else defaultValue
+    }
+
+    fn size() -> Int = names.size()
+
+    fn isEmpty() -> Boolean = names.isEmpty()
+
+    fn names() -> List<String> = Collections.unmodifiableList(names)
+
+    fn iterator() -> Iterator<Member> = MemberIterator(names.iterator(), values.iterator())
+
+    fn write(writer: JsonWriter) {
+        writer.writeObjectOpen()
+        val namesIterator = names.iterator()
+        val valuesIterator = values.iterator()
+        if (namesIterator.hasNext()) {
+            writer.writeMemberName(namesIterator.next())
+            writer.writeMemberSeparator()
+            writeValue(valuesIterator.next(), writer)
+            while (namesIterator.hasNext()) {
+                writer.writeObjectSeparator()
+                writer.writeMemberName(namesIterator.next())
+                writer.writeMemberSeparator()
+                writeValue(valuesIterator.next(), writer)
+            }
+        }
+        writer.writeObjectClose()
+    }
+
+    fn isObject() -> Boolean = true
+
+    fn asObject() -> JsonObject = this
+
+    fn hashCode() -> Int {
+        var result = 1
+        result = 31 * result + names.hashCode()
+        result = 31 * result + values.hashCode()
+        return result
+    }
+
+    fn equals(obj: Object?) -> Boolean {
+        if (this === obj) {
+            return true
+        }
+        if (obj == null || getClass() != obj.getClass()) {
+            return false
+        }
+        if (obj !is JsonObject) {
+            return false
+        }
+        return names == obj.names && values == obj.values
+    }
+
+    fn indexOf(name: String) -> Int {
+        val index = table.get(name)
+        if (index != -1 && name == names.get(index)) {
+            return index
+        }
+        return names.lastIndexOf(name)
+    }
+
+    private fn writeValue(value: JsonValue, writer: JsonWriter) {
+        attempt value.write(writer) else e: IOException -> throw Checked.sneaky(e)
+    }
+}
+
+// Represents a member of a JSON object, a pair of a name and a value.
+class Member(private val name: String, private val value: JsonValue) {
+    fn getName() -> String = name
+
+    fn getValue() -> JsonValue = value
+
+    fn hashCode() -> Int {
+        var result = 1
+        result = 31 * result + name.hashCode()
+        result = 31 * result + value.hashCode()
+        return result
+    }
+
+    fn equals(object: Object?) -> Boolean {
+        if (this === object) {
+            return true
+        }
+        if (object == null || getClass() != object.getClass()) {
+            return false
+        }
+        if (object !is Member) {
+            return false
+        }
+        return name == object.name && value == object.value
+    }
+}
+
+// The original iterator is an anonymous class.
+private class MemberIterator(private val names: Iterator<String>, private val values: Iterator<JsonValue>) :
+    Iterator<Member> {
+    fn hasNext() -> Boolean = names.hasNext()
+
+    fn next() -> Member = Member(names.next(), values.next())
+
+    fn remove() {
+        throw UnsupportedOperationException()
+    }
+}
+
+private val ZERO = Integer.valueOf(0).byteValue()
+
+// A small hash table from names to their last index in the object. Slots hold index + 1 (0 is empty) as unsigned
+// bytes. The original uses byte[], casts and bit operators; this port uses a ByteArray through ByteBuffer, floorMod
+// and Byte.toUnsignedInt.
+class HashIndexTable private constructor(private val hashTable: ByteArray) : Serializable {
+    constructor() = this(ByteArray(32)) // must be a power of two
+
+    constructor(original: HashIndexTable) = this(Arrays.copyOf(original.hashTable, original.hashTable.length))
+
+    fn add(name: String, index: Int) {
+        val slot = hashSlotFor(name)
+        if (index < 0xff) {
+            ByteBuffer.wrap(hashTable).put(slot, Integer.valueOf(index + 1).byteValue())
+        } else {
+            ByteBuffer.wrap(hashTable).put(slot, ZERO)
+        }
+    }
+
+    fn remove(index: Int) {
+        val table = ByteBuffer.wrap(hashTable)
+        for (i in 0 until hashTable.length) {
+            val entry = Byte.toUnsignedInt(table.get(i))
+            if (entry == index + 1) {
+                table.put(i, ZERO)
+            } else if (entry > index + 1) {
+                table.put(i, Integer.valueOf(entry - 1).byteValue())
+            }
+        }
+    }
+
+    fn get(name: Object) -> Int = Byte.toUnsignedInt(ByteBuffer.wrap(hashTable).get(hashSlotFor(name))) - 1
+
+    private fn hashSlotFor(element: Object) -> Int = Math.floorMod(element.hashCode(), hashTable.length)
+}

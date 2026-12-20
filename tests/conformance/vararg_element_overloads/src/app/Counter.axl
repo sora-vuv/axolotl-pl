@@ -1,0 +1,10 @@
+package app
+
+import java.util.List
+
+class Counter {
+    fn count(vararg items: Object) -> String = "objects " + items.size()
+    private fn count(vararg items: Int) -> String = "ints " + items.size()
+
+    fn local() -> String = count(*List.of(1, 2))
+}

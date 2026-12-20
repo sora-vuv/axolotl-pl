@@ -1,0 +1,16 @@
+package app
+
+fn objects(vararg words: Object) -> String = "A objects " + words.size()
+fn mark(key: String, vararg words: Object) -> String = "A mark " + key + words.size()
+fn mutable(vararg words: Object) -> String = "A mutable " + words.size()
+fn price(amount: Float, vararg tags: Object) -> String = "A float " + Math.round(amount) + " " + tags.size()
+fn fixed(tag: String, vararg words: Object) -> String = "A fixed " + tag + words.size()
+fn primitive(vararg nums: Int?) -> String = "A boxed " + nums
+fn nullable(vararg words: String) -> String = "A non-null " + words
+fn boxes(vararg nums: Int) -> String = "A int " + nums
+fn elsewhere(vararg nums: Object) -> String = "A elsewhere " + nums.size()
+fn fewer(arg: String) -> String = "A fewer " + arg
+fn cautious(vararg values: Object?) -> String = "A nullable " + values
+fn writable(vararg words: Object) -> String = "hidden"
+fn nearby(vararg words: Object) -> String = "hidden"
+fn quantity(vararg xs: Object) -> Int = 5

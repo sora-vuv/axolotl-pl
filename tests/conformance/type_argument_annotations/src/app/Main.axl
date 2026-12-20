@@ -1,0 +1,39 @@
+package app
+
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Positive
+import java.lang.reflect.AnnotatedParameterizedType
+import java.lang.reflect.AnnotatedType
+import java.util.List
+import java.util.Map
+
+data class Item(val name: String)
+
+// Bean Validation's container element constraints: the annotations go on the type arguments, as Java writes them.
+data class Order(val tags: List<@NotBlank String>, val counts: Map<String, @Positive Int>, val items: java.util.List<@Valid Item>)
+
+fn accept(items: List<@Valid Item>, nested: List<List<@NotBlank String>>) -> Int = items.size() + nested.size()
+
+// With `?` the annotation goes before JSpecify's, and on a qualified name before its simple name.
+fn optional(names: List<@NotBlank String?>, dates: List<@Positive java.time.LocalDate>) -> Int = names.size() + dates.size()
+
+fn describe(type: AnnotatedType) -> String {
+    if (type is AnnotatedParameterizedType) {
+        val args = List.of(type.getAnnotatedActualTypeArguments()) |> map { a -> describe(a) }
+        return type.getType().getTypeName().replaceAll("<.*", "") + "<" + String.join(", ", args) + ">"
+    }
+    val annotations = List.of(type.getAnnotations()) |> map { a -> "@" + a.annotationType().getSimpleName() + " " }
+    return String.join("", annotations) + type.getType().getTypeName().replaceAll(".*\\.", "")
+}
+
+fn main() {
+    for (c in List.of(Order.class.getRecordComponents())) {
+        println(c.getName() + ": " + describe(c.getAnnotatedType()!!))
+    }
+    for (m in List.of(Main.class.getMethods()) |> filter { it.getName().equals("accept") }) {
+        for (p in List.of(m.getParameters())) {
+            println("parameter: " + describe(p.getAnnotatedType()!!))
+        }
+    }
+}

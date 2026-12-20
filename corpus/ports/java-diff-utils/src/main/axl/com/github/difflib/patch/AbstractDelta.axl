@@ -1,0 +1,44 @@
+package com.github.difflib.patch
+
+import java.io.Serializable
+import java.util.List
+
+// Abstract delta between a source and a target.
+// PORT: an interface; Axolotl classes cannot be extended. Not `sealed`: the implementations of a sealed
+// interface must be in its file, where they become nested types (AbstractDelta.ChangeDelta), and Java code
+// imports com.github.difflib.patch.ChangeDelta.
+interface AbstractDelta<T> : Serializable {
+    fn getSource() -> Chunk<T>
+    fn getTarget() -> Chunk<T>
+    fn getType() -> DeltaType
+    fn applyTo(result: List<T>)
+    fn restore(result: List<T>)
+    fn applyFuzzyToAt(result: List<T>, fuzz: Int, position: Int)
+    fn withChunks(original: Chunk<T>, revised: Chunk<T>) -> AbstractDelta<T>
+}
+
+fn verifyChunkToFitTarget<T>(delta: AbstractDelta<T>, target: List<T>) -> VerifyChunk = delta.getSource().verifyChunk(target)
+
+fn verifyAndApplyTo<T>(delta: AbstractDelta<T>, target: List<T>) -> VerifyChunk {
+    val verify = verifyChunkToFitTarget(delta, target)
+    if (verify == VerifyChunk.OK) {
+        delta.applyTo(target)
+    }
+    return verify
+}
+
+fn removeLines<T>(result: List<T>, position: Int, count: Int) {
+    var i = 0
+    while (i < count) {
+        result.remove(position)
+        i += 1
+    }
+}
+
+fn insertLines<T>(result: List<T>, position: Int, lines: List<T>) {
+    var i = 0
+    for (line in lines) {
+        result.add(position + i, line)
+        i += 1
+    }
+}

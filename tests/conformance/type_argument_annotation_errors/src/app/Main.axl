@@ -1,0 +1,9 @@
+package app
+
+import java.util.List
+import org.jspecify.annotations.Nullable
+
+// Nullness is written with `?`, also on a type argument.
+fn names(values: List<@Nullable String>) -> Int = values.size()
+
+fn sized(values: List<@Size(max = values.size()) String>) -> Int = values.size()

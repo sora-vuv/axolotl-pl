@@ -1,0 +1,11 @@
+AXL001 app/Main.axl:13:5: error: `else` must be the last branch of a `when`
+AXL001 app/Main.axl:16:35: error: a `when` tests either types with `is` or constants, not both
+AXL006 app/Main.axl:24:22: error: `try` cannot be used in a `when` that gives a value, since it would return from the function in the middle of the `when`; write the `when` as a statement or as `return when ...`
+AXL001 app/Main.axl:33:13: error: `return` cannot leave a `when` that gives a value; write the `when` as a statement or as `return when ...`
+AXL001 app/Main.axl:41:21: error: this `when` does not test `is Square`; add a branch for each, or an `else ->` branch
+AXL001 app/Main.axl:44:32: error: a `when` over constants that gives a value needs an `else` branch
+AXL001 app/Main.axl:48:21: error: this `when` has no branches; add one for each case, or an `else ->` branch
+AXL001 app/Main.axl:50:34: error: the branches of this `if` give values of different types, `Int` and `String`; give every branch the same type
+AXL001 app/Main.axl:52:34: error: the branches of this `when` give values of different types, `Int` and `Boolean`; give every branch the same type
+AXL001 app/Main.axl:59:14: error: this expression does nothing on its own; use its value, for example in a `val`, or remove it
+AXL001 app/Main.axl:64:33: error: a `when` over `true` and `false` that gives a value still needs an `else` branch; use `if (c) a else b`

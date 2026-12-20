@@ -1,0 +1,10 @@
+package com.auth0.jwt.exceptions
+
+import java.time.Instant
+
+private val serialVersionUID: Long = -7076928975713577708L
+
+/** The exception that is thrown if the token is expired. */
+class TokenExpiredException(private val message: String, private val expiredOn: Instant) : JWTVerificationException(message) {
+    fn getExpiredOn() -> Instant = expiredOn
+}

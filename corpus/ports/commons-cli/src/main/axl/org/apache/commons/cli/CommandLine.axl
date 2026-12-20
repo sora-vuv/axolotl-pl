@@ -1,0 +1,292 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.commons.cli
+
+// Port of CommandLine.java.
+// API differences forced by the language:
+// - every method that returns an array (getArgs, getOptions, getOptionValues) or throws the checked
+//   ParseException (getParsedOptionValue, getParsedOptionValues) lives in the Java interface CommandLineApi
+//   as a default method over the list-based methods below;
+// - char parameters become Character;
+// - the protected constructor, the private constructor that the builder calls and protected addArg/addOption
+//   are public;
+// - the deprecated handler cannot be transient;
+// - DEPRECATED_HANDLER moves from CommandLine.Builder to CommandLine (a nested class has no static members).
+
+import java.util.ArrayList
+import java.util.Iterator
+import java.util.LinkedList
+import java.util.List
+import java.util.Objects
+import java.util.Properties
+import java.util.function.Consumer
+import java.util.function.Supplier
+
+private val serialVersionUID: Long = 1L
+
+/** The default deprecated handler, which prints a message to the console. */
+val DEPRECATED_HANDLER: Consumer<Option> = { o -> println(o.toDeprecatedString()) }
+
+/** Creates a new builder. */
+fn builder() -> Builder = Builder()
+
+/** A nested builder class to create {@code CommandLine} instance using descriptive methods. */
+class Builder : Supplier<CommandLine> {
+    private val args = LinkedList<String>()
+    private val options = ArrayList<Option>()
+    private var deprecatedHandler: Consumer<Option>? = DEPRECATED_HANDLER
+
+    /** Adds left-over unrecognized option/argument. */
+    fn addArg(arg: String?) -> Builder {
+        if (arg != null) {
+            args.add(arg)
+        }
+        return this
+    }
+
+    /** Adds an option to the command line. The values of the option are stored. */
+    fn addOption(option: Option?) -> Builder {
+        if (option != null) {
+            options.add(option)
+        }
+        return this
+    }
+
+    /** Creates a new instance. */
+    @Deprecated
+    fn build() -> CommandLine = get()
+
+    /** Creates a new instance. */
+    fn get() -> CommandLine = CommandLine(args, options, deprecatedHandler)
+
+    /** Sets the deprecated option handler. */
+    fn setDeprecatedHandler(deprecatedHandler: Consumer<Option>?) -> Builder {
+        this.deprecatedHandler = deprecatedHandler
+        return this
+    }
+}
+
+/**
+ * Represents list of arguments parsed against a {@link Options} descriptor.
+ * It allows querying of a boolean {@link #hasOption(String optionName)}, in addition to retrieving the
+ * {@link #getOptionValue(String optionName)} for options requiring arguments.
+ */
+class CommandLine(private val args: List<String>, private val options: List<Option>, private val deprecatedHandler: Consumer<Option>?) :
+    CommandLineApi, java.io.Serializable {
+    /** Creates a command line. */
+    constructor() = this(LinkedList<String>(), ArrayList<Option>(), DEPRECATED_HANDLER)
+
+    /** Adds left-over unrecognized option/argument. */
+    fn addArg(arg: String?) {
+        if (arg != null) {
+            args.add(arg)
+        }
+    }
+
+    /** Adds an option to the command line. The values of the option are stored. */
+    fn addOption(option: Option?) {
+        if (option != null) {
+            options.add(option)
+        }
+    }
+
+    /** Gets any left-over non-recognized options and arguments. */
+    fn getArgList() -> List<String> = args
+
+    /** Port addition: the processed options, for CommandLineApi.getOptions(). */
+    fn getOptionList() -> List<Option> = options
+
+    /** Gets the number of times this option appears in the command line. */
+    fn getOptionCount(optionChar: Character) -> Int = getOptionCount(String.valueOf(optionChar))
+
+    /** Gets the number of times this option appears in the command line. */
+    fn getOptionCount(option: Option?) -> Int = Math.toIntExact(options |> filter { it == option } |> count)
+
+    /** Gets the number of times this option appears in the command line. */
+    fn getOptionCount(optionName: String?) -> Int = getOptionCount(resolveOption(optionName))
+
+    /** Gets the {@code Object} type of this {@code Option}. */
+    @Deprecated
+    fn getOptionObject(optionChar: Character) -> Object? = getOptionObject(String.valueOf(optionChar))
+
+    /** Gets the {@code Object} type of this {@code Option}. */
+    @Deprecated
+    fn getOptionObject(optionName: String?) -> Object? {
+        val result = parsedValue(resolveOption(optionName), null)
+        if (result is Err) {
+            System.err.println("Exception found converting " + String.valueOf(optionName) + " to desired type: " + String.valueOf(result.error.getMessage()))
+            return null
+        }
+        return result.value
+    }
+
+    /** Gets the map of values associated to the option. */
+    fn getOptionProperties(option: Option?) -> Properties {
+        val props = Properties()
+        options |> forEach { processedOption ->
+            if (processedOption == option) {
+                processPropertiesFromValues(props, processedOption.getValuesList())
+            }
+        }
+        return props
+    }
+
+    /** Gets the map of values associated to the option. */
+    fn getOptionProperties(optionName: String) -> Properties {
+        val props = Properties()
+        options |> forEach { option ->
+            if (optionName == option.getOpt() || optionName == option.getLongOpt()) {
+                processPropertiesFromValues(props, option.getValuesList())
+            }
+        }
+        return props
+    }
+
+    /** Gets the first argument, if any, of this option. */
+    fn getOptionValue(optionChar: Character) -> String? = getOptionValue(String.valueOf(optionChar))
+
+    /** Gets the argument, if any, of an option. */
+    fn getOptionValue(optionChar: Character, defaultValue: String?) -> String? =
+        getOptionValue(String.valueOf(optionChar), defaultValue)
+
+    /** Gets the argument, if any, of an option. */
+    fn getOptionValue(optionChar: Character, defaultValue: Supplier<String?>?) -> String? =
+        getOptionValue(String.valueOf(optionChar), defaultValue)
+
+    /** Gets the first argument, if any, of this option. */
+    fn getOptionValue(option: Option?) -> String? = getOptionValuesList(option)?.get(0)
+
+    /** Gets the first argument, if any, of an option. */
+    fn getOptionValue(option: Option?, defaultValue: String?) -> String? = getOptionValue(option) ?: defaultValue
+
+    /** Gets the first argument, if any, of an option. */
+    fn getOptionValue(option: Option?, defaultValue: Supplier<String?>?) -> String? =
+        getOptionValue(option) ?: defaultValue?.get()
+
+    /** Gets the first argument, if any, of this option group. */
+    fn getOptionValue(optionGroup: OptionGroup?) -> String? = getOptionValuesList(optionGroup)?.get(0)
+
+    /** Gets the first argument, if any, of an option group. */
+    fn getOptionValue(optionGroup: OptionGroup?, defaultValue: String?) -> String? =
+        getOptionValue(optionGroup) ?: defaultValue
+
+    /** Gets the first argument, if any, of an option group. */
+    fn getOptionValue(optionGroup: OptionGroup?, defaultValue: Supplier<String?>?) -> String? =
+        getOptionValue(optionGroup) ?: defaultValue?.get()
+
+    /** Gets the first argument, if any, of this option. */
+    fn getOptionValue(optionName: String?) -> String? = getOptionValue(resolveOption(optionName))
+
+    /** Gets the first argument, if any, of an option. */
+    fn getOptionValue(optionName: String?, defaultValue: String?) -> String? =
+        getOptionValue(resolveOption(optionName), defaultValue)
+
+    /** Gets the first argument, if any, of an option. */
+    fn getOptionValue(optionName: String?, defaultValue: Supplier<String?>?) -> String? =
+        getOptionValue(resolveOption(optionName), defaultValue)
+
+    /** Port addition: the values of an option as a list, or null; getOptionValues(Option) returns it as an array. */
+    fn getOptionValuesList(option: Option?) -> List<String>? {
+        if (option == null) {
+            return null
+        }
+        val values = ArrayList<String>()
+        options |> forEach { processedOption ->
+            if (processedOption == option) {
+                if (option.isDeprecated()) {
+                    handleDeprecated(option)
+                }
+                values.addAll(processedOption.getValuesList())
+            }
+        }
+        return if (values.isEmpty()) null else values
+    }
+
+    /** Port addition: the values of the selected option of a group as a list, or null. */
+    fn getOptionValuesList(optionGroup: OptionGroup?) -> List<String>? {
+        if (optionGroup == null || !optionGroup.isSelected()) {
+            return null
+        }
+        return getOptionValuesList(optionGroup.getSelected())
+    }
+
+    /** Port addition: the values of an option as a list, or null. */
+    fn getOptionValuesList(optionName: String?) -> List<String>? = getOptionValuesList(resolveOption(optionName))
+
+    /**
+     * Port addition: the converted value of an option, the default value when the option has no value,
+     * or the ParseException that getParsedOptionValue throws.
+     */
+    fn parsedValue(option: Option?, defaultValue: Supplier<*>?) -> Result<Object?, ParseException> {
+        if (option == null) {
+            return Ok(defaultValue?.get())
+        }
+        val res = getOptionValue(option)
+        if (res == null) {
+            return Ok(defaultValue?.get())
+        }
+        val result: Result<Object?, ParseException> = attempt option.getConverter().apply(res) else e -> ParseException.wrap(e)
+        return result
+    }
+
+    private fn handleDeprecated(option: Option) {
+        deprecatedHandler?.accept(option)
+    }
+
+    /** Tests to see if an option has been set. */
+    fn hasOption(optionChar: Character) -> Boolean = hasOption(String.valueOf(optionChar))
+
+    /** Tests to see if an option has been set. */
+    fn hasOption(option: Option?) -> Boolean {
+        val result = options.contains(option)
+        if (result && option != null && option.isDeprecated()) {
+            handleDeprecated(option)
+        }
+        return result
+    }
+
+    /** Tests to see if an option has been set. */
+    fn hasOption(optionGroup: OptionGroup?) -> Boolean {
+        if (optionGroup == null || !optionGroup.isSelected()) {
+            return false
+        }
+        return hasOption(optionGroup.getSelected())
+    }
+
+    /** Tests to see if an option has been set. */
+    fn hasOption(optionName: String?) -> Boolean = hasOption(resolveOption(optionName))
+
+    /** Returns an iterator over the Option members of CommandLine. */
+    fn iterator() -> Iterator<Option> = options.iterator()
+
+    private fn processPropertiesFromValues(props: Properties, values: List<String>) {
+        var i = 0
+        while (i < values.size()) {
+            props.put(values.get(i), if (i + 1 < values.size()) values.get(i + 1) else "true")
+            i += 2
+        }
+    }
+
+    /** Retrieves the option object given the long or short option as a String. */
+    fn resolveOption(optionName: String?) -> Option? {
+        val actual = Util.stripLeadingHyphens(optionName)
+        if (actual == null) {
+            return null
+        }
+        return options |> filter { actual == it.getOpt() || actual == it.getLongOpt() } |> first
+    }
+}

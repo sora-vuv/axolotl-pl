@@ -1,0 +1,3900 @@
+package org.axl.compiler.check
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.HashMap
+import java.util.HashSet
+import java.util.IdentityHashMap
+import java.util.LinkedHashMap
+import java.util.LinkedHashSet
+import java.util.List
+import java.util.Locale
+import java.util.Map
+import java.util.Set
+import java.util.regex.Pattern
+import org.axl.compiler.AxlDiagnostic
+import org.axl.compiler.ErrorCode
+import org.axl.compiler.JavaClasses
+import org.axl.compiler.ast.Decl
+import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.Import
+import org.axl.compiler.ast.Pos
+import org.axl.compiler.ast.SourceFile
+import org.axl.compiler.ast.Stmt
+import org.axl.compiler.ast.TypeRef
+
+val TRY_IN_LAMBDA: String =
+    "`try` in a lambda returns the `Err` from the lambda, not from the function, so the lambda would have to return a " +
+    "`Result`, which the type it is passed or stored as must say, as `Function<Int, Result<Int, String>>` does; otherwise " +
+    "move the steps into a function that returns `Result` and handle its result in the lambda, as in `when (val r = " +
+    "steps(x)) { is Ok -> ...; is Err -> ... }`, or use `|> mapResult` for a collection"
+val TRY_IN_ATTEMPT: String =
+    "`try` cannot be used in `attempt`: it would not return from the function; move it into a `val` before the `attempt`"
+val TRY_AFTER_SAFE_CALL: String =
+    "`try` after `?.` runs only for a non-null value; move `try` into a separate `val`"
+val RETURN_TRY: String =
+    "`return try e` makes no sense: `try` unwraps the value, but the function returns `Result`; write `return e`"
+val TRY_NEEDS_RESULT: String = "`try` can only be used in a function that returns `Result`"
+
+private val TEMPLATE_NAME: Pattern = Pattern.compile("(?<!\\\\)\\$([A-Za-z_]\\w*)")
+private val STAGES_WITH_LAMBDA: Set<String> = Set.of("filter", "map", "flatMap", "peek", "mapResult", "forEach",
+    "anyMatch", "allMatch", "noneMatch", "groupBy")
+private val STAGES_WITH_ARGUMENT: Set<String> = Set.of("limit", "skip")
+private val STAGES_WITHOUT_ARGUMENTS: Set<String> = Set.of("distinct", "count", "first", "toSet", "sum")
+val TERMINAL_STAGES: Set<String> = Set.of("forEach", "anyMatch", "allMatch", "noneMatch", "count", "first", "toSet", "join",
+    "groupBy", "sum")
+
+/* Restricted identifiers and Axolotl keywords that only file names could still hit come after the Java keywords. */
+private val RESERVED: Set<String> = Set.of(
+    "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+    "continue", "default", "do", "double", "enum", "extends", "final", "finally", "float", "for",
+    "goto", "implements", "instanceof", "int", "interface", "long", "native", "new", "protected",
+    "public", "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw",
+    "throws", "transient", "void", "volatile", "_",
+    "var", "yield", "sealed", "true", "false", "null",
+    "package", "import", "if", "else", "while", "return", "try")
+
+// Java allows these as names of values and functions, not of classes, which a file becomes.
+private val CLASS_RESERVED: Set<String> = Set.of("record", "permits")
+
+// Classes the generated code names: a file of the same name would hide them.
+private val GENERATED_CODE_CLASSES: Set<String> = Set.of("Nulls", "Attempts", "Result", "Ok", "Err", "System", "Nullable",
+    "NullMarked", "String", "Integer", "Long", "Double", "Boolean", "Object", "Exception")
+
+// Methods of java.lang.Object by name and parameter count, which the static method of a function would clash with.
+private val OBJECT_METHODS: Set<String> = Set.of("toString/0", "hashCode/0", "equals/1", "getClass/0",
+    "notify/0", "notifyAll/0", "wait/0", "wait/1", "wait/2", "clone/0", "finalize/0")
+
+// Methods that a record or an interface member cannot be named after.
+private val OBJECT_METHOD_NAMES: Set<String> = Set.of("toString", "hashCode", "getClass", "clone", "finalize",
+    "notify", "notifyAll", "wait")
+
+// Methods every Java enum has and none can replace: final in `Enum`, or made for each enum by Java.
+private val ENUM_METHODS: Set<String> = Set.of("name/0", "ordinal/0", "compareTo/1", "getDeclaringClass/0", "equals/1",
+    "hashCode/0", "clone/0", "finalize/0", "describeConstable/0", "values/0", "valueOf/1")
+
+// The Java class of a nullable `Int`, `Long`, `Float`, `Double` or `Boolean`, told apart from the primitive the plain one is.
+private val BOXES: Map<String, String> = Map.of("Int", "Integer", "Long", "java.lang.Long", "Float", "java.lang.Float",
+    "Double", "java.lang.Double", "Boolean", "java.lang.Boolean")
+
+// Java's names for primitive types, which Axolotl writes as classes.
+private val JAVA_PRIMITIVES: Map<String, String> = Map.of("int", "Int", "long", "Long", "boolean", "Boolean",
+    "double", "Double", "char", "Character", "byte", "Byte", "short", "Short", "float", "Float")
+
+// Annotations whose meaning `?` carries in Axolotl.
+private val NULLNESS_ANNOTATIONS: Set<String> = Set.of("Nullable", "NonNull", "NotNull", "Nonnull", "NullMarked", "NullUnmarked")
+
+// Where nullness annotations come from; Bean Validation's `@NotNull` is a check at run time, which `?` does not replace.
+// Bean Validation's `@NotNull`, which a constructor that rejects null first makes useless.
+private val VALIDATION_NOT_NULL: Set<String> = Set.of("jakarta.validation.constraints.NotNull", "javax.validation.constraints.NotNull")
+
+private val NULLNESS_PACKAGES: Set<String> = Set.of("org.jspecify.annotations", "org.jetbrains.annotations", "javax.annotation",
+    "jakarta.annotation", "org.checkerframework.checker.nullness.qual", "org.checkerframework.checker.nullness.compatqual",
+    "android.annotation", "androidx.annotation", "android.support.annotation", "org.springframework.lang", "lombok",
+    "edu.umd.cs.findbugs.annotations", "org.eclipse.jdt.annotation", "reactor.util.annotation")
+
+// Where the classes above come from; importing them from there changes nothing.
+private val GENERATED_CODE_PACKAGES: Set<String> = Set.of("axl.lang", "java.lang", "org.jspecify.annotations")
+
+// Classes the generated code names in expressions, where a value of the same name would take their place.
+// Types every file sees without an import: Axolotl's own and those of java.lang it names.
+private val SHADOWED_TYPES: Set<String> = Set.of("Ok", "Err", "Int", "Long", "Double", "Boolean", "Char", "String",
+    "Object", "Integer", "Character", "Number", "Byte", "Short", "Float", "Void", "Math", "Exception",
+    "RuntimeException", "Throwable", "Error", "Iterable", "Comparable", "Runnable", "CharSequence", "StringBuilder",
+    "Override", "Record", "Enum", "Class", "Thread", "NullMarked", "Nullable", "ByteArray", "CharArray")
+
+private val GENERATED_CODE_RECEIVERS: Set<String> = Set.of("System", "Nulls", "Attempts", "Result")
+
+// Names that would hide the `java` and `axl` packages the generated code qualifies names with.
+private val PACKAGE_ROOTS: Set<String> = Set.of("java", "axl")
+
+private val BASIC_TYPES: Set<String> = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Char")
+
+private val NUMBER_TYPES: Set<String> = Set.of("Int", "Long", "Float", "Double")
+
+// The types of `vararg` parameters that Java gives a primitive array, `int...`, which a list after `*` is turned into.
+private val PRIMITIVE_ELEMENTS: Set<String> = Set.of("Int", "Long", "Float", "Double", "Boolean")
+
+// Element types of a `vararg` parameter that a list is never one value of, unlike `Object` or a type variable.
+private val VALUE_TYPES: Set<String> = Set.of("Int", "Long", "Float", "Double", "Boolean", "String", "Character")
+
+// The position of the result among the type arguments of the Java interfaces whose method gives a value.
+private val RESULT_ARGUMENT: Map<String, Int> = Map.ofEntries(Map.entry("Function", 1), Map.entry("BiFunction", 2),
+    Map.entry("Supplier", 0), Map.entry("Callable", 0), Map.entry("UnaryOperator", 0), Map.entry("BinaryOperator", 0),
+    Map.entry("IntFunction", 0), Map.entry("LongFunction", 0), Map.entry("DoubleFunction", 0))
+
+// The type arguments of the Java interfaces that are the types of the parameters of their method.
+private val PARAMETER_ARGUMENTS: Map<String, List<Int>> = Map.ofEntries(Map.entry("Predicate", List.of(0)),
+    Map.entry("Function", List.of(0)), Map.entry("Consumer", List.of(0)), Map.entry("UnaryOperator", List.of(0)),
+    Map.entry("ToIntFunction", List.of(0)), Map.entry("ToLongFunction", List.of(0)), Map.entry("ToDoubleFunction", List.of(0)),
+    Map.entry("BiFunction", List.of(0, 1)), Map.entry("BiConsumer", List.of(0, 1)), Map.entry("BiPredicate", List.of(0, 1)),
+    Map.entry("ToIntBiFunction", List.of(0, 1)), Map.entry("ToLongBiFunction", List.of(0, 1)),
+    Map.entry("ToDoubleBiFunction", List.of(0, 1)), Map.entry("BinaryOperator", List.of(0, 0)),
+    Map.entry("Comparator", List.of(0, 0)))
+
+private val COLLECTION_TYPES: Set<String> = Set.of("List", "ArrayList", "LinkedList", "Set", "HashSet", "LinkedHashSet",
+    "TreeSet", "Collection")
+
+/**
+ * The parameters of a function or constructor of the build that a call may run, with the type parameters of it and of its
+ * type, and the file that declares it, whose imports tell what the types of the parameters are.
+ */
+private data class Callee(
+    val params: List<Expr.Param>,
+    val vararg: Boolean,
+    val typeParams: List<String>,
+    val file: SourceFile,
+    /** What the type of the value a method is called on gives its type's type parameters: {@code T} is {@code Int} for a {@code Parser<Int>}. */
+    val bindings: Map<String, TypeRef>,
+    val isPrivate: Boolean
+)
+
+/** A candidate array type together with the parameters preceding it, in Java names. */
+private data class SpreadOverload(val fixed: List<String>, val element: String)
+
+private val SPREAD_NUMBERS: List<String> = List.of("int", "long", "float", "double")
+private val SPREAD_BOXES: Set<String> = Set.of("java.lang.Integer", "java.lang.Long", "java.lang.Float", "java.lang.Double")
+
+/** The names of the parameters of one function, constructor or Java method a call may run, which its labels must match. */
+private data class LabelTarget(val names: List<String>, val vararg: Boolean)
+
+enum Kind { LOCAL, MUTABLE_LOCAL, LOOP_VARIABLE, PARAM, TOP_LEVEL, IMPORTED, FIELD, MUTABLE_FIELD }
+
+/** type is the written type of a local, or null. */
+data class Symbol(val kind: Kind, val pos: Pos, val type: TypeRef?)
+
+class Scope(val parent: Scope?, val fileScope: Boolean) {
+
+    val names: HashMap<String, Symbol> = HashMap<String, Symbol>()
+
+    fn lookup(name: String) -> Symbol? {
+        var s: Scope? = this
+        while (s != null) {
+            val symbol = s.names.get(name)
+            if (symbol != null) {
+                return symbol
+            }
+            s = s.parent
+        }
+        return null
+    }
+}
+
+/**
+ * Name and placement rules that need no types: scopes, shadowing, where `try` may appear,
+ * mandatory type annotations. Also records what the generator needs to know about names.
+ */
+class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes: JavaClasses) {
+
+    val diagnostics: ArrayList<AxlDiagnostic> = ArrayList<AxlDiagnostic>()
+
+    // `var` locals not assigned after their declaration, by where they are declared.
+    val unassigned: LinkedHashMap<Pos, String> = LinkedHashMap<Pos, String>()
+    val implicitIt: Set<Expr.Lambda> = Collections.newSetFromMap(IdentityHashMap<Expr.Lambda, Boolean>())
+    val mutableRefs: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
+    val stableNames: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
+    val staticNames: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
+    val fieldNames: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
+    val overloadLabels: Set<Expr.Label> = Collections.newSetFromMap(IdentityHashMap<Expr.Label, Boolean>())
+    // The `super` of `super.add(x)` that calls a default method, with the supertype it reaches it through.
+    val superOwners: IdentityHashMap<Expr.Name, String> = IdentityHashMap<Expr.Name, String>()
+    val typeNames: HashSet<String> = HashSet<String>()
+    // How each `when` is used; one that is not here gives a value.
+    val whenResults: IdentityHashMap<Expr.When, Boolean> = IdentityHashMap<Expr.When, Boolean>()
+    // Lambda depth inside the innermost `when` that gives a value, or -1.
+    var valueWhenDepth: Int = -1
+    /** Loops around the statement being checked, within the current function or lambda. */
+    var loopDepth: Int = 0
+    // Inside the branches of an `if` that gives a value.
+    var conditionalDepth: Int = 0
+    val allowedThrows: Set<Expr.Throw> = Collections.newSetFromMap(IdentityHashMap<Expr.Throw, Boolean>())
+    val mapResultTypes: IdentityHashMap<Expr.Stage, TypeRef> = IdentityHashMap<Expr.Stage, TypeRef>()
+    var scope: Scope = Scope(null, true)
+    /** The types that the values of `val` locals without a written type tell, by where the local is declared. */
+    val inferred: HashMap<Pos, TypeRef> = HashMap<Pos, TypeRef>()
+    var current: Decl.Function? = null
+    /** Type parameters of the enclosing declarations without a bound, or with a nullable one: their values may be null. */
+    var openTypeParams: Set<String> = HashSet<String>()
+    /** The type parameters of the type whose methods are being checked, which a method's must not hide. */
+    var enclosingTypeParams: List<String> = List.of()
+    var lastInLambda: Stmt? = null
+    // The class of the build that an untyped local was created as, `val bank = Bank(log)`, by where its name is.
+    val createdTypes: HashMap<Pos, String> = HashMap<Pos, String>()
+    // Raw owners used only to recognize written Java callback results; never a nullness/type proof.
+    val callbackOwners: HashMap<Pos, String> = HashMap<Pos, String>()
+    // Untyped `val`s set from `List.of(...)` or a new collection, by where their name is.
+    val collections: HashSet<Pos> = HashSet<Pos>()
+    var lambdaDepth: Int = 0
+    // The lambdas whose own result is a `Result`, where `try` returns the `Err` from the lambda; see expectResult.
+    val resultLambdas: Set<Expr.Lambda> = Collections.newSetFromMap(IdentityHashMap<Expr.Lambda, Boolean>())
+    // Whether the innermost lambda is one of them.
+    var lambdaResult: Boolean = false
+    var currentLambda: Expr.Lambda? = null
+    // The types of the parameters of lambdas that the function they are passed to or the type they are stored as tells.
+    val lambdaTypes: IdentityHashMap<Expr.Lambda, List<TypeRef?>> = IdentityHashMap<Expr.Lambda, List<TypeRef?>>()
+    val tryLambdas: Set<Expr.Lambda> = Collections.newSetFromMap(IdentityHashMap<Expr.Lambda, Boolean>())
+    // Whether the innermost of the lambdas is the body or handler of an `attempt`, not a lambda written as one.
+    var inAttempt: Boolean = false
+    var safeTailDepth: Int = 0
+    /** Inside the methods of a class that implements a Java interface, where `Integer` is Java's box. */
+    var integerAllowed: Boolean = false
+    /** Inside the lambda of a pipe stage that gives a value, where a lone `attempt` is the value. */
+    var valueStage: Boolean = false
+    var currentClass: Decl.ClassDecl? = null
+    /** The data class whose `init` block is being checked. */
+    var initOf: Decl.DataClass? = null
+    /** The supertypes of the type whose methods are being checked, whose default methods `super` reaches. */
+    var currentSupertypes: List<TypeRef> = List.of()
+    /** Inside the methods of a data class, an enum or an interface. */
+    var inBodyMethods: Boolean = false
+    /** The values of the interface whose methods are being checked. */
+    var interfaceValues: List<String> = List.of()
+    /** The methods of the class or data class whose body is being checked. */
+    var currentMethods: List<Decl.Function> = List.of()
+    // The written type of the `val` whose initializer is being checked, for `mapResult`.
+    var declaredType: TypeRef? = null
+    // The lists after `*`, with the type of the parameter's values: a primitive, a qualified class or an empty string, see Analysis.
+    val spreads: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
+
+    fn run() {
+        checkFileName()
+        checkPackage()
+        checkImports()
+        declareTopLevel()
+        for (decl in file.decls) {
+            when (decl) {
+                is Decl.Value -> topLevelValue(decl)
+                is Decl.Function -> {
+                    checkMainSignature(decl)
+                    function(decl)
+                }
+                is Decl.ClassDecl -> {
+                    checkObjectMethodNames(decl.methods)
+                    checkJavaOverrides(decl.methods, decl.supertypes, decl.typeParams)
+                    classDecl(decl)
+                }
+                is Decl.EnumDecl -> {
+                    enumConstants(decl)
+                    checkObjectMethodNames(decl.methods)
+                    checkJavaOverrides(decl.methods, decl.supertypes, List.of())
+                    enumMethods(decl)
+                }
+                is Decl.DataClass -> {
+                    members(decl.fields, "field")
+                    if (!decl.isPrivate) {
+                        for (f in decl.fields) {
+                            warnUselessNotNull(f.annotations, f.name, f.type, decl.typeParams, "val")
+                        }
+                    }
+                    checkObjectMethodNames(decl.methods)
+                    checkJavaOverrides(decl.methods, decl.supertypes, decl.typeParams)
+                    dataClassMethods(decl)
+                    dataClassInit(decl)
+                    dataClassConstructors(decl)
+                }
+                is Decl.Interface -> {
+                    members(decl.members, "member")
+                    interfaceMethods(decl)
+                }
+            }
+        }
+        checkInitOrder()
+        for (entry in unassigned.entrySet()) {
+            diagnostics.add(AxlDiagnostic.warning(file.path, entry.getKey().line, entry.getKey().column, ErrorCode.UNNEEDED,
+                "`" + entry.getValue() + "` is never assigned again; declare it with `val`"))
+        }
+        checkFileTypeMembers()
+        for (mismatch in Implementations.check(file, siblings, classes)) {
+            error(mismatch.pos, ErrorCode.INTERFACE_MEMBER, mismatch.message)
+        }
+        for (mismatch in Implementations.foreignSealed(file, siblings)) {
+            error(mismatch.pos, ErrorCode.SYNTAX, mismatch.message)
+        }
+    }
+
+    /** `main-file` and `2d shapes` as `MainFile` and `Shapes2d`, or null when nothing usable is left. */
+    private fn classNameLike(name: String) -> String? {
+        val sb = StringBuilder()
+        for (part in Pattern.compile("[^A-Za-z0-9]+").splitAsStream(name).toList()) {
+            if (!part.isEmpty()) {
+                sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1))
+            }
+        }
+        var digits = 0
+        while (digits < sb.length() && Character.isDigit(sb.charAt(digits))) {
+            digits += 1
+        }
+        val result = sb.substring(digits) + sb.substring(0, digits)
+        return if (result.isEmpty() || !Character.isLetter(result.charAt(0)) || RESERVED.contains(result) || CLASS_RESERVED.contains(result)) null else result
+    }
+
+    /** `fn main() -> Int` compiles, but `axl run` and Java look for a main that gives nothing. */
+    private fn checkMainSignature(f: Decl.Function) {
+        val result = f.returnType
+        if (f.name == "main" && f.params.isEmpty() && !f.isPrivate && result != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path, f.namePos.line, f.namePos.column, ErrorCode.SYNTAX,
+                "a `main` with a result type does not start the program; remove `-> " + result.name + "`"))
+        }
+    }
+
+    /**
+     * `fn equal(obj: Object?)` compiles as a method of its own, and the class keeps the `equals` of `Object`; a class
+     * that has both may mean them both.
+     */
+    private fn checkObjectMethodNames(methods: List<Decl.Function>) {
+        for (m in methods) {
+            val meant = objectMethodLike(m)
+            if (meant != null && (methods |> noneMatch { other -> other.name == meant && other.params.size() == m.params.size() })) {
+                diagnostics.add(AxlDiagnostic.warning(file.path, m.namePos.line, m.namePos.column, ErrorCode.SYNTAX,
+                    "`" + m.name + "` takes the parameters of `" + meant + "` of `Object` but overrides nothing; did you mean `" +
+                        meant + "`?"))
+            }
+        }
+    }
+
+    /** Methods override by name, so a misspelled one of a Java base class compiles, and the base class keeps its own. */
+    private fn checkJavaOverrides(methods: List<Decl.Function>, supertypes: List<TypeRef>, typeParams: List<Decl.TypeParam>) {
+        if (supertypes.isEmpty()) {
+            return
+        }
+        val inherited = Overrides.javaMethods(file, siblings, classes, supertypes)
+        if (inherited.isEmpty()) {
+            return
+        }
+        val fromBuild = Implementations.overridable(file, siblings, supertypes)
+        for (m in methods) {
+            val warning = Overrides.nearMiss(m, inherited, methods, typeParams, fromBuild)
+            if (warning != null) {
+                diagnostics.add(AxlDiagnostic.warning(file.path, m.namePos.line, m.namePos.column, ErrorCode.SYNTAX, warning))
+            }
+        }
+    }
+
+    private fn checkFileName() {
+        val name = file.className
+        if (!isJavaIdentifier(name) || RESERVED.contains(name) || CLASS_RESERVED.contains(name)) {
+            val suggestion = classNameLike(name)
+            val hint = if (suggestion == null) "" else "; rename it to `" + suggestion + ".axl`"
+            error(Pos(1, 1), ErrorCode.INVALID_FILE_NAME, "file name `" + name + "` is not a valid class name" + hint)
+        } else if (PACKAGE_ROOTS.contains(name)) {
+            error(Pos(1, 1), ErrorCode.INVALID_FILE_NAME, "file name `" + name + "` would hide the `" +
+                name + "` package that the generated code uses; rename the file")
+        } else if (GENERATED_CODE_CLASSES.contains(name)) {
+            error(Pos(1, 1), ErrorCode.INVALID_FILE_NAME, "file name `" + name +
+                "` would hide the class `" + name + "` that the generated code uses; rename the file")
+        }
+    }
+
+    private fn checkPackage() {
+        val packageName = file.packageName
+        if (packageName == null) {
+            error(Pos(1, 1), ErrorCode.MISSING_PACKAGE,
+                "missing `package` declaration: every .axl file starts with `package name`")
+            return
+        }
+        for (segment in Pattern.compile("\\.").splitAsStream(packageName).toList()) {
+            if (RESERVED.contains(segment)) {
+                error(file.packagePos ?: Pos(1, 1), ErrorCode.RESERVED_NAME, "`" + segment +
+                    "` is a reserved word in Java and cannot be part of a package name")
+            }
+        }
+    }
+
+    private fn checkImports() {
+        for (imp in file.imports) {
+            if (imp.kind != Import.Kind.TYPE) {
+                scope.names.putIfAbsent(imp.simpleName(), Symbol(Kind.IMPORTED, imp.pos, null))
+            } else if (hidesGeneratedClass(imp)) {
+                error(imp.pos, ErrorCode.RESERVED_NAME, "`" + imp.simpleName() + "` would hide the class `" +
+                    imp.simpleName() + "` that the generated code uses; write `" + imp.name + "` in full instead")
+            }
+        }
+    }
+
+    private fn hidesGeneratedClass(imp: Import) -> Boolean {
+        if (!GENERATED_CODE_CLASSES.contains(imp.simpleName())) {
+            return false
+        }
+        val packageName = imp.name.substring(0, Math.max(imp.name.lastIndexOf("."), 0))
+        return !GENERATED_CODE_PACKAGES.contains(packageName)
+    }
+
+    private fn declareTopLevel() {
+        for (decl in file.decls) {
+            if (decl is Decl.Value) {
+                val existing = scope.names.get(decl.name)
+                if (existing != null) {
+                    error(decl.namePos, ErrorCode.DUPLICATE_NAME,
+                        "`" + decl.name + "` is already declared at line " + existing.pos.line)
+                }
+                scope.names.put(decl.name, Symbol(Kind.TOP_LEVEL, decl.pos, decl.type))
+                writtenType(decl.type, false)
+            } else if (isTypeDecl(decl)) {
+                checkTypeName(decl)
+            } else {
+                scope.names.putIfAbsent(decl.name, Symbol(Kind.TOP_LEVEL, decl.pos, null))
+            }
+            checkReserved(decl.namePos, decl.name)
+            annotations(decl.annotations)
+            typeParams(decl)
+            if (decl is Decl.Function) {
+                checkFunctionName(decl)
+            }
+            if (decl is Decl.Value) {
+                checkValueName(decl)
+            }
+        }
+    }
+
+    private fn checkValueName(value: Decl.Value) {
+        if (value.isPrivate && fileIsInterface()) {
+            error(value.namePos, ErrorCode.SYNTAX, "a value in the file of an interface cannot be private")
+        }
+        if (value.name == "args" && hasMain()) {
+            error(value.namePos, ErrorCode.RESERVED_NAME, "`args` is the parameter of the generated `main` " +
+                "method, which would read it instead of this value; choose another name")
+        }
+    }
+
+    private fn hasMain() -> Boolean = file.decls |> anyMatch { d -> d is Decl.Function && isMain(d) }
+
+    /** The type a file is shares its Java class with the values and functions of the file. */
+    private fn checkFileTypeMembers() {
+        for (decl in file.decls) {
+            if (decl is Decl.ClassDecl && decl.name == file.className) {
+                classFileMembers(decl)
+            } else if (decl is Decl.DataClass && decl.name == file.className) {
+                recordFileMembers(decl)
+            } else if (decl is Decl.Interface && decl.name == file.className) {
+                interfaceFileMembers(decl)
+            } else if (decl is Decl.EnumDecl && decl.name == file.className) {
+                enumFileMembers(decl)
+            }
+        }
+    }
+
+    private fn enumFileMembers(e: Decl.EnumDecl) {
+        for (decl in file.decls) {
+            if (decl is Decl.Function && (e.methods |> anyMatch { m -> m.name == decl.name && m.params.size() == decl.params.size() })) {
+                error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + e.name + "`, the type of this file, has a method `" +
+                    decl.name + "` with as many parameters, so a function of the file cannot have its name; rename one")
+            }
+        }
+    }
+
+    /** The functions of the file become static methods of its interface, next to the methods it requires. */
+    private fn interfaceFileMembers(iface: Decl.Interface) {
+        for (decl in file.decls) {
+            if (decl is Decl.Function && hasSignatureLike(iface, decl)) {
+                val given = iface.methods |> anyMatch { m -> m.name == decl.name && m.params.size() == decl.params.size() &&
+                    Implementations.hasBody(m) }
+                error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + iface.name + "`, the type of this file, " +
+                    (if (given) "has" else "requires") + " a method `" + decl.name +
+                    "` with as many parameters, so a function of the file cannot have its name; rename one")
+            }
+        }
+    }
+
+    private fn hasSignatureLike(iface: Decl.Interface, f: Decl.Function) -> Boolean =
+        (iface.methods |> anyMatch { m -> m.name == f.name && m.params.size() == f.params.size() }) ||
+            (f.params.isEmpty() && (iface.members |> anyMatch { m -> m.name == f.name }))
+
+    private fn classFileMembers(c: Decl.ClassDecl) {
+        val properties = HashSet<String>()
+        for (p in c.parameters) {
+            properties.add(p.name)
+        }
+        for (p in c.properties) {
+            properties.add(p.name)
+        }
+        for (decl in file.decls) {
+            if (decl is Decl.Value && properties.contains(decl.name)) {
+                error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + decl.name + "` is a property of `" + c.name +
+                    "`, the type of this file, so a value of the file cannot have its name; rename one")
+            } else if (decl is Decl.Function && hasMethodLike(c, decl)) {
+                error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + c.name + "`, the type of this file, has a method `" +
+                    decl.name + "` with as many parameters, so a function of the file cannot have its name; rename one")
+            }
+        }
+    }
+
+    private fn hasMethodLike(c: Decl.ClassDecl, f: Decl.Function) -> Boolean =
+        c.methods |> anyMatch { m -> m.name == f.name && m.params.size() == f.params.size() }
+
+    private fn recordFileMembers(data: Decl.DataClass) {
+        for (decl in file.decls) {
+            val accessor = decl is Decl.Function && decl.params.isEmpty() && hasField(data, decl.name)
+            if (accessor) {
+                error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + decl.name + "()` reads the field `" + decl.name +
+                    "` of `" + data.name + "`, the type of this file; give the function another name")
+            } else if (decl is Decl.Function && (data.methods |> anyMatch { m -> m.name == decl.name && m.params.size() == decl.params.size() })) {
+                error(decl.namePos, ErrorCode.DUPLICATE_NAME, "`" + data.name + "`, the type of this file, has a method `" +
+                    decl.name + "` with as many parameters, so a function of the file cannot have its name; rename one")
+            }
+        }
+    }
+
+    private fn hasField(data: Decl.DataClass, name: String) -> Boolean = data.fields |> anyMatch { f -> f.name == name }
+
+    private fn hasTopLevelValue(name: String) -> Boolean =
+        file.decls |> anyMatch { d -> d is Decl.Value && d.name == name }
+
+    private fn checkInitOrder() {
+        for (problem in InitOrder.check(file)) {
+            val value = problem.value
+            if (problem.later == value.name) {
+                error(value.namePos, ErrorCode.INIT_ORDER, readsItself(value.name))
+                continue
+            }
+            error(value.namePos, ErrorCode.INIT_ORDER, "`" + value.name + "` is computed from `" + problem.later +
+                "`, which is declared later; top-level values are set in order, so declare `" + problem.later + "` first")
+        }
+        for (problem in InitOrder.checkProperties(file)) {
+            propertyProblem(problem.property, problem.later, problem.kept)
+        }
+    }
+
+    private fn propertyProblem(property: Decl.Property, later: String, kept: InitOrder.Kept?) {
+        if (later == property.name && hasTopLevelValue(property.name)) {
+            error(property.namePos, ErrorCode.INIT_ORDER, "`" + property.name + "` reads itself: in a class the " +
+                "name means the property; write `" + file.className + "." + property.name + "` for the value of the file")
+            return
+        }
+        if (later == "this") {
+            error(property.namePos, ErrorCode.INIT_ORDER, "`" + property.name + "` passes `this` on before the " +
+                "properties declared after it are set, so the code it reaches may read them as null; declare `" +
+                property.name + "` last, or compute it in a function")
+            return
+        }
+        if (kept != null && later != property.name) {
+            error(property.namePos, ErrorCode.INIT_ORDER, "`" + property.name + "` keeps `" + kept.ref + "`, which reads `" +
+                later + "`, declared later; declare `" + later + "` first, since `" + kept.callee + "` may call it while it is created")
+            return
+        }
+        if (later == property.name) {
+            error(property.namePos, ErrorCode.INIT_ORDER, readsItself(property.name))
+            return
+        }
+        error(property.namePos, ErrorCode.INIT_ORDER, "`" + property.name + "` is computed from `" + later +
+            "`, which is declared later; properties are set in order, so declare `" + later + "` first")
+    }
+
+    /** A value that refers to itself, also in a lambda passed to a call, which the check takes to run at once. */
+    private fn readsItself(name: String) -> String = "`" + name + "` reads itself while its value is computed, also in a lambda " +
+        "passed to a call, which may run it at once; a value cannot refer to itself, so pass it to the code that needs it " +
+        "as a parameter, or keep the reference in a `var` of a class"
+
+    private fn classDecl(c: Decl.ClassDecl) {
+        currentClass = c
+        currentMethods = c.methods
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(c.typeParams)
+        constructors(c)
+        scope = Scope(scope, false)
+        for (p in c.parameters) {
+            declare(p.namePos, p.name, fieldKind(p), p.type)
+            annotations(p.annotations)
+            if (!c.isPrivate && !c.privateConstructor) {
+                warnUselessNotNull(p.annotations, p.name, p.type, c.typeParams, if (p.mutable) "var" else "val")
+            }
+        }
+        val superArgs = c.superArgs
+        if (superArgs != null) {
+            val parent = c.supertypes.getFirst()
+            if (file.decls |> anyMatch { d -> d is Decl.Interface && d.name == parent.name }) {
+                error(parent.pos, ErrorCode.SYNTAX, "an interface takes no `()`: `: " + parent.name + "`")
+            }
+            // A class that frameworks subclass is not final in Java, so javac would let it be extended.
+            val extended = Implementations.typeNamed(file, siblings, parent.name)
+            if (extended != null && (extended.decl is Decl.ClassDecl || extended.decl is Decl.DataClass)) {
+                error(parent.pos, ErrorCode.SYNTAX, "`" + parent.name + "` is written in Axolotl and cannot be extended; " +
+                    "keep one in a property and give both an interface")
+            }
+            // Java runs them before the properties are set, so only the parameters are at hand.
+            exprs(superArgs)
+        }
+        for (p in c.properties) {
+            annotations(p.annotations)
+            setByReflection(p)
+            val type = propertyType(p)
+            // The translator asks the compiler for the type of a value, as for a top-level `val`.
+            if (type == null && p.init == null) {
+                val keyword = if (p.mutable) "var " else "val "
+                error(p.pos, ErrorCode.TYPE_REQUIRED, "a property needs a type: `" + keyword + p.name + ": Type = ...`")
+            }
+            declare(p.namePos, p.name, fieldKind(p), type)
+        }
+        for (p in c.properties) {
+            val init = p.init
+            if (init != null) {
+                expectLambda(init, propertyType(p), file)
+                expr(init)
+            }
+        }
+        // A class implementing a Java interface such as Supplier<Int> must write `Integer` where Java has the box.
+        integerAllowed = c.supertypes |> anyMatch { t -> !declaresType(t.name) }
+        enclosingTypeParams = c.typeParams |> map { p -> p.name }
+        currentSupertypes = c.supertypes
+        for (m in c.methods) {
+            checkReserved(m.namePos, m.name)
+            typeParams(m)
+            function(m)
+        }
+        currentSupertypes = List.of()
+        enclosingTypeParams = List.of()
+        integerAllowed = false
+        pop()
+        openTypeParams = outerOpen
+        currentClass = null
+        currentMethods = List.of()
+    }
+
+    /**
+     * picocli's `@Option`, Spring's `@Autowired` and Mockito's `@Mock` set the field by reflection once the object is built,
+     * also a final one, so a `val` would change; Micronaut's `@Value` and Quarkus's `@ConfigProperty` leave a final field
+     * as it is without a word. On a class parameter they are constructor injection, which is right.
+     */
+    private fn setByReflection(p: Decl.Property) {
+        val a = if (p.mutable) null else Frameworks.setByReflection(file, p.annotations)
+        if (a != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path, a.pos.line, a.pos.column, ErrorCode.ASSIGN_TO_VAL,
+                "`@" + a.name + "` sets `" + p.name + "` after the object is built, which a `val` does not allow: " +
+                    "Spring, picocli and Mockito change the final field anyway, Micronaut and Quarkus leave it as it was; " +
+                    "declare it with `var` or `late var`"))
+        }
+    }
+
+    /**
+     * `constructor(a: String) = this(a, 0)`: `this(...)` sees the constructor's own parameters only, since Java runs it
+     * before the fields are set. Java tells constructors apart by the erased types of their parameters.
+     */
+    private fn constructors(c: Decl.ClassDecl) {
+        val primary = ArrayList<TypeRef?>()
+        for (p in c.parameters) {
+            primary.add(p.type)
+        }
+        constructors(c.name, c.parameters |> map { p -> p.name }, primary, c.typeParams, c.constructorAnnotations,
+            c.constructors, false)
+    }
+
+    /** The constructors of a data class pass their values to the canonical one, which takes all the fields. */
+    private fn constructors(data: Decl.DataClass) {
+        val primary = ArrayList<TypeRef?>()
+        for (f in data.fields) {
+            primary.add(f.type)
+        }
+        constructors(data.name, data.fields |> map { f -> f.name }, primary, data.typeParams, List.of(), data.constructors, true)
+    }
+
+    private fn constructors(name: String, fieldNames: List<String>, primary: List<TypeRef?>, typeParams: List<Decl.TypeParam>,
+                            primaryAnnotations: List<Decl.Annotation>, constructors: List<Decl.Constructor>, data: Boolean) {
+        val taken = HashMap<String, Int>()
+        // 0 stands for the class's own parameters.
+        taken.put(erasure(primary, typeParams), 0)
+        annotations(primaryAnnotations)
+        for (k in constructors) {
+            annotations(k.annotations)
+            scope = Scope(scope, false)
+            for (p in k.params) {
+                declare(p.pos, p.name, Kind.PARAM, p.type)
+                annotations(p.annotations)
+            }
+            val arity = k.args.size()
+            val others = constructors |> filter { o -> o.pos != k.pos } |> map { o -> o.params.size() }
+            val varargs = constructors |> anyMatch { o -> o.vararg && arity >= o.params.size() - 1 }
+            if (arity != primary.size() && !others.contains(arity) && k.params.size() != arity && !varargs) {
+                val names = fieldNames |> map { n -> "`" + n + "`" }
+                val listed = if (names.isEmpty()) "none" else String.join(", ", names)
+                error(k.thisPos, ErrorCode.SYNTAX, if (others.isEmpty())
+                    "`this(...)` passes a value to each " + (if (data) "field" else "parameter") + " of `" + name + "` (" + listed + "): " +
+                        primary.size() + " values, not " + arity
+                    else "`this(...)` passes " + arity + " values, but no constructor of `" + name + "` takes " + arity +
+                        ": " + (if (data) "the fields" else "the class's parameters") + " (" + listed + ") take " + primary.size() +
+                        ", the other constructors " + arities(others))
+            }
+            exprs(k.args)
+            pop()
+            val types = ArrayList<TypeRef?>()
+            for (p in k.params) {
+                types.add(if (k.vararg && p == k.params.getLast()) Decl.elementType(p) else p.type)
+            }
+            // Java's `String...` is a `String[]`, which no list parameter is.
+            val earlier = taken.putIfAbsent(erasure(types, typeParams) + (if (k.vararg) "[]" else ""), k.namePos.line)
+            if (earlier != null && earlier == 0 && types.isEmpty() && !data) {
+                error(k.namePos, ErrorCode.DUPLICATE_NAME, "`" + name + "` already has a constructor without " +
+                    "parameters; to make it private or annotate it, write it after the class name: `class " + name +
+                    " " + headerText(k) + "constructor()`")
+            } else if (earlier != null) {
+                val other = if (earlier != 0) "the one at line " + earlier
+                    else if (data) "the canonical one, which takes all the fields" else "the one the class's parameters make"
+                error(k.namePos, ErrorCode.DUPLICATE_NAME, "Java cannot tell this constructor from " + other + ": the " +
+                    "parameter types are the same once `?` and type arguments are left out; give it other parameters, or " +
+                    "create the object in a function of the file")
+            }
+        }
+        constructorCycles(primary.size(), constructors, data)
+    }
+
+    /** `1`, `1 or 2`, `1, 2 or 3`: the parameter counts, each once, in order. */
+    private fn arities(counts: List<Int>) -> String {
+        val texts = counts |> distinct |> sorted |> map { n -> "" + n }
+        return if (texts.size() == 1) texts.getFirst()
+            else String.join(", ", texts.subList(0, texts.size() - 1)) + " or " + texts.getLast()
+    }
+
+    /**
+     * Constructors whose `this(...)` leads back to themselves never set the class's parameters. Where several constructors
+     * take as many values, Java picks one by the types, and javac reports a cycle through it.
+     */
+    private fn constructorCycles(primarySize: Int, constructors: List<Decl.Constructor>, data: Boolean) {
+        val targets = HashMap<Pos, Decl.Constructor>()
+        val unset = if (data) "the fields are" else "the class's parameters are"
+        val values = if (data) "the canonical constructor" else "the class's parameters"
+        for (k in constructors) {
+            val arity = k.args.size()
+            val candidates = constructors |> filter { o -> o.params.size() == arity }
+            if (arity != primarySize && candidates.size() == 1) {
+                targets.put(k.pos, candidates.getFirst())
+            }
+        }
+        for (k in constructors) {
+            val through = ArrayList<Int>()
+            var next = targets.get(k.pos)
+            while (next != null && next.pos != k.pos && through.size() < targets.size()) {
+                through.add(next.namePos.line)
+                next = targets.get(next.pos)
+            }
+            if (next != null && next.pos == k.pos && through.isEmpty()) {
+                error(k.thisPos, ErrorCode.SYNTAX, "`this(...)` calls this same constructor, so " + unset + " " +
+                    "never set; pass the values to " + values + " or to another constructor")
+            } else if (next != null && next.pos == k.pos) {
+                val lines = through |> map { line -> "" + line }
+                val path = " through the " + (if (lines.size() == 1) "one" else "ones") + " at line " + String.join(", ", lines)
+                error(k.thisPos, ErrorCode.SYNTAX, "`this(...)` leads back to this constructor" + path + ", so " + unset +
+                    " never set; let one of these constructors pass its values to " + values)
+            }
+        }
+    }
+
+    /** `@Deprecated private `: what a constructor carries before its keyword. */
+    private fn headerText(k: Decl.Constructor) -> String {
+        val sb = StringBuilder()
+        for (a in k.annotations) {
+            sb.append("@").append(a.name).append(if (a.args.isEmpty()) " " else "(...) ")
+        }
+        return sb.toString() + (if (k.isPrivate) "private " else "")
+    }
+
+    /** The parameter types as Java tells methods apart: `Int` is `int` and `Int?` `Integer`, a type parameter its bound. */
+    private fn erasure(types: List<TypeRef?>, typeParams: List<Decl.TypeParam>) -> String {
+        val erased = ArrayList<String>()
+        for (type in types) {
+            erased.add(if (type == null) "?" else erasedName(type, typeParams))
+        }
+        return String.join(",", erased)
+    }
+
+    private fn erasedName(type: TypeRef, typeParams: List<Decl.TypeParam>) -> String {
+        for (p in typeParams) {
+            val bound = p.bound
+            if (p.name == type.name) {
+                return if (bound == null) "Object" else erasedName(bound, typeParams)
+            }
+        }
+        val simple = type.name.substring(type.name.lastIndexOf(".") + 1)
+        val boxed = BOXES.get(simple)
+        return if (boxed != null && type.nullable) boxed else simple
+    }
+
+    /** The parameter types of a method of an interface as Java tells overloads apart, see erasure. */
+    private fn interfaceErasure(m: Decl.Function, iface: Decl.Interface) -> String {
+        val typeParams = ArrayList<Decl.TypeParam>(m.typeParams)
+        typeParams.addAll(iface.typeParams)
+        val erased = ArrayList<String>()
+        for (p in m.params) {
+            val type = if (m.vararg && p == m.params.getLast()) Decl.elementType(p) else p.type
+            erased.add(if (type == null) "?" else Implementations.erasedName(type, typeParams, false))
+        }
+        // A `vararg` is an array of its element type in Java, which a `List` next to it is not.
+        return String.join(",", erased) + (if (m.vararg) "[]" else "")
+    }
+
+    /** The open type parameters inside a declaration with these parameters; `T : Object` closes a `T` of the class. */
+    private fn openTypeParams(params: List<Decl.TypeParam>) -> Set<String> {
+        val result = HashSet<String>(openTypeParams)
+        for (p in params) {
+            val bound = p.bound
+            if (bound == null || bound.nullable) {
+                result.add(p.name)
+            } else {
+                result.remove(p.name)
+            }
+        }
+        return result
+    }
+
+    private fn isOpenTypeParam(type: TypeRef) -> Boolean = type.args.isEmpty() && openTypeParams.contains(type.name)
+
+    /**
+     * `init { ... }` of a data class is Java's compact canonical constructor: it sees the values by the names of the fields
+     * before they are set, so it may check them and throw, but not change them, and the methods, which read the fields,
+     * are not called yet.
+     */
+    private fn dataClassInit(data: Decl.DataClass) {
+        val init = data.init
+        if (init == null) {
+            return
+        }
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(data.typeParams)
+        enclosingTypeParams = data.typeParams |> map { p -> p.name }
+        initOf = data
+        function(Decl.Function(init.pos, init.pos, false, "init", data.fields, null, null, init, List.of(), List.of(), false))
+        initOf = null
+        enclosingTypeParams = List.of()
+        openTypeParams = outerOpen
+    }
+
+    /** `constructor(a: Int) = this(a, 0)` of a data class: Java's record constructors that call the canonical one. */
+    private fn dataClassConstructors(data: Decl.DataClass) {
+        if (data.constructors.isEmpty()) {
+            return
+        }
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(data.typeParams)
+        enclosingTypeParams = data.typeParams |> map { p -> p.name }
+        constructors(data)
+        enclosingTypeParams = List.of()
+        openTypeParams = outerOpen
+    }
+
+    /** The methods of a data class see its fields by name, like the methods of a class. */
+    private fn dataClassMethods(data: Decl.DataClass) {
+        for (m in data.methods) {
+            if (m.params.isEmpty() && (data.fields |> anyMatch { f -> f.name == m.name })) {
+                error(m.namePos, ErrorCode.DUPLICATE_NAME, "`" + m.name + "()` already reads the field `" + m.name +
+                    "` of `" + data.name + "`; give the method another name")
+            }
+            val changed = data.fields |> filter { f -> Decl.witherName(f.name) == m.name }
+            if (m.params.size() == 1 && !changed.isEmpty()) {
+                val field = changed.getFirst().name
+                error(m.namePos, ErrorCode.DUPLICATE_NAME, "`" + m.name + "(" + field + ")` is already a method of `" + data.name +
+                    "`, as every data class has for each field: it returns a copy with `" + field + "` changed; give this method " +
+                    "another name")
+            }
+        }
+        bodyMethods(data.fields, data.typeParams, data.supertypes, data.methods, data.methods)
+    }
+
+    /** The methods of an enum see its fields by name, as a data class's do; Java's `Enum` keeps its own methods. */
+    private fn enumMethods(e: Decl.EnumDecl) {
+        for (m in e.methods) {
+            if (ENUM_METHODS.contains(m.name + "/" + m.params.size())) {
+                error(m.namePos, ErrorCode.DUPLICATE_NAME, "`" + m.name + "` is a method every Java enum has, which " +
+                    "cannot be replaced; give the method another name")
+            }
+        }
+        bodyMethods(e.fields, List.of(), e.supertypes, e.methods, e.methods)
+    }
+
+    /** methods are those with a body, which read the fields by name; all are the methods a bare call may mean. */
+    private fn bodyMethods(fields: List<Expr.Param>, typeParams: List<Decl.TypeParam>, supertypes: List<TypeRef>,
+                           methods: List<Decl.Function>, all: List<Decl.Function>) {
+        if (methods.isEmpty()) {
+            return
+        }
+        scope = Scope(scope, false)
+        // The declaration of each field has checked its name and type already.
+        for (f in fields) {
+            scope.names.put(f.name, Symbol(Kind.FIELD, f.pos, f.type))
+        }
+        val outerMethods = currentMethods
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(typeParams)
+        currentMethods = all
+        currentSupertypes = supertypes
+        inBodyMethods = true
+        integerAllowed = supertypes |> anyMatch { t -> !declaresType(t.name) }
+        enclosingTypeParams = typeParams |> map { p -> p.name }
+        for (m in methods) {
+            checkReserved(m.namePos, m.name)
+            typeParams(m)
+            function(m)
+        }
+        enclosingTypeParams = List.of()
+        integerAllowed = false
+        currentSupertypes = List.of()
+        inBodyMethods = false
+        currentMethods = outerMethods
+        openTypeParams = outerOpen
+        pop()
+    }
+
+    private fn declaresType(name: String) -> Boolean = file.decls |> anyMatch { d -> isTypeDecl(d) && d.name == name }
+
+    /** The written type of a property, or the one its value tells: {@code val items = ArrayList<String>()}. */
+    private fn propertyType(p: Decl.Property) -> TypeRef? {
+        val written = p.type
+        if (written != null) {
+            return written
+        }
+        return TypeInference.propertyTypes(file, siblings, currentClass, classes).get(p.name)
+    }
+
+    /** {@code <T>} and {@code <K : Comparable<K>>}: names of types, distinct and new in this file. */
+    private fn typeParams(decl: Decl) {
+        val params: List<Decl.TypeParam> = when (decl) {
+            is Decl.DataClass -> decl.typeParams
+            is Decl.ClassDecl -> decl.typeParams
+            is Decl.Interface -> decl.typeParams
+            is Decl.Function -> decl.typeParams
+            else -> List.of()
+        }
+        val seen = HashSet<String>()
+        for (p in params) {
+            val name = p.name
+            if (!Character.isUpperCase(name.charAt(0))) {
+                error(p.pos, ErrorCode.SYNTAX, "a type parameter is a type, so its name starts with a capital letter, as `" +
+                    Character.toUpperCase(name.charAt(0)) + name.substring(1) + "`")
+            } else if (SHADOWED_TYPES.contains(name) || typeNames.contains(name) || JAVA_PRIMITIVES.containsKey(name)) {
+                error(p.pos, ErrorCode.RESERVED_NAME, "a type parameter named `" + name + "` would hide the type `" + name +
+                    "`; choose another name, such as `T`")
+            } else if (decl is Decl.Function && enclosingTypeParams.contains(name)) {
+                error(p.pos, ErrorCode.DUPLICATE_NAME, "the type parameter `" + name + "` hides the `" + name +
+                    "` of the type around the method, which the method can use as it is; for a type of its own choose another name, such as `R`")
+            } else if (!seen.add(name)) {
+                error(p.pos, ErrorCode.DUPLICATE_NAME, "the type parameter `" + name + "` is declared twice")
+            }
+            writtenType(p.bound, false)
+        }
+    }
+
+    private fn fieldKind(p: Decl.Property) -> Kind = if (p.mutable) Kind.MUTABLE_FIELD else Kind.FIELD
+
+    private fn pop() {
+        scope = scope.parent!!
+    }
+
+    private fn fileIsInterface() -> Boolean =
+        file.decls |> anyMatch { d -> d is Decl.Interface && d.name == file.className }
+
+    private fn checkTypeName(decl: Decl) {
+        val name = decl.name
+        if (!Character.isUpperCase(name.charAt(0))) {
+            error(decl.namePos, ErrorCode.SYNTAX, "the name of a type starts with a capital letter, as `" +
+                Character.toUpperCase(name.charAt(0)) + name.substring(1) + "`: `Name(...)` creates an object")
+        } else if (name == file.className && decl.isPrivate) {
+            error(decl.namePos, ErrorCode.SYNTAX, "`" + name + "` is the type of this file and cannot be private")
+        } else if (SHADOWED_TYPES.contains(name)) {
+            error(decl.namePos, ErrorCode.RESERVED_NAME, "a type named `" + name + "` would hide the `" + name +
+                "` that every Axolotl file uses; choose another name")
+        } else if (!typeNames.add(name)) {
+            error(decl.namePos, ErrorCode.DUPLICATE_NAME, "the type `" + name + "` is already declared in this file")
+        }
+    }
+
+    private fn members(list: List<Expr.Param>, what: String) {
+        val seen = HashSet<String>()
+        for (member in list) {
+            annotations(member.annotations)
+            if (!seen.add(member.name)) {
+                error(member.pos, ErrorCode.DUPLICATE_NAME, "the " + what + " `" + member.name + "` is declared twice")
+            } else if (OBJECT_METHOD_NAMES.contains(member.name)) {
+                error(member.pos, ErrorCode.RESERVED_NAME, "`" + member.name + "` is a method of every Java object " +
+                    "and cannot be the name of a " + what + "; choose another name")
+            } else {
+                checkReserved(member.pos, member.name)
+            }
+            writtenType(member.type, false)
+        }
+    }
+
+    /**
+     * The methods of an interface: signatures, which each implementation writes, and methods with a body, Java's default
+     * methods, which read the values of the interface by name and call its other methods.
+     */
+    private fn interfaceMethods(iface: Decl.Interface) {
+        val values = iface.members |> map { m -> m.name }
+        val seen = HashSet<String>()
+        enclosingTypeParams = iface.typeParams |> map { p -> p.name }
+        for (m in iface.methods) {
+            annotations(m.annotations)
+            typeParams(m)
+            if (m.params.isEmpty() && values.contains(m.name)) {
+                error(m.namePos, ErrorCode.DUPLICATE_NAME, "`" + m.name + "` is already a value of `" + iface.name +
+                    "`, and a value is read as `" + m.name + "()`; remove one")
+            } else if (!seen.add(m.name + "/" + interfaceErasure(m, iface))) {
+                error(m.namePos, ErrorCode.DUPLICATE_NAME, "the method `" + m.name + "` of `" + iface.name +
+                    "` is declared twice with the same parameter types, as Java sees them once `?` and type arguments are left out")
+            } else if (Implementations.hasBody(m) && OBJECT_METHODS.contains(m.name + "/" + m.params.size())) {
+                error(m.namePos, ErrorCode.RESERVED_NAME, "every Java object has a method `" + m.name + "` with as many " +
+                    "parameters, which a method of an interface cannot give; write it in each class, or give the method another name")
+            } else if (m.isPrivate && !Implementations.hasBody(m)) {
+                error(m.namePos, ErrorCode.SYNTAX, "`" + m.name + "` is private, so no class can write it; give it a body, " +
+                    "`private fn " + m.name + "(...) = ...`, or remove `private`")
+            } else {
+                checkReserved(m.namePos, m.name)
+            }
+            if (!Implementations.hasBody(m)) {
+                writtenType(m.returnType, true)
+                scope = Scope(scope, false)
+                for (p in m.params) {
+                    declare(p.pos, p.name, Kind.PARAM, p.type)
+                    annotations(p.annotations)
+                }
+                pop()
+            }
+        }
+        if (iface.methods |> anyMatch { m -> Implementations.hasBody(m) }) {
+            // The values of the interfaces it extends are its values too.
+            val all = ArrayList<Expr.Param>(iface.members)
+            for (inherited in Implementations.requiredValues(file, siblings, iface.supertypes)) {
+                if (all |> noneMatch { m -> m.name == inherited.name }) {
+                    all.add(inherited)
+                }
+            }
+            interfaceValues = all |> map { m -> m.name }
+            bodyMethods(all, iface.typeParams, iface.supertypes, iface.methods |> filter { m -> Implementations.hasBody(m) },
+                iface.methods)
+            interfaceValues = List.of()
+        }
+        enclosingTypeParams = List.of()
+    }
+
+    private fn enumConstants(e: Decl.EnumDecl) {
+        members(e.fields, "field")
+        val seen = HashSet<String>()
+        var i = 0
+        while (i < e.constants.size()) {
+            val constant = e.constants.get(i)
+            val arguments = e.arguments.get(i)
+            if (!seen.add(constant)) {
+                error(e.namePos, ErrorCode.DUPLICATE_NAME, "the constant `" + constant + "` of `" + e.name + "` is declared twice")
+            } else {
+                checkReserved(e.namePos, constant)
+            }
+            if (arguments.size() != e.fields.size()) {
+                val names = e.fields |> map { f -> f.name }
+                error(e.namePos, ErrorCode.SYNTAX, if (e.fields.isEmpty())
+                    "`" + constant + "` takes no arguments: `" + e.name + "` declares no fields; declare them after the name: `enum " +
+                        e.name + "(val code: Int)`"
+                    else "`" + constant + "` gives a value for each field of `" + e.name + "`: `" + constant + "(" + String.join(", ", names) + ")`")
+            }
+            exprs(arguments)
+            i += 1
+        }
+    }
+
+    private fn topLevelValue(value: Decl.Value) {
+        val init = value.init
+        expectLambda(init, value.type, file)
+        if (init is Expr.Try) {
+            error(init.pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, TRY_NEEDS_RESULT)
+            expr(init.inner)
+        } else {
+            expr(init)
+        }
+    }
+
+    private fn function(f: Decl.Function) {
+        current = f
+        writtenType(f.returnType, true)
+        val outerOpen = openTypeParams
+        openTypeParams = openTypeParams(f.typeParams)
+        scope = Scope(scope, false)
+        for (p in f.params) {
+            declare(p.pos, p.name, Kind.PARAM, p.type)
+            annotations(p.annotations)
+        }
+        val exprBody = f.exprBody
+        val body = f.body
+        if (exprBody != null) {
+            expressionBody(f, exprBody)
+        } else if (body != null) {
+            statements(body.statements)
+        }
+        pop()
+        openTypeParams = outerOpen
+        current = null
+    }
+
+    private fn expressionBody(f: Decl.Function, body: Expr) {
+        expectLambda(body, f.returnType, file)
+        val inner = unparenthesized(body)
+        if (inner is Expr.When) {
+            whenResults.put(inner, f.returnType != null)
+        }
+        if (body is Expr.Try) {
+            if (!returnsResult(f)) {
+                statementTry(body)
+            } else {
+                error(body.pos, ErrorCode.RETURN_TRY, RETURN_TRY)
+                expr(body.inner)
+            }
+            return
+        }
+        if (f.returnType == null && !doesSomething(body)) {
+            error(body.pos, ErrorCode.SYNTAX, "a function without a result type runs its body as a " +
+                "statement, where this expression does nothing; to return it, add the type: `-> Type`")
+        }
+        expr(body)
+    }
+
+    private fn statements(list: List<Stmt>) {
+        scope = Scope(scope, false)
+        for (stmt in list) {
+            statement(stmt)
+        }
+        pop()
+    }
+
+    private fn statement(stmt: Stmt) {
+        when (stmt) {
+            is Stmt.Local -> local(stmt)
+            is Stmt.Assign -> assign(stmt)
+            is Stmt.Return -> returnStatement(stmt)
+            is Stmt.Jump -> jump(stmt)
+            is Stmt.AttemptExit -> attemptExit(stmt)
+            is Stmt.Use -> use(stmt)
+            is Stmt.If -> {
+                expr(stmt.condition)
+                statements(stmt.then.statements)
+                val elseBranch = stmt.elseBranch
+                if (elseBranch != null) {
+                    statement(elseBranch)
+                }
+            }
+            is Stmt.While -> {
+                expr(stmt.condition)
+                loopDepth = loopDepth + 1
+                statements(stmt.body.statements)
+                loopDepth = loopDepth - 1
+            }
+            is Stmt.For -> {
+                expr(stmt.iterable)
+                scope = Scope(scope, false)
+                // `for (_ in xs)` counts or repeats without a name.
+                if (stmt.name != "_") {
+                    declare(stmt.namePos, stmt.name, Kind.LOOP_VARIABLE, null)
+                }
+                loopDepth = loopDepth + 1
+                statements(stmt.body.statements)
+                loopDepth = loopDepth - 1
+                pop()
+            }
+            is Stmt.Count -> countLoop(stmt)
+            is Stmt.ExprStmt -> expressionStatement(stmt)
+            is Stmt.Block -> statements(stmt.statements)
+        }
+    }
+
+    /** `for (i in 0 until n step 2)`: the variable is the `Int` or `Long` of the bounds and the step, which the body cannot assign. */
+    private fn countLoop(stmt: Stmt.Count) {
+        val parts = ArrayList<Expr>(List.of(stmt.from, stmt.to))
+        val step = stmt.step
+        if (step != null) {
+            parts.add(step)
+        }
+        var type: String? = null
+        var allKnown = true
+        for (part in parts) {
+            expr(part)
+            val partType = countPartType(part)
+            if (partType == null) {
+                allKnown = false
+            } else if (partType != "Int" && partType != "Long") {
+                error(part.pos, ErrorCode.SYNTAX, "a counting `for` counts with `Int` or `Long` values; this is a `" + partType + "`")
+                allKnown = false
+            } else if (type == null || partType == "Long") {
+                type = partType
+            }
+        }
+        val stepValue = if (step == null) null else Expr.integerValue(step)
+        if (step != null && stepValue != null && stepValue.signum() <= 0) {
+            val fix = if (stmt.kind == "downTo") ", also with `downTo`: " else "; to count down, write `downTo`: "
+            error(step.pos, ErrorCode.SYNTAX, "the step of a counting `for` is a positive number" + fix + "`for (i in 10 downTo 0 step 2)`")
+        }
+        val loopType = if (type != null && (allKnown || type == "Long")) TypeRef(stmt.namePos, type, List.of(), false, List.of()) else null
+        scope = Scope(scope, false)
+        if (stmt.name != "_") {
+            declare(stmt.namePos, stmt.name, Kind.LOOP_VARIABLE, loopType)
+        }
+        loopDepth = loopDepth + 1
+        statements(stmt.body.statements)
+        loopDepth = loopDepth - 1
+        pop()
+    }
+
+    /** The type of a bound or step as far as the code tells: literals, typed locals and parameters, values and functions. */
+    private fn countPartType(e: Expr) -> String? {
+        val inner = unparenthesized(e)
+        if (inner is Expr.Literal && inner.text.startsWith("'")) {
+            return "Char"
+        }
+        return TypeInference(file, knownTypes(false), siblings).of(inner)?.name
+    }
+
+    /** The types of the names in scope, as written and, with told, as their values tell. */
+    private fn knownTypes(told: Boolean) -> Map<String, TypeRef> {
+        val known = HashMap<String, TypeRef>()
+        var s: Scope? = scope
+        while (s != null) {
+            for (entry in s.names.entrySet()) {
+                val written = entry.getValue().type ?: (if (told) inferred.get(entry.getValue().pos) else null)
+                if (written != null) {
+                    known.putIfAbsent(entry.getKey(), written)
+                }
+            }
+            s = s.parent
+        }
+        return known
+    }
+
+    /** `a == b` between values that are never equal: a `String` and an `Int`, a `Long?` and an `Int`, arrays. */
+    private fn equality(e: Expr.Binary) {
+        val identity = e.op == "===" || e.op == "!=="
+        if (e.op != "==" && e.op != "!=" && !identity) {
+            return
+        }
+        if (!identity && comparesThisInEquals(e)) {
+            val same = if (e.op == "==") "===" else "!=="
+            error(e.pos, ErrorCode.SYNTAX, "in `fn equals`, `" + e.op + "` on `this` would call `equals` again; write `" + same +
+                "` to test whether it is the same object")
+            return
+        }
+        val inference = TypeInference(file, knownTypes(true), siblings)
+        inference.classes = classes
+        val equality = Equality(file, siblings, classes, openTypeParams)
+        if (identity) {
+            if (equality.hasNoIdentity(e.left, inference.of(e.left), e.right, inference.of(e.right))) {
+                val plain = e.op.substring(0, 2)
+                error(e.pos, ErrorCode.SYNTAX, "`" + e.op + "` tests whether two references are the same object, which a number, " +
+                    "a boolean or a character is not; write `" + plain + "`")
+            }
+            return
+        }
+        val problem = equality.problem(e.op, e.left, inference.of(e.left), e.right, inference.of(e.right))
+        if (problem != null) {
+            error(e.pos, ErrorCode.SYNTAX, problem)
+        }
+    }
+
+    /** `this == other` or `other == this` in a function `equals(o)`. */
+    private fn comparesThisInEquals(e: Expr.Binary) -> Boolean {
+        val f = current
+        if (f == null || f.name != "equals" || f.params.size() != 1) {
+            return false
+        }
+        return isThis(e.left) || isThis(e.right)
+    }
+
+    private fn isThis(e: Expr) -> Boolean {
+        val inner = unparenthesized(e)
+        return inner is Expr.Name && inner.name == "this"
+    }
+
+    /**
+     * Infer a list in a call just as when it is stored in a local. Inferring arbitrary Java factory results
+     * can erase the argument's nullability. A singleton list keeps it, so a list of {@code Int?} values
+     * must not select {@code int...} and unbox null.
+     */
+    private fn inferredType(value: Expr) -> TypeRef? {
+        val inference = TypeInference(file, knownTypes(true), siblings)
+        inference.creations = classes
+        inference.methods = currentMethods
+        // A type parameter in wrap<Date>'s List<Date> is local to wrap, even when this file imports Date.
+        inference.unboundResult = { f ->
+            val result = f.returnType
+            return result != null && !f.typeParams.isEmpty() && mentions(result, Set.copyOf(f.typeParams |> map { p -> p.name }))
+        }
+        // A name can occur inside List.of(item) just as it can be the list itself. An unknown local
+        // still hides an outer declaration. Read an inferred top-level value in the scope of its file.
+        inference.resolveName = { name ->
+            val symbol = scope.lookup(name.name)
+            if (symbol == null) { return null }
+            if (symbol.kind == Kind.TOP_LEVEL && symbol.type == null) {
+                val top = TypeInference(file, Map.of(), siblings)
+                top.creations = classes
+                top.unboundResult = inference.unboundResult
+                return top.of(name)
+            }
+            return symbol.type ?: inferred.get(symbol.pos)
+        }
+        val parents = currentClass?.supertypes ?: currentSupertypes
+        if (!parents.isEmpty()) {
+            inference.inheritedCall = { c ->
+                val arity = c.args.size()
+                return (Implementations.overridable(file, siblings, parents).methods |> anyMatch { m ->
+                    m.method.name == c.name && Decl.takes(m.method, arity) }) ||
+                    (inheritedSignatures(parents, c.name, HashSet<String>()) |> anyMatch { s ->
+                        s.parameters.size() == arity || (s.varargs && arity >= s.parameters.size() - 1) })
+            }
+        }
+        val type = inference.of(value)
+        if (type != null || value !is Expr.Call || value.name != "singletonList" || value.args.size() != 1 ||
+                !value.typeArgs.isEmpty()) {
+            return type
+        }
+        val owner = classReceiver(value.target)
+        if (owner == null || !"java.util.Collections".equals(className(file, owner))) { return null }
+        val element = inference.of(value.args.getFirst())
+        return if (element == null) null else TypeRef(value.pos, "java.util.List", List.of(element), false, List.of())
+    }
+
+    private fn local(stmt: Stmt.Local) {
+        val init = unparenthesized(stmt.init)
+        if ((init is Expr.Lambda || isNull(init) || buildsResult(init)) && stmt.type == null) {
+            val keyword = if (stmt.mutable) "var" else "val"
+            val what = if (init is Expr.Lambda) "a lambda" else if (isNull(init)) "`null`" else "branches that build an `Ok` or an `Err`"
+            error(stmt.pos, ErrorCode.TYPE_REQUIRED, "`" + keyword + " " + stmt.name +
+                "` needs a type when it is initialized with " + what + ": `" + keyword + " " + stmt.name + ": Type = ...`")
+        }
+        declaredType = stmt.type
+        val value = stmt.init
+        expectLambda(value, stmt.type, file)
+        if (value is Expr.Try) {
+            statementTry(value)
+        } else {
+            expr(value)
+        }
+        declaredType = null
+        val type = stmt.type
+        if (type != null && !type.nullable && isNull(value)) {
+            error(value.pos, ErrorCode.NULLABLE_DEREFERENCE, notNullable(stmt.name, type))
+        }
+        val kind = if (stmt.mutable) Kind.MUTABLE_LOCAL else Kind.LOCAL
+        if (type == null) {
+            val told = inferredType(init)
+            if (told != null) {
+                inferred.put(stmt.namePos, told)
+            }
+        }
+        val callbackSource = if (init is Expr.Name) scope.lookup(init.name) else null
+        val callbackOwner = if (init is Expr.Call) resultClass(init) else if (callbackSource == null) null
+            else callbackSource.type?.name ?: inferred.get(callbackSource.pos)?.name ?: callbackOwners.get(callbackSource.pos)
+        if (type == null && callbackOwner != null) { callbackOwners.put(stmt.namePos, callbackOwner) }
+        declare(stmt.namePos, stmt.name, kind, type)
+        if (type == null && init is Expr.Call && init.target == null && typeOfBuild(init.name) != null) {
+            createdTypes.put(stmt.namePos, init.name)
+        }
+        if (type == null && !stmt.mutable && isCollection(init)) {
+            collections.add(stmt.namePos)
+        }
+        if (stmt.mutable) {
+            unassigned.put(stmt.namePos, stmt.name)
+        }
+    }
+
+    private fn assign(stmt: Stmt.Assign) {
+        val target = stmt.target
+        if (target is Expr.Name) {
+            val symbol = scope.lookup(target.name)
+            val notNull = declaredNotNull(symbol)
+            if (symbol != null) {
+                unassigned.remove(symbol.pos)
+            }
+            if (symbol != null && symbol.kind != Kind.MUTABLE_LOCAL && symbol.kind != Kind.MUTABLE_FIELD) {
+                error(stmt.pos, ErrorCode.ASSIGN_TO_VAL, assignmentProblem(target.name, symbol))
+            } else if (notNull != null && isNull(stmt.value)) {
+                // NullAway does not check what is assigned to locals.
+                error(stmt.value.pos, ErrorCode.NULLABLE_DEREFERENCE, notNullable(target.name, notNull))
+            }
+        }
+        expr(target)
+        expr(stmt.value)
+    }
+
+    private fn declaredNotNull(symbol: Symbol?) -> TypeRef? {
+        if (symbol == null) {
+            return null
+        }
+        val type = symbol.type
+        if (type != null && !type.nullable && !isOpenTypeParam(type)) {
+            return type
+        }
+        return null
+    }
+
+    /** `use (val r = open()) { ... } else e -> handler`: `r` lives in the block; the handler does something or leaves. */
+    private fn use(stmt: Stmt.Use) {
+        declaredType = stmt.type
+        expr(stmt.resource)
+        declaredType = null
+        scope = Scope(scope, false)
+        val name = stmt.name
+        val namePos = stmt.namePos
+        if (name != null && namePos != null) {
+            declare(namePos, name, Kind.LOCAL, stmt.type)
+        }
+        statements(stmt.body.statements)
+        pop()
+        val handler = stmt.handler
+        val exit = stmt.exit
+        if (handler != null || exit != null) {
+            scope = Scope(scope, false)
+            val errorName = stmt.errorName
+            val errorPos = stmt.errorNamePos
+            if (errorName != null && errorPos != null) {
+                declare(errorPos, errorName, Kind.PARAM, caught(stmt.errorType))
+            }
+            if (exit != null) {
+                statement(exit)
+            }
+            if (handler != null) {
+                val inner = unparenthesized(handler)
+                if (inner is Expr.Throw) {
+                    allowedThrows.add(inner)
+                } else if (inner !is Expr.Call && inner !is Expr.GenericNew) {
+                    error(handler.pos, ErrorCode.SYNTAX, "the `else` of `use` needs a handler that does something: " +
+                        "a call such as `println(e)`, `throw IllegalStateException(e)`, or `return`, `break` or `continue`")
+                }
+                expr(handler)
+            }
+            pop()
+        }
+    }
+
+    /** `break` and `continue` belong to the loop around them, in the same function and outside a `when` value. */
+    private fn jump(stmt: Stmt.Jump) {
+        val word = if (stmt.isBreak) "break" else "continue"
+        if (loopDepth == 0) {
+            error(stmt.pos, ErrorCode.SYNTAX, "`" + word + "` works only inside a `while` or `for` loop" +
+                (if (lambdaDepth > 0) ", not in a lambda; a lambda ends with `return`" else ", and there is none around it"))
+        } else if (valueWhenDepth == lambdaDepth) {
+            error(stmt.pos, ErrorCode.SYNTAX, "`" + word + "` cannot leave a `when` that gives a value; " +
+                "write the `when` as a statement")
+        }
+    }
+
+    private fn returnStatement(stmt: Stmt.Return) {
+        if (initOf != null && lambdaDepth == 0) {
+            error(stmt.pos, ErrorCode.SYNTAX, "an `init` block runs to its end, where Java sets the fields, so it has no " +
+                "`return`; to reject the values, `throw`")
+        }
+        if (valueWhenDepth == lambdaDepth) {
+            error(stmt.pos, ErrorCode.SYNTAX, "`return` cannot leave a `when` that gives a value; " +
+                "write the `when` as a statement or as `return when ...`")
+        }
+        val value = stmt.value
+        if (value == null) {
+            return
+        }
+        val inner = unparenthesized(value)
+        if (inner is Expr.When) {
+            whenResults.put(inner, true)
+        }
+        if (lambdaDepth == 0) {
+            expectLambda(value, current?.returnType, file)
+        }
+        if (value !is Expr.Try) {
+            expr(value)
+        } else if (if (lambdaDepth > 0) !lambdaResult || inAttempt else !returnsResult(current)) {
+            statementTry(value)
+        } else {
+            error(value.pos, ErrorCode.RETURN_TRY, if (lambdaDepth > 0) RETURN_TRY.replace("function", "lambda") else RETURN_TRY)
+            expr(value.inner)
+        }
+    }
+
+    private fn expressionStatement(stmt: Stmt.ExprStmt) {
+        val e = stmt.expr
+        val inner = unparenthesized(e)
+        if (inner is Expr.When) {
+            whenResults.put(inner, false)
+        }
+        if (e is Expr.Throw) {
+            allowedThrows.add(e)
+        }
+        if (inner is Expr.Attempt) {
+            attemptStatementShape(inner)
+        }
+        if (e is Expr.Lambda) {
+            error(e.pos, ErrorCode.SYNTAX, "a lambda on its own does nothing; to run these statements, remove the braces")
+        } else if (inner is Expr.Conditional && stmt != lastInLambda) {
+            error(e.pos, ErrorCode.SYNTAX, "an `if` statement needs braces: `if (c) { ... } else { ... }`")
+        } else if (!doesSomething(e)) {
+            val hint = if (stmt == lastInLambda) "to return it from the lambda, write `return` before it" else "use its value, for example in a `val`, or remove it"
+            error(e.pos, ErrorCode.SYNTAX, "this expression does nothing on its own; " + hint)
+        }
+        if (inner is Expr.Call && stmt != lastInLambda && dropsResult(inner)) {
+            val receiver = inner.target
+            val shown = (if (receiver is Expr.Name) receiver.name + "." else "") + inner.name + "(...)"
+            val at = receiver?.pos ?: e.pos
+            diagnostics.add(AxlDiagnostic.warning(file.path, at.line, at.column, ErrorCode.UNNEEDED,
+                "the `Result` of `" + shown + "` is dropped; handle the `Err` (`try`, `if (r is Err)`) or keep it with `val unused = ...`"))
+        }
+        if (e is Expr.Try) {
+            statementTry(e)
+        } else {
+            expr(e)
+        }
+    }
+
+    /** A call on a line of its own of functions of the build that all return a `Result`. */
+    private fn dropsResult(c: Expr.Call) -> Boolean {
+        val called = calledFunctions(c)
+        return !called.isEmpty() && (called |> allMatch { f -> returnsResult(f) })
+    }
+
+    /** The functions of the build with that name and number of parameters that the call may run; empty when the receiver does not tell. */
+    private fn calledFunctions(c: Expr.Call) -> List<Decl.Function> {
+        val target = c.target
+        if (c.safe) {
+            return List.of()
+        }
+        if (target == null) {
+            val own = functionsNamed(currentMethods, c)
+            if (!own.isEmpty()) {
+                return own
+            }
+            val topLevel = functionsNamed(functionsIn(file.decls), c)
+            if (!topLevel.isEmpty()) {
+                return topLevel
+            }
+            // Functions of a name from several files of the package are overloads.
+            val imported = ArrayList<Decl.Function>()
+            for (owner in importedOwners(c)) {
+                imported.addAll(functionsOfFile(owner, c))
+            }
+            return imported
+        }
+        if (target !is Expr.Name) {
+            val path = writtenPath(target)
+            return if (path == null) List.of() else functionsOfFile(path, c)
+        }
+        val symbol = scope.lookup(target.name)
+        if (symbol == null) {
+            // `Accounts.open(name)`: a function of another file of the package.
+            return if (Character.isUpperCase(target.name.charAt(0))) functionsOfFile(target.name, c) else List.of()
+        }
+        val written = symbol.type
+        val typeName = if (written != null && written.args.isEmpty()) written.name else createdTypes.get(symbol.pos)
+        val decl = if (typeName == null) null else typeOfBuild(typeName)
+        return when (decl) {
+            is Decl.ClassDecl -> functionsNamed(decl.methods, c)
+            is Decl.DataClass -> functionsNamed(decl.methods, c)
+            is Decl.Interface -> functionsNamed(decl.methods, c)
+            is Decl.EnumDecl -> functionsNamed(decl.methods, c)
+            else -> List.of()
+        }
+    }
+
+    /** For spread, account for all static imports. Importing a field can bring in a method of the same name. */
+    private fn importedOwners(c: Expr.Call) -> List<String> =
+        file.imports |> filter { i -> (i.kind == Import.Kind.FN || (c.spread && i.kind == Import.Kind.VAL)) &&
+            i.simpleName() == c.name && i.name.contains(".") } |> map { i -> i.name.substring(0, i.name.lastIndexOf('.')) }
+
+    /** The functions of the file whose class has that name, `Parse` in this package or `util.Parse`. */
+    private fn functionsOfFile(name: String, c: Expr.Call) -> List<Decl.Function> {
+        val owner = fileNamed(name)
+        if (owner == null) { return List.of() }
+        val declared = functionsNamed(functionsIn(owner.decls), c)
+        return if (owner === file) declared else declared |> filter { f -> !f.isPrivate }
+    }
+
+    private fn fileNamed(name: String) -> SourceFile? {
+        val dot = name.lastIndexOf('.')
+        val packageName = if (dot < 0) file.packageName else name.substring(0, dot)
+        val className = name.substring(dot + 1)
+        val ownPackage = if (packageName == null) file.packageName == null else packageName == file.packageName
+        if (ownPackage && className == file.className) {
+            return file
+        }
+        for (sibling in siblings) {
+            val theirs = sibling.packageName
+            val same = if (packageName == null) theirs == null else packageName == theirs
+            if (same && sibling.className == className) {
+                return sibling
+            }
+        }
+        return null
+    }
+
+    /** A data class, class or interface of this file or of another file of the package. */
+    private fn typeOfBuild(name: String) -> Decl? {
+        for (decl in file.decls) {
+            if (decl.name == name && isTypeDecl(decl)) {
+                return decl
+            }
+        }
+        for (sibling in siblings) {
+            val own = file.packageName
+            val theirs = sibling.packageName
+            if (if (own == null) theirs == null else own == theirs) {
+                for (decl in sibling.decls) {
+                    if (decl.name == name && isTypeDecl(decl)) {
+                        return decl
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /** On a line of its own `attempt` becomes a `try`, so its call and its handler must be statements in Java. */
+    private fn attemptStatementShape(a: Expr.Attempt) {
+        attemptBodyShape(a.body)
+        val handler = unparenthesized(a.handler)
+        if (handler !is Expr.Call && handler !is Expr.GenericNew && handler !is Expr.Throw) {
+            error(a.handler.pos, ErrorCode.SYNTAX, "`attempt` on a line of its own needs a handler that does something: " +
+                "a call such as `println(e)`, or `throw IllegalStateException(e)`")
+        }
+    }
+
+    private fn attemptBodyShape(body: Expr) {
+        val call = unparenthesized(body)
+        if (call !is Expr.Call && call !is Expr.GenericNew) {
+            error(body.pos, ErrorCode.SYNTAX, "`attempt` on a line of its own runs a call: " +
+                "`attempt conn.commit() else e -> ...`; to use a value, keep the result in a `val`")
+        }
+    }
+
+    /** `attempt send() else e -> continue`: the exit runs in the `catch`, so it leaves what a statement there would. */
+    private fn attemptExit(stmt: Stmt.AttemptExit) {
+        attemptBodyShape(stmt.body)
+        lambdaDepth = lambdaDepth + 1
+        val outerAttempt = inAttempt
+        inAttempt = true
+        expr(stmt.body)
+        inAttempt = outerAttempt
+        lambdaDepth = lambdaDepth - 1
+        scope = Scope(scope, false)
+        val errorName = stmt.errorName
+        val errorPos = stmt.errorNamePos
+        if (errorName != null && errorPos != null) {
+            declare(errorPos, errorName, Kind.PARAM, caught(stmt.errorType))
+        }
+        statement(stmt.exit)
+        pop()
+    }
+
+    /** `else e: IOException ->`: the class a handler catches, as a `catch` names it. */
+    private fn caught(type: TypeRef?) -> TypeRef? {
+        if (type == null) {
+            return null
+        }
+        if (type.nullable) {
+            error(type.pos, ErrorCode.SYNTAX, "a caught exception is never null; remove the `?`: `" + type.name + "`")
+        } else if (!type.args.isEmpty()) {
+            error(type.pos, ErrorCode.SYNTAX, "an exception class takes no type arguments; write `" + type.name + "`")
+        }
+        return type
+    }
+
+    private fn assignmentProblem(name: String, symbol: Symbol) -> String {
+        val kind = symbol.kind
+        val init = initOf
+        if (init != null && kind == Kind.PARAM && (init.fields |> anyMatch { f -> f.name == name })) {
+            return "an `init` block checks the values `" + init.name + "` is made with and cannot change them; give the " +
+                "changed value where it is made, as in a function that returns `" + init.name + "(...)`"
+        }
+        if (kind == Kind.PARAM) {
+            return "cannot assign to the parameter `" + name + "`; copy it into a `var` first: `var current = " + name + "`"
+        }
+        if (kind == Kind.LOOP_VARIABLE) {
+            return "cannot assign to the loop variable `" + name + "`; copy it into a `var` first: `var current = " + name + "`"
+        }
+        if (kind == Kind.TOP_LEVEL) {
+            return topLevelProblem(name)
+        }
+        if (kind == Kind.FIELD && interfaceValues.contains(name)) {
+            return "cannot assign to `" + name + "`, a value of the interface, which each class that implements it gives"
+        }
+        if (kind == Kind.FIELD) {
+            return "cannot assign to the `val` property `" + name + "`; declare it with `var`"
+        }
+        return "cannot assign to `val` `" + name + "`; declare it with `var`"
+    }
+
+    private fn topLevelProblem(name: String) -> String {
+        val isFunction = file.decls |> anyMatch { d -> d is Decl.Function && d.name == name }
+        if (isFunction) {
+            return "`" + name + "` is a function, not a variable"
+        }
+        return "cannot assign to the top-level value `" + name + "`; top-level values cannot change"
+    }
+
+    /** A `try` in one of the two allowed statement positions. */
+    private fn statementTry(t: Expr.Try) {
+        checkTryPlace(t.pos, "`try`")
+        expr(t.inner)
+    }
+
+    /** `try` and `mapResult` return from the function, so they need one that returns `Result`. */
+    private fn checkTryPlace(pos: Pos, what: String) {
+        val isTry = what == "`try`"
+        if (conditionalDepth > 0) {
+            error(pos, ErrorCode.TRY_IN_EXPRESSION, what + " cannot be used in an `if` that gives a value; " +
+                "write an `if` statement")
+        } else if (valueWhenDepth == lambdaDepth) {
+            error(pos, ErrorCode.TRY_IN_EXPRESSION, what + " cannot be used in a `when` that gives a value, since it " +
+                "would return from the function in the middle of the `when`; write the `when` as a statement " +
+                "or as `return when ...`")
+        } else if (lambdaDepth > 0 && !(isTry && lambdaResult && !inAttempt)) {
+            val message = if (isTry && inAttempt) TRY_IN_ATTEMPT else if (isTry) TRY_IN_LAMBDA
+                else what + " cannot be used in a lambda: it would return from the lambda, not the function"
+            error(pos, ErrorCode.TRY_IN_EXPRESSION, message)
+        } else if (safeTailDepth > 0) {
+            val message = if (isTry) TRY_AFTER_SAFE_CALL
+                else what + " after `?.` runs only for a non-null value; move it into a separate `val`"
+            error(pos, ErrorCode.TRY_IN_EXPRESSION, message)
+        } else if (lambdaDepth > 0) {
+            // A lambda that returns a `Result`: the function around it does not matter.
+            val lambda = currentLambda
+            if (lambda != null) {
+                tryLambdas.add(lambda)
+            }
+        } else if (returnsNullableResult()) {
+            error(pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, what + " needs a function that returns `Result` without `?`; " +
+                "this one may return null instead")
+        } else if (!returnsResult(current)) {
+            error(pos, ErrorCode.TRY_OUTSIDE_RESULT_FUNCTION, what + " can only be used in a function that returns `Result`")
+        }
+    }
+
+    private fn returnsNullableResult() -> Boolean {
+        val f = current
+        if (f == null) {
+            return false
+        }
+        val type = f.returnType
+        return type != null && type.nullable && isResult(type)
+    }
+
+    private fn expr(e: Expr) {
+        when (e) {
+            is Expr.Literal -> template(e)
+            is Expr.Name -> name(e)
+            is Expr.Member -> {
+                if (e.safe) {
+                    warnNeverNull(e.target, "write `.` instead of `?.`")
+                }
+                expr(e.target)
+            }
+            is Expr.Call -> call(e)
+            is Expr.GenericNew -> genericNew(e)
+            is Expr.MethodRef -> expr(e.target)
+            is Expr.ClassLiteral -> classLiteral(e)
+            is Expr.NotNull -> {
+                if (isNull(e.target)) {
+                    diagnostics.add(AxlDiagnostic.warning(file.path, e.pos.line, e.pos.column, ErrorCode.UNNEEDED,
+                        "`null!!` always fails; throw an exception that says what went wrong instead"))
+                }
+                warnNeverNull(e.target, "remove `!!`")
+                expr(e.target)
+            }
+            is Expr.Unary -> expr(e.operand)
+            is Expr.Binary -> {
+                nullComparison(e)
+                equality(e)
+                expr(e.left)
+                expr(e.right)
+            }
+            is Expr.Elvis -> {
+                warnNeverNull(e.left, "remove `?:` and its fallback")
+                warnNeverNullValue(e)
+                expr(e.left)
+                val fallback = unparenthesized(e.right)
+                if (fallback is Expr.Throw) {
+                    allowedThrows.add(fallback)
+                }
+                expr(e.right)
+            }
+            is Expr.Is -> expr(e.target)
+            is Expr.Conditional -> {
+                expr(e.condition)
+                conditionalThrows(e)
+                checkBranchTypes(e.pos, "`if`", List.of(e.then, e.otherwise))
+                checkAllNull(e.pos, "`if`", List.of(e.then, e.otherwise))
+                conditionalDepth = conditionalDepth + 1
+                expr(e.then)
+                expr(e.otherwise)
+                conditionalDepth = conditionalDepth - 1
+            }
+            is Expr.Throw -> {
+                if (!allowedThrows.contains(e)) {
+                    error(e.pos, ErrorCode.SYNTAX, "`throw` can stand as a statement, as a branch of an `if` or a `when`, " +
+                        "after `?:` or as the handler of an `attempt`, not inside an expression")
+                }
+                expr(e.value)
+            }
+            is Expr.When -> whenExpr(e)
+            is Expr.Paren -> expr(e.inner)
+            is Expr.Try -> {
+                checkTryPlace(e.pos, "`try`")
+                if (buildsResult(e.inner)) {
+                    error(e.pos, ErrorCode.TYPE_REQUIRED, "`try` needs the type of these `Ok` and `Err` branches: " +
+                        "compute them in a `val` with a type first, such as `val r: Result<Int, String> = ...`")
+                }
+                expr(e.inner)
+            }
+            is Expr.Attempt -> attemptExpr(e)
+            is Expr.Pipe -> pipeExpr(e)
+            is Expr.Lambda -> lambdaExpr(e, false)
+        }
+    }
+
+    private fn exprs(list: List<Expr>) {
+        for (item in list) {
+            expr(item)
+        }
+    }
+
+    /**
+     * Kotlin's `"Hello, $name"` where `name` is a value here. Other text with a `$` is meant as it is: the formats of
+     * JavaPoet and shell text, `"package $L;"`, `"$1"`.
+     */
+    private fn template(e: Expr.Literal) {
+        if (!e.text.startsWith("\"")) {
+            return
+        }
+        val words = TEMPLATE_NAME.matcher(e.text)
+        while (words.find()) {
+            if (isValue(words.group(1)!!)) {
+                diagnostics.add(AxlDiagnostic.warning(file.path, e.pos.line, e.pos.column, ErrorCode.SYNTAX,
+                    "Axolotl has no string templates, so `$` stays in the text; join the parts with `+`: `\"value is \" + x`"))
+                return
+            }
+        }
+    }
+
+    /** Whether the name is a local, a parameter, a field or a top-level `val` here. */
+    private fn isValue(name: String) -> Boolean {
+        val symbol = scope.lookup(name)
+        if (symbol == null || symbol.kind == Kind.IMPORTED) {
+            return false
+        }
+        return symbol.kind != Kind.TOP_LEVEL || (file.decls |> anyMatch { d -> d is Decl.Value && d.name == name })
+    }
+
+    private fn name(e: Expr.Name) {
+        if (e.name == "super") {
+            error(e.pos, ErrorCode.SYNTAX, "`super` stands only before a call of a method of the Java class the class " +
+                "extends or of an interface it implements, as in `super.read()`")
+            return
+        }
+        if (e.name == "_") {
+            error(e.pos, ErrorCode.SYNTAX, "`_` names a lambda parameter that the body does not read, so it has no value; " +
+                "name the parameter to read it: `{ x -> ... x ... }`")
+            return
+        }
+        val init = initOf
+        if (init != null && e.name == "this") {
+            error(e.pos, ErrorCode.SYNTAX, "`init` runs before the fields of `" + init.name + "` are set, so it has no " +
+                "`this` yet; read the values by their names")
+        }
+        val symbol = scope.lookup(e.name)
+        if (symbol == null) {
+            staticNames.add(e)
+            return
+        }
+        if (symbol.kind == Kind.MUTABLE_LOCAL) {
+            mutableRefs.add(e)
+        }
+        if (symbol.kind == Kind.FIELD || symbol.kind == Kind.MUTABLE_FIELD) {
+            fieldNames.add(e)
+        }
+        if (symbol.kind != Kind.IMPORTED && symbol.kind != Kind.MUTABLE_FIELD) {
+            stableNames.add(e)
+        }
+    }
+
+    private fn call(e: Expr.Call) {
+        for (argument in e.typeArgs) { writtenType(argument, false) }
+        val target = e.target
+        val init = initOf
+        if (init != null && target == null && ((init.methods |> anyMatch { m -> m.name == e.name }) ||
+                (init.fields |> anyMatch { f -> Decl.witherName(f.name) == e.name }))) {
+            error(e.pos, ErrorCode.SYNTAX, "`" + e.name + "` is a method of `" + init.name + "`, which reads the fields, " +
+                "and `init` runs before they are set; call a function of the file with the values instead")
+        }
+        if (target != null && e.safe) {
+            warnNeverNull(target, "write `.` instead of `?.`")
+        }
+        if (target is Expr.Name && target.name == "super") {
+            superCall(target, e)
+        } else if (target != null) {
+            expr(target)
+        } else if (e.name == "super") {
+            error(e.pos, ErrorCode.SYNTAX, "the Java class a class extends gets its arguments after the colon, as in " +
+                "`class Worker : Thread(\"w\")`; `super(...)` cannot be called")
+        } else if (localLookup(e.name) != null && !functionExists(e.name)) {
+            error(e.pos, ErrorCode.JAVAC, "`" + e.name + "` is a value, not a function; " +
+                "call its method, such as `" + e.name + ".apply(...)` or `" + e.name + ".get()`")
+        }
+        // Arguments after a `?.` are evaluated only when the receiver is not null.
+        val safeTail = e.safe || (target != null && hasSafeStep(target))
+        if (safeTail) {
+            safeTailDepth = safeTailDepth + 1
+        }
+        typeLambdaArguments(e)
+        exprs(e.args)
+        if (safeTail) {
+            safeTailDepth = safeTailDepth - 1
+        }
+        if (e.spread) {
+            spreadArgument(e)
+        } else {
+            varargValue(e)
+        }
+        if (target == null && e.args.isEmpty()) {
+            entityConstructor(e)
+        }
+        checkLabels(e)
+    }
+
+    /**
+     * The lambda arguments of a call, told by the function, method or constructor of the build that it runs: the types of
+     * their parameters, and whether they give a `Result`. The type arguments of the value the method is called on put
+     * the types of its type parameters in, those of the other arguments the function's own.
+     */
+    private fn typeLambdaArguments(c: Expr.Call) {
+        if (c.args |> noneMatch { a -> unparenthesized(a) is Expr.Lambda }) {
+            return
+        }
+        val build = callees(c)
+        typeLambdaArguments(c.args, build)
+        if (build.isEmpty() && !c.typeArgs.isEmpty()) { writtenJavaLambdaResults(c) }
+    }
+
+    /** A written Java method variable can identify a Result-returning callback before javac runs. */
+    private fn writtenJavaLambdaResults(c: Expr.Call) {
+        val target = if (c.target == null) null else unparenthesized(c.target!!)
+        val symbol = if (target is Expr.Name) scope.lookup(target.name) else null
+        val told = symbol?.type ?: (if (symbol == null) null else inferred.get(symbol.pos))
+        val localOwner = if (symbol == null) null else callbackOwners.get(symbol.pos)
+        val owner = if (told != null) told.name else if (localOwner != null) localOwner else if (target is Expr.Call) resultClass(target)
+            else if (target is Expr.GenericNew) target.type else if (target == null) null else libraryClass(target)
+        val library = if (owner == null) null else Libraries.classNamed(file, classes, owner)
+        if (library == null) { return }
+        var i = 0
+        while (i < c.args.size()) {
+            val lambda = unparenthesized(c.args.get(i))
+            if (lambda is Expr.Lambda) {
+                val count = if (!lambda.arrow && localLookup("it") == null && mentionsIt(lambda.body)) 1 else lambda.params.size()
+                val positions = classes.lambdaResultTypeParameters(library.name, c.name, c.args.size(), i, count, c.typeArgs.size())
+                if (!positions.isEmpty() && (positions |> allMatch { p -> p >= 0 && p < c.typeArgs.size() && isPlainResult(c.typeArgs.get(p)) })) {
+                    resultLambdas.add(lambda)
+                }
+            }
+            i += 1
+        }
+    }
+
+    private fn typeLambdaArguments(args: List<Expr>, callees: List<Callee>) {
+        if (callees.isEmpty()) {
+            return
+        }
+        // What each callee's type parameters are, by the values that are not lambdas.
+        val unified = callees |> map { k -> unify(k, args) }
+        var i = 0
+        while (i < args.size()) {
+            val lambda = unparenthesized(args.get(i))
+            if (lambda is Expr.Lambda) {
+                val index = i
+                if (callees |> allMatch { k -> givesResultAt(k, index) }) {
+                    resultLambdas.add(lambda)
+                }
+                val parameters = callees |> map { k -> lambdaParametersOf(k, index, unified.get(callees.indexOf(k))) }
+                val first = parameters.getFirst()
+                if (first != null && (parameters |> allMatch { p -> p != null && sameTypes(p, first) })) {
+                    typeLambda(lambda, first)
+                }
+            }
+            i += 1
+        }
+    }
+
+    private fn givesResultAt(k: Callee, index: Int) -> Boolean {
+        val type = functionTypeOf(k, index)
+        return type != null && lambdaGivesResult(substituted(type, k.bindings), k.file)
+    }
+
+    private fn functionTypeOf(k: Callee, index: Int) -> TypeRef? {
+        val written = if (index < k.params.size() && !(k.vararg && index == k.params.size() - 1)) k.params.get(index).type else null
+        return if (written == null || k.typeParams.contains(written.name)) null else written
+    }
+
+    /** The parameter types of the lambda that goes to the parameter at that index, null where they are not known. */
+    private fn lambdaParametersOf(k: Callee, index: Int, bound: Map<String, TypeRef>) -> List<TypeRef?>? {
+        val written = functionTypeOf(k, index)
+        if (written == null) {
+            return null
+        }
+        val free = HashSet<String>(k.typeParams)
+        free.removeAll(bound.keySet())
+        return lambdaParameterTypes(substituted(written, bound), k.file, free)
+    }
+
+    /** Remembers the types for a lambda whose parameters are not written; the checker of lambdas drops what does not fit. */
+    private fn typeLambda(lambda: Expr.Lambda, types: List<TypeRef?>) {
+        if (lambda.params.isEmpty() || lambda.params.size() == types.size()) {
+            var i = 0
+            val shown = ArrayList<TypeRef?>()
+            while (i < types.size()) {
+                val written = i < lambda.params.size() && lambda.params.get(i).type != null
+                shown.add(if (written) null else types.get(i))
+                i += 1
+            }
+            if (shown |> anyMatch { t -> t != null }) {
+                lambdaTypes.put(lambda, shown)
+            }
+        }
+    }
+
+    /** The type arguments that the callee's type parameters have by the values of the call that are not lambdas. */
+    private fn unify(k: Callee, args: List<Expr>) -> Map<String, TypeRef> {
+        val bound = HashMap<String, TypeRef>(k.bindings)
+        if (k.typeParams.isEmpty() || k.vararg) {
+            return bound
+        }
+        val inference = TypeInference(file, knownTypes(true), siblings)
+        inference.creations = classes
+        var i = 0
+        while (i < args.size() && i < k.params.size()) {
+            val param = k.params.get(i).type
+            val arg = unparenthesized(args.get(i))
+            if (param != null && arg !is Expr.Lambda) {
+                val told = inference.of(arg)
+                if (told != null) {
+                    bind(param, told, k.typeParams, bound)
+                }
+            }
+            i += 1
+        }
+        return bound
+    }
+
+    private fn bind(param: TypeRef, arg: TypeRef, free: List<String>, into: Map<String, TypeRef>) {
+        if (param.args.isEmpty() && free.contains(param.name)) {
+            if (!into.containsKey(param.name) && arg.name != TypeRef.ANY) {
+                into.put(param.name, TypeRef(arg.pos, arg.name, arg.args, arg.nullable || param.nullable, arg.annotations))
+            }
+            return
+        }
+        if (param.name == arg.name && param.args.size() == arg.args.size()) {
+            var i = 0
+            while (i < param.args.size()) {
+                bind(param.args.get(i), arg.args.get(i), free, into)
+                i += 1
+            }
+        }
+    }
+
+    /** The type with the type parameters that have a type argument replaced by it. */
+    private fn substituted(type: TypeRef, bound: Map<String, TypeRef>) -> TypeRef {
+        val argument = if (type.args.isEmpty()) bound.get(type.name) else null
+        if (argument != null) {
+            return TypeRef(type.pos, argument.name, argument.args, argument.nullable || type.nullable, type.annotations)
+        }
+        return TypeRef(type.pos, type.name, type.args |> map { a -> substituted(a, bound) }, type.nullable, type.annotations)
+    }
+
+    private fn mentions(type: TypeRef, names: Set<String>) -> Boolean =
+        names.contains(type.name) || type.name == TypeRef.ANY || (type.args |> anyMatch { a -> mentions(a, names) })
+
+    private fn sameTypes(a: List<TypeRef?>, b: List<TypeRef?>) -> Boolean {
+        if (a.size() != b.size()) {
+            return false
+        }
+        var i = 0
+        while (i < a.size()) {
+            val left = a.get(i)
+            val right = b.get(i)
+            if ((left == null) != (right == null) || (left != null && right != null && !sameType(left, right))) {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    private fn sameType(a: TypeRef, b: TypeRef) -> Boolean = sameType(a, file, b, file)
+
+    /** Different files can import different classes as Date, even inside {@code List<Date>}. */
+    private fn sameType(a: TypeRef, aFile: SourceFile, b: TypeRef, bFile: SourceFile) -> Boolean {
+        if (a.nullable != b.nullable || a.args.size() != b.args.size()) {
+            return false
+        }
+        if (aFile === bFile || PRIMITIVE_ELEMENTS.contains(a.name) || PRIMITIVE_ELEMENTS.contains(b.name)) {
+            if (a.name != b.name) { return false }
+        } else {
+            if (a.name == TypeRef.ANY || b.name == TypeRef.ANY) { return false }
+            val name = className(aFile, a.name)
+            if (name == null || name != className(bFile, b.name)) { return false }
+        }
+        var i = 0
+        while (i < a.args.size()) {
+            if (!sameType(a.args.get(i), aFile, b.args.get(i), bFile)) {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    /**
+     * The types a lambda gets for its parameters from the function type it stands for: the type arguments of a Java
+     * `Predicate`, `Function` and the like, the parameters of the one method without a body of an interface of the build.
+     * A parameter whose type has a type parameter that is not known, or `*`, is null; null altogether for any other type.
+     */
+    private fn lambdaParameterTypes(type: TypeRef, from: SourceFile, unknown: Set<String>) -> List<TypeRef?>? {
+        val positions = PARAMETER_ARGUMENTS.get(type.name.substring(type.name.lastIndexOf('.') + 1))
+        if (positions == null) {
+            return interfaceParameters(type, from, unknown)
+        }
+        val result = ArrayList<TypeRef?>()
+        for (position in positions) {
+            if (position >= type.args.size()) {
+                return null
+            }
+            result.add(known(type.args.get(position), unknown))
+        }
+        return result
+    }
+
+    /** The parameters of the one method without a body of an interface of the build, with its type arguments put in. */
+    private fn interfaceParameters(type: TypeRef, from: SourceFile, unknown: Set<String>) -> List<TypeRef?>? {
+        val decl = Implementations.typeNamed(from, siblings, type.name)?.decl
+        if (decl !is Decl.Interface || !decl.members.isEmpty()) {
+            return null
+        }
+        val required = decl.methods |> filter { m -> m.exprBody == null && m.body == null }
+        if (required.size() != 1 || required.getFirst().vararg) {
+            return null
+        }
+        val names = decl.typeParams |> map { p -> p.name }
+        val bound = HashMap<String, TypeRef>()
+        val open = HashSet<String>(unknown)
+        var i = 0
+        while (i < names.size()) {
+            if (i < type.args.size()) {
+                bound.put(names.get(i), type.args.get(i))
+            } else {
+                open.add(names.get(i))
+            }
+            i += 1
+        }
+        val result = ArrayList<TypeRef?>()
+        for (param in required.getFirst().params) {
+            val written = param.type
+            result.add(if (written == null) null else known(substituted(written, bound), open))
+        }
+        return result
+    }
+
+    private fn known(type: TypeRef, unknown: Set<String>) -> TypeRef? = if (mentions(type, unknown)) null else type
+
+    /** The lambda that stands for a value of that type gets its parameters' types and its kind of result from it. */
+    private fn expectLambda(value: Expr, type: TypeRef?, from: SourceFile) {
+        val lambda = unparenthesized(value)
+        if (lambda !is Expr.Lambda || type == null) {
+            return
+        }
+        if (lambdaGivesResult(type, from)) {
+            resultLambdas.add(lambda)
+        }
+        val unknown = HashSet<String>(enclosingTypeParams)
+        val f = current
+        if (f != null) {
+            unknown.addAll(f.typeParams |> map { p -> p.name })
+        }
+        val parameters = lambdaParameterTypes(type, from, unknown)
+        if (parameters != null) {
+            typeLambda(lambda, parameters)
+        }
+    }
+
+    /**
+     * Whether the one method that a lambda of this type implements gives a `Result`: the result of a Java `Function`, `Supplier`
+     * and the like, or of the one method without a body of an interface of the build, with its type arguments put in.
+     */
+    private fn lambdaGivesResult(type: TypeRef, from: SourceFile) -> Boolean {
+        val simple = type.name.substring(type.name.lastIndexOf('.') + 1)
+        val position = RESULT_ARGUMENT.get(simple)
+        if (position != null) {
+            return position < type.args.size() && isPlainResult(type.args.get(position))
+        }
+        val decl = Implementations.typeNamed(from, siblings, type.name)?.decl
+        if (decl !is Decl.Interface) {
+            return false
+        }
+        val required = decl.methods |> filter { m -> m.exprBody == null && m.body == null }
+        val result = if (required.size() == 1) required.getFirst().returnType else null
+        if (result == null) {
+            return false
+        }
+        if (isPlainResult(result)) {
+            return true
+        }
+        val names = decl.typeParams |> map { p -> p.name }
+        val at = names.indexOf(result.name)
+        return at >= 0 && at < type.args.size() && !result.nullable && isPlainResult(type.args.get(at))
+    }
+
+    private fn isPlainResult(type: TypeRef) -> Boolean = isResult(type) && !type.nullable
+
+    /**
+     * `Order(id = "1", customer = c)`: each label names the parameter its value goes to, in the order of the parameters.
+     * What the call runs must be known here: a function, constructor or method declared in an `.axl` file of the build;
+     * the parameters of a Java method or constructor are no names that Axolotl code relies on.
+     */
+    private fn checkLabels(c: Expr.Call) {
+        val labels = c.labels
+        val first = labels |> filter { l -> l != null } |> first
+        if (first == null) {
+            return
+        }
+        val target = c.target
+        if (c.name == "copy" && target is Expr.Name && labeledCopy(c, target)) {
+            return
+        }
+        val build = callees(c)
+        if (!build.isEmpty()) {
+            compareLabels(c, labels, build |> map { k -> LabelTarget(k.params |> map { p -> p.name }, k.vararg) })
+            return
+        }
+        if (knownToBuild(c)) {
+            // A function or type of the build that takes another number of values: the error about the arguments says so.
+            return
+        }
+        if (callsJava(c)) {
+            error(first.pos, ErrorCode.SYNTAX, "labels are for Axolotl declarations only, and `" + c.name.substring(c.name.lastIndexOf('.') + 1) +
+                "` is a Java " + (if (isConstructorCall(c)) "constructor" else "method") + "; leave out `" + first.name + " =`")
+            return
+        }
+        if (c.target == null && (c.name == "Ok" || c.name == "Err")) {
+            error(first.pos, ErrorCode.SYNTAX, "labels are for Axolotl declarations only, and `" + c.name + "` takes its " +
+                (if (c.name == "Ok") "value" else "error") + " without one; leave out `" + first.name + " =`")
+            return
+        }
+        error(first.pos, ErrorCode.SYNTAX, "which function `" + c.name + "(...)` calls is not known here, so its labels " +
+            "cannot be checked; give the value it is called on a type, or leave out the labels")
+    }
+
+    /** The labels of {@code Box<String>(value = x)}, as those of the call of a constructor. */
+    private fn newLabels(e: Expr.GenericNew) {
+        checkLabels(Expr.Call(e.pos, null, e.type, e.args, false, false, e.labels, List.of()))
+    }
+
+    /** Reject labels that match no candidate now. Leave disagreements between overloads to javac. */
+    private fn compareLabels(call: Expr.Call, labels: List<Expr.Label?>, targets: List<LabelTarget>) {
+        val name = call.name
+        if (targets |> anyMatch { t -> labelProblem(labels, t) < 0 }) {
+            // A receiver can also inherit a Java overload that the Axolotl declarations do not list.
+            val receiver = call.target
+            val inherited = if (receiver == null) !isConstructorCall(call) && !currentSupertypes.isEmpty()
+                else if (receiver is Expr.Name) valueTypeOfBuild(receiver) != null else receiver is Expr.Call
+            if (inherited || (targets.size() > 1 && (targets |> anyMatch { t -> labelProblem(labels, t) >= 0 }))) {
+                for (label in labels) {
+                    if (label != null) { overloadLabels.add(label) }
+                }
+            }
+            return
+        }
+        val target = targets.getFirst()
+        val i = labelProblem(labels, target)
+        val label = labels.get(i)!!
+        val names = target.names
+        val last = names.size() - 1
+        val shown = name.substring(name.lastIndexOf('.') + 1)
+        val message = if (target.vararg && i > last) "only the first value of the `vararg` parameter `" + names.get(last) +
+                "` takes its label; leave out `" + label.name + " =` here"
+            else if (i > last) "`" + shown + "` takes " + names.size() + " values, so this one has no parameter to name"
+            else if (names.contains(label.name)) "the value here goes to `" + names.get(i) + "`, not to `" + label.name +
+                "`: the arguments of `" + shown + "` keep the order of its parameters, where `" + label.name + "` comes " +
+                (if (names.indexOf(label.name) < i) "before" else "after") + " `" + names.get(i) + "`"
+            else "`" + shown + "` has no parameter `" + label.name + "`; the value here goes to `" + names.get(i) + "`"
+        error(label.pos, ErrorCode.SYNTAX, message)
+    }
+
+    /** Kotlin's `p.copy(room = next)` on a data class, whose withers change one field each: `p.withRoom(next)`. */
+    private fn labeledCopy(c: Expr.Call, target: Expr.Name) -> Boolean {
+        if (valueTypeOfBuild(target) !is Decl.DataClass) {
+            return false
+        }
+        val withers = StringBuilder(target.name)
+        for (label in c.labels) {
+            if (label != null) {
+                withers.append(".").append(Decl.witherName(label.name)).append("(...)")
+            }
+        }
+        error(c.pos, ErrorCode.SYNTAX, "a data class has no `copy`, but each of its fields has a method that returns a copy " +
+            "with that field changed: `" + withers + "`")
+        return true
+    }
+
+    /** The data class, class or interface of the build that a name's value is a value of, as its type or creation tells. */
+    private fn valueTypeOfBuild(name: Expr.Name) -> Decl? {
+        val symbol = scope.lookup(name.name)
+        if (symbol == null) {
+            return null
+        }
+        val written = symbol.type
+        val typeName = if (written != null) written.name else createdTypes.get(symbol.pos)
+        return if (typeName == null) null else typeOfBuild(typeName)
+    }
+
+    /** Whether a call runs a function, a constructor or a method of a value of the build, whatever the number of its values. */
+    private fn knownToBuild(c: Expr.Call) -> Boolean {
+        val target = c.target
+        if (target == null) {
+            return functionExists(c.name) || Implementations.typeNamed(file, siblings, c.name) != null
+        }
+        val created = if (c.safe || !Character.isUpperCase(c.name.charAt(0))) null else writtenPath(target)
+        if (created != null && Implementations.typeNamed(file, siblings, created + "." + c.name) != null) {
+            return true
+        }
+        return target is Expr.Name && valueTypeOfBuild(target) != null
+    }
+
+    /** Whether the class the code tells a call runs a method or constructor of, the class created or the class or written type of the receiver, is Java. */
+    private fn callsJava(c: Expr.Call) -> Boolean {
+        val target = c.target
+        val typeName = if (isConstructorCall(c)) c.name else if (target == null) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
+        return typeName != null && Libraries.classNamed(file, classes, typeName) != null
+    }
+
+    private fn isConstructorCall(c: Expr.Call) -> Boolean =
+        c.target == null && Character.isUpperCase(c.name.substring(c.name.lastIndexOf('.') + 1).charAt(0))
+
+    /** The constructor without parameters that an entity gets is JPA's, which sets the fields after it; Axolotl code passes them. */
+    private fn entityConstructor(c: Expr.Call) {
+        if (!Character.isUpperCase(c.name.charAt(0)) || functionExists(c.name)) {
+            return
+        }
+        val found = Implementations.typeNamed(file, siblings, c.name)
+        val type = found?.decl
+        if (found != null && type is Decl.ClassDecl && !type.parameters.isEmpty() && callees(c).isEmpty() &&
+                Frameworks.isEntity(found.file, type, classes)) {
+            val names = type.parameters |> map { p -> p.name }
+            error(c.pos, ErrorCode.SYNTAX, "the constructor of `" + c.name + "` without arguments is for JPA, which sets the " +
+                "fields after it; pass their values: `" + c.name + "(" + String.join(", ", names) + ")`")
+        }
+    }
+
+    /**
+     * `f(a, *rest)`: the elements of the list are the values of the `vararg` parameter of a function or constructor of the
+     * build, or of the varargs parameter of a Java method, whose array the generated code makes from the list.
+     */
+    private fn spreadArgument(c: Expr.Call) {
+        val list = c.args.getLast()
+        val declared = c.target != null || c.safe || (currentMethods |> anyMatch { f -> f.name == c.name }) ||
+            (functionsIn(file.decls) |> anyMatch { f -> f.name == c.name })
+        val inherited: List<Decl.Function> = if (declared || currentSupertypes.isEmpty()) List.of()
+            else Implementations.overridable(file, siblings, currentSupertypes).methods |>
+                filter { m -> m.method.name == c.name } |> map { m -> m.method }
+        val local = declared || !inherited.isEmpty()
+        val build = if (inherited.isEmpty()) callees(c) else functionCallees(c, functionsNamed(inherited, c))
+        val library: List<JavaClasses.Signature> = if (local && !build.isEmpty()) List.of() else librarySignatures(c)
+        // A member, including an inherited Java method, hides static imports.
+        val callees: List<Callee> = if (local || library.isEmpty()) build else List.of()
+        val available = ArrayList<JavaClasses.Signature>(library)
+        var incomplete = false
+        if (!local && library.isEmpty()) {
+            for (owner in importedOwners(c)) {
+                if (fileNamed(owner) != null) { continue }
+                val methods = classes.importedSignatures(owner, c.name, file.packageName ?: "")
+                // An unresolved static import may supply overloads that the classpath does not expose.
+                if (methods.isEmpty()) { incomplete = true }
+                available.addAll(methods)
+            }
+        }
+        val signatures = available |> filter { s -> s.parameters.size() == c.args.size() || (s.varargs && c.args.size() >= s.parameters.size() - 1) }
+        val index = c.args.size() - 1
+        val matching = callees |> filter { k -> k.vararg && k.params.size() - 1 == index }
+        // An inaccessible primitive overload could pass one int[] to a public Object... method.
+        // Leave an entirely private call to javac for its access diagnostic.
+        val visible = matching |> filter { k -> !k.isPrivate || k.file == file }
+        val fitting = if (visible.isEmpty()) matching else visible
+        val javaFitting = signatures |> filter { s -> s.varargs && s.parameters.size() - 1 == index }
+        // A fixed method such as (String, Object[]) can make (Object, String...) ambiguous.
+        // With no fixed arguments there is no such trade-off. Keep choosing e.g. Integer[] for List<Int?>.
+        val uncertain = index > 0 && !fitting.isEmpty() && (incomplete ||
+            (signatures |> anyMatch { s -> !s.varargs && acceptsArray(s.parameters.getLast()) }))
+        val preferred = if (!uncertain && fitting.size() + javaFitting.size() > 1) spreadElement(c, fitting, javaFitting) else null
+        // Preserve the choice already possible within a single file when another import cannot be compared.
+        val selected = if (preferred == null && fitting.size() > 1 && (uncertain || !javaFitting.isEmpty()) &&
+                (index == 0 || (fitting |> allMatch { k -> k.file === fitting.getFirst().file }))) spreadElement(c, fitting, List.of())
+            else preferred
+        if (!fitting.isEmpty()) {
+            val callee = fitting.getFirst()
+            val element = Decl.elementType(callee.params.getLast())
+            spreads.put(list, if (selected != null) JAVA_PRIMITIVES.getOrDefault(selected, selected)
+                else if (!element.nullable && PRIMITIVE_ELEMENTS.contains(element.name)) element.name
+                else if (!element.args.isEmpty() || callee.typeParams.contains(element.name)) ""
+                else witness(className(callee.file, element.name)))
+        } else if (!javaFitting.isEmpty()) {
+            val array = javaFitting.getFirst().parameters.getLast()
+            val name = selected ?: array.substring(0, array.length() - 2)
+            val element = JAVA_PRIMITIVES.getOrDefault(name, "")
+            if (element.isEmpty() || PRIMITIVE_ELEMENTS.contains(element)) {
+                spreads.put(list, if (element.isEmpty()) witness(name) else element)
+            } else {
+                error(list.pos, ErrorCode.SYNTAX, "`" + c.name + "` takes `" + name + "...`, which no list " +
+                    "becomes; pass the values one by one")
+            }
+        } else if ((callees |> anyMatch { k -> k.vararg }) || (signatures |> anyMatch { s -> s.varargs })) {
+            error(list.pos, ErrorCode.SYNTAX, "the list after `*` gives all the values of the `vararg` parameter, so it comes " +
+                "right after one value for each parameter before that one")
+        } else if (!callees.isEmpty() || !signatures.isEmpty()) {
+            error(list.pos, ErrorCode.SYNTAX, "`" + c.name + "` has no `vararg` parameter for the elements of the list after " +
+                "`*`; pass the list itself")
+        } else {
+            error(list.pos, ErrorCode.SYNTAX, "`*` passes the elements of a list to a `vararg` parameter, and which method `" +
+                c.name + "(...)` calls is not known here; give the value it is called on a type")
+        }
+    }
+
+    /** An array can also be passed as one object, including to an unbounded type variable. */
+    private fn acceptsArray(name: String) -> Boolean =
+        name.endsWith("[]") || name == "java.lang.Object" || name == "java.lang.Cloneable" ||
+            name == "java.io.Serializable" || (!name.contains(".") && !JAVA_PRIMITIVES.containsKey(name))
+
+    /** Compare the declared prefixes before erasure. Different files may import different types by the same name. */
+    private fn spreadElement(c: Expr.Call, fitting: List<Callee>, javaFitting: List<JavaClasses.Signature>) -> String? {
+        val element = spreadListElement(c.args.getLast())
+        if (element == null) { return null }
+        val choices = ArrayList<SpreadOverload>()
+        for (k in fitting) {
+            val first = fitting.getFirst()
+            val param = Decl.elementType(k.params.getLast())
+            if (!k.typeParams.isEmpty() || !param.args.isEmpty()) { return null }
+            val name = if (!param.nullable && PRIMITIVE_ELEMENTS.contains(param.name)) param.name.toLowerCase(Locale.ROOT)
+                else className(k.file, BOXES.getOrDefault(param.name, param.name))
+            if (name == null || !simpleSpreadType(name)) { return null }
+            val fixed = ArrayList<String>()
+            var i = 0
+            while (i < k.params.size() - 1) {
+                val t = k.params.get(i).type
+                val original = first.params.get(i).type
+                if (t != null && PRIMITIVE_ELEMENTS.contains(t.name)) {
+                    if (k.file !== first.file && (original == null || !PRIMITIVE_ELEMENTS.contains(original.name))) { return null }
+                    fixed.add(if (!t.nullable) t.name.toLowerCase(Locale.ROOT)
+                        else if (t.name == "Int") "java.lang.Integer" else "java.lang." + t.name)
+                } else if (t != null && original != null && sameType(t, k.file, original, first.file)) {
+                    // Use one spelling for a shared type, such as String and java.lang.String.
+                    if (javaFitting.isEmpty()) {
+                        fixed.add(original.name)
+                    } else {
+                        val canonical = className(first.file, original.name)
+                        if (!original.args.isEmpty() || canonical == null || !simpleSpreadType(canonical)) { return null }
+                        fixed.add(canonical)
+                    }
+                } else {
+                    return null
+                }
+                i += 1
+            }
+            if (!element.nullable || param.nullable) { choices.add(SpreadOverload(fixed, name)) }
+        }
+        // Java signatures are erased. A matching nullable declaration of the build can safely
+        // receive nulls, while a narrower Java array might have non-null elements.
+        val nullable = if (element.nullable && !javaFitting.isEmpty()) spreadOverload(c, element, choices) else null
+        for (s in javaFitting) {
+            val fixed = s.parameters.subList(0, s.parameters.size() - 1)
+            val values = s.parameters.getLast()
+            val name = values.substring(0, values.length() - 2)
+            // Erased signatures can hide different type arguments, including on the fixed parameters.
+            if (!simpleSpreadType(name) || (fixed |> anyMatch { p -> !simpleSpreadType(p) })) { return null }
+            choices.add(SpreadOverload(fixed, name))
+        }
+        if (nullable != null && (choices |> allMatch { k -> k.fixed.equals(choices.getFirst().fixed) })) { return nullable }
+        return spreadOverload(c, element, choices)
+    }
+
+    /**
+     * For (float, Object...) and (int, String...), an int and a list of strings fit the latter more
+     * closely on both counts. A long, however, needs the former and its writable Object[].
+     */
+    private fn spreadOverload(c: Expr.Call, element: TypeRef, choices: List<SpreadOverload>) -> String? {
+        if (choices.isEmpty()) { return null }
+        val fixed = choices.getFirst().fixed
+        if (choices |> allMatch { k -> fixed.equals(k.fixed) }) {
+            return preferredSpreadElement(element, choices |> map { k -> k.element } |> distinct)
+        }
+        // A primitive array could itself be one argument to an Object vararg.
+        if (element.nullable || (choices |> anyMatch { k -> JAVA_PRIMITIVES.containsKey(k.element) })) { return null }
+        val boxed = className(file, BOXES.getOrDefault(element.name, element.name))
+        if (boxed == null || classes.shape(boxed) == null) { return null }
+        var candidates = choices |> filter { k -> Implementations.javaSubtype(classes, boxed, k.element) }
+        var i = 0
+        while (i < fixed.size()) {
+            val index = i
+            if (choices |> anyMatch { k -> k.fixed.get(index) != fixed.get(index) }) {
+                val arg = unparenthesized(c.args.get(index))
+                val rank = spreadNumber(arg)
+                if (rank < 0) { return null }
+                // An integer literal can widen to float before it can box into Integer. Only discard
+                // boxed parameters when no other fixed argument can require a boxing conversion.
+                val allowBox = fixed.size() == 1 && arg !is Expr.Name
+                if (choices |> anyMatch { k ->
+                        val target = k.fixed.get(index)
+                        return !SPREAD_NUMBERS.contains(target) && !(allowBox && SPREAD_BOXES.contains(target)) }) { return null }
+                candidates = candidates |> filter { k -> SPREAD_NUMBERS.indexOf(k.fixed.get(index)) >= rank }
+            }
+            i += 1
+        }
+        val preferred = preferredSpreadElement(element, candidates |> map { k -> k.element } |> distinct)
+        if (preferred == null) { return null }
+        // Leave crossed choices, such as (int, Object...) and (long, String...), alone.
+        for (k in candidates) {
+            if (k.element == preferred && (candidates |> allMatch { other -> noWider(k.fixed, other.fixed) })) {
+                return preferred
+            }
+        }
+        return null
+    }
+
+    private fn noWider(left: List<String>, right: List<String>) -> Boolean {
+        var i = 0
+        while (i < left.size()) {
+            if (SPREAD_NUMBERS.indexOf(left.get(i)) > SPREAD_NUMBERS.indexOf(right.get(i))) { return false }
+            i += 1
+        }
+        return true
+    }
+
+    private fn spreadNumber(e: Expr) -> Int {
+        val type = if (e is Expr.Name) scope.lookup(e.name)?.type
+            else if (e is Expr.Literal || (e is Expr.Unary && e.op == "-" && unparenthesized(e.operand) is Expr.Literal))
+                TypeInference.typeOf(file, e)
+            else null
+        return if (type == null || type.nullable || !PRIMITIVE_ELEMENTS.contains(type.name)) -1
+            else SPREAD_NUMBERS.indexOf(type.name.toLowerCase(Locale.ROOT))
+    }
+
+    private fn spreadListElement(list: Expr) -> TypeRef? {
+        val type = inferredType(unparenthesized(list))
+        if (type == null || type.args.size() != 1) { return null }
+        val simple = type.name.substring(type.name.lastIndexOf('.') + 1)
+        if (!COLLECTION_TYPES.contains(simple)) { return null }
+        // The argument of another package's List<T> need not be its element type.
+        val owner = className(file, type.name)
+        if (owner != null && owner != "java.util." + simple) { return null }
+        val element = type.args.getFirst()
+        // A type parameter can hide an imported class of the same name.
+        val f = current
+        if (enclosingTypeParams.contains(element.name) || (f != null && (f.typeParams |> anyMatch { p -> p.name == element.name }))) {
+            return null
+        }
+        return element
+    }
+
+    /**
+     * When overloads differ only in their varargs, use the list's element type, even for an empty list.
+     * Make the array of the selected parameter's type. A method taking {@code CharSequence...} can store
+     * a StringBuilder even when given only strings.
+     */
+    private fn preferredSpreadElement(element: TypeRef, names: List<String>) -> String? {
+        if (!element.nullable && PRIMITIVE_ELEMENTS.contains(element.name)) {
+            for (name in names) {
+                if (element.name == JAVA_PRIMITIVES.get(name)) { return name }
+            }
+        }
+        val boxed = className(file, BOXES.getOrDefault(element.name, element.name))
+        if (boxed == null) { return null }
+        if (names.contains(boxed)) { return boxed }
+        val source = spreadSourceClass(element, boxed)
+        if (source == null) { return null }
+        val refs = names |> filter { n -> !JAVA_PRIMITIVES.containsKey(n) }
+        val applicable = refs |> filter { n -> Implementations.javaSubtype(classes, source, n) }
+        val best = applicable |> filter { n -> applicable |> allMatch { other -> Implementations.javaSubtype(classes, n, other) } }
+        return if (best.size() == 1) best.getFirst() else null
+    }
+
+    private fn simpleSpreadType(name: String) -> Boolean =
+        JAVA_PRIMITIVES.containsKey(name) || (!name.endsWith("[]") && !witness(name).isEmpty())
+
+    /** For an enum with no additional interfaces, all its Java supertypes come from Enum. */
+    private fn spreadSourceClass(element: TypeRef, boxed: String) -> String? {
+        if (classes.shape(boxed) != null) { return boxed }
+        val decl = Implementations.typeOrEnumNamed(file, siblings, element.name)?.decl
+        return if (decl is Decl.EnumDecl && decl.supertypes.isEmpty()) "java.lang.Enum" else null
+    }
+
+    /** The qualified name of the class a file means by a name: a type of the build, or a class of the classpath. */
+    private fn className(declaring: SourceFile, name: String) -> String? {
+        // When looking from another file the list of siblings does not include the caller.
+        val found = Implementations.typeOrEnumNamed(declaring, siblings, name)
+            ?: (if (declaring === file) null else Implementations.typeOrEnumNamed(declaring, List.of(file), name))
+        if (found == null) { return Libraries.classNamed(declaring, classes, name)?.name }
+        if (found.file !== declaring && found.decl.isPrivate) { return null }
+        return Implementations.javaName(found.file, found.decl)
+    }
+
+    /**
+     * The class Java creates the array of a list after {@code *} of, written out for a class without type parameters: inferred
+     * from the list, {@code List<Circle>} would give a {@code Circle[]} where the method takes {@code Shape...}, which Java takes as one value.
+     */
+    private fn witness(className: String?) -> String {
+        val shape = if (className == null || !className.contains(".")) null else classes.shape(className)
+        return if (className != null && className.contains(".") && (shape == null || shape.typeParameters().isEmpty())) className else ""
+    }
+
+    /**
+     * The methods of a Java class that `Type.f(...)`, `java.nio.file.Paths.get(...)`, `value.f(...)` or `make().f(...)` may
+     * call, where the code tells the class.
+     */
+    private fn librarySignatures(c: Expr.Call) -> List<JavaClasses.Signature> {
+        val target = c.target
+        val own = !c.safe && (target == null || (target is Expr.Name && target.name == "this"))
+        val typeName = if (target == null || c.safe) null else if (target is Expr.Call) resultClass(target) else libraryClass(target)
+        val library = if (typeName == null) null else Libraries.classNamed(file, classes, typeName)
+        return if (own) inheritedSignatures(currentSupertypes, c.name, HashSet<String>())
+            else if (library == null) List.of() else classes.signatures(library.name, c.name, classReceiver(target) != null)
+    }
+
+    /** The methods of that name the Java supertypes give, also those of the supertypes of the types of the build among them. */
+    private fn inheritedSignatures(supertypes: List<TypeRef>, name: String, seen: Set<String>) -> List<JavaClasses.Signature> {
+        val result = ArrayList<JavaClasses.Signature>()
+        for (t in supertypes) {
+            if (!seen.add(t.name)) {
+                continue
+            }
+            val found = Implementations.typeNamed(file, siblings, t.name)
+            val decl = found?.decl
+            if (decl is Decl.ClassDecl) {
+                result.addAll(inheritedSignatures(decl.supertypes, name, seen))
+            } else if (decl is Decl.Interface) {
+                result.addAll(inheritedSignatures(decl.supertypes, name, seen))
+            } else if (found == null) {
+                val library = Libraries.classNamed(file, classes, t.name)
+                if (library != null) {
+                    result.addAll(classes.inheritedSignatures(library.name, name, file.packageName ?: ""))
+                }
+            }
+        }
+        return result
+    }
+
+    /** A class named directly, as opposed to a value or the result of a call. */
+    private fn classReceiver(target: Expr?) -> String? {
+        val path = if (target == null) null else Expr.pathName(target)
+        return if (path == null || receiverSymbol(path) != null) null else path
+    }
+
+    private fn receiverSymbol(path: String) -> Symbol? =
+        scope.lookup(if (path.contains(".")) path.substring(0, path.indexOf('.')) else path)
+
+    /** The class that `Type`, `java.nio.file.Paths` or a value of a written type names as a receiver, or null. */
+    private fn libraryClass(target: Expr) -> String? {
+        val path = Expr.pathName(target)
+        if (path == null) {
+            return null
+        }
+        val symbol = receiverSymbol(path)
+        val written = symbol?.type
+        return if (symbol == null) path else if (path.contains(".")) null else written?.name
+    }
+
+    /**
+     * The class of the value of a call that a chain goes on from, as `joiner()` in `joiner().append(*parts)`: the class a
+     * constructor creates, the result type written on the functions of the build that the call runs, or the result of the
+     * Java methods of the receiver's class. A name of a type of the build or a canonical Java name; null when not known.
+     */
+    private fn resultClass(c: Expr.Call) -> String? {
+        val target = c.target
+        if (c.safe) {
+            return null
+        }
+        if (target == null && Character.isUpperCase(c.name.charAt(0)) && !functionExists(c.name)) {
+            return if (Implementations.typeNamed(file, siblings, c.name) != null) c.name else Libraries.classNamed(file, classes, c.name)?.name
+        }
+        val receiver = if (target is Expr.Call) resultClass(target) else null
+        val found = if (receiver == null) null else Implementations.typeNamed(file, siblings, receiver)
+        val owner = found?.decl
+        val methods: List<Decl.Function>? = when (owner) {
+            is Decl.ClassDecl -> owner.methods
+            is Decl.DataClass -> owner.methods
+            is Decl.Interface -> owner.methods
+            is Decl.EnumDecl -> owner.methods
+            else -> null
+        }
+        val called: List<Decl.Function> = if (target !is Expr.Call) calledFunctions(c) else if (methods == null) List.of() else functionsNamed(methods, c)
+        if (!called.isEmpty()) {
+            val outer = if (owner == null) enclosingTypeParams else typeParamsOf(owner)
+            val result = called.getFirst().returnType
+            if (result == null || outer.contains(result.name)) {
+                return null
+            }
+            val name = result.name
+            return if (called |> allMatch { f -> returnsClass(f, name) }) name else null
+        }
+        val javaClass = if (target is Expr.Call) receiver else if (target == null) null else libraryClass(target)
+        val library = if (javaClass == null || found != null) null else Libraries.classNamed(file, classes, javaClass)
+        val result = if (library == null) null else classes.result(library.name, c.name, c.args.size())
+        return if (result == null || !result.contains(".") || result.endsWith("]")) null else result
+    }
+
+    /** Whether the written result of a function is a value of the class of that name, not of a type parameter of its own. */
+    private fn returnsClass(f: Decl.Function, name: String) -> Boolean {
+        val result = f.returnType
+        return result != null && !result.nullable && result.name == name && (f.typeParams |> noneMatch { p -> p.name == name })
+    }
+
+    /**
+     * `f(names)` for `fn f(vararg names: String)`: a list is not one of the values there, as Java would say too. A lone
+     * `null` would be the whole array in Java, not one value.
+     */
+    private fn varargValue(c: Expr.Call) {
+        val arg = if (c.args.isEmpty()) null else c.args.getLast()
+        val lone = arg != null && isNull(arg)
+        if (arg == null || !(lone || isCollection(arg))) {
+            return
+        }
+        val callees = callees(c)
+        val index = c.args.size() - 1
+        val others = callees |> filter { k -> !k.vararg || k.params.size() - 1 != index || (!lone && takesList(k)) }
+        if (callees.isEmpty() || !others.isEmpty()) {
+            return
+        }
+        val callee = callees.getFirst()
+        val param = callee.params.getLast().name
+        if (lone) {
+            val element = Decl.elementType(callee.params.getLast())
+            val hint = if (element.nullable || callee.typeParams.contains(element.name))
+                "; to pass one null value, write `*Collections.singletonList(null)`" else ", which cannot be null"
+            error(arg.pos, ErrorCode.JAVAC, "a lone `null` would be the whole array of the `vararg` parameter `" + param +
+                "` in Java, not one of its values" + hint)
+        } else {
+            val shown = if (arg is Expr.Name) arg.name else "..."
+            error(arg.pos, ErrorCode.JAVAC, "a list is not one of the values of the `vararg` parameter `" + param +
+                "`; to pass its elements, write `*" + shown + "`")
+        }
+    }
+
+    /** Whether a list can be one value of the `vararg` parameter: it takes `Object`, a type variable or a type not known here. */
+    private fn takesList(k: Callee) -> Boolean {
+        val element = Decl.elementType(k.params.getLast())
+        return !element.args.isEmpty() || k.typeParams.contains(element.name) ||
+            !(VALUE_TYPES.contains(element.name) || typeOfBuild(element.name) != null)
+    }
+
+    /** A value the code shows is a collection: a name of that type, `List.of(...)` or a new collection. */
+    private fn isCollection(e: Expr) -> Boolean {
+        if (e is Expr.Name) {
+            val symbol = localLookup(e.name)
+            val type = symbol?.type
+            return (symbol != null && collections.contains(symbol.pos)) ||
+                (type != null && COLLECTION_TYPES.contains(type.name.substring(type.name.lastIndexOf('.') + 1)))
+        }
+        if (e is Expr.GenericNew) {
+            return COLLECTION_TYPES.contains(e.type.substring(e.type.lastIndexOf('.') + 1))
+        }
+        val target = if (e is Expr.Call) e.target else null
+        return e is Expr.Call && target is Expr.Name && (target.name == "List" || target.name == "Set") &&
+            (e.name == "of" || e.name == "copyOf")
+    }
+
+    /** The constructors of a data class or class of the build that take that many values. */
+    private fn constructors(found: Implementations.Located?, arity: Int) -> List<Callee> {
+        val type = found?.decl
+        if (found != null && type is Decl.DataClass) {
+            val names = type.typeParams |> map { p -> p.name }
+            val result = ArrayList<Callee>()
+            if (type.fields.size() == arity) {
+                result.add(Callee(type.fields, false, names, found.file, Map.of(), false))
+            }
+            for (k in type.constructors) {
+                if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
+                    result.add(Callee(k.params, k.vararg, names, found.file, Map.of(), k.isPrivate))
+                }
+            }
+            return result
+        }
+        if (found == null || type !is Decl.ClassDecl) {
+            return List.of()
+        }
+        val names = type.typeParams |> map { p -> p.name }
+        val result = ArrayList<Callee>()
+        if (type.parameters.size() == arity) {
+            result.add(Callee(type.parameters |> map { p -> Expr.Param(p.namePos, p.name, p.type, List.of()) }, false, names,
+                found.file, Map.of(), type.privateConstructor))
+        }
+        for (k in type.constructors) {
+            if (k.params.size() == arity || (k.vararg && arity >= k.params.size() - 1)) {
+                result.add(Callee(k.params, k.vararg, names, found.file, Map.of(), k.isPrivate))
+            }
+        }
+        return result
+    }
+
+    /** `Shapes` or `app.Shapes` as written before a `.`, when no variable has its first name; null for any other expression. */
+    private fn writtenPath(e: Expr) -> String? {
+        if (e is Expr.Name) {
+            return if (scope.lookup(e.name) == null) e.name else null
+        }
+        if (e is Expr.Member && !e.safe) {
+            val before = writtenPath(e.target)
+            return if (before == null) null else before + "." + e.name
+        }
+        return null
+    }
+
+    /**
+     * The functions and constructors of the build that a call may run, by name and number of arguments; empty when not
+     * known. A value's methods are those of its written type's class, also generic or of another package; a call's are
+     * those of the class of its result (see resultClass).
+     */
+    private fn callees(c: Expr.Call) -> List<Callee> {
+        val arity = c.args.size()
+        val target = c.target
+        if (target == null && Character.isUpperCase(c.name.charAt(0)) && !functionExists(c.name)) {
+            return constructors(Implementations.typeNamed(file, siblings, c.name), arity)
+        }
+        val created = if (target == null || c.safe || !Character.isUpperCase(c.name.charAt(0))) null else writtenPath(target)
+        val nested = if (created == null) null else Implementations.typeNamed(file, siblings, created + "." + c.name)
+        if (nested != null) {
+            // `Shapes.Circle(r = 1.0)`: a type of another file, named by the class of its file.
+            return constructors(nested, arity)
+        }
+        val symbol = if (target is Expr.Name && !c.safe) scope.lookup(target.name) else null
+        val written = symbol?.type
+        val typeName = if (symbol != null) written?.name ?: createdTypes.get(symbol.pos)
+            else if (target is Expr.Call && !c.safe) resultClass(target) else null
+        val found = if (typeName == null) null else Implementations.typeNamed(file, siblings, typeName)
+        val type = found?.decl
+        val methods: List<Decl.Function>? = when (type) {
+            is Decl.ClassDecl -> type.methods
+            is Decl.DataClass -> type.methods
+            is Decl.Interface -> type.methods
+            else -> null
+        }
+        if (found != null && methods != null) {
+            val outer = typeParamsOf(found.decl)
+            val bound = receiverBindings(outer, written)
+            val result = ArrayList<Callee>(functionsNamed(methods, c) |> map { f ->
+                Callee(f.params, f.vararg, typeParamNames(f, outer), found.file, methodBindings(f, c, bound), f.isPrivate) })
+            if (type is Decl.DataClass && arity == 1) {
+                for (field in type.fields) {
+                    if (Decl.witherName(field.name) == c.name) {
+                        result.add(Callee(List.of(field), false, outer, found.file, bound, false))
+                    }
+                }
+            }
+            return result
+        }
+        return functionCallees(c, calledFunctions(c))
+    }
+
+    private fn functionCallees(c: Expr.Call, functions: List<Decl.Function>) -> List<Callee> {
+        return functions |> map { f ->
+            Callee(f.params, f.vararg, typeParamNames(f, enclosingTypeParams), declaringFile(f), methodBindings(f, c, Map.of()), f.isPrivate) }
+    }
+
+    /** Written method arguments precede value inference and do not consume receiver parameters. */
+    private fn methodBindings(f: Decl.Function, call: Expr.Call, receiver: Map<String, TypeRef>) -> Map<String, TypeRef> {
+        val bound = HashMap<String, TypeRef>(receiver)
+        if (!call.typeArgs.isEmpty() && call.typeArgs.size() == f.typeParams.size()) {
+            var i = 0
+            while (i < call.typeArgs.size()) {
+                bound.put(f.typeParams.get(i).name, call.typeArgs.get(i))
+                i += 1
+            }
+        }
+        return bound
+    }
+
+    /** The type arguments of a value's written type, by the type parameters of its class. */
+    private fn receiverBindings(names: List<String>, receiver: TypeRef?) -> Map<String, TypeRef> {
+        val result = HashMap<String, TypeRef>()
+        if (receiver != null && receiver.args.size() == names.size()) {
+            var i = 0
+            while (i < names.size()) {
+                if (receiver.args.get(i).name != TypeRef.ANY) {
+                    result.put(names.get(i), receiver.args.get(i))
+                }
+                i += 1
+            }
+        }
+        return result
+    }
+
+    /** The type parameters a function's parameters may name: its own and its type's. */
+    private fn typeParamNames(f: Decl.Function, outer: List<String>) -> List<String> {
+        val names = ArrayList<String>(outer)
+        names.addAll(f.typeParams |> map { p -> p.name })
+        return names
+    }
+
+    private fn typeParamsOf(decl: Decl) -> List<String> = when (decl) {
+        is Decl.ClassDecl -> decl.typeParams |> map { p -> p.name }
+        is Decl.DataClass -> decl.typeParams |> map { p -> p.name }
+        is Decl.Interface -> decl.typeParams |> map { p -> p.name }
+        else -> List.of()
+    }
+
+    /** The file of the build that declares a function, as one of its own or as a method of one of its types. */
+    private fn declaringFile(f: Decl.Function) -> SourceFile {
+        for (candidate in siblings) {
+            if (declares(candidate, f)) {
+                return candidate
+            }
+        }
+        return file
+    }
+
+    // Equal declarations at the same line and column in different files need their own imports.
+    private fn declares(candidate: SourceFile, f: Decl.Function) -> Boolean = candidate.decls |> anyMatch { d ->
+        d === f || (d is Decl.ClassDecl && (d.methods |> anyMatch { m -> m === f })) ||
+            (d is Decl.DataClass && (d.methods |> anyMatch { m -> m === f })) ||
+            (d is Decl.Interface && (d.methods |> anyMatch { m -> m === f })) ||
+            (d is Decl.EnumDecl && (d.methods |> anyMatch { m -> m === f })) }
+
+    /**
+     * `super.read()` runs the method of the Java class that the class extends, as a method that overrides it needs; javac
+     * reports a method that class does not have. Axolotl classes, data classes and enums extend none. `super.add(x)` runs
+     * the method with a body of the one interface of the build it implements that has one, as Java's `Notes.super.add(x)`.
+     */
+    private fn superCall(target: Expr.Name, call: Expr.Call) {
+        // Generated as it is written, as a Java class name would be.
+        staticNames.add(target)
+        val c = currentClass
+        val extended = c != null && c.superArgs != null
+        val owners = Implementations.defaultsThrough(file, siblings, currentSupertypes, call.name, call.args.size())
+        if (owners.size() > 1) {
+            val names = owners |> map { t -> t.name }
+            error(target.pos, ErrorCode.SYNTAX, "`super." + call.name + "(...)` could mean the method of `" +
+                String.join("` or of `", names) + "`; call a function that both share instead, or write the body here")
+        } else if (owners.size() == 1 && !(extended && inheritsMethod(c!!.supertypes.getFirst(), call.name))) {
+            superOwners.put(target, owners.getFirst().name)
+        } else if (!extended) {
+            val none = "no interface it implements has a method `" + call.name + "` with a body"
+            val here = if (c != null) "`" + c.name + "` extends no Java class, and " + none
+                else if (inBodyMethods) none else "only the methods of a type have it"
+            error(target.pos, ErrorCode.SYNTAX, "`super` calls a method of the Java class a class extends, such as " +
+                "`super.read()` in `class Lines(val input: Reader) : BufferedReader(input)`, or a method with a body of an " +
+                "interface it implements; " + here)
+        }
+    }
+
+    /** A value is never called with `(...)`, so `add(add)` calls the function or method `add` that a local hides. */
+    private fn functionExists(name: String) -> Boolean {
+        if ((currentMethods |> anyMatch { f -> f.name == name })
+            || (functionsIn(file.decls) |> anyMatch { f -> f.name == name })
+            || (file.imports |> anyMatch { i -> i.kind == Import.Kind.FN && i.simpleName() == name })) {
+            return true
+        }
+        val c = currentClass
+        return c != null && (c.supertypes |> anyMatch { t -> inheritsMethod(t, name) })
+    }
+
+    private fn inheritsMethod(supertype: TypeRef, name: String) -> Boolean {
+        val library = Libraries.classNamed(file, classes, supertype.name)
+        return library != null && !classes.signatures(library.name, name).isEmpty()
+    }
+
+    /** The body and the handler of `attempt` run inside lambdas. */
+    private fn attemptExpr(e: Expr.Attempt) {
+        lambdaDepth = lambdaDepth + 1
+        val outerAttempt = inAttempt
+        inAttempt = true
+        expr(e.body)
+        scope = Scope(scope, false)
+        val errorName = e.errorName
+        val errorPos = e.errorNamePos
+        if (errorName != null && errorPos != null) {
+            declare(errorPos, errorName, Kind.PARAM, caught(e.errorType))
+        }
+        val handler = unparenthesized(e.handler)
+        if (handler is Expr.Throw) {
+            allowedThrows.add(handler)
+        }
+        // `else e -> { ...; return null }` as Kotlin or Java's `catch` would have it, which is a lambda here.
+        if (handler is Expr.Lambda && !handler.arrow) {
+            error(handler.pos, ErrorCode.SYNTAX, "the handler of `attempt` is one expression, the error of the `Result`, " +
+                "not a block; to run statements when it fails, keep the `Result`: `val r = attempt ... else e -> e`, then " +
+                "`if (r is Err) { ...; return }` and `r.value()` after it")
+        } else {
+            expr(e.handler)
+        }
+        pop()
+        inAttempt = outerAttempt
+        lambdaDepth = lambdaDepth - 1
+    }
+
+    /** The arms are checked as the statements they become in the places where a `when` stands. */
+    private fn whenExpr(w: Expr.When) {
+        val result = whenResults.get(w)
+        val gives = result == null
+        val returns = result != null && result
+        expr(w.subject)
+        scope = Scope(scope, false)
+        val bindingName = w.bindingName
+        val bindingPos = w.bindingPos
+        if (bindingName != null && bindingPos != null) {
+            declare(bindingPos, bindingName, Kind.LOCAL, null)
+        }
+        checkArms(w, gives || returns)
+        if (gives || returns) {
+            val values = armValues(w)
+            checkBranchTypes(w.pos, "`when`", values)
+            if (values.size() == w.arms.size()) {
+                checkAllNull(w.pos, "`when`", values)
+            }
+        }
+        val outerDepth = valueWhenDepth
+        if (gives) {
+            valueWhenDepth = lambdaDepth
+        }
+        for (arm in w.arms) {
+            checkArm(arm, gives, returns)
+        }
+        valueWhenDepth = outerDepth
+        pop()
+    }
+
+    /** A branch of an `if` value may throw, as one of a `when` may; when both do, the `if` gives no value. */
+    private fn conditionalThrows(c: Expr.Conditional) {
+        val then = unparenthesized(c.then)
+        val otherwise = unparenthesized(c.otherwise)
+        if (then is Expr.Throw && otherwise is Expr.Throw) {
+            error(c.pos, ErrorCode.SYNTAX, "both branches of this `if` throw, so it gives no value; write it as a statement: " +
+                "`if (c) { throw ... } else { throw ... }`")
+        }
+        if (then is Expr.Throw) {
+            allowedThrows.add(then)
+        }
+        if (otherwise is Expr.Throw) {
+            allowedThrows.add(otherwise)
+        }
+    }
+
+    /** Java would give such a value a type like {@code Object & Serializable}, which no Axolotl type names. */
+    private fn checkBranchTypes(pos: Pos, construct: String, branches: List<Expr>) {
+        val types = LinkedHashSet<String>()
+        for (b in branches) {
+            val type = TypeInference.typeOf(file, b)
+            if (type != null && !type.nullable && BASIC_TYPES.contains(type.name)) {
+                types.add(if (NUMBER_TYPES.contains(type.name)) "number" else type.name)
+            }
+        }
+        if (types.size() > 1) {
+            val names = String.join("` and `", types |> map { t -> if (t == "number") "Int" else t })
+            error(pos, ErrorCode.SYNTAX, "the branches of this " + construct + " give values of different types, `" +
+                names + "`; give every branch the same type")
+        }
+    }
+
+    /** Java cannot give a type to a value that is null in every branch. */
+    private fn checkAllNull(pos: Pos, construct: String, branches: List<Expr>) {
+        if (branches.size() > 1 && (branches |> allMatch { b -> isNull(b) })) {
+            error(pos, ErrorCode.SYNTAX, "every branch of this " + construct + " gives `null`; write `null` instead")
+        }
+    }
+
+    private fn armValues(w: Expr.When) -> List<Expr> {
+        val values = ArrayList<Expr>()
+        for (arm in w.arms) {
+            val body = arm.body
+            val last = if (body.size() == 1) body.getFirst() else null
+            if (last is Stmt.ExprStmt) {
+                values.add(last.expr)
+            }
+        }
+        return values
+    }
+
+    private fn checkArm(arm: Expr.Arm, gives: Boolean, returns: Boolean) {
+        // `if (c) { a } else { b }` at the end gives `a` or `b`, as a value of its own would.
+        val ifTail = !arm.body.isEmpty() && Whens.ifValues(arm.body.getLast()) != null
+        val body = if (returns) Whens.returning(arm) else arm.body
+        if (gives && !endsWithValue(arm.body) && !ifTail && !endsWithJump(arm.body)) {
+            error(arm.pos, ErrorCode.SYNTAX, "each branch of a `when` that gives a value ends with the value")
+        }
+        if (gives || (returns && ifTail)) {
+            valueArm(arm.body)
+        } else {
+            statements(body)
+        }
+    }
+
+    /** Each branch of the `if` is checked as a branch of the `when`: its last expression is a value, not a statement. */
+    private fn valueIf(stmt: Stmt) {
+        if (stmt is Stmt.If) {
+            expr(stmt.condition)
+            valueArm(stmt.then.statements)
+            val elseBranch = stmt.elseBranch
+            if (elseBranch != null) {
+                valueIf(elseBranch)
+            }
+        } else if (stmt is Stmt.Block) {
+            valueArm(stmt.statements)
+        }
+    }
+
+    private fn endsWithValue(body: List<Stmt>) -> Boolean = !body.isEmpty() && body.getLast() is Stmt.ExprStmt
+
+    /** A branch that leaves with `break`, `continue` or `return` gets the error about leaving the `when`, which says it all. */
+    private fn endsWithJump(body: List<Stmt>) -> Boolean = !body.isEmpty() && (body.getLast() is Stmt.Jump || body.getLast() is Stmt.Return)
+
+    /** All but the last statement are statements; the last is the value, or an `if` whose branches end with the values. */
+    private fn valueArm(body: List<Stmt>) {
+        scope = Scope(scope, false)
+        var i = 0
+        while (i < body.size()) {
+            val stmt = body.get(i)
+            val last = i == body.size() - 1
+            if (last && stmt is Stmt.ExprStmt) {
+                val value = stmt.expr
+                if (value is Expr.Throw) {
+                    allowedThrows.add(value)
+                }
+                expr(value)
+            } else if (last && Whens.ifValues(stmt) != null) {
+                valueIf(stmt)
+            } else {
+                statement(stmt)
+            }
+            i += 1
+        }
+        pop()
+    }
+
+    private fn checkArms(w: Expr.When, needsElse: Boolean) {
+        if (w.arms.isEmpty()) {
+            error(w.pos, ErrorCode.SYNTAX, "this `when` has no branches; add one for each case, or an `else ->` branch")
+            return
+        }
+        var sawElse = false
+        var types = false
+        var constants = false
+        for (arm in w.arms) {
+            if (sawElse) {
+                error(arm.pos, ErrorCode.SYNTAX, "`else` must be the last branch of a `when`")
+            }
+            if (arm.conditions.isEmpty()) {
+                sawElse = true
+            }
+            for (condition in arm.conditions) {
+                // `null ->` may stand next to type tests: it is the one value they do not match.
+                if (condition.type != null) {
+                    types = true
+                } else if (!isNullConstant(condition)) {
+                    constants = true
+                }
+            }
+        }
+        if (types && constants) {
+            error(w.pos, ErrorCode.SYNTAX, "a `when` tests either types with `is` or constants, not both")
+        } else if (constants && needsElse && !sawElse && !coversEnum(w) && !Exhaustiveness.coversLibraryEnum(w, file, classes)) {
+            val missing = Exhaustiveness.missingConstants(w, file, siblings) ?: Exhaustiveness.missingLibraryConstants(w, file, classes)
+            error(w.pos, ErrorCode.SYNTAX, if (missing == null) elseMessage(w)
+                else "this `when` does not name " + missing + "; add a branch for each, or an `else ->` branch")
+        } else if (types && !sawElse) {
+            // A plain name switches on the original value. A new binding can keep a narrower type from the arm.
+            val subject = unparenthesized(w.subject)
+            val written = if (w.bindingName == null && subject is Expr.Name) scope.lookup(subject.name)?.type else null
+            val problem = Exhaustiveness.typesProblem(w, file, siblings, written)
+                ?: Exhaustiveness.libraryTypesProblem(w, file, siblings, classes)
+            if (problem != null) {
+                error(w.pos, ErrorCode.SYNTAX, problem)
+            }
+        }
+    }
+
+    private fn elseMessage(w: Expr.When) -> String {
+        val booleans = w.arms |> allMatch { a -> a.conditions |> allMatch { c -> isBooleanConstant(c) } }
+        return if (booleans) "a `when` over `true` and `false` that gives a value still needs an `else` branch; use `if (c) a else b`"
+            else "a `when` over constants that gives a value needs an `else` branch"
+    }
+
+    private fn isBooleanConstant(c: Expr.Cond) -> Boolean {
+        val text = c.constant?.text
+        return "true" == text || "false" == text
+    }
+
+    /** Whether the constants are all the constants of an enum of this file, which leaves nothing for `else`. */
+    private fn coversEnum(w: Expr.When) -> Boolean {
+        val named = HashSet<String>()
+        for (arm in w.arms) {
+            for (condition in arm.conditions) {
+                val constant = condition.constant
+                if (constant != null && !isNullConstant(condition)) {
+                    named.add(constant.text)
+                }
+            }
+        }
+        val written = Exhaustiveness.withoutOuter(named)
+        for (decl in Exhaustiveness.declsOf(file, siblings)) {
+            if (decl is Decl.EnumDecl && !decl.constants.isEmpty() && namesAll(decl, written)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fn namesAll(e: Decl.EnumDecl, named: Set<String>) -> Boolean {
+        val allowed = HashSet<String>()
+        for (c in e.constants) {
+            allowed.add(c)
+            allowed.add(e.name + "." + c)
+        }
+        val covered = e.constants |> allMatch { c -> named.contains(e.name + "." + c) || named.contains(c) }
+        return covered && allowed.containsAll(named)
+    }
+
+    private fn pipeExpr(p: Expr.Pipe) {
+        val declared = declaredType
+        declaredType = null
+        expr(p.source)
+        val stages = p.stages
+        var i = 0
+        while (i < stages.size()) {
+            val stage = stages.get(i)
+            val isLast = i == stages.size() - 1
+            val lambda = stage.lambda
+            checkStage(stage, isLast)
+            if (stage.name == "mapResult" && lambda != null) {
+                mapResult(stage, lambda, if (isLast) declared else null)
+            }
+            if (stage.name == "map" && lambda != null) {
+                mapToResults(stage, lambda, if (isLast) declared else null)
+            }
+            exprs(stage.args)
+            if (lambda != null) {
+                // Every stage but `sorted` passes one element, so a lambda without parameters takes `it`.
+                val outerStage = valueStage
+                valueStage = stage.name != "forEach" && stage.name != "peek"
+                lambdaExpr(lambda, stage.name != "sorted")
+                valueStage = outerStage
+            }
+            i += 1
+        }
+    }
+
+    private fn checkStage(stage: Expr.Stage, isLast: Boolean) {
+        val name = stage.name
+        val hasLambda = stage.lambda != null
+        val noArguments = STAGES_WITHOUT_ARGUMENTS.contains(name)
+        val known = STAGES_WITH_LAMBDA.contains(name) || STAGES_WITH_ARGUMENT.contains(name) ||
+            noArguments || name == "sorted" || name == "join"
+        if (!known) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "unknown pipe stage `" + name + "`; use filter, map, flatMap, mapResult, " +
+                "peek, sorted, distinct, limit, skip, forEach, anyMatch, allMatch, noneMatch, count, first, toSet, join, " +
+                "groupBy or sum; for a maximum or another reduction use the stream: `xs.stream().max(..)`, `.reduce(..)`")
+        } else if (name == "join" && (hasLambda || stage.args.size() > 1)) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "`join` takes the separator, if any: `|> join(\", \")`")
+        } else if (STAGES_WITH_LAMBDA.contains(name) && (!hasLambda || !stage.args.isEmpty())) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "`" + name + "` takes a lambda: `|> " + name + " { ... }`")
+        } else if (STAGES_WITH_ARGUMENT.contains(name) && (hasLambda || stage.args.size() != 1)) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "`" + name + "` takes one argument: `|> " + name + "(n)`")
+        } else if (name == "sorted" && (stage.args.size() > 1 || (hasLambda && !stage.args.isEmpty()))) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "`sorted` takes a comparator, `sorted(byName)`, or a lambda, `sorted { a, b -> ... }`")
+        } else if ((noArguments && !stage.args.isEmpty()) || (noArguments && hasLambda)) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "`" + name + "` takes no arguments")
+        } else if (TERMINAL_STAGES.contains(name) && !isLast) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "`" + name + "` ends a pipe and must be its last stage")
+        }
+    }
+
+    /** `map { if (c) Ok(x) else Err(e) }`: Java finds no common type for the branches without the element type. */
+    private fn mapToResults(stage: Expr.Stage, lambda: Expr.Lambda, declared: TypeRef?) {
+        val body = lambda.body
+        val last = if (body.size() == 1) body.getFirst() else null
+        if (last !is Stmt.ExprStmt || (!buildsResult(last.expr) && !isResultCall(last.expr))) {
+            // The result type of a function of the file lets a later `filter { it is Ok }` keep the type arguments.
+            val mapped = if (last is Stmt.ExprStmt && declared == null) MapResultTypes.mappedResult(stage, file, currentMethods) else null
+            if (mapped != null) {
+                mapResultTypes.put(stage, mapped)
+            }
+            return
+        }
+        if (declared != null && declared.args.size() == 1) {
+            mapResultTypes.put(stage, declared.args.getFirst())
+        } else {
+            error(stage.pos, ErrorCode.TYPE_REQUIRED, "a `map` whose lambda builds an `Ok` or an `Err` needs the " +
+                "element type: declare the result as `val name: List<Result<T, E>> = ...`")
+        }
+    }
+
+    /** The loop of `mapResult` needs the element type of the list it builds. */
+    private fn mapResult(stage: Expr.Stage, lambda: Expr.Lambda, declared: TypeRef?) {
+        checkTryPlace(stage.pos, "`mapResult`")
+        val body = lambda.body
+        if (body.size() != 1 || body.getFirst() !is Stmt.ExprStmt) {
+            error(stage.pos, ErrorCode.PIPE_STAGE, "the lambda of `mapResult` must be a single expression")
+            return
+        }
+        val element = MapResultTypes.elementType(stage, file, currentMethods, declared)
+        if (element == null) {
+            error(stage.pos, ErrorCode.TYPE_REQUIRED, "`mapResult` needs the element type: call a function of this file " +
+                "that returns `Result<T, E>`, or declare the result as `val name: List<T> = ...`")
+        } else {
+            mapResultTypes.put(stage, element)
+        }
+    }
+
+    private fn lambdaExpr(l: Expr.Lambda, takesElement: Boolean) {
+        scope = Scope(scope, false)
+        lambdaDepth = lambdaDepth + 1
+        val outerResult = lambdaResult
+        val outerLambda = currentLambda
+        lambdaResult = resultLambdas.contains(l)
+        currentLambda = l
+        val outerAttempt = inAttempt
+        inAttempt = false
+        // A loop around the lambda is not one its body can leave.
+        val outerLoops = loopDepth
+        loopDepth = 0
+        for (p in l.params) {
+            declare(p.pos, p.name, Kind.PARAM, p.type)
+        }
+        declareIt(l, takesElement)
+        val body = l.body
+        val single = onlyExpression(body)
+        val lone = if (single == null) null else unparenthesized(single)
+        if (lone is Expr.Attempt && isAttemptStatement(lone, valueStage)) {
+            // `{ -> attempt conn.commit() else e -> log(e) }` runs the call; its try is the body of the lambda.
+            attemptStatementShape(lone)
+            statements(body)
+        } else if (single != null && !isWhenStatement(single, valueStage)) {
+            // A lambda of one expression returns its value, so the expression need not do anything.
+            if (single is Expr.Throw) {
+                allowedThrows.add(single)
+            }
+            expr(single)
+        } else {
+            val outerLast = lastInLambda
+            val outerSafeTails = safeTailDepth
+            // The statements of a block lambda are written in a method body of their own.
+            safeTailDepth = 0
+            lastInLambda = lastOf(body)
+            if (isIfValue(body, valueStage)) {
+                valueIf(body.getFirst())
+            } else {
+                statements(body)
+            }
+            lastInLambda = outerLast
+            safeTailDepth = outerSafeTails
+        }
+        loopDepth = outerLoops
+        inAttempt = outerAttempt
+        lambdaResult = outerResult
+        currentLambda = outerLambda
+        lambdaDepth = lambdaDepth - 1
+        pop()
+    }
+
+    private fn declareIt(l: Expr.Lambda, takesElement: Boolean) {
+        val outerIt = localLookup("it")
+        if (l.arrow) {
+            return
+        }
+        if (takesElement && outerIt != null) {
+            error(l.pos, ErrorCode.SHADOWING, "this lambda's `it` would shadow the `it` declared at line " +
+                outerIt.pos.line + "; name the parameter: `{ x -> ... }`")
+        } else if (outerIt == null && (takesElement || mentionsIt(l.body))) {
+            implicitIt.add(l)
+            scope.names.put("it", Symbol(Kind.PARAM, l.pos, null))
+        }
+    }
+
+    /** The expression of a body that is nothing else, other than a `try`. */
+    private fn onlyExpression(body: List<Stmt>) -> Expr? {
+        if (body.size() != 1) {
+            return null
+        }
+        val first = body.getFirst()
+        if (first is Stmt.ExprStmt && first.expr !is Expr.Try) {
+            return first.expr
+        }
+        return null
+    }
+
+    private fn lastOf(body: List<Stmt>) -> Stmt? {
+        if (body.isEmpty()) {
+            return null
+        }
+        return body.getLast()
+    }
+
+    /** A local, parameter or lambda parameter; file-level names do not count. */
+    private fn localLookup(name: String) -> Symbol? {
+        var s: Scope? = scope
+        while (s != null && !s.fileScope) {
+            val symbol = s.names.get(name)
+            // A method may have the name of a property.
+            if (symbol != null && symbol.kind != Kind.FIELD && symbol.kind != Kind.MUTABLE_FIELD) {
+                return symbol
+            }
+            s = s.parent
+        }
+        return null
+    }
+
+    private fn declare(pos: Pos, name: String, kind: Kind, type: TypeRef?) {
+        checkReserved(pos, name)
+        writtenType(type, false)
+        var s: Scope? = scope
+        while (s != null && !s.fileScope) {
+            val existing = s.names.get(name)
+            // A parameter or local may take the name of a property, which `this.` still reaches.
+            val property = existing != null && s != scope && (existing.kind == Kind.FIELD || existing.kind == Kind.MUTABLE_FIELD)
+            if (existing == null || property) {
+                s = s.parent
+            } else {
+                if (s == scope) {
+                    error(pos, ErrorCode.DUPLICATE_NAME, "`" + name + "` is already declared at line " + existing.pos.line)
+                } else {
+                    error(pos, ErrorCode.SHADOWING, "`" + name + "` shadows the `" + name + "` declared at line " +
+                        existing.pos.line + "; choose another name")
+                }
+                s = null
+            }
+        }
+        scope.names.put(name, Symbol(kind, pos, type))
+    }
+
+    private fn checkFunctionName(f: Decl.Function) {
+        val signature = f.name + "/" + f.params.size()
+        if (f.name == "Ok" || f.name == "Err") {
+            error(f.namePos, ErrorCode.RESERVED_NAME, "`" + f.name + "(...)` makes a `Result`, so a function of " +
+                "this name would never be called; choose another name")
+        } else if (OBJECT_METHODS.contains(signature)) {
+            error(f.namePos, ErrorCode.RESERVED_NAME, "every Java object has a method `" + f.name +
+                "` with as many parameters, which a function cannot replace; choose another name")
+        }
+    }
+
+    private fn checkReserved(pos: Pos, name: String) {
+        if (name == "_") {
+            error(pos, ErrorCode.RESERVED_NAME, "`_` cannot be used as a name: only a lambda parameter that the body does not " +
+                "read can be `_`, as in `{ _, v -> ... }`")
+        } else if (RESERVED.contains(name)) {
+            error(pos, ErrorCode.RESERVED_NAME, "`" + name + "` cannot be used as a name: Java, which the code becomes, reserves it")
+        } else if (PACKAGE_ROOTS.contains(name)) {
+            error(pos, ErrorCode.RESERVED_NAME, "`" + name + "` would hide the `" + name +
+                "` package that the generated code uses; choose another name")
+        } else if (GENERATED_CODE_RECEIVERS.contains(name)) {
+            error(pos, ErrorCode.RESERVED_NAME, "`" + name + "` would hide the class `" + name +
+                "` that the generated code uses; choose another name")
+        } else if (name == "args" && inMain()) {
+            error(pos, ErrorCode.RESERVED_NAME, "`args` is the parameter of the generated `main` method; choose another name")
+        }
+    }
+
+    private fn inMain() -> Boolean {
+        val f = current
+        return f != null && isMain(f)
+    }
+
+    /** A name whose written type has no `?` holds a value. */
+    private fn warnNeverNull(target: Expr, fix: String) {
+        if (target !is Expr.Name) {
+            return
+        }
+        val symbol = scope.lookup(target.name)
+        val written = declaredNotNull(symbol)
+        if (symbol != null && written != null && symbol.kind != Kind.IMPORTED) {
+            diagnostics.add(AxlDiagnostic.warning(file.path, target.pos.line, target.pos.column, ErrorCode.UNNEEDED,
+                "`" + target.name + "` has the type `" + written.name + "`, which is never null; " + fix))
+        }
+    }
+
+    /**
+     * `"Hello, " + name ?: "stranger"`: `?:` binds looser than the operators, so its left side is their result, which is
+     * never null; so are literals, `!!`, `is` and lambdas.
+     */
+    private fn warnNeverNullValue(e: Expr.Elvis) {
+        val left = unparenthesized(e.left)
+        var message: String? = null
+        if (left is Expr.Binary) {
+            var fix = ""
+            if (isPlain(left.left) && isPlain(left.right) && isPlain(e.right)) {
+                fix = ", as in `" + plainText(left.left) + " " + left.op + " (" + plainText(left.right) + " ?: " + plainText(e.right) + ")`"
+            }
+            message = "`?:` binds looser than `" + left.op + "`, so it gets the result of `" + left.op + "`, which is never null; " +
+                "put the `?:` and the value that may be null in parentheses" + fix
+        } else if (left is Expr.Unary || left is Expr.NotNull || left is Expr.Is || left is Expr.Lambda || (left is Expr.Literal && !isNull(left))) {
+            message = "the left side of `?:` is never null; remove `?:` and its fallback"
+        }
+        if (message != null) {
+            diagnostics.add(AxlDiagnostic.warning(file.path, e.left.pos.line, e.left.pos.column, ErrorCode.UNNEEDED, message))
+        }
+    }
+
+    /** Nullness is written as `?`; the values of an annotation are constants, as in Java. */
+    private fn annotations(list: List<Decl.Annotation>) {
+        for (a in list) {
+            val simple = a.name.substring(a.name.lastIndexOf('.') + 1)
+            if (isNullness(a.name)) {
+                error(a.pos, ErrorCode.SYNTAX, "nullness is part of the type: write `T?` for a value that may be null " +
+                    "and `T` for one that may not, instead of `@" + simple + "`")
+            }
+            for (arg in a.args) {
+                annotationArg(arg)
+            }
+        }
+    }
+
+    /**
+     * Bean Validation's `@NotNull` on a field or parameter of a public constructor whose type has no `?`: the constructor
+     * rejects null first, so the validator never sees one. `@NotBlank` and `@NotEmpty` still report blank and empty values.
+     */
+    private fn warnUselessNotNull(list: List<Decl.Annotation>, name: String, type: TypeRef?, typeParams: List<Decl.TypeParam>, keyword: String) {
+        if (type == null || type.nullable || (typeParams |> anyMatch { p -> p.name == type.name })) {
+            return
+        }
+        for (a in list) {
+            if (isValidationNotNull(a.name)) {
+                val simple = a.name.substring(a.name.lastIndexOf('.') + 1)
+                diagnostics.add(AxlDiagnostic.warning(file.path, a.pos.line, a.pos.column, ErrorCode.UNNEEDED,
+                    "`@" + simple + "` on `" + name + "` can never report: the constructor rejects null first, so Bean Validation " +
+                        "never sees it; to have it name the field, write the type with `?`: `@" + simple + " " + keyword + " " + name +
+                        ": " + typeSource(type) + "?`"))
+            }
+        }
+    }
+
+    private fn isValidationNotNull(name: String) -> Boolean {
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
+        var qualified: String? = if (dot < 0) null else name
+        for (i in file.imports) {
+            if (i.kind == Import.Kind.TYPE && i.simpleName() == head) {
+                qualified = i.name + (if (dot < 0) "" else name.substring(dot))
+            }
+        }
+        val known = qualified
+        return known != null && VALIDATION_NOT_NULL.contains(known)
+    }
+
+    /** A type as written, {@code Map<String, Int>}, without its {@code ?}. */
+    private fn typeSource(type: TypeRef) -> String {
+        if (type.args.isEmpty()) {
+            return type.name
+        }
+        return type.name + "<" + String.join(", ", type.args |> map { a -> typeSource(a) + (if (a.nullable) "?" else "") }) + ">"
+    }
+
+    /** {@code List<@NotBlank String>}; {@code List<@Nullable String>} is {@code List<String?>}. */
+    private fn typeArgAnnotations(type: TypeRef) {
+        for (arg in type.args) {
+            annotations(arg.annotations)
+            typeArgAnnotations(arg)
+        }
+    }
+
+    /**
+     * An annotation of a nullness package by its import or qualified name. One without an import is JSpecify's, which
+     * the generated Java imports, or unknown.
+     */
+    private fn isNullness(name: String) -> Boolean {
+        if (!NULLNESS_ANNOTATIONS.contains(name.substring(name.lastIndexOf('.') + 1))) {
+            return false
+        }
+        val dot = name.indexOf(".")
+        val head = if (dot < 0) name else name.substring(0, dot)
+        var qualified: String? = if (dot < 0) null else name
+        for (i in file.imports) {
+            if (i.kind == Import.Kind.TYPE && i.simpleName() == head) {
+                qualified = i.name + (if (dot < 0) "" else name.substring(dot))
+            }
+        }
+        val known = qualified
+        return known == null || NULLNESS_PACKAGES.contains(known.substring(0, known.lastIndexOf('.')))
+    }
+
+    private fn annotationArg(arg: Decl.AnnotationArg) {
+        val value = arg.value
+        if (value != null && !isConstant(value)) {
+            error(value.pos, ErrorCode.SYNTAX, "an annotation takes constants: a literal, a name such as `Color.RED`, " +
+                "`String.class`, or `{ a, b }` for several")
+        }
+        for (element in arg.elements) {
+            annotationArg(element)
+        }
+    }
+
+    /** `.class` follows a type name: `String.class`, `java.util.List.class`, `Shapes.Circle.class`. */
+    private fn classLiteral(e: Expr.ClassLiteral) {
+        val path = Expr.pathName(e.target)
+        val target = e.target
+        // A lone lowercase name is a value, whose class `getClass()` gives.
+        val value = path != null && !path.contains(".") && Character.isLowerCase(path.charAt(0))
+        if (path == null || value) {
+            error(e.pos, ErrorCode.SYNTAX, "`.class` goes after the name of a type, as in `String.class`; for the class " +
+                "of a value call `getClass()`")
+        } else if (target is Expr.Name) {
+            staticNames.add(target)
+        }
+    }
+
+    /** `s == null` on a name that is never null is always false. */
+    private fn nullComparison(e: Expr.Binary) {
+        if (e.op != "==" && e.op != "!=") {
+            return
+        }
+        val always = if (e.op == "==") "false" else "true"
+        if (isNull(e.right)) {
+            warnNeverNull(e.left, "this comparison is always " + always)
+        } else if (isNull(e.left)) {
+            warnNeverNull(e.right, "this comparison is always " + always)
+        }
+    }
+
+    /** `int`, `void` and `Integer` are Java's names, which Java accepts in the generated code too. */
+    private fn writtenType(type: TypeRef?, isResult: Boolean) {
+        if (type == null) {
+            return
+        }
+        typeArgAnnotations(type)
+        val name = type.name
+        val own = JAVA_PRIMITIVES.get(name)
+        if (own != null) {
+            error(type.pos, ErrorCode.SYNTAX, "`" + name + "` is Java's name for this type; write `" + own + "`")
+        } else if (isResult && name == "void") {
+            error(type.pos, ErrorCode.SYNTAX, "a function that returns nothing has no result type; remove `-> " + name + "`")
+        } else if (name == "void") {
+            error(type.pos, ErrorCode.SYNTAX, "`void` is not the type of a value; only Java functions return it")
+        } else if (name == "Integer" && !integerAllowed) {
+            diagnostics.add(AxlDiagnostic.warning(file.path, type.pos.line, type.pos.column, ErrorCode.SYNTAX,
+                "write `Int` instead of `Integer`; they are the same type, and `Int?` allows null"))
+        }
+    }
+
+    /**
+     * {@code HttpRequest.GET<Object>("/items")} reads as the constructor of a nested class {@code GET}, which javac would call an
+     * unknown type; a static method of that name is what Java's {@code HttpRequest.<Object>GET(...)} calls.
+     */
+    private fn genericNew(e: Expr.GenericNew) {
+        val dot = e.type.lastIndexOf(".")
+        val owner = if (dot < 0) null else Libraries.classNamed(file, classes, e.type.substring(0, dot))
+        val method = e.type.substring(dot + 1)
+        if (owner != null && classes.shape(owner.name + "." + method) == null && !classes.signatures(owner.name, method).isEmpty()) {
+            val arguments = String.join(", ", e.typeArgs |> map { a -> Implementations.text(a) })
+            val result = classes.result(owner.name, method, e.args.size())
+            val resultShape = if (result == null) null else classes.shape(result)
+            val simple = if (result == null) "Type" else result.substring(result.lastIndexOf(".") + 1)
+            val generic = resultShape != null && resultShape.typeParameters().size() == e.typeArgs.size()
+            val call = e.type + (if (e.args.isEmpty()) "()" else "(...)")
+            error(e.pos, ErrorCode.SYNTAX, "`" + method + "` is a method of `" + e.type.substring(0, dot) + "`, and uppercase call names keep constructor syntax; remove `<" + arguments + ">` and give the type to the value instead: `val v: " + simple +
+                (if (generic) "<" + arguments + ">" else "") + " = " + call + "`")
+        }
+        if (e.args |> anyMatch { a -> unparenthesized(a) is Expr.Lambda }) {
+            val built = constructors(Implementations.typeNamed(file, siblings, e.type), e.args.size())
+            val named = TypeRef(e.pos, e.type, e.typeArgs, false, List.of())
+            typeLambdaArguments(e.args, built |> map { k ->
+                Callee(k.params, k.vararg, k.typeParams, k.file, receiverBindings(k.typeParams, named), k.isPrivate) })
+        }
+        exprs(e.args)
+        newLabels(e)
+    }
+
+    private fn error(pos: Pos, code: ErrorCode, message: String) {
+        diagnostics.add(AxlDiagnostic.error(file.path, pos.line, pos.column, code, message))
+    }
+}
+
+fn check(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, diagnostics: List<AxlDiagnostic>) -> Analysis {
+    val checker = Checker(file, siblings, classes)
+    checker.run()
+    diagnostics.addAll(checker.diagnostics)
+    return Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
+        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas,
+        checker.lambdaTypes, checker.overloadLabels)
+}
+
+private fn isNullConstant(c: Expr.Cond) -> Boolean {
+    val constant = c.constant
+    return constant != null && constant.text == "null"
+}
+
+/**
+ * A lone `attempt` whose handler does something, a call or a `throw`, is a statement: `{ -> attempt
+ * conn.commit() else e -> log(e) }` is the body of a Runnable. In a pipe stage that gives a value, such
+ * as `map`, it is the value instead.
+ */
+fn isAttemptStatement(e: Expr, valueStage: Boolean) -> Boolean {
+    val inner = unparenthesized(e)
+    if (valueStage || inner !is Expr.Attempt) {
+        return false
+    }
+    val handler = unparenthesized(inner.handler)
+    return handler is Expr.Call || handler is Expr.GenericNew || handler is Expr.Throw
+}
+
+/**
+ * A lone `when` whose branches run calls or statements is a statement: `{ x -> when (x) { is Circle -> draw(x) else ->
+ * skip(x) } }` is the body of a Consumer. In a pipe stage that gives a value, or when a branch ends with a value that does
+ * nothing on its own, such as `"low"`, it is the value.
+ */
+fn isWhenStatement(e: Expr, valueStage: Boolean) -> Boolean {
+    val inner = unparenthesized(e)
+    return !valueStage && inner is Expr.When && (inner.arms |> allMatch { a -> runsStatements(a.body) })
+}
+
+/** A lone `if` whose branches end with values, `{ x -> if (x > 0) { "a" } else { "b" } }`, is the value as a lone `when` is. */
+fn isIfValue(body: List<Stmt>, valueStage: Boolean) -> Boolean {
+    val values = if (body.size() == 1) Whens.ifValues(body.getFirst()) else null
+    return values != null && (valueStage || !(values |> allMatch { v -> runsStatements(List.of(v)) }))
+}
+
+private fn runsStatements(body: List<Stmt>) -> Boolean {
+    val last = if (body.isEmpty()) null else body.getLast()
+    if (last !is Stmt.ExprStmt) {
+        return true
+    }
+    val value = unparenthesized(last.expr)
+    val call = value is Expr.Call && Character.isLowerCase(value.name.charAt(0))
+    return call || value is Expr.Throw || value is Expr.Attempt || isWhenStatement(value, false)
+}
+
+/** An `if` or `when` with an `Ok(...)` or `Err(...)` branch, also in an `else if` or a nested `if`. */
+private fn buildsResult(e: Expr) -> Boolean {
+    val inner = unparenthesized(e)
+    if (inner is Expr.Conditional) {
+        return isResultCall(inner.then) || isResultCall(inner.otherwise) || buildsResult(inner.then)
+            || buildsResult(inner.otherwise)
+    }
+    if (inner is Expr.When) {
+        return inner.arms |> anyMatch { a -> armBuildsResult(a) }
+    }
+    return false
+}
+
+private fn armBuildsResult(arm: Expr.Arm) -> Boolean {
+    val last = if (arm.body.isEmpty()) null else arm.body.getLast()
+    return last is Stmt.ExprStmt && (isResultCall(last.expr) || buildsResult(last.expr))
+}
+
+private fn isResultCall(e: Expr) -> Boolean {
+    val inner = unparenthesized(e)
+    return inner is Expr.Call && inner.target == null && (inner.name == "Ok" || inner.name == "Err")
+}
+
+/** The index of the first label that does not name the parameter at its place, or -1 when every label does. */
+private fn labelProblem(labels: List<Expr.Label?>, target: LabelTarget) -> Int {
+    var i = 0
+    while (i < labels.size()) {
+        val label = labels.get(i)
+        if (label != null && (i >= target.names.size() || label.name != target.names.get(i))) {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+private fn isTypeDecl(decl: Decl) -> Boolean =
+    decl is Decl.DataClass || decl is Decl.Interface || decl is Decl.ClassDecl || decl is Decl.EnumDecl
+
+/** The method of `Object` with the same parameters whose name is one letter or the case away from the method's, or null. */
+private fn objectMethodLike(m: Decl.Function) -> String? {
+    val type = if (m.params.size() == 1) m.params.getFirst().type else null
+    val takesObject = type != null && (type.name == "Object" || type.name == "java.lang.Object")
+    val candidates: List<String> = if (m.params.isEmpty()) List.of("toString", "hashCode") else if (takesObject) List.of("equals") else List.of()
+    return candidates |> filter { c -> c != m.name && (c.equalsIgnoreCase(m.name) || oneEditApart(c, m.name)) } |> first
+}
+
+/** Whether one letter changed, added or removed turns one name into the other. */
+private fn oneEditApart(a: String, b: String) -> Boolean {
+    if (Math.abs(a.length() - b.length()) > 1) {
+        return false
+    }
+    var i = 0
+    while (i < a.length() && i < b.length() && a.charAt(i) == b.charAt(i)) {
+        i += 1
+    }
+    return rest(a, i + 1) == rest(b, i + 1) || rest(a, i + 1) == rest(b, i) || rest(a, i) == rest(b, i + 1)
+}
+
+private fn rest(s: String, from: Int) -> String = if (from >= s.length()) "" else s.substring(from)
+
+private fn isMain(f: Decl.Function) -> Boolean =
+    f.name == "main" && f.params.isEmpty() && f.returnType == null && !f.isPrivate
+
+private fn isConstant(e: Expr) -> Boolean = when (e) {
+    is Expr.Literal -> true
+    is Expr.Name -> true
+    is Expr.Member -> !e.safe && isConstant(e.target)
+    is Expr.ClassLiteral -> true
+    is Expr.Unary -> isConstant(e.operand)
+    is Expr.Binary -> isConstant(e.left) && isConstant(e.right)
+    is Expr.Paren -> isConstant(e.inner)
+    else -> false
+}
+
+private fn isNull(e: Expr) -> Boolean {
+    val inner = unparenthesized(e)
+    return inner is Expr.Literal && inner.text == "null"
+}
+
+private fn notNullable(name: String, type: TypeRef) -> String =
+    "`" + name + "` is declared as `" + type.name + "`, which does not allow null; declare it as `" + type.name + "?`"
+
+private fn unparenthesized(e: Expr) -> Expr = if (e is Expr.Paren) unparenthesized(e.inner) else e
+
+/** A name or a literal, which a message can show as written. */
+private fn isPlain(e: Expr) -> Boolean = e is Expr.Name || e is Expr.Literal
+
+private fn plainText(e: Expr) -> String = if (e is Expr.Name) e.name else if (e is Expr.Literal) e.text else ""
+
+/** Whether an expression can stand as a statement: it calls something or creates an object. */
+private fn doesSomething(e: Expr) -> Boolean = when (e) {
+    is Expr.Paren -> doesSomething(e.inner)
+    is Expr.Binary -> (e.op == "&&" || e.op == "||") && doesSomething(e.right)
+    is Expr.Elvis -> doesSomething(e.right)
+    // `s.le` while a name is being typed: javac reports it, so that the rest of the file still translates.
+    is Expr.Member, is Expr.Call, is Expr.GenericNew, is Expr.Try, is Expr.Pipe, is Expr.Throw -> true
+    is Expr.When, is Expr.Attempt, is Expr.NotNull, is Expr.Lambda -> true
+    else -> false
+}
+
+private fn functionsNamed(functions: List<Decl.Function>, c: Expr.Call) -> List<Decl.Function> =
+    functions |> filter { f -> f.name == c.name && Decl.takes(f, c.args.size()) }
+
+private fn functionsIn(decls: List<Decl>) -> List<Decl.Function> {
+    val result = ArrayList<Decl.Function>()
+    for (decl in decls) {
+        if (decl is Decl.Function) {
+            result.add(decl)
+        }
+    }
+    return result
+}
+
+private fn returnsResult(f: Decl.Function?) -> Boolean {
+    if (f == null) {
+        return false
+    }
+    val type = f.returnType
+    return type != null && !type.nullable && isResult(type)
+}
+
+private fn isResult(type: TypeRef) -> Boolean = type.name == "Result" || type.name == "axl.lang.Result"
+
+private fn hasSafeStep(e: Expr) -> Boolean = when (e) {
+    is Expr.Member -> e.safe || hasSafeStep(e.target)
+    is Expr.Call -> {
+        val target = e.target
+        e.safe || (target != null && hasSafeStep(target))
+    }
+    else -> false
+}
+
+private fn mentionsIt(list: List<Stmt>) -> Boolean {
+    for (stmt in list) {
+        if (ItFinder.usesIt(stmt)) {
+            return true
+        }
+    }
+    return false
+}
+
+private fn isJavaIdentifier(name: String) -> Boolean {
+    if (name.isEmpty() || !Character.isJavaIdentifierStart(name.charAt(0))) {
+        return false
+    }
+    var i = 0
+    while (i < name.length()) {
+        // 36 is the dollar sign, which the generator keeps for its own names.
+        if (!Character.isJavaIdentifierPart(name.charAt(i)) || name.charAt(i) == 36) {
+            return false
+        }
+        i += 1
+    }
+    return true
+}

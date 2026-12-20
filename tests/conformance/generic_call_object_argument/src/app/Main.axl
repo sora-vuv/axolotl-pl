@@ -1,0 +1,11 @@
+package app
+
+data class View(val id: Long)
+
+// Java writes `Builder.<View>create(...)`; Axolotl gives the type to a value instead.
+fn made(view: View) -> Box<View> = Builder.create("/views").entity(view).build()
+
+fn typed(view: View) -> Box<View> {
+    val builder: Builder<View> = Builder.create("/views")
+    return builder.entity(view).build()
+}

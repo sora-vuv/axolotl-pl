@@ -1,0 +1,6 @@
+package app
+
+// `Status` is not imported here; another file of the build imports `two.Status`, which the hint names first.
+fn main() {
+    println(Status.code())
+}

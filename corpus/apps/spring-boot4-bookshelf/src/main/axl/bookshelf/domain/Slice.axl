@@ -1,0 +1,6 @@
+package bookshelf.domain
+
+import java.util.List
+
+// One page of a longer list.
+data class Slice<T>(val items: List<T>, val page: Int, val size: Int, val total: Long)

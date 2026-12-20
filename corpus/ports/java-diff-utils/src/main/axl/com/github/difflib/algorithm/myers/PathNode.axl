@@ -1,0 +1,35 @@
+package com.github.difflib.algorithm.myers
+
+// A node in a diffpath. `i` is the position in the original sequence, `j` in the revised one;
+// `prev` is the previous node in the path.
+class PathNode(val i: Int, val j: Int, val snake: Boolean, val bootstrap: Boolean, private val previous: PathNode?) {
+    val prev: PathNode? = if (snake) previous else previous?.previousSnake()
+
+    fn isSnake() -> Boolean = snake
+
+    // In bootstrap nodes one of the two coordinates is less than zero.
+    fn isBootstrap() -> Boolean = bootstrap
+
+    // Skips sequences of PathNodes until a snake or bootstrap node is found, or the end of the path is reached.
+    fn previousSnake() -> PathNode? {
+        if (isBootstrap()) {
+            return null
+        }
+        val p = prev
+        if (!isSnake() && p != null) {
+            return p.previousSnake()
+        }
+        return this
+    }
+
+    fn toString() -> String {
+        val buf = StringBuilder("[")
+        var node: PathNode? = this
+        while (node != null) {
+            buf.append("(").append(node.i).append(",").append(node.j).append(")")
+            node = node.prev
+        }
+        buf.append("]")
+        return buf.toString()
+    }
+}

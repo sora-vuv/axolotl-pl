@@ -1,0 +1,85 @@
+package report
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.stream.Collectors
+
+data class Sale(val region: String, val product: String, val amount: Int)
+
+data class Parsed(val sales: List<Sale>, val problems: List<String>)
+
+fn parseLine(line: String, number: Int) -> Result<Sale, String> {
+    val parts = List.of(line.split(","))
+    if (parts.size() != 3) {
+        return Err("line " + number + ": expected 3 fields, got " + parts.size())
+    }
+    val amount = try attempt Integer.parseInt(parts.get(2).trim()) else "line " + number + ": bad amount: " + parts.get(2)
+    return Ok(Sale(parts.get(0).trim(), parts.get(1).trim(), amount))
+}
+
+fn readLines(file: String) -> Result<List<String>, String> =
+    attempt Files.readAllLines(Path.of(file)) else e -> "cannot read " + file + " (" + e.getClass().getSimpleName() + ")"
+
+fn parseAll(lines: List<String>) -> Parsed {
+    val sales = ArrayList<Sale>()
+    val problems = ArrayList<String>()
+    var number = 0
+    for (line in lines) {
+        number += 1
+        if (number == 1 || line.isBlank()) {
+            continue
+        }
+        val sale = parseLine(line, number)
+        when (sale) {
+            is Ok -> sales.add(sale.value())
+            is Err -> problems.add(sale.error())
+        }
+    }
+    return Parsed(sales, problems)
+}
+
+fn top(totals: Map<String, Long>, n: Int) -> List<Map.Entry<String, Long>> =
+    totals.entrySet() |> sorted { a, b -> b.getValue().compareTo(a.getValue()) } |> limit(n)
+
+fn report(file: String, n: Int) -> Result<String, String> {
+    val parsed = parseAll(try readLines(file))
+    val perRegion: Map<String, Long> = parsed.sales.stream().collect(Collectors.groupingBy(Sale::region, Collectors.counting()))
+    val perProduct = HashMap<String, Long>()
+    for (s in parsed.sales) {
+        perProduct.merge(s.product, Long.valueOf(s.amount), Long::sum)
+    }
+    val out = StringBuilder()
+    for (p in parsed.problems) {
+        out.append("skipped ").append(p).append("\n")
+    }
+    out.append("Sales per region:\n")
+    for (e in top(perRegion, perRegion.size())) {
+        out.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append("\n")
+    }
+    out.append("Top ").append(n).append(" products by amount:\n")
+    for (e in top(perProduct, n)) {
+        out.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append("\n")
+    }
+    out.append("Lines: ").append(parsed.sales.size()).append(" good, ").append(parsed.problems.size()).append(" bad")
+    return Ok(out.toString())
+}
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.isEmpty()) {
+        println("usage: report <file.csv> [n]")
+        System.exit(2)
+    }
+    val n = if (argv.size() > 1) (attempt Integer.parseInt(argv.get(1)) else e -> e).getOrElse(3) else 3
+    when (val r = report(argv.get(0), n)) {
+        is Ok -> println(r.value())
+        is Err -> {
+            System.err.println("error: " + r.error())
+            System.exit(1)
+        }
+    }
+}

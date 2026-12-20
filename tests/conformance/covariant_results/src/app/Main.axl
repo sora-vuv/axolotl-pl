@@ -1,0 +1,71 @@
+package app
+
+import java.util.Collection
+import java.util.List
+import java.util.concurrent.Callable
+
+// An implementation may give a subtype of the result an interface requires, as Java allows.
+sealed interface TypeName {
+    val label: TypeName
+    fn withoutAnnotations() -> TypeName
+    fn annotated(names: List<String>) -> TypeName
+    fn items() -> Collection<String>
+    fn box() -> Wrap<TypeName>
+    fn describe() -> Object
+}
+
+interface Wrap<T> {
+    fn get() -> T
+}
+
+class ClassName(val name: String) : TypeName, Comparable<ClassName> {
+    val label: ClassName = this
+    fn withoutAnnotations() -> ClassName = ClassName(name)
+    fn annotated(names: List<String>) -> ClassName = ClassName(name + names.size())
+    fn items() -> List<String> = List.of(name)
+    fn box() -> Box = Box(this)
+    fn describe() -> String = "class " + name
+    fn compareTo(other: ClassName) -> Int = name.compareTo(other.name)
+}
+
+class Box(val inside: ClassName) : Wrap<TypeName> {
+    fn get() -> ClassName = inside
+}
+
+enum Primitive : TypeName {
+    INT, LONG;
+    fn label() -> Primitive = this
+    fn withoutAnnotations() -> Primitive = this
+    fn annotated(names: List<String>) -> Primitive = this
+    fn items() -> List<String> = List.of(name())
+    fn box() -> Wrapper = Wrapper()
+    fn describe() -> Primitive = this
+}
+
+class Wrapper : Wrap<TypeName> {
+    fn get() -> Primitive = Primitive.INT
+}
+
+data class Pair(val first: ClassName, val second: Primitive) : Holder {
+    fn pick() -> Primitive = second
+}
+
+interface Holder {
+    val first: TypeName
+    fn pick() -> TypeName
+}
+
+class Job : Callable<Collection<String>> {
+    fn call() -> List<String> = List.of("job")
+}
+
+fn main() {
+    val c: ClassName = ClassName("a").withoutAnnotations().annotated(List.of("x", "y"))
+    println(c.name)
+    println(c.label.name + " " + c.items() + " " + c.box().get().name + " " + c.describe().length())
+    println(Primitive.LONG.withoutAnnotations().label().name())
+    println(Pair(c, Primitive.INT).first.name + " " + Pair(c, Primitive.INT).pick().name())
+    println(Job().call().size())
+    val t: TypeName = c
+    println(t.describe())
+}

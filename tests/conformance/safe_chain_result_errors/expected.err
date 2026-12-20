@@ -1,0 +1,3 @@
+AXL102 app/Main.axl:6:30: error: the result of `get(0)` may be null: its type is a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:11:22: error: `r.value()` may be null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:16:5: error: the returned value may be null, but the result type has no `?`; add `?` to the result type or return a value that is not null

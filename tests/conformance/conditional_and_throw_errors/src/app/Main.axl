@@ -1,0 +1,12 @@
+package app
+
+fn load() -> Result<Int, String> = Ok(1)
+
+fn nested(n: Int) -> Int = 1 + throw IllegalStateException("x")
+
+fn tries(n: Int) -> Result<Int, String> {
+    val x = if (n > 0) try load() else 0
+    return Ok(x)
+}
+
+fn both(n: Int) -> Int = if (n > 0) throw IllegalStateException("up") else throw IllegalStateException("down")

@@ -1,0 +1,16 @@
+s
+[sent]
+java.io.IOException: empty line
+hello
+java.io.IOException: empty
+caught
+caught
+hello
+caught
+Err[error=java.io.IOException: empty]
+Ok[value=1]
+ok
+Ok[value=1]
+2
+3
+4

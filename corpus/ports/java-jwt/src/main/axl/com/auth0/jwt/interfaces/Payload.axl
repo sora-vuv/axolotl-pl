@@ -1,0 +1,45 @@
+package com.auth0.jwt.interfaces
+
+import java.time.Instant
+import java.util.Date
+import java.util.List
+import java.util.Map
+
+/** Class that represents the Payload of a Json Web Token. */
+interface Payload {
+    /** Get the value of the "iss" claim, or null if it's not available. */
+    fn getIssuer() -> String?
+
+    /** Get the value of the "sub" claim, or null if it's not available. */
+    fn getSubject() -> String?
+
+    /** Get the value of the "aud" claim, or null if it's not available. */
+    fn getAudience() -> List<String?>?
+
+    /** Get the value of the "exp" claim, or null if it's not available. */
+    fn getExpiresAt() -> Date?
+
+    /** Get the value of the "exp" claim as an Instant, or null if it's not available. */
+    fn getExpiresAtAsInstant() -> Instant? = getExpiresAt()?.toInstant()
+
+    /** Get the value of the "nbf" claim, or null if it's not available. */
+    fn getNotBefore() -> Date?
+
+    /** Get the value of the "nbf" claim as an Instant, or null if it's not available. */
+    fn getNotBeforeAsInstant() -> Instant? = getNotBefore()?.toInstant()
+
+    /** Get the value of the "iat" claim, or null if it's not available. */
+    fn getIssuedAt() -> Date?
+
+    /** Get the value of the "iat" claim as an Instant, or null if it's not available. */
+    fn getIssuedAtAsInstant() -> Instant? = getIssuedAt()?.toInstant()
+
+    /** Get the value of the "jti" claim, or null if it's not available. */
+    fn getId() -> String?
+
+    /** Get a Claim given its name. If the Claim wasn't specified in the Payload, a NullClaim will be returned. */
+    fn getClaim(name: String) -> Claim
+
+    /** Get the Claims defined in the Token. */
+    fn getClaims() -> Map<String, Claim>
+}

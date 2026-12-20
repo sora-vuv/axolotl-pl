@@ -1,0 +1,133 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.util.ArrayList
+import java.util.Arrays
+import java.util.Collection
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.LinkedHashSet
+import java.util.List
+import java.util.Map
+import java.util.Set
+import javax.lang.model.element.Modifier
+
+fn immutableMultimap<K : Object, V : Object>(multimap: Map<K, List<V>>) -> Map<K, List<V>> {
+    val result = LinkedHashMap<K, List<V>>()
+    for (entry in multimap.entrySet()) {
+        if (entry.getValue().isEmpty()) {
+            continue
+        }
+        result.put(entry.getKey(), immutableList(entry.getValue()))
+    }
+    return Collections.unmodifiableMap(result)
+}
+
+fn immutableMap<K : Object, V : Object>(map: Map<K, V>) -> Map<K, V> =
+    Collections.unmodifiableMap(LinkedHashMap<K, V>(map))
+
+fn checkArgument(condition: Boolean, format: String, vararg args: Object?) {
+    if (!condition) {
+        throw IllegalArgumentException(String.format(format, *args))
+    }
+}
+
+fn checkNotNull<T : Object>(reference: T?, format: String, vararg args: Object?) -> T {
+    if (reference == null) {
+        throw NullPointerException(String.format(format, *args))
+    }
+    return reference
+}
+
+/** Like {@code checkNotNull}, with the {@code IllegalArgumentException} that JavaPoet's builders throw for null. */
+fn checkArgumentNotNull<T : Object>(reference: T?, format: String, vararg args: Object?) -> T {
+    if (reference == null) {
+        throw IllegalArgumentException(String.format(format, *args))
+    }
+    return reference
+}
+
+fn checkState(condition: Boolean, format: String, vararg args: Object?) {
+    if (!condition) {
+        throw IllegalStateException(String.format(format, *args))
+    }
+}
+
+fn immutableList<T>(collection: Collection<T>) -> List<T> =
+    Collections.unmodifiableList(ArrayList<T>(collection))
+
+fn immutableSet<T>(set: Collection<T>) -> Set<T> =
+    Collections.unmodifiableSet(LinkedHashSet<T>(set))
+
+fn union<T>(a: Set<T>, b: Set<T>) -> Set<T> {
+    val result = LinkedHashSet<T>()
+    result.addAll(a)
+    result.addAll(b)
+    return result
+}
+
+fn requireExactlyOneOf(modifiers: Set<Modifier>, vararg mutuallyExclusive: Modifier) {
+    var count = 0
+    for (modifier in mutuallyExclusive) {
+        if (modifiers.contains(modifier)) {
+            count += 1
+        }
+    }
+    checkArgument(count == 1, "modifiers %s must contain one of %s", modifiers, mutuallyExclusive)
+}
+
+fn characterLiteralWithoutSingleQuotes(c: Character) -> String {
+    // see https://docs.oracle.com/javase/specs/jls/se7/html/jls-3.html#jls-3.10.6
+    return when (c) {
+        '\b' -> "\\b"   // \u0008: backspace (BS)
+        '\t' -> "\\t"   // \u0009: horizontal tab (HT)
+        '\n' -> "\\n"   // \u000a: linefeed (LF)
+        '\f' -> "\\f"   // \u000c: form feed (FF)
+        '\r' -> "\\r"   // \u000d: carriage return (CR)
+        '"' -> "\""     // ": double quote (")
+        '\'' -> "\\'"   // ': single quote (')
+        '\\' -> "\\\\"  // \: backslash (\)
+        else -> if (Character.isISOControl(c)) String.format("\\u%04x", c.charValue() + 0) else Character.toString(c)
+    }
+}
+
+/** Returns the string literal representing {@code value}, including wrapping double quotes. */
+fn stringLiteralWithDoubleQuotes(value: String, indent: String) -> String {
+    val result = StringBuilder(value.length() + 2)
+    result.append("\"")
+    for (i in 0 until value.length()) {
+        val c = value.charAt(i)
+        // trivial case: single quote must not be escaped
+        if (c == '\'') {
+            result.append("'")
+            continue
+        }
+        // trivial case: double quotes must be escaped
+        if (c == '"') {
+            result.append("\\\"")
+            continue
+        }
+        // default case: just let character literal do its work
+        result.append(characterLiteralWithoutSingleQuotes(c))
+        // need to append indent after linefeed?
+        if (c == '\n' && i + 1 < value.length()) {
+            result.append("\"\n").append(indent).append(indent).append("+ \"")
+        }
+    }
+    result.append("\"")
+    return result.toString()
+}

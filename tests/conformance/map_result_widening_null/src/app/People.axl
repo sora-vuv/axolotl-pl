@@ -1,0 +1,75 @@
+package app
+
+import legacy.Queries
+import java.util.List
+import java.util.Map
+
+fn bad(keys: List<String>) -> Result<List<List<String>>, String> {
+    val names: List<List<String>> = keys |> mapResult { Queries.aliases(it) }
+    return Ok(names)
+}
+
+fn good(keys: List<String>) -> Result<List<List<String?>>, String> {
+    val names: List<List<String?>> = keys |> mapResult { Queries.aliases(it) }
+    return Ok(names)
+}
+
+fn wrongOrder(keys: List<String>) -> Result<List<Map<String?, String>>, String> {
+    val names: List<Map<String?, String>> = keys |> mapResult { Queries.reversed(it) }
+    return Ok(names)
+}
+
+fn reordered(keys: List<String>) -> Result<List<Map<String, String?>>, String> {
+    val names: List<Map<String, String?>> = keys |> mapResult { Queries.reversed(it) }
+    return Ok(names)
+}
+
+fn badInner(keys: List<String>) -> Result<List<List<String>>, String> {
+    val names: List<List<String>> = keys |> mapResult { Queries.inside(it) }
+    return Ok(names)
+}
+
+fn goodInner(keys: List<String>) -> Result<List<List<String?>>, String> {
+    val names: List<List<String?>> = keys |> mapResult { Queries.inside(it) }
+    return Ok(names)
+}
+
+fn badTable(keys: List<String>) -> Result<List<Map<String?, String>>, String> {
+    val names: List<Map<String?, String>> = keys |> mapResult { Queries.table(it) }
+    return Ok(names)
+}
+
+fn goodTable(keys: List<String>) -> Result<List<Map<String, String?>>, String> {
+    val names: List<Map<String, String?>> = keys |> mapResult { Queries.table(it) }
+    return Ok(names)
+}
+
+fn badWildcard(keys: List<String>) -> Result<List<List<String>>, String> {
+    val names: List<List<String>> = keys |> mapResult { Queries.extended(it) }
+    return Ok(names)
+}
+
+fn goodWildcard(keys: List<String>) -> Result<List<List<String?>>, String> {
+    val names: List<List<String?>> = keys |> mapResult { Queries.extended(it) }
+    return Ok(names)
+}
+
+fn badLegacy(keys: List<String>) -> Result<List<List<String>>, String> {
+    val names: List<List<String>> = keys |> mapResult { Queries.old(it) }
+    return Ok(names)
+}
+
+fn safeLegacy(keys: List<String>) -> Result<List<List<String?>>, String> {
+    val names: List<List<String?>> = keys |> mapResult { Queries.old(it) }
+    return Ok(names)
+}
+
+fn explicit(keys: List<String>) -> Result<List<List<String>>, String> {
+    val names: List<List<String>> = keys |> mapResult { Queries.known(it) }
+    return Ok(names)
+}
+
+fn viaT(keys: List<String>) -> Result<List<List<String>>, String> {
+    val names: List<List<String>> = keys |> mapResult { Queries.typed(it) }
+    return Ok(names)
+}

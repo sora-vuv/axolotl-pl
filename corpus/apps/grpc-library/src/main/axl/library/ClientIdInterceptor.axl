@@ -1,0 +1,37 @@
+package library
+
+import io.grpc.Context
+import io.grpc.Contexts
+import io.grpc.ForwardingServerCall
+import io.grpc.Metadata
+import io.grpc.ServerCall
+import io.grpc.ServerCallHandler
+import io.grpc.ServerInterceptor
+import io.grpc.Status
+
+/**
+ * Reads the caller's `x-client-id` header into the call's Context, refuses calls without one, and answers with an
+ * `x-served-by` header.
+ */
+class ClientIdInterceptor(private val serverName: String) : ServerInterceptor {
+
+    fn interceptCall<ReqT, RespT>(call: ServerCall<ReqT, RespT>, headers: Metadata, next: ServerCallHandler<ReqT, RespT>) -> ServerCall.Listener<ReqT> {
+        val client = headers.get(CLIENT_ID)
+        if (client == null || client.isBlank()) {
+            call.close(Status.UNAUTHENTICATED.withDescription("missing header x-client-id"), Metadata())
+            return ServerCall.Listener<ReqT>() {}
+        }
+        val context = Context.current().withValue(CLIENT, client)
+        return Contexts.interceptCall(context, ServedByCall(call, serverName), headers, next)
+    }
+}
+
+/** Adds `x-served-by` to the response headers. */
+class ServedByCall<ReqT, RespT>(private val call: ServerCall<ReqT, RespT>, private val serverName: String)
+    : ForwardingServerCall.SimpleForwardingServerCall<ReqT, RespT>(call) {
+
+    fn sendHeaders(headers: Metadata) {
+        headers.put(SERVED_BY, serverName)
+        super.sendHeaders(headers)
+    }
+}

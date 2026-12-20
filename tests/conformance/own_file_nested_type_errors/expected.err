@@ -1,0 +1,4 @@
+AXL001 app/Chains.axl:11:33: error: this `when` does not test `is Branch`; add a branch for each, or an `else ->` branch
+AXL001 app/Chains.axl:15:37: error: this `when` does not name `Kind.TWO`; add a branch for each, or an `else ->` branch
+AXL001 app/Chains.axl:19:55: error: `==` cannot be applied to `Chains.Chain` and `Chains.Leaf`: values of different types are never equal
+AXL001 app/Chains.axl:21:35: error: `Chain` has no parameter `label`; the value here goes to `name`

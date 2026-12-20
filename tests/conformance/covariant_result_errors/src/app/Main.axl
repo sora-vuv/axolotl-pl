@@ -1,0 +1,47 @@
+package app
+
+import java.util.List
+
+interface Shape {
+    fn outline() -> Shape
+    fn parts() -> Wrap<Shape>
+    fn size() -> Number
+    fn name() -> String?
+}
+
+interface Wrap<T> {
+    fn get() -> T
+}
+
+class Circle : Shape {
+    fn outline() -> Circle = this
+    fn parts() -> Round = Round()
+    fn size() -> Int = 1
+    fn name() -> String = "circle"
+}
+
+class Round : Wrap<Circle> {
+    fn get() -> Circle = Circle()
+}
+
+class Stranger {
+    fn outline() -> Stranger = this
+}
+
+class Odd : Shape {
+    fn outline() -> Stranger = Stranger()
+    fn parts() -> Round = Round()
+    fn size() -> Number = 1
+    fn name() -> String? = null
+}
+
+class Loose : Shape {
+    fn outline() -> Shape? = null
+    fn parts() -> Wrap<Shape> = Round()
+    fn size() -> Number = 1
+    fn name() -> String = "x"
+}
+
+fn main() {
+    println(Circle().outline())
+}

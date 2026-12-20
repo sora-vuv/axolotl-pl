@@ -1,0 +1,14 @@
+package app
+
+import java.io.StringReader
+
+fn read(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+private fn read() -> Int = StringReader("z").read()
+
+val reader: Rows.Reader<String> = Main::read
+
+fn main() {
+    println(Rows.first("a", reader))
+    attempt read() else e -> println("failed")
+}

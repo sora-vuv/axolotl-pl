@@ -1,0 +1,14 @@
+package app.use
+
+import app.Chains
+import java.util.List
+
+// The class of another package's file is imported, and its types are written after it.
+fn total(chain: Chains.Chain) -> Int = chain.steps.size() + chain.name.length()
+
+fn describe(n: Chains.Node) -> String = when (n) {
+    is Chains.Leaf -> "leaf " + n.value
+    is Chains.Branch -> "branch of " + describe(n.left) + " and " + describe(n.right)
+}
+
+fn all() -> List<Chains.Chain> = List.of(Chains.make(), Chains.Chain(List.of("x", "y"), "named"))

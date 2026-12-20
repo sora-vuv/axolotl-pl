@@ -1,0 +1,38 @@
+package bookshelf.web
+
+import bookshelf.domain.Author
+import bookshelf.domain.Book
+import bookshelf.domain.BookProblem.BookNotFound
+import bookshelf.domain.BookService
+import java.time.Clock
+import java.util.List
+import fn org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import fn org.mockito.BDDMockito.given
+import fn org.mockito.Mockito.verify
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
+import org.springframework.http.HttpStatus
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.assertj.MockMvcTester
+
+// The web layer alone, with the service replaced by a Mockito mock of the final class BookService.
+// @MockitoBean names its type on the class, so that the mock comes in through the constructor.
+@WebMvcTest(controllers = { BookController.class })
+@MockitoBean(types = { BookService.class, Clock.class })
+class BookControllerSliceTest @Autowired constructor(private val mvc: MockMvcTester, private val books: BookService) {
+
+    @Test
+    fn rendersTheBookTheServiceGives() {
+        val book = Book(7L, "T", "9780306406157", 2000, Author(1L, "A", null), List.of("x"))
+        given(books.get(7L)).willReturn(Ok(book))
+        assertThat(mvc.get().uri("/api/books/7")).hasStatusOk().bodyJson().extractingPath("$.title").isEqualTo("T")
+        verify(books).get(7L)
+    }
+
+    @Test
+    fn rendersAnErrAsProblemDetail() {
+        given(books.get(8L)).willReturn(Err(BookNotFound(8L)))
+        assertThat(mvc.get().uri("/api/books/8")).hasStatus(HttpStatus.NOT_FOUND)
+    }
+}

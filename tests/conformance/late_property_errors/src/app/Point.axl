@@ -1,0 +1,3 @@
+package app
+
+data class Point(late var x: String)

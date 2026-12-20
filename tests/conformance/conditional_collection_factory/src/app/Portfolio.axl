@@ -1,0 +1,45 @@
+package app
+
+import java.util.List
+import java.util.Set
+import java.util.Map
+import java.util.Collections
+import java.util.stream.Stream
+
+fn keys(show: Boolean, split: Boolean, a: Set<String>, b: Set<String>) -> Set<String> {
+    val selected = if (split) a else b
+    val chosen = if (show) selected else Set.of()
+    return chosen
+}
+
+fn costs(show: Boolean, split: Boolean, a: Map<String, Int>, b: Map<String, Int>) -> Map<String, Int> {
+    val selected = if (split) a else b
+    val chosen = if (show) selected else Map.of()
+    return chosen
+}
+
+fn rows(show: Boolean, split: Boolean, a: Stream<String>, b: Stream<String>) -> Stream<String> {
+    val selected = if (split) a else b
+    val chosen = if (show) selected else Stream.of()
+    return chosen
+}
+
+fn delayed(show: Boolean, split: Boolean, a: Stream<String>, b: Stream<String>) -> Stream<String> {
+    val selected = if (split) a else b
+    val chosen = if (show) selected else Stream.empty()
+    return chosen
+}
+
+fn names(show: Boolean, split: Boolean, a: List<String>, b: List<String>) -> List<String> {
+    val selected = if (split) a else b
+    val chosen = if (show) selected else Collections.emptyList()
+    return chosen
+}
+
+fn check() {
+    println(keys(true, true, Set.of("EU"), Set.of("UK")))
+    println(costs(true, false, Map.of("EU", 20), Map.of("UK", 10)))
+    println(rows(false, true, Stream.of("EU"), Stream.of("UK")).toList())
+    println(delayed(false, true, Stream.of("EU"), Stream.of("UK")).toList())
+    println(names(true, true, List.of("EU"), List.of("UK")))
+}

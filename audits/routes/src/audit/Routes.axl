@@ -1,0 +1,82 @@
+package audit
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.Comparator
+import java.util.List
+import java.util.Map
+import java.util.PriorityQueue
+import java.util.TreeMap
+
+data class Edge(val target: Int, val weight: Long)
+data class Visit(val node: Int, val distance: Long)
+data class Network(val nodes: Int, val edges: Map<Int, ArrayList<Edge>>)
+
+fn read(file: String) -> Result<Network, String> {
+    val lines = try attempt Files.readAllLines(Path.of(file)) else "cannot read graph"
+    if (lines.isEmpty()) { return Err("missing node count") }
+    val nodes = try attempt Integer.parseInt(lines.getFirst().trim()) else "invalid node count"
+    if (nodes < 1 || nodes > 1000) { return Err("node count out of range") }
+    val edges = TreeMap<Int, ArrayList<Edge>>()
+    var number = 1
+    for (line in lines.subList(1, lines.size())) {
+        number += 1
+        val fields = List.of(line.split(",", -1))
+        if (fields.size() != 3) { return Err("invalid edge at line " + number) }
+        val from = try attempt Integer.parseInt(fields.get(0).trim()) else "invalid edge at line " + number
+        val to = try attempt Integer.parseInt(fields.get(1).trim()) else "invalid edge at line " + number
+        val weight = try attempt Long.parseLong(fields.get(2).trim()) else "invalid edge at line " + number
+        if (from < 0 || from >= nodes || to < 0 || to >= nodes || weight < 0L || weight > 1000000000L) {
+            return Err("edge out of range at line " + number)
+        }
+        edges.computeIfAbsent(from, { key -> ArrayList<Edge>() }).add(Edge(to, weight))
+    }
+    return Ok(Network(nodes, edges))
+}
+
+fn distances(network: Network, source: Int) -> Map<Int, Long> {
+    val best = TreeMap<Int, Long>()
+    val order = Comparator.comparingLong({ visit: Visit -> visit.distance })
+    val pending = PriorityQueue<Visit>(order)
+    best.put(source, 0L)
+    pending.add(Visit(source, 0L))
+    while (!pending.isEmpty()) {
+        val current = pending.remove()
+        if (current.distance != (best.get(current.node) ?: Long.MAX_VALUE)) { continue }
+        val outgoing: List<Edge> = network.edges.get(current.node) ?: List.of()
+        for (edge in outgoing) {
+            val candidate = current.distance + edge.weight
+            if (candidate < (best.get(edge.target) ?: Long.MAX_VALUE)) {
+                best.put(edge.target, candidate)
+                pending.add(Visit(edge.target, candidate))
+            }
+        }
+    }
+    return best
+}
+
+fn report(file: String, start: String) -> Result<String, String> {
+    val network = try read(file)
+    val source = try attempt Integer.parseInt(start) else "invalid source"
+    if (source < 0 || source >= network.nodes) { return Err("source out of range") }
+    val best = distances(network, source)
+    val text = StringBuilder()
+    for (node in 0 until network.nodes) {
+        val distance = best.get(node)
+        text.append(node).append(",")
+        if (distance == null) { text.append("unreachable") } else { text.append(distance) }
+        text.append("\n")
+    }
+    return Ok(text.toString())
+}
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.size() != 2) {
+        println("usage: Routes <graph.csv> <source>")
+        return
+    }
+    val result = report(argv.get(0), argv.get(1))
+    if (result is Err) { println("error: " + result.error) } else { print(result.value) }
+}

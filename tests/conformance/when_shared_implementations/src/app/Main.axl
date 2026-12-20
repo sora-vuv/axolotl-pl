@@ -1,0 +1,23 @@
+package app
+
+interface Named
+sealed interface Item
+sealed interface Shape
+data class Circle(val radius: Int) : Shape, Named, Item
+data class Square(val side: Int) : Shape, Named, Item
+data class Text(val text: String) : Item
+
+fn measure(s: Shape) -> Int = when (s) {
+    is Circle -> s.radius
+    is Square -> s.side
+}
+fn choose() -> Shape = Square(5)
+fn selected() -> Int = when (choose()) {
+    is Circle -> 1
+    is Square -> 2
+}
+fn main() {
+    println(measure(Circle(3)))
+    println(measure(choose()))
+    println(selected())
+}

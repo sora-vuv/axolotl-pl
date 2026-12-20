@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:3:37: error: `c` of type `Chains.Chain` has no field `size`
+AXL100 app/Main.axl:5:28: error: wrong arguments for `Leaf`: expected (Int), got (Int, Int)

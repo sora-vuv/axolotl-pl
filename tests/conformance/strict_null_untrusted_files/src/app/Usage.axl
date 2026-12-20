@@ -1,0 +1,6 @@
+package app
+
+import cli.Spec
+
+// The errors about `cli` are spread over three files: the first of them says how to trust the package, once.
+fn usage(spec: Spec) -> String = spec.usage()

@@ -1,0 +1,3 @@
+package app
+
+fn size(s: String) -> Int = s.run { length() }

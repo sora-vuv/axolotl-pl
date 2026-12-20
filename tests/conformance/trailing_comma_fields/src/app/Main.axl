@@ -1,0 +1,29 @@
+package app
+
+// The parameters of a data class, a class or an enum may end with a comma, as Kotlin writes a list one per line.
+data class Order(
+    val id: String,
+    val total: Int,
+)
+
+class Counter(
+    val name: String,
+    private var count: Int,
+) {
+    fn next() -> Int {
+        count += 1
+        return count
+    }
+}
+
+enum Size(
+    val cm: Int,
+) {
+    SMALL(10), LARGE(30)
+}
+
+fn main() {
+    println(Order("a1", 3))
+    println(Counter("c", 0).next())
+    println(Size.LARGE.cm)
+}

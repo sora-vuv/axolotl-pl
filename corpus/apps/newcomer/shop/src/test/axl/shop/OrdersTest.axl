@@ -1,0 +1,57 @@
+package shop
+
+import java.util.List
+import org.junit.jupiter.api.Test
+import fn org.assertj.core.api.Assertions.assertThat
+
+class OrdersTest {
+    val apple = Item("apple", Category.FOOD, 100L, 3)
+    val book = Item("book", Category.BOOKS, 1500L, 1)
+
+    @Test
+    fn computesTotals() {
+        val order = Order("o1", List.of(apple, book), Status.NEW, null)
+        assertThat(subtotal(order)).isEqualTo(1800L)
+        assertThat(Orders.tax(order)).isEqualTo(21L)
+        assertThat(Orders.total(order)).isEqualTo(1821L)
+    }
+
+    @Test
+    fn amountDueDependsOnPayment() {
+        val order = Order("o2", List.of(book), Status.PAID, Voucher("V1", 1000L))
+        assertThat(Orders.amountDue(order)).isEqualTo(Ok(500L))
+        val cancelled = Order("o3", List.of(book), Status.CANCELLED, null)
+        assertThat(Orders.amountDue(cancelled).isErr()).isTrue()
+        val poor = Order("o4", List.of(book), Status.NEW, Cash(10L))
+        assertThat(Orders.amountDue(poor)).isEqualTo(Err("not enough cash for o4"))
+    }
+
+    @Test
+    fn describesPayments() {
+        assertThat(Orders.describe(Card("4242"))).isEqualTo("card ending 4242")
+        assertThat(Orders.describe(null)).isEqualTo("unpaid")
+    }
+
+    @Test
+    fn aggregates() {
+        val orders = List.of(
+            Order("a", List.of(apple), Status.NEW, null),
+            Order("b", List.of(book, apple), Status.PAID, null),
+            Order("c", List.of(book), Status.NEW, null))
+        assertThat(Orders.countByStatus(orders)).containsEntry(Status.NEW, 2).containsEntry(Status.PAID, 1)
+        assertThat(Orders.topItems(orders, 1)).containsExactly("book")
+    }
+
+    @Test
+    fn labelsAndJava() {
+        assertThat(Orders.label(Status.SHIPPED)).isEqualTo("shipped")
+        assertThat(Receipt.due(Order("x", List.of(book), Status.CANCELLED, null))).startsWith("cannot pay")
+        assertThat(Receipt.due(Order("y", List.of(book), Status.NEW, null))).isEqualTo("due 1500")
+    }
+
+    @Test
+    fn javaReceipt() {
+        val text = Receipt.print(Receipt.sample())
+        assertThat(text).contains("pen x2: 300").contains("Paid by unpaid")
+    }
+}

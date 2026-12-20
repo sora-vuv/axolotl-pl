@@ -1,0 +1,17 @@
+package app
+
+import java.util.Comparator
+import java.util.function.Function
+import java.util.function.Predicate
+
+fn main() {
+    val callback = CallbackApi.objectNullable()
+    println(CallbackApi.nullable(callback))
+    println(CallbackApi.subtype(CallbackApi.iterableNullable()))
+    println(CallbackApi.identityNested(Function.identity()).getFirst() == null)
+    val identity: Function<String?,String?> = Function.identity()
+    println(CallbackApi.nullableResult(identity) ?: "identity")
+    println(CallbackApi.comparator(Comparator.nullsFirst(Comparator.naturalOrder())))
+    println(CallbackApi.predicate(Predicate.isEqual("x")))
+    println(CallbackApi.variable(CallbackApi.nullableCallback("spread")!!))
+}

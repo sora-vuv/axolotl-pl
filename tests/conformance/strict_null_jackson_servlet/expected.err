@@ -1,0 +1,9 @@
+AXL104 app/Legacy.axl:8:51: error: the result of `get("title")` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:27:49: error: the result of `get("title")` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:29:45: error: the result of `stringValue()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:31:67: error: the result of `readValue()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:33:69: error: the result of `readTree()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:35:60: error: the result of `getHeader("X-Request-Id")` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:37:63: error: the result of `getParameter("page")` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:39:59: error: the result of `getQueryString()` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:41:81: error: the result of `getSession(false)` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`

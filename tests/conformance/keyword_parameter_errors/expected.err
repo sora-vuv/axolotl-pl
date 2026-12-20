@@ -1,0 +1,5 @@
+AXL001 app/Backoff.axl:4:20: error: `attempt` is an Axolotl keyword; to use it as a name, put it in backticks: `attempt`: Int
+AXL001 app/Field.axl:3:40: error: `is` is an Axolotl keyword; to use it as a name, put it in backticks: val `is`
+AXL001 app/Local.axl:4:9: error: `attempt` is an Axolotl keyword; to use it as a name, put it in backticks: val `attempt`
+AXL001 app/Pick.axl:3:21: error: `when` is an Axolotl keyword; to use it as a name, put it in backticks: `when`: Int
+AXL001 app/Reserved.axl:3:9: error: `if` is a keyword and cannot be a name; choose another name

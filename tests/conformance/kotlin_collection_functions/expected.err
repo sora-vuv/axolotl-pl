@@ -1,0 +1,7 @@
+AXL100 app/Main.axl:8:44: error: `xs` of type `List<String>` has no method `joinToString(String)`; write `String.join(", ", xs)`, after `xs |> map { it.toString() }` for elements that are not strings
+AXL100 app/Main.axl:10:45: error: `lines` of type `List<Line>` has no method `sumOf({ ... })`; sum with a stream: `xs.stream().mapToLong({ it.amount }).sum()`
+AXL100 app/Main.axl:12:43: error: `xs` of type `List<String>` has no method `isNotEmpty()`; write `!xs.isEmpty()`
+AXL100 app/Main.axl:14:46: error: `lines` of type `List<Line>` has no method `any({ ... })`; end a pipe with `anyMatch`: `xs |> anyMatch { ... }`
+AXL100 app/Main.axl:16:48: error: `lines` of type `List<Line>` has no method `first({ ... })`; write `getFirst()`, or for the first element that matches, `xs |> filter { ... } |> first`
+AXL100 app/Main.axl:18:30: error: the two sides of `?:` have different types
+AXL100 app/Main.axl:18:33: error: the value of type `String` has no method `let({ ... })`; keep the value in a `val` instead, and check one that may be null with `if (v != null) { ... }`

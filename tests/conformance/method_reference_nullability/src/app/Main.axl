@@ -1,0 +1,43 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.function.Function
+import java.util.function.Supplier
+import java.util.function.ToIntFunction
+import java.util.function.ToIntBiFunction
+
+class Holder<T>(val values: List<T>) {
+    fn read() -> List<T> = values
+}
+
+fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+fn identity<T>(value: T) -> T = value
+fn polymorphic<U>() -> Function<U, U> = Main::identity
+fn count<T>(values: List<T>) -> Int = values.size()
+fn countArgs(vararg values: String?) -> Int = values.size()
+fn fresh() -> Supplier<List<String?>> = ArrayList::new
+fn empty() -> Supplier<List<List<String?>>> = Collections::emptyList
+fn mapped() -> Function<String, List<String?>> = Collections::singletonList
+fn viaFactory() -> Supplier<List<String?>> = { -> from(Collections::emptyList) }
+fn read(holder: Holder<String?>) -> Supplier<List<String?>> = holder::read
+fn readUnbound() -> Function<Holder<String?>, List<String?>> = Holder::read
+fn countNullable() -> ToIntFunction<List<String?>> = Main::count
+fn countNullableArgs() -> ToIntBiFunction<String?, String?> = Main::countArgs
+
+fn main() {
+    val values = fresh().get()!!
+    values.add(null)
+    values.add("kept")
+    val holder = Holder<String?>(values)
+    println(read(holder).get()!!.size())
+    println(readUnbound().apply(holder)!!.size())
+    println(countNullable().applyAsInt(values))
+    println(countNullableArgs().applyAsInt(null, "text"))
+    println(empty().get()!!.size())
+    println(mapped().apply("text")!!.getFirst()?.length() ?: 0)
+    println(viaFactory().get()!!.size())
+    val echo: Function<String?, String?> = polymorphic()
+    println(echo.apply(null) ?: "absent")
+}

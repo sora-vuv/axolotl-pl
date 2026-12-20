@@ -1,0 +1,100 @@
+package library
+
+import io.grpc.Context
+import io.grpc.Status
+import io.grpc.stub.StreamObserver
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import library.proto.AddBooksSummary
+import library.proto.Book
+import library.proto.GetBookRequest
+import library.proto.LibraryGrpc
+import library.proto.ListBooksRequest
+import library.proto.LoanRequest
+import library.proto.LoanEvent
+import library.proto.PingReply
+import library.proto.PingRequest
+
+/** The Library service: one method of each kind, plus Ping for retries and deadlines. */
+class LibraryService(private val store: BookStore) : LibraryGrpc.LibraryImplBase() {
+    private val pings = ConcurrentHashMap<String, AtomicInteger>()
+
+    fn getBook(request: GetBookRequest, responseObserver: StreamObserver<Book>) {
+        val found: Book? = when (request.getKeyCase()) {
+            GetBookRequest.KeyCase.ID -> store.find(request.getId())
+            GetBookRequest.KeyCase.ISBN -> store.findByIsbn(request.getIsbn())
+            GetBookRequest.KeyCase.KEY_NOT_SET -> null
+        }
+        if (request.getKeyCase() == GetBookRequest.KeyCase.KEY_NOT_SET) {
+            responseObserver.onError(Status.INVALID_ARGUMENT.withDescription("give an id or an isbn").asRuntimeException())
+            return
+        }
+        if (found == null) {
+            responseObserver.onError(Status.NOT_FOUND.withDescription("no book " + describe(request)).asRuntimeException())
+            return
+        }
+        responseObserver.onNext(found)
+        responseObserver.onCompleted()
+    }
+
+    fn listBooks(request: ListBooksRequest, responseObserver: StreamObserver<Book>) {
+        val limit = if (request.hasLimit()) request.getLimit() else Integer.MAX_VALUE
+        var sent = 0
+        for (book in store.list(request.getGenre())) {
+            if (sent >= limit) {
+                break
+            }
+            if (request.getDelayMillis() > 0) {
+                pause(request.getDelayMillis())
+            }
+            if (Context.current().isCancelled()) {
+                return
+            }
+            responseObserver.onNext(book)
+            sent += 1
+        }
+        responseObserver.onCompleted()
+    }
+
+    fn addBooks(responseObserver: StreamObserver<AddBooksSummary>) -> StreamObserver<Book> =
+        AddBooksObserver(store, responseObserver)
+
+    fn loans(responseObserver: StreamObserver<LoanEvent>) -> StreamObserver<LoanRequest> =
+        LoansObserver(store, responseObserver)
+
+    fn ping(request: PingRequest, responseObserver: StreamObserver<PingReply>) {
+        val count = pings.computeIfAbsent(request.getToken(), { token -> AtomicInteger() }).incrementAndGet()
+        if (count <= request.getFailFirst()) {
+            responseObserver.onError(Status.UNAVAILABLE.withDescription("attempt " + count + " fails").asRuntimeException())
+            return
+        }
+        val reply = PingReply.newBuilder().setAttempt(count).setClient(CLIENT.get() ?: "")
+        val deadline = Context.current().getDeadline()
+        if (deadline != null) {
+            reply.setDeadlineMillis(deadline.timeRemaining(TimeUnit.MILLISECONDS))
+        }
+        if (request.getDelayMillis() > 0) {
+            pause(request.getDelayMillis())
+        }
+        if (Context.current().isCancelled()) {
+            // The caller gave up (deadline or cancel); it no longer reads an answer.
+            responseObserver.onError(Status.CANCELLED.withDescription("caller gave up").asRuntimeException())
+            return
+        }
+        responseObserver.onNext(reply.build())
+        responseObserver.onCompleted()
+    }
+}
+
+private fn describe(request: GetBookRequest) -> String =
+    if (request.hasId()) "with id " + request.getId() else "with isbn " + request.getIsbn()
+
+/** Waits up to `millis`, in steps, and stops early when the call is cancelled or its deadline passes. */
+private fn pause(millis: Int) {
+    var waited = 0
+    while (waited < millis && !Context.current().isCancelled()) {
+        attempt Thread.sleep(10L) else e -> return
+        waited += 10
+    }
+}

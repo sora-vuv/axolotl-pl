@@ -1,0 +1,5 @@
+package app
+
+class Valued {
+    late var spec: String = "a"
+}

@@ -1,0 +1,3 @@
+AXL100 app/Main.axl:19:60: error: `name` of another `Service` may be read through a framework's proxy, which has its own fields; call `other.name()` instead (`Service` is open because of `@Proxied` in `allOpen`)
+AXL100 app/Main.axl:22:47: error: `spec` is a late property of `Ledger`, which only the code of `Ledger` reads, so that a read before it is set fails with its name; read it through a method of `Ledger`
+AXL100 app/Main.axl:29:50: error: `name` of `Service` is read through a framework's proxy, which has its own fields; read it through a method of `Service` (`Service` is open because of `@Proxied` in `allOpen`)

@@ -1,0 +1,27 @@
+package app
+
+data class Box<T>(val value: T)
+
+fn greet(name: String?) -> String = "Hello, " + (name ?: "stranger")
+
+fn shown(name: String?) -> String = "name=" + String.valueOf(name)
+
+// A value of a type parameter is shown as it is, also when the type argument has `?`.
+fn describe<T>(box: Box<T>) -> String = "Box(" + box.value() + ")"
+
+fn checked(name: String?) -> String {
+    if (name == null) {
+        return "none"
+    }
+    return "got " + name
+}
+
+fn main() {
+    println(greet(null))
+    println(greet("Ann"))
+    println(shown(null))
+    println(describe(Box<String?>(null)))
+    println(checked(null) + " " + checked("x"))
+    val missing: String? = null
+    println(missing)
+}

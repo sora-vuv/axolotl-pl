@@ -1,0 +1,7 @@
+package app
+
+import java.io.StringReader
+
+fn read(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+fn fromDefault(input: StringReader, row: Int) -> String = Character.toString(input.read())

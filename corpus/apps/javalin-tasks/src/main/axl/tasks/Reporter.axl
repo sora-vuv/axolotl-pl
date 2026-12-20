@@ -1,0 +1,44 @@
+package tasks
+
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.List
+import java.util.Map
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.TimeUnit
+
+/** The answer of GET /report. */
+data class Report(
+    val counts: Map<String, Long>,
+    val total: Long,
+    val topTags: List<String>,
+    val summaries: Int,
+    val health: String,
+    val millis: Long
+)
+
+/** Builds a report from three sources at once: two queries and a call of the service itself. */
+class Reporter(private val store: TaskStore, private val dao: TaskDao, private val http: HttpClient, private val executor: ExecutorService) {
+
+    fn report(baseUrl: String) -> CompletableFuture<Report> {
+        val started = System.nanoTime()
+        val counts = CompletableFuture.supplyAsync({ -> store.countByState() }, executor)
+        val tags = CompletableFuture.supplyAsync({ -> dao.topTags(3) }, executor)
+        val summaries = CompletableFuture.supplyAsync({ -> dao.summaries().size() }, executor)
+        val request = HttpRequest.newBuilder(URI.create(baseUrl + "/health")).timeout(Duration.ofSeconds(2L)).build()
+        val health = http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+            .thenApply({ r -> r.statusCode() + " " + r.body() })
+            .exceptionally({ e -> "unreachable: " + (e.getMessage() ?: e.toString()) })
+        return counts
+            .thenCombine(tags, { c, t -> Report(c, total(c), t, 0, "", 0L) })
+            .thenCombine(summaries, { r, n -> Report(r.counts, r.total, r.topTags, n, "", 0L) })
+            .thenCombine(health, { r, h -> Report(r.counts(), r.total(), r.topTags(), r.summaries(), h, (System.nanoTime() - started) / 1000000L) })
+            .orTimeout(5L, TimeUnit.SECONDS)
+    }
+}
+
+fn total(counts: Map<String, Long>) -> Long = counts.values().stream().mapToLong(Long::longValue).sum()

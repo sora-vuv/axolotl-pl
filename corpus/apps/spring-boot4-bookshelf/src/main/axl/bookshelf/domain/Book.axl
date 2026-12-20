@@ -1,0 +1,5 @@
+package bookshelf.domain
+
+import java.util.List
+
+data class Book(val id: Long, val title: String, val isbn: String, val year: Int, val author: Author, val tags: List<String>)

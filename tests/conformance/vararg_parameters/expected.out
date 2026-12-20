@@ -1,0 +1,32 @@
+a-b-c
+
+6
+[x, y]
+2
+[1, null, 3] [2, null]
+one a, many 2, many 0
+list of 2, values 1, values 2
+p+q
+9
+2
+2
+[a, b, c]
+[p, q]
+[x, y, z]
+> HI THERE> HI THERE
+HIGH:2
+p,q
+p-q 6
+2
+a-b
+c-d
+6
+[[a], [b]]
+[[x], [y], [z]]
+[p, q]
+1
+j/kj/k
+[4, 3] words
+parameter parts[1] of Strings.join must not be null
+parameter names[1] of the Tags constructor must not be null
+[] 0 0

@@ -1,0 +1,57 @@
+package org.axl.compiler.check
+
+import java.util.ArrayList
+import java.util.List
+import org.axl.compiler.ast.Expr
+import org.axl.compiler.ast.Stmt
+import org.axl.compiler.ast.Stmt.Return
+
+/* How the arms of a `when` read in the places where it stands for the value of a function. */
+
+/** The arm's statements with its value, the last expression, returned: `return when (x) {...}`. */
+fn returning(arm: Expr.Arm) -> List<Stmt> {
+    val statements = ArrayList<Stmt>(arm.body)
+    if (statements.isEmpty()) {
+        return statements
+    }
+    val last = statements.getLast()
+    if (last is Stmt.ExprStmt && last.expr !is Expr.Throw) {
+        statements.set(statements.size() - 1, Return(last.pos, last.expr))
+    }
+    return statements
+}
+
+/**
+ * The values of an `if` statement that ends a branch of a `when` that gives a value, `if (c) { ...; a } else { b }`: the
+ * statements `a` and `b`, which the branch gives in Java with `yield` or `return`. Null when a branch of the `if` ends
+ * otherwise, when it has no `else` or when all of them throw.
+ */
+fn ifValues(stmt: Stmt) -> List<Stmt.ExprStmt>? {
+    if (stmt !is Stmt.If) {
+        return null
+    }
+    val elseBranch = stmt.elseBranch
+    if (elseBranch == null) {
+        return null
+    }
+    val values = ArrayList<Stmt.ExprStmt>()
+    val then = blockValues(stmt.then.statements)
+    val otherwise = if (elseBranch is Stmt.Block) blockValues(elseBranch.statements) else ifValues(elseBranch)
+    if (then == null || otherwise == null) {
+        return null
+    }
+    values.addAll(then)
+    values.addAll(otherwise)
+    return if (values.isEmpty()) null else values
+}
+
+private fn blockValues(body: List<Stmt>) -> List<Stmt.ExprStmt>? {
+    if (body.isEmpty()) {
+        return null
+    }
+    val last = body.getLast()
+    if (last is Stmt.ExprStmt) {
+        return if (last.expr is Expr.Throw) List.of() else List.of(last)
+    }
+    return ifValues(last)
+}

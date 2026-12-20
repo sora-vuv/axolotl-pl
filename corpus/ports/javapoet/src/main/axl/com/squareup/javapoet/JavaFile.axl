@@ -1,0 +1,313 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStreamWriter
+import java.io.UncheckedIOException
+import java.io.Writer
+import java.net.URI
+import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Collections
+import java.util.LinkedHashSet
+import java.util.Map
+import java.util.Set
+import java.util.TreeSet
+import javax.annotation.processing.Filer
+import javax.tools.JavaFileObject
+import javax.tools.SimpleJavaFileObject
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkNotNull
+import fn com.squareup.javapoet.Util.immutableSet
+
+fn builder(packageName: String, typeSpec: TypeSpec) -> Builder {
+    checkNotNull(packageName, "packageName == null")
+    checkNotNull(typeSpec, "typeSpec == null")
+    return Builder(packageName, typeSpec)
+}
+
+private fn fillAlwaysQualifiedNames(spec: TypeSpec, alwaysQualifiedNames: Set<String>) {
+    alwaysQualifiedNames.addAll(spec.alwaysQualifiedNames)
+    for (nested in spec.typeSpecs) {
+        fillAlwaysQualifiedNames(nested, alwaysQualifiedNames)
+    }
+}
+
+/** A Java file containing a single top level class. */
+class JavaFile private constructor(
+    val fileComment: CodeBlock,
+    val packageName: String,
+    val typeSpec: TypeSpec,
+    val skipJavaLangImports: Boolean,
+    private val staticImports: Set<String>,
+    private val alwaysQualify: Set<String>,
+    private val indent: String
+) {
+    /** Writes this to {@code out}. */
+    @Throws(IOException.class)
+    fn writeTo(out: Appendable) {
+        attempt emitTo(out) else e: UncheckedIOException -> throw e.getCause()!!
+    }
+
+    private fn emitTo(out: Appendable) {
+        // First pass: emit the entire class, just to collect the types we'll need to import.
+        val importsCollector = CodeWriter(Writer.nullWriter(), indent, staticImports, alwaysQualify)
+        emit(importsCollector)
+        val suggestedImports = importsCollector.suggestedImports()
+
+        // Second pass: write the code, taking advantage of the imports.
+        val codeWriter = CodeWriter(out, indent, suggestedImports, staticImports, alwaysQualify)
+        emit(codeWriter)
+    }
+
+    /** Writes this to {@code directory} as UTF-8 using the standard directory structure. */
+    @Throws(IOException.class)
+    fn writeTo(directory: Path) {
+        writeToPath(directory)
+    }
+
+    /**
+     * Writes this to {@code directory} with the provided {@code charset} using the standard directory
+     * structure.
+     */
+    @Throws(IOException.class)
+    fn writeTo(directory: Path, charset: Charset) {
+        writeToPath(directory, charset)
+    }
+
+    /**
+     * Writes this to {@code directory} as UTF-8 using the standard directory structure.
+     * Returns the {@link Path} instance to which source is actually written.
+     */
+    @Throws(IOException.class)
+    fn writeToPath(directory: Path) -> Path = writeToPath(directory, StandardCharsets.UTF_8)
+
+    /**
+     * Writes this to {@code directory} with the provided {@code charset} using the standard directory
+     * structure.
+     * Returns the {@link Path} instance to which source is actually written.
+     */
+    @Throws(IOException.class)
+    fn writeToPath(directory: Path, charset: Charset) -> Path {
+        checkArgument(Files.notExists(directory) || Files.isDirectory(directory),
+            "path %s exists but is not a directory.", directory)
+        var outputDirectory = directory
+        if (!packageName.isEmpty()) {
+            for (packageComponent in packageName.split("\\.")) {
+                outputDirectory = outputDirectory.resolve(packageComponent)
+            }
+            Files.createDirectories(outputDirectory)
+        }
+
+        val outputPath = outputDirectory.resolve(typeSpec.name!! + ".java")
+        use (val writer = OutputStreamWriter(Files.newOutputStream(outputPath), charset)) {
+            writeTo(writer)
+        }
+
+        return outputPath
+    }
+
+    /** Writes this to {@code directory} as UTF-8 using the standard directory structure. */
+    @Throws(IOException.class)
+    fn writeTo(directory: File) {
+        writeTo(directory.toPath())
+    }
+
+    /**
+     * Writes this to {@code directory} as UTF-8 using the standard directory structure.
+     * Returns the {@link File} instance to which source is actually written.
+     */
+    @Throws(IOException.class)
+    fn writeToFile(directory: File) -> File {
+        val outputPath = writeToPath(directory.toPath())
+        return outputPath.toFile()
+    }
+
+    /** Writes this to {@code filer}. */
+    @Throws(IOException.class)
+    fn writeTo(filer: Filer) {
+        val fileName = if (packageName.isEmpty()) typeSpec.name!! else packageName + "." + typeSpec.name!!
+        val originatingElements = typeSpec.originatingElements
+        val filerSourceFile = filer.createSourceFile(fileName, *originatingElements)!!
+        use (val writer = filerSourceFile.openWriter()!!) {
+            writeTo(writer)
+        } else e: IOException -> throw discard(filerSourceFile, e)
+    }
+
+    private fn emit(codeWriter: CodeWriter) {
+        codeWriter.pushPackage(packageName)
+
+        if (!fileComment.isEmpty()) {
+            codeWriter.emitComment(fileComment)
+        }
+
+        if (!packageName.isEmpty()) {
+            codeWriter.emit("package $L;\n", packageName)
+            codeWriter.emit("\n")
+        }
+
+        if (!staticImports.isEmpty()) {
+            for (signature in staticImports) {
+                codeWriter.emit("import static $L;\n", signature)
+            }
+            codeWriter.emit("\n")
+        }
+
+        var importedTypesCount = 0
+        for (className in TreeSet<ClassName>(codeWriter.importedTypes().values())) {
+            // TODO what about nested types like java.util.Map.Entry?
+            if (skipJavaLangImports
+                && className.packageName() == "java.lang"
+                && !alwaysQualify.contains(className.simpleName())) {
+                continue
+            }
+            codeWriter.emit("import $L;\n", className.withoutAnnotations())
+            importedTypesCount += 1
+        }
+
+        if (importedTypesCount > 0) {
+            codeWriter.emit("\n")
+        }
+
+        typeSpec.emit(codeWriter, null, Collections.emptySet())
+
+        codeWriter.popPackage()
+    }
+
+    fn equals(o: Object?) -> Boolean {
+        if (this === o) {
+            return true
+        }
+        if (o == null) {
+            return false
+        }
+        if (getClass() != o.getClass()) {
+            return false
+        }
+        return toString() == o.toString()
+    }
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val result = StringBuilder()
+        emitTo(result)
+        return result.toString()
+    }
+
+    fn toJavaFileObject() -> JavaFileObject {
+        val path = if (packageName.isEmpty()) typeSpec.name!! else packageName.replace('.', '/') + "/" + typeSpec.name!!
+        val uri = URI.create(path + JavaFileObject.Kind.SOURCE.extension!!)
+        return SourceFile(uri, this)
+    }
+
+    fn toBuilder() -> Builder {
+        val builder = Builder(packageName, typeSpec)
+        if (!fileComment.isEmpty()) {
+            builder.addFileComment("$L", fileComment)
+        }
+        builder.skipJavaLangImports(skipJavaLangImports)
+        builder.indent(indent)
+        return builder
+    }
+}
+
+/** Deletes a file that could not be written completely, and gives back the exception to throw. */
+private fn discard(file: JavaFileObject, e: IOException) -> IOException {
+    attempt file.delete() else ignored -> ignore(ignored)
+    return e
+}
+
+@SuppressWarnings("UnusedVariable")
+private fn ignore(e: Exception) {
+}
+
+/** The source of a [JavaFile], as the compiler API reads it. */
+class SourceFile(private val uri: URI, private val file: JavaFile) : SimpleJavaFileObject(uri, JavaFileObject.Kind.SOURCE) {
+    private val lastModified: Long = System.currentTimeMillis()
+
+    fn getCharContent(ignoreEncodingErrors: Boolean) -> CharSequence = file.toString()
+
+    fn openInputStream() -> InputStream =
+        ByteArrayInputStream(getCharContent(true).toString().getBytes(StandardCharsets.UTF_8))
+
+    fn getLastModified() -> Long = lastModified
+}
+
+class Builder(private val packageName: String, private val typeSpec: TypeSpec) {
+    private val comment = CodeBlock.builder()
+    private var skipJavaLangImports: Boolean = false
+    private var indent: String = "  "
+
+    val staticImports: Set<String> = TreeSet<String>()
+
+    fn addFileComment(format: String, vararg args: Object?) -> Builder {
+        comment.add(format, *args)
+        return this
+    }
+
+    fn addStaticImport(constant: Enum<*>) -> Builder =
+        addStaticImport(ClassName.get(constant.getDeclaringClass()), constant.name())
+
+    fn addStaticImport(clazz: Class<*>, vararg names: String) -> Builder =
+        addStaticImport(ClassName.get(clazz), *names)
+
+    fn addStaticImport(className: ClassName, vararg names: String) -> Builder {
+        checkArgument(names.size() > 0, "names array is empty")
+        for (name in names) {
+            checkArgument(name != null, "null entry in names array: %s", *names)
+            staticImports.add(className.canonicalName() + "." + name)
+        }
+        return this
+    }
+
+    /**
+     * Call this to omit imports for classes in {@code java.lang}, such as {@code java.lang.String}.
+     *
+     * <p>By default, JavaPoet explicitly imports types in {@code java.lang} to defend against
+     * naming conflicts. Suppose an (ill-advised) class is named {@code com.example.String}. When
+     * {@code java.lang} imports are skipped, generated code in {@code com.example} that references
+     * {@code java.lang.String} will get {@code com.example.String} instead.
+     */
+    fn skipJavaLangImports(skipJavaLangImports: Boolean) -> Builder {
+        this.skipJavaLangImports = skipJavaLangImports
+        return this
+    }
+
+    fn indent(indent: String) -> Builder {
+        this.indent = indent
+        return this
+    }
+
+    fn build() -> JavaFile {
+        val alwaysQualifiedNames = LinkedHashSet<String>()
+        fillAlwaysQualifiedNames(typeSpec, alwaysQualifiedNames)
+        return JavaFile(
+            comment.build(),
+            packageName,
+            typeSpec,
+            skipJavaLangImports,
+            immutableSet(staticImports),
+            immutableSet(alwaysQualifiedNames),
+            indent)
+    }
+}

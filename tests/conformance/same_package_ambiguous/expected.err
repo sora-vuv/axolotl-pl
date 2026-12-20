@@ -1,0 +1,2 @@
+AXL010 app/Both.axl:3:14: error: `Item` is declared in app/Orders.axl and app/Stock.axl; import the one meant: `import app.Orders.Item`
+AXL010 app/Main.axl:5:13: error: `Item` is declared in app/Orders.axl and app/Stock.axl; import the one meant: `import app.Orders.Item`

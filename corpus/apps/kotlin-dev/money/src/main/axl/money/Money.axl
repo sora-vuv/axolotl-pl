@@ -1,0 +1,140 @@
+package money
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.NumberFormat
+import java.util.ArrayList
+import java.util.Currency
+import java.util.List
+import java.util.Locale
+import java.util.regex.Pattern
+
+/**
+ * An amount of money in one currency, kept as a whole number of minor units (cents for EUR).
+ * Values are immutable; arithmetic that can fail returns a Result.
+ */
+data class Money(val minor: Long, val currency: Currency) : Comparable<Money> {
+
+    /** The amount as a decimal at the scale of the currency: 12.50 for 1250 cents of EUR. */
+    fn amount() -> BigDecimal = BigDecimal.valueOf(minor, digits(currency))
+
+    fn code() -> String = currency.getCurrencyCode()
+
+    fn isZero() -> Boolean = minor == 0L
+
+    fn isNegative() -> Boolean = minor < 0L
+
+    fn plus(other: Money) -> Result<Money, MoneyError> {
+        if (currency != other.currency) {
+            return Err(CurrencyMismatch(code(), other.code()))
+        }
+        val sum = try (attempt Math.addExact(minor, other.minor) else Overflow())
+        return Ok(Money(sum, currency))
+    }
+
+    fn minus(other: Money) -> Result<Money, MoneyError> = plus(other.negate())
+
+    fn negate() -> Money = Money(-minor, currency)
+
+    /** Multiplies by a factor and rounds half to even, as banks do. */
+    fn times(factor: BigDecimal) -> Money {
+        val scaled = amount().multiply(factor).setScale(digits(currency), RoundingMode.HALF_EVEN)
+        return Money(scaled.unscaledValue().longValueExact(), currency)
+    }
+
+    /**
+     * Splits into parts that differ by at most one minor unit and add up to this amount:
+     * 10.00 EUR in 3 parts is 3.34, 3.33, 3.33.
+     */
+    fn split(parts: Int) -> List<Money> {
+        if (parts < 1) {
+            throw IllegalArgumentException("parts must be at least 1: " + parts)
+        }
+        val base = minor / parts
+        val rest = minor % parts
+        val result = ArrayList<Money>()
+        for (i in 0 until parts) {
+            val extra = if (i < Math.abs(rest)) Long.signum(rest) else 0L
+            result.add(Money(base + extra, currency))
+        }
+        return List.copyOf(result)
+    }
+
+    /** The canonical text, which parse reads back: "12.50 EUR". */
+    fn format() -> String = amount().toPlainString() + " " + code()
+
+    /** The amount as the locale writes money: "12,50 EUR" or "EUR 12.50" depending on the locale. */
+    fn format(locale: Locale) -> String {
+        val formatter = NumberFormat.getCurrencyInstance(locale)
+        formatter.setCurrency(currency)
+        return formatter.format(amount())
+    }
+
+    fn compareTo(other: Money) -> Int {
+        if (currency != other.currency) {
+            throw IllegalArgumentException("cannot compare " + code() + " with " + other.code())
+        }
+        return Long.compare(minor, other.minor)
+    }
+
+    @Override
+    fn toString() -> String = format()
+}
+
+private val PATTERN = Pattern.compile("^\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*([A-Za-z]{3})\\s*$")
+
+private fn digits(currency: Currency) -> Int = Math.max(currency.getDefaultFractionDigits(), 0)
+
+/** Finds the currency of an ISO 4217 code such as "EUR". */
+fn currencyOf(code: String) -> Result<Currency, MoneyError> =
+    attempt Currency.getInstance(code.toUpperCase(Locale.ROOT)) else UnknownCurrency(code)
+
+/** Zero of a currency. */
+fn zero(currency: Currency) -> Money = Money(0L, currency)
+
+/** Money from a decimal amount such as "12.50" and a currency code. */
+fn of(amount: String, code: String) -> Result<Money, MoneyError> {
+    val currency = try currencyOf(code)
+    val value = try (attempt BigDecimal(amount) else BadFormat(amount))
+    val scale = digits(currency)
+    if (value.stripTrailingZeros().scale() > scale) {
+        return Err(TooManyDecimals(amount, currency.getCurrencyCode(), scale))
+    }
+    val minor = try (attempt value.setScale(scale).unscaledValue().longValueExact() else Overflow())
+    return Ok(Money(minor, currency))
+}
+
+/** Reads "12.50 EUR", "-3 USD" or "100 JPY". */
+fn parse(text: String) -> Result<Money, MoneyError> {
+    val m = PATTERN.matcher(text)
+    if (!m.matches()) {
+        return Err(BadFormat(text))
+    }
+    val amount = m.group(1)
+    val code = m.group(2)
+    if (amount == null || code == null) {
+        return Err(BadFormat(text))
+    }
+    return of(amount, code)
+}
+
+/** For Java callers that prefer exceptions: parses or throws IllegalArgumentException. */
+fn parseOrThrow(text: String) -> Money {
+    val r = parse(text)
+    if (r is Err) {
+        throw IllegalArgumentException(r.error().message())
+    }
+    return r.value()
+}
+
+/** Adds amounts of one currency; an empty list is an error since it has no currency. */
+fn sum(amounts: List<Money>) -> Result<Money, MoneyError> {
+    if (amounts.isEmpty()) {
+        return Err(BadFormat("no amounts"))
+    }
+    var total = zero(amounts.get(0).currency)
+    for (m in amounts) {
+        total = try total.plus(m)
+    }
+    return Ok(total)
+}

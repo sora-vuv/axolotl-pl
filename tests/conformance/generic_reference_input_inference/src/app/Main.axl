@@ -1,0 +1,47 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.function.Function
+import java.util.function.Supplier
+
+class Flipped<A, B>() : HashMap<B, A>()
+
+fn identity<T>(value: T) -> T = value
+fn echo<T>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+fn transform<T, R>(callback: Function<T, R>, value: T) -> R = callback.apply(value)!!
+fn bounded<T : List<String?>>(callback: Function<T, T>, value: T) -> T = callback.apply(value)!!
+fn fresh() -> Supplier<List<String?>> = { -> echo(Main::identity, ArrayList()) }
+fn conditional(first: Boolean) -> Supplier<List<String?>> = { -> echo(if (first) Main::identity else Main::identity, ArrayList()) }
+fn nested(values: List<String?>) -> Supplier<List<List<String?>>> = { -> transform(Collections::singletonList, values) }
+fn copied(values: List<String>) -> Supplier<List<String?>> = { -> transform(ArrayList::new, values) }
+fn freshMap() -> Supplier<Map<Int, String?>> = { -> echo(Main::identity, HashMap()) }
+fn reordered() -> Supplier<Map<Int, String?>> = { -> echo(Main::identity, Flipped()) }
+fn scalar(input: String?) -> Supplier<List<String?>> = { -> transform({ value -> Collections.singletonList(value) }, input) }
+
+fn main() {
+    val created = fresh().get()!!
+    created.add(null)
+    created.add("kept")
+    println(created.size())
+    println(created.getFirst()?.length() ?: 0)
+    println(conditional(true).get()!!.add(null))
+    val original = ArrayList<String>()
+    original.add("original")
+    val copy = copied(original).get()!!
+    copy.add(null)
+    println(copy.size())
+    println(original.size())
+    nested(created).get()!!.getFirst()!!.add(null)
+    println(bounded(Main::identity, created).size())
+    val map = freshMap().get()!!
+    map.put(1, null)
+    println(map.get(1)?.length() ?: 0)
+    val flipped = reordered().get()!!
+    flipped.put(2, "map")
+    println(flipped.get(2)?.length() ?: 0)
+    println(scalar(null).get()!!.getFirst()?.length() ?: -1)
+}

@@ -1,0 +1,97 @@
+package client
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.core.type.TypeReference
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ProxySelector
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.List
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Post(val userId: Int, val id: Int, val title: String)
+
+fn parsePosts(json: String) -> Result<List<Post>, String> =
+    attempt ObjectMapper().readValue(json, TypeReference<List<Post>>() {})!! else e -> "bad posts: " + e
+
+data class User(val id: Int, val name: String, val email: String, val city: String)
+
+fn fetch(client: HttpClient, url: String) -> Result<String, String> {
+    val request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10L)).GET().build()
+    val response = try attempt client.send(request, HttpResponse.BodyHandlers.ofString()) else e -> "request to " + url + " failed: " + e
+    if (response.statusCode() != 200) {
+        return Err("HTTP " + response.statusCode() + " from " + url)
+    }
+    return Ok(response.body())
+}
+
+fn parseUsers(json: String) -> Result<List<User>, String> {
+    val root = try attempt ObjectMapper().readTree(json) else e -> "bad JSON: " + (e.getMessage() ?: e.toString())
+    if (root == null || !root.isArray()) {
+        return Err("expected a JSON array")
+    }
+    val users = java.util.ArrayList<User>()
+    for (node in root) {
+        users.add(User(node.path("id").asInt(), node.path("name").asText(), node.path("email").asText(),
+            node.path("address").path("city").asText()))
+    }
+    return Ok(users)
+}
+
+fn serveLocally() -> Result<HttpServer, String> {
+    val stream = Main.class.getResourceAsStream("/users.json")
+    if (stream == null) {
+        return Err("users.json is missing")
+    }
+    val body = try attempt stream.readAllBytes() else e -> "cannot read users.json: " + e
+    val server = try attempt HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0) else e -> "cannot start server: " + e
+    server.createContext("/users", { ex ->
+        ex.getResponseHeaders().add("Content-Type", "application/json")
+        ex.sendResponseHeaders(200, body.length)
+        use (val out = ex.getResponseBody()) {
+            out.write(body)
+        }
+    })
+    server.start()
+    return Ok(server)
+}
+
+fn load(client: HttpClient) -> Result<String, String> {
+    val remote = fetch(client, "https://jsonplaceholder.typicode.com/users")
+    if (remote is Ok) {
+        return remote
+    }
+    println("remote failed (" + remote.error() + "), serving a local file")
+    val server = try serveLocally()
+    val local = fetch(client, "http://127.0.0.1:" + server.getAddress().getPort() + "/users")
+    server.stop(0)
+    return local
+}
+
+fn main() {
+    val client = HttpClient.newBuilder().proxy(ProxySelector.getDefault()).connectTimeout(Duration.ofSeconds(5L)).build()
+    val users = load(client).flatMap({ parseUsers(it) })
+    when (users) {
+        is Ok -> {
+            for (u in users.value()) {
+                println(u.id + ": " + u.name + " <" + u.email + "> in " + u.city)
+            }
+        }
+        is Err -> println("error: " + users.error())
+    }
+    val posts = fetch(client, "https://jsonplaceholder.typicode.com/posts?userId=1").flatMap({ parsePosts(it) })
+    if (posts is Err) {
+        println("posts failed: " + posts.error())
+        return
+    }
+    for (p in posts.value() |> limit(3)) {
+        println("post " + p.id + ": " + p.title)
+    }
+}

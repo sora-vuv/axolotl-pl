@@ -1,0 +1,10 @@
+package app
+
+import lib.Rows
+
+data class Book(val title: String, val isbn: String)
+
+// The literal arguments tell the calls of a line apart.
+fn book(r: Rows) -> Book = Book(r.getString("title"), r.getString(2))
+
+fn column(r: Rows, name: String) -> String = r.getString(name)

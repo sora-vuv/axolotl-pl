@@ -1,0 +1,10 @@
+package app
+
+import marked.Names
+import support.Slugs
+
+// The classes of the case on the classpath are in a directory, as Gradle gives a project the classes of its main
+// source set and of its other projects: they count as the build's own Java, and `@NullMarked` code as a library.
+fn slug() -> Int = Slugs.slug("A b").length()
+
+fn nickname() -> Int = Names.nickname("Lovelace").length()

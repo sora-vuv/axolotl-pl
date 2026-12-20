@@ -1,0 +1,7 @@
+package app
+
+import java.util.regex.Pattern
+
+class Matcher(private val regex: String) {
+    private val pattern = Pattern.compil(regex)
+}

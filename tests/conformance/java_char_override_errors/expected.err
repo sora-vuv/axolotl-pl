@@ -1,0 +1,2 @@
+AXL100 app/Main.axl:4:7: error: `Partial` must give `fn append(Character)`, which `Appendable` requires; Java's `char` is written `Character`
+AXL100 app/Main.axl:10:7: error: `Counting` must give `fn charAt(Int)`, which `CharSequence` requires

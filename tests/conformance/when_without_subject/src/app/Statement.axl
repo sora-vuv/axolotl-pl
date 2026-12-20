@@ -1,0 +1,9 @@
+package app
+
+fn main() {
+    val n = 3
+    when {
+        n > 0 -> println("positive")
+        else -> println("other")
+    }
+}

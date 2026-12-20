@@ -1,0 +1,26 @@
+package inventory.config
+
+import io.micronaut.context.annotation.Bean
+import io.micronaut.context.annotation.Factory
+import io.micronaut.context.annotation.Value
+import jakarta.inject.Named
+import jakarta.inject.Singleton
+import java.time.Clock
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicLong
+
+// Beans that are not classes of this service.
+@Factory
+class AppFactory {
+    @Singleton
+    fn clock(config: InventoryConfig) -> Clock = Clock.system(ZoneId.of(config.zone))
+
+    @Bean
+    @Singleton
+    @Named("requests")
+    fn requestCounter() -> AtomicLong = AtomicLong()
+
+    @Singleton
+    @Named("banner")
+    fn banner(@Value("${micronaut.application.name:inventory}") name: String) -> String = "== " + name + " =="
+}

@@ -1,0 +1,100 @@
+// Copyright (c) 2015, 2016 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.io.Reader
+import java.util.Objects
+
+// This class serves as the entry point to the minimal-json API. `value(float)` and the varargs `array(...)`
+// factories, which Axolotl cannot declare, are static methods of the Java superclass JsonStatics.
+class Json private constructor() : JsonStatics()
+
+// Represents the JSON literal `null`.
+val NULL: JsonValue = JsonLiteral("null")
+
+// Represents the JSON literal `true`.
+val TRUE: JsonValue = JsonLiteral("true")
+
+// Represents the JSON literal `false`.
+val FALSE: JsonValue = JsonLiteral("false")
+
+fn value(value: Int) -> JsonValue = JsonNumber(Integer.toString(value, 10))
+
+fn value(value: Long) -> JsonValue = JsonNumber(Long.toString(value, 10))
+
+fn value(value: Double) -> JsonValue {
+    if (Double.isInfinite(value) || Double.isNaN(value)) {
+        throw IllegalArgumentException("Infinite and NaN values not permitted in JSON")
+    }
+    return JsonNumber(cutOffPointZero(Double.toString(value)))
+}
+
+fn value(string: String?) -> JsonValue = if (string == null) NULL else JsonString(string)
+
+fn value(value: Boolean) -> JsonValue = if (value) TRUE else FALSE
+
+fn array() -> JsonArray = JsonArray()
+
+fn object() -> JsonObject = JsonObject()
+
+fn parse(string: String) -> JsonValue {
+    Objects.requireNonNull(string, "string is null")
+    val handler = DefaultHandler()
+    JsonParser(handler).parse(string)
+    return handler.getValue()!!
+}
+
+fn parse(reader: Reader) -> JsonValue {
+    Objects.requireNonNull(reader, "reader is null")
+    val handler = DefaultHandler()
+    JsonParser(handler).parse(reader)
+    return handler.getValue()!!
+}
+
+private fn cutOffPointZero(string: String) -> String {
+    if (string.endsWith(".0")) {
+        return string.substring(0, string.length() - 2)
+    }
+    return string
+}
+
+class DefaultHandler : JsonHandler<JsonArray, JsonObject>() {
+    var value: JsonValue? = null
+
+    fn startArray() -> JsonArray = JsonArray()
+
+    fn startObject() -> JsonObject = JsonObject()
+
+    fn endNull() {
+        value = NULL
+    }
+
+    fn endBoolean(bool: Boolean) {
+        value = if (bool) TRUE else FALSE
+    }
+
+    fn endString(string: String) {
+        value = JsonString(string)
+    }
+
+    fn endNumber(string: String) {
+        value = JsonNumber(string)
+    }
+
+    fn endArray(array: JsonArray) {
+        value = array
+    }
+
+    fn endObject(object: JsonObject) {
+        value = object
+    }
+
+    fn endArrayValue(array: JsonArray) {
+        array.add(value!!)
+    }
+
+    fn endObjectValue(object: JsonObject, name: String) {
+        object.add(name, value!!)
+    }
+
+    fn getValue() -> JsonValue? = value
+}

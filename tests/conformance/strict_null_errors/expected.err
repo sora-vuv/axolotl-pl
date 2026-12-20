@@ -1,0 +1,1 @@
+AXL104 app/Main.axl:9:18: error: `name` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`

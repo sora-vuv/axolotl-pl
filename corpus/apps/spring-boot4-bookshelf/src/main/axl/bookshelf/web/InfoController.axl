@@ -1,0 +1,25 @@
+package bookshelf.web
+
+import bookshelf.config.BookshelfProperties
+import java.time.Clock
+import java.time.Instant
+import java.util.Map
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+class InfoController(
+    @Value("${spring.application.name}") private val application: String,
+    private val properties: BookshelfProperties,
+    private val clock: Clock
+) {
+
+    @GetMapping("/api/info")
+    fn info() -> Map<String, Object> = Map.of(
+        "application", application,
+        "greeting", properties.greeting,
+        "time", Instant.now(clock),
+        "zone", clock.getZone().getId()
+    )
+}

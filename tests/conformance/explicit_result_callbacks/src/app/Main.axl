@@ -1,0 +1,84 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+val started = AtomicInteger()
+val transformed = AtomicInteger()
+val flattened = AtomicInteger()
+val recovered = AtomicInteger()
+
+fn parse(text: String) -> Result<Int,String> = attempt Integer.parseInt(text) else "invalid"
+
+fn pipeline(input: String, executor: Executor) -> CompletableFuture<Result<Int,String>> =
+    CompletableFuture.supplyAsync<String>({ ->
+        if (!Thread.currentThread().isVirtual()) { throw IllegalStateException("expected virtual worker") }
+        started.incrementAndGet()
+        if (input == "throw") { throw IllegalStateException("worker failure") }
+        return input
+    }, executor).thenApply<Result<Int,String>>({ text ->
+        val number = try parse(text)
+        if (number < 0) { return Err("negative") }
+        transformed.incrementAndGet()
+        return Ok(Math.multiplyExact(number, 2))
+    }).thenCompose<Result<Int,String>>({ result ->
+        flattened.incrementAndGet()
+        return CompletableFuture.completedFuture<Result<Int,String>>(result)
+    }).handle<Result<Int,String>>({ result, error ->
+        if (error != null) {
+            recovered.incrementAndGet()
+            return Err("worker-failed")
+        }
+        return result!!
+    })
+
+fn batch(inputs: List<String>) {
+    use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        val pending = ArrayList<CompletableFuture<Result<Int,String>>>()
+        for (input in inputs) { pending.add(pipeline(input, executor)) }
+        CompletableFuture.allOf(pending).join()
+        for (future in pending) { println(future.join()) }
+    }
+    println("counts=" + started.get() + ":" + transformed.get() + ":" + flattened.get() + ":" + recovered.get())
+}
+
+fn ordered() {
+    val events = ArrayList<String>()
+    val left = CompletableFuture<Result<Int,String>>()
+    val right = CompletableFuture<Result<Int,String>>()
+    val first = left.thenApply<Result<Int,String>>({ result ->
+        events.add("first")
+        val number = try result
+        return Ok(number + 1)
+    })
+    val second = right.thenApply<Result<Int,String>>({ result ->
+        events.add("second")
+        val number = try result
+        return Ok(number + 1)
+    })
+    right.complete(Ok(2))
+    left.complete(Err("blocked"))
+    println("completion=" + events)
+    println("ordered=" + List.of(first.join(), second.join()))
+}
+
+fn handled(future: CompletableFuture<String?>) -> Result<Int,String> =
+    future.handle<Result<Int,String>>({ text, error ->
+        if (error != null) { return Err("exception") }
+        if (text == null) { return Err("null") }
+        val number = try parse(text)
+        return Ok(number)
+    }).join()
+
+fn main() {
+    val inputs = List.of(args)
+    batch(if (inputs.isEmpty()) List.of("21", "bad", "-1", "1073741824", "throw", "0") else inputs)
+    ordered()
+    println(handled(CompletableFuture.completedFuture<String?>("9")))
+    println(handled(CompletableFuture.completedFuture<String?>(null)))
+    println(handled(CompletableFuture.failedFuture<String?>(IllegalStateException("failure"))))
+}

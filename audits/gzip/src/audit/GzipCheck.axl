@@ -1,0 +1,89 @@
+package audit
+
+import java.io.EOFException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.zip.CRC32
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
+
+data class Checksum(val path: String, val bytes: Long, val crc: Long, val virtual: Boolean)
+
+fn error(path: String, e: Exception) -> String {
+    val kind = if (e is NoSuchFileException) "missing" else if (e is ZipException || e is EOFException) "invalid-gzip" else "io-error"
+    return path + ": " + kind
+}
+
+fn path(text: String) -> Result<Path, String> = attempt Path.of(text) else "invalid-path"
+
+fn checksum(file: Path) -> Result<Checksum, String> {
+    val name = file.toString()
+    use (val raw = Files.newInputStream(file)) {
+        use (val input = GZIPInputStream(raw)) {
+            val buffer = ByteArray(8192)
+            val crc = CRC32()
+            var bytes = 0L
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) {
+                    break
+                }
+                crc.update(buffer, 0, n)
+                bytes += n
+            }
+            return Ok(Checksum(name, bytes, crc.getValue(), Thread.currentThread().isVirtual()))
+        } else e -> return Err(error(name, e))
+    } else e -> return Err(error(name, e))
+}
+
+fn batch(paths: List<String>) -> Result<List<Result<Checksum, String>>, String> {
+    use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        val pending = ArrayList<CompletableFuture<Result<Checksum, String>>>()
+        for (text in paths) {
+            val task: Callable<Result<Checksum, String>> = { ->
+                val file = try path(text)
+                return checksum(file)
+            }
+            pending.add(CompletableFuture.supplyAsync({ ->
+                return attempt task.call() else e -> throw IllegalStateException(e)
+            }, executor))
+        }
+        attempt CompletableFuture.allOf(pending).join() else e -> return Err("worker-failed")
+        val results = ArrayList<Result<Checksum, String>>()
+        for (future in pending) {
+            val result = try attempt future.get() else e -> "worker-failed"
+            results.add(result)
+        }
+        return Ok(results)
+    }
+}
+
+fn render(result: Result<Checksum, String>) -> String {
+    if (result is Err) {
+        return "ERR " + result.error
+    }
+    val value = result.value
+    return "OK " + value.path + " bytes=" + value.bytes + " crc32=" + value.crc + " virtual=" + value.virtual
+}
+
+fn main() {
+    val paths = List.of(args)
+    if (paths.isEmpty()) {
+        println("usage: GzipCheck <file.gz> ...")
+        return
+    }
+    val results = batch(paths)
+    if (results is Err) {
+        println("ERR " + results.error)
+        return
+    }
+    for (result in results.value) {
+        println(render(result))
+    }
+}

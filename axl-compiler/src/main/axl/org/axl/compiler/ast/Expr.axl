@@ -1,0 +1,161 @@
+package org.axl.compiler.ast
+
+import java.math.BigInteger
+import java.util.List
+
+sealed interface Expr {
+    val pos: Pos
+}
+
+data class Literal(val pos: Pos, val text: String) : Expr
+
+data class Name(val pos: Pos, val name: String) : Expr
+
+/** `target.name` or `target?.name`. */
+data class Member(val pos: Pos, val target: Expr, val name: String, val safe: Boolean) : Expr
+
+/** `String.class`: the Class object of a type named by `target`, a name or a dotted path. */
+data class ClassLiteral(val pos: Pos, val target: Expr) : Expr
+
+/** `a.b.C` as text, or null for anything but names joined by `.`. */
+fn pathName(e: Expr) -> String? {
+    if (e is Name) {
+        return e.name
+    }
+    if (e is Member && !e.safe) {
+        val target = pathName(e.target)
+        return if (target == null) null else target + "." + e.name
+    }
+    return null
+}
+
+/** The signed value of an integer literal, also with a sign or in parentheses, or null for any other expression. */
+fn integerValue(e: Expr) -> BigInteger? = signedInteger(e, false)
+
+private fn signedInteger(e: Expr, negative: Boolean) -> BigInteger? {
+    if (e is Paren) {
+        return signedInteger(e.inner, negative)
+    }
+    if (e is Unary && (e.op == "-" || e.op == "+")) {
+        return signedInteger(e.operand, if (e.op == "-") !negative else negative)
+    }
+    if (e !is Literal) {
+        return null
+    }
+    val text = e.text.replace("_", "").replaceFirst("[lL]$", "")
+    val value = if (text.matches("0[xX][0-9a-fA-F]+")) BigInteger(text.substring(2), 16)
+        else if (text.matches("[0-9]+")) BigInteger(text) else null
+    if (value == null) {
+        return null
+    }
+    // Java interprets the sign bit and negates at the literal's own width before widening
+    // to the counter type. In particular, -0x80000000 is still Integer.MIN_VALUE.
+    val signed = if (negative) value.negate() else value
+    val wide = e.text.endsWith("L") || e.text.endsWith("l")
+    return BigInteger.valueOf(if (wide) signed.longValue() else signed.intValue())
+}
+
+/**
+ * `name(args)` when target is null, otherwise `target.name(args)` or `target?.name(args)`. spread: the last argument is
+ * `*xs`, whose elements are the values of a `vararg` parameter. labels: for each argument, the `name =` before it, or null.
+ * typeArgs: the written method arguments of a qualified call, empty when Java infers them.
+ */
+data class Call(
+    val pos: Pos,
+    val target: Expr?,
+    val name: String,
+    val args: List<Expr>,
+    val safe: Boolean,
+    val spread: Boolean,
+    val labels: List<Label?>,
+    val typeArgs: List<TypeRef>
+) : Expr
+
+/** `customer =` before an argument: the name of the parameter its value goes to, which the checker compares. */
+data class Label(val pos: Pos, val name: String)
+
+/**
+ * {@code Name<T>(args)} or {@code Name<>(args)}. anonymous: {@code TypeReference<List<Book>>() {}}, an anonymous subclass without members,
+ * which keeps its type arguments at run time for Jackson's {@code TypeReference} and Spring's {@code ParameterizedTypeReference}.
+ */
+data class GenericNew(
+    val pos: Pos,
+    val type: String,
+    val typeArgs: List<TypeRef>,
+    val args: List<Expr>,
+    val anonymous: Boolean,
+    val labels: List<Label?>
+) : Expr
+
+data class MethodRef(val pos: Pos, val target: Expr, val name: String) : Expr
+
+/** `target!!`: fails with NullPointerException when the value is null. */
+data class NotNull(val pos: Pos, val target: Expr) : Expr
+
+data class Unary(val pos: Pos, val op: String, val operand: Expr) : Expr
+
+data class Binary(val pos: Pos, val op: String, val left: Expr, val right: Expr) : Expr
+
+/** `target is Type` or `target !is Type`; type has no arguments. */
+data class Is(val pos: Pos, val target: Expr, val type: TypeRef, val negated: Boolean) : Expr
+
+/**
+ * `when (subject) { arms }`. bindingName is set for `when (val name = subject)`; an arm without
+ * conditions is the `else` arm.
+ */
+data class When(
+    val pos: Pos,
+    val bindingName: String?,
+    val bindingPos: Pos?,
+    val subject: Expr,
+    val arms: List<Arm>,
+    val end: Pos
+) : Expr
+
+/** A block arm has its statements in body; an expression arm has one expression statement. */
+data class Arm(val pos: Pos, val conditions: List<Cond>, val body: List<Stmt>, val block: Boolean)
+
+/** `is Type` when type is set, otherwise the constant: a literal, a negative number or a constant's name. */
+data class Cond(val pos: Pos, val type: TypeRef?, val constant: Literal?)
+
+/** `if (condition) then else otherwise` giving a value. */
+data class Conditional(val pos: Pos, val condition: Expr, val then: Expr, val otherwise: Expr) : Expr
+
+/** `throw value`, as a statement or as the value of a branch of a `when`. */
+data class Throw(val pos: Pos, val value: Expr) : Expr
+
+data class Elvis(val pos: Pos, val left: Expr, val right: Expr) : Expr
+
+data class Paren(val pos: Pos, val inner: Expr) : Expr
+
+data class Try(val pos: Pos, val inner: Expr) : Expr
+
+/**
+ * `attempt body else handler`; errorName and errorNamePos are null without `else e ->`. errorType is the class
+ * `else e: IOException ->` catches, null for any `Exception`.
+ */
+data class Attempt(
+    val pos: Pos,
+    val body: Expr,
+    val errorName: String?,
+    val errorNamePos: Pos?,
+    val errorType: TypeRef?,
+    val handler: Expr
+) : Expr
+
+/** arrow is true when the parameter list is written out, even if empty: `{ -> f() }`. */
+data class Lambda(
+    val pos: Pos,
+    val params: List<Param>,
+    val arrow: Boolean,
+    val body: List<Stmt>,
+    val end: Pos
+) : Expr
+
+data class Param(val pos: Pos, val name: String, val type: TypeRef?, val annotations: List<Decl.Annotation>)
+
+/** `source |> stage |> stage`. */
+data class Pipe(val pos: Pos, val source: Expr, val stages: List<Stage>) : Expr
+
+/** A pipe stage: a name with optional arguments and an optional trailing lambda. */
+data class Stage(val pos: Pos, val name: String, val args: List<Expr>, val lambda: Lambda?)

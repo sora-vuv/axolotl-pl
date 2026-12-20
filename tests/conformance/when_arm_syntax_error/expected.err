@@ -1,0 +1,4 @@
+AXL001 app/Loop.axl:8:18: error: a `for` or `while` in a branch goes inside braces: `is Ok -> { for (...) { ... } }`
+AXL001 app/Main.axl:9:49: error: `?:` needs a value after it
+AXL001 app/Plus.axl:6:24: error: `+` needs a value after it
+AXL001 app/WhileLoop.axl:7:16: error: a `for` or `while` in a branch goes inside braces: `else -> { while (...) { ... } }`

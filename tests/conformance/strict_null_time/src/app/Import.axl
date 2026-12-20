@@ -1,0 +1,22 @@
+package app
+
+import java.text.ParsePosition
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalQueries
+
+fn parseZone(text: String) -> String {
+    val zone: ZoneId = DateTimeFormatter.ISO_DATE_TIME.parse(text, TemporalQueries.zoneId())
+    return zone.getId()
+}
+
+fn extractZone(start: LocalDateTime) -> String {
+    val zone: ZoneId = TemporalQueries.zoneId().queryFrom(start)
+    return zone.getId()
+}
+
+fn readDate(text: String) -> String {
+    val parsed = DateTimeFormatter.ISO_LOCAL_DATE.parseUnresolved(text, ParsePosition(0))
+    return parsed.toString()
+}

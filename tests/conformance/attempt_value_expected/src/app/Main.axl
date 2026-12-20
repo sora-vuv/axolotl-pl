@@ -1,0 +1,16 @@
+package app
+
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Future
+
+// An `attempt` whose `else` gives a value is a `Result`; the message shows the two ways to the value itself, which
+// the last two lines use.
+fn main() {
+    val futures: List<Future<String>> = List.of(CompletableFuture.completedFuture("a"))
+    val values: List<String> = futures |> map { attempt it.get() else e -> "failed: " + e }
+    println(values)
+    val thrown: List<String> = futures |> map { attempt it.get() else e -> throw IllegalStateException(e) }
+    val fallback: List<String> = futures |> map { (attempt it.get() else e -> e).getOrElse("failed") }
+    println(thrown.size() + fallback.size())
+}

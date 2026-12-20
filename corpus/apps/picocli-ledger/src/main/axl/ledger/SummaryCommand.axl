@@ -1,0 +1,85 @@
+package ledger
+
+import java.math.BigDecimal
+import java.nio.file.Path
+import java.time.format.DateTimeFormatter
+import java.util.ArrayList
+import java.util.List
+import java.util.Map
+import java.util.TreeMap
+import java.util.concurrent.Callable
+import ledger.Entries.EntryFiles
+import val ledger.Entries.json
+import ledger.OutputOptions.ReportFormat
+import ledger.Period.PeriodConverter
+import fn ledger.Period.contains
+import picocli.CommandLine.Command
+import picocli.CommandLine.Mixin
+import picocli.CommandLine.Option
+import picocli.CommandLine.Parameters
+
+enum Grouping { CATEGORY, ACCOUNT, MONTH }
+
+// One line of a summary.
+data class Total(val key: String, val amount: BigDecimal, val bookings: Int)
+
+data class Summary(val groupedBy: Grouping, val totals: List<Total>, val balance: BigDecimal)
+
+@Command(name = "summary", mixinStandardHelpOptions = true, description = { "Adds up the bookings of FILEs by category, account or month." })
+class SummaryCommand : Callable<Integer> {
+    @Parameters(paramLabel = "FILE", arity = "1..*", description = { "CSV or JSON files of bookings." })
+    var files: List<Path> = ArrayList<Path>()
+
+    @Option(names = { "--by" }, description = { "Group by ${COMPLETION-CANDIDATES} (default: ${DEFAULT-VALUE})." })
+    var by: Grouping = Grouping.CATEGORY
+
+    @Option(names = { "--period" }, converter = { PeriodConverter.class }, description = { "Only bookings of a year, quarter, month or days." })
+    var period: Period? = null
+
+    @Mixin
+    var output: OutputOptions = OutputOptions()
+
+    fn call() -> Int {
+        val entries = EntryFiles(files).call()
+        val within = period
+        val selected = if (within == null) entries else entries |> filter { contains(within, it.date) }
+        val summary = summarize(selected, by)
+        output.write(if (output.format == ReportFormat.JSON) json.writeValueAsString(summary) + "\n" else render(summary))
+        return 0
+    }
+}
+
+fn summarize(entries: List<Entry>, by: Grouping) -> Summary {
+    val amounts = TreeMap<String, BigDecimal>()
+    val counts = TreeMap<String, Int>()
+    var balance = BigDecimal.ZERO
+    for (entry in entries) {
+        balance = balance.add(entry.amount)
+        val key = keyOf(entry, by)
+        amounts.merge(key, entry.amount, BigDecimal::add)
+        counts.merge(key, 1, Integer::sum)
+    }
+    val totals = amounts.entrySet() |> map { Total(it.getKey(), it.getValue(), counts.getOrDefault(it.getKey(), 0)) }
+    return Summary(by, totals, balance)
+}
+
+private fn keyOf(entry: Entry, by: Grouping) -> String = when (by) {
+    Grouping.CATEGORY -> entry.category
+    Grouping.ACCOUNT -> entry.account
+    Grouping.MONTH -> entry.date.format(MONTH)
+}
+
+private val MONTH = DateTimeFormatter.ofPattern("yyyy-MM")
+
+fn render(summary: Summary) -> String {
+    var width = "balance".length()
+    for (total in summary.totals) {
+        width = Math.max(width, total.key.length())
+    }
+    val text = StringBuilder()
+    for (total in summary.totals) {
+        text.append(String.format("%-" + width + "s %12s %5d%n", total.key, total.amount.toPlainString(), total.bookings))
+    }
+    text.append(String.format("%-" + width + "s %12s%n", "balance", summary.balance.toPlainString()))
+    return text.toString()
+}

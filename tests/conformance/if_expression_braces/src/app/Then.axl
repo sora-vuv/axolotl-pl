@@ -1,0 +1,8 @@
+package app
+
+fn pick(c: Boolean) -> Int = if (c) {
+    println("then")
+    1
+} else {
+    2
+}

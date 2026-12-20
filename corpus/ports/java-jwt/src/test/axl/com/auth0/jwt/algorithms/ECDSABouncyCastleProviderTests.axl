@@ -1,0 +1,1051 @@
+package com.auth0.jwt.algorithms
+
+import java.util.List
+
+import fn com.auth0.jwt.TestSupport.setByte
+import fn com.auth0.jwt.TestSupport.byteAt
+import com.auth0.jwt.JWT
+import com.auth0.jwt.exceptions.SignatureGenerationException
+import com.auth0.jwt.exceptions.SignatureVerificationException
+import com.auth0.jwt.interfaces.ECDSAKeyProvider
+import fn com.auth0.jwt.PemUtils.readPrivateKeyFromFile
+import fn com.auth0.jwt.PemUtils.readPublicKeyFromFile
+import fn org.hamcrest.MatcherAssert.assertThat
+import fn com.auth0.jwt.TestSupport.asEcKey
+import fn com.auth0.jwt.TestSupport.asEcPrivate
+import fn com.auth0.jwt.TestSupport.asEcPublic
+import fn com.auth0.jwt.TestSupport.asEcdsa
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.asJWT
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.assertSignaturePresent
+import fn org.hamcrest.CoreMatchers.`is`
+import fn org.hamcrest.Matchers.equalTo
+import fn org.hamcrest.Matchers.isA
+import fn org.hamcrest.Matchers.nullValue
+import fn org.junit.internal.matchers.ThrowableMessageMatcher.hasMessage
+import fn org.mockito.ArgumentMatchers.any
+import fn org.mockito.ArgumentMatchers.anyString
+import fn org.mockito.Mockito.`when`
+import fn org.mockito.Mockito.mock
+import java.math.BigInteger
+import java.nio.charset.StandardCharsets
+import java.security.InvalidKeyException
+import java.security.Key
+import java.security.NoSuchAlgorithmException
+import java.security.PrivateKey
+import java.security.Provider
+import java.security.PublicKey
+import java.security.SecureRandom
+import java.security.Security
+import java.security.Signature
+import java.security.SignatureException
+import java.security.interfaces.ECKey
+import java.security.interfaces.ECPrivateKey
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECParameterSpec
+import java.util.Arrays
+import java.util.Base64
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.junit.AfterClass
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExpectedException
+
+
+private val PRIVATE_KEY_FILE_256 = "src/test/resources/ec256-key-private.pem"
+private val PUBLIC_KEY_FILE_256 = "src/test/resources/ec256-key-public.pem"
+private val INVALID_PUBLIC_KEY_FILE_256 = "src/test/resources/ec256-key-public-invalid.pem"
+
+private val PRIVATE_KEY_FILE_384 = "src/test/resources/ec384-key-private.pem"
+private val PUBLIC_KEY_FILE_384 = "src/test/resources/ec384-key-public.pem"
+private val INVALID_PUBLIC_KEY_FILE_384 = "src/test/resources/ec384-key-public-invalid.pem"
+
+private val PRIVATE_KEY_FILE_512 = "src/test/resources/ec512-key-private.pem"
+private val PUBLIC_KEY_FILE_512 = "src/test/resources/ec512-key-public.pem"
+private val INVALID_PUBLIC_KEY_FILE_512 = "src/test/resources/ec512-key-public-invalid.pem"
+ 
+private val ES256K_JWT = "eyJraWQiOiJteS1rZXktaWQiLCJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NksifQ.e30.2ggPsc4xwQhYcgJueo3uQ14MpaVJ3AbEE8UE-wA9fc8SMibeW54gjZbikL-JBHqhEwc22Cp8DNOtadXsM81RGQ"
+private val bcProvider = BouncyCastleProvider()
+
+    //JOSE Signatures obtained using Node 'jwa' lib: https://github.com/brianloveswords/node-jwa
+    //DER Signatures obtained from source JOSE signature using 'ecdsa-sig-formatter' lib: https://github.com/Brightspace/node-ecdsa-sig-formatter
+
+
+    //These tests add and use the BouncyCastle SecurityProvider to handle ECDSA algorithms
+
+    @BeforeClass
+fn setUp() {
+        //Set BC as the preferred bcProvider
+        Security.insertProviderAt(bcProvider, 1)
+}
+
+    @AfterClass
+fn tearDown() {
+        Security.removeProvider(bcProvider.getName())
+}
+
+    //Sign
+private val ES256Header = "eyJhbGciOiJFUzI1NiJ9"
+private val ES384Header = "eyJhbGciOiJFUzM4NCJ9"
+private val ES512Header = "eyJhbGciOiJFUzUxMiJ9"
+private val auth0IssPayload = "eyJpc3MiOiJhdXRoMCJ9"
+
+class ECDSABouncyCastleProviderTests {
+    @Rule
+    val exception: ExpectedException = ExpectedException.none()
+
+    @Test
+    fn shouldPreferBouncyCastleProvider() {
+        assertThat(List.of(Security.getProviders()).get(0), `is`(equalTo(bcProvider)))
+    }
+    
+    @Test
+    fn shouldPassECDSA256VerificationWithJOSESignature() {
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.4iVk3-Y0v4RT4_9IaQlp-8dZ_4fsTzIylgrPTDLrEvTHBTyVS3tgPbr2_IZfLETtiKRqCg0aQ5sh9eIsTTwB1g"
+        val key = asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC"))
+        val algorithm = Algorithm.ECDSA256(key)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnECDSA256VerificationWithDERSignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.MEYCIQDiJWTf5jShFPj0hpCWn7x1nhxPMjKWCs9MMusS9AIhAMcFPJVLe2A9uvb8hl8sRO2IpGoKDRpDmyH14ixNPAHW"
+        val key = asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC"))
+        val algorithm = Algorithm.ECDSA256(key)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA256VerificationWithJOSESignatureWithBothKeys() {
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.4iVk3-Y0v4RT4_9IaQlp-8dZ_4fsTzIylgrPTDLrEvTHBTyVS3tgPbr2_IZfLETtiKRqCg0aQ5sh9eIsTTwB1g"
+        val algorithm = Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnECDSA256VerificationWithDERSignatureWithBothKeys() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.MEYCIQDiJWTf5jShFPj0hpCWn7x1nhxPMjKWCs9MMusS9AIhAMcFPJVLe2A9uvb8hl8sRO2IpGoKDRpDmyH14ixNPAHW"
+        val algorithm = Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA256VerificationWithProvidedPublicKey() {
+        val provider = mock(ECDSAKeyProvider.class)
+        val publicKey = readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")
+        `when`(provider.getPublicKeyById("my-key-id")).thenReturn(asEcPublic(publicKey))
+        val jwt = "eyJhbGciOiJFUzI1NiIsImtpZCI6Im15LWtleS1pZCJ9.eyJpc3MiOiJhdXRoMCJ9.D_oU4CB0ZEsxHOjcWnmS3ZJvlTzm6WcGFx-HASxnvcB2Xu2WjI-axqXH9xKq45aPBDs330JpRhJmqBSc2K8MXQ"
+        val algorithm = Algorithm.ECDSA256(provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA256VerificationWhenProvidedPublicKeyIsNull() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Public Key is null.")))
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPublicKeyById("my-key-id")).thenReturn(null)
+        val jwt = "eyJhbGciOiJFUzI1NiIsImtpZCI6Im15LWtleS1pZCJ9.eyJpc3MiOiJhdXRoMCJ9.D_oU4CB0ZEsxHOjcWnmS3ZJvlTzm6WcGFx-HASxnvcB2Xu2WjI-axqXH9xKq45aPBDs330JpRhJmqBSc2K8MXQ"
+        val algorithm = Algorithm.ECDSA256(provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA256VerificationWithInvalidPublicKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.W9qfN1b80B9hnMo49WL8THrOsf1vEjOhapeFemPMGySzxTcgfyudS5esgeBTO908X5SLdAr5jMwPUPBs9b6nNg"
+        val algorithm = Algorithm.ECDSA256(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA256VerificationWhenUsingPrivateKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Public Key is null.")))
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.W9qfN1b80B9hnMo49WL8THrOsf1vEjOhapeFemPMGySzxTcgfyudS5esgeBTO908X5SLdAr5jMwPUPBs9b6nNg"
+        val algorithm = Algorithm.ECDSA256(asEcKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA256VerificationOnInvalidJOSESignatureLength() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val bytes = ByteArray(63)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA256(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA256VerificationOnInvalidJOSESignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+
+        val bytes = ByteArray(64)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA256(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA256VerificationOnInvalidDERSignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+
+        val bytes = ByteArray(64)
+        setByte(bytes, 0, 0x30)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA256(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_256, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA384VerificationWithJOSESignature() {
+        val jwt = "eyJhbGciOiJFUzM4NCJ9.eyJpc3MiOiJhdXRoMCJ9.50UU5VKNdF1wfykY8jQBKpvuHZoe6IZBJm5NvoB8bR-hnRg6ti-CHbmvoRtlLfnHfwITa_8cJMy6TenMC2g63GQHytc8rYoXqbwtS4R0Ko_AXbLFUmfxnGnMC6v4MS_z"
+        val key = asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC"))
+        val algorithm = Algorithm.ECDSA384(key)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnECDSA384VerificationWithDERSignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val jwt = "eyJhbGciOiJFUzM4NCJ9.eyJpc3MiOiJhdXRoMCJ9.MGUCMQDnRRTlUo10XXBKRjyNAEqm4dmh7ohkEmbk2gHxtH6GdGDq2L4IduahG2UtccCMH8CE2vHCTMuk3pzAtoOtxkB8rXPK2KF6m8LUuEdCqPwF2yxVJn8ZxpzAurDEv8w"
+        val key = asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC"))
+        val algorithm = Algorithm.ECDSA384(key)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA384VerificationWithJOSESignatureWithBothKeys() {
+        val jwt = "eyJhbGciOiJFUzM4NCJ9.eyJpc3MiOiJhdXRoMCJ9.50UU5VKNdF1wfykY8jQBKpvuHZoe6IZBJm5NvoB8bR-hnRg6ti-CHbmvoRtlLfnHfwITa_8cJMy6TenMC2g63GQHytc8rYoXqbwtS4R0Ko_AXbLFUmfxnGnMC6v4MS_z"
+        val algorithm = Algorithm.ECDSA384(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnECDSA384VerificationWithDERSignatureWithBothKeys() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val jwt = "eyJhbGciOiJFUzM4NCJ9.eyJpc3MiOiJhdXRoMCJ9.MGUCMQDnRRTlUo10XXBKRjyNAEqm4dmh7ohkEmbk2gHxtH6GdGDq2L4IduahG2UtccCMH8CE2vHCTMuk3pzAtoOtxkB8rXPK2KF6m8LUuEdCqPwF2yxVJn8ZxpzAurDEv8w"
+        val algorithm = Algorithm.ECDSA384(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA384VerificationWithProvidedPublicKey() {
+        val provider = mock(ECDSAKeyProvider.class)
+        val publicKey = readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")
+        `when`(provider.getPublicKeyById("my-key-id")).thenReturn(asEcPublic(publicKey))
+        val jwt = "eyJhbGciOiJFUzM4NCIsImtpZCI6Im15LWtleS1pZCJ9.eyJpc3MiOiJhdXRoMCJ9.9kjGuFTPx3ylfpqL0eY9H7TGmPepjQOBKI8UPoEvby6N7dDLF5HxLohosNxxFymNT7LzpeSgOPAB0wJEwG2Nl2ukgdUOpZOf492wog_i5ZcZmAykd3g1QH7onrzd69GU"
+        val algorithm = Algorithm.ECDSA384(provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA384VerificationWhenProvidedPublicKeyIsNull() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Public Key is null.")))
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPublicKeyById("my-key-id")).thenReturn(null)
+        val jwt = "eyJhbGciOiJFUzM4NCIsImtpZCI6Im15LWtleS1pZCJ9.eyJpc3MiOiJhdXRoMCJ9.9kjGuFTPx3ylfpqL0eY9H7TGmPepjQOBKI8UPoEvby6N7dDLF5HxLohosNxxFymNT7LzpeSgOPAB0wJEwG2Nl2ukgdUOpZOf492wog_i5ZcZmAykd3g1QH7onrzd69GU"
+        val algorithm = Algorithm.ECDSA384(provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA384VerificationWithInvalidPublicKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+        val jwt = "eyJhbGciOiJFUzM4NCJ9.eyJpc3MiOiJhdXRoMCJ9._k5h1KyO-NE0R2_HAw0-XEc0bGT5atv29SxHhOGC9JDqUHeUdptfCK_ljQ01nLVt2OQWT2SwGs-TuyHDFmhPmPGFZ9wboxvq_ieopmYqhQilNAu-WF-frioiRz9733fU"
+        val algorithm = Algorithm.ECDSA384(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA384VerificationWhenUsingPrivateKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Public Key is null.")))
+        val jwt = "eyJhbGciOiJFUzM4NCJ9.eyJpc3MiOiJhdXRoMCJ9._k5h1KyO-NE0R2_HAw0-XEc0bGT5atv29SxHhOGC9JDqUHeUdptfCK_ljQ01nLVt2OQWT2SwGs-TuyHDFmhPmPGFZ9wboxvq_ieopmYqhQilNAu-WF-frioiRz9733fU"
+        val algorithm = Algorithm.ECDSA384(asEcKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA384VerificationOnInvalidJOSESignatureLength() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val bytes = ByteArray(95)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA384(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA384VerificationOnInvalidJOSESignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+
+        val bytes = ByteArray(96)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA384(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA384VerificationOnInvalidDERSignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA384withECDSA")
+
+        val bytes = ByteArray(96)
+        SecureRandom().nextBytes(bytes)
+        setByte(bytes, 0, 0x30)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA384(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_384, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA512VerificationWithJOSESignature() {
+        val jwt = "eyJhbGciOiJFUzUxMiJ9.eyJpc3MiOiJhdXRoMCJ9.AeCJPDIsSHhwRSGZCY6rspi8zekOw0K9qYMNridP1Fu9uhrA1QrG-EUxXlE06yvmh2R7Rz0aE7kxBwrnq8L8aOBCAYAsqhzPeUvyp8fXjjgs0Eto5I0mndE2QHlgcMSFASyjHbU8wD2Rq7ZNzGQ5b2MZfpv030WGUajT-aZYWFUJHVg2"
+        val key = asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC"))
+        val algorithm = Algorithm.ECDSA512(key)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnECDSA512VerificationWithDERSignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val jwt = "eyJhbGciOiJFUzUxMiJ9.eyJpc3MiOiJhdXRoMCJ9.MIGIAkIB4Ik8MixIeHBFIZkJjquymLzN6Q7DQr2pgw2uJ0UW726GsDVCsb4RTFeUTTrKaHZHtHPRoTuTEHCuerwvxo4EICQgGALKocz3lL8qfH1444LNBLaOSNJp3RNkB5YHDEhQEsox21PMA9kau2TcxkOW9jGX6b9N9FhlGo0mmWFhVCR1YNg"
+        val key = asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC"))
+        val algorithm = Algorithm.ECDSA512(key)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA512VerificationWithJOSESignatureWithBothKeys() {
+        val jwt = "eyJhbGciOiJFUzUxMiJ9.eyJpc3MiOiJhdXRoMCJ9.AeCJPDIsSHhwRSGZCY6rspi8zekOw0K9qYMNridP1Fu9uhrA1QrG-EUxXlE06yvmh2R7Rz0aE7kxBwrnq8L8aOBCAYAsqhzPeUvyp8fXjjgs0Eto5I0mndE2QHlgcMSFASyjHbU8wD2Rq7ZNzGQ5b2MZfpv030WGUajT-aZYWFUJHVg2"
+        val algorithm = Algorithm.ECDSA512(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowECDSA512VerificationWithDERSignatureWithBothKeys() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val jwt = "eyJhbGciOiJFUzUxMiJ9.eyJpc3MiOiJhdXRoMCJ9.MIGIAkIB4Ik8MixIeHBFIZkJjquymLzN6Q7DQr2pgw2uJ0UW726GsDVCsb4RTFeUTTrKaHZHtHPRoTuTEHCuerwvxo4EICQgGALKocz3lL8qfH1444LNBLaOSNJp3RNkB5YHDEhQEsox21PMA9kau2TcxkOW9jGX6b9N9FhlGo0mmWFhVCR1YNg"
+        val algorithm = Algorithm.ECDSA512(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldPassECDSA512VerificationWithProvidedPublicKey() {
+        val provider = mock(ECDSAKeyProvider.class)
+        val publicKey = readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")
+        `when`(provider.getPublicKeyById("my-key-id")).thenReturn(asEcPublic(publicKey))
+        val jwt = "eyJhbGciOiJFUzUxMiIsImtpZCI6Im15LWtleS1pZCJ9.eyJpc3MiOiJhdXRoMCJ9.AGxEwbsYa2bQ7Y7DAcTQnVD8PmLSlhJ20jg2OfdyPnqdXI8SgBaG6lGciq3_pofFhs1HEoFoJ33Jcluha24oMHIvAfwu8qbv_Wq3L2eI9Q0L0p6ul8Pd_BS8adRa2PgLc36xXGcRc7ID5YH-CYaQfsTp5YIaF0Po3h0QyCoQ6ZiYQkqm"
+        val algorithm = Algorithm.ECDSA512(provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA512VerificationWhenProvidedPublicKeyIsNull() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Public Key is null.")))
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPublicKeyById("my-key-id")).thenReturn(null)
+        val jwt = "eyJhbGciOiJFUzUxMiIsImtpZCI6Im15LWtleS1pZCJ9.eyJpc3MiOiJhdXRoMCJ9.AGxEwbsYa2bQ7Y7DAcTQnVD8PmLSlhJ20jg2OfdyPnqdXI8SgBaG6lGciq3_pofFhs1HEoFoJ33Jcluha24oMHIvAfwu8qbv_Wq3L2eI9Q0L0p6ul8Pd_BS8adRa2PgLc36xXGcRc7ID5YH-CYaQfsTp5YIaF0Po3h0QyCoQ6ZiYQkqm"
+        val algorithm = Algorithm.ECDSA512(provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA512VerificationWithInvalidPublicKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+        val jwt = "eyJhbGciOiJFUzUxMiJ9.eyJpc3MiOiJhdXRoMCJ9.AZgdopFFsN0amCSs2kOucXdpylD31DEm5ChK1PG0_gq5Mf47MrvVph8zHSVuvcrXzcE1U3VxeCg89mYW1H33Y-8iAF0QFkdfTUQIWKNObH543WNMYYssv3OtOj0znPv8atDbaF8DMYAtcT1qdmaSJRhx-egRE9HGZkinPh9CfLLLt58X"
+        val algorithm = Algorithm.ECDSA512(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA512VerificationWhenUsingPrivateKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Public Key is null.")))
+        val jwt = "eyJhbGciOiJFUzUxMiJ9.eyJpc3MiOiJhdXRoMCJ9.AZgdopFFsN0amCSs2kOucXdpylD31DEm5ChK1PG0_gq5Mf47MrvVph8zHSVuvcrXzcE1U3VxeCg89mYW1H33Y-8iAF0QFkdfTUQIWKNObH543WNMYYssv3OtOj0znPv8atDbaF8DMYAtcT1qdmaSJRhx-egRE9HGZkinPh9CfLLLt58X"
+        val algorithm = Algorithm.ECDSA512(asEcKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA512VerificationOnInvalidJOSESignatureLength() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val bytes = ByteArray(131)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA512(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA512VerificationOnInvalidJOSESignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+
+        val bytes = ByteArray(132)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA512(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailECDSA512VerificationOnInvalidDERSignature() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA512withECDSA")
+
+        val bytes = ByteArray(132)
+        SecureRandom().nextBytes(bytes)
+        setByte(bytes, 0, 0x30)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+        val algorithm = Algorithm.ECDSA512(asEcKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE_512, "EC")))
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailJOSEToDERConversionOnInvalidJOSESignatureLength() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(SignatureException.class))
+        exception.expectCause(hasMessage(`is`("Invalid JOSE signature format.")))
+
+        val bytes = ByteArray(256)
+        SecureRandom().nextBytes(bytes)
+        val signature = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9." + signature
+
+        val publicKey = asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC"))
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm("ES256", "SHA256withECDSA", 128, provider)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnVerifyWhenSignatureAlgorithmDoesNotExists() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: some-alg")
+        exception.expectCause(isA(NoSuchAlgorithmException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.verifySignatureFor(anyString(), any(PublicKey.class), any(String.class), any(String.class), any(ByteArray.class)))
+                .thenThrow(NoSuchAlgorithmException.class)
+
+        val publicKey = mock(ECPublicKey.class)
+        `when`(publicKey.getParams()).thenReturn(mock(ECParameterSpec.class))
+        val a = ByteArray(64)
+        Arrays.fill(a, Byte.MAX_VALUE)
+        `when`(publicKey.getParams().getOrder()).thenReturn(BigInteger(a))
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm(crypto, "some-alg", "some-algorithm", 32, provider)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.4iVk3-Y0v4RT4_9IaQlp-8dZ_4fsTzIylgrPTDLrEvTHBTyVS3tgPbr2_IZfLETtiKRqCg0aQ5sh9eIsTTwB1g"
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnVerifyWhenThePublicKeyIsInvalid() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: some-alg")
+        exception.expectCause(isA(InvalidKeyException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.verifySignatureFor(anyString(), any(PublicKey.class), any(String.class), any(String.class), any(ByteArray.class)))
+                .thenThrow(InvalidKeyException.class)
+
+        val publicKey = mock(ECPublicKey.class)
+        `when`(publicKey.getParams()).thenReturn(mock(ECParameterSpec.class))
+        val a = ByteArray(64)
+        Arrays.fill(a, Byte.MAX_VALUE)
+        `when`(publicKey.getParams().getOrder()).thenReturn(BigInteger(a))
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm(crypto, "some-alg", "some-algorithm", 32, provider)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.4iVk3-Y0v4RT4_9IaQlp-8dZ_4fsTzIylgrPTDLrEvTHBTyVS3tgPbr2_IZfLETtiKRqCg0aQ5sh9eIsTTwB1g"
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldThrowOnVerifyWhenTheSignatureIsNotPrepared() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: some-alg")
+        exception.expectCause(isA(SignatureException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.verifySignatureFor(anyString(), any(PublicKey.class), any(String.class), any(String.class), any(ByteArray.class)))
+                .thenThrow(SignatureException.class)
+
+        val publicKey = mock(ECPublicKey.class)
+        `when`(publicKey.getParams()).thenReturn(mock(ECParameterSpec.class))
+        val a = ByteArray(64)
+        Arrays.fill(a, Byte.MAX_VALUE)
+        `when`(publicKey.getParams().getOrder()).thenReturn(BigInteger(a))
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm(crypto, "some-alg", "some-algorithm", 32, provider)
+        val jwt = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9.4iVk3-Y0v4RT4_9IaQlp-8dZ_4fsTzIylgrPTDLrEvTHBTyVS3tgPbr2_IZfLETtiKRqCg0aQ5sh9eIsTTwB1g"
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoECDSA256Signing() {
+        val algorithmSign = Algorithm.ECDSA256(asEcKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC")))
+        val algorithmVerify = Algorithm.ECDSA256(asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")))
+        val jwt = asJWT(algorithmSign, ES256Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithmVerify.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoECDSA256SigningWithBothKeys() {
+        val algorithm = Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC")))
+        val jwt = asJWT(algorithm, ES256Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoECDSA256SigningWithProvidedPrivateKey() {
+        val provider = mock(ECDSAKeyProvider.class)
+        val privateKey = readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC")
+        val publicKey = readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")
+        `when`(provider.getPrivateKey()).thenReturn(asEcPrivate(privateKey))
+        `when`(provider.getPublicKeyById(null)).thenReturn(asEcPublic(publicKey))
+        val algorithm = Algorithm.ECDSA256(provider)
+        
+        val jwt = asJWT(algorithm, ES256Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailOnECDSA256SigningWhenProvidedPrivateKeyIsNull() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Private Key is null.")))
+
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPrivateKey()).thenReturn(null)
+        val algorithm = Algorithm.ECDSA256(provider)
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldFailOnECDSA256SigningWhenUsingPublicKey() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: SHA256withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Private Key is null.")))
+
+        val algorithm = Algorithm.ECDSA256(asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")))
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldDoECDSA384Signing() {
+        val algorithmSign = Algorithm.ECDSA384(asEcKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC")))
+        val algorithmVerify = Algorithm.ECDSA384(asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")))
+        val jwt = asJWT(algorithmSign, ES384Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithmVerify.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoECDSA384SigningWithBothKeys() {
+        val algorithm = Algorithm.ECDSA384(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC")))
+        val jwt = asJWT(algorithm, ES384Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoECDSA384SigningWithProvidedPrivateKey() {
+        val provider = mock(ECDSAKeyProvider.class)
+        val privateKey = readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC")
+        val publicKey = readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")
+        `when`(provider.getPrivateKey()).thenReturn(asEcPrivate(privateKey))
+        `when`(provider.getPublicKeyById(null)).thenReturn(asEcPublic(publicKey))
+        val algorithm = Algorithm.ECDSA384(provider)
+        
+        val jwt = asJWT(algorithm, ES384Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailOnECDSA384SigningWhenProvidedPrivateKeyIsNull() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Private Key is null.")))
+
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPrivateKey()).thenReturn(null)
+        val algorithm = Algorithm.ECDSA384(provider)
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldFailOnECDSA384SigningWhenUsingPublicKey() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: SHA384withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Private Key is null.")))
+
+        val algorithm = Algorithm.ECDSA384(asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")))
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldDoECDSA512Signing() {
+        val algorithmSign = Algorithm.ECDSA512(asEcKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC")))
+        val algorithmVerify = Algorithm.ECDSA512(asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")))
+        
+        val jwt = asJWT(algorithmSign, ES512Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithmVerify.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldDoECDSA512SigningWithBothKeys() {
+        val algorithm = Algorithm.ECDSA512(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC")))
+        val jwt = asJWT(algorithm, ES512Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+
+    @Test
+    fn shouldDoECDSA512SigningWithProvidedPrivateKey() {
+        val provider = mock(ECDSAKeyProvider.class)
+        val privateKey = readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC")
+        val publicKey = readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")
+        `when`(provider.getPrivateKey()).thenReturn(asEcPrivate(privateKey))
+        `when`(provider.getPublicKeyById(null)).thenReturn(asEcPublic(publicKey))
+        val algorithm = Algorithm.ECDSA512(provider)
+        val jwt = asJWT(algorithm, ES512Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldFailOnECDSA512SigningWhenProvidedPrivateKeyIsNull() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Private Key is null.")))
+
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPrivateKey()).thenReturn(null)
+        val algorithm = Algorithm.ECDSA512(provider)
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldFailOnECDSA512SigningWhenUsingPublicKey() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: SHA512withECDSA")
+        exception.expectCause(isA(IllegalStateException.class))
+        exception.expectCause(hasMessage(`is`("The given Private Key is null.")))
+
+        val algorithm = Algorithm.ECDSA512(asEcKey(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")))
+        algorithm.sign(ByteArray(0), ByteArray(0))
+    }
+
+    @Test
+    fn shouldThrowOnSignWhenSignatureAlgorithmDoesNotExists() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: some-algorithm")
+        exception.expectCause(isA(NoSuchAlgorithmException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.createSignatureFor(anyString(), any(PrivateKey.class), any(ByteArray.class), any(ByteArray.class)))
+                .thenThrow(NoSuchAlgorithmException.class)
+
+        val publicKey = mock(ECPublicKey.class)
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm(crypto, "some-alg", "some-algorithm", 32, provider)
+        algorithm.sign(ES256Header.getBytes(StandardCharsets.UTF_8), ByteArray(0))
+    }
+
+    @Test
+    fn shouldThrowOnSignWhenThePrivateKeyIsInvalid() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: some-algorithm")
+        exception.expectCause(isA(InvalidKeyException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.createSignatureFor(anyString(), any(PrivateKey.class), any(ByteArray.class), any(ByteArray.class)))
+                .thenThrow(InvalidKeyException.class)
+
+        val publicKey = mock(ECPublicKey.class)
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm(crypto, "some-alg", "some-algorithm", 32, provider)
+        algorithm.sign(ES256Header.getBytes(StandardCharsets.UTF_8), ByteArray(0))
+    }
+
+    @Test
+    fn shouldThrowOnSignWhenTheSignatureIsNotPrepared() {
+        exception.expect(SignatureGenerationException.class)
+        exception.expectMessage("The Token's Signature couldn't be generated when signing using the Algorithm: some-algorithm")
+        exception.expectCause(isA(SignatureException.class))
+
+        val crypto = mock(CryptoHelper.class)
+        `when`(crypto.createSignatureFor(anyString(), any(PrivateKey.class), any(ByteArray.class), any(ByteArray.class)))
+                .thenThrow(SignatureException.class)
+
+        val publicKey = mock(ECPublicKey.class)
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm(crypto, "some-alg", "some-algorithm", 32, provider)
+        algorithm.sign(ES256Header.getBytes(StandardCharsets.UTF_8), ByteArray(0))
+    }
+
+    @Test
+    fn shouldReturnNullSigningKeyIdIfCreatedWithDefaultProvider() {
+        val publicKey = mock(ECPublicKey.class)
+        val privateKey = mock(ECPrivateKey.class)
+        val provider = ECDSAAlgorithm.providerForKeys(publicKey, privateKey)
+        val algorithm = ECDSAAlgorithm("some-alg", "some-algorithm", 32, provider)
+
+        assertThat(algorithm.getSigningKeyId(), `is`(nullValue()))
+    }
+
+    @Test
+    fn shouldReturnSigningKeyIdFromProvider() {
+        val provider = mock(ECDSAKeyProvider.class)
+        `when`(provider.getPrivateKeyId()).thenReturn("keyId")
+        val algorithm = ECDSAAlgorithm("some-alg", "some-algorithm", 32, provider)
+
+        assertThat(algorithm.getSigningKeyId(), `is`("keyId"))
+    }
+
+    @Test
+    fn shouldThrowOnDERSignatureConversionIfDoesNotStartWithCorrectSequenceByte() {
+        exception.expect(SignatureException.class)
+        exception.expectMessage("Invalid DER signature format.")
+
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+        val content256 = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhdXRoMCJ9"
+
+        val signature = algorithm256.sign(content256.getBytes(), ByteArray(0))
+        setByte(signature, 0, 0x02)
+        algorithm256.DERToJOSE(signature)
+    }
+
+    @Test
+    fn shouldThrowOnDERSignatureConversionIfDoesNotHaveExpectedLength() {
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+        val derSignature = createDERSignature(32, false, false)
+        setByte(derSignature, 1, byteAt(derSignature, 1) - 1)
+        exception.expect(SignatureException.class)
+        exception.expectMessage("Invalid DER signature format.")
+
+        algorithm256.DERToJOSE(derSignature)
+    }
+
+    @Test
+    fn shouldThrowOnDERSignatureConversionIfRNumberDoesNotHaveExpectedLength() {
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+        val derSignature = createDERSignature(32, false, false)
+        setByte(derSignature, 3, 34)
+        exception.expect(SignatureException.class)
+        exception.expectMessage("Invalid DER signature format.")
+
+        algorithm256.DERToJOSE(derSignature)
+    }
+
+    @Test
+    fn shouldThrowOnDERSignatureConversionIfSNumberDoesNotHaveExpectedLength() {
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+        val derSignature = createDERSignature(32, false, false)
+        setByte(derSignature, 4 + 32 + 1, 34)
+        exception.expect(SignatureException.class)
+        exception.expectMessage("Invalid DER signature format.")
+
+        algorithm256.DERToJOSE(derSignature)
+    }
+
+    @Test
+    fn shouldThrowOnJOSESignatureConversionIfDoesNotHaveExpectedLength() {
+        val publicKey = asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC"))
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(publicKey, asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+        val joseSignature = ByteArray(32 * 2 - 1)
+        exception.expect(SignatureException.class)
+        exception.expectMessage("Invalid JOSE signature format.")
+
+        algorithm256.validateSignatureStructure(joseSignature, publicKey)
+    }
+
+    @Test
+    fn shouldSignAndVerifyWithECDSA256() {
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+        val header256 = "eyJhbGciOiJFUzI1NiJ9"
+        val body = "eyJpc3MiOiJhdXRoMCJ9"
+
+        for (i in 0 until 10) {
+            val jwt = asJWT(algorithm256, header256, body)
+            algorithm256.verify(JWT.decode(jwt))
+        }
+    }
+
+    @Test
+    fn shouldSignAndVerifyWithECDSA384() {
+        val algorithm384 = asEcdsa(Algorithm.ECDSA384(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC"))))
+        val header384 = "eyJhbGciOiJFUzM4NCJ9"
+        val body = "eyJpc3MiOiJhdXRoMCJ9"
+
+        for (i in 0 until 10) {
+            val jwt = asJWT(algorithm384, header384, body)
+            algorithm384.verify(JWT.decode(jwt))
+        }
+    }
+
+    @Test
+    fn shouldSignAndVerifyWithECDSA512() {
+        val algorithm512 = asEcdsa(Algorithm.ECDSA512(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC"))))
+        val header512 = "eyJhbGciOiJFUzUxMiJ9"
+        val body = "eyJpc3MiOiJhdXRoMCJ9"
+
+        for (i in 0 until 10) {
+            val jwt = asJWT(algorithm512, header512, body)
+            algorithm512.verify(JWT.decode(jwt))
+        }
+    }
+
+    @Test
+    fn shouldDecodeECDSA256JOSE() {
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+
+        //Without padding
+        var joseSignature = createJOSESignature(32, false, false)
+        var derSignature = algorithm256.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 32, false, false)
+
+        //With R padding
+        joseSignature = createJOSESignature(32, true, false)
+        derSignature = algorithm256.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 32, true, false)
+
+        //With S padding
+        joseSignature = createJOSESignature(32, false, true)
+        derSignature = algorithm256.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 32, false, true)
+
+        //With both paddings
+        joseSignature = createJOSESignature(32, true, true)
+        derSignature = algorithm256.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 32, true, true)
+    }
+
+    @Test
+    fn shouldDecodeECDSA256DER() {
+        val algorithm256 = asEcdsa(Algorithm.ECDSA256(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_256, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_256, "EC"))))
+
+        //Without padding
+        var derSignature = createDERSignature(32, false, false)
+        var joseSignature = algorithm256.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 32, false, false)
+
+        //With R padding
+        derSignature = createDERSignature(32, true, false)
+        joseSignature = algorithm256.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 32, true, false)
+
+        //With S padding
+        derSignature = createDERSignature(32, false, true)
+        joseSignature = algorithm256.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 32, false, true)
+
+        //With both paddings
+        derSignature = createDERSignature(32, true, true)
+        joseSignature = algorithm256.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 32, true, true)
+    }
+
+    @Test
+    fn shouldDecodeECDSA384JOSE() {
+        val algorithm384 = asEcdsa(Algorithm.ECDSA384(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC"))))
+
+        //Without padding
+        var joseSignature = createJOSESignature(48, false, false)
+        var derSignature = algorithm384.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 48, false, false)
+
+        //With R padding
+        joseSignature = createJOSESignature(48, true, false)
+        derSignature = algorithm384.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 48, true, false)
+
+        //With S padding
+        joseSignature = createJOSESignature(48, false, true)
+        derSignature = algorithm384.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 48, false, true)
+
+        //With both paddings
+        joseSignature = createJOSESignature(48, true, true)
+        derSignature = algorithm384.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 48, true, true)
+    }
+
+    @Test
+    fn shouldDecodeECDSA384DER() {
+        val algorithm384 = asEcdsa(Algorithm.ECDSA384(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_384, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_384, "EC"))))
+
+        //Without padding
+        var derSignature = createDERSignature(48, false, false)
+        var joseSignature = algorithm384.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 48, false, false)
+
+        //With R padding
+        derSignature = createDERSignature(48, true, false)
+        joseSignature = algorithm384.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 48, true, false)
+
+        //With S padding
+        derSignature = createDERSignature(48, false, true)
+        joseSignature = algorithm384.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 48, false, true)
+
+        //With both paddings
+        derSignature = createDERSignature(48, true, true)
+        joseSignature = algorithm384.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 48, true, true)
+    }
+
+    @Test
+    fn shouldDecodeECDSA512JOSE() {
+        val algorithm512 = asEcdsa(Algorithm.ECDSA512(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC"))))
+
+        //Without padding
+        var joseSignature = createJOSESignature(66, false, false)
+        var derSignature = algorithm512.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 66, false, false)
+
+        //With R padding
+        joseSignature = createJOSESignature(66, true, false)
+        derSignature = algorithm512.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 66, true, false)
+
+        //With S padding
+        joseSignature = createJOSESignature(66, false, true)
+        derSignature = algorithm512.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 66, false, true)
+
+        //With both paddings
+        joseSignature = createJOSESignature(66, true, true)
+        derSignature = algorithm512.JOSEToDER(joseSignature)
+        assertValidDERSignature(derSignature, 66, true, true)
+    }
+
+    @Test
+    fn shouldDecodeECDSA512DER() {
+        val algorithm512 = asEcdsa(Algorithm.ECDSA512(asEcPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE_512, "EC")), asEcPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE_512, "EC"))))
+
+        //Without padding
+        var derSignature = createDERSignature(66, false, false)
+        var joseSignature = algorithm512.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 66, false, false)
+
+        //With R padding
+        derSignature = createDERSignature(66, true, false)
+        joseSignature = algorithm512.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 66, true, false)
+
+        //With S padding
+        derSignature = createDERSignature(66, false, true)
+        joseSignature = algorithm512.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 66, false, true)
+
+        //With both paddings
+        derSignature = createDERSignature(66, true, true)
+        joseSignature = algorithm512.DERToJOSE(derSignature)
+        assertValidJOSESignature(joseSignature, 66, true, true)
+    }
+
+    
+}

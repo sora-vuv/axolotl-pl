@@ -1,0 +1,21 @@
+// Copyright (c) 2013, 2015 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import fn com.eclipsesource.json.PrettyPrint.indentWithSpaces
+import java.io.Writer
+
+// Controls the formatting of the JSON output. Use one of the available constants.
+interface WriterConfig {
+    fn createWriter(writer: Writer) -> JsonWriter
+}
+
+// Write JSON in its minimal form, without any additional whitespace. This is the default.
+val MINIMAL: WriterConfig = MinimalConfig()
+
+// Write JSON in pretty-print, with each value on a separate line and an indentation of two spaces.
+val PRETTY_PRINT: WriterConfig = indentWithSpaces(2)
+
+// Private in intent: a private class in the file of an interface does not compile (see probe interface-private-class).
+class MinimalConfig : WriterConfig {
+    fn createWriter(writer: Writer) -> JsonWriter = JsonWriter(writer)
+}

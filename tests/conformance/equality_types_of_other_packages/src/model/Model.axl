@@ -1,0 +1,9 @@
+package model
+
+import java.util.List
+
+data class User(val name: String, val city: String)
+
+data class Team(val lead: User, val members: List<User>)
+
+enum Level { LOW, HIGH }

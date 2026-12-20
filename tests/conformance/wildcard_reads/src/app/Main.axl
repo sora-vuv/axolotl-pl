@@ -1,0 +1,14 @@
+package app
+
+import java.util.List
+
+// A value of a `*` type argument may be null, unless the type parameter says otherwise.
+fn closed(c: Closed<*>) -> String = c.value.toString()
+
+fn open(o: Open<*>) -> String = o.value.toString()
+
+fn openChecked(o: Open<*>) -> String = o.value?.toString() ?: "none"
+
+fn element(xs: List<*>) -> String = xs.get(0).toString()
+
+fn elementChecked(xs: List<*>) -> String = xs.get(0)?.toString() ?: "none"

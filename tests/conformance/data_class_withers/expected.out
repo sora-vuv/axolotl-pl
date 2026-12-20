@@ -1,0 +1,6 @@
+Player[room=hall, items=[], hp=10, note=null]
+Player[room=cellar, items=[lamp], hp=7, note=null]
+Player[room=cellar, items=[lamp], hp=7, note=null]
+Box[value=y, label=second]
+Player[room=cellar, items=[lamp], hp=6, note=parameter room of the Player constructor must not be null]
+Pair[left=1, right=3]

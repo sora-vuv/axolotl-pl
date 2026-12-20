@@ -1,0 +1,87 @@
+package app
+
+import fn app.Own.objects
+import fn app.Own.mark
+import fn app.Own.mutable
+import fn app.Own.price
+import fn app.Own.fixed
+import fn app.Own.primitive
+import fn app.Own.nullable
+import fn app.Own.cautious
+import fn app.Own.boxes
+import fn app.Own.elsewhere
+import fn app.Own.fewer
+import fn app.Foreign.objects
+import val app.Foreign.mark
+import val app.Foreign.solo
+import fn app.Foreign.mutable
+import fn app.Foreign.price
+import fn app.Foreign.fixed
+import fn app.Foreign.primitive
+import fn app.Foreign.nullable
+import fn app.Foreign.cautious
+import fn app.Foreign.boxes
+import fn app.Foreign.staticOnly
+import fn app.Foreign.elsewhere
+import fn app.Foreign.fewer
+import fn app.Foreign.local
+import fn app.Foreign.member
+import fn app.Foreign.inherited
+import fn app.Own.writable
+import fn app.Foreign.writable
+import fn app.Own.nearby
+import fn app.Foreign.nearby
+import fn app.Own.quantity
+import fn app.Foreign.quantity
+import java.util.List
+import java.util.Collections
+
+fn local(vararg words: Object) -> String = "A local " + words.size()
+
+interface Parent {
+    fn quantity(vararg xs: Object) -> Int = xs.size()
+}
+
+class Child : Parent {
+    fn test(xs: List<Int>) -> Int = quantity(*xs)
+}
+
+class Holder : Receiver() {
+    fn member(vararg words: Object) -> String = "A member " + words.size()
+    fn test(words: List<String>) {
+        println(member(*words))
+        println(inherited(*words))
+        println(writable(*words))
+        println(nearby(*words))
+    }
+}
+
+fn main() {
+    val words: List<String> = List.of("a", "b")
+    val objectsList: List<Object> = List.of("a", "b")
+    val empty: List<String> = List.of()
+    val numbers: List<Int> = List.of(1, 2)
+    val maybe: List<Int?> = Collections.singletonList(null)
+    val text: List<String?> = Collections.singletonList(null)
+    println(objects(*words))
+    println(objects(*objectsList))
+    println(objects(*empty))
+    println(mark(mark, *words))
+    println(solo(*words))
+    println(mutable(*words))
+    println(price(16_777_217, *words))
+    println(price(16_777_217L, *words))
+    println(fixed("key", *words))
+    println(primitive(*numbers))
+    println(primitive(*maybe))
+    println(nullable(*text))
+    println(cautious(*text))
+    println(boxes(*numbers))
+    println(boxes(*maybe))
+    println(staticOnly(*words))
+    println(elsewhere(*words))
+    println(fewer(*words))
+    println(local(*words))
+    Holder().test(words)
+    println(Child().test(numbers))
+}

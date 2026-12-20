@@ -1,0 +1,5 @@
+package app
+
+sealed interface Command
+
+data object Quit : Command

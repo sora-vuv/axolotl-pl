@@ -1,0 +1,24 @@
+package other
+
+import app.Chains
+import fn app.Same.total
+import fn app.Same.describe
+import fn app.Same.kind
+import fn app.Same.renamed
+import fn app.Same.chains
+import java.util.List
+
+class Tag(val chain: Chains.Chain) : Chains.Named {
+    fn label() -> String = chain.name
+}
+
+fn main() {
+    val c = Chains.Chain(List.of("a", "b"), "n")
+    println(total(c))
+    println(renamed(c).name)
+    println(describe(Chains.Branch(Chains.Leaf(1), Chains.Leaf(2))))
+    println(kind(Chains.Kind.TWO))
+    println(chains() |> map { it.name } |> join(","))
+    println(Tag(c).label())
+    println(Chains.Link(null, 5).heavy())
+}

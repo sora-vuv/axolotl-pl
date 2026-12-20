@@ -1,0 +1,46 @@
+package app
+
+import java.util.AbstractMap
+import java.util.ArrayList
+import java.util.Collections
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.concurrent.atomic.AtomicReference
+
+data class Parsed<T>(val value: T, val next: Int)
+
+class Cell<T>(val content: T) {
+    fn describe() -> String = "cell " + content
+}
+
+interface Source<T> {
+    fn get() -> T
+}
+
+fn parsed(text: String) -> Parsed<String> = Parsed(text, 1)
+
+fn names() -> List<String> = ArrayList()
+
+fn frozen<K, V>(m: Map<K, V>) -> Map<K, V> = Collections.unmodifiableMap(HashMap(m))
+
+fn main() {
+    println(parsed("a"))
+    val xs: List<String> = ArrayList()
+    xs.add("x")
+    println(xs)
+    println(names())
+    val p = Parsed("b", 2)
+    println(p.value.length() + p.next)
+    println(Cell(5).describe())
+    val m: Map<String, Int> = HashMap()
+    m.put("k", 1)
+    println(frozen(m))
+    val entry = AbstractMap.SimpleEntry("key", 3)
+    println(entry.getKey() + entry.getValue())
+    val ref = java.util.concurrent.atomic.AtomicReference("z")
+    println(ref.get())
+    val other = AtomicReference<String>("w")
+    println(other.get())
+    println(List.of(Parsed(1, 0), Parsed(2, 1)))
+}

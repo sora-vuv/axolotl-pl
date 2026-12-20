@@ -1,0 +1,20 @@
+package inventory.domain
+
+import io.micronaut.data.annotation.Query
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.repository.CrudRepository
+import java.time.Instant
+import java.util.List
+
+@JdbcRepository(dialect = Dialect.H2)
+interface ItemRepository : CrudRepository<Item, Long> {
+    fn findBySku(sku: String) -> Item?
+    fn findByNameContainsIgnoreCaseOrderBySku(text: String) -> List<Item>
+    fn findByQuantityLessThanOrderByQuantity(limit: Int) -> List<Item>
+    fn countByQuantityLessThan(limit: Int) -> Long
+    fn existsBySku(sku: String) -> Boolean
+
+    @Query("UPDATE item SET quantity = quantity + :delta, updated_at = :at WHERE id = :id AND quantity + :delta >= 0")
+    fn adjustQuantity(id: Long, delta: Int, at: Instant) -> Int
+}

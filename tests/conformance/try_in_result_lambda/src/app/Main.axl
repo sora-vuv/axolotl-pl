@@ -1,0 +1,63 @@
+package app
+
+import java.util.function.Function
+import java.util.function.Supplier
+
+fn half(n: Int) -> Result<Int, String> = if (n % 2 == 0) Ok(n / 2) else Err("odd " + n)
+
+fn wrap(n: Int) -> Result<Int, String> = Ok(n + 1)
+
+interface Step<T> {
+    fn run(n: Int) -> Result<T, String>
+}
+
+interface Plain<T> {
+    fn get(n: Int) -> T
+}
+
+fn quarter() -> Function<Int, Result<Int, String>> = { n ->
+    val h = try half(n)
+    return half(h)
+}
+
+fn apply(f: Function<Int, Result<Int, String>>, n: Int) -> Result<Int, String> = f.apply(n)
+
+fn runStep(step: Step<Int>, n: Int) -> Result<Int, String> = step.run(n)
+
+fn runPlain(plain: Plain<Result<Int, String>>, n: Int) -> Result<Int, String> = plain.get(n)
+
+class Chain(val next: Function<Int, Result<Int, String>>) {
+    val twice: Step<Int> = { n ->
+        val a = try next.apply(n)
+        return next.apply(a)
+    }
+}
+
+fn main() {
+    println(quarter().apply(8))
+    println(quarter().apply(6))
+    println(apply({ n -> Ok(try half(n) + try half(n + 2)) }, 4))
+    println(apply({ n ->
+        val h = try half(n)
+        val g = try wrap(h)
+        return Ok(g * 10)
+    }, 8))
+    println(apply({ n -> wrap(try half(n)) }, 6))
+    println(apply({ n -> wrap(try half(n)) }, 5))
+    println(runStep({ n ->
+        val h = try half(n)
+        return Ok(h)
+    }, 10))
+    println(runPlain({ n ->
+        val h = try half(n)
+        return Ok(h + 1)
+    }, 3))
+    val supplier: Supplier<Result<Int, String>> = { ->
+        val h = try half(8)
+        return Ok(h)
+    }
+    println(supplier.get())
+    val chain = Chain({ n -> half(n) })
+    println(chain.twice.run(8))
+    println(chain.twice.run(6))
+}

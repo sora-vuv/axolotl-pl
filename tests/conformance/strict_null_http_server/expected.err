@@ -1,0 +1,3 @@
+AXL102 app/Main.axl:31:64: error: the result of `getFirst("Accept")` may be null: the JDK method returns null when there is no value, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:33:47: error: the result of `getAttribute("user")` comes from Java code without nullness annotations and may be null, but the function does not return null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:35:58: error: the result of `getAddress()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`

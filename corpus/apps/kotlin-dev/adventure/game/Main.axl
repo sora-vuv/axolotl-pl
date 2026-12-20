@@ -1,0 +1,184 @@
+package game
+
+import java.util.List
+import java.util.Map
+
+// Places of the world. Rooms without data are records without fields.
+sealed interface Room {
+    fn title() -> String
+}
+
+data class Hall() : Room {
+    fn title() -> String = "the hall"
+}
+
+data class Cellar(val lit: Boolean) : Room {
+    fn title() -> String = if (lit) "a lit cellar" else "a dark cellar"
+}
+
+data class Vault(val locked: Boolean) : Room {
+    fn title() -> String = if (locked) "a locked vault door" else "the open vault"
+}
+
+data class Garden() : Room {
+    fn title() -> String = "the garden"
+}
+
+// What the player types.
+sealed interface Event
+data class Go(val to: String) : Event
+data class Take(val item: String) : Event
+data class UseItem(val item: String) : Event
+data class Look() : Event
+data class Inventory() : Event
+data class Quit() : Event
+data class Unknown(val text: String) : Event
+
+data class Player(val room: Room, val items: List<String>, val hp: Int, val moves: Int)
+
+// The state machine.
+sealed interface State
+data class Playing(val player: Player, val message: String) : State
+data class Won(val moves: Int) : State
+data class Dead(val reason: String) : State
+data class Left() : State
+
+// Kotlin's copy(...) by hand: one function per field that changes.
+fn withRoom(p: Player, room: Room) -> Player = Player(room, p.items, p.hp, p.moves + 1)
+fn withItem(p: Player, item: String) -> Player = Player(p.room, plus(p.items, item), p.hp, p.moves)
+fn hurt(p: Player, damage: Int) -> Player = Player(p.room, p.items, p.hp - damage, p.moves)
+
+fn plus(xs: List<String>, x: String) -> List<String> {
+    val copy = java.util.ArrayList<String>(xs)
+    copy.add(x)
+    return List.copyOf(copy)
+}
+
+val itemsIn: Map<String, String> = Map.of("hall", "lamp", "garden", "key")
+
+fn key(room: Room) -> String = when (room) {
+    is Hall -> "hall"
+    is Cellar -> "cellar"
+    is Vault -> "vault"
+    is Garden -> "garden"
+}
+
+fn parse(line: String) -> Event {
+    val words = List.of(line.trim().toLowerCase().split("\\s+"))
+    val verb = words.get(0)
+    val arg = if (words.size() > 1) words.get(1) else ""
+    return when (verb) {
+        "go", "walk" -> Go(arg)
+        "take", "get" -> Take(arg)
+        "use" -> UseItem(arg)
+        "look", "l" -> Look()
+        "inventory", "i" -> Inventory()
+        "quit", "q" -> Quit()
+        else -> Unknown(line)
+    }
+}
+
+fn move(p: Player, to: String) -> State {
+    val room = p.room
+    val target: Room? = when (room) {
+        is Hall -> when (to) {
+            "down" -> Cellar(p.items.contains("lamp"))
+            "out" -> Garden()
+            else -> null
+        }
+        is Cellar -> when (to) {
+            "up" -> Hall()
+            "north" -> if (room.lit) Vault(true) else null
+            else -> null
+        }
+        is Vault -> if (to == "south") Cellar(true) else null
+        is Garden -> if (to == "in") Hall() else null
+    }
+    if (target == null) {
+        if (room is Cellar && !room.lit) {
+            val hurtPlayer = hurt(p, 4)
+            if (hurtPlayer.hp <= 0) {
+                return Dead("you stumbled in the dark once too often")
+            }
+            return Playing(hurtPlayer, "You bump into something in the dark. Ouch.")
+        }
+        return Playing(p, "You cannot go " + to + " from " + room.title() + ".")
+    }
+    return Playing(withRoom(p, target), "You are in " + target.title() + ".")
+}
+
+fn take(p: Player, item: String) -> State {
+    val here = itemsIn.get(key(p.room))
+    if (here == null || here != item || p.items.contains(item)) {
+        return Playing(p, "There is no " + item + " here.")
+    }
+    return Playing(withItem(p, item), "Taken: " + item + ".")
+}
+
+fn useItem(p: Player, item: String) -> State {
+    val room = p.room
+    if (!p.items.contains(item)) {
+        return Playing(p, "You have no " + item + ".")
+    }
+    return when (room) {
+        is Vault -> if (room.locked && item == "key") Won(p.moves + 1) else Playing(p, "Nothing happens.")
+        else -> Playing(p, "Nothing happens.")
+    }
+}
+
+fn next(state: State, event: Event) -> State = when (state) {
+    is Playing -> when (event) {
+        is Go -> move(state.player, event.to)
+        is Take -> take(state.player, event.item)
+        is UseItem -> useItem(state.player, event.item)
+        is Look -> Playing(state.player, describe(state.player))
+        is Inventory -> Playing(state.player, "You carry: " + listing(state.player.items))
+        is Quit -> Left()
+        is Unknown -> Playing(state.player, "I do not understand: " + event.text)
+    }
+    is Won -> state
+    is Dead -> state
+    is Left -> state
+}
+
+fn listing(items: List<String>) -> String = if (items.isEmpty()) "nothing" else String.join(", ", items)
+
+fn health(hp: Int) -> String = if (hp <= 3) "weak" else if (hp <= 7) "bruised" else "fine"
+
+fn describe(p: Player) -> String {
+    val item = itemsIn.get(key(p.room))
+    val seen = if (item != null && !p.items.contains(item)) " You see a " + item + "." else ""
+    return "You are in " + p.room.title() + ". You feel " + health(p.hp) + "." + seen
+}
+
+fn ended(state: State) -> String? = when (state) {
+    is Won -> "The vault opens. You won in " + state.moves + " moves."
+    is Dead -> "You died: " + state.reason + "."
+    is Left -> "Bye."
+    is Playing -> null
+}
+
+fn main() {
+    var state: State = Playing(Player(Hall(), List.of(), 10, 0), "")
+    println(describe(Player(Hall(), List.of(), 10, 0)))
+    while (true) {
+        print("> ")
+        val line = readLine()
+        if (line == null) {
+            break
+        }
+        if (line.isBlank()) {
+            continue
+        }
+        state = next(state, parse(line))
+        val end = ended(state)
+        if (end != null) {
+            println(end)
+            break
+        }
+        val current = state
+        if (current is Playing) {
+            println(current.message)
+        }
+    }
+}

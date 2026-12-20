@@ -1,0 +1,17 @@
+package app
+
+import jakarta.persistence.Entity
+
+@Entity
+class Shelf(var id: Long?, val name: String)
+
+@Entity
+class Room(var id: Long?, var name: String) {
+    constructor() = this(null, "hall")
+}
+
+fn main() {
+    // JPA's constructor would leave `name` null.
+    val shelf = Shelf()
+    println(shelf.name + Room().name)
+}

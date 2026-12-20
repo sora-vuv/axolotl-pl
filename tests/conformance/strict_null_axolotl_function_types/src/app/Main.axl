@@ -1,0 +1,49 @@
+package app
+
+import java.util.List
+import java.util.function.BiConsumer
+import java.util.function.Consumer
+import java.util.function.Function
+
+// Every functional type below is written in Axolotl without `?`, so the parameters of the lambdas and method
+// references are not null.
+val PRINT_LENGTH: Consumer<String> = { s -> println(s.length()) }
+val LENGTH: Function<String, Int> = String::length
+
+fn each(items: List<String>, action: Consumer<String>) {
+    for (item in items) {
+        action.accept(item)
+    }
+}
+
+fn shouter(loud: Boolean) -> Function<String, String> {
+    return if (loud) ({ s -> s.toUpperCase() }) else ({ s -> s.toLowerCase() })
+}
+
+class Line(private val command: BiConsumer<String, Int>) {
+    fn run() {
+        command.accept("x", 1)
+    }
+}
+
+class Tags {
+    var open: Function<Boolean, String> = { f -> if (f) "<b>" else "</b>" }
+}
+
+fn show(text: String, n: Int) {
+    println(text + n)
+}
+
+fn main() {
+    var tag: Function<Boolean, String> = { f -> if (f) "<b>" else "</b>" }
+    println(tag.apply(true))
+    tag = { f -> if (f) "<i>" else "</i>" }
+    each(List.of("a", "bb"), { s -> println(s.length()) })
+    PRINT_LENGTH.accept("abc")
+    println(LENGTH.apply("abcd") + tag.apply(true))
+    println(shouter(true).apply("Hey") + shouter(false).apply("Hey"))
+    val tags = Tags()
+    tags.open = { f -> if (f) "<u>" else "</u>" }
+    println(tags.open.apply(false))
+    Line(Main::show).run()
+}

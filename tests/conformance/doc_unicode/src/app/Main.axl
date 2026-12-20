@@ -1,0 +1,24 @@
+package app
+
+/** Type example {@code \u0041}; entity {@code &#92;u0041}. */
+data class Note(/** Field example {@code \\u0041}. */ val value: String)
+
+enum Mark {
+    /** Run 1 {@code \u0041}. */
+    ONE,
+    /** Run 2 {@code \\u0041}. */
+    TWO,
+    /** Run 3 {@code \\\u0041}. */
+    THREE,
+    /** Run 4 {@code \\\\u0041}. */
+    FOUR
+}
+
+/** Function examples {@code \u000a}, {@code \u002a\u002f}, {@code \uuuu0041} and {@code C:\users}. */
+fn marker() -> String = "safe"
+
+fn main() {
+    println(marker())
+    println(Note("ok").value)
+    println(Mark.FOUR)
+}

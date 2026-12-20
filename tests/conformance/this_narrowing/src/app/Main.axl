@@ -1,0 +1,48 @@
+package app
+
+sealed interface Shape {
+    fn name() -> String = when (this) {
+        is Circle -> "circle " + radius
+        is Square -> "square " + side + " " + describe()
+        is Label -> "label " + this.text + " " + text.length()
+    }
+
+    fn area() -> Double {
+        if (this is Circle) {
+            return radius * radius + this.radius
+        }
+        return 0.0
+    }
+
+    fn isUnit() -> Boolean {
+        if (this !is Circle) {
+            return false
+        }
+        return radius == 1.0
+    }
+
+    fn named(other: String) -> Boolean = this is Label && text == other
+
+    fn scaled(factor: Double) -> Double = when (this) {
+        is Circle -> radius * factor
+        else -> 0.0
+    }
+}
+
+data class Circle(val radius: Double) : Shape
+data class Square(val side: Double) : Shape {
+    fn describe() -> String = "square"
+}
+class Label(val text: String) : Shape
+
+fn main() {
+    println(Circle(2.0).name())
+    println(Square(3.0).name())
+    println(Label("ab").name())
+    println(Circle(2.0).area())
+    println(Square(1.0).area())
+    println(Circle(1.0).isUnit())
+    println(Square(1.0).isUnit())
+    println(Label("x").named("x"))
+    println(Circle(2.0).scaled(1.5))
+}

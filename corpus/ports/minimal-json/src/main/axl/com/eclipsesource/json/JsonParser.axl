@@ -1,0 +1,382 @@
+// Copyright (c) 2013, 2016 EclipseSource. MIT License (see the original LICENSE).
+package com.eclipsesource.json
+
+import java.io.IOException
+import java.io.Reader
+import java.io.StringReader
+import java.nio.CharBuffer
+import java.util.Objects
+
+private val MAX_NESTING_LEVEL = 1000
+private val MIN_BUFFER_SIZE = 10
+private val DEFAULT_BUFFER_SIZE = 1024
+
+// A streaming parser for JSON text. The parser reports all events to a given handler.
+class JsonParser(private val handler: JsonHandler<*, *>) {
+    private var reader: Reader = Reader.nullReader()
+    private var buffer = CharArray(0)
+    private var bufferOffset = 0
+    private var index = 0
+    private var fill = 0
+    private var line = 0
+    private var lineOffset = 0
+    private var current = 0
+    private val captureBuffer = StringBuilder()
+    private var captureStart = 0
+    private var nestingLevel = 0
+
+    // The original constructor sets `handler.parser = this`; a constructor has no body, so a property does it.
+    @SuppressWarnings("UnusedVariable")
+    private val attached = attach()
+
+    private fn attach() -> Boolean {
+        handler.parser = this
+        return true
+    }
+
+    // Parses the given input string. The input must contain a valid JSON value, optionally padded with whitespace.
+    fn parse(string: String) {
+        Objects.requireNonNull(string, "string is null")
+        val bufferSize = Math.max(MIN_BUFFER_SIZE, Math.min(DEFAULT_BUFFER_SIZE, string.length()))
+        parse(StringReader(string), bufferSize)
+    }
+
+    // Reads the entire input from the given reader and parses it as JSON.
+    fn parse(reader: Reader) {
+        parse(reader, DEFAULT_BUFFER_SIZE)
+    }
+
+    // Reads the entire input from the given reader and parses it as JSON, with a buffer of the given size.
+    fn parse(reader: Reader, buffersize: Int) {
+        Objects.requireNonNull(reader, "reader is null")
+        if (buffersize <= 0) {
+            throw IllegalArgumentException("buffersize is zero or negative")
+        }
+        this.reader = reader
+        buffer = CharArray(buffersize)
+        bufferOffset = 0
+        index = 0
+        fill = 0
+        line = 1
+        lineOffset = 0
+        current = 0
+        captureStart = -1
+        read()
+        skipWhiteSpace()
+        readValue()
+        skipWhiteSpace()
+        if (!isEndOfText()) {
+            throw error("Unexpected character")
+        }
+    }
+
+    private fn readValue() {
+        when (current) {
+            'n' -> readNull()
+            't' -> readTrue()
+            'f' -> readFalse()
+            '"' -> readString()
+            '[' -> readArray(handler)
+            '{' -> readObject(handler)
+            '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> readNumber()
+            else -> throw expected("value")
+        }
+    }
+
+    // Generic so that the array the handler creates can be passed back to it; the original casts the handler to
+    // JsonHandler<Object, Object>.
+    private fn readArray<A, O>(handler: JsonHandler<A, O>) {
+        val array = handler.startArray()
+        read()
+        nestingLevel += 1
+        if (nestingLevel > MAX_NESTING_LEVEL) {
+            throw error("Nesting too deep")
+        }
+        skipWhiteSpace()
+        if (readChar(']')) {
+            nestingLevel -= 1
+            handler.endArray(array)
+            return
+        }
+        while (true) {
+            skipWhiteSpace()
+            handler.startArrayValue(array)
+            readValue()
+            handler.endArrayValue(array)
+            skipWhiteSpace()
+            if (!readChar(',')) {
+                break
+            }
+        }
+        if (!readChar(']')) {
+            throw expected("',' or ']'")
+        }
+        nestingLevel -= 1
+        handler.endArray(array)
+    }
+
+    private fn readObject<A, O>(handler: JsonHandler<A, O>) {
+        val object = handler.startObject()
+        read()
+        nestingLevel += 1
+        if (nestingLevel > MAX_NESTING_LEVEL) {
+            throw error("Nesting too deep")
+        }
+        skipWhiteSpace()
+        if (readChar('}')) {
+            nestingLevel -= 1
+            handler.endObject(object)
+            return
+        }
+        while (true) {
+            skipWhiteSpace()
+            handler.startObjectName(object)
+            val name = readName()
+            handler.endObjectName(object, name)
+            skipWhiteSpace()
+            if (!readChar(':')) {
+                throw expected("':'")
+            }
+            skipWhiteSpace()
+            handler.startObjectValue(object, name)
+            readValue()
+            handler.endObjectValue(object, name)
+            skipWhiteSpace()
+            if (!readChar(',')) {
+                break
+            }
+        }
+        if (!readChar('}')) {
+            throw expected("',' or '}'")
+        }
+        nestingLevel -= 1
+        handler.endObject(object)
+    }
+
+    private fn readName() -> String {
+        if (current != '"') {
+            throw expected("name")
+        }
+        return readStringInternal()
+    }
+
+    private fn readNull() {
+        handler.startNull()
+        read()
+        readRequiredChar('u')
+        readRequiredChar('l')
+        readRequiredChar('l')
+        handler.endNull()
+    }
+
+    private fn readTrue() {
+        handler.startBoolean()
+        read()
+        readRequiredChar('r')
+        readRequiredChar('u')
+        readRequiredChar('e')
+        handler.endBoolean(true)
+    }
+
+    private fn readFalse() {
+        handler.startBoolean()
+        read()
+        readRequiredChar('a')
+        readRequiredChar('l')
+        readRequiredChar('s')
+        readRequiredChar('e')
+        handler.endBoolean(false)
+    }
+
+    private fn readRequiredChar(ch: Character) {
+        if (!readChar(ch)) {
+            throw expected("'" + ch + "'")
+        }
+    }
+
+    private fn readString() {
+        handler.startString()
+        handler.endString(readStringInternal())
+    }
+
+    private fn readStringInternal() -> String {
+        read()
+        startCapture()
+        while (current != '"') {
+            if (current == '\\') {
+                pauseCapture()
+                readEscape()
+                startCapture()
+            } else if (current < 0x20) {
+                throw expected("valid string character")
+            } else {
+                read()
+            }
+        }
+        val string = endCapture()
+        read()
+        return string
+    }
+
+    private fn readEscape() {
+        read()
+        when (current) {
+            '"', '/', '\\' -> captureBuffer.append(Character(current))
+            'b' -> captureBuffer.append('\b')
+            'f' -> captureBuffer.append('\f')
+            'n' -> captureBuffer.append('\n')
+            'r' -> captureBuffer.append('\r')
+            't' -> captureBuffer.append('\t')
+            'u' -> {
+                val hexChars = StringBuilder()
+                for (i in 0 until 4) {
+                    read()
+                    if (!isHexDigit()) {
+                        throw expected("hexadecimal digit")
+                    }
+                    hexChars.append(Character(current))
+                }
+                captureBuffer.append(Character(Integer.parseInt(hexChars.toString(), 16)))
+            }
+            else -> throw expected("valid escape sequence")
+        }
+        read()
+    }
+
+    private fn readNumber() {
+        handler.startNumber()
+        startCapture()
+        readChar('-')
+        val firstDigit = current
+        if (!readDigit()) {
+            throw expected("digit")
+        }
+        if (firstDigit != '0') {
+            while (readDigit()) {
+            }
+        }
+        readFraction()
+        readExponent()
+        handler.endNumber(endCapture())
+    }
+
+    private fn readFraction() -> Boolean {
+        if (!readChar('.')) {
+            return false
+        }
+        if (!readDigit()) {
+            throw expected("digit")
+        }
+        while (readDigit()) {
+        }
+        return true
+    }
+
+    private fn readExponent() -> Boolean {
+        if (!readChar('e') && !readChar('E')) {
+            return false
+        }
+        if (!readChar('+')) {
+            readChar('-')
+        }
+        if (!readDigit()) {
+            throw expected("digit")
+        }
+        while (readDigit()) {
+        }
+        return true
+    }
+
+    private fn readChar(ch: Character) -> Boolean {
+        if (current != ch) {
+            return false
+        }
+        read()
+        return true
+    }
+
+    private fn readDigit() -> Boolean {
+        if (!isDigit()) {
+            return false
+        }
+        read()
+        return true
+    }
+
+    private fn skipWhiteSpace() {
+        while (isWhiteSpace()) {
+            read()
+        }
+    }
+
+    private fn read() {
+        if (index == fill) {
+            if (captureStart != -1) {
+                captureBuffer.append(buffer, captureStart, fill - captureStart)
+                captureStart = 0
+            }
+            bufferOffset += fill
+            fill = attempt reader.read(buffer, 0, buffer.length) else e: IOException -> throw Checked.sneaky(e)
+            index = 0
+            if (fill == -1) {
+                current = -1
+                index += 1
+                return
+            }
+        }
+        if (current == '\n') {
+            line += 1
+            lineOffset = bufferOffset + index
+        }
+        current = CharBuffer.wrap(buffer).get(index)
+        index += 1
+    }
+
+    private fn startCapture() {
+        captureStart = index - 1
+    }
+
+    private fn pauseCapture() {
+        val end = if (current == -1) index else index - 1
+        captureBuffer.append(buffer, captureStart, end - captureStart)
+        captureStart = -1
+    }
+
+    private fn endCapture() -> String {
+        val start = captureStart
+        val end = index - 1
+        captureStart = -1
+        if (captureBuffer.length() > 0) {
+            captureBuffer.append(buffer, start, end - start)
+            val captured = captureBuffer.toString()
+            captureBuffer.setLength(0)
+            return captured
+        }
+        return String(buffer, start, end - start)
+    }
+
+    fn getLocation() -> Location {
+        val offset = bufferOffset + index - 1
+        val column = offset - lineOffset + 1
+        return Location(offset, line, column)
+    }
+
+    private fn expected(expected: String) -> ParseException {
+        if (isEndOfText()) {
+            return error("Unexpected end of input")
+        }
+        return error("Expected " + expected)
+    }
+
+    private fn error(message: String) -> ParseException = ParseException(message, getLocation())
+
+    private fn isWhiteSpace() -> Boolean = current == ' ' || current == '\t' || current == '\n' || current == '\r'
+
+    private fn isDigit() -> Boolean = current >= '0' && current <= '9'
+
+    private fn isHexDigit() -> Boolean = (current >= '0' && current <= '9')
+        || (current >= 'a' && current <= 'f')
+        || (current >= 'A' && current <= 'F')
+
+    private fn isEndOfText() -> Boolean = current == -1
+}

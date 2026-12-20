@@ -1,0 +1,32 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's util.UnexpectedElementException.
+package com.github.zafarkhaja.semver.util
+
+import com.github.zafarkhaja.semver.util.Stream.ElementType
+import java.util.List
+
+private val serialVersionUID: Long = 0L
+
+// Thrown when a stream meets an element of a type it did not expect.
+class UnexpectedElementException(
+    private val unexpected: Object?,
+    private val position: Int,
+    private val expected: List<ElementType<*>>
+) : RuntimeException(createMessage(unexpected, position, expected)) {
+
+    fn getUnexpectedElement() -> Object? = unexpected
+
+    fn getPosition() -> Int = position
+
+    fn getExpectedElementTypes() -> List<ElementType<*>> = expected
+
+    fn toString() -> String = getMessage() ?: ""
+}
+
+private fn createMessage(unexpected: Object?, position: Int, expected: List<ElementType<*>>) -> String {
+    var msg = String.format("Unexpected element '%s' at position %d", unexpected, position)
+    if (expected.size() > 0) {
+        msg += String.format(", expecting %s", expected.toString())
+    }
+    return msg
+}

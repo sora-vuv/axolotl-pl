@@ -1,0 +1,213 @@
+package library
+
+import io.grpc.ManagedChannel
+import io.grpc.Metadata
+import io.grpc.Server
+import io.grpc.ServerInterceptors
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import io.grpc.inprocess.InProcessChannelBuilder
+import io.grpc.inprocess.InProcessServerBuilder
+import io.grpc.stub.MetadataUtils
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import library.proto.AddBooksSummary
+import library.proto.Book
+import library.proto.Genre
+import library.proto.GetBookRequest
+import library.proto.LibraryGrpc
+import library.proto.ListBooksRequest
+import library.proto.LoanEvent
+import library.proto.LoanRequest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertFalse
+import fn org.junit.jupiter.api.Assertions.assertThrows
+import fn org.junit.jupiter.api.Assertions.assertTrue
+
+/** The service, its interceptor and the client helpers over grpc's in-process transport. */
+class LibraryServiceTest {
+    late var name: String
+    late var server: Server
+    late var channel: ManagedChannel
+
+    @BeforeEach
+    fn startServer() {
+        name = InProcessServerBuilder.generateName()
+        server = InProcessServerBuilder.forName(name)
+            .addService(ServerInterceptors.intercept(LibraryService(BookStore.seeded()), ClientIdInterceptor("test-server")))
+            .build()
+            .start()
+        channel = InProcessChannelBuilder.forName(name).intercept(ClientIdHeader("tester"), DefaultDeadline(3000L)).build()
+    }
+
+    @AfterEach
+    fn stopServer() {
+        channel.shutdownNow()
+        server.shutdownNow()
+        channel.awaitTermination(5L, TimeUnit.SECONDS)
+        server.awaitTermination(5L, TimeUnit.SECONDS)
+    }
+
+    private fn blocking() -> LibraryGrpc.LibraryBlockingStub = LibraryGrpc.newBlockingStub(channel)
+
+    private fn code(e: StatusRuntimeException) -> Status.Code = e.getStatus().getCode()
+
+    @Test
+    fn getBookByIdReadsNestedRepeatedMapOptionalAndTimestampFields() {
+        val book = blocking().getBook(byId("b1"))
+        assertEquals("Dune", book.getTitle())
+        assertEquals(Genre.FICTION, book.getGenre())
+        assertEquals("Frank Herbert", book.getAuthors(0).getName())
+        assertTrue(book.getAuthors(0).hasBorn())
+        assertEquals(1920, book.getAuthors(0).getBorn())
+        assertEquals("Hugo", book.getTagsOrDefault("award", "none"))
+        assertEquals(2, book.getTagsCount())
+        assertEquals(2, book.getStock().getCopies())
+        assertEquals("F-12", book.getStock().getShelf())
+        assertFalse(book.hasSubtitle())
+        assertEquals("", book.getSubtitle())
+        assertTrue(book.hasAdded())
+        assertTrue(book.getAdded().getSeconds() > 0L)
+    }
+
+    @Test
+    fn getBookByIsbnUsesTheOtherCaseOfTheOneof() {
+        val book = blocking().getBook(GetBookRequest.newBuilder().setIsbn("978-0141018690").build())
+        assertEquals("SPQR", book.getTitle())
+        assertTrue(book.hasSubtitle())
+        assertFalse(book.getAuthors(0).hasBorn())
+    }
+
+    @Test
+    fn missingBookIsNotFoundAndAnEmptyOneofIsInvalid() {
+        val missing = assertThrows(StatusRuntimeException.class, { -> blocking().getBook(byId("b99")) })
+        assertEquals(Status.Code.NOT_FOUND, code(missing))
+        assertEquals("no book with id b99", missing.getStatus().getDescription())
+        val empty = assertThrows(StatusRuntimeException.class, { -> blocking().getBook(GetBookRequest.getDefaultInstance()) })
+        assertEquals(Status.Code.INVALID_ARGUMENT, code(empty))
+    }
+
+    @Test
+    fn listBooksStreamsTheBooksOfAGenreUpToTheLimit() {
+        val all = blocking().listBooks(ListBooksRequest.getDefaultInstance())
+        val titles = ArrayList<String>()
+        while (all.hasNext()) {
+            titles.add(all.next().getTitle())
+        }
+        assertEquals(List.of("Dune", "A Brief History of Time", "SPQR"), titles)
+        val science = blocking().listBooks(ListBooksRequest.newBuilder().setGenre(Genre.SCIENCE).build())
+        assertEquals("A Brief History of Time", science.next().getTitle())
+        assertFalse(science.hasNext())
+        val one = blocking().listBooks(ListBooksRequest.newBuilder().setLimit(1).build())
+        one.next()
+        assertFalse(one.hasNext())
+    }
+
+    @Test
+    fn addBooksTakesAStreamAndAnswersOnce() {
+        val reply = Collector<AddBooksSummary>()
+        val upload = LibraryGrpc.newStub(channel).addBooks(reply)
+        upload.onNext(book("1", "Sapiens", Genre.HISTORY, 3, "H-01").build())
+        upload.onNext(book("2", "Cosmos", Genre.SCIENCE, 1, "S-02").build())
+        upload.onNext(book("3", "The Gene", Genre.SCIENCE, 1, "S-04").build())
+        upload.onCompleted()
+        val summary = reply.await().get(0)
+        assertEquals(3, summary.getAdded())
+        assertEquals(List.of("b4", "b5", "b6"), summary.getIdsList())
+        assertEquals(2, summary.getPerGenreOrThrow("SCIENCE"))
+        assertTrue(summary.hasFinished())
+        assertEquals("Cosmos", blocking().getBook(byId("b5")).getTitle())
+    }
+
+    @Test
+    fn loansAnswerEachRequestInOrder() {
+        val events = Collector<LoanEvent>()
+        val loans = LibraryGrpc.newStub(channel).loans(events)
+        loans.onNext(borrow("b1", "ann"))
+        loans.onNext(borrow("b1", "bo"))
+        loans.onNext(borrow("b1", "cy"))
+        loans.onNext(giveBack("b1"))
+        loans.onNext(borrow("b9", "dee"))
+        loans.onCompleted()
+        val got = events.await()
+        assertEquals(List.of(LoanEvent.Kind.BORROWED, LoanEvent.Kind.BORROWED, LoanEvent.Kind.REFUSED, LoanEvent.Kind.RETURNED,
+            LoanEvent.Kind.REFUSED), got |> map { it.getKind() })
+        assertEquals(List.of(1, 0, 0, 1, 0), got |> map { it.getCopiesLeft() })
+        assertEquals("no copies left of b1", got.get(2).getReason())
+        assertFalse(got.get(0).hasReason())
+        assertEquals("no book b9", got.get(4).getReason())
+    }
+
+    @Test
+    fn aLoanRequestWithoutAnActionEndsTheCall() {
+        val events = Collector<LoanEvent>()
+        val loans = LibraryGrpc.newStub(channel).loans(events)
+        loans.onNext(LoanRequest.getDefaultInstance())
+        val failed = assertThrows(IllegalStateException.class, { -> events.await() })
+        assertEquals(Status.Code.INVALID_ARGUMENT, Status.fromThrowable(failed).getCode())
+    }
+
+    @Test
+    fn theInterceptorNeedsAClientIdAndAnswersWithItsName() {
+        val bare = InProcessChannelBuilder.forName(name).build()
+        val refused = assertThrows(StatusRuntimeException.class, { -> LibraryGrpc.newBlockingStub(bare).getBook(byId("b1")) })
+        assertEquals(Status.Code.UNAUTHENTICATED, code(refused))
+        bare.shutdownNow()
+
+        val headers = AtomicReference<Metadata>()
+        val trailers = AtomicReference<Metadata>()
+        val stub = blocking().withInterceptors(MetadataUtils.newCaptureMetadataInterceptor(headers, trailers))
+        assertEquals("tester", stub.ping(ping("p", 0, 0)).getClient())
+        assertEquals("test-server", headers.get()!!.get(SERVED_BY))
+    }
+
+    @Test
+    fn aDeadlineEndsASlowCallAndTheServerSeesIt() {
+        val slow = assertThrows(StatusRuntimeException.class, {
+            -> blocking().withDeadlineAfter(100L, TimeUnit.MILLISECONDS).ping(ping("slow", 0, 2000))
+        })
+        assertEquals(Status.Code.DEADLINE_EXCEEDED, code(slow))
+        val reply = blocking().ping(ping("seen", 0, 0))
+        assertTrue(reply.hasDeadlineMillis())
+        assertTrue(reply.getDeadlineMillis() > 0L && reply.getDeadlineMillis() <= 3000L, "left: " + reply.getDeadlineMillis())
+        val unbounded = InProcessChannelBuilder.forName(name).intercept(ClientIdHeader("t")).build()
+        assertFalse(LibraryGrpc.newBlockingStub(unbounded).ping(ping("none", 0, 0)).hasDeadlineMillis())
+        unbounded.shutdownNow()
+    }
+
+    @Test
+    fn theRetryPolicyRetriesUnavailableUpToFourAttempts() {
+        val retrying = InProcessChannelBuilder.forName(name)
+            .defaultServiceConfig(retryConfig())
+            .enableRetry()
+            .intercept(ClientIdHeader("tester"))
+            .build()
+        val stub = LibraryGrpc.newBlockingStub(retrying)
+        assertEquals(3, stub.ping(ping("twice", 2, 0)).getAttempt())
+        val gaveUp = assertThrows(StatusRuntimeException.class, { -> stub.ping(ping("five", 5, 0)) })
+        assertEquals(Status.Code.UNAVAILABLE, code(gaveUp))
+        assertEquals("attempt 4 fails", gaveUp.getStatus().getDescription())
+        retrying.shutdownNow()
+    }
+
+    @Test
+    fn retryingByHandStopsAtTheFirstAnswerOrAnotherCode() {
+        val stub = blocking()
+        assertEquals(3, LibraryClient.retrying(5, { -> stub.ping(ping("hand", 2, 0)) }).getAttempt())
+        val notRetried = assertThrows(StatusRuntimeException.class, { -> LibraryClient.retrying(5, { -> stub.getBook(byId("b99")) }) })
+        assertEquals(Status.Code.NOT_FOUND, code(notRetried))
+    }
+
+    @Test
+    fn theFutureStubGivesListenableFutures() {
+        val stub = LibraryGrpc.newFutureStub(channel)
+        val futures = List.of("b1", "b2") |> map { stub.getBook(byId(it)) }
+        val titles = futures |> map { (attempt it.get(1L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)).getTitle() }
+        assertEquals(List.of("Dune", "A Brief History of Time"), titles)
+    }
+}

@@ -1,0 +1,83 @@
+package audit
+
+import java.nio.charset.StandardCharsets
+import java.util.ArrayList
+import java.util.Base64
+import java.util.HashSet
+import java.util.List
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+
+data class EntryInput(val entry: ZipEntry, val name: String)
+
+data class EntryReport(val name: String, val bytes: Long, val crc: Long, val directory: Boolean)
+
+// A portable archive-name policy; this inspector never writes archive contents.
+fn safeName(name: String) -> Boolean {
+    if (name.isEmpty() || name.startsWith("/") || name.contains("\\") || name.contains(":")) { return false }
+    for (ch in name.toCharArray()) {
+        if (Character.isISOControl(ch)) { return false }
+    }
+    val parts = List.of(name.split("/", -1))
+    var i = 0
+    for (part in parts) {
+        i += 1
+        if (part == "." || part == ".." || (part.isEmpty() && i != parts.size())) { return false }
+    }
+    return true
+}
+
+fn inspect(path: String) -> Result<List<EntryReport>, String> {
+    use (val zip = ZipFile(path)) {
+        if (zip.size() > 128) { return Err("too-many-entries") }
+        val entries = ArrayList<EntryInput>()
+        val names = HashSet<String>()
+        val enumeration = zip.entries()
+        while (enumeration.hasMoreElements()) {
+            val entry = enumeration.nextElement()
+            val name = entry.getName()
+            if (!safeName(name)) { return Err("invalid-name") }
+            if (!names.add(name)) { return Err("duplicate-name") }
+            if (entry.getSize() > 1048576L) { return Err("entry-limit") }
+            entries.add(EntryInput(entry, name))
+        }
+        val reports = ArrayList<EntryReport>()
+        var total = 0L
+        for (item in entries) {
+            val entry = item.entry
+            val stream = zip.getInputStream(entry)
+            if (stream == null) { return Err("missing-entry") }
+            use (val input = stream) {
+                val buffer = ByteArray(8192)
+                val crc = CRC32()
+                var bytes = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) { break }
+                    bytes += count
+                    total += count
+                    if (bytes > 1048576L) { return Err("entry-limit") }
+                    if (total > 2097152L) { return Err("total-limit") }
+                    crc.update(buffer, 0, count)
+                }
+                if (bytes != entry.getSize() || crc.getValue() != entry.getCrc()) { return Err("checksum") }
+                reports.add(EntryReport(item.name, bytes, crc.getValue(), entry.isDirectory()))
+            } else e -> return Err("invalid-archive")
+        }
+        reports.sort({ a, b -> a.name.compareTo(b.name) })
+        return Ok(reports)
+    } else e -> return Err("invalid-archive")
+}
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.size() != 1) { println("usage: Archives <file.zip>"); return }
+    val result = inspect(argv.get(0))
+    if (result is Err) { println("ERR " + result.error); return }
+    println("nameBase64,bytes,crc32,directory")
+    for (entry in result.value) {
+        val name = Base64.getEncoder().encodeToString(entry.name.getBytes(StandardCharsets.UTF_8))
+        println(name + "," + entry.bytes + "," + entry.crc + "," + entry.directory)
+    }
+}

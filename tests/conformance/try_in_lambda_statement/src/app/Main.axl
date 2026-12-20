@@ -1,0 +1,14 @@
+package app
+
+import java.util.function.Function
+
+fn parse(text: String) -> Result<Int, String> = attempt Integer.parseInt(text) else "not a number: " + text
+
+// A `try` already in a `val` of a lambda: the steps belong in a function that returns `Result`.
+fn doubler() -> Result<Function<String, Int>, String> {
+    val f: Function<String, Int> = { text ->
+        val n = try parse(text)
+        return n * 2
+    }
+    return Ok(f)
+}

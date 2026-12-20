@@ -1,0 +1,5 @@
+package app
+
+enum Planet(val mass: Double) {
+    EARTH(mass = 5.97e24)
+}

@@ -1,0 +1,59 @@
+package com.auth0.jwt
+
+import com.auth0.jwt.algorithms.Algorithm
+import com.auth0.jwt.exceptions.JWTDecodeException
+import com.auth0.jwt.impl.JWTParser
+import com.auth0.jwt.interfaces.DecodedJWT
+import com.auth0.jwt.interfaces.Verification
+
+/**
+ * Exposes all the JWT functionalities.
+ */
+class JWT() {
+
+    private val parser = JWTParser()
+
+    /**
+     * Decode a given Json Web Token.
+     *
+     * Note that this method <b>doesn't verify the token's signature!</b>
+     * Use it only if you trust the token or if you have already verified it.
+     *
+     * @param token with jwt format as string.
+     * @return a decoded JWT.
+     * @throws JWTDecodeException if any part of the token contained an invalid jwt
+     *                            or JSON format of each of the jwt parts.
+     */
+    @Throws(JWTDecodeException.class)
+    fn decodeJwt(token: String?) -> DecodedJWT = JWTDecoder(parser, token)
+}
+
+/**
+ * Decode a given Json Web Token.
+ *
+ * Note that this method <b>doesn't verify the token's signature!</b>
+ * Use it only if you trust the token or if you have already verified it.
+ *
+ * @param token with jwt format as string.
+ * @return a decoded JWT.
+ * @throws JWTDecodeException if any part of the token contained an invalid jwt
+ *                            or JSON format of each of the jwt parts.
+ */
+@Throws(JWTDecodeException.class)
+fn decode(token: String?) -> DecodedJWT = JWTDecoder(token)
+
+/**
+ * Returns a {@link Verification} builder with the algorithm to be used to validate token signature.
+ *
+ * @param algorithm that will be used to verify the token's signature.
+ * @return {@link Verification} builder
+ * @throws IllegalArgumentException if the provided algorithm is null.
+ */
+fn require(algorithm: Algorithm?) -> Verification = JWTVerifier.init(algorithm)
+
+/**
+ * Returns a Json Web Token builder used to create and sign tokens.
+ *
+ * @return a token builder.
+ */
+fn create() -> JWTCreator.Builder = JWTCreator.init()

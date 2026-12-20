@@ -1,0 +1,10 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.IOException
+import java.util.List
+
+private val serialVersionUID: Long = 1L
+
+// Signals a CSV exception. The Java constructor took `String format, Object... args`; Axolotl has no varargs.
+class CSVException(private val format: String, private val args: List<*>) : IOException(String.format(format, args.toArray()))

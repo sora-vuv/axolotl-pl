@@ -1,0 +1,3 @@
+AXL100 app/Main.axl:7:13: error: the right side of `?:` returns nothing, so it cannot be the value when the left side is null
+AXL100 app/Main.axl:10:48: error: `attempt` around a call that returns nothing is a statement, not a value; write it on a line of its own: `attempt nothing() else e -> ...`
+AXL100 app/Main.axl:11:47: error: `attempt` around a call that returns nothing is a statement, not a value; write it on a line of its own: `attempt Thread.sleep(1) else e -> ...`

@@ -1,0 +1,171 @@
+/*
+ * Copyright (C) 2014 Google, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Type
+import java.lang.reflect.TypeVariable
+import java.util.ArrayList
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.List
+import java.util.Map
+import javax.lang.model.element.TypeParameterElement
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.checkNotNull
+
+/** Builds a type variable, checking its bounds. Every construction goes through here. */
+fn create(name: String, bounds: List<TypeName>, annotations: List<AnnotationSpec>) -> TypeVariableName {
+    val checkedName = checkNotNull(name, "name == null")
+    for (bound in bounds) {
+        checkArgument(!bound.isPrimitive() && bound != TypeName.VOID, "invalid bound: %s", bound)
+    }
+    return TypeVariableName(checkedName, bounds, annotations)
+}
+
+private fn of(name: String, bounds: List<TypeName>) -> TypeVariableName {
+    // Strip java.lang.Object from bounds if it is present.
+    val boundsNoObject = ArrayList<TypeName>(bounds)
+    boundsNoObject.remove(TypeName.OBJECT)
+    return create(name, Collections.unmodifiableList(boundsNoObject), Collections.emptyList())
+}
+
+/** Returns type variable named {@code name} without bounds. */
+fn get(name: String) -> TypeVariableName = of(name, Collections.emptyList())
+
+/** Returns type variable named {@code name} with {@code bounds}. */
+fn get(name: String, vararg bounds: TypeName) -> TypeVariableName = of(name, bounds)
+
+/** Returns type variable named {@code name} with {@code bounds}. */
+fn get(name: String, vararg bounds: Type) -> TypeVariableName = of(name, TypeName.list(bounds))
+
+/** Returns type variable equivalent to {@code type}. */
+fn get(type: Type) -> TypeName = TypeName.get(type)
+
+/** Returns type variable equivalent to {@code mirror}. */
+fn get(mirror: javax.lang.model.type.TypeVariable) -> TypeVariableName {
+    val element = mirror.asElement()
+    if (element !is TypeParameterElement) {
+        throw ClassCastException("not a type parameter: " + String.valueOf(element))
+    }
+    return get(element)
+}
+
+/**
+ * Make a TypeVariableName for the given TypeMirror. This form is used internally to avoid
+ * infinite recursion in cases like {@code Enum<E extends Enum<E>>}. When we encounter such a
+ * thing, we will make a TypeVariableName without bounds and add that to the {@code typeVariables}
+ * map before looking up the bounds. Then if we encounter this TypeVariable again while
+ * constructing the bounds, we can just return it from the map. And, the code that put the entry
+ * in {@code variables} will make sure that the bounds are filled in before returning.
+ */
+fn get(
+    mirror: javax.lang.model.type.TypeVariable,
+    typeVariables: Map<TypeParameterElement, TypeVariableName>
+) -> TypeVariableName {
+    val element = mirror.asElement()
+    if (element !is TypeParameterElement) {
+        throw ClassCastException("not a type parameter: " + String.valueOf(element))
+    }
+    val known = typeVariables.get(element)
+    if (known != null) {
+        return known
+    }
+    // Since the bounds field is public, we need to make it an unmodifiableList. But we control
+    // the List that that wraps, which means we can change it before returning.
+    val bounds = ArrayList<TypeName>()
+    val visibleBounds = Collections.unmodifiableList(bounds)
+    val typeVariableName = create(element.getSimpleName().toString(), visibleBounds, Collections.emptyList())
+    typeVariables.put(element, typeVariableName)
+    for (typeMirror in element.getBounds()) {
+        bounds.add(TypeName.get(typeMirror, typeVariables))
+    }
+    bounds.remove(TypeName.OBJECT)
+    return typeVariableName
+}
+
+/** Returns type variable equivalent to {@code element}. */
+fn get(element: TypeParameterElement) -> TypeVariableName {
+    val name = element.getSimpleName().toString()
+    val boundsTypeNames = ArrayList<TypeName>()
+    for (typeMirror in element.getBounds()) {
+        boundsTypeNames.add(TypeName.get(typeMirror))
+    }
+    return of(name, boundsTypeNames)
+}
+
+/** Returns type variable equivalent to {@code type}. */
+fn get(type: TypeVariable<*>) -> TypeVariableName = get(type, LinkedHashMap<Type, TypeVariableName>())
+
+fn get(type: TypeVariable<*>, map: Map<Type, TypeVariableName>) -> TypeVariableName {
+    val known = map.get(type)
+    if (known != null) {
+        return known
+    }
+    val bounds = ArrayList<TypeName>()
+    val visibleBounds = Collections.unmodifiableList(bounds)
+    val result = create(type.getName(), visibleBounds, Collections.emptyList())
+    map.put(type, result)
+    for (bound in type.getBounds()) {
+        bounds.add(TypeName.get(bound, map))
+    }
+    bounds.remove(TypeName.OBJECT)
+    return result
+}
+
+class TypeVariableName private constructor(
+    val name: String,
+    val bounds: List<TypeName>,
+    val annotations: List<AnnotationSpec>
+) : TypeName {
+    private var cachedString: String? = null
+
+    fn annotations() -> List<AnnotationSpec> = annotations
+
+    fn annotated(annotations: List<AnnotationSpec>) -> TypeVariableName =
+        create(name, bounds, concatAnnotations(annotations))
+
+    fn withoutAnnotations() -> TypeVariableName = create(name, bounds, Collections.emptyList())
+
+    fn withBounds(vararg bounds: Type) -> TypeVariableName = withBounds(TypeName.list(bounds))
+
+    fn withBounds(vararg bounds: TypeName) -> TypeVariableName = withBounds(ArrayList<TypeName>(bounds))
+
+    fn withBounds<T : TypeName>(bounds: List<T>) -> TypeVariableName {
+        val newBounds = ArrayList<TypeName>()
+        newBounds.addAll(this.bounds)
+        newBounds.addAll(bounds)
+        return create(name, newBounds, annotations)
+    }
+
+    fn emit(out: CodeWriter) -> CodeWriter {
+        emitAnnotations(out)
+        return out.emitAndIndent(name)
+    }
+
+    fn equals(o: Object?) -> Boolean = TypeName.sameTypeName(this, o)
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val cached = cachedString
+        if (cached != null) {
+            return cached
+        }
+        val result = TypeName.render(this)
+        cachedString = result
+        return result
+    }
+}

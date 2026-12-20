@@ -1,0 +1,17 @@
+AXL102 app/Lambdas.axl:9:54: error: `a` may be null: `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Lambdas.axl:11:55: error: `a` may be null: `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Lambdas.axl:13:45: error: `Object::equals` is called on values of type `T`, which stands for any type, nullable ones too; use a lambda with `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Lambdas.axl:15:46: error: `Object::toString` is called on values of type `T`, which stands for any type, nullable ones too; use a lambda with `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Lambdas.axl:17:65: error: `it` may be null: `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Lambdas.axl:20:26: error: `Object::equals` is called on values of type `T`, which stands for any type, nullable ones too; use a lambda with `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Main.axl:7:49: error: the value of `value` may be null: its type `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Main.axl:11:14: error: `x` may be null: `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Main.axl:16:33: error: `x` may be null: `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Main.axl:19:33: error: `item` may be null: `T` stands for any type, nullable ones too; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/OpenLoop.axl:10:25: error: `x` may be null, but the parameter does not accept null: use `?:` or check `if (x != null)`, or `T : Object` on the declaration to rule null out
+AXL102 app/OpenLoop.axl:18:26: error: `n` may be null, but the parameter does not accept null: use `?:` or check `if (n != null)`
+AXL102 app/Widened.axl:5:36: error: the value is `null`, but the lambda must not return null: `Supplier.get` returns `T` here; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Widened.axl:8:17: error: `x` may be null: `T` stands for any type, nullable ones too, but the lambda must not return null: `Supplier.get` returns `Object` here; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Widened.axl:12:15: error: `x` may be null: `T` stands for any type, nullable ones too, but the result type has no `?` there; use `?.`, `?:`, a null check or `!!`, or `T : Object` on the declaration to rule null out
+AXL102 app/Widened.axl:16:17: error: `x` may be null, but the lambda must not return null: `Supplier.get` returns `T` here; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Widened.axl:19:71: error: the result of `get()` may be null: its type `T` stands for any type, nullable ones too, but the value of `attempt` becomes the `Ok` of `Result<Object, String>`, which does not hold null; add `!!` (a null then becomes an `Err`) or write `Result<Object?, String>`

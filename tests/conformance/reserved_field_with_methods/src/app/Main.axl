@@ -1,0 +1,11 @@
+package app
+
+enum Size(val short: String) {
+    S("s"), M("m");
+
+    fn label() -> String = name()
+}
+
+data class Option(val long: String, val name: String, val name: Int) {
+    fn flag() -> String = "--" + name
+}

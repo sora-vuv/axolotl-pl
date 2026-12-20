@@ -1,0 +1,3 @@
+AXL102 app/Rows.axl:9:5: error: `it` may be null, but the parameter does not accept null: use `?:` or check `if (it != null)`
+AXL102 app/Rows.axl:14:52: error: value `it` may be null: use `?.`, `?:` or check `if (it != null)`
+AXL102 app/Rows.axl:24:5: error: `mapResult` may produce null values here, but the list it builds cannot hold nulls; add `?` to the element type or return values that are not null

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|deconfigure)
+        update-alternatives --remove axl /opt/axolotl/bin/axl
+    ;;
+esac
+
+exit 0

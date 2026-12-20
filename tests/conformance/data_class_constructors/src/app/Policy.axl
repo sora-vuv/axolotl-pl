@@ -1,0 +1,19 @@
+package app
+
+/** Version 1.1 of a retry policy: the field timeoutMillis is new, and the constructor of 1.0 stays for compiled callers. */
+data class Policy(val attempts: Int, val label: String?, val timeoutMillis: Long) {
+    /** The constructor of version 1.0. */
+    @Deprecated
+    constructor(attempts: Int, label: String?) = this(attempts, label, 0L)
+
+    constructor(attempts: Int) = this(attempts, null, 0L)
+
+    // Chosen by the types of the values, as in a class: this one leads to the constructor above.
+    constructor(label: String) = this(1, label)
+
+    private constructor(attempts: Int, label: String?, seconds: Int, unused: Boolean) = this(attempts, label, seconds * 1000L)
+
+    fn describe() -> String = "" + attempts + "/" + (label ?: "-") + "/" + timeoutMillis
+
+    fn seconds() -> Policy = Policy(attempts, label, 3, true)
+}

@@ -1,0 +1,28 @@
+package app
+
+/** A pair of values. */
+data class Pair<A : Object, B : Object>(
+    /** The first value. */
+    val first: A,
+    /** The second value. */
+    val second: B
+)
+
+/**
+ * A box of one value.
+ *
+ * @param <T> what the box holds
+ */
+data class Box<T : Object>(val value: T) {
+    init {
+        if (value.toString().isEmpty()) {
+            throw IllegalArgumentException("empty")
+        }
+    }
+}
+
+// Without a doc comment, a data class gets none, and none is made up for its type parameter.
+data class Plain<T : Object>(val value: T)
+
+/** Limits of a range. */
+data class Range(val low: Int, val high: Int?)

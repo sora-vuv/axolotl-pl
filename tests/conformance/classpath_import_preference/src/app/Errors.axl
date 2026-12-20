@@ -1,0 +1,5 @@
+package app
+
+import two.Status
+
+fn code() -> String = Status.code()

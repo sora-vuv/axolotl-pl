@@ -1,0 +1,53 @@
+package shop
+
+import io.quarkus.test.junit.QuarkusTest
+import jakarta.inject.Inject
+import java.time.Clock
+import java.time.Duration
+import org.junit.jupiter.api.Test
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertTrue
+
+// Injects beans into the test: the config mapping, a produced bean, an observer and the scheduled job.
+@QuarkusTest
+class BeansTest {
+    @Inject
+    late var config: ShopConfig
+
+    @Inject
+    late var clock: Clock
+
+    @Inject
+    late var report: StockReport
+
+    @Inject
+    late var watcher: LowStockWatcher
+
+    @Inject
+    late var events: jakarta.enterprise.event.Event<StockChanged>
+
+    @Test
+    fn readsTheConfigMapping() {
+        assertEquals("EUR", config.currency())
+        assertEquals(20, config.pageSize())
+        assertEquals(3, config.lowStock().threshold())
+        assertEquals(Duration.ofHours(1L), config.reportEvery())
+        assertEquals("UTC", clock.getZone().getId())
+    }
+
+    @Test
+    fn runsTheJob() {
+        val before = report.runs()
+        report.report()
+        assertEquals(before + 1, report.runs())
+    }
+
+    @Test
+    fn observesEvents() {
+        watcher.clear()
+        events.fire(StockChanged("EV-1", 1))
+        events.fire(StockChanged("EV-2", 50))
+        assertEquals(java.util.List.of("EV-1 is low: 1"), watcher.alerts())
+        assertTrue(watcher.alerts().size() == 1)
+    }
+}

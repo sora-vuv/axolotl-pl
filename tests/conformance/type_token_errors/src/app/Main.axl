@@ -1,0 +1,8 @@
+package app
+
+import java.util.List
+
+// The braces of a type token stay empty.
+fn main() {
+    val withMethod = TypeToken<List<String>>() { fn x() -> Int = 1 }
+}

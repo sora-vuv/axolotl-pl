@@ -1,0 +1,29 @@
+package app
+
+import java.util.List
+import java.util.ArrayList
+import java.util.function.Function
+
+fn take(callback: Function<String?, String>) -> String = callback.apply(null)!!
+fn takeNonNull(callback: Function<String, String>) -> String = callback.apply(" strict ")!!
+fn takeNested(callback: Function<List<String?>, String>, values: List<String?>) -> String = callback.apply(values)!!
+fn make<T>(value: T) -> Function<String?, T> = { ignored -> value }
+fn main() {
+    val callback = CallbackApi.nullable("kept")!!
+    val alias = callback
+    println(take(if (true) alias else ({ item -> "other" })))
+    val dummy: String? = null
+    val strict = CallbackApi.strict(dummy)!!
+    println(takeNonNull(if (true) strict else ({ item -> "other" })))
+    val nested = CallbackApi.nested("nested")!!
+    val values = ArrayList<String?>()
+    values.add(null)
+    println(takeNested(if (true) nested else ({ items -> "other" }), values))
+    var item: String? = "captured"
+    val captured = make(item)
+    item = null
+    println(take(captured))
+    println(item == null)
+    val trimmed = List.of(" pipe ") |> map { it.trim() }
+    println(trimmed.getFirst())
+}

@@ -1,0 +1,41 @@
+package app
+
+import java.util.List
+
+data class Sale(val discount: Double?, val tax: Float?, val cents: Long?)
+
+// A field and a mapper parameter can have the same name and different comparison rules.
+data class Report(val rate: Double?, val it: Double?) {
+    fn check(values: List<Object?>, d: Double?) {
+        println(values |> map { rate: Object? -> rate } |> filter { it == d } |> count)
+        println(values |> map { it } |> filter { value -> value == d } |> count)
+        println(rate == d)
+        println(it == d)
+    }
+}
+
+fn matches(sales: List<Sale>, discount: Double?, tax: Float?) {
+    println(sales |> filter { it.discount == discount } |> count)
+    println(sales |> map { it.discount } |> filter { it == discount } |> count)
+    println(sales |> map { it.discount } |> distinct |> filter { discount != it } |> count)
+    println(sales |> map { it.tax } |> map { it } |> anyMatch { it == tax })
+    println(sales |> map { it.tax } |> filter { x: Float? -> x == tax } |> count)
+
+    // An identity map keeps the number type. An explicitly wider mapper returns an object.
+    val rates: List<Double?> = sales |> map { it.discount }
+    println(rates |> map { it } |> filter { it == discount } |> count)
+    println(rates |> map { rate: Object? -> rate } |> filter { it == discount } |> count)
+    val batches: List<List<Sale>> = List.of(sales)
+    println(batches |> flatMap { it } |> map { sale: Sale -> sale.discount } |> filter { it == discount } |> count)
+}
+
+fn main() {
+    val sales = List.of(Sale(-0.0, -0.0f, 1000L), Sale(Double.NaN, Float.NaN, null), Sale(null, null, 0L))
+    matches(sales, 0.0, 0.0f)
+    matches(sales, Double.NaN, Float.NaN)
+    matches(sales, null, null)
+    println(sales |> map { it.cents } |> filter { it == 1000 } |> count)
+    println(sales |> map { it.discount } |> filter { it == 0.0 } |> count)
+    val values: List<Object?> = List.of(-0.0)
+    Report(-0.0, -0.0).check(values, 0.0)
+}

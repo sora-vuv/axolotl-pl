@@ -1,0 +1,13 @@
+package app
+
+import lib.Rows
+
+// `query` gives a `Spec<@Nullable T>`, whose `single()` is declared `@NonNull T` and `optional()` `Optional<@NonNull T>`:
+// JSpecify takes null out of `T` there. `list()` keeps the `T` that may be null.
+fn count() -> Long = Rows.query(Long.class, 3L).single()
+
+fn countPlusOne() -> Long = Rows.query(Long.class, 3L).single() + 1L
+
+fn first() -> Long = Rows.query(Long.class, 3L).optional().orElseThrow()
+
+fn listed() -> Long = Rows.query(Long.class, 3L).list().get(0)

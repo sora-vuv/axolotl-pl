@@ -1,0 +1,32 @@
+package com.github.difflib.text
+
+import java.io.Serializable
+import java.util.Objects
+
+// Describes the diff row in form [tag, oldLine, newLine] for showing the difference between two texts.
+class DiffRow(private var tag: Tag, private val oldLine: String, private val newLine: String) : Serializable {
+    fn getTag() -> Tag = tag
+
+    fn setTag(tag: Tag) {
+        this.tag = tag
+    }
+
+    fn getOldLine() -> String = oldLine
+
+    fn getNewLine() -> String = newLine
+
+    fn hashCode() -> Int = Objects.hash(newLine, oldLine, tag)
+
+    fn equals(obj: Object?) -> Boolean {
+        if (obj !is DiffRow) {
+            return false
+        }
+        return newLine == obj.getNewLine() && oldLine == obj.getOldLine() && tag == obj.getTag()
+    }
+
+    fn toString() -> String = "[" + tag + "," + oldLine + "," + newLine + "]"
+}
+
+enum Tag { INSERT, DELETE, CHANGE, EQUAL }
+
+private val serialVersionUID: Long = 1L

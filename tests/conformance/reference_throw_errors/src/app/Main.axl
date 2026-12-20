@@ -1,0 +1,17 @@
+package app
+
+import java.io.StringReader
+import java.util.function.BiFunction
+
+// A function that is also called, or referred to where an interface without `throws` is expected, cannot pass on.
+private fn called(in: StringReader, row: Int) -> String = Character.toString(in.read())
+
+private fn anywhere(in: StringReader, row: Int) -> String = Character.toString(in.read())
+
+fn main() {
+    println(Rows.first("abc", Main::called))
+    println(called(StringReader("x"), 0))
+    println(Rows.first("abc", Main::anywhere))
+    val f: BiFunction<StringReader, Int, String> = Main::anywhere
+    println(f.apply(StringReader("y"), 0))
+}

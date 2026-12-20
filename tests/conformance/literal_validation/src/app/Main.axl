@@ -1,0 +1,27 @@
+package app
+
+fn main() {
+    val a = 'ab'
+    val b = "\q"
+    val c = 0x
+    val d = 1_000_
+    val e = 99999999999
+    val f = 1.5F
+    val g = "a\u12G4b"
+    val h = '\u005c\u005c'
+    val i = 9223372036854775808L
+    val l = 3.f
+    val m = 1.e5
+    val n = 5.toString()
+    val o = 1e400
+    val q = 1e-400
+    val r = 0.0e-400
+    val k = "a\sb"
+    val j = '𝐀'
+    val s = 1e39f
+    val t = 1e-46f
+}
+
+fn minimum() -> Int = - 2147483648
+
+fn minimumLong() -> Long = -   9223372036854775808L

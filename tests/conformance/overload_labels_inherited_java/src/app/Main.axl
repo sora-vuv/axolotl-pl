@@ -1,0 +1,10 @@
+package app
+
+
+class Bill() : Base() {
+    fn cost(net: String) -> Int = net.length()
+    fn own() -> Int = cost(net = 20)
+}
+
+fn read(b: Bill) -> Int = b.cost(net = 1)
+fn main() { println(read(Bill()) + Bill().own()) }

@@ -1,0 +1,2 @@
+AXL101 app/AttemptError.axl:12:5: error: `try`: the error is `String`, but the function returns errors of type `Problem`; convert it with `mapErr`
+AXL101 app/Main.axl:6:5: error: `try`: the error is `String`, but the function returns errors of type `Int`; convert it with `mapErr`

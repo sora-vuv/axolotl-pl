@@ -1,0 +1,9 @@
+package shop
+
+import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
+
+@ApplicationScoped
+class PriceFormatter(@ConfigProperty(name = "shop.currency") private val currency: String) {
+    fn format(cents: Long) -> String = String.format("%d.%02d %s", cents / 100L, cents % 100L, currency)
+}

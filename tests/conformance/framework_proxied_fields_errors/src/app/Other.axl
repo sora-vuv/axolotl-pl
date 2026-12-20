@@ -1,0 +1,5 @@
+package app
+
+import app.Main.Counter
+
+fn shown(counter: Counter) -> String = counter.name

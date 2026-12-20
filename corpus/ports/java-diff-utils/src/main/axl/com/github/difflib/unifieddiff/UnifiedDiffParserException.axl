@@ -1,0 +1,9 @@
+package com.github.difflib.unifieddiff
+
+class UnifiedDiffParserException(private val msg: String?, private val reason: Throwable?, private val enableSuppression: Boolean, private val writableStackTrace: Boolean)
+    : RuntimeException(msg, reason, enableSuppression, writableStackTrace) {
+    constructor() = this(null, null, true, true)
+    constructor(message: String?) = this(message, null, true, true)
+    constructor(message: String?, cause: Throwable?) = this(message, cause, true, true)
+    constructor(cause: Throwable?) = this(cause?.toString(), cause, true, true)
+}

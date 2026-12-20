@@ -1,0 +1,1 @@
+AXL102 app/Main.axl:11:34: error: the result of `list()` may be null: the JDK method returns null when there is no value, but `for` needs something to go through; use `?:`, a null check or `!!`

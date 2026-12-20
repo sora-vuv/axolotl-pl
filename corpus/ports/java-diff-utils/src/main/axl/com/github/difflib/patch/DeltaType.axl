@@ -1,0 +1,4 @@
+package com.github.difflib.patch
+
+// Specifies the type of the delta. There are 4 types possible.
+enum DeltaType { CHANGE, DELETE, INSERT, EQUAL }

@@ -1,0 +1,154 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.commons.cli
+
+// Port of TypeHandler.java.
+// API differences forced by the language:
+// - static methods cannot declare `throws ParseException`; they throw it anyway through JavaArrays.sneakyThrow,
+//   so Java callers that catch ParseException around them no longer compile;
+// - the converter map is Map<Class<*>, Converter<*, *>>: Axolotl has no bounded wildcards, so the original
+//   Map<Class<?>, Converter<?, ? extends Throwable>> cannot be written;
+// - createFiles returns List<File> instead of File[] (it only throws);
+// - getConverter needs an unchecked cast from Java (JavaArrays.cast);
+// - createValue, convert and createValueUnchecked are declared <T : Object>: with a plain <T> the null checker
+//   rejects `attempt converter.apply(s)` in a function returning Result<T, _> (report2.md, N2).
+
+import java.io.File
+import java.io.FileInputStream
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.net.URL
+import java.nio.file.Path
+import java.util.Date
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.Objects
+
+private val HEX_RADIX = 16
+
+/** The default TypeHandler. */
+private val DEFAULT = TypeHandler()
+
+/** Returns the class whose name is {@code className}. */
+fn createClass(className: String?) -> Class<*> = createValue(className, Class.class)
+
+/** Returns the date represented by {@code string}. */
+fn createDate(string: String?) -> Date = createValueUnchecked(string, Date.class)
+
+/** Creates a default converter map. */
+fn createDefaultMap() -> Map<Class<*>, Converter<*, *>> = putDefaultMap(HashMap<Class<*>, Converter<*, *>>())
+
+/** Returns the File represented by {@code string}. */
+fn createFile(string: String?) -> File = createValueUnchecked(string, File.class)
+
+/** Creates the File[] represented by {@code string}. This method is not yet implemented and always throws an UnsupportedOperationException. */
+@Deprecated
+fn createFiles(string: String?) -> List<File> {
+    throw UnsupportedOperationException("Not yet implemented")
+}
+
+/** Creates a number from a String. */
+@Deprecated
+fn createNumber(string: String?) -> Number = createValue(string, Number.class)
+
+/** Creates an Object from the class name and empty constructor. */
+@Deprecated
+fn createObject(className: String?) -> Object = createValue(className, Object.class)
+
+/** Creates the URL represented by {@code string}. */
+fn createURL(string: String?) -> URL = createValue(string, URL.class)
+
+/** Creates the @code Object} of type {@code clazz} with the value of {@code string}; throws ParseException. */
+fn createValue<T : Object>(string: String?, clazz: Class<T>) -> T {
+    val result = convert(string, clazz)
+    if (result is Err) {
+        throw JavaArrays.sneakyThrow(result.error)
+    }
+    return result.value
+}
+
+/** Creates the {@code Object} of type {@code obj} with the value of {@code string}. */
+@Deprecated
+fn createValue(string: String?, obj: Object) -> Object? {
+    if (obj !is Class) {
+        throw ClassCastException(obj.getClass().getName() + " cannot be cast to java.lang.Class")
+    }
+    return createValue(string, obj)
+}
+
+private fn convert<T : Object>(string: String?, clazz: Class<T>) -> Result<T, ParseException> =
+    attempt getDefault().getConverter(clazz).apply(string) else e -> ParseException.wrap(e)
+
+private fn createValueUnchecked<T : Object>(string: String?, clazz: Class<T>) -> T {
+    val result = convert(string, clazz)
+    if (result is Err) {
+        throw IllegalArgumentException(result.error)
+    }
+    return result.value
+}
+
+/** Gets the default TypeHandler. */
+fn getDefault() -> TypeHandler = DEFAULT
+
+/** Returns the opened FileInputStream represented by {@code string}. */
+@Deprecated
+fn openFile(string: String?) -> FileInputStream = createValue(string, FileInputStream.class)
+
+private fn putDefaultMap(map: Map<Class<*>, Converter<*, *>>) -> Map<Class<*>, Converter<*, *>> {
+    map.put(Object.class, Converter.OBJECT)
+    map.put(Class.class, Converter.CLASS)
+    map.put(Date.class, Converter.DATE)
+    map.put(File.class, Converter.FILE)
+    map.put(Path.class, Converter.PATH)
+    map.put(Number.class, Converter.NUMBER)
+    map.put(URL.class, Converter.URL)
+    map.put(FileInputStream.class, FileInputStream::new)
+    map.put(Long.class, Long::parseLong)
+    map.put(Integer.class, Integer::parseInt)
+    map.put(Short.class, Short::parseShort)
+    map.put(Byte.class, Byte::parseByte)
+    map.put(Character.class, { s: String ->
+        if (s.startsWith("\\u")) {
+            val codePoint = Integer.parseInt(s.substring(2), HEX_RADIX)
+            if (!Character.isBmpCodePoint(codePoint)) {
+                throw IllegalArgumentException("Code point U+" + Integer.toHexString(codePoint) + " does not fit in a char")
+            }
+            if (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
+                throw IllegalArgumentException("Code point U+" + Integer.toHexString(codePoint) + " is a UTF-16 surrogate")
+            }
+            return Character.toString(codePoint).charAt(0)
+        }
+        return s.charAt(0)
+    })
+    map.put(Double.class, Double::parseDouble)
+    map.put(Float.class, Float::parseFloat)
+    map.put(BigInteger.class, BigInteger::new)
+    map.put(BigDecimal.class, BigDecimal::new)
+    return map
+}
+
+/** TypeHandler will handle the pluggable conversion and verification of Option types. */
+class TypeHandler(private val converterMap: Map<Class<*>, Converter<*, *>>) {
+    /** Constructs a default initialized instance. */
+    constructor() = this(createDefaultMap())
+
+    private val converters: Map<Class<*>, Converter<*, *>> = Objects.requireNonNull(converterMap, "converterMap")
+
+    /** Gets the registered converter for the the Class, or {@link Converter#DEFAULT} if absent. */
+    fn getConverter<T>(clazz: Class<T>) -> Converter<T, *> = JavaArrays.cast(converters.getOrDefault(clazz, Converter.DEFAULT))
+}

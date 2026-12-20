@@ -1,0 +1,9 @@
+package app
+
+import val app.Counts.first
+import fn app.Rows.first
+import java.io.StringReader
+
+private fn letter(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+fn read() -> String = first("file", ThroughField::letter)

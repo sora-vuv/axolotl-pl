@@ -1,0 +1,29 @@
+package app
+
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.SQLException
+import java.sql.Statement
+
+@Throws(SQLException.class)
+fn connected(url: String) -> Boolean = DriverManager.getConnection(url).isClosed()
+
+@Throws(SQLException.class)
+fn statement(db: Connection) -> Boolean = db.createStatement().isClosed()
+
+@Throws(SQLException.class)
+fn prepared(db: Connection) -> Boolean = db.prepareStatement("select 1").isClosed()
+
+@Throws(SQLException.class)
+fn queried(sql: PreparedStatement) -> Boolean = sql.executeQuery().isClosed()
+
+@Throws(SQLException.class)
+fn column(rows: ResultSet) -> Int = rows.getString(1).length()
+
+@Throws(SQLException.class)
+fn current(sql: Statement) -> Boolean = sql.getResultSet().isClosed()
+
+@Throws(SQLException.class)
+fn warning(db: Connection) -> String = db.getWarnings().toString()

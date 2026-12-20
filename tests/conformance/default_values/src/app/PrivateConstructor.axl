@@ -1,0 +1,3 @@
+package app
+
+class Range private constructor(val low: Int, val high: Int = 10)

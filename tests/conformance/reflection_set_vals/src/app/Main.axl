@@ -1,0 +1,38 @@
+package app
+
+import jakarta.inject.Inject
+import java.time.Clock
+import java.util.List
+import org.mockito.Mock
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
+import picocli.CommandLine
+import picocli.CommandLine.Option
+
+// Frameworks set these fields by reflection once the object is built, which would change a `val`.
+class Command {
+    @Option(names = {"-n"})
+    val count: Int = 1
+
+    @CommandLine.Parameters(index = "0")
+    val files: List<String> = List.of()
+
+    @Option(names = {"-v"})
+    var verbose: Boolean = false
+}
+
+class Service(@Value("${zone}") val zone: String, @Autowired val fallback: Clock) {
+    @Autowired
+    val clock: Clock? = null
+
+    @Inject
+    val other: Clock? = null
+
+    @Value("${app.name}")
+    var name: String? = null
+}
+
+class ServiceTest {
+    @Mock
+    val clock: Clock? = null
+}

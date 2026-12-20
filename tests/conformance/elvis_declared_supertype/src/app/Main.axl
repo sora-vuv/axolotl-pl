@@ -1,0 +1,48 @@
+package app
+
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+
+val absent: ArrayList<String>? = null
+val field: List<String> = absent ?: List.of()
+
+private fn returned(values: ArrayList<String>?) -> List<String> = values ?: List.of()
+private fn nullable(values: ArrayList<String?>?) -> List<String?> = values ?: List.of()
+private fn nullableResult(values: ArrayList<String>?) -> List<String>? = values ?: List.of()
+
+private fn fetch(ignored: List<Int>) -> ArrayList<String>? = null
+private fn fallback(values: ArrayList<String>?) -> List<String> =
+    values ?: Factories.emptyAfter(List.of(1) |> map { it + 1 })
+
+fn main() {
+    val values = ArrayList<String>()
+    values.add("kept")
+    val local: List<String> = values ?: List.of()
+    val empty: List<String> = absent ?: List.of()
+    val map = HashMap<Int, ArrayList<String>>()
+    map.put(1, values)
+    val fromMap: List<String> = map.get(1) ?: List.of()
+    val fromMissing: List<String> = map.get(2) ?: List.of()
+    val wide: Object = absent ?: List.of()
+    println(field)
+    println(returned(values))
+    println(returned(null))
+    println(local)
+    println(empty)
+    println(fromMap)
+    println(fromMissing)
+    val nulls = ArrayList<String?>()
+    nulls.add(null)
+    println(nullable(nulls))
+    println(nullable(null))
+    println(nullableResult(null))
+    println(wide)
+    val throughLeft: List<String> = fetch(List.of(1) |> map { it + 1 }) ?: List.of()
+    println(fallback(values))
+    println(Factories.calls())
+    println(fallback(null))
+    println(Factories.calls())
+    println(throughLeft)
+}

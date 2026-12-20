@@ -1,0 +1,38 @@
+package app
+
+import java.util.List
+
+data class Customer(val name: String, val email: String)
+
+data class Order(val id: String, val customer: Customer, val subtotal: String, val discount: String, val total: Long) {
+    fn summary(prefix: String, suffix: String) -> String = prefix + id + " for " + customer.name + suffix
+}
+
+data class Box<T>(val value: T, val label: String)
+
+class Counter(val name: String, var step: Int) {
+    constructor(name: String) = this(name, 1)
+
+    fn next(times: Int) -> Int = step * times
+}
+
+fn joinAll(separator: String, vararg parts: String) -> String = String.join(separator, parts)
+
+fn describe(order: Order, verbose: Boolean) -> String = if (verbose) order.toString() else order.id
+
+fn main() {
+    val ann = Customer(name = "Ann", email = "ann@example.com")
+    val order = Order(id = "1", customer = ann, subtotal = "10.00", discount = "1.00", total = 900L)
+    println(describe(order = order, verbose = false))
+    println(describe(order, verbose = true))
+    println(order.summary(prefix = "#", suffix = "!"))
+    println(order.withTotal(total = 800L).total)
+    val box = Box<String>(value = "x", label = "first")
+    println(box)
+    val counter = Counter(name = "c", step = 2)
+    println(counter.next(times = 3) + Counter(name = "d").next(times = 1))
+    println(joinAll(separator = "-", parts = "a", "b", "c"))
+    println(joinAll(separator = "+"))
+    val names: List<String> = List.of("x")
+    println(names)
+}

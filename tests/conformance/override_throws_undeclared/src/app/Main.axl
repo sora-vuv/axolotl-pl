@@ -1,0 +1,15 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+import lib.RowMapper
+import lib.Rows
+
+// `mapRow` declares `SQLException` only; another checked exception still needs `attempt`.
+class NameMapper(private val dir: Path) : RowMapper<String> {
+    fn mapRow(rs: Rows, rowNum: Int) -> String = Files.readString(dir.resolve("" + rs.getLong("id")))
+}
+
+fn main() {
+    println(NameMapper(Path.of(".")).mapRow(Rows(1L), 0))
+}

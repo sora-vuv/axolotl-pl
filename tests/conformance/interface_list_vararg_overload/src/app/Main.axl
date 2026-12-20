@@ -1,0 +1,25 @@
+package app
+
+import java.util.List
+
+// Java sees `List` and `String[]`, which an interface overloads as a class does.
+interface Tagged {
+    fn tag(names: List<String>) -> String
+    fn tag(vararg names: String) -> String = "vararg " + tag(List.of(*names))
+}
+
+class Plain : Tagged {
+    fn tag(names: List<String>) -> String = "list " + names.size()
+}
+
+class Both : Tagged {
+    fn tag(names: List<String>) -> String = "both list " + names.size()
+    fn tag(vararg names: String) -> String = "both vararg " + names.size()
+}
+
+fn main() {
+    println(Plain().tag(List.of("a", "b")))
+    println(Plain().tag("a", "b", "c"))
+    println(Both().tag(List.of("a")))
+    println(Both().tag("a", "b"))
+}

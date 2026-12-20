@@ -1,0 +1,50 @@
+package app
+
+import java.io.Writer
+import java.util.List
+import java.util.stream.Stream
+
+// Java nests the rest of the file in the interface, whose members are all public; the private types still see the
+// private function of the file.
+interface Config {
+    fn create(writer: Writer) -> String
+}
+
+val MINIMAL: Config = Minimal(Mode.PLAIN)
+
+private fn prefix() -> String = "minimal"
+
+private fn decorate(text: String) -> String = prefix() + ":" + text
+
+// The private functions are reached through the file's name as well.
+fn decorated() -> List<String> = Stream.of("a", "b").map(Config::decorate).toList()
+
+fn qualified() -> String = Config.decorate("c")
+
+fn describe(config: Config) -> String = when (config) {
+    is Minimal -> "the minimal one: " + config.create(Writer.nullWriter())
+    else -> "another"
+}
+
+private class Minimal(val mode: Mode) : Config, Step {
+    fn create(writer: Writer) -> String = prefix() + " " + mode + " " + Pair(1, 2).sum() + " " + apply(3)
+
+    fn apply(n: Int) -> Int = n * 2
+}
+
+private data class Pair(val a: Int, val b: Int) {
+    fn sum() -> Int = a + b
+}
+
+private enum Mode { PLAIN, PRETTY }
+
+private interface Step {
+    fn apply(n: Int) -> Int
+}
+
+private fn count(vararg items: Mode) -> Int = items.size()
+
+fn demo() -> Int {
+    val modes: List<Mode> = List.of(Mode.PLAIN)
+    return count(*modes)
+}

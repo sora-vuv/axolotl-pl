@@ -1,0 +1,18 @@
+package app
+
+import java.util.logging.Logger
+
+fn main() {
+    val text = " a "
+    println(text.trim().length())
+    val name = Logger.getAnonymousLogger().getName()
+    println(name.length())
+    if (name != null) {
+        println(name.isEmpty())
+    }
+    val shout = text.toUpperCase()
+    if (shout == null) {
+        return
+    }
+    println(shout.length())
+}

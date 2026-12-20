@@ -1,0 +1,51 @@
+diff -ruN a/src/test/java/org/apache/commons/csv/CSVFormatPredefinedTest.java b/src/test/java/org/apache/commons/csv/CSVFormatPredefinedTest.java
+--- a/src/test/java/org/apache/commons/csv/CSVFormatPredefinedTest.java
++++ b/src/test/java/org/apache/commons/csv/CSVFormatPredefinedTest.java
+@@ -29,7 +29,7 @@
+ class CSVFormatPredefinedTest {
+ 
+     private void test(final CSVFormat format, final String enumName) {
+-        assertEquals(format, CSVFormat.Predefined.valueOf(enumName).getFormat());
++        assertEquals(format, CSVFormat.Predefined.valueOf(enumName).format);
+         assertEquals(format, CSVFormat.valueOf(enumName));
+     }
+ 
+diff -ruN a/src/test/java/org/apache/commons/csv/CSVFormatTest.java b/src/test/java/org/apache/commons/csv/CSVFormatTest.java
+--- a/src/test/java/org/apache/commons/csv/CSVFormatTest.java
++++ b/src/test/java/org/apache/commons/csv/CSVFormatTest.java
+@@ -1190,7 +1190,7 @@
+     void testToStringAndWithCommentMarkerTakingCharacter() {
+ 
+         final CSVFormat.Predefined csvFormatPredefined = CSVFormat.Predefined.Default;
+-        final CSVFormat csvFormat = csvFormatPredefined.getFormat();
++        final CSVFormat csvFormat = csvFormatPredefined.format;
+ 
+         assertNull(csvFormat.getEscapeCharacter());
+         assertTrue(csvFormat.isQuoteCharacterSet());
+diff -ruN a/src/test/java/org/apache/commons/csv/CSVParserTest.java b/src/test/java/org/apache/commons/csv/CSVParserTest.java
+--- a/src/test/java/org/apache/commons/csv/CSVParserTest.java
++++ b/src/test/java/org/apache/commons/csv/CSVParserTest.java
+@@ -668,7 +668,7 @@
+         // "\N" is the null string for MySQL, PostgreSQL Text and Oracle; PostgreSQL CSV uses an empty null
+         // string. In every case a field whose value equals "\N" must round trip as that value, not as null.
+         final String valueEqualToNullString = "\\N";
+-        final CSVFormat format = predefined.getFormat();
++        final CSVFormat format = predefined.format;
+         final StringWriter writer = new StringWriter();
+         try (CSVPrinter printer = new CSVPrinter(writer, format)) {
+             printer.printRecord(valueEqualToNullString, null);
+@@ -1879,12 +1879,12 @@
+     void testParsingPrintedEmptyFirstColumn(final CSVFormat.Predefined format) throws Exception {
+         final String[][] lines = { { "a", "b" }, { "", "x" } };
+         final StringWriter buf = new StringWriter();
+-        try (CSVPrinter printer = new CSVPrinter(buf, format.getFormat())) {
++        try (CSVPrinter printer = new CSVPrinter(buf, format.format)) {
+             printer.printRecords(Stream.of(lines));
+         }
+         try (CSVParser csvRecords = CSVParser.builder()
+                 .setReader(new StringReader(buf.toString()))
+-                .setFormat(format.getFormat())
++                .setFormat(format.format)
+                 .get()) {
+             for (final String[] line : lines) {
+                 assertValuesEquals(line, csvRecords.nextRecord());

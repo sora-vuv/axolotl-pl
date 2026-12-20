@@ -1,0 +1,4 @@
+AXL102 app/Main.axl:9:41: error: the parameter `ex` of `afterCompletion` may be null in `Interceptor`; declare it `ex: Exception?`
+AXL102 app/Main.axl:15:8: error: the result of `name` is not null in `Namer`; declare it `-> String` and return a value that is not null
+AXL102 app/Other.axl:7:41: error: the parameter `ex` of `afterCompletion` may be null in `Interceptor`; declare it `ex: Exception?`
+AXL100 app/Other.axl:12:27: error: `Int` is a primitive value and has no members

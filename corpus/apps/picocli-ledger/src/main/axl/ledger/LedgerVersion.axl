@@ -1,0 +1,18 @@
+package ledger
+
+import java.util.List
+import java.util.Properties
+
+// The version of --version, from version.properties, which the build fills in.
+class LedgerVersion : VersionLines {
+    fn lines() -> List<String> {
+        val properties = Properties()
+        use (val input = LedgerVersion.class.getResourceAsStream("version.properties")) {
+            properties.load(input)
+        }
+        return List.of(
+            "ledger " + properties.getProperty("version", "unknown"),
+            "Java " + Runtime.version() + " (" + System.getProperty("java.vm.name", "unknown VM") + ")"
+        )
+    }
+}

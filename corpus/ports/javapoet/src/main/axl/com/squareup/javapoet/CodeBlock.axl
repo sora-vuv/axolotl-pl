@@ -1,0 +1,447 @@
+/*
+ * Copyright (C) 2015 Square, Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.squareup.javapoet
+
+import java.lang.reflect.Type
+import java.util.ArrayList
+import java.util.Collections
+import java.util.List
+import java.util.Map
+import java.util.regex.Pattern
+import javax.lang.model.element.Element
+import javax.lang.model.type.TypeMirror
+import java.util.stream.Collector
+import java.util.stream.StreamSupport
+import fn com.squareup.javapoet.Util.checkArgument
+import fn com.squareup.javapoet.Util.immutableList
+
+private val NAMED_ARGUMENT: Pattern = Pattern.compile("\\$(?<argumentName>[\\w_]+):(?<typeChar>[\\w]).*")
+private val LOWERCASE: Pattern = Pattern.compile("[a-z]+[\\w_]*")
+
+/**
+ * A fragment of a .java file, potentially containing declarations, statements, and documentation.
+ * Code blocks are not necessarily well-formed Java code, and are not validated. This class assumes
+ * javac will check correctness later!
+ *
+ * <p>Code blocks support placeholders like {@link java.text.Format}. Where {@link String#format}
+ * uses percent {@code %} to reference target values, this class uses dollar sign {@code $} and has
+ * its own set of permitted placeholders:
+ *
+ * <ul>
+ *   <li>{@code $L} emits a <em>literal</em> value with no escaping. Arguments for literals may be
+ *       strings, primitives, {@linkplain TypeSpec type declarations}, {@linkplain AnnotationSpec
+ *       annotations} and even other code blocks.
+ *   <li>{@code $N} emits a <em>name</em>, using name collision avoidance where necessary. Arguments
+ *       for names may be strings (actually any {@linkplain CharSequence character sequence}),
+ *       {@linkplain ParameterSpec parameters}, {@linkplain FieldSpec fields}, {@linkplain
+ *       MethodSpec methods}, and {@linkplain TypeSpec types}.
+ *   <li>{@code $S} escapes the value as a <em>string</em>, wraps it with double quotes, and emits
+ *       that. For example, {@code 6" sandwich} is emitted {@code "6\" sandwich"}.
+ *   <li>{@code $T} emits a <em>type</em> reference. Types will be imported if possible. Arguments
+ *       for types may be {@linkplain Class classes} and {@linkplain TypeName type names}.
+ *   <li>{@code $$} emits a dollar sign.
+ *   <li>{@code $W} emits a space or a newline, depending on its position on the line. This prefers
+ *       to wrap lines before 100 columns.
+ *   <li>{@code $Z} acts as a zero-width space. This prefers to wrap lines before 100 columns.
+ *   <li>{@code $>} increases the indentation level.
+ *   <li>{@code $<} decreases the indentation level.
+ *   <li>{@code $[} begins a statement. For multiline statements, every line after the first line
+ *       is double-indented.
+ *   <li>{@code $]} ends a statement.
+ * </ul>
+ */
+class CodeBlock private constructor(
+    /** A heterogeneous list containing string literals and value placeholders. */
+    val formatParts: List<String>,
+    val args: List<Object?>
+) {
+    fn isEmpty() -> Boolean = formatParts.isEmpty()
+
+    fn equals(o: Object?) -> Boolean {
+        if (this === o) {
+            return true
+        }
+        if (o == null) {
+            return false
+        }
+        if (getClass() != o.getClass()) {
+            return false
+        }
+        return toString() == o.toString()
+    }
+
+    fn hashCode() -> Int = toString().hashCode()
+
+    fn toString() -> String {
+        val out = StringBuilder()
+        CodeWriter(out).emit(this)
+        return out.toString()
+    }
+
+    fn toBuilder() -> Builder {
+        val builder = Builder()
+        builder.formatParts.addAll(formatParts)
+        builder.args.addAll(args)
+        return builder
+    }
+}
+
+fn of(format: String, vararg args: Object?) -> CodeBlock = Builder().add(format, *args).build()
+
+/**
+ * Joins {@code codeBlocks} into a single {@link CodeBlock}, each separated by {@code separator}.
+ * For example, joining {@code String s}, {@code Object o} and {@code int i} using {@code ", "}
+ * would produce {@code String s, Object o, int i}.
+ */
+fn join(codeBlocks: Iterable<CodeBlock>, separator: String) -> CodeBlock =
+    StreamSupport.stream(codeBlocks.spliterator(), false).collect(joining(separator))
+
+/**
+ * A {@link Collector} implementation that joins {@link CodeBlock} instances together into one
+ * separated by {@code separator}. For example, joining {@code String s}, {@code Object o} and
+ * {@code int i} using {@code ", "} would produce {@code String s, Object o, int i}.
+ */
+fn joining(separator: String) -> Collector<CodeBlock, *, CodeBlock> =
+    Collector.of(
+        { -> CodeBlockJoiner(separator, builder()) },
+        { joiner: CodeBlockJoiner, block: CodeBlock -> joiner.add(block) },
+        { a: CodeBlockJoiner, b: CodeBlockJoiner -> a.merge(b) },
+        { joiner: CodeBlockJoiner -> joiner.join() }
+    )
+
+/**
+ * A {@link Collector} implementation that joins {@link CodeBlock} instances together into one
+ * separated by {@code separator}. For example, joining {@code String s}, {@code Object o} and
+ * {@code int i} using {@code ", "} would produce {@code String s, Object o, int i}.
+ */
+fn joining(separator: String, prefix: String, suffix: String) -> Collector<CodeBlock, *, CodeBlock> {
+    val builder = builder().add("$N", prefix)
+    return Collector.of(
+        { -> CodeBlockJoiner(separator, builder) },
+        { joiner: CodeBlockJoiner, block: CodeBlock -> joiner.add(block) },
+        { a: CodeBlockJoiner, b: CodeBlockJoiner -> a.merge(b) },
+        { joiner: CodeBlockJoiner ->
+            builder.add(of("$N", suffix))
+            return joiner.join()
+        }
+    )
+}
+
+fn builder() -> Builder = Builder()
+
+class Builder {
+    val formatParts: List<String> = ArrayList<String>()
+    val args: List<Object?> = ArrayList<Object?>()
+
+    fn isEmpty() -> Boolean = formatParts.isEmpty()
+
+    /**
+     * Adds code using named arguments.
+     *
+     * <p>Named arguments specify their name after the '$' followed by : and the corresponding type
+     * character. Argument names consist of characters in {@code a-z, A-Z, 0-9, and _} and must
+     * start with a lowercase character.
+     *
+     * <p>For example, to refer to the type {@link java.lang.Integer} with the argument name {@code
+     * clazz} use a format string containing {@code $clazz:T} and include the key {@code clazz} with
+     * value {@code java.lang.Integer.class} in the argument map.
+     */
+    fn addNamed(format: String, arguments: Map<String, *>) -> Builder {
+        var p = 0
+
+        for (argument in arguments.keySet()) {
+            checkArgument(LOWERCASE.matcher(argument).matches(),
+                "argument '%s' must start with a lowercase character", argument)
+        }
+
+        while (p < format.length()) {
+            val nextP = format.indexOf("$", p)
+            if (nextP == -1) {
+                formatParts.add(format.substring(p))
+                break
+            }
+
+            if (p != nextP) {
+                formatParts.add(format.substring(p, nextP))
+                p = nextP
+            }
+
+            var matcher: java.util.regex.Matcher? = null
+            val colon = format.indexOf(':', p)
+            if (colon != -1) {
+                val endIndex = Math.min(colon + 2, format.length())
+                matcher = NAMED_ARGUMENT.matcher(format.substring(p, endIndex))
+            }
+            if (matcher != null && matcher.lookingAt()) {
+                val argumentName = matcher.group("argumentName")!!
+                checkArgument(arguments.containsKey(argumentName), "Missing named argument for $%s",
+                    argumentName)
+                val formatChar = matcher.group("typeChar")!!.charAt(0)
+                addArgument(format, formatChar, arguments.get(argumentName))
+                formatParts.add("$" + formatChar)
+                p += matcher.regionEnd()
+            } else {
+                checkArgument(p < format.length() - 1, "dangling $ at end")
+                checkArgument(isNoArgPlaceholder(format.charAt(p + 1)),
+                    "unknown format $%s at %s in '%s'", format.charAt(p + 1), p + 1, format)
+                formatParts.add(format.substring(p, p + 2))
+                p += 2
+            }
+        }
+
+        return this
+    }
+
+    /**
+     * Add code with positional or relative arguments.
+     *
+     * <p>Relative arguments map 1:1 with the placeholders in the format string.
+     *
+     * <p>Positional arguments use an index after the placeholder to identify which argument index
+     * to use. For example, for a literal to reference the 3rd argument: "$3L" (1 based index)
+     *
+     * <p>Mixing relative and positional arguments in a call to add is invalid and will result in an
+     * error.
+     */
+    fn add(format: String, vararg args: Object?) -> Builder {
+        var hasRelative = false
+        var hasIndexed = false
+
+        var relativeParameterCount = 0
+        val indexedParameterCount = ArrayList<Int>(Collections.nCopies(args.size(), 0))
+
+        var p = 0
+        while (p < format.length()) {
+            if (format.charAt(p) != '$') {
+                var nextP = format.indexOf('$', p + 1)
+                if (nextP == -1) {
+                    nextP = format.length()
+                }
+                formatParts.add(format.substring(p, nextP))
+                p = nextP
+                continue
+            }
+
+            p += 1 // '$'.
+
+            // Consume zero or more digits, leaving 'c' as the first non-digit char after the '$'.
+            val indexStart = p
+            checkArgument(p < format.length(), "dangling format characters in '%s'", format)
+            var c: Character = format.charAt(p)
+            p += 1
+            while (c >= '0' && c <= '9') {
+                checkArgument(p < format.length(), "dangling format characters in '%s'", format)
+                c = format.charAt(p)
+                p += 1
+            }
+            val indexEnd = p - 1
+
+            // If 'c' doesn't take an argument, we're done.
+            if (isNoArgPlaceholder(c)) {
+                checkArgument(
+                    indexStart == indexEnd, "$$, $>, $<, $[, $], $W, and $Z may not have an index")
+                formatParts.add("$" + c)
+                continue
+            }
+
+            // Find either the indexed argument, or the relative argument. (0-based).
+            var index: Int = 0
+            if (indexStart < indexEnd) {
+                index = Integer.parseInt(format.substring(indexStart, indexEnd)) - 1
+                hasIndexed = true
+                if (args.size() > 0) {
+                    val slot = index % args.size()  // modulo is needed, checked below anyway
+                    indexedParameterCount.set(slot, indexedParameterCount.get(slot) + 1)
+                }
+            } else {
+                index = relativeParameterCount
+                hasRelative = true
+                relativeParameterCount += 1
+            }
+
+            checkArgument(index >= 0 && index < args.size(),
+                "index %d for '%s' not in range (received %s arguments)",
+                index + 1, format.substring(indexStart - 1, indexEnd + 1), args.size())
+            checkArgument(!hasIndexed || !hasRelative, "cannot mix indexed and positional parameters")
+
+            addArgument(format, c, args.get(index))
+
+            formatParts.add("$" + c)
+        }
+
+        if (hasRelative) {
+            checkArgument(relativeParameterCount >= args.size(),
+                "unused arguments: expected %s, received %s", relativeParameterCount, args.size())
+        }
+        if (hasIndexed) {
+            val unused = ArrayList<String>()
+            for (i in 0 until args.size()) {
+                if (indexedParameterCount.get(i) == 0) {
+                    unused.add("$" + (i + 1))
+                }
+            }
+            val s = if (unused.size() == 1) "" else "s"
+            checkArgument(unused.isEmpty(), "unused argument%s: %s", s, String.join(", ", unused))
+        }
+        return this
+    }
+
+    private fn isNoArgPlaceholder(c: Character) -> Boolean =
+        c == '$' || c == '>' || c == '<' || c == '[' || c == ']' || c == 'W' || c == 'Z'
+
+    private fn addArgument(format: String, c: Character, arg: Object?) {
+        if (c == 'N') {
+            this.args.add(argToName(arg))
+        } else if (c == 'L') {
+            this.args.add(arg)
+        } else if (c == 'S') {
+            this.args.add(if (arg != null) String.valueOf(arg) else null)
+        } else if (c == 'T') {
+            this.args.add(argToType(arg))
+        } else {
+            throw IllegalArgumentException(String.format("invalid format string: '%s'", format))
+        }
+    }
+
+    private fn argToName(o: Object?) -> String {
+        if (o is CharSequence) {
+            return o.toString()
+        }
+        if (o is ParameterSpec) {
+            return o.name
+        }
+        if (o is FieldSpec) {
+            return o.name
+        }
+        if (o is MethodSpec) {
+            return o.name
+        }
+        if (o is TypeSpec) {
+            return o.name!!
+        }
+        throw IllegalArgumentException("expected name but was " + String.valueOf(o))
+    }
+
+    private fn argToType(o: Object?) -> TypeName {
+        if (o is TypeName) {
+            return o
+        }
+        if (o is TypeMirror) {
+            return TypeName.get(o)
+        }
+        if (o is Element) {
+            return TypeName.get(o.asType())
+        }
+        if (o is Type) {
+            return TypeName.get(o)
+        }
+        throw IllegalArgumentException("expected type but was " + String.valueOf(o))
+    }
+
+    /**
+     * @param controlFlow the control flow construct and its code, such as "if (foo == 5)".
+     * Shouldn't contain braces or newline characters.
+     */
+    fn beginControlFlow(controlFlow: String, vararg args: Object?) -> Builder {
+        add(controlFlow + " {\n", *args)
+        indent()
+        return this
+    }
+
+    /**
+     * @param controlFlow the control flow construct and its code, such as "else if (foo == 10)".
+     *     Shouldn't contain braces or newline characters.
+     */
+    fn nextControlFlow(controlFlow: String, vararg args: Object?) -> Builder {
+        unindent()
+        add("} " + controlFlow + " {\n", *args)
+        indent()
+        return this
+    }
+
+    fn endControlFlow() -> Builder {
+        unindent()
+        add("}\n")
+        return this
+    }
+
+    /**
+     * @param controlFlow the optional control flow construct and its code, such as
+     *     "while(foo == 20)". Only used for "do/while" control flows.
+     */
+    fn endControlFlow(controlFlow: String, vararg args: Object?) -> Builder {
+        unindent()
+        add("} " + controlFlow + ";\n", *args)
+        return this
+    }
+
+    fn addStatement(format: String, vararg args: Object?) -> Builder {
+        add("$[")
+        add(format, *args)
+        add(";\n$]")
+        return this
+    }
+
+    fn addStatement(codeBlock: CodeBlock) -> Builder = addStatement("$L", codeBlock)
+
+    fn add(codeBlock: CodeBlock) -> Builder {
+        formatParts.addAll(codeBlock.formatParts)
+        args.addAll(codeBlock.args)
+        return this
+    }
+
+    fn indent() -> Builder {
+        this.formatParts.add("$>")
+        return this
+    }
+
+    fn unindent() -> Builder {
+        this.formatParts.add("$<")
+        return this
+    }
+
+    fn clear() -> Builder {
+        formatParts.clear()
+        args.clear()
+        return this
+    }
+
+    fn build() -> CodeBlock = CodeBlock(immutableList(formatParts), immutableList(args))
+}
+
+private class CodeBlockJoiner(private val delimiter: String, private val builder: Builder) {
+    private var first: Boolean = true
+
+    fn add(codeBlock: CodeBlock) -> CodeBlockJoiner {
+        if (!first) {
+            builder.add(delimiter)
+        }
+        first = false
+
+        builder.add(codeBlock)
+        return this
+    }
+
+    fn merge(other: CodeBlockJoiner) -> CodeBlockJoiner {
+        val otherBlock = other.builder.build()
+        if (!otherBlock.isEmpty()) {
+            add(otherBlock)
+        }
+        return this
+    }
+
+    fn join() -> CodeBlock = builder.build()
+}

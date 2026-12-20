@@ -1,0 +1,10 @@
+package app
+
+import java.math.BigDecimal
+
+fn negative(price: Result<BigDecimal, String>) -> Boolean {
+    if (price is Err || price.value().signum() < 0) {
+        return true
+    }
+    return false
+}

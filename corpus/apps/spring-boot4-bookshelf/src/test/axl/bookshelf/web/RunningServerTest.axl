@@ -1,0 +1,38 @@
+package bookshelf.web
+
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.resttestclient.TestRestTemplate
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate
+import org.springframework.http.HttpStatus
+import org.springframework.web.client.RestClient
+
+// The application on a random port, called over HTTP.
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestRestTemplate
+class RunningServerTest @Autowired constructor(private val rest: TestRestTemplate) {
+
+    @Test
+    fn servesTheSeededBooks() {
+        val response = rest.getForEntity("/api/books?tag=classic", String.class)
+        assertEquals(HttpStatus.OK, response.getStatusCode())
+        val body = response.getBody() ?: ""
+        assertTrue(body.contains("The Hobbit"), body)
+        assertTrue(response.getHeaders().containsHeader("X-Request-Id"))
+    }
+
+    @Test
+    fn restClientSeesAMissingBookAsProblem() {
+        val client = RestClient.builder().baseUrl(rest.getRootUri()!!).defaultHeaders({ h -> h.set("X-Request-Id", "rc-1") }).build()
+        val response = client.get().uri("/api/books/{id}/reviews", 999999).retrieve()
+            .onStatus({ status -> status.value() == 404 }, { request, answer -> })
+            .toEntity(String.class)
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode())
+        assertEquals("rc-1", response.getHeaders().getFirst("X-Request-Id"))
+        val body = response.getBody() ?: ""
+        assertTrue(body.contains("no book with id 999999"), body)
+    }
+}

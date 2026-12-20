@@ -1,0 +1,1274 @@
+// Licensed to the Apache Software Foundation (ASF) under the Apache License, Version 2.0.
+package org.apache.commons.csv
+
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.InvalidObjectException
+import java.io.ObjectInputStream
+import java.io.Reader
+import java.io.Serializable
+import java.io.StringWriter
+import java.io.Writer
+import java.nio.charset.Charset
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.ResultSet
+import java.sql.ResultSetMetaData
+import java.sql.SQLException
+import java.util.ArrayList
+import java.util.Base64
+import java.util.HashSet
+import java.util.List
+import java.util.Objects
+import java.util.concurrent.locks.ReentrantLock
+import java.util.function.Supplier
+import java.util.stream.Stream
+import val org.apache.commons.csv.Constants.BACKSLASH
+import val org.apache.commons.csv.Constants.COMMA
+import val org.apache.commons.csv.Constants.COMMENT
+import val org.apache.commons.csv.Constants.CR
+import val org.apache.commons.csv.Constants.CRLF
+import val org.apache.commons.csv.Constants.DOUBLE_QUOTE_CHAR
+import val org.apache.commons.csv.Constants.EMPTY
+import val org.apache.commons.csv.Constants.EOF
+import val org.apache.commons.csv.Constants.LF
+import val org.apache.commons.csv.Constants.PIPE
+import val org.apache.commons.csv.Constants.SP
+import val org.apache.commons.csv.Constants.SQL_NULL_STRING
+import val org.apache.commons.csv.Constants.TAB
+import fn org.apache.commons.csv.Constants.toChar
+import fn org.apache.commons.csv.Locked.hold
+import org.apache.commons.io.IOUtils
+import org.apache.commons.io.output.AppendableOutputStream
+
+// Builds CSVFormat instances. The original's constructors are private; the code of CSVFormat cannot call a private
+// constructor of Builder, so both are public. Axolotl nested classes have no static members, so `Builder.create()`
+// and the varargs and `char` setters come from the Java superclass CSVFormatBuilderBase.
+class Builder(
+    private var allowMissingColumnNames: Boolean,
+    private var autoFlush: Boolean,
+    private var commentMarker: Character?,
+    private var delimiter: String,
+    private var duplicateHeaderMode: DuplicateHeaderMode?,
+    private var escapeCharacter: Character?,
+    private var headerComments: List<String?>?,
+    private var headers: List<String?>?,
+    private var ignoreEmptyLines: Boolean,
+    private var ignoreHeaderCase: Boolean,
+    private var ignoreSurroundingSpaces: Boolean,
+    private var nullString: String?,
+    private var quoteCharacter: Character?,
+    private var quotedNullString: String?,
+    private var quoteMode: QuoteMode?,
+    private var recordSeparator: String?,
+    private var skipHeaderRecord: Boolean,
+    private var lenientEof: Boolean,
+    private var trailingData: Boolean,
+    private var trailingDelimiter: Boolean,
+    private var trim: Boolean,
+    private var maxRows: Long
+) : CSVFormatBuilderBase(), Supplier<CSVFormat> {
+    constructor() = this(false, false, null, COMMA, null, null, null, null, false, false, false, null, null, null, null,
+        null, false, false, false, false, false, 0L)
+
+    constructor(csvFormat: CSVFormat) = this(csvFormat.allowMissingColumnNames, csvFormat.autoFlush,
+        csvFormat.commentMarker, csvFormat.delimiter, csvFormat.duplicateHeaderMode, csvFormat.escapeCharacter,
+        csvFormat.headerComments, csvFormat.headers, csvFormat.ignoreEmptyLines, csvFormat.ignoreHeaderCase,
+        csvFormat.ignoreSurroundingSpaces, csvFormat.nullString, csvFormat.quoteCharacter,
+        csvFormat.quotedNullString, csvFormat.quoteMode, csvFormat.recordSeparator, csvFormat.skipHeaderRecord,
+        csvFormat.lenientEof, csvFormat.trailingData, csvFormat.trailingDelimiter, csvFormat.trim, csvFormat.maxRows)
+
+    // Builds a new CSVFormat instance.
+    @Deprecated
+    fn build() -> CSVFormat = get()
+
+    // Builds a new CSVFormat instance.
+    fn get() -> CSVFormat {
+        val format = CSVFormat(allowMissingColumnNames, autoFlush, commentMarker, delimiter, duplicateHeaderMode,
+            escapeCharacter, headerComments, headers, ignoreEmptyLines, ignoreHeaderCase, ignoreSurroundingSpaces,
+            nullString, quoteCharacter, quotedNullString, quoteMode, recordSeparator, skipHeaderRecord, lenientEof,
+            trailingData, trailingDelimiter, trim, maxRows)
+        format.validate()
+        return format
+    }
+
+    // Sets the duplicate header names behavior, true to allow, false to disallow.
+    @Deprecated
+    fn setAllowDuplicateHeaderNames(allowDuplicateHeaderNames: Boolean) -> Builder {
+        setDuplicateHeaderMode(if (allowDuplicateHeaderNames) DuplicateHeaderMode.ALLOW_ALL else DuplicateHeaderMode.ALLOW_EMPTY)
+        return this
+    }
+
+    // Sets the parser missing column names behavior.
+    fn setAllowMissingColumnNames(allowMissingColumnNames: Boolean) -> Builder {
+        this.allowMissingColumnNames = allowMissingColumnNames
+        return this
+    }
+
+    // Sets whether to flush on close.
+    fn setAutoFlush(autoFlush: Boolean) -> Builder {
+        this.autoFlush = autoFlush
+        return this
+    }
+
+    // Sets the comment marker character, use null to disable comments. (The original also has a `char` overload.)
+    fn setCommentMarker(commentMarker: Character?) -> Builder {
+        if (isLineBreak(commentMarker)) {
+            throw IllegalArgumentException("The comment start marker character cannot be a line break")
+        }
+        this.commentMarker = commentMarker
+        return this
+    }
+
+    // Sets the delimiter character.
+    fn setDelimiter(delimiter: String) -> Builder {
+        if (containsLineBreak(delimiter)) {
+            throw IllegalArgumentException("The delimiter cannot be a line break")
+        }
+        if (delimiter.isEmpty()) {
+            throw IllegalArgumentException("The delimiter cannot be empty")
+        }
+        this.delimiter = delimiter
+        return this
+    }
+
+    // Sets the duplicate header names behavior.
+    fn setDuplicateHeaderMode(duplicateHeaderMode: DuplicateHeaderMode) -> Builder {
+        this.duplicateHeaderMode = Objects.requireNonNull(duplicateHeaderMode, "duplicateHeaderMode")
+        return this
+    }
+
+    // Sets the escape character. (The original also has a `char` overload.)
+    fn setEscape(escapeCharacter: Character?) -> Builder {
+        if (isLineBreak(escapeCharacter)) {
+            throw IllegalArgumentException("The escape character cannot be a line break")
+        }
+        this.escapeCharacter = escapeCharacter
+        return this
+    }
+
+    // Sets the header defined by the given Enum class. (The original takes a `Class<? extends Enum<?>>`.)
+    fn setHeader(headerEnum: Class<*>?) -> Builder {
+        if (headerEnum == null) {
+            return setHeaderList(null)
+        }
+        val header = ArrayList<String?>()
+        val constants = headerEnum.getEnumConstants()
+        if (constants != null) {
+            for (constant in constants) {
+                if (constant is Enum) {
+                    header.add(constant.name())
+                }
+            }
+        }
+        return setHeaderList(header)
+    }
+
+    // Sets the header from the result set metadata.
+    fn setHeader(resultSet: ResultSet?) -> Builder =
+        setHeader(if (resultSet != null) attempt resultSet.getMetaData() else e: SQLException -> throw Checked.sneaky(e) else null)
+
+    // Sets the header from the result set metadata.
+    fn setHeader(resultSetMetaData: ResultSetMetaData?) -> Builder {
+        if (resultSetMetaData == null) {
+            return setHeaderList(null)
+        }
+        val labels = ArrayList<String?>()
+        val columnCount = attempt resultSetMetaData.getColumnCount() else e: SQLException -> throw Checked.sneaky(e)
+        for (i in 0 until columnCount) {
+            labels.add(attempt resultSetMetaData.getColumnLabel(i + 1) else e: SQLException -> throw Checked.sneaky(e))
+        }
+        return setHeaderList(labels)
+    }
+
+    // Sets the header to the given values. Java callers use setHeader(String...) of CSVFormatBuilderBase.
+    fn setHeaderList(header: List<String?>?) -> Builder {
+        this.headers = copyOf(header)
+        return this
+    }
+
+    // Sets the header comments to write before the CSV data. Java callers use setHeaderComments(...) of
+    // CSVFormatBuilderBase.
+    fn setHeaderCommentList(headerComments: List<*>?) -> Builder {
+        this.headerComments = toStringList(headerComments)
+        return this
+    }
+
+    // Sets the empty line skipping behavior, true to ignore the empty lines between the records.
+    fn setIgnoreEmptyLines(ignoreEmptyLines: Boolean) -> Builder {
+        this.ignoreEmptyLines = ignoreEmptyLines
+        return this
+    }
+
+    // Sets the parser case mapping behavior, true to access name/values, false to leave the mapping as is.
+    fn setIgnoreHeaderCase(ignoreHeaderCase: Boolean) -> Builder {
+        this.ignoreHeaderCase = ignoreHeaderCase
+        return this
+    }
+
+    // Sets the parser trimming behavior, true to remove the surrounding spaces, false to leave the spaces as is.
+    fn setIgnoreSurroundingSpaces(ignoreSurroundingSpaces: Boolean) -> Builder {
+        this.ignoreSurroundingSpaces = ignoreSurroundingSpaces
+        return this
+    }
+
+    // Sets whether reading end-of-file is allowed even when input is malformed.
+    fn setLenientEof(lenientEof: Boolean) -> Builder {
+        this.lenientEof = lenientEof
+        return this
+    }
+
+    // Sets the maximum number of rows to process, excluding the header row.
+    fn setMaxRows(maxRows: Long) -> Builder {
+        this.maxRows = maxRows
+        return this
+    }
+
+    // Sets the String to convert to and from null.
+    fn setNullString(nullString: String?) -> Builder {
+        this.nullString = nullString
+        return setQuotedNullString()
+    }
+
+    // Sets the quote character, use null to disable. (The original also has a `char` overload.)
+    fn setQuote(quoteCharacter: Character?) -> Builder {
+        if (isLineBreak(quoteCharacter)) {
+            throw IllegalArgumentException("The quoteCharacter cannot be a line break")
+        }
+        this.quoteCharacter = quoteCharacter
+        return setQuotedNullString()
+    }
+
+    private fn setQuotedNullString() -> Builder {
+        val quote = quoteCharacter ?: DOUBLE_QUOTE_CHAR
+        this.quotedNullString = "" + quote + String.valueOf(nullString) + quote
+        return this
+    }
+
+    // Sets the quote policy to use for output.
+    fn setQuoteMode(quoteMode: QuoteMode?) -> Builder {
+        this.quoteMode = quoteMode
+        return this
+    }
+
+    // Sets the record separator to use for output.
+    fn setRecordSeparator(recordSeparator: String?) -> Builder {
+        this.recordSeparator = recordSeparator
+        return this
+    }
+
+    // Sets whether to skip the header record.
+    fn setSkipHeaderRecord(skipHeaderRecord: Boolean) -> Builder {
+        this.skipHeaderRecord = skipHeaderRecord
+        return this
+    }
+
+    // Sets whether reading trailing data is allowed in records, helps Excel compatibility.
+    fn setTrailingData(trailingData: Boolean) -> Builder {
+        this.trailingData = trailingData
+        return this
+    }
+
+    // Sets whether to add a trailing delimiter.
+    fn setTrailingDelimiter(trailingDelimiter: Boolean) -> Builder {
+        this.trailingDelimiter = trailingDelimiter
+        return this
+    }
+
+    // Sets whether to trim leading and trailing blanks.
+    fn setTrim(trim: Boolean) -> Builder {
+        this.trim = trim
+        return this
+    }
+}
+
+// Predefines formats. The original enum has a `getFormat()` method; Axolotl enums have fields only.
+enum Predefined(val format: CSVFormat) {
+    Default(DEFAULT),
+    Excel(EXCEL),
+    InformixUnload(INFORMIX_UNLOAD),
+    InformixUnloadCsv(INFORMIX_UNLOAD_CSV),
+    MongoDBCsv(MONGODB_CSV),
+    MongoDBTsv(MONGODB_TSV),
+    MySQL(MYSQL),
+    Oracle(ORACLE),
+    PostgreSQLCsv(POSTGRESQL_CSV),
+    PostgreSQLText(POSTGRESQL_TEXT),
+    RFC4180(CSVFormat.RFC4180),
+    TDF(CSVFormat.TDF)
+}
+
+// Creates a new default builder, as `Builder.create()` of the original.
+fn createBuilder() -> Builder = Builder()
+    .setDelimiter(COMMA)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setRecordSeparator(CRLF)
+    .setIgnoreEmptyLines(true)
+    .setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL)
+
+// Creates a new builder from the given format, as `Builder.create(CSVFormat)` of the original.
+fn createBuilder(csvFormat: CSVFormat) -> Builder = Builder(csvFormat)
+
+// Standard Comma Separated Value format, as for RFC4180 but allowing empty lines.
+val DEFAULT: CSVFormat = createBuilder().get()
+
+// Excel file format (using a comma as the value delimiter).
+val EXCEL: CSVFormat = DEFAULT.builder()
+    .setIgnoreEmptyLines(false)
+    .setAllowMissingColumnNames(true)
+    .setTrailingData(true)
+    .setLenientEof(true)
+    .get()
+
+// Default Informix CSV UNLOAD format used by the UNLOAD TO file_name operation.
+val INFORMIX_UNLOAD: CSVFormat = DEFAULT.builder()
+    .setDelimiter(PIPE)
+    .setEscape(BACKSLASH)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setRecordSeparator(LF)
+    .get()
+
+// Default Informix CSV UNLOAD format used by the UNLOAD TO file_name operation (escaping is disabled.)
+val INFORMIX_UNLOAD_CSV: CSVFormat = DEFAULT.builder()
+    .setDelimiter(COMMA)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setRecordSeparator(LF)
+    .get()
+
+// Default MongoDB CSV format used by the mongoexport operation.
+val MONGODB_CSV: CSVFormat = DEFAULT.builder()
+    .setDelimiter(COMMA)
+    .setEscape(DOUBLE_QUOTE_CHAR)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setQuoteMode(QuoteMode.MINIMAL)
+    .get()
+
+// Default MongoDB TSV format used by the mongoexport operation.
+val MONGODB_TSV: CSVFormat = DEFAULT.builder()
+    .setDelimiter(TAB)
+    .setEscape(DOUBLE_QUOTE_CHAR)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setQuoteMode(QuoteMode.MINIMAL)
+    .setSkipHeaderRecord(false)
+    .get()
+
+// Default MySQL format used by the SELECT INTO OUTFILE and LOAD DATA INFILE operations.
+val MYSQL: CSVFormat = DEFAULT.builder()
+    .setDelimiter(TAB)
+    .setEscape(BACKSLASH)
+    .setIgnoreEmptyLines(false)
+    .setQuote(null)
+    .setRecordSeparator(LF)
+    .setNullString(SQL_NULL_STRING)
+    .setQuoteMode(QuoteMode.ALL_NON_NULL)
+    .get()
+
+// Default Oracle format used by the SQL*Loader utility.
+val ORACLE: CSVFormat = DEFAULT.builder()
+    .setDelimiter(COMMA)
+    .setEscape(BACKSLASH)
+    .setIgnoreEmptyLines(false)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setNullString(SQL_NULL_STRING)
+    .setTrim(true)
+    .setRecordSeparator(System.lineSeparator())
+    .setQuoteMode(QuoteMode.MINIMAL)
+    .get()
+
+// Default PostgreSQL CSV format used by the COPY operation.
+val POSTGRESQL_CSV: CSVFormat = DEFAULT.builder()
+    .setDelimiter(COMMA)
+    .setEscape(null)
+    .setIgnoreEmptyLines(false)
+    .setQuote(DOUBLE_QUOTE_CHAR)
+    .setRecordSeparator(LF)
+    .setNullString(EMPTY)
+    .setQuoteMode(QuoteMode.ALL_NON_NULL)
+    .get()
+
+// Default PostgreSQL text format used by the COPY operation.
+val POSTGRESQL_TEXT: CSVFormat = DEFAULT.builder()
+    .setDelimiter(TAB)
+    .setEscape(BACKSLASH)
+    .setIgnoreEmptyLines(false)
+    .setQuote(null)
+    .setRecordSeparator(LF)
+    .setNullString(SQL_NULL_STRING)
+    .setQuoteMode(QuoteMode.ALL_NON_NULL)
+    .get()
+
+// Comma separated format as defined by RFC 4180.
+val RFC4180: CSVFormat = DEFAULT.builder().setIgnoreEmptyLines(false).get()
+
+private val serialVersionUID: Long = 2L
+
+// Tab-delimited format.
+val TDF: CSVFormat = DEFAULT.builder()
+    .setDelimiter(TAB)
+    .setIgnoreSurroundingSpaces(true)
+    .get()
+
+// Returns an unmodifiable copy of the given list, which may hold nulls, or null.
+fn copyOf(values: List<String?>?) -> List<String?>? {
+    if (values == null) {
+        return null
+    }
+    return java.util.Collections.unmodifiableList(ArrayList<String?>(values))
+}
+
+private fn contains(source: String, searchCh: Character) -> Boolean = source.indexOf(searchCh.charValue()) >= 0
+
+private fn containsLineBreak(source: String) -> Boolean = contains(source, CR) || contains(source, LF)
+
+// Creates a null-safe copy of the given instance.
+fn copy(format: CSVFormat?) -> CSVFormat? = format?.copy()
+
+// Tests whether the given value is null or blank (only whitespace).
+fn isBlank(value: String?) -> Boolean = value == null || value.trim().isEmpty()
+
+// Tests whether the given delimiter can be escaped character by character when it straddles values.
+private fn isDelimiterStraddleEscapable(delimiter: String) -> Boolean {
+    for (i in 0 until delimiter.length()) {
+        val ch = delimiter.charAt(i)
+        if (ch == 'r' || ch == 'n' || ch == 't' || ch == 'b' || ch == 'f') {
+            return false
+        }
+    }
+    return true
+}
+
+// Returns true if the given character is a line break character.
+private fn isLineBreak(c: Character?) -> Boolean = c != null && (c == LF || c == CR)
+
+private fn isTrimChar(ch: Character) -> Boolean = ch <= SP
+
+private fn isTrimChar(charSequence: CharSequence, pos: Int) -> Boolean = isTrimChar(charSequence.charAt(pos))
+
+// Creates a new CSV format with the specified delimiter.
+fn newFormat(delimiter: Character) -> CSVFormat = Builder().setDelimiter(String.valueOf(delimiter)).get()
+
+// Converts the given values to strings, null staying null.
+fn toStringList(values: List<*>?) -> List<String?>? {
+    if (values == null) {
+        return null
+    }
+    val strings = ArrayList<String?>()
+    for (value in values) {
+        strings.add(Objects.toString(value, null))
+    }
+    return java.util.Collections.unmodifiableList(strings)
+}
+
+// Trims the leading and trailing blanks of a char sequence. The original names it `trim`, like the method
+// trim(String); Axolotl does not let a function of the file share a method's name and parameter count.
+fn trimSequence(charSequence: CharSequence) -> CharSequence {
+    if (charSequence is String) {
+        return charSequence.trim()
+    }
+    val count = charSequence.length()
+    var len = count
+    var pos = 0
+    while (pos < len && isTrimChar(charSequence, pos)) {
+        pos += 1
+    }
+    while (pos < len && isTrimChar(charSequence, len - 1)) {
+        len -= 1
+    }
+    return if (pos > 0 || len < count) charSequence.subSequence(pos, len) else charSequence
+}
+
+// Gets one of the predefined formats from Predefined.
+fn valueOf(format: String) -> CSVFormat = Predefined.valueOf(format).format
+
+// Specifies the format of a CSV file for parsing and writing.
+class CSVFormat private constructor(
+    private val allowMissingColumnNames: Boolean,
+    private val autoFlush: Boolean,
+    private val commentMarker: Character?,
+    private val delimiter: String,
+    private val duplicateHeaderMode: DuplicateHeaderMode?,
+    private val escapeCharacter: Character?,
+    private val headerComments: List<String?>?,
+    private val headers: List<String?>?,
+    private val ignoreEmptyLines: Boolean,
+    private val ignoreHeaderCase: Boolean,
+    private val ignoreSurroundingSpaces: Boolean,
+    private val nullString: String?,
+    private val quoteCharacter: Character?,
+    private val quotedNullString: String?,
+    private val quoteMode: QuoteMode?,
+    private val recordSeparator: String?,
+    private val skipHeaderRecord: Boolean,
+    private val lenientEof: Boolean,
+    private val trailingData: Boolean,
+    private val trailingDelimiter: Boolean,
+    private val trim: Boolean,
+    private val maxRows: Long
+) : Serializable, CSVFormatApi {
+    // Java's `synchronized (writeLock)` on a transient Object; a ReentrantLock is serializable.
+    private val writeLock = ReentrantLock()
+
+    private fn append(c: Character, appendable: Appendable) {
+        attempt appendable.append(c.charValue()) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    private fn append(csq: CharSequence?, appendable: Appendable) {
+        attempt appendable.append(csq) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    private fn append(csq: CharSequence, start: Int, end: Int, appendable: Appendable) {
+        attempt appendable.append(csq, start, end) else e: IOException -> throw Checked.sneaky(e)
+    }
+
+    // Creates a new Builder for this instance.
+    fn builder() -> Builder = createBuilder(this)
+
+    // Creates a copy of this instance.
+    fn copy() -> CSVFormat = builder().get()
+
+    private fn endsWithDelimiterPrefix(charSeq: CharSequence, delimiter: String, delimiterLength: Int) -> Boolean =
+        indexOfDelimiterPrefix(charSeq, delimiter, delimiterLength) >= 0
+
+    fn equals(obj: Object?) -> Boolean {
+        if (obj !is CSVFormat) {
+            return false
+        }
+        val other = obj
+        return allowMissingColumnNames == other.allowMissingColumnNames && autoFlush == other.autoFlush &&
+            commentMarker == other.commentMarker && delimiter == other.delimiter &&
+            duplicateHeaderMode == other.duplicateHeaderMode && escapeCharacter == other.escapeCharacter &&
+            headerComments == other.headerComments && headers == other.headers &&
+            ignoreEmptyLines == other.ignoreEmptyLines && ignoreHeaderCase == other.ignoreHeaderCase &&
+            ignoreSurroundingSpaces == other.ignoreSurroundingSpaces && lenientEof == other.lenientEof &&
+            maxRows == other.maxRows && nullString == other.nullString &&
+            quoteCharacter == other.quoteCharacter && quoteMode == other.quoteMode &&
+            quotedNullString == other.quotedNullString &&
+            recordSeparator == other.recordSeparator && skipHeaderRecord == other.skipHeaderRecord &&
+            trailingData == other.trailingData && trailingDelimiter == other.trailingDelimiter && trim == other.trim
+    }
+
+    private fn escape(c: Character, appendable: Appendable) {
+        append(escapeCharacter!!, appendable)
+        append(c, appendable)
+    }
+
+    // Formats the specified values as a CSV record string. Java callers use format(Object...) of CSVFormatApi.
+    fn formatValues(values: List<*>) -> String {
+        val out = StringWriter()
+        use (val csvPrinter = CSVPrinter(out, this)) {
+            csvPrinter.printRecord(values)
+            val res = out.toString()
+            val separator = recordSeparator
+            val len = if (separator != null) res.length() - separator.length() else res.length()
+            return res.substring(0, len)
+        }
+    }
+
+    // Gets whether duplicate names are allowed in the headers.
+    @Deprecated
+    fn getAllowDuplicateHeaderNames() -> Boolean = duplicateHeaderMode == DuplicateHeaderMode.ALLOW_ALL
+
+    // Gets whether missing column names are allowed when parsing the header line.
+    fn getAllowMissingColumnNames() -> Boolean = allowMissingColumnNames
+
+    // Gets whether to flush on close.
+    fn getAutoFlush() -> Boolean = autoFlush
+
+    // Gets the comment marker character, null disables comments.
+    fn getCommentMarker() -> Character? = commentMarker
+
+    // Gets the array of delimiter characters.
+    fn getDelimiterCharArray() -> CharArray = delimiter.toCharArray()
+
+    // Gets the character delimiting the values (typically ";", "," or "\t").
+    fn getDelimiterString() -> String = delimiter
+
+    // Gets how duplicate headers are handled.
+    fn getDuplicateHeaderMode() -> DuplicateHeaderMode? = duplicateHeaderMode
+
+    // Gets the escape character, or 0 if not set.
+    fn getEscapeChar() -> Character = escapeCharacter ?: toChar(0)
+
+    // Gets the escape character.
+    fn getEscapeCharacter() -> Character? = escapeCharacter
+
+    // Gets a copy of the header array. Java callers use getHeader() of CSVFormatApi.
+    fn getHeaderList() -> List<String?>? = headers
+
+    // Gets a copy of the header comment array. Java callers use getHeaderComments() of CSVFormatApi.
+    fn getHeaderCommentList() -> List<String?>? = headerComments
+
+    // Gets whether empty lines between records are ignored when parsing input.
+    fn getIgnoreEmptyLines() -> Boolean = ignoreEmptyLines
+
+    // Gets whether header names will be accessed ignoring case when parsing input.
+    fn getIgnoreHeaderCase() -> Boolean = ignoreHeaderCase
+
+    // Gets whether spaces around values are ignored when parsing input.
+    fn getIgnoreSurroundingSpaces() -> Boolean = ignoreSurroundingSpaces
+
+    // Gets whether reading end-of-file is allowed even when input is malformed, helps Excel compatibility.
+    fn getLenientEof() -> Boolean = lenientEof
+
+    // Gets the maximum number of rows to process, excluding the header row.
+    fn getMaxRows() -> Long = maxRows
+
+    // Gets the String to convert to and from null.
+    fn getNullString() -> String? = nullString
+
+    // Gets the character used to encapsulate values containing special characters.
+    fn getQuoteCharacter() -> Character? = quoteCharacter
+
+    // Gets the quote policy output fields.
+    fn getQuoteMode() -> QuoteMode? = quoteMode
+
+    // Gets the record separator delimiting output records.
+    fn getRecordSeparator() -> String? = recordSeparator
+
+    // Gets whether to skip the header record.
+    fn getSkipHeaderRecord() -> Boolean = skipHeaderRecord
+
+    // Gets whether reading trailing data is allowed in records, helps Excel compatibility.
+    fn getTrailingData() -> Boolean = trailingData
+
+    // Gets whether to add a trailing delimiter.
+    fn getTrailingDelimiter() -> Boolean = trailingDelimiter
+
+    // Gets whether to trim leading and trailing blanks.
+    fn getTrim() -> Boolean = trim
+
+    fn hashCode() -> Int {
+        val prime = 31
+        var result = 1
+        result = prime * result + Objects.hashCode(headerComments)
+        result = prime * result + Objects.hashCode(headers)
+        result = prime * result + Objects.hash(allowMissingColumnNames, autoFlush, commentMarker, delimiter,
+            duplicateHeaderMode, escapeCharacter, ignoreEmptyLines, ignoreHeaderCase, ignoreSurroundingSpaces,
+            lenientEof, maxRows, nullString, quoteCharacter, quoteMode, quotedNullString, recordSeparator,
+            skipHeaderRecord, trailingData, trailingDelimiter, trim)
+        return result
+    }
+
+    // Returns the index of the first char of a delimiter prefix at the end of charSeq, or -1.
+    private fn indexOfDelimiterPrefix(charSeq: CharSequence, delimiter: String, delimiterLength: Int) -> Int {
+        if (delimiterLength < 2) {
+            return -1
+        }
+        val len = charSeq.length()
+        for (start in Math.max(0, len - delimiterLength + 1) until len) {
+            var match = true
+            for (j in 0 until delimiterLength) {
+                val idx = start + j
+                val c = if (idx < len) charSeq.charAt(idx) else delimiter.charAt(idx - len)
+                if (c != delimiter.charAt(j)) {
+                    match = false
+                    break
+                }
+            }
+            if (match) {
+                return start
+            }
+        }
+        return -1
+    }
+
+    // Tests whether comments are supported by this format.
+    fn isCommentMarkerSet() -> Boolean = commentMarker != null
+
+    // Tests if the next characters constitute a delimiter.
+    private fn isDelimiter(ch0: Character, charSeq: CharSequence, startIndex: Int, delimiter: String, delimiterLength: Int) -> Boolean {
+        if (ch0 != delimiter.charAt(0)) {
+            return false
+        }
+        val len = charSeq.length()
+        if (startIndex + delimiterLength > len) {
+            return false
+        }
+        for (i in 1 until delimiterLength) {
+            if (charSeq.charAt(startIndex + i) != delimiter.charAt(i)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    // Tests whether escapes are being processed.
+    fn isEscapeCharacterSet() -> Boolean = escapeCharacter != null
+
+    private fn isMinimalQuoteMode() -> Boolean = quoteMode == null || quoteMode == QuoteMode.MINIMAL
+
+    // Tests whether a null string has been defined.
+    fn isNullStringSet() -> Boolean = nullString != null
+
+    // Tests whether a quoteChar has been defined.
+    fn isQuoteCharacterSet() -> Boolean = quoteCharacter != null
+
+    // Limits the stream to the maximum number of rows. (The original takes and returns an IOStream.)
+    fn limit<T>(stream: Stream<T>) -> Stream<T> = if (useMaxRows()) stream.limit(getMaxRows()) else stream
+
+    // Parses the specified content.
+    fn parse(reader: Reader) -> CSVParser = CSVParser.builder().setReader(reader).setFormat(this).get()
+
+    // Prints to the specified output.
+    fn print(out: Appendable) -> CSVPrinter = CSVPrinter(out, this)
+
+    // Prints to the specified File with given Charset.
+    fn print(out: File, charset: Charset) -> CSVPrinter = print(out.toPath(), charset)
+
+    private fn print(inputStream: InputStream, out: Appendable, newRecord: Boolean) {
+        // InputStream is never null here
+        // There is nothing to escape when quoting is used which is the default.
+        if (!newRecord) {
+            append(getDelimiterString(), out)
+        }
+        val quoteCharacterSet = isQuoteCharacterSet()
+        if (quoteCharacterSet) {
+            append(getQuoteCharacter()!!, out)
+        }
+        // Stream the input to the output without reading or holding the whole value in memory.
+        // AppendableOutputStream cannot "close" an Appendable.
+        use (val outputStream = Base64.getEncoder().wrap(AppendableOutputStream<Appendable>(out))) {
+            IOUtils.copy(inputStream, outputStream)
+        } else e: IOException -> throw Checked.sneaky(e)
+        if (quoteCharacterSet) {
+            append(getQuoteCharacter()!!, out)
+        }
+    }
+
+    // Prints the value on the output using this format.
+    fn print(value: Object?, out: Appendable, newRecord: Boolean) {
+        use (val held = hold(writeLock)) {
+            var charSequence: CharSequence = EMPTY
+            if (value == null) {
+                // https://issues.apache.org/jira/browse/CSV-203
+                if (nullString == null) {
+                    charSequence = EMPTY
+                } else if (QuoteMode.ALL == quoteMode) {
+                    charSequence = quotedNullString ?: EMPTY
+                } else {
+                    charSequence = nullString
+                }
+            } else if (value is CharSequence) {
+                charSequence = value
+            } else if (value is Reader) {
+                print(value, out, newRecord)
+                return
+            } else if (value is InputStream) {
+                print(value, out, newRecord)
+                return
+            } else {
+                charSequence = value.toString()
+            }
+            charSequence = if (getTrim()) trimSequence(charSequence) else charSequence
+            print(value, charSequence, out, newRecord)
+        }
+    }
+
+    private fn print(objectValue: Object?, value: CharSequence, out: Appendable, newRecord: Boolean) {
+        use (val held = hold(writeLock)) {
+            val offset = 0
+            val len = value.length()
+            if (!newRecord) {
+                append(getDelimiterString(), out)
+            }
+            if (objectValue == null) {
+                if (len == 0 && newRecord && isQuoteCharacterSet() && isMinimalQuoteMode()) {
+                    val quoteChar = quoteCharacter!!
+                    append(quoteChar, out)
+                    append(quoteChar, out)
+                } else {
+                    append(value, out)
+                }
+            } else if (isQuoteCharacterSet()) {
+                // The original object is needed so can check for Number
+                printWithQuotes(objectValue, value, out, newRecord)
+            } else if (isEscapeCharacterSet()) {
+                printWithEscapes(value, out)
+            } else {
+                append(value, offset, len, out)
+            }
+        }
+    }
+
+    // Prints to the specified Path with given Charset.
+    fn print(out: Path, charset: Charset) -> CSVPrinter =
+        print(attempt Files.newBufferedWriter(out, charset) else e: IOException -> throw Checked.sneaky(e))
+
+    private fn print(reader: Reader, out: Appendable, newRecord: Boolean) {
+        // Reader is never null here
+        if (!newRecord) {
+            append(getDelimiterString(), out)
+        }
+        if (isQuoteCharacterSet()) {
+            printWithQuotes(reader, out)
+        } else if (isEscapeCharacterSet()) {
+            printWithEscapes(reader, out)
+        } else if (out is Writer) {
+            attempt IOUtils.copyLarge(reader, out) else e: IOException -> throw Checked.sneaky(e)
+        } else {
+            attempt IOUtils.copy(reader, out) else e: IOException -> throw Checked.sneaky(e)
+        }
+    }
+
+    // Prints to the System.out.
+    fn printer() -> CSVPrinter = CSVPrinter(System.out, this)
+
+    // Outputs the trailing delimiter (if set) followed by the record separator (if set).
+    fn println(appendable: Appendable) {
+        use (val held = hold(writeLock)) {
+            if (getTrailingDelimiter()) {
+                append(getDelimiterString(), appendable)
+            }
+            if (recordSeparator != null) {
+                append(recordSeparator, appendable)
+            }
+        }
+    }
+
+    // Prints the given values to out as a single record. Java callers use printRecord(Appendable, Object...) of
+    // CSVFormatApi.
+    fn printRecordValues(appendable: Appendable, values: List<*>) {
+        use (val held = hold(writeLock)) {
+            for (i in 0 until values.size()) {
+                print(values.get(i), appendable, i == 0)
+            }
+            println(appendable)
+        }
+    }
+
+    // Prints escaped characters of charSeq.
+    private fn printWithEscapes(charSeq: CharSequence, appendable: Appendable) {
+        var start = 0
+        var pos = 0
+        val end = charSeq.length()
+        val delim = getDelimiterString()
+        val delimLength = delim.length()
+        val escape: Character = getEscapeChar()
+        val quoteSet = isQuoteCharacterSet()
+        val quote: Character = if (quoteSet) getQuoteCharacter()!! else toChar(0)
+        val commentMarkerSet = isCommentMarkerSet()
+        val commentChar: Character = if (commentMarkerSet) commentMarker!! else toChar(0)
+        // If the value ends with a strict prefix of the delimiter, escape from there so a parser cannot match a
+        // delimiter that straddles into the next one.
+        val prefixIndex = if (isDelimiterStraddleEscapable(delim)) indexOfDelimiterPrefix(charSeq, delim, delimLength) else -1
+        val straddleStart = if (prefixIndex >= 0) prefixIndex else end
+        while (pos < end) {
+            var c: Character = charSeq.charAt(pos)
+            val isDelimiterStart = isDelimiter(c, charSeq, pos, delim, delimLength)
+            val isCr = c == CR
+            val isLf = c == LF
+            val isComment = commentMarkerSet && pos == 0 && c == commentChar
+            if (isCr || isLf || c == escape || (quoteSet && c == quote) || isDelimiterStart || isComment || pos >= straddleStart) {
+                // write out segment up until this char
+                if (pos > start) {
+                    append(charSeq, start, pos, appendable)
+                }
+                if (isLf) {
+                    c = 'n'
+                } else if (isCr) {
+                    c = 'r'
+                }
+                escape(c, appendable)
+                if (isDelimiterStart) {
+                    for (i in 1 until delimLength) {
+                        pos += 1
+                        escape(charSeq.charAt(pos), appendable)
+                    }
+                }
+                start = pos + 1 // start on the current char after this one
+            }
+            pos += 1
+        }
+        // write last segment
+        if (pos > start) {
+            append(charSeq, start, pos, appendable)
+        }
+    }
+
+    // Prints escaped characters of the reader's content.
+    private fn printWithEscapes(reader: Reader, appendable: Appendable) {
+        var start = 0
+        var pos = 0
+        val bufferedReader = ExtendedBufferedReader(reader)
+        val delim = getDelimiterString()
+        val delimLength = delim.length()
+        val escape: Character = getEscapeChar()
+        val quoteSet = isQuoteCharacterSet()
+        val quote: Character = if (quoteSet) getQuoteCharacter()!! else toChar(0)
+        val commentMarkerSet = isCommentMarkerSet()
+        val commentChar: Character = if (commentMarkerSet) commentMarker!! else toChar(0)
+        val builder = StringBuilder(IOUtils.DEFAULT_BUFFER_SIZE)
+        var firstChar = true
+        var straddling = false
+        val straddleEscapable = isDelimiterStraddleEscapable(delim)
+        val lookAheadBuffer = CharArray(delimLength - 1)
+        while (true) {
+            val read = bufferedReader.read()
+            if (read == EOF) {
+                break
+            }
+            var c: Character = toChar(read)
+            builder.append(c.charValue())
+            java.util.Arrays.fill(lookAheadBuffer, toChar(0).charValue())
+            val lookAheadCount = Math.max(0, bufferedReader.peek(lookAheadBuffer))
+            val test = c.toString() + String(lookAheadBuffer)
+            val isDelimiterStart = isDelimiter(c, test, 0, delim, delimLength)
+            val isCr = c == CR
+            val isLf = c == LF
+            val isComment = commentMarkerSet && firstChar && c == commentChar
+            firstChar = false
+            // Look-ahead is truncated at EOF; if the remaining chars are a strict delimiter prefix, escape from here
+            // on.
+            if (!straddling && straddleEscapable && lookAheadCount < delimLength - 1 &&
+                indexOfDelimiterPrefix(c.toString() + String(lookAheadBuffer, 0, lookAheadCount), delim, delimLength) == 0) {
+                straddling = true
+            }
+            if (isCr || isLf || c == escape || (quoteSet && c == quote) || isDelimiterStart || isComment || straddling) {
+                // write out segment up until this char
+                if (pos > start) {
+                    append(builder.substring(start, pos), appendable)
+                    builder.setLength(0)
+                    pos = -1
+                }
+                if (isLf) {
+                    c = 'n'
+                } else if (isCr) {
+                    c = 'r'
+                }
+                escape(c, appendable)
+                if (isDelimiterStart) {
+                    for (i in 1 until delimLength) {
+                        escape(toChar(bufferedReader.read()), appendable)
+                    }
+                }
+                start = pos + 1 // start on the current char after this one
+            }
+            pos += 1
+        }
+        // write last segment
+        if (pos > start) {
+            append(builder, start, pos, appendable)
+        }
+    }
+
+    // Note: Must only be called if quoting is enabled, otherwise will generate NPE.
+    private fn printWithQuotes(objectValue: Object, charSeq: CharSequence, out: Appendable, newRecord: Boolean) {
+        var quote = false
+        val start = 0
+        var pos = 0
+        val len = charSeq.length()
+        val delim = getDelimiterString()
+        val delimLength = delim.length()
+        val quoteChar: Character = getQuoteCharacter()!!
+        // If escape char not specified, default to the quote char
+        // This avoids having to keep checking whether there is an escape character
+        // at the cost of checking against quote twice
+        val escapeChar: Character = if (isEscapeCharacterSet()) getEscapeChar() else quoteChar
+        val quoteModePolicy = getQuoteMode() ?: QuoteMode.MINIMAL
+        when (quoteModePolicy) {
+            QuoteMode.ALL, QuoteMode.ALL_NON_NULL -> quote = true
+            QuoteMode.NON_NUMERIC -> quote = objectValue !is Number
+            QuoteMode.NONE -> {
+                // Use the existing escaping code
+                printWithEscapes(charSeq, out)
+                return
+            }
+            QuoteMode.MINIMAL -> {
+                if (len <= 0) {
+                    // Always quote an empty token that is the first
+                    // on the line, as it may be the only thing on the
+                    // line. If it were not quoted in that case,
+                    // an empty line has no tokens.
+                    if (newRecord) {
+                        quote = true
+                    }
+                } else {
+                    var c: Character = charSeq.charAt(pos)
+                    if (c <= COMMENT) {
+                        // Some other chars at the start of a value caused the parser to fail, so for now
+                        // encapsulate if we start in anything less than '#'. We are being conservative
+                        // by including the default comment char too.
+                        quote = true
+                    } else if (Character.isWhitespace(c.charValue()) || (isCommentMarkerSet() && c == commentMarker)) {
+                        quote = true
+                    } else {
+                        while (pos < len) {
+                            c = charSeq.charAt(pos)
+                            if (c == LF || c == CR || c == quoteChar || c == escapeChar || isDelimiter(c, charSeq, pos, delim, delimLength)) {
+                                quote = true
+                                break
+                            }
+                            pos += 1
+                        }
+                        if (!quote) {
+                            pos = len - 1
+                            c = charSeq.charAt(pos)
+                            // Some other chars at the end caused the parser to fail, so for now
+                            // encapsulate if we end in anything less than ' '
+                            if (isTrimChar(c) || Character.isWhitespace(c.charValue()) || endsWithDelimiterPrefix(charSeq, delim, delimLength)) {
+                                quote = true
+                            }
+                        }
+                    }
+                }
+                if (!quote) {
+                    // No encapsulation needed - write out the original value
+                    append(charSeq, start, len, out)
+                    return
+                }
+            }
+        }
+        if (!quote) {
+            // No encapsulation needed - write out the original value
+            append(charSeq, start, len, out)
+            return
+        }
+        // We hit something that needed encapsulation
+        append(quoteChar, out)
+        // Pick up where we left off: pos should be positioned on the first character that caused
+        // the need for encapsulation.
+        var from = start
+        while (pos < len) {
+            val c: Character = charSeq.charAt(pos)
+            if (c == quoteChar || c == escapeChar) {
+                // write out the chunk up until this point
+                append(charSeq, from, pos, out)
+                append(escapeChar, out) // now output the escape
+                from = pos // and write from the next char on
+            }
+            pos += 1
+        }
+        // Write the last segment
+        append(charSeq, from, pos, out)
+        append(quoteChar, out)
+    }
+
+    // Always use quotes unless QuoteMode is NONE, so we do not have to look ahead.
+    private fn printWithQuotes(reader: Reader, appendable: Appendable) {
+        if (getQuoteMode() == QuoteMode.NONE) {
+            printWithEscapes(reader, appendable)
+            return
+        }
+        val quote: Character = getQuoteCharacter()!!
+        val escape: Character = if (isEscapeCharacterSet()) getEscapeChar() else quote
+        append(quote, appendable)
+        while (true) {
+            val c: Int = attempt reader.read() else e: IOException -> throw Checked.sneaky(e)
+            if (c == EOF) {
+                break
+            }
+            append(toChar(c), appendable)
+            if (c == quote || c == escape) {
+                append(toChar(c), appendable)
+            }
+        }
+        append(quote, appendable)
+    }
+
+    // Reads and validates the serialized state.
+    private fn readObject(input: ObjectInputStream) {
+        attempt input.defaultReadObject() else e: Exception -> throw Checked.sneaky(e)
+        // Constructor and deserialization share one invariant.
+        attempt validate() else e: IllegalArgumentException -> throw Checked.sneaky(invalidObject(e))
+    }
+
+    fn toString() -> String {
+        val sb = StringBuilder()
+        sb.append("Delimiter=<").append(delimiter).append('>')
+        if (isEscapeCharacterSet()) {
+            sb.append(SP)
+            sb.append("Escape=<").append(escapeCharacter).append('>')
+        }
+        if (isQuoteCharacterSet()) {
+            sb.append(SP)
+            sb.append("QuoteChar=<").append(quoteCharacter).append('>')
+        }
+        if (quoteMode != null) {
+            sb.append(SP)
+            sb.append("QuoteMode=<").append(quoteMode).append('>')
+        }
+        if (isCommentMarkerSet()) {
+            sb.append(SP)
+            sb.append("CommentStart=<").append(commentMarker).append('>')
+        }
+        if (isNullStringSet()) {
+            sb.append(SP)
+            sb.append("NullString=<").append(nullString).append('>')
+        }
+        if (recordSeparator != null) {
+            sb.append(SP)
+            sb.append("RecordSeparator=<").append(recordSeparator).append('>')
+        }
+        if (getIgnoreEmptyLines()) {
+            sb.append(" EmptyLines:ignored")
+        }
+        if (getIgnoreSurroundingSpaces()) {
+            sb.append(" SurroundingSpaces:ignored")
+        }
+        if (getIgnoreHeaderCase()) {
+            sb.append(" IgnoreHeaderCase:ignored")
+        }
+        sb.append(" SkipHeaderRecord:").append(skipHeaderRecord)
+        if (headerComments != null) {
+            sb.append(SP)
+            sb.append("HeaderComments:").append(headerComments.toString())
+        }
+        if (headers != null) {
+            sb.append(SP)
+            sb.append("Header:").append(headers.toString())
+        }
+        return sb.toString()
+    }
+
+    fn trim(value: String) -> String = if (getTrim()) value.trim() else value
+
+    // Tests whether this format uses a row limit.
+    fn useMaxRows() -> Boolean = getMaxRows() > 0
+
+    // Tests whether the given row number is within the row limit.
+    fn useRow(rowNum: Long) -> Boolean = !useMaxRows() || rowNum <= getMaxRows()
+
+    // Verifies the validity and consistency of the attributes, and throws an IllegalArgumentException if necessary.
+    private fn validate() {
+        if (quoteCharacter != null && contains(delimiter, quoteCharacter)) {
+            throw IllegalArgumentException("The quoteChar character and the delimiter cannot be the same ('" + quoteCharacter + "')")
+        }
+        if (escapeCharacter != null && contains(delimiter, escapeCharacter)) {
+            throw IllegalArgumentException("The escape character and the delimiter cannot be the same ('" + escapeCharacter + "')")
+        }
+        if (commentMarker != null && contains(delimiter, commentMarker)) {
+            throw IllegalArgumentException("The comment start character and the delimiter cannot be the same ('" + commentMarker + "')")
+        }
+        if (quoteCharacter != null && quoteCharacter == commentMarker) {
+            throw IllegalArgumentException("The comment start character and the quoteChar cannot be the same ('" + (commentMarker ?: "") + "')")
+        }
+        if (escapeCharacter != null && escapeCharacter == commentMarker) {
+            throw IllegalArgumentException("The comment start and the escape character cannot be the same ('" + (commentMarker ?: "") + "')")
+        }
+        if (escapeCharacter == null && quoteMode == QuoteMode.NONE) {
+            throw IllegalArgumentException("Quote mode set to NONE but no escape character is set")
+        }
+        // Validate headers
+        if (headers != null && duplicateHeaderMode != DuplicateHeaderMode.ALLOW_ALL) {
+            val dupCheckSet = HashSet<String>(headers.size())
+            val emptyDuplicatesAllowed = duplicateHeaderMode == DuplicateHeaderMode.ALLOW_EMPTY
+            for (header in headers) {
+                val blank = isBlank(header)
+                // Sanitize all empty headers to the empty string "" when checking duplicates
+                val containsHeader = !dupCheckSet.add(if (header == null || blank) "" else header)
+                if (containsHeader && !(blank && emptyDuplicatesAllowed)) {
+                    throw IllegalArgumentException(String.format(
+                        "The header contains a duplicate name: \"%s\" in %s. If this is valid then use CSVFormat.Builder.setDuplicateHeaderMode().",
+                        header, headers.toString()))
+                }
+            }
+        }
+    }
+
+    // Builds a new CSVFormat that allows duplicate header names.
+    @Deprecated
+    fn withAllowDuplicateHeaderNames() -> CSVFormat = builder().setDuplicateHeaderMode(DuplicateHeaderMode.ALLOW_ALL).get()
+
+    @Deprecated
+    fn withAllowDuplicateHeaderNames(allowDuplicateHeaderNames: Boolean) -> CSVFormat {
+        val mode = if (allowDuplicateHeaderNames) DuplicateHeaderMode.ALLOW_ALL else DuplicateHeaderMode.ALLOW_EMPTY
+        return builder().setDuplicateHeaderMode(mode).get()
+    }
+
+    @Deprecated
+    fn withAllowMissingColumnNames() -> CSVFormat = builder().setAllowMissingColumnNames(true).get()
+
+    @Deprecated
+    fn withAllowMissingColumnNames(allowMissingColumnNames: Boolean) -> CSVFormat =
+        builder().setAllowMissingColumnNames(allowMissingColumnNames).get()
+
+    @Deprecated
+    fn withAutoFlush(autoFlush: Boolean) -> CSVFormat = builder().setAutoFlush(autoFlush).get()
+
+    @Deprecated
+    fn withCommentMarker(commentMarker: Character?) -> CSVFormat = builder().setCommentMarker(commentMarker).get()
+
+    @Deprecated
+    fn withDelimiter(delimiter: Character?) -> CSVFormat = builder().setDelimiter(String.valueOf(delimiter)).get()
+
+    @Deprecated
+    fn withEscape(escape: Character?) -> CSVFormat = builder().setEscape(escape).get()
+
+    @Deprecated
+    fn withFirstRecordAsHeader() -> CSVFormat = builder().setHeaderList(List.of()).setSkipHeaderRecord(true).get()
+
+    @Deprecated
+    fn withHeader(headerEnum: Class<*>?) -> CSVFormat = builder().setHeader(headerEnum).get()
+
+    @Deprecated
+    fn withHeader(resultSet: ResultSet?) -> CSVFormat = builder().setHeader(resultSet).get()
+
+    @Deprecated
+    fn withHeader(resultSetMetaData: ResultSetMetaData?) -> CSVFormat = builder().setHeader(resultSetMetaData).get()
+
+    // Java callers use withHeader(String...) of CSVFormatApi. (Not named `with...`: CSVFormatTest.testEqualsHash calls
+    // every public `with` method by reflection.)
+    fn copyWithHeader(header: List<String?>?) -> CSVFormat = builder().setHeaderList(header).get()
+
+    // Java callers use withHeaderComments(Object...) of CSVFormatApi.
+    fn copyWithHeaderComments(headerComments: List<*>?) -> CSVFormat = builder().setHeaderCommentList(headerComments).get()
+
+    @Deprecated
+    fn withIgnoreEmptyLines() -> CSVFormat = builder().setIgnoreEmptyLines(true).get()
+
+    @Deprecated
+    fn withIgnoreEmptyLines(ignoreEmptyLines: Boolean) -> CSVFormat = builder().setIgnoreEmptyLines(ignoreEmptyLines).get()
+
+    @Deprecated
+    fn withIgnoreHeaderCase() -> CSVFormat = builder().setIgnoreHeaderCase(true).get()
+
+    @Deprecated
+    fn withIgnoreHeaderCase(ignoreHeaderCase: Boolean) -> CSVFormat = builder().setIgnoreHeaderCase(ignoreHeaderCase).get()
+
+    @Deprecated
+    fn withIgnoreSurroundingSpaces() -> CSVFormat = builder().setIgnoreSurroundingSpaces(true).get()
+
+    @Deprecated
+    fn withIgnoreSurroundingSpaces(ignoreSurroundingSpaces: Boolean) -> CSVFormat =
+        builder().setIgnoreSurroundingSpaces(ignoreSurroundingSpaces).get()
+
+    @Deprecated
+    fn withNullString(nullString: String?) -> CSVFormat = builder().setNullString(nullString).get()
+
+    @Deprecated
+    fn withQuote(quoteChar: Character?) -> CSVFormat = builder().setQuote(quoteChar).get()
+
+    @Deprecated
+    fn withQuoteMode(quoteMode: QuoteMode?) -> CSVFormat = builder().setQuoteMode(quoteMode).get()
+
+    @Deprecated
+    fn withRecordSeparator(recordSeparator: String?) -> CSVFormat = builder().setRecordSeparator(recordSeparator).get()
+
+    @Deprecated
+    fn withSkipHeaderRecord() -> CSVFormat = builder().setSkipHeaderRecord(true).get()
+
+    @Deprecated
+    fn withSkipHeaderRecord(skipHeaderRecord: Boolean) -> CSVFormat = builder().setSkipHeaderRecord(skipHeaderRecord).get()
+
+    @Deprecated
+    fn withSystemRecordSeparator() -> CSVFormat = builder().setRecordSeparator(System.lineSeparator()).get()
+
+    @Deprecated
+    fn withTrailingDelimiter() -> CSVFormat = builder().setTrailingDelimiter(true).get()
+
+    @Deprecated
+    fn withTrailingDelimiter(trailingDelimiter: Boolean) -> CSVFormat = builder().setTrailingDelimiter(trailingDelimiter).get()
+
+    @Deprecated
+    fn withTrim() -> CSVFormat = builder().setTrim(true).get()
+
+    @Deprecated
+    fn withTrim(trim: Boolean) -> CSVFormat = builder().setTrim(trim).get()
+}
+
+private fn invalidObject(e: IllegalArgumentException) -> InvalidObjectException {
+    val invalid = InvalidObjectException(e.getMessage())
+    invalid.initCause(e)
+    return invalid
+}

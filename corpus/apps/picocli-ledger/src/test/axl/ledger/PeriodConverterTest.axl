@@ -1,0 +1,25 @@
+package ledger
+
+import java.time.LocalDate
+import ledger.Period.PeriodConverter
+import fn org.junit.jupiter.api.Assertions.assertEquals
+import fn org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import picocli.CommandLine.TypeConversionException
+
+class PeriodConverterTest {
+    private val converter = PeriodConverter()
+
+    @ParameterizedTest
+    @CsvSource({ "2026, 2026-01-01, 2026-12-31", "2026-Q1, 2026-01-01, 2026-03-31", "2024-Q1, 2024-01-01, 2024-03-31", "2026-Q4, 2026-10-01, 2026-12-31", "2024-02, 2024-02-01, 2024-02-29", "2026-05-01..2026-05-14, 2026-05-01, 2026-05-14" })
+    fn readsPeriods(text: String, first: LocalDate, last: LocalDate) {
+        assertEquals(Period(first, last), converter.convert(text))
+    }
+
+    @Test
+    fn rejectsARangeThatEndsBeforeItBegins() {
+        assertThrows(TypeConversionException.class, { -> converter.convert("2026-05-14..2026-05-01") })
+    }
+}

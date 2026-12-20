@@ -1,0 +1,79 @@
+package app
+
+import app.use.Remote
+import java.util.List
+import java.util.Map
+
+fn count(chain: Chains.Chain) -> Int = chain.steps.size()
+
+fn rename(chain: Chains.Chain) -> Chains.Chain = chain.withName("renamed")
+
+fn sum(n: Chains.Node) -> Int = when (n) {
+    is Chains.Leaf -> n.value
+    is Chains.Branch -> sum(n.left) + sum(n.right)
+}
+
+fn heavy(l: Chains.Link) -> Boolean = l.heavy()
+
+fn weight(l: Chains.Link) -> Int = l.weight
+
+fn label(n: Chains.Named) -> String = n.label
+
+fn kind(k: Chains.Kind) -> String = when (k) {
+    Chains.Kind.ONE -> "one"
+    Chains.Kind.TWO -> "two"
+}
+
+fn narrow(x: Object) -> String {
+    if (x is Chains.Chain) {
+        return x.name
+    }
+    return "other"
+}
+
+class Tag(val chain: Chains.Chain) : Chains.Named {
+    val label: String = chain.name
+}
+
+// A parameter written `Chains.Node` is the `Node` that Walker requires.
+class Counting : Chains.Walker {
+    fn walk(n: Chains.Node) -> Int = sum(n)
+    fn twice(n: Chains.Node) -> Int = super.twice(n) + 1
+}
+
+fn equal(a: Chains.Chain, b: Chains.Chain, k: Chains.Kind) -> Boolean = a == b && k == Chains.Kind.ONE
+
+// Values and properties without a written type get the type of a constructor written this way.
+val FIRST = Chains.Chain(List.of("t"), "first")
+
+class Box {
+    val chain = Chains.Chain(List.of("x", "y"), "box")
+    fn size() -> Int = chain.steps.size()
+}
+
+fn main() {
+    val c = Chains.Chain(List.of("a", "b"), "n")
+    println(count(c))
+    println(rename(c).name)
+    println(sum(Chains.Branch(Chains.Leaf(1), Chains.Leaf(2))))
+    println(heavy(Chains.Link(null, 5)))
+    println(weight(Chains.Link(null, 5)))
+    println(kind(Chains.Kind.ONE))
+    println(narrow(c) + " " + narrow(3))
+    println(label(Tag(c)))
+    println(Chains.Link(next = null, weight = 7).weight)
+    println(Counting().twice(Chains.Branch(Chains.Leaf(1), Chains.Leaf(2))))
+    println(FIRST.steps.size())
+    println(Box().size() + Box().chain.name.length())
+    println(equal(c, Chains.Chain(List.of("a", "b"), "n"), Chains.Kind.ONE))
+    val xs: List<Chains.Chain> = List.of(c)
+    for (x in xs) {
+        println(x.steps.size())
+    }
+    println(xs |> map { it.name } |> join(","))
+    val byName: Map<String, Chains.Chain> = Map.of("n", c)
+    println(byName.get("n")!!.name)
+    println(Remote.total(c))
+    println(Remote.describe(Chains.Branch(Chains.Leaf(1), Chains.Leaf(2))))
+    println(Remote.all() |> map { it.name } |> join(","))
+}

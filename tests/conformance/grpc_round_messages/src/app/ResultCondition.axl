@@ -1,0 +1,11 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+fn remove(path: Path) {
+    val removed = attempt Files.deleteIfExists(path) else e -> false
+    if (!removed) {
+        println("nothing to remove")
+    }
+}

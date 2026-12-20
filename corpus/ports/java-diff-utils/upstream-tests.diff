@@ -1,0 +1,186 @@
+diff -ruN a/src/test/java/com/github/difflib/GenerateUnifiedDiffTest.java b/src/test/java/com/github/difflib/GenerateUnifiedDiffTest.java
+--- a/src/test/java/com/github/difflib/GenerateUnifiedDiffTest.java
++++ b/src/test/java/com/github/difflib/GenerateUnifiedDiffTest.java
+@@ -70,7 +70,7 @@
+ 				final List<String> patchLines = fileToLines(TestConstants.MOCK_FOLDER + "issue10_patch.txt");
+ 				final Patch<String> p = UnifiedDiffUtils.parseUnifiedDiff(patchLines);
+ 				try {
+-						DiffUtils.patch(baseLines, p);
++						p.applyTo(baseLines);
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -237,7 +237,7 @@
+ 				// make original not fitting
+ 				baseLines.set(40, baseLines.get(40) + " corrupted ");
+ 
+-				assertThrows(PatchFailedException.class, () -> DiffUtils.patch(baseLines, p));
++				assertThrows(PatchFailedException.class, () -> p.applyTo(baseLines));
+ 		}
+ 
+ 		@Test
+diff -ruN a/src/test/java/com/github/difflib/algorithm/myers/WithMyersDiffWithLinearSpacePatchTest.java b/src/test/java/com/github/difflib/algorithm/myers/WithMyersDiffWithLinearSpacePatchTest.java
+--- a/src/test/java/com/github/difflib/algorithm/myers/WithMyersDiffWithLinearSpacePatchTest.java
++++ b/src/test/java/com/github/difflib/algorithm/myers/WithMyersDiffWithLinearSpacePatchTest.java
+@@ -30,7 +30,7 @@
+ 				final Patch<String> patch =
+ 								DiffUtils.diff(insertTest_from, insertTest_to, new MyersDiffWithLinearSpace<String>());
+ 				try {
+-						assertEquals(insertTest_to, DiffUtils.patch(insertTest_from, patch));
++						assertEquals(insertTest_to, patch.applyTo(insertTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -44,7 +44,7 @@
+ 				final Patch<String> patch =
+ 								DiffUtils.diff(deleteTest_from, deleteTest_to, new MyersDiffWithLinearSpace<String>());
+ 				try {
+-						assertEquals(deleteTest_to, DiffUtils.patch(deleteTest_from, patch));
++						assertEquals(deleteTest_to, patch.applyTo(deleteTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -58,7 +58,7 @@
+ 				final Patch<String> patch =
+ 								DiffUtils.diff(changeTest_from, changeTest_to, new MyersDiffWithLinearSpace<String>());
+ 				try {
+-						assertEquals(changeTest_to, DiffUtils.patch(changeTest_from, patch));
++						assertEquals(changeTest_to, patch.applyTo(changeTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -167,7 +167,7 @@
+ 				in.close();
+ 
+ 				try {
+-						assertEquals(changeTest_to, DiffUtils.patch(changeTest_from, result));
++						assertEquals(changeTest_to, result.applyTo(changeTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -186,7 +186,7 @@
+ 				patch.withConflictOutput(Patch.CONFLICT_PRODUCES_MERGE_CONFLICT);
+ 
+ 				try {
+-						List<String> data = DiffUtils.patch(changeTest_from, patch);
++						List<String> data = patch.applyTo(changeTest_from);
+ 						assertEquals(11, data.size());
+ 
+ 						assertEquals(
+diff -ruN a/src/test/java/com/github/difflib/patch/ChunkConstructorTest.java b/src/test/java/com/github/difflib/patch/ChunkConstructorTest.java
+--- a/src/test/java/com/github/difflib/patch/ChunkConstructorTest.java
++++ b/src/test/java/com/github/difflib/patch/ChunkConstructorTest.java
+@@ -30,7 +30,7 @@
+ 				String[] lines = {"first", "second"};
+ 				int position = 7;
+ 
+-				Chunk<String> chunk = new Chunk<>(position, lines);
++				Chunk<String> chunk = new Chunk<>(position, Arrays.asList(lines));
+ 
+ 				assertEquals(position, chunk.getPosition());
+ 				assertEquals(Arrays.asList("first", "second"), chunk.getLines());
+@@ -45,7 +45,7 @@
+ 				int position = 4;
+ 				List<Integer> changePositions = new ArrayList<>(Arrays.asList(position, position + 2));
+ 
+-				Chunk<String> chunk = new Chunk<>(position, lines, changePositions);
++				Chunk<String> chunk = new Chunk<>(position, Arrays.asList(lines), changePositions);
+ 				changePositions.clear();
+ 				changePositions.add(position + 1);
+ 
+@@ -58,7 +58,7 @@
+ 
+ 		@Test
+ 		void arrayConstructorAcceptsNullChangePositions() {
+-				Chunk<String> chunk = new Chunk<>(3, new String[] {"line"}, null);
++				Chunk<String> chunk = new Chunk<>(3, Arrays.asList(new String[] {"line"}), null);
+ 
+ 				assertEquals(Arrays.asList("line"), chunk.getLines());
+ 				assertNull(chunk.getChangePosition());
+diff -ruN a/src/test/java/com/github/difflib/patch/PatchWithAllDiffAlgorithmsTest.java b/src/test/java/com/github/difflib/patch/PatchWithAllDiffAlgorithmsTest.java
+--- a/src/test/java/com/github/difflib/patch/PatchWithAllDiffAlgorithmsTest.java
++++ b/src/test/java/com/github/difflib/patch/PatchWithAllDiffAlgorithmsTest.java
+@@ -41,7 +41,7 @@
+ 
+ 				final Patch<String> patch = DiffUtils.diff(insertTest_from, insertTest_to);
+ 				try {
+-						assertEquals(insertTest_to, DiffUtils.patch(insertTest_from, patch));
++						assertEquals(insertTest_to, patch.applyTo(insertTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -57,7 +57,7 @@
+ 
+ 				final Patch<String> patch = DiffUtils.diff(deleteTest_from, deleteTest_to);
+ 				try {
+-						assertEquals(deleteTest_to, DiffUtils.patch(deleteTest_from, patch));
++						assertEquals(deleteTest_to, patch.applyTo(deleteTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -73,7 +73,7 @@
+ 
+ 				final Patch<String> patch = DiffUtils.diff(changeTest_from, changeTest_to);
+ 				try {
+-						assertEquals(changeTest_to, DiffUtils.patch(changeTest_from, patch));
++						assertEquals(changeTest_to, patch.applyTo(changeTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+@@ -98,7 +98,7 @@
+ 				in.close();
+ 
+ 				try {
+-						assertEquals(changeTest_to, DiffUtils.patch(changeTest_from, result));
++						assertEquals(changeTest_to, result.applyTo(changeTest_from));
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}
+diff -ruN a/src/test/java/com/github/difflib/patch/PatchWithMyerDiffTest.java b/src/test/java/com/github/difflib/patch/PatchWithMyerDiffTest.java
+--- a/src/test/java/com/github/difflib/patch/PatchWithMyerDiffTest.java
++++ b/src/test/java/com/github/difflib/patch/PatchWithMyerDiffTest.java
+@@ -62,7 +62,7 @@
+ 				patch.withConflictOutput(Patch.CONFLICT_PRODUCES_MERGE_CONFLICT);
+ 
+ 				try {
+-						List<String> data = DiffUtils.patch(changeTest_from, patch);
++						List<String> data = patch.applyTo(changeTest_from);
+ 						assertEquals(9, data.size());
+ 
+ 						assertEquals(
+diff -ruN a/src/test/java/com/github/difflib/patch/PatchWithMyerDiffWithLinearSpaceTest.java b/src/test/java/com/github/difflib/patch/PatchWithMyerDiffWithLinearSpaceTest.java
+--- a/src/test/java/com/github/difflib/patch/PatchWithMyerDiffWithLinearSpaceTest.java
++++ b/src/test/java/com/github/difflib/patch/PatchWithMyerDiffWithLinearSpaceTest.java
+@@ -55,7 +55,7 @@
+ 				patch.withConflictOutput(Patch.CONFLICT_PRODUCES_MERGE_CONFLICT);
+ 
+ 				try {
+-						List<String> data = DiffUtils.patch(changeTest_from, patch);
++						List<String> data = patch.applyTo(changeTest_from);
+ 						assertEquals(11, data.size());
+ 
+ 						assertEquals(
+diff -ruN a/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffReaderTest.java b/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffReaderTest.java
+--- a/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffReaderTest.java
++++ b/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffReaderTest.java
+@@ -53,7 +53,7 @@
+ 
+ 		@Test
+ 		public void testParseDiffBlock() {
+-				String[] files = UnifiedDiffReader.parseFileNames(
++				java.util.List<String> files = UnifiedDiffReader.parseFileNames(
+ 								"diff --git a/src/test/java/net/sf/jsqlparser/statement/select/SelectTest.java b/src/test/java/net/sf/jsqlparser/statement/select/SelectTest.java");
+ 				assertThat(files)
+ 								.containsExactly(
+diff -ruN a/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffRoundTripTest.java b/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffRoundTripTest.java
+--- a/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffRoundTripTest.java
++++ b/src/test/java/com/github/difflib/unifieddiff/UnifiedDiffRoundTripTest.java
+@@ -71,7 +71,7 @@
+ 
+ 				final Patch<String> p = unifiedDiff.getFiles().get(0).getPatch();
+ 				try {
+-						DiffUtils.patch(baseLines, p);
++						p.applyTo(baseLines);
+ 				} catch (PatchFailedException e) {
+ 						fail(e.getMessage());
+ 				}

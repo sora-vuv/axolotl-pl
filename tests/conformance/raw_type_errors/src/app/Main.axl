@@ -1,0 +1,12 @@
+package app
+
+import java.util.ArrayList
+
+fn main() {
+    val raw = ArrayList()
+    raw.add(5)
+    println(raw)
+    var i = 5
+    i += 1.7
+    println(i)
+}

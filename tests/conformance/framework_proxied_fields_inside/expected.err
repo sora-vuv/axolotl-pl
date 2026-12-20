@@ -1,0 +1,3 @@
+AXL100 app/Main.axl:14:64: error: `balance` of another `Account` may be read through a framework's proxy, which has its own fields; call `other.balance()` instead
+AXL100 app/Main.axl:18:68: error: `id` of another `Account` may be read through a framework's proxy, which has its own fields; call a method of `o` that reads it instead
+AXL100 app/Main.axl:23:15: error: `balance` of another `Account` may be set through a framework's proxy, which has its own fields; call a method of `other` that sets it instead

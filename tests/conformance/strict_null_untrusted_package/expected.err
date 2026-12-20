@@ -1,0 +1,6 @@
+AXL104 app/Main.axl:9:12: error: `server` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`; 6 errors of this file are about values from `org.example.web`, which strict mode does not trust: when its methods do not return null, trust the package with `trustedPackages` in the build or `--trust org.example.web`, or write the type of the lambda parameter, as in `{ ex: Exchange -> ... }`
+AXL104 app/Main.axl:9:34: error: `ex` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:9:42: error: `ex` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:10:20: error: `server` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:10:27: error: the result of `name()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:19:44: error: the result of `path()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`

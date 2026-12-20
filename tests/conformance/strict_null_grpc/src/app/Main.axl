@@ -1,0 +1,30 @@
+package app
+
+import com.google.protobuf.util.Timestamps
+import io.grpc.Context
+import io.grpc.ManagedChannel
+import io.grpc.ManagedChannelBuilder
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+
+// What grpc-java and protobuf-java-util document as never null is trusted without `!!`, also a class literal.
+fn notFound(id: String) -> StatusRuntimeException = Status.NOT_FOUND.withDescription("no " + id).asRuntimeException()
+
+fn code(e: StatusRuntimeException) -> String = e.getStatus().getCode()
+
+fn codeOf(t: Throwable) -> String = Status.fromThrowable(t).getCode()
+
+fn channel() -> ManagedChannel = ManagedChannelBuilder.forAddress("localhost", 1).usePlaintext().build()
+
+fn context() -> Context = Context.current()
+
+fn stamp() -> String = Timestamps.toString(0L)
+
+fn statusName() -> String = Status.class.getName()
+
+// grpc gives null here without saying so: outside a call there is no deadline, and a key without a default has no value.
+val USER: Context.Key<String> = Context.key("user")
+
+fn deadline() -> Object = Context.current().getDeadline()
+
+fn user() -> String = USER.get()

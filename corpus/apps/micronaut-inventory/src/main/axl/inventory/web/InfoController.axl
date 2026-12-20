@@ -1,0 +1,35 @@
+package inventory.web
+
+import inventory.aop.Timings
+import inventory.config.InventoryConfig
+import inventory.config.LowStockAlerts
+import inventory.web.Dtos.InfoView
+import inventory.web.Dtos.Settings
+import io.micronaut.context.annotation.Value
+import io.micronaut.core.beans.BeanIntrospection
+import io.micronaut.http.annotation.Controller
+import io.micronaut.http.annotation.Get
+import jakarta.inject.Named
+import java.util.LinkedHashMap
+import java.util.Optional
+
+@Controller("/info")
+class InfoController(
+    @Value("${micronaut.application.name}") private val name: String,
+    @Named("banner") private val banner: String,
+    private val config: InventoryConfig,
+    private val timings: Timings,
+    private val alerts: Optional<LowStockAlerts>
+) {
+    @Get
+    fn info() -> InfoView {
+        val settings = Settings(config.pageSize, config.maxPageSize, config.lowStockThreshold, config.zone)
+        val introspection = BeanIntrospection.getIntrospection(Settings.class)
+        val values = LinkedHashMap<String, Object?>()
+        for (property in introspection.getBeanProperties()) {
+            values.put(property.getName(), property.get(settings))
+        }
+        val alertCount = alerts.map({ a -> a.alerts().size() }).orElse(0)
+        return InfoView(name, banner, values, timings.snapshot(), alertCount)
+    }
+}

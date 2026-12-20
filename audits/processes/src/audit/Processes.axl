@@ -1,0 +1,121 @@
+package audit
+
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.zip.CRC32
+
+data class Stats(val bytes: Long, val crc: Long, val virtual: Boolean)
+data class Job(val index: Int, val mode: String, val size: Int, val timeout: Long)
+data class Report(val index: Int, val status: String, val code: Int, val out: Stats, val err: Stats, val pid: Long)
+
+class Running(val child: Process) : AutoCloseable {
+    @Throws(InterruptedException.class)
+    fn close() {
+        if (child.isAlive()) {
+            child.destroyForcibly()
+            if (!child.waitFor(5L, TimeUnit.SECONDS)) { throw IllegalStateException("child did not stop") }
+        }
+    }
+}
+
+fn failed(index: Int, status: String) -> Report = Report(index, status, -1, Stats(0L, 0L, false), Stats(0L, 0L, false), -1L)
+
+fn capture(stream: InputStream) -> Result<Stats, String> {
+    use (val input = stream) {
+        val buffer = ByteArray(8192)
+        val crc = CRC32()
+        var bytes = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) { break }
+            crc.update(buffer, 0, count)
+            bytes += count
+        }
+        return Ok(Stats(bytes, crc.getValue(), Thread.currentThread().isVirtual()))
+    } else e -> return Err("read failed")
+}
+
+fn send(stream: OutputStream, payload: ByteArray) -> Result<Long, String> {
+    use (val output = stream) {
+        output.write(payload)
+        return Ok(payload.length + 0L)
+    } else e -> return Err("write failed")
+}
+
+fn runOne(executable: String, classes: String, job: Job) -> Report {
+    val command = List.of(if (job.mode == "missing") executable + "-missing" else executable,
+        "-Xms16m", "-Xmx64m", "-cp", classes, "audit.Child", job.mode, String.valueOf(job.size), "argument with spaces λ")
+    use (val executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        val started = attempt ProcessBuilder(command).start() else "start failed"
+        if (started is Err) { return failed(job.index, "start-error") }
+        val child = started.value
+        use (val running = Running(child)) {
+            val out: CompletableFuture<Result<Stats, String>> = CompletableFuture.supplyAsync({ -> capture(child.getInputStream()) }, executor)
+            val err: CompletableFuture<Result<Stats, String>> = CompletableFuture.supplyAsync({ -> capture(child.getErrorStream()) }, executor)
+            val payload = (if (job.mode == "echo" || job.mode == "sleep") "in-λ-".repeat(job.size) else "").getBytes(StandardCharsets.UTF_8)
+            val sent: CompletableFuture<Result<Long, String>> = CompletableFuture.supplyAsync({ -> send(child.getOutputStream(), payload) }, executor)
+            val finished = attempt child.waitFor(job.timeout, TimeUnit.MILLISECONDS) else e -> throw IllegalStateException(e)
+            if (!finished) {
+                child.destroyForcibly()
+                val stopped = attempt child.waitFor(5L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+                if (!stopped) { throw IllegalStateException("child did not stop") }
+            }
+            val output = attempt out.get(5L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+            val errors = attempt err.get(5L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+            val written = attempt sent.get(5L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+            if (output is Err || errors is Err || (finished && written is Err)) { return failed(job.index, "io-error") }
+            val code = if (finished) child.exitValue() else -1
+            val status = if (!finished) "timeout" else if (code == 0) "ok" else "exit"
+            return Report(job.index, status, code, output.value, errors.value, child.pid())
+        } else e -> return failed(job.index, "resource-error")
+    }
+}
+
+fn parse(index: Int, line: String) -> Result<Job, String> {
+    val fields = List.of(line.split("\\|", -1))
+    if (fields.size() != 3) { return Err("invalid task") }
+    val mode = fields.get(0)
+    if (!List.of("stdout", "stderr", "both", "fail", "echo", "sleep", "missing").contains(mode)) { return Err("invalid task") }
+    val size = try attempt Integer.parseInt(fields.get(1)) else "invalid task"
+    val timeout = try attempt Long.parseLong(fields.get(2)) else "invalid task"
+    if (size < 0 || size > 1048576 || timeout < 100L || timeout > 10000L) { return Err("invalid task") }
+    return Ok(Job(index, mode, size, timeout))
+}
+
+fn show(report: Report) -> String = report.index + "," + report.status + "," + report.code + "," +
+    report.out.bytes + "," + report.out.crc + "," + report.err.bytes + "," + report.err.crc + "," + report.pid + "," +
+    (report.out.virtual && report.err.virtual)
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.size() != 3) { println("usage: Processes <java> <child-classes> <jobs.txt>"); return }
+    val loaded = attempt Files.readAllLines(Path.of(argv.get(2))) else "cannot read jobs"
+    if (loaded is Err) { println("error: " + loaded.error); return }
+    val lines = loaded.value
+    use (val pool = Executors.newFixedThreadPool(4)) {
+        val pending = ArrayList<CompletableFuture<Report>>()
+        var index = 0
+        for (line in lines) {
+            index += 1
+            val task = parse(index, line)
+            if (task is Err) { pending.add(CompletableFuture.completedFuture(failed(index, "invalid-task"))) }
+            else {
+                val job = task.value
+                pending.add(CompletableFuture.supplyAsync({ -> runOne(argv.get(0), argv.get(1), job) }, pool))
+            }
+        }
+        println("index,status,exit,stdoutBytes,stdoutCrc,stderrBytes,stderrCrc,pid,virtual")
+        for (future in pending) {
+            val report = attempt future.get(20L, TimeUnit.SECONDS) else e -> throw IllegalStateException(e)
+            println(show(report))
+        }
+    }
+}

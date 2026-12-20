@@ -1,0 +1,485 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements. See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.commons.cli
+
+// Port of Option.java.
+// API differences forced by the language:
+// - the private constructor Option(Builder) does not exist: the builder calls the public constructor and
+//   sets the other fields through setters (setSince and setDeprecatedAttributes are additions);
+// - the class is final (Axolotl classes cannot be extended), so tests that subclass Option cannot compile;
+// - char becomes Character (getValueSeparator, setValueSeparator, Builder.valueSeparator);
+// - String[] getValues() comes from the Java interface OptionArrays (default method);
+// - converter and deprecated cannot be transient, so serialization fails when they hold
+//   non-serializable values;
+// - clone() cannot call super.clone(), it copies the fields by hand (copy(), which callers in
+//   Axolotl use because they cannot cast the Object that clone() returns).
+
+import java.util.ArrayList
+import java.util.List
+import java.util.Objects
+import java.util.function.Supplier
+
+private val serialVersionUID: Long = 1L
+
+/** Specifies the number of argument values has not been specified. */
+val UNINITIALIZED = -1
+
+/** Specifies the number of argument values is infinite. */
+val UNLIMITED_VALUES = -2
+
+/** An empty immutable Option array. */
+val EMPTY_ARRAY = JavaArrays.EMPTY_OPTION_ARRAY
+
+/** Returns a {@link Builder} to create an {@link Option} using descriptive methods. */
+fn builder() -> Builder = builder(null)
+
+/** Returns a {@link Builder} to create an {@link Option} using descriptive methods. */
+fn builder(option: String?) -> Builder = Builder().option(option)
+
+private fn toType(type: Class<*>?) -> Class<*> = type ?: String.class
+
+/** A nested builder class to create {@code Option} instances using descriptive methods. */
+class Builder : Supplier<Option> {
+    private var argCount = UNINITIALIZED
+    private var argName: String? = null
+    private var converter: Converter<*, *>? = null
+    private var deprecated: DeprecatedAttributes? = null
+    private var description: String? = null
+    private var longOption: String? = null
+    private var option: String? = null
+    private var optionalArg = false
+    private var required = false
+    private var since: String? = null
+    private var type: Class<*> = String.class
+    private var valueSeparator: Character = '\u0000'
+
+    /** Sets the display name for the argument value. */
+    fn argName(argName: String?) -> Builder {
+        this.argName = argName
+        return this
+    }
+
+    /** Constructs an Option with the values declared by this {@link Builder}. */
+    @Deprecated
+    fn build() -> Option = get()
+
+    /** Sets the converter for the option. */
+    fn converter(converter: Converter<*, *>?) -> Builder {
+        this.converter = converter
+        return this
+    }
+
+    /** Marks this Option as deprecated. */
+    fn deprecated() -> Builder = deprecated(DeprecatedAttributes.DEFAULT)
+
+    /** Sets whether the Option is deprecated. */
+    fn deprecated(deprecated: DeprecatedAttributes?) -> Builder {
+        this.deprecated = deprecated
+        return this
+    }
+
+    /** Sets the description for this option. */
+    fn desc(description: String?) -> Builder {
+        this.description = description
+        return this
+    }
+
+    /** Constructs an Option with the values declared by this {@link Builder}. */
+    fn get() -> Option {
+        if (option == null && longOption == null) {
+            throw IllegalStateException("Either opt or longOpt must be specified")
+        }
+        val result = Option(option, longOption, false, description)
+        result.setArgName(argName)
+        result.setArgs(argCount)
+        result.setOptionalArg(optionalArg)
+        result.setDeprecatedAttributes(deprecated)
+        result.setRequired(required)
+        result.setSince(since)
+        result.setType(type)
+        result.setValueSeparator(valueSeparator)
+        result.setConverter(converter)
+        return result
+    }
+
+    /** Indicates that the Option will require an argument. */
+    fn hasArg() -> Builder = hasArg(true)
+
+    /** Indicates if the Option has an argument value or not. */
+    fn hasArg(hasArg: Boolean) -> Builder {
+        argCount = if (hasArg) 1 else UNINITIALIZED
+        return this
+    }
+
+    /** Indicates that the Option can have unlimited argument values. */
+    fn hasArgs() -> Builder {
+        argCount = UNLIMITED_VALUES
+        return this
+    }
+
+    /** Sets the long name of the Option. */
+    fn longOpt(longOption: String?) -> Builder {
+        this.longOption = longOption
+        return this
+    }
+
+    /** Sets the number of argument values the Option can take. */
+    fn numberOfArgs(argCount: Int) -> Builder {
+        this.argCount = argCount
+        return this
+    }
+
+    /** Sets the name of the Option. */
+    fn option(option: String?) -> Builder {
+        this.option = OptionValidator.validate(option)
+        return this
+    }
+
+    /** Sets whether the Option can have an optional argument. */
+    fn optionalArg(optionalArg: Boolean) -> Builder {
+        if (optionalArg && argCount == UNINITIALIZED) {
+            argCount = 1
+        }
+        this.optionalArg = optionalArg
+        return this
+    }
+
+    /** Marks this Option as required. */
+    fn required() -> Builder = required(true)
+
+    /** Sets whether the Option is required. */
+    fn required(required: Boolean) -> Builder {
+        this.required = required
+        return this
+    }
+
+    /** Sets the version number when this option was first defined. */
+    fn since(since: String?) -> Builder {
+        this.since = since
+        return this
+    }
+
+    /** Sets the type of the Option. */
+    fn type(type: Class<*>?) -> Builder {
+        this.type = toType(type)
+        return this
+    }
+
+    /** The Option will use '=' as a means to separate argument value. */
+    fn valueSeparator() -> Builder = valueSeparator(Char.EQUAL)
+
+    /** The Option will use {@code sep} as a means to separate argument values. */
+    fn valueSeparator(valueSeparator: Character) -> Builder {
+        this.valueSeparator = valueSeparator
+        return this
+    }
+}
+
+/**
+ * Describes a single command-line option. It maintains information regarding the short-name of the option, the
+ * long-name, if any exists, a flag indicating if an argument is required for this option, and a self-documenting
+ * description of the option.
+ */
+class Option(private val opt: String?, private var longOption: String?, private val hasArgument: Boolean, private var description: String?) :
+    OptionArrays, Cloneable, java.io.Serializable {
+    /** Creates an Option using the specified parameters. */
+    constructor(option: String?, description: String?) = this(option, null, false, description)
+
+    /** Creates an Option using the specified parameters. */
+    constructor(option: String?, hasArg: Boolean, description: String?) = this(option, null, hasArg, description)
+
+    private val option: String? = OptionValidator.validate(opt)
+    private var argCount = if (hasArgument) 1 else UNINITIALIZED
+    private var argName: String? = null
+    private var converter: Converter<*, *>? = null
+    private var deprecated: DeprecatedAttributes? = null
+    private var optionalArg = false
+    private var required = false
+    private var since: String? = null
+    private var type: Class<*> = String.class
+    private var values = ArrayList<String>()
+    private var valueSeparator: Character = '\u0000'
+
+    /** Tests whether the option can accept more arguments. */
+    fn acceptsArg() -> Boolean = (hasArg() || hasArgs() || hasOptionalArg()) && (argCount <= 0 || values.size() < argCount)
+
+    private fn add(value: String) {
+        if (!acceptsArg()) {
+            throw IllegalArgumentException("Cannot add value, list full.")
+        }
+        values.add(value)
+    }
+
+    /** This method is not intended to be used. It was a piece of internal API that was made public in 1.0. */
+    @Deprecated
+    fn addValue(value: String?) -> Boolean {
+        throw UnsupportedOperationException(
+            "The addValue method is not intended for client use. Subclasses should use the processValue method instead.")
+    }
+
+    /** Clears the Option values. */
+    fn clearValues() {
+        values.clear()
+    }
+
+    /** A rather odd clone method, due to incorrect design in 1.0; copies the fields by hand. */
+    @Override
+    fn clone() -> Object = copy()
+
+    /** Port addition: clone() with its real type, since Axolotl code cannot cast the result of clone(). */
+    fn copy() -> Option {
+        val copy = Option(opt, longOption, false, description)
+        copy.argCount = argCount
+        copy.argName = argName
+        copy.converter = converter
+        copy.deprecated = deprecated
+        copy.optionalArg = optionalArg
+        copy.required = required
+        copy.since = since
+        copy.type = type
+        copy.values = ArrayList<String>(values)
+        copy.valueSeparator = valueSeparator
+        return copy
+    }
+
+    @Override
+    fn equals(obj: Object?) -> Boolean {
+        if (this === obj) {
+            return true
+        }
+        if (obj !is Option) {
+            return false
+        }
+        return longOption == obj.getLongOpt() && option == obj.getOpt()
+    }
+
+    /** Gets the display name for the argument value. */
+    fn getArgName() -> String? = argName
+
+    /** Gets the number of argument values this Option can take. */
+    fn getArgs() -> Int = argCount
+
+    /** Gets the value to type converter. */
+    fn getConverter() -> Converter<*, *> = converter ?: TypeHandler.getDefault().getConverter(type)
+
+    /** Gets deprecated attributes if any. */
+    fn getDeprecated() -> DeprecatedAttributes? = deprecated
+
+    /** Gets the self-documenting description of this Option. */
+    fn getDescription() -> String? = description
+
+    /** Gets the id of this Option. This is only set when the Option shortOpt is a single character. */
+    fn getId() -> Int = getKey().charAt(0)
+
+    /** Gets the 'unique' Option identifier. This is the option value if set or the long value if the options value is not set. */
+    fn getKey() -> String = option ?: longOption!!
+
+    /** Gets the long name of this Option. */
+    fn getLongOpt() -> String? = longOption
+
+    /** Gets the name of this Option. */
+    fn getOpt() -> String? = option
+
+    /** Gets the version when this option was added. */
+    fn getSince() -> String? = since
+
+    /** Gets the type of this Option. */
+    fn getType() -> Object = type
+
+    /** Gets the specified value of this Option or {@code null} if there is no value. */
+    fn getValue() -> String? = if (isValuesEmpty()) null else values.get(0)
+
+    /** Gets the specified value of this Option or {@code null} if there is no value. */
+    fn getValue(index: Int) -> String? = if (isValuesEmpty()) null else values.get(index)
+
+    /** Gets the value/first value of this Option or the {@code defaultValue} if there is no value. */
+    fn getValue(defaultValue: String?) -> String? = getValue() ?: defaultValue
+
+    /** Gets the value separator character. */
+    fn getValueSeparator() -> Character = valueSeparator
+
+    /** Gets the values of this Option as a List. Will return an empty list if there are no values. */
+    fn getValuesList() -> List<String> = values
+
+    /** Tests whether this Option requires an argument. */
+    fn hasArg() -> Boolean = argCount > 0 || argCount == UNLIMITED_VALUES
+
+    /** Tests whether the display name for the argument value has been set. */
+    fn hasArgName() -> Boolean {
+        val name = argName
+        return name != null && !name.isEmpty()
+    }
+
+    /** Tests whether this Option can take many values. */
+    fn hasArgs() -> Boolean = argCount > 1 || argCount == UNLIMITED_VALUES
+
+    @Override
+    fn hashCode() -> Int = Objects.hash(longOption, option)
+
+    /** Tests whether this Option has a long name. */
+    fn hasLongOpt() -> Boolean = longOption != null
+
+    /** Tests whether this Option can have an optional argument. */
+    fn hasOptionalArg() -> Boolean = optionalArg
+
+    /** Tests whether this Option has specified a value separator. */
+    fn hasValueSeparator() -> Boolean = valueSeparator > 0
+
+    /** Tests whether this Option is deprecated. */
+    fn isDeprecated() -> Boolean = deprecated != null
+
+    /** Tests whether this Option is required. */
+    fn isRequired() -> Boolean = required
+
+    /** Tests whether the value list is empty. */
+    fn isValuesEmpty() -> Boolean = values.isEmpty()
+
+    /** Processes the value. If this Option has a value separator the value will have to be parsed into individual tokens. */
+    fn processValue(value: String?) {
+        if (argCount == UNINITIALIZED) {
+            throw IllegalStateException("NO_ARGS_ALLOWED")
+        }
+        var add: String = Objects.requireNonNull(value, "value")
+        if (hasValueSeparator()) {
+            val sep = getValueSeparator()
+            var index = add.indexOf(sep)
+            while (index != -1) {
+                if (values.size() == argCount - 1) {
+                    break
+                }
+                add(add.substring(0, index))
+                add = add.substring(index + 1)
+                index = add.indexOf(sep)
+            }
+        }
+        add(add)
+    }
+
+    /** Tests whether the option requires more arguments to be valid. */
+    fn requiresArg() -> Boolean {
+        if (optionalArg) {
+            return false
+        }
+        return if (argCount == UNLIMITED_VALUES) values.isEmpty() else acceptsArg()
+    }
+
+    /** Sets the display name for the argument value. */
+    fn setArgName(argName: String?) {
+        this.argName = argName
+    }
+
+    /** Sets the number of argument values this Option can take. */
+    fn setArgs(num: Int) {
+        this.argCount = num
+    }
+
+    /** Sets the value to type converter. */
+    fn setConverter(converter: Converter<*, *>?) {
+        this.converter = converter
+    }
+
+    /** Port addition: the builder sets the deprecated attributes after construction. */
+    fn setDeprecatedAttributes(deprecated: DeprecatedAttributes?) {
+        this.deprecated = deprecated
+    }
+
+    /** Sets the self-documenting description of this Option. */
+    fn setDescription(description: String?) {
+        this.description = description
+    }
+
+    /** Sets the long name of this Option. */
+    fn setLongOpt(longOpt: String?) {
+        this.longOption = longOpt
+    }
+
+    /** Sets whether this Option can have an optional argument. */
+    fn setOptionalArg(optionalArg: Boolean) {
+        this.optionalArg = optionalArg
+    }
+
+    /** Sets whether this Option is mandatory. */
+    fn setRequired(required: Boolean) {
+        this.required = required
+    }
+
+    /** Port addition: the builder sets the version after construction. */
+    fn setSince(since: String?) {
+        this.since = since
+    }
+
+    /** Sets the type of this Option. */
+    fn setType(type: Class<*>?) {
+        this.type = toType(type)
+    }
+
+    /** Sets the type of this Option. */
+    @Deprecated
+    fn setType(type: Object) {
+        if (type !is Class) {
+            throw ClassCastException(type.getClass().getName() + " cannot be cast to java.lang.Class")
+        }
+        setType(type)
+    }
+
+    /** Sets the value separator. */
+    fn setValueSeparator(valueSeparator: Character) {
+        this.valueSeparator = valueSeparator
+    }
+
+    /** Gets a String describing why this Option is deprecated. */
+    fn toDeprecatedString() -> String {
+        if (!isDeprecated()) {
+            return ""
+        }
+        val buf = StringBuilder()
+            .append("Option '")
+            .append(option)
+            .append(Char.APOS)
+        if (longOption != null) {
+            buf.append(Char.APOS).append(longOption).append(Char.APOS)
+        }
+        buf.append(": ").append(deprecated)
+        return buf.toString()
+    }
+
+    @Override
+    fn toString() -> String {
+        val buf = StringBuilder().append("[ ")
+        buf.append("Option ")
+        buf.append(option)
+        if (longOption != null) {
+            buf.append(Char.SP).append(longOption)
+        }
+        val attributes = deprecated
+        if (attributes != null) {
+            buf.append(Char.SP)
+            buf.append(attributes.toString())
+        }
+        if (hasArgs()) {
+            buf.append("[ARG...]")
+        } else if (hasArg()) {
+            buf.append(" [ARG]")
+        }
+        return buf.append(" :: ")
+            .append(description)
+            .append(" :: ")
+            .append(type)
+            .append(" ]")
+            .toString()
+    }
+}

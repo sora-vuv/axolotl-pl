@@ -1,0 +1,14 @@
+package app
+
+import jakarta.validation.constraints.NotNull
+
+// Bean Validation's `@NotNull` is a check at run time, not a nullness annotation: the field stays nullable for it.
+data class Request(@NotNull val year: Int?, @javax.validation.constraints.NotNull(message = "a title") val title: String?)
+
+fn main() {
+    val year = attempt Request.class.getDeclaredField("year") else e -> throw IllegalStateException(e)
+    val title = attempt Request.class.getDeclaredField("title") else e -> throw IllegalStateException(e)
+    println(year.isAnnotationPresent(NotNull.class))
+    println(title.getAnnotation(javax.validation.constraints.NotNull.class)!!.message())
+    println(Request(null, null))
+}

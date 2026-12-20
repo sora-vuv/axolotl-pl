@@ -1,0 +1,15 @@
+package app
+
+import fn org.hamcrest.MatcherAssert.assertThat
+import fn org.hamcrest.Matchers.`is`
+import fn org.hamcrest.Matchers.nullValue
+
+// The value `assertThat` tests may be null, which is what `is(nullValue())` is for, in Hamcrest's and in JUnit 4's.
+fn subject(token: String) -> String? = if (token.isEmpty()) null else token
+
+fn main() {
+    assertThat(subject(""), `is`(nullValue()))
+    assertThat("subject is empty", subject(""), `is`(nullValue()))
+    org.junit.Assert.assertThat(subject(""), `is`(nullValue()))
+    println("matched")
+}

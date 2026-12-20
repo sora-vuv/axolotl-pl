@@ -1,0 +1,8 @@
+package app
+
+import fn app.Rows.start
+import java.io.StringReader
+
+private fn letter(input: StringReader) -> String = Character.toString(input.read())
+
+fn call() -> String = start(System.nanoTime(), Reject::letter)

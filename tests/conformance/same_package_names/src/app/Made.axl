@@ -1,0 +1,4 @@
+package app
+
+// Typed from a function of another file, whose type is another file's.
+val made = makeShape()

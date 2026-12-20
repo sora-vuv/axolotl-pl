@@ -1,0 +1,92 @@
+package library
+
+import com.google.protobuf.Timestamp
+import com.google.protobuf.util.Timestamps
+import java.util.Comparator
+import java.util.List
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import library.proto.Author
+import library.proto.Book
+import library.proto.Genre
+
+/** Books by id, with the copies on the shelf. */
+class BookStore {
+    private val books = ConcurrentHashMap<String, Book>()
+    private val copies = ConcurrentHashMap<String, AtomicInteger>()
+    private val nextId = AtomicLong(1L)
+
+    fn find(id: String) -> Book? = books.get(id)
+
+    fn findByIsbn(isbn: String) -> Book? = books.values() |> filter { it.getIsbn() == isbn } |> first
+
+    fn list(genre: Genre) -> List<Book> =
+        books.values()
+            |> filter { genre == Genre.GENRE_UNSPECIFIED || it.getGenre() == genre }
+            |> sorted(Comparator.comparing(Book::getId))
+
+    /** Stores a book under its id, or a new one when it has none, and stamps it. */
+    fn add(book: Book) -> Book {
+        val id = if (book.getId().isEmpty()) "b" + nextId.getAndIncrement() else book.getId()
+        val stored = book.toBuilder().setId(id).setAdded(now()).build()
+        books.put(id, stored)
+        copies.put(id, AtomicInteger(stored.getStock().getCopies()))
+        return stored
+    }
+
+    /** Takes a copy off the shelf: the copies left, or why not. */
+    fn borrow(id: String) -> Result<Int, String> {
+        val counter = copies.get(id)
+        if (counter == null) {
+            return Err("no book " + id)
+        }
+        while (true) {
+            val left = counter.get()
+            if (left <= 0) {
+                return Err("no copies left of " + id)
+            }
+            if (counter.compareAndSet(left, left - 1)) {
+                return Ok(left - 1)
+            }
+        }
+    }
+
+    fn giveBack(id: String) -> Result<Int, String> {
+        val counter = copies.get(id)
+        if (counter == null) {
+            return Err("no book " + id)
+        }
+        return Ok(counter.incrementAndGet())
+    }
+}
+
+fn now() -> Timestamp = Timestamps.fromMillis(System.currentTimeMillis())
+
+fn author(name: String, born: Int) -> Author = Author.newBuilder().setName(name).setBorn(born).build()
+
+fn book(isbn: String, title: String, genre: Genre, copies: Int, shelf: String) -> Book.Builder =
+    Book.newBuilder()
+        .setIsbn(isbn)
+        .setTitle(title)
+        .setGenre(genre)
+        .setStock(Book.Stock.newBuilder().setCopies(copies).setShelf(shelf))
+
+/** A store with three books. */
+fn seeded() -> BookStore {
+    val store = BookStore()
+    store.add(book("978-0441013593", "Dune", Genre.FICTION, 2, "F-12")
+        .addAuthors(author("Frank Herbert", 1920))
+        .putTags("series", "Dune")
+        .putTags("award", "Hugo")
+        .build())
+    store.add(book("978-0553380163", "A Brief History of Time", Genre.SCIENCE, 1, "S-03")
+        .setSubtitle("From the Big Bang to Black Holes")
+        .addAuthors(author("Stephen Hawking", 1942))
+        .build())
+    store.add(book("978-0141018690", "SPQR", Genre.HISTORY, 0, "H-07")
+        .setSubtitle("A History of Ancient Rome")
+        .addAuthors(Author.newBuilder().setName("Mary Beard"))
+        .build())
+    return store
+}

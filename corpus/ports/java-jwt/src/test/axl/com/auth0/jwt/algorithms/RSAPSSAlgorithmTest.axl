@@ -1,0 +1,180 @@
+package com.auth0.jwt.algorithms
+
+import com.auth0.jwt.JWT
+import com.auth0.jwt.exceptions.SignatureVerificationException
+import fn com.auth0.jwt.PemUtils.readPrivateKeyFromFile
+import fn com.auth0.jwt.PemUtils.readPublicKeyFromFile
+import fn com.auth0.jwt.TestSupport.asRsaKey
+import fn com.auth0.jwt.TestSupport.asRsaPrivate
+import fn com.auth0.jwt.TestSupport.asRsaPublic
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.asJWT
+import fn com.auth0.jwt.algorithms.CryptoTestHelper.assertSignaturePresent
+import java.security.Provider
+import java.security.Security
+import java.security.interfaces.RSAKey
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.junit.AfterClass
+import org.junit.Assume
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExpectedException
+
+
+private val PRIVATE_KEY_FILE = "src/test/resources/rsa-private.pem"
+private val PUBLIC_KEY_FILE = "src/test/resources/rsa-public.pem"
+private val INVALID_PUBLIC_KEY_FILE = "src/test/resources/rsa-public_invalid.pem"
+
+private val PS256Header = "eyJhbGciOiJQUzI1NiJ9"
+private val PS384Header = "eyJhbGciOiJQUzM4NCJ9"
+private val PS512Header = "eyJhbGciOiJQUzUxMiJ9"
+private val auth0IssPayload = "eyJpc3MiOiJhdXRoMCJ9"
+
+private val bcProvider = BouncyCastleProvider()
+
+    @BeforeClass
+fn setUp() {
+        Security.insertProviderAt(bcProvider, 1)
+}
+
+    @AfterClass
+fn tearDown() {
+        Security.removeProvider(bcProvider.getName())
+}
+
+// The finally of the original: Axolotl has no finally, so the cleanup is the close() of a resource.
+class Reinsert : AutoCloseable {
+    fn close() {
+        Security.insertProviderAt(bcProvider, 1)
+    }
+}
+
+class RSAPSSAlgorithmTest {
+    @Rule
+    val exception: ExpectedException = ExpectedException.none()
+
+    @Test
+    fn shouldSignAndVerifyPS256WithBothKeys() {
+        val algorithm = Algorithm.RSA256PSS(
+                asRsaPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")),
+                asRsaPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+
+        val jwt = asJWT(algorithm, PS256Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldSignWithPrivateKeyAndVerifyWithPublicKeyPS256() {
+        val signer = Algorithm.RSA256PSS(asRsaKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+        val verifier = Algorithm.RSA256PSS(asRsaKey(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")))
+
+        val jwt = asJWT(signer, PS256Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        verifier.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldSignAndVerifyPS384WithBothKeys() {
+        val algorithm = Algorithm.RSA384PSS(
+                asRsaPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")),
+                asRsaPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+
+        val jwt = asJWT(algorithm, PS384Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldSignAndVerifyPS512WithBothKeys() {
+        val algorithm = Algorithm.RSA512PSS(
+                asRsaPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")),
+                asRsaPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+
+        val jwt = asJWT(algorithm, PS512Header, auth0IssPayload)
+
+        assertSignaturePresent(jwt)
+        algorithm.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldProduceNonDeterministicSignatures() {
+        val algorithm = Algorithm.RSA256PSS(
+                asRsaPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")),
+                asRsaPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+
+        val firstJwt = asJWT(algorithm, PS256Header, auth0IssPayload)
+        val secondJwt = asJWT(algorithm, PS256Header, auth0IssPayload)
+
+        val firstSignature = firstJwt.substring(firstJwt.lastIndexOf('.') + 1)
+        val secondSignature = secondJwt.substring(secondJwt.lastIndexOf('.') + 1)
+        org.hamcrest.MatcherAssert.assertThat(firstSignature,
+                org.hamcrest.CoreMatchers.`is`(org.hamcrest.CoreMatchers.not(secondSignature)))
+        algorithm.verify(JWT.decode(firstJwt))
+        algorithm.verify(JWT.decode(secondJwt))
+    }
+
+    @Test
+    fn shouldFailPS256VerificationWithInvalidPublicKey() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: RSASSA-PSS")
+
+        val signer = Algorithm.RSA256PSS(asRsaKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+        val jwt = asJWT(signer, PS256Header, auth0IssPayload)
+
+        val verifier = Algorithm.RSA256PSS(asRsaKey(readPublicKeyFromFile(INVALID_PUBLIC_KEY_FILE, "RSA")))
+        verifier.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldRejectPS256TokenWhenVerifiedWithPS384() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: RSASSA-PSS")
+
+        val signer = Algorithm.RSA256PSS(asRsaKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+        val jwt = asJWT(signer, PS256Header, auth0IssPayload)
+
+        val verifier = Algorithm.RSA384PSS(asRsaKey(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")))
+        verifier.verify(JWT.decode(jwt))
+    }
+
+    @Test
+    fn shouldRejectPS256TokenWhenVerifiedWithPS512() {
+        exception.expect(SignatureVerificationException.class)
+        exception.expectMessage("The Token's Signature resulted invalid when verified using the Algorithm: RSASSA-PSS")
+
+        val signer = Algorithm.RSA256PSS(asRsaKey(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+        val jwt = asJWT(signer, PS256Header, auth0IssPayload)
+
+        val verifier = Algorithm.RSA512PSS(asRsaKey(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")))
+        verifier.verify(JWT.decode(jwt))
+    }
+
+    /**
+    * Exercises the JDK-native RSASSA-PSS implementation (SunRsaSign, Java 11+) rather than the
+    * BouncyCastle provider the rest of this class relies on. Skipped on Java 8, whose built-in
+    * providers do not implement RSASSA-PSS.
+    */
+    @Test
+    fn shouldSignAndVerifyPS256WithJdkNativeProvider() {
+        Assume.assumeFalse("Requires JDK-native RSASSA-PSS (Java 11+)",
+                System.getProperty("java.specification.version", "") == "1.8")
+
+        Security.removeProvider(bcProvider.getName())
+        use (Reinsert()) {
+            val algorithm = Algorithm.RSA256PSS(
+                    asRsaPublic(readPublicKeyFromFile(PUBLIC_KEY_FILE, "RSA")),
+                    asRsaPrivate(readPrivateKeyFromFile(PRIVATE_KEY_FILE, "RSA")))
+
+            val jwt = asJWT(algorithm, PS256Header, auth0IssPayload)
+
+            assertSignaturePresent(jwt)
+            algorithm.verify(JWT.decode(jwt))
+        }
+    }
+}

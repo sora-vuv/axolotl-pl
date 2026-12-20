@@ -1,0 +1,5 @@
+package app
+
+import java.util.Map
+
+fn count(m: Map<String, Int>) -> Int? = m["a"]

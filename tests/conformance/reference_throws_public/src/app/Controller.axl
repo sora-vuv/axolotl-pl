@@ -1,0 +1,20 @@
+package app
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+// Handlers that the package only refers to, as Javalin's controllers are: they may throw what `Handler` allows.
+class Controller(val delay: Long) {
+    fn slow(ctx: String) {
+        Thread.sleep(delay)
+        println("slept for " + ctx)
+    }
+
+    fn read(ctx: String) {
+        println(Files.readString(Path.of("/no/such/file" + ctx)))
+    }
+
+    fn plain(ctx: String) {
+        println("plain " + ctx)
+    }
+}

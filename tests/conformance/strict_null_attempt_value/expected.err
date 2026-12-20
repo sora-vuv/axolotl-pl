@@ -1,0 +1,13 @@
+AXL104 app/Main.axl:10:14: error: `v` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:15:14: error: `v` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:18:119: error: the result of `readTree()` comes from Java code without nullness annotations and may be null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:22:14: error: `v` may be null: it holds the result of a JDK method that returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:25:120: error: the result of `getenv("AXL_SURELY_NOT_SET")` may be null: the JDK method returns null when there is no value; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:32:22: error: `r.value()` may be null: the value of the `Result` comes from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:37:35: error: `r.value()` may be null: the value of the `Result` comes from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:43:28: error: `r.value()` may be null: the value of the `Result` comes from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:50:17: error: `s` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:55:14: error: `s` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:60:23: error: `it` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:65:23: error: `parser` may be null: it holds a value from Java code without nullness annotations; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:69:77: error: the result of `readValue()` comes from Java code without nullness annotations and may be null, but the value of `attempt` becomes the `Ok` of `Result<String, String>`, which does not hold null; add `!!` (a null then becomes an `Err`) or write `Result<String?, String>`

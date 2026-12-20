@@ -1,0 +1,56 @@
+package app
+
+import java.util.ArrayList
+import java.util.Collections
+import java.util.HashMap
+import java.util.List
+import java.util.Map
+import java.util.function.Function
+import java.util.function.Supplier
+
+class Flipped<A, B>() : HashMap<B, A>()
+
+class Factory<T>(val values: T) {
+    fn make<R>(callback: Function<T, R>) -> List<R> = Collections.singletonList(callback.apply(values)!!)
+}
+
+fn from<T>(callback: Supplier<List<T>>) -> List<T> = callback.get()!!
+fn fromString<T>(callback: Function<String, List<T>>) -> List<T> = callback.apply("input")!!
+fn fromNested<T>(callback: Supplier<Supplier<List<T>>>) -> List<T> = callback.get()!!.get()!!
+fn echo<T>(callback: Function<List<T>, List<T>>, values: List<T>) -> List<T> = callback.apply(values)!!
+fn empty<T : Map<Int, String?>>() -> List<T> = Collections.emptyList()
+
+fn mutable() -> Supplier<List<String?>> = { -> echo({ values -> values }, ArrayList()) }
+fn direct() -> Supplier<List<String?>> = { -> from({ -> Collections.singletonList("text") }) }
+fn function() -> Supplier<List<String?>> = { -> fromString({ _ -> Collections.singletonList("function") }) }
+fn nested() -> Supplier<List<String?>> = { -> fromNested({ -> { -> Collections.singletonList("nested") } }) }
+fn emptyNested() -> Supplier<List<List<String?>>> = { -> Collections.emptyList() }
+fn bounded() -> Supplier<List<Flipped<String?, Int>>> = { -> empty() }
+
+fn withReceiver(values: List<String>) -> Supplier<List<List<String?>>> {
+    val factory = Factory<List<String>>(values)
+    return { -> factory.make({ _ -> ArrayList() }) }
+}
+
+fn first(values: List<String?>) -> Int = values.getFirst()?.length() ?: 0
+
+fn main() {
+    val created = mutable().get()!!
+    created.add(null)
+    created.add("okay")
+    println(created.size())
+    println(first(created))
+    println(first(direct().get()!!))
+    println(first(function().get()!!))
+    println(first(nested().get()!!))
+    println(emptyNested().get()!!.size())
+    println(bounded().get()!!.size())
+    val original = ArrayList<String>()
+    original.add("kept")
+    val outer = withReceiver(original).get()!!
+    val inner = outer.getFirst()!!
+    inner.add(null)
+    println(original.size())
+    println(inner.size())
+    println(first(inner))
+}

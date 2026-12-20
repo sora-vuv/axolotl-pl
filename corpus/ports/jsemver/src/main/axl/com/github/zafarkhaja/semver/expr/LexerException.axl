@@ -1,0 +1,12 @@
+// The MIT License. Copyright 2012-2024 Zafar Khaja <zafarkhaja@gmail.com>.
+// Axolotl port of jsemver's expr.LexerException.
+package com.github.zafarkhaja.semver.expr
+
+import com.github.zafarkhaja.semver.ParseException
+
+private val serialVersionUID: Long = 0L
+
+// Thrown when the lexer meets an illegal character.
+class LexerException(private val expr: String) : ParseException("Illegal character near '" + expr + "'") {
+    fn toString() -> String = getMessage() ?: ""
+}

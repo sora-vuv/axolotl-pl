@@ -1,0 +1,9 @@
+package com.github.difflib.algorithm
+
+import com.github.difflib.patch.DeltaType
+
+class Change(val deltaType: DeltaType, val startOriginal: Int, val endOriginal: Int, val startRevised: Int, val endRevised: Int) {
+    fn withEndOriginal(endOriginal: Int) -> Change = Change(deltaType, startOriginal, endOriginal, startRevised, endRevised)
+
+    fn withEndRevised(endRevised: Int) -> Change = Change(deltaType, startOriginal, endOriginal, startRevised, endRevised)
+}

@@ -1,0 +1,81 @@
+package audit
+
+import java.nio.DoubleBuffer
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ArrayList
+import java.util.Arrays
+import java.util.List
+import java.util.Locale
+import java.util.TreeMap
+
+data class Reading(val sensor: String, val value: Double)
+data class Summary(val count: Int, val mean: Double, val median: Double, val slope: Double)
+
+fn parse(line: String, number: Int) -> Result<Reading, String> {
+    val parts = List.of(line.split(",", -1))
+    if (parts.size() != 2 || parts.get(0).isBlank()) {
+        return Err("line " + number + ": expected sensor,value")
+    }
+    val value = try attempt Double.parseDouble(parts.get(1).trim()) else "line " + number + ": invalid number"
+    if (!Double.isFinite(value)) {
+        return Err("line " + number + ": value must be finite")
+    }
+    return Ok(Reading(parts.get(0).trim(), value))
+}
+
+// The slope uses sample index as the x coordinate; preserve input order.
+fn summarize(values: List<Double>) -> Summary {
+    val n = values.size()
+    val sorted = DoubleBuffer.allocate(n)
+    var total = 0.0
+    var weighted = 0.0
+    for (i in 0 until n) {
+        val value = values.get(i)
+        sorted.put(i, value)
+        total += value
+        weighted += i * value
+    }
+    Arrays.sort(sorted.array())
+    val middle = n / 2
+    val median = if (n % 2 == 0) (sorted.get(middle - 1) + sorted.get(middle)) / 2.0 else sorted.get(middle)
+    val xMean = (n - 1) / 2.0
+    val denominator = n * (n * 1.0 * n - 1.0) / 12.0
+    val slope = if (n < 2) 0.0 else (weighted - xMean * total) / denominator
+    return Summary(n, total / n, median, slope)
+}
+
+fn report(file: String) -> Result<String, String> {
+    val lines = try attempt Files.readAllLines(Path.of(file)) else "cannot read " + file
+    val groups = TreeMap<String, ArrayList<Double>>()
+    var number = 0
+    for (line in lines) {
+        number += 1
+        if (line.isBlank() || line.startsWith("#")) {
+            continue
+        }
+        val reading = try parse(line, number)
+        val bucket = groups.computeIfAbsent(reading.sensor, { key -> ArrayList<Double>() })
+        bucket.add(reading.value)
+    }
+    val output = StringBuilder("sensor,count,mean,median,slope\n")
+    for (entry in groups.entrySet()) {
+        val summary = summarize(entry.getValue())
+        output.append(String.format(Locale.ROOT, "%s,%d,%.3f,%.3f,%.3f%n", entry.getKey(), summary.count, summary.mean, summary.median, summary.slope))
+    }
+    return Ok(output.toString())
+}
+
+fn main() {
+    val argv = List.of(args)
+    if (argv.size() != 1) {
+        println("usage: SensorReport <sensor-values.csv>")
+        return
+    }
+    val result = report(argv.get(0))
+    if (result is Err) {
+        println("error: " + result.error)
+        return
+    }
+    print(result.value)
+}

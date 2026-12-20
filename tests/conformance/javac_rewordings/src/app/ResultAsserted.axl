@@ -1,0 +1,11 @@
+package app
+
+import fn org.junit.jupiter.api.Assertions.assertTrue
+
+fn parse(s: String) -> Result<Int, String> = attempt Integer.parseInt(s) else e -> "bad"
+
+fn check() {
+    val r = parse("1")
+    assertTrue(r is Ok)
+    println(r.value() + 1)
+}

@@ -1,0 +1,23 @@
+package app
+
+import java.util.ArrayList
+import java.util.List
+import java.util.TreeMap
+
+// A JDK collection or map calls the functions of these methods only with what it holds, so in strict mode their
+// lambdas get the type arguments written without `?`, as `get` and `entrySet` give them.
+fn main() {
+    val counts = TreeMap<String, Int>()
+    counts.put("a", 1)
+    counts.computeIfAbsent("bb", { key -> key.length() })
+    counts.merge("a", 2, { old, given -> old + given })
+    counts.computeIfPresent("bb", { key, value -> value * 10 })
+    val copy = TreeMap<String, Int>()
+    counts.forEach({ key, value -> copy.put(key, value + 1) })
+    copy.replaceAll({ key, value -> value + key.length() })
+    val names = ArrayList<String>(List.of("x", "", "yz"))
+    names.removeIf({ name -> name.isEmpty() })
+    names.replaceAll({ name -> name.toUpperCase() })
+    names.forEach({ name -> println(name + " " + name.length()) })
+    println(counts.toString() + " " + copy)
+}

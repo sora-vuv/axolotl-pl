@@ -1,0 +1,2 @@
+AXL016 app/Main.axl:16:5: error: `tree` reads itself while its value is computed, also in a lambda passed to a call, which may run it at once; a value cannot refer to itself, so pass it to the code that needs it as a parameter, or keep the reference in a `var` of a class
+AXL016 app/Main.axl:19:9: error: `node` reads itself while its value is computed, also in a lambda passed to a call, which may run it at once; a value cannot refer to itself, so pass it to the code that needs it as a parameter, or keep the reference in a `var` of a class

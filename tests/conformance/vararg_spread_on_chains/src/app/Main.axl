@@ -1,0 +1,22 @@
+package app
+
+import java.util.List
+
+// `*` after a chain: the method is known from the written result type of a function of the build, the class a
+// constructor creates, or the result of the Java methods before it.
+fn joined(vararg parts: String) -> String = joiner().append(*parts)
+
+fn joiner() -> Joiner = Joiner("-")
+
+class Joiner(val separator: String) {
+    fn append(vararg parts: String) -> String = String.join(separator, parts)
+
+    fn spaced() -> Joiner = Joiner(" ")
+}
+
+fn main() {
+    val parts = List.of("a", "b")
+    println(joined(*parts))
+    println(Joiner("+").spaced().append(*parts))
+    println(StringBuilder("%s").append("+%s").toString().formatted(*parts))
+}

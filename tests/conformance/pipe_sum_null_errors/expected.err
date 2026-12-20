@@ -1,0 +1,4 @@
+AXL102 app/Main.axl:6:38: error: `Nulls::plus` may get null, but `plus` uses it as a number or boolean; pass a lambda that checks for null
+AXL102 app/Main.axl:8:55: error: `it` may be null: it holds a value of a type argument written with `?`, but is used as a number or boolean here; use `?.`, `?:`, a null check or `!!`
+AXL104 app/Main.axl:10:38: error: Java code without nullness annotations may pass null to `plus`, but `plus` uses it as a number or boolean; pass a lambda that checks for null
+AXL102 app/Main.axl:12:67: error: `it` may be null: it holds a value of a type argument written with `?`, but is used as a number or boolean here; use `?.`, `?:`, a null check or `!!`

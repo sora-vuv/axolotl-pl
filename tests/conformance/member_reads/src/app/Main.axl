@@ -1,0 +1,63 @@
+package app
+
+import java.util.List
+import java.util.Map
+
+// A data class field and an interface `val` are read as `p.name`, as a class property and an enum field are;
+// `p.name()` is the Java accessor and reads the same.
+interface Named {
+    val name: String
+    fn shout() -> String = name.toUpperCase()
+}
+
+data class Person(val name: String, val nick: String?, val boss: Person?) : Named
+class Robot(val name: String) : Named
+enum Pet(val name2: String) { CAT("cat") }
+data class Team(val lead: Person, val members: List<Person>)
+
+fn byParam(p: Person) -> String = p.name
+fn named(n: Named) -> String = n.name
+fn nested(t: Team) -> String = t.lead.name + t.lead.name.length()
+fn safe(p: Person?) -> String? = p?.name
+fn bossName(p: Person) -> String? = p.boss?.name
+
+fn nick(p: Person) -> String {
+    if (p.nick != null) {
+        return p.nick.trim()
+    }
+    return "-"
+}
+
+fn pipe(t: Team) -> List<String> = t.members |> map { it.name }
+fn pipe2(people: List<Person>) -> List<String> = people |> filter { it.nick != null } |> map { p -> p.name }
+
+fn loop(people: List<Person>) {
+    for (p in people) {
+        println(p.name)
+    }
+}
+
+fn fromMap(m: Map<String, Person>) -> String = m.get("a")?.name ?: "none"
+
+fn main() {
+    val p = Person("ann", " a ", null)
+    val r = Robot("r2")
+    val n: Named = r
+    println(p.name)
+    println(r.name)
+    println(n.name)
+    println(Pet.CAT.name2)
+    println(Person("bob", null, p).boss?.name)
+    val t = Team(p, List.of(p))
+    println(nested(t) + nick(p) + pipe(t) + pipe2(List.of(p)))
+    loop(List.of(p))
+    println(t.members.get(0).name)
+    println(p.name())
+    println(named(p) + p.shout())
+    val first = t.members |> first
+    println(first?.name)
+    when (n) {
+        is Person -> println(n.name)
+        else -> println("other " + n.name)
+    }
+}

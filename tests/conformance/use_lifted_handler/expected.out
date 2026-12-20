@@ -1,0 +1,29 @@
+closed
+note input/test
+Ok[value=i]
+closed
+note bad
+Err[error=cannot log]
+closed
+Ok[value=1]
+closed
+note empty
+empty
+Ok[value=0]
+closed
+note bad
+Err[error=cannot log]
+closed
+note bad
+Err[error=cannot log]
+closed
+note boom
+java.lang.IllegalStateException: boom
+closed
+note first
+note bad
+Err[error=cannot log]
+closed
+1
+closed
+retry

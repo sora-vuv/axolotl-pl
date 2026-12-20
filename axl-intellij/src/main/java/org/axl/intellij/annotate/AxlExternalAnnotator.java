@@ -1,0 +1,192 @@
+package org.axl.intellij.annotate;
+
+import com.intellij.execution.ExecutionException;
+import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.execution.process.CapturingProcessHandler;
+import com.intellij.lang.annotation.AnnotationHolder;
+import com.intellij.lang.annotation.ExternalAnnotator;
+import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.modcommand.ModCommandAction;
+import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.module.Module;
+import com.intellij.openapi.module.ModuleUtilCore;
+import com.intellij.openapi.roots.OrderEnumerator;
+import com.intellij.openapi.util.Key;
+import com.intellij.openapi.util.TextRange;
+import com.intellij.openapi.util.UserDataHolderEx;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.vfs.VirtualFileManager;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.axl.compiler.AxlDiagnostic;
+import org.axl.compiler.Translator;
+import org.axl.intellij.java.BuildOptions;
+import org.axl.intellij.java.TranslationOptions;
+import org.axl.intellij.psi.AxlFile;
+import org.axl.intellij.psi.AxlImport;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * javac, Error Prone and NullAway errors of the whole module, shown on the .axl lines. The check
+ * runs `axl check` from the bundled tools, on the saved files, so results appear after a save. Its output
+ * repeats the warnings of the translator, such as the one for `downTo`, which the plugin shows while typing; those are left out.
+ */
+public final class AxlExternalAnnotator extends ExternalAnnotator<AxlExternalAnnotator.Request, List<AxlExternalAnnotator.Problem>> {
+
+    /** stamp: the modification count of the files when the request was made. */
+    record Request(Module module, String filePath, List<String> command, long stamp) {}
+
+    record Problem(int line, int column, boolean error, String message) {}
+
+    /** The output of one run of `axl check`, which the files of a module share while no file changes. */
+    private record Check(long stamp, CompletableFuture<List<String>> output) {}
+
+    private static final Key<Map<List<String>, Check>> CHECKS = Key.create("axl.checks");
+
+    private static final Pattern LINE = Pattern.compile("^(.*):(\\d+):(\\d+): (error|warning): (.*)$");
+
+    @Override
+    public @Nullable Request collectInformation(@NotNull PsiFile file, @NotNull Editor editor, boolean hasErrors) {
+        VirtualFile virtualFile = file.getVirtualFile();
+        Module module = ModuleUtilCore.findModuleForFile(file);
+        // When the language server runs (Ultimate), it reports these errors; until it does, and if it fails, the check does.
+        if (hasErrors || !(file instanceof AxlFile) || virtualFile == null || module == null || AxlServer.languageServerRuns(file.getProject())
+                || FileDocumentManager.getInstance().isFileModified(virtualFile)) {
+            return null;
+        }
+        List<String> command = new ArrayList<>(AxlServer.command(module, "org.axl.cli.Main"));
+        command.add("check");
+        command.addAll(sourceRoots(module, virtualFile));
+        command.addAll(optionsOf(virtualFile));
+        String classpath = String.join(File.pathSeparator,
+                OrderEnumerator.orderEntries(module).withoutSdk().withoutModuleSourceEntries().recursively().getPathsList().getPathList());
+        if (!classpath.isEmpty()) {
+            command.add("--classpath");
+            command.add(classpath);
+        }
+        return new Request(module, virtualFile.getPath(), command, VirtualFileManager.getInstance().getModificationCount());
+    }
+
+    /** The build's own options for the file, as `axl check` takes them. */
+    static List<String> optionsOf(VirtualFile file) {
+        BuildOptions options = BuildOptions.of(file);
+        List<String> result = new ArrayList<>();
+        if (!options.strictNull()) {
+            result.add("--no-strict-null");
+        }
+        if (!options.trustedPackages().isEmpty()) {
+            result.addAll(List.of("--trust", String.join(",", options.trustedPackages())));
+        }
+        if (!options.allOpen().isEmpty()) {
+            result.addAll(List.of("--all-open", String.join(",", options.allOpen())));
+        }
+        return result;
+    }
+
+    /** The source roots to check with a file: those whose other files the translation in the IDE reads. */
+    static List<String> sourceRoots(Module module, VirtualFile file) {
+        return TranslationOptions.sourceRoots(module, file).stream().map(VirtualFile::getPath).toList();
+    }
+
+    @Override
+    public @Nullable List<Problem> doAnnotate(Request request) {
+        List<Problem> problems = new ArrayList<>();
+        for (String line : output(request, AxlExternalAnnotator::run)) {
+            Matcher m = LINE.matcher(line);
+            if (m.matches() && new File(m.group(1)).getPath().equals(new File(request.filePath()).getPath())) {
+                problems.add(new Problem(Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)),
+                        m.group(4).equals("error"), m.group(5)));
+            }
+        }
+        return problems;
+    }
+
+    /**
+     * The output of `axl check` for a request: of a run for the same command since the files last
+     * changed, or of a new run. Every highlighting pass of every open file of a module asks, and a
+     * run compiles the whole module in a new JVM.
+     */
+    static List<String> output(Request request, Function<List<String>, List<String>> runner) {
+        Map<List<String>, Check> checks = ((UserDataHolderEx) request.module().getProject())
+                .putUserDataIfAbsent(CHECKS, new ConcurrentHashMap<>());
+        CompletableFuture<List<String>> mine = new CompletableFuture<>();
+        Check check = checks.compute(request.command(),
+                (command, old) -> old != null && old.stamp() == request.stamp() ? old : new Check(request.stamp(), mine));
+        if (check.output() == mine) {
+            List<String> output = List.of();
+            try {
+                output = runner.apply(request.command());
+            } finally {
+                mine.complete(output);
+            }
+        }
+        return check.output().join();
+    }
+
+    private static List<String> run(List<String> command) {
+        try {
+            return new CapturingProcessHandler(new GeneralCommandLine(command)).runProcess(120_000).getStdoutLines();
+        } catch (ExecutionException e) {
+            return List.of();
+        }
+    }
+
+    /**
+     * The warnings and errors that the plugin's own checks show while typing, which the check repeats: the translator's.
+     * Each is "line:column:message" without the code the check appends.
+     */
+    static Set<String> translatorProblems(AxlFile file) {
+        Set<String> keys = new HashSet<>();
+        for (AxlDiagnostic d : Translator.translate(file.sourcePath(), file.getName(), file.getText(), TranslationOptions.of(file)).diagnostics()) {
+            keys.add(key(d.line(), d.column(), d.message()));
+        }
+        return keys;
+    }
+
+    private static String key(int line, int column, String message) {
+        return line + ":" + column + ":" + message.replaceFirst(" \\[AXL\\d+]$", "");
+    }
+
+    @Override
+    public void apply(@NotNull PsiFile file, List<Problem> problems, @NotNull AnnotationHolder holder) {
+        Document document = FileDocumentManager.getInstance().getDocument(file.getVirtualFile());
+        if (document == null || problems == null) {
+            return;
+        }
+        Set<String> shown = file instanceof AxlFile axl ? translatorProblems(axl) : Set.of();
+        for (Problem problem : problems) {
+            if (problem.line() < 1 || problem.line() > document.getLineCount() || shown.contains(key(problem.line(), problem.column(), problem.message()))) {
+                continue;
+            }
+            int lineEnd = document.getLineEndOffset(problem.line() - 1);
+            int offset = AxlAnnotator.offsetOf(document, problem.line(), problem.column());
+            var annotation = holder.newAnnotation(problem.error() ? HighlightSeverity.ERROR : HighlightSeverity.WARNING,
+                    problem.message()).range(new TextRange(offset, lineEnd));
+            PsiElement at = file.findElementAt(offset);
+            AxlImport imp = PsiTreeUtil.getParentOfType(at, AxlImport.class);
+            if (imp != null && problem.message().contains("for a function write `import fn")) {
+                annotation = annotation.withFix(new ImportMemberFix(imp, "fn"));
+            }
+            ModCommandAction fix = MessageFixes.fixFor(file, offset, problem.message());
+            if (fix != null) {
+                annotation = annotation.withFix(fix);
+            }
+            annotation.create();
+        }
+    }
+}

@@ -1,0 +1,4 @@
+package inventory.domain
+
+// Published when an adjustment leaves an item at or below the configured threshold.
+data class LowStock(val itemId: Long, val sku: String, val quantity: Int)

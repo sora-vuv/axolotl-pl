@@ -1,0 +1,63 @@
+AXL100 app/ArrayArgument.axl:8:21: error: type mismatch: expected `Object`, found `byte`
+AXL100 app/BigDecimalOperators.axl:8:15: error: `+` cannot be applied to `BigDecimal` and `BigDecimal`; `BigDecimal` has methods in place of operators: `a.add(b)`
+AXL100 app/BigDecimalOperators.axl:9:15: error: `/` cannot be applied to `BigDecimal` and `BigDecimal`; `BigDecimal` has methods in place of operators: `a.divide(b, 10, RoundingMode.HALF_UP)`
+AXL100 app/BigDecimalOperators.axl:10:15: error: `>` cannot be applied to `BigDecimal` and `BigDecimal`; compare them with `a.compareTo(b) > 0`
+AXL100 app/BigDecimalOperators.axl:11:17: error: `<` cannot be applied to `String` and `String`; compare them with `a.compareTo(b) < 0`
+AXL100 app/BoxedWidening.axl:13:39: error: type mismatch: expected `Long`, found `Int`; an `Int` fits a `Long` as it is, but not inside a generic type, where the value is boxed and does not widen: write `Long.valueOf(s.amount)`
+AXL100 app/BoxedWidening.axl:20:12: error: type mismatch: expected `Double`, found `Int`; an `Int` fits a `Double` as it is, but not inside a generic type, where the value is boxed and does not widen: write `Double.valueOf(n)`
+AXL100 app/BoxedWidening.axl:21:12: error: type mismatch: expected `Double`, found `Int`; write `2.0` for a `Double`
+AXL100 app/BranchWithoutValue.axl:6:9: error: this gives no value: the call returns nothing, but `String` is expected
+AXL100 app/CharMembers.axl:6:15: error: a `Character` such as `'a'` has no members; its functions belong to the class, as in `Character.isDigit(c)`; for its text, write `String.valueOf(c)`
+AXL100 app/CharMembers.axl:7:15: error: a `Character` such as `'a'` has no members; its functions belong to the class, as in `Character.isDigit(c)`
+AXL100 app/ClassProperty.axl:9:15: error: `c` of type `Inc` has no method `by()`; `by` is a property of the class `Inc`: read it without parentheses, `c.by`
+AXL100 app/ClassProperty.axl:10:15: error: `c` of type `Inc` has no method `count()`; `count` is a property of the class `Inc`: read it without parentheses, `c.count`
+AXL008 app/DataClassAssign.axl:7:7: error: a data class cannot change; create a new `Point` with the new value of `x`
+AXL100 app/EnumCreated.axl:6:13: error: `Color` is an enum and cannot be created; use one of its constants, such as `Color.RED`
+AXL100 app/ExtendsClass.axl:4:31: error: this supertype is a class, not an interface; to extend a Java class, call its constructor: `: Thread()`. A class written in Axolotl cannot be extended: compose it, or give both an interface
+AXL100 app/ForOverNumber.axl:4:15: error: `for` needs a list or another collection, found `Int`
+AXL100 app/ForOverNumber.axl:7:15: error: `for` needs a list or another collection, found `String`; for the characters of a string, use `s.toCharArray()`
+AXL100 app/ImpossibleGenericIs.axl:7:8: error: a value of type `String` can never be `List`; remove the `is` test
+AXL100 app/ImpossibleGenericIs.axl:12:9: error: a value of type `String` can never be `Map`; remove the `is` test
+AXL100 app/ImpossibleIs.axl:4:5: error: a value of type `String` can never be `Int`; remove the `is` test
+AXL100 app/InterfaceArgument.axl:8:26: error: `Callable` is an interface and cannot be created; pass the lambda where a `Callable<Int>` is expected, or keep it in a value: `val v: Callable<Int> = { -> ... }`
+AXL100 app/InterfaceWithLambda.axl:7:13: error: `Runnable` is an interface and cannot be created; pass the lambda where a `Runnable` is expected, such as `Thread({ -> ... })`, or keep it in a value: `val r: Runnable = { -> ... }`
+AXL100 app/InterfaceWithLambda.axl:8:13: error: `Comparator` is an interface and cannot be created; pass the lambda where a `Comparator<String>` is expected, or keep it in a value: `val c: Comparator<String> = { a, b -> ... }`
+AXL100 app/InterfaceWithLambda.axl:9:13: error: `Supplier` is an interface and cannot be created; pass the lambda where a `Supplier<String>` is expected, or keep it in a value: `val s: Supplier<String> = { -> ... }`
+AXL100 app/ListNarrowing.axl:12:56: error: type mismatch: expected `List<Created>`, found `List<Event>`
+AXL100 app/MainArray.axl:3:15: error: unknown type `Array`; `fn main()` takes no parameters and already has `args`, a Java array of `String`: read it as a list with `List.of(args)`
+AXL100 app/MissingMethod.axl:5:7: error: `Task` must give `fn run()`, which `Runnable` requires
+AXL100 app/MixedList.axl:7:21: error: type mismatch: expected `Int`, found values of different types; give every branch of the `if` or `?:`, or every element, the same type
+AXL100 app/MixedTypes.axl:5:18: error: type mismatch: expected `Int`, found values of different types; give every branch of the `if` or `?:`, or every element, the same type
+AXL100 app/NumberCalls.axl:11:35: error: `Int` is a primitive value and has no members; an `Int` fits a `Long` as it is: `val l: Long = rnd.nextInt(10)`
+AXL100 app/NumberCalls.axl:12:29: error: `Long` is a primitive value and has no members; for an `Int`, write `Math.toIntExact(Math.round(2.5))`
+AXL100 app/NumberCalls.axl:14:15: error: type mismatch: expected `Long`, found `Int`; write `5L` for a `Long`
+AXL100 app/NumberCalls.axl:16:15: error: type mismatch: expected `Long`, found `Int`; an `Int` fits a `Long` as it is, but not inside a generic type, where the value is boxed and does not widen: write `Long.valueOf(n)`
+AXL100 app/NumberCalls.axl:17:13: error: type mismatch: expected `Long`, found `Int`; write the numbers with `L`: `List.of(1L, 2L, 3L)`
+AXL100 app/NumberConversion.axl:5:28: error: `Int` is a primitive value and has no members; for a `Double`, write `1.0 * weight`
+AXL100 app/NumberConversion.axl:7:15: error: `Double` is a primitive value and has no members; for an `Int`, write `Double.valueOf(x).intValue()`, which drops the fraction, or `Math.toIntExact(Math.round(x))`, which rounds
+AXL100 app/NumberConversion.axl:9:17: error: `Double` is a primitive value and has no members; for an `Int`, write `Double.valueOf(3.7).intValue()`, which drops the fraction, or `Math.toIntExact(Math.round(3.7))`, which rounds
+AXL100 app/NumberConversion.axl:11:19: error: `Long` is a primitive value and has no members; for a `Double`, write `1.0 * total`
+AXL100 app/OneLineReturn.axl:3:10: error: `g` has no result type, so it cannot return a value; add one after `->`, as in `fn g(...) -> Int`
+AXL100 app/PrimitiveArgument.axl:6:18: error: a type argument cannot be `int`; write `Int`, as in `List<Int>`
+AXL100 app/PropertyText.axl:11:20: error: `Int` is a primitive value and has no members; for its text, write `String.valueOf(c.hits)`
+AXL100 app/PropertyText.axl:13:32: error: `Int` is a primitive value and has no members; for its text, write `String.valueOf(e.code())`
+AXL100 app/ResultAsserted.axl:10:15: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; `assertTrue(r is Ok)` does not narrow it; replace it with `assertInstanceOf(Ok.class, r)` and read the value with `r.orElseThrow()`, or test it first: `if (r is Ok) { ... r.value() }`
+AXL100 app/ResultValue.axl:7:15: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it first: `if (r is Ok) { ... r.value() }`, or read the value with `r.orElseThrow()`
+AXL100 app/ResultValue.axl:8:15: error: `r` of type `Result<Int, String>` may be an `Ok`, so it has no `error()` yet; test it first: `if (r is Err) { ... r.error() }`
+AXL100 app/ResultValue.axl:9:24: error: `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it with `is Ok` first, or call `orElseThrow()` on it
+AXL100 app/ResultValue.axl:10:24: error: `Result<Int, String>` has no method `andThen({ ... })`; a `Result` chains the next step with `flatMap`: `parse("5").flatMap({ n -> positive(n) })`
+AXL100 app/ResultValueInResult.axl:7:17: error: `r` of type `Result<Int, String>` may be an `Err`, so it has no `value()` yet; test it first: `if (r is Ok) { ... r.value() }`, or write `try r`
+AXL100 app/ReturnFromMain.axl:5:5: error: `main` has no result type, so it cannot return a value; to end the program with an exit code, call `System.exit(code)`
+AXL100 app/ReturnWithoutType.axl:4:5: error: `f` has no result type, so it cannot return a value; add one after `->`, as in `fn f(...) -> Int`
+AXL100 app/SelfReference.axl:4:9: error: `x` is used in its own value; a line that ends with an operator goes on to the next line
+AXL100 app/StaticContext.axl:8:20: error: `length()` belongs to each `String`, not to the class; use it on a value, such as `string.length()`
+AXL100 app/StaticContext.axl:9:17: error: `get()` belongs to each `Box`, not to the class; use it on a value, such as `box.get()`
+AXL100 app/StaticContext.axl:10:17: error: `v` belongs to each `Box`, not to the class; use it on a value, such as `box.v`
+AXL100 app/StaticContext.axl:11:13: error: `this` can only be used inside a class
+AXL100 app/ThrowChecked.axl:4:5: error: `Exception` is a checked exception and cannot be thrown here; throw a `RuntimeException`, such as `IllegalStateException`, or return an `Err`
+AXL100 app/ThrowsFunction.axl:8:18: error: this call can throw `IOException`, which Axolotl functions cannot pass on; wrap it in `attempt ... else ...` to turn it into a `Result`, or annotate the function with `@Throws(IOException.class)` to declare it
+AXL100 app/ThrowsFunction.axl:11:72: error: this call can throw `IOException`, but the method of the interface that the lambda implements does not declare it; handle it in the lambda with `attempt ... else e -> ...`, such as `else e -> throw IllegalStateException(e)`
+AXL100 app/UnaryOperators.axl:5:13: error: `!` cannot be applied to `Int`
+AXL100 app/UnaryOperators.axl:6:13: error: `-` cannot be applied to `String`
+AXL100 app/VoidAttempt.axl:4:18: error: `attempt` around a call that returns nothing is a statement, not a value; write it on a line of its own: `attempt Thread.sleep(1L) else e -> ...`
+AXL100 app/VoidAttempt.axl:5:19: error: `attempt` around a call that returns nothing is a statement, not a value; write it on a line of its own: `attempt System.out.flush() else e -> ...`

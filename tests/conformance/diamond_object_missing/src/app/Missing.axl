@@ -1,0 +1,23 @@
+package app
+
+import java.util.ArrayList
+import java.util.HashMap
+import java.util.List
+
+class Extra<A, B>() : ArrayList<A>() {
+    var tag: B? = null
+}
+
+class Request(val method: String) {
+    val attributes = HashMap()
+}
+
+fn missing() -> Object {
+    val hidden: List<Object> = Extra()
+    val wildcard: List<*> = ArrayList()
+    val scalar: Object = ArrayList()
+    println(hidden)
+    println(wildcard)
+    println(scalar)
+    return ArrayList()
+}
