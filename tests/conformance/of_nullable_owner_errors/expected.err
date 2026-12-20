@@ -1,0 +1,3 @@
+AXL102 app/Main.axl:3:62: error: the result of `get()` may be null: its type is a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:4:55: error: the result of `get()` may be null: its type is a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:7:22: error: the result of `get()` may be null: its type is a type argument written with `?`; use `?.`, `?:`, a null check or `!!`

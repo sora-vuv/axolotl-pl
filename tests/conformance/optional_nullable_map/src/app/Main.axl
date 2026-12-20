@@ -1,0 +1,29 @@
+package app
+
+import java.util.List
+import java.util.Optional
+
+fn nickname(name: String) -> String? = if (name.isEmpty()) null else name.trim()
+fn label(name: String) -> Int =
+    Optional.of(name).map({ nickname(it) }).orElse("anonymous").length()
+
+fn chained(name: String?) -> String {
+    val selected = Optional.ofNullable(name).map(Main::nickname)
+    return selected.map({ it.toUpperCase() }).orElse("nobody")
+}
+
+fn entries(name: String) -> List<String?>? =
+    if (name.isEmpty()) null else List.of(name)
+
+fn count(name: String) -> Int =
+    Optional.of(name).map({ entries(it) }).orElse(List.of()).size()
+
+fn main() {
+    println(label(""))
+    println(label(" Ana "))
+    println(chained(null))
+    println(chained(""))
+    println(chained(" Ana "))
+    println(count(""))
+    println(count("Ana"))
+}

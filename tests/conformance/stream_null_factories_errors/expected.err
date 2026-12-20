@@ -1,0 +1,11 @@
+AXL102 app/Batch.axl:7:39: error: `List::of` may get null, but `of` does not take null; pass a lambda that checks for null
+AXL102 app/Batch.axl:8:39: error: `Set::of` may get null, but `of` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:13:43: error: `Optional::of` may get null, but `of` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:17:47: error: `it` may be null: it holds a value of a type argument written with `?`, but `of` does not take null; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:18:33: error: `List::of` may get null, but `of` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:19:33: error: `Set::of` may get null, but `of` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:23:34: error: `List::copyOf` may get null, but `copyOf` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:24:34: error: `Set::copyOf` may get null, but `copyOf` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:25:40: error: `Map::copyOf` may get null, but `copyOf` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:29:67: error: `Map::of` may get null, but `of` does not take null; pass a lambda that checks for null
+AXL102 app/Main.axl:30:74: error: `Map::entry` may get null, but `entry` does not take null; pass a lambda that checks for null

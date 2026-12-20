@@ -194,7 +194,7 @@ final class NullChecker implements TaskListener {
             "java.util.Hashtable.put", "java.util.Hashtable.putIfAbsent", "java.util.Hashtable.replace",
             "java.util.Hashtable.contains", "java.util.Hashtable.containsValue", "java.util.Properties.setProperty",
             "java.util.Properties.put", "java.util.regex.Pattern.compile", "java.util.regex.Pattern.matches",
-            "java.nio.file.Path.of", "java.nio.file.Paths.get", "java.lang.String.format");
+            "java.nio.file.Path.of", "java.nio.file.Paths.get", "java.lang.String.format", "java.util.Optional.of");
     private static final Set<String> NULL_REJECTING_KEY = Set.of("java.util.TreeMap.get", "java.util.TreeMap.containsKey",
             "java.util.TreeMap.remove", "java.util.TreeMap.put", "java.util.TreeMap.putIfAbsent",
             "java.util.TreeMap.ceilingKey", "java.util.TreeMap.floorKey", "java.util.TreeMap.higherKey",
@@ -3181,17 +3181,20 @@ final class NullChecker implements TaskListener {
             List<? extends TypeMirror> passed = ((ExecutableType) types.asMemberOf(declared, sam)).getParameterTypes();
             boolean unbound = method.getKind() == ElementKind.METHOD && !method.getModifiers().contains(Modifier.STATIC)
                     && isTypeName(reference.getQualifierExpression());
+            // Above ten elements List::of and Set::of use one E... parameter for every callback input.
+            boolean factoryVarargs = method.isVarArgs() && rejectsNullElements(method);
             for (int i = 0; i < given.size(); i++) {
                 int index = unbound ? i - 1 : i;
+                int slot = factoryVarargs ? Math.min(index, method.getParameters().size() - 1) : index;
                 if (index >= 0 && referenceTypes != null) {
                     TypeMirror parameter = referenceParameter(method, index, passed.subList(unbound ? 1 : 0, passed.size()));
                     if (parameter != null && (shapeOf(parameter, referenceTypes.bindings()).nullable()
                             || parameter instanceof TypeVariable variable && nullableBound(variable))
-                            && rejectedCount(reference, method) <= index) { continue; }
+                            && rejectedCount(reference, method) <= slot) { continue; }
                 }
                 boolean wrong = unbound && i == 0 ? checkReferenceReceiver(reference, given.get(i), passed.get(i), isNullMarked(iface))
-                        : index < method.getParameters().size()
-                        && checkReferenceParameter(reference, method, index, given.get(i), isNullMarked(iface));
+                        : slot < method.getParameters().size()
+                        && checkReferenceParameter(reference, method, slot, given.get(i), isNullMarked(iface));
                 if (wrong) {
                     return;
                 }
@@ -3447,7 +3450,17 @@ final class NullChecker implements TaskListener {
             if (!isTypeName(qualifier) && immutable(qualifier) && IMMUTABLE_QUERIES.contains(name)) {
                 return 1;
             }
+            // Calls check the elements in checkFactoryArguments. A reference has only the callback inputs.
+            if (rejectsNullElements(method)) {
+                return method.getParameters().size();
+            }
             return rejectedCount(erasedName(typeOf(qualifier)) + "." + name, method);
+        }
+
+        // Static factories are not inherited from List, Set or Map. Subtypes may declare their own.
+        private static boolean rejectsNullElements(ExecutableElement method) {
+            return method.getEnclosingElement() instanceof TypeElement owner
+                    && NULL_REJECTING_FACTORIES.contains(owner.getQualifiedName() + "." + method.getSimpleName());
         }
 
         private static String calledName(ExecutableElement method) {
@@ -4736,8 +4749,7 @@ final class NullChecker implements TaskListener {
                 if (i == 0 && (isRequireNonNull(method)
                         || declaredIn(method, "java.util.Objects") && (method.getSimpleName().contentEquals("requireNonNullElse")
                         || method.getSimpleName().contentEquals("requireNonNullElseGet"))
-                        || method.getSimpleName().contentEquals("ofNullable") && (declaredIn(method, "java.util.Optional")
-                        || declaredIn(method, "java.util.stream.Stream")))) {
+                        || isJdkOfNullable(method))) {
                     wanted = wanted.withRoot(true, wanted.fromJava());
                     rootNullable = true;
                 }
@@ -5332,7 +5344,7 @@ final class NullChecker implements TaskListener {
                 return immutableLocals.contains(element(collection));
             }
             return unwrap(collection) instanceof MethodInvocationTree factory
-                    && element(factory) instanceof ExecutableElement created && isOneOf(created, NULL_REJECTING_FACTORIES);
+                    && element(factory) instanceof ExecutableElement created && rejectsNullElements(created);
         }
 
         private static int rejectedCount(String name, ExecutableElement method) {
@@ -5372,7 +5384,7 @@ final class NullChecker implements TaskListener {
 
         /** `List.of(a, null)` throws. */
         private void checkFactoryArguments(ExecutableElement method, List<? extends ExpressionTree> args) {
-            if (!isOneOf(method, NULL_REJECTING_FACTORIES)) {
+            if (!rejectsNullElements(method)) {
                 return;
             }
             boolean nested = false;
@@ -6464,7 +6476,10 @@ final class NullChecker implements TaskListener {
                 returned = ClassfileTypes.returned(method, types);
             }
             Shape result = declaredShape(method, returned, bindings(fixed, method, args, true));
-            if (method.getSimpleName().contentEquals("ofNullable") || receiver != null && filtersNulls(call, method)) {
+            // Optional.map turns a null result into an empty Optional. A list it holds can still contain nulls.
+            if (isJdkOfNullable(method)
+                    || method.getSimpleName().contentEquals("map") && declaredIn(method, "java.util.Optional")
+                    || receiver != null && filtersNulls(call, method)) {
                 result = result.withArg(0, result.arg(0).nonNull());
             }
             // `Nulls.asGiven` lets a pipe's `map` give null; the elements are nullable only where its lambda gives null.
@@ -7709,6 +7724,12 @@ final class NullChecker implements TaskListener {
     private static boolean isRequireNonNull(ExecutableElement method) {
         return method.getSimpleName().contentEquals("requireNonNull") && declaredIn(method, "java.util.Objects")
                 || method.getSimpleName().contentEquals("sure") && declaredIn(method, "axl.lang.Nulls");
+    }
+
+    /** A null argument produces an empty Optional or Stream. Other factories can store the null. */
+    private static boolean isJdkOfNullable(ExecutableElement method) {
+        return method.getSimpleName().contentEquals("ofNullable")
+                && (declaredIn(method, "java.util.Optional") || declaredIn(method, "java.util.stream.Stream"));
     }
 
     private static boolean isObjectsNonNull(ExecutableElement method) {

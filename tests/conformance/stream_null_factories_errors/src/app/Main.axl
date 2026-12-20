@@ -1,0 +1,33 @@
+package app
+
+import java.util.List
+import java.util.Map
+import java.util.Optional
+import java.util.Set
+import java.util.function.BiFunction
+import java.util.stream.Stream
+
+fn settings(preferences: Map<String, String>) {
+    val header = preferences.get("notification")
+    val footer = preferences.get("signature")
+    println(Stream.of(header, footer).map(Optional::of).toList())
+}
+
+fn labels(name: String?) {
+    println(Stream.of(name).map({ Optional.of(it) }).toList())
+    println(Stream.of(name).map(List::of).toList())
+    println(Stream.of(name).map(Set::of).toList())
+}
+
+fn copies(items: List<String>?, preferences: Map<String, String>?) {
+    println(Stream.of(items).map(List::copyOf).toList())
+    println(Stream.of(items).map(Set::copyOf).toList())
+    println(Stream.of(preferences).map(Map::copyOf).toList())
+}
+
+fn pairs(name: String?) {
+    val pair: BiFunction<String, String?, Map<String, String?>> = Map::of
+    val entry: BiFunction<String, String?, Map.Entry<String, String?>> = Map::entry
+    println(pair.apply("name", name))
+    println(entry.apply("name", name))
+}

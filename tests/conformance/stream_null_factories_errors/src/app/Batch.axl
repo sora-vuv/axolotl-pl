@@ -1,0 +1,11 @@
+package app
+
+import java.util.List
+import java.util.Set
+
+fn sample() {
+    val ordered: BatchList<String?> = List::of
+    val distinct: BatchSet<String?> = Set::of
+    println(ordered.from("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", null))
+    println(distinct.from("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", null))
+}

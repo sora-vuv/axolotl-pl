@@ -1,0 +1,16 @@
+package app
+
+import java.util.Optional
+import java.util.stream.Stream
+
+fn printSizes(name: String?) {
+    println(Box.ofNullable(name).get()?.length() ?: -1)
+    println(Box.ofNullable("abc").get().length())
+    println(Optional.ofNullable<String>(name).orElse("unknown").length())
+    println(Stream.ofNullable<String>(name).map({ it.length() }).toList())
+}
+
+fn main() {
+    printSizes(null)
+    printSizes("Ada")
+}

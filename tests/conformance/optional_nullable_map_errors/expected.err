@@ -1,0 +1,7 @@
+AXL102 app/Main.axl:12:18: error: value `value` may be null: use `?.`, `?:` or check `if (value != null)`
+AXL102 app/Main.axl:16:59: error: `Optional.of(name).map(it -> nickname(it)).orElse(other)` may be null: copy it to a `val` and check that, or use `?.`, `?:` or `!!`
+AXL102 app/Main.axl:19:73: error: the result of `getFirst()` may be null: its type is a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:22:27: error: the result of `nickname()` may be null, but the lambda must not return null: `Function.apply` returns `String` here; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:22:63: error: the result of `getFirst()` may be null: its type is a type argument written with `?`; use `?.`, `?:`, a null check or `!!`
+AXL102 app/Main.axl:26:39: error: the returned value may be null, but the result type has no `?`; add `?` to the result type or return a value that is not null
+AXL102 app/Main.axl:34:45: error: `Box<>(name).map(it -> nickname(it)).first()` may be null: copy it to a `val` and check that, or use `?.`, `?:` or `!!`

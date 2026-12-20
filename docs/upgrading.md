@@ -31,6 +31,16 @@ except for what strict mode trusts: the build's own Java, `@NullMarked` code, Sp
 JDK and libraries listed in the [null-safety reference](null-safety.md). Expect errors (AXL102, AXL104) where such a
 value is used without a check.
 
+A nullable stream element passed to [a JDK factory](null-safety.md#jdk-methods-that-throw-on-null)
+such as `Optional::of` or `List::of` can now give AXL102 in either mode.
+Use `Optional::ofNullable` to represent a missing value, or filter out
+nulls before making an immutable collection.
+
+For a custom factory such as `Box.ofNullable(x)`, the compiler now
+keeps the nullability of the argument when the box stores it. Check
+the value returned by `get()` before using it, for example with
+`box.get()?.length() ?: 0`.
+
 An older compiler could infer a nullable `Key` in `<Id, Key : Id>` even
 though code in the function could call `key.hashCode()`. Such calls can
 now give AXL102. Check the key first, or write `Key : Id?` and handle

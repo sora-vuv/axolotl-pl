@@ -345,12 +345,22 @@ These methods do not take a value that may be null, although their types do not 
   `ConcurrentHashMap`, `ConcurrentSkipListMap` and `ConcurrentSkipListSet`, `Hashtable` and `Properties`
   (`Hashtable.put(k, x)`), and the keys of `TreeMap` (`TreeMap.get(x)`);
 - `Pattern.compile(x)`, `Path.of(x)` and `Paths.get`;
+- `Optional.of(x)`, `List.of`, `Set.of`, `Map.of` and `Map.entry`;
 - `contains`, `indexOf` and `get` of `List.of` and the like when called on the factory directly,
   `List.of("a").contains(x)`, or on a `val` that holds such a collection.
 
 Method references to these methods are checked the same way, and `collect(Collectors.toCollection(TreeSet::new))`
 does not take nullable elements for a collection whose `add` is in the list. A collection whose static type is an
 interface is not checked, since `contains(null)` throws only for some implementations.
+
+For example, a missing key in a preferences map gives `null`. Passing that
+value through a stream to `Optional::of` would throw. Use
+`Optional::ofNullable` to keep an empty slot, or `Stream.ofNullable(value)`
+to omit it. A reference to `List::copyOf`, `Set::copyOf` or `Map::copyOf`
+also rejects a possibly null collection or map. This check on a reference
+does not inspect the elements inside the collection.
+The rule belongs to the JDK declarations. A subtype of `List` may
+declare its own static `of` that accepts null elements.
 
 ## What strict mode trusts
 
@@ -492,6 +502,16 @@ annotations as `T?`, except what it trusts:
 The lambdas given to `forEach`, `removeIf`, `replaceAll`, `sort`, `computeIfAbsent`, `computeIfPresent` and `merge` of a JDK
 collection or map get the receiver's type arguments as their parameter types, and the functions given to `Optional`'s
 `ifPresent`, `ifPresentOrElse`, `map`, `flatMap`, `filter` and `or` get its value, which is never null.
+
+When the function passed to `Optional.map` returns null, Java gives an
+empty optional. So `names.map({ nickname(it) }).orElse("anonymous")` gives
+a non-null string even when `nickname` returns `String?`. A fallback such as
+`orElse(null)` can still be null. If the function returns `List<String?>?`,
+an optional that contains a list can still contain nulls in that list.
+
+`Optional.ofNullable(x)` and `Stream.ofNullable(x)` both give an empty
+result for a null argument. A user-defined factory called `ofNullable`
+can keep that argument. Its name gives no guarantee about the stored value.
 
 The value of `attempt` is checked as `X` itself: `attempt mapper.readValue(json, Post.class) else e -> throw ...` may be
 null, and in the `Result` form `!!` turns a null into an `Err`. When values of one untrusted package give three or more

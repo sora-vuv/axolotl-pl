@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- [Null checks for JDK factories](docs/null-safety.md#jdk-methods-that-throw-on-null) now catch nullable inputs to `Optional::of` and immutable collection factories in callbacks. When the mapper returns null, `Optional.map` allows a non-null fallback such as `.orElse("anonymous")`. Custom `ofNullable` methods can still store null.
+
 - A choice between two `List<Task>` values can now supply the element type for a second [`if` expression](docs/language.md#if-as-a-value-and-throw) with `List.of()`. Returning that list or reading a task in a loop could previously fail with AXL100.
 
 - The language server now follows [method references](docs/lsp.md#method-references) when navigating and renaming. A local variable called `total` could previously take the place of the field in `invoice::total`, silently changing which method a rename selected.

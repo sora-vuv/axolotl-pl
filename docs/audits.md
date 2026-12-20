@@ -7187,3 +7187,52 @@ of the compiler and built it again. All 27 generated Java
 files matched the checked bootstrap byte for byte.
 The 29 selected javac tests, 85 IntelliJ tests and strict
 documentation build passed.
+
+## Round 206: nulls in JDK factories and optional values
+
+A preferences reader mapped two settings to `Optional::of`.
+A missing signature threw at run time. We reproduced five
+crashes from stream elements in both checking modes. A Java
+box that stored null in its own `ofNullable` failed too.
+Conversely, a nullable nickname mapped through `Optional`
+and followed by `orElse("anonymous")` gave a spurious
+AXL102.
+
+The checker follows the JDK factories through method
+references, including the collection or map passed to a
+`copyOf` reference. That check covers the argument itself.
+It does not inspect nested elements of a copy. A null
+returned by the mapper of an optional now means absence.
+A list inside it retains its element qualifiers. The
+`ofNullable` rule applies to Java Optional and Stream.
+
+Claude Code was unavailable. A direct Astra review found
+that a Java callback with eleven arguments passed the last
+one to `List::of` unchecked. We reproduced a null pointer
+exception there. Every expanded parameter now uses the
+factory's varargs slot. The review also prompted a test of
+an interface extending List with its own static `of`. The
+old check rejected its legal null input. Direct calls,
+references and immutable collection queries now agree on
+the declaring class. Astra approved the third revision.
+
+With a nullable parameter written on an Axolotl callback
+interface, NullAway 0.14.2 can also fail in
+`checkParamOverriding` on a varargs reference. This happened
+before the change and reproduces in plain Java with two
+parameters. We kept the checks enabled. Both factory
+references now give AXL102 even in that case.
+
+The six new conformance cases passed in both modes, as did
+45 selected cases in the default mode. The CLI rejected
+all six crashing examples in each mode. The safe programs
+kept both settings and returned 9 for the length of the
+fallback nickname. The user-defined factory accepted null
+and its list reported that it contained null.
+All 189 tests of the javac module outside the conformance
+suite passed, as did the strict documentation build.
+
+The separate full check at round 204 (`64fe7ada`) finished
+with 5,994 Gradle tests passed, 76 skipped in the ports
+and no failures. Maven passed 27 tests, 14 Invoker builds
+and the project generated from the archetype.
