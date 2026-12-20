@@ -1833,7 +1833,27 @@ class Generator(
         if (first !is Expr.Name || !params.containsKey(first.name) || call.safe) {
             return null
         }
-        return if (isRequireNonNull(call) || validates(call, params.get(first.name), methods)) first.name else null
+        return if (validates(call, params.get(first.name), methods)) first.name else null
+    }
+
+    /**
+     * A static import also brings in methods of the same name as a field. With several owners javac can
+     * select a method of another class. An inherited method, even a protected one, can hide the imports.
+     */
+    private fn uncertainValidatorImport(name: String, arity: Int) -> Boolean {
+        var imported: String? = null
+        for (i in file.imports) {
+            if (i.kind != Import.Kind.TYPE && i.simpleName() == name) {
+                if (imported != null && imported != i.name) { return true }
+                imported = i.name
+            }
+        }
+        if (imported == null) { return false }
+        // Even a class without a written supertype inherits Object.equals(Object).
+        if (name == "equals" && arity == 1) { return true }
+        val supertypes = currentClass?.supertypes ?: currentSupertypes
+        val owner = typeOfFile()
+        return !supertypes.isEmpty() || (owner != null && !supertypesOf(owner).isEmpty())
     }
 
     /** `Objects.requireNonNull(p)` or `Objects.requireNonNull(p, message)`, with the class imported or the function. */
@@ -1863,10 +1883,13 @@ class Generator(
             return false
         }
         val arity = call.args.size()
+        if (owner == null && uncertainValidatorImport(call.name, arity)) { return false }
         val functions = functionsCalled(owner, call.name, arity, methods)
         if (functions != null) {
             return !functions.isEmpty() && (functions |> allMatch { f -> isValidator(f, type) })
         }
+        // A local declaration can hide even a single import of Objects.requireNonNull.
+        if (isRequireNonNull(call)) { return true }
         val javaOwner = if (owner != null) owner else importedOwner(call.name)
         val library = if (javaOwner == null) null else Libraries.classNamed(file, options.classes, javaOwner)
         val validated = if (library == null) null else options.classes.validated(library.name, call.name, arity)

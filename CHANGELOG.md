@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- The compiler keeps the Java parameter check when an unqualified call can reach a different method from an imported validator. This also applies to constructors. With competing imports or supertypes, qualify the validator to keep its exception message. See [parameter checks](docs/language.md#java-code-calling-axolotl).
+
 - `axl fmt` and editor formatting keep the order of imports with the same simple name. Sorting overloaded functions could change which method ran, drop a Java parameter check or cause a build error. See [formatter](docs/fmt.md).
 
 - The compiler now reports AXL102 for unhandled nulls from `Currency.getInstance(locale)` and `getCurrency()` on number formats and decimal format symbols. Looking up a currency by its string code still returns a currency or throws. See [upgrading](docs/upgrading.md#null-safety).

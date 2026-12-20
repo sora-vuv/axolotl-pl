@@ -545,6 +545,12 @@ and one that gives a default for null, such as `requireNonNullElse` or `nullToEm
 first properties check its parameters the same way for the constructor:
 `class Str(private val text: String) { private val string: String = Objects.requireNonNull(text, "string is null") }`.
 
+For an unqualified call the compiler cannot rely on an imported validator when two classes supply the same
+name. Both `import fn` and `import val` become Java static imports and can bring in overloads. A local declaration
+can also hide `requireNonNull`. The compiler keeps its parameter check when the imported name has several owners
+or the enclosing type declares supertypes, since inherited methods can hide the import too. Qualify the call,
+for example `java.util.Objects.requireNonNull(text, "missing text")`, to keep the validator's own message.
+
 ### Nullness annotations
 
 Nullness is not an annotation but part of the type, so the nullness annotations of JSpecify, JetBrains, JSR-305

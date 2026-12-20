@@ -1,0 +1,8 @@
+package app
+
+import fn java.util.Objects.requireNonNull
+
+class Gate(private val zip: String) : Base() {
+    val accepted: Boolean = requireNonNull(zip)
+    fn valid(text: String) -> Boolean = requireNonNull(text)
+}

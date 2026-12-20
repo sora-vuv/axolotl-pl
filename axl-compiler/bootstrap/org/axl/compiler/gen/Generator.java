@@ -1744,7 +1744,31 @@ import org.axl.compiler.check.Whens;
         if (!(first instanceof Expr.Name first$1) || !params.containsKey(first$1.name()) || call.safe()) {
             return null;
         }
-        return (isRequireNonNull(call) || validates(call, params.get(first$1.name()), methods) ? first$1.name() : null);
+        return (validates(call, params.get(first$1.name()), methods) ? first$1.name() : null);
+    }
+    /**
+     * A static import also brings in methods of the same name as a field. With several owners javac can
+     * select a method of another class. An inherited method, even a protected one, can hide the imports.
+     */
+    private boolean uncertainValidatorImport(String name, int arity) {
+        @Nullable String imported = null;
+        for (final var i : file.imports()) {
+            if (i.kind() != Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), name)) {
+                if (imported != null && !java.util.Objects.equals(imported, i.name())) {
+                    return true;
+                }
+                imported = i.name();
+            }
+        }
+        if (imported == null) {
+            return false;
+        }
+        if (name.equals("equals") && arity == 1) {
+            return true;
+        }
+        final var supertypes = Nulls.or(Nulls.map(currentClass, $n1 -> $n1.supertypes()), () -> currentSupertypes);
+        final var owner = typeOfFile();
+        return !supertypes.isEmpty() || (owner != null && !supertypesOf(owner).isEmpty());
     }
     /** `Objects.requireNonNull(p)` or `Objects.requireNonNull(p, message)`, with the class imported or the function. */
     private boolean isRequireNonNull(Expr.Call e) {
@@ -1772,9 +1796,15 @@ import org.axl.compiler.check.Whens;
             return false;
         }
         final var arity = call.args().size();
+        if (owner == null && uncertainValidatorImport(call.name(), arity)) {
+            return false;
+        }
         final var functions = functionsCalled(owner, call.name(), arity, methods);
         if (functions != null) {
             return !functions.isEmpty() && (functions.stream().allMatch(f -> isValidator(f, type)));
+        }
+        if (isRequireNonNull(call)) {
+            return true;
         }
         final var javaOwner = (owner != null ? Nulls.box(owner) : importedOwner(call.name()));
         final var library = (javaOwner == null ? null : Libraries.classNamed(file, options.classes(), javaOwner));

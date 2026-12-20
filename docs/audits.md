@@ -6760,3 +6760,41 @@ passed a second formatting check. Their outputs matched the
 originals, including the exact price, the selected string
 overload and the result of the reader callback. The Java
 parameter checks worked with both source and jar dependencies.
+
+## Round 195: check parameters when an import can name the wrong validator
+
+The full Gradle check of the round 191 commit `6badada5` finished
+in 22 minutes 15 seconds. Across the Gradle XML reports 5,947
+tests passed and 76 were skipped, with no failures or errors.
+The Maven plugin also passed 27 tests, 14 Invoker cases and the
+generated project's verification.
+
+A Java caller passed null as a postal code. An imported validator
+appeared to handle it, so the generator omitted its entry check.
+Java actually selected a second class's more specific boolean
+method, which silently returned false. Both the function and a
+constructor were affected. A field import can bring in a method
+too, since both forms use Java static imports.
+
+The generator now keeps the check for competing imported owners
+and when an enclosing type can inherit a method that hides the
+import. The latter rule is conservative, even for an unrelated
+supertype, because public signatures alone miss protected methods.
+The exception message can change. Qualifying the validator keeps
+its own message. Local declarations take precedence over a single
+import of `Objects.requireNonNull`.
+
+Claude Code was unavailable. In a direct review Astra identified
+an implicit superclass case. A call of `equals(text)` reached
+`Object.equals` even with no written supertype. The first revision
+returned false for null. The final revision checks the parameter
+and Astra approved the change.
+
+All nine Java calls that accepted null now reject it. Disabling
+parameter checks reproduced the original output. An explicit
+validator retained its message. Both import orders worked when
+building against Java sources and a jar. Gradle regenerated and
+verified the bootstrap. All 146 compiler tests, 94 targeted
+conformance cases and the strict documentation build passed.
+JavaPoet, which imports its own parameter validators, passed
+387 tests with one skipped under its existing test configuration.

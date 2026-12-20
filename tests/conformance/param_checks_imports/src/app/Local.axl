@@ -1,0 +1,6 @@
+package app
+
+import fn java.util.Objects.requireNonNull
+
+fn requireNonNull(zip: String?) -> Boolean = zip != null
+fn valid(zip: String) -> Boolean = requireNonNull(zip)

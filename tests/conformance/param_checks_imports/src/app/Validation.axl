@@ -1,0 +1,3 @@
+package app
+
+fn verify<T : Object>(value: T?) -> T = value ?: throw IllegalArgumentException("missing")
