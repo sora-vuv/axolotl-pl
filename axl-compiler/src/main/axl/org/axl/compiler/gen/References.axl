@@ -13,7 +13,9 @@ import org.axl.compiler.ast.Import
 import org.axl.compiler.ast.SourceFile
 import org.axl.compiler.ast.Stmt
 import org.axl.compiler.ast.TypeRef
+import org.axl.compiler.check.Implementations
 import org.axl.compiler.check.Libraries
+import org.axl.compiler.check.TypeInference
 
 /**
  * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
@@ -158,7 +160,7 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
         result = null
     }
 
-    private fn slotOf(type: TypeRef?) -> Slot? = if (type == null) null else Slot(type, null, "", 0, 0)
+    private fn slotOf(type: TypeRef?) -> Slot? = if (type == null) null else Slot(type, null, "", List.of(), 0)
 
     fn visit(e: Expr, slot: Slot?) {
         when (e) {
@@ -175,14 +177,14 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
                 val method = if (target == null && Character.isUpperCase(e.name.charAt(0))) "<init>" else e.name
                 var i = 0
                 for (a in e.args) {
-                    visit(a, if (owner == null) null else Slot(null, owner, method, e.args.size(), i))
+                    visit(a, if (owner == null && target != null) null else Slot(null, owner, method, e.args, i))
                     i += 1
                 }
             }
             is Expr.GenericNew -> {
                 var i = 0
                 for (a in e.args) {
-                    visit(a, Slot(null, e.type, "<init>", e.args.size(), i))
+                    visit(a, Slot(null, e.type, "<init>", e.args, i))
                     i += 1
                 }
             }
@@ -320,18 +322,11 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
         }
     }
 
-    /**
-     * The class whose methods a call reaches: a class named before the dot, a name of a written type, the class created,
-     * or the class of a function the file imports, as `post` of `import fn io.javalin.apibuilder.ApiBuilder.post`.
-     */
+    /** A class named before the dot, the type of a named receiver or the class created. */
     private fn ownerOf(call: Expr.Call) -> String? {
         val target = call.target
         if (target == null) {
-            if (Character.isUpperCase(call.name.charAt(0))) {
-                return call.name
-            }
-            val imported = file.imports |> filter { i -> i.kind == Import.Kind.FN && i.simpleName() == call.name } |> first
-            return if (imported == null) null else imported.name.substring(0, imported.name.lastIndexOf("."))
+            return if (Character.isUpperCase(call.name.charAt(0))) call.name else null
         }
         if (target !is Expr.Name) {
             return null
@@ -393,26 +388,70 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
             }
             return result
         }
-        val library = Libraries.classNamed(file, classes, slot.owner ?: "")
-        if (library == null) {
-            return result
-        }
-        for (signature in classes.signatures(library.name, slot.method)) {
-            val parameters = signature.parameters
-            val fits = parameters.size() == slot.count || (signature.varargs() && slot.count >= parameters.size() - 1)
-            if (fits && slot.index < parameters.size() && (!signature.varargs() || slot.index < parameters.size() - 1)) {
-                val shape = classes.shape(parameters.get(slot.index))
+        val owner = slot.owner
+        // Both import fn and import val generate a Java static import. Any of them may supply the overload.
+        val owners = if (owner != null) List.of(owner) else file.imports |>
+            filter { i -> i.kind != Import.Kind.TYPE && i.simpleName() == slot.method && i.name.contains(".") } |>
+            map { i -> i.name.substring(0, i.name.lastIndexOf(".")) } |> distinct
+        for (name in owners) {
+            val library = Libraries.classNamed(file, classes, name)
+            if (library == null) { return List.of() }
+            for (signature in classes.signatures(library.name, slot.method, owner == null)) {
+                val parameters = signature.parameters
+                val fixed = if (signature.varargs()) parameters.size() - 1 else parameters.size()
+                if (slot.args.size() < fixed || (!signature.varargs() && slot.args.size() != fixed)) { continue }
+                if (owner == null && !argumentsFit(slot, parameters, fixed)) { continue }
+                // An imported overload can take the reference as one of several varargs.
+                if (slot.index >= fixed && owner != null) { continue }
+                val parameter = if (slot.index < fixed) parameters.get(slot.index)
+                    else parameters.getLast().substring(0, parameters.getLast().length() - 2)
+                val shape = classes.shape(parameter)
                 if (shape != null && shape.isInterface()) {
-                    result.add(parameters.get(slot.index))
+                    result.add(parameter)
+                } else if (owner == null && shape == null && !parameter.endsWith("[]") && !JAVA_PRIMITIVES.contains(parameter)) {
+                    // The erased name may be a type variable bounded by a different functional interface.
+                    return List.of()
                 }
             }
         }
         return result
     }
+
+    /** Drop only overloads that cannot take a literal at another fixed position. */
+    private fn argumentsFit(slot: Slot, parameters: List<String>, fixed: Int) -> Boolean {
+        var i = 0
+        while (i < fixed) {
+            if (i != slot.index && !literalFits(slot.args.get(i), parameters.get(i))) { return false }
+            i += 1
+        }
+        return true
+    }
+
+    private fn literalFits(arg: Expr, parameter: String) -> Boolean {
+        if (arg is Expr.Paren) { return literalFits(arg.inner, parameter) }
+        if (arg is Expr.Unary && (arg.op == "-" || arg.op == "+")) { return literalFits(arg.operand, parameter) }
+        if (arg !is Expr.Literal) { return true }
+        val type = TypeInference.typeOf(file, arg)
+        if (type == null) { return true }
+        val name = type.name
+        if (parameter == "boolean") { return name == "Boolean" }
+        if (parameter == "byte" || parameter == "short" || parameter == "char") { return false }
+        val rank = List.of("int", "long", "float", "double").indexOf(parameter)
+        if (rank >= 0) {
+            val actual = List.of("Int", "Long", "Float", "Double").indexOf(name)
+            return actual >= 0 && actual <= rank
+        }
+        // A type variable or an unreadable class does not rule out the overload.
+        val boxed = if (name == "Int") "java.lang.Integer" else "java.lang." + name
+        return !parameter.contains(".") || classes.shape(parameter) == null || classes.shape(boxed) == null ||
+            Implementations.javaSubtype(classes, boxed, parameter)
+    }
 }
 
-/** Where a value goes: a written type, or the argument at index of the `count` arguments of the Java methods of owner. */
-private data class Slot(val type: TypeRef?, val owner: String?, val method: String, val count: Int, val index: Int)
+private val JAVA_PRIMITIVES: Set<String> = Set.of("boolean", "byte", "short", "char", "int", "long", "float", "double")
+
+/** A written type or an argument of a call. Without a written type or owner, look up the static imports. */
+private data class Slot(val type: TypeRef?, val owner: String?, val method: String, val args: List<Expr>, val index: Int)
 
 /** The private functions of a file and the private methods of its types, which only the file can call. */
 private fn privateFunctions(file: SourceFile) -> List<Decl.Function> {

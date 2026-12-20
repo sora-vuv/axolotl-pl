@@ -1,0 +1,11 @@
+package app
+
+import fn app.Counts.batch
+import fn app.Rows.batch
+import java.io.StringReader
+
+private fn line(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+fn run() {
+    println(batch(System.nanoTime(), Batch::line))
+}

@@ -923,7 +923,12 @@ Five places may let a checked exception through, because a Java signature declar
   declares what the interfaces declare. A public one declares in Java the exceptions its body throws, so a call from
   another package needs `attempt`, as for a Java method that declares them. The compiler must see the interface: a
   written type, the result type of a function, the parameter of a Java method or constructor of a class it knows
-  (also of an `import fn`), or of a local created by a constructor or static factory. A chain such as
+  (also of an `import fn`), or of a local created by a constructor or static factory.
+  For a call such as `first("abc", Main::letter)`, all static imports of `first` count, including an
+  `import val` that also imports methods. A reference can also be one of the method's varargs.
+  The string rules out an overload taking a number. When a name or
+  call takes its place, the compiler allows only exceptions common to the remaining callback interfaces.
+  Qualify the call as `Rows.first(text, Main::letter)` to select a single owner. A chain such as
   `jdbc.sql(...).query(Main::mapAuthor)` is not covered; use a lambda or an `attempt` there.
 - A function, method or constructor annotated `@Throws(IOException.class)` (or `@Throws({ A.class, B.class })`,
   `axl.lang.Throws`, named as Kotlin's) declares those exceptions in its Java signature, so Java callers can catch them,

@@ -6832,3 +6832,37 @@ compiler tests and 120 targeted conformance cases passed, including
 12 cases whose generated Java was checked during this round.
 All 28 targeted javac tests, 84 IntelliJ tests and the strict
 documentation build passed.
+
+## Round 197: checked exceptions on a reference passed to an imported method
+
+A row reader passed `Main::letter` to `first("abc", Main::letter)`.
+Only the string overload accepted the arguments. Its callback
+declared `IOException`. Importing another class's numeric overload
+first made the compiler omit the exception and report AXL100
+inside `letter`.
+
+For static imports the compiler now looks up the static overloads
+of each owner, including those brought in with a field. It can
+exclude a signature when a literal at another fixed position
+cannot reach that parameter by widening, boxing or a reference
+conversion. Where the other argument is a name or a call, the
+compiler requires the remaining interfaces to agree. A direct
+call of the function still prevents inference. Qualifying the
+owner can resolve an uncertain case.
+
+Claude Code was unavailable. In a direct review Astra identified
+a missing alternative when the reference is one of the varargs.
+The first revision gave a callback an inappropriate `throws`
+clause. The compiler now checks the component type there. A
+nonthrowing callback again gives AXL100 on the read in the body.
+Two references passed together to a throwing interface ran and
+returned `yy`.
+
+Astra approved the revision. Both import orders printed `a`
+and the program built against a jar matched the run with Java
+sources. All six negative callback cases gave the expected
+AXL100 diagnostics. Gradle regenerated and verified the bootstrap.
+The 146 compiler tests, 122 targeted conformance cases, 28 javac
+tests, 84 IntelliJ tests and the strict documentation build passed.
+The search for direct calls still counts an unrelated method with
+the same name and a different number of parameters.

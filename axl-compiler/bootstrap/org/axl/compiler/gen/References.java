@@ -14,7 +14,9 @@ import org.axl.compiler.ast.Import;
 import org.axl.compiler.ast.SourceFile;
 import org.axl.compiler.ast.Stmt;
 import org.axl.compiler.ast.TypeRef;
+import org.axl.compiler.check.Implementations;
 import org.axl.compiler.check.Libraries;
+import org.axl.compiler.check.TypeInference;
 
 /**
  * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
@@ -168,7 +170,7 @@ import org.axl.compiler.check.Libraries;
         result = null;
     }
     private @Nullable Slot slotOf(@Nullable TypeRef type) {
-        return (type == null ? null : new Slot(type, null, "", 0, 0));
+        return (type == null ? null : new Slot(type, null, "", List.of(), 0));
     }
     public void visit(Expr e, @Nullable Slot slot) {
         Nulls.param(e, "e");
@@ -190,14 +192,14 @@ import org.axl.compiler.check.Libraries;
                 final var method = (target == null && Character.isUpperCase(e$4.name().charAt(0)) ? "<init>" : e$4.name());
                 var i = 0;
                 for (final var a : e$4.args()) {
-                    visit(a, (owner == null ? null : new Slot(null, owner, method, e$4.args().size(), i)));
+                    visit(a, (owner == null && target != null ? null : new Slot(null, owner, method, e$4.args(), i)));
                     i += 1;
                 }
             }
             case Expr.GenericNew e$5 -> {
                 var i = 0;
                 for (final var a : e$5.args()) {
-                    visit(a, new Slot(null, e$5.type(), "<init>", e$5.args().size(), i));
+                    visit(a, new Slot(null, e$5.type(), "<init>", e$5.args(), i));
                     i += 1;
                 }
             }
@@ -348,18 +350,11 @@ import org.axl.compiler.check.Libraries;
             }
         }
     }
-    /**
-     * The class whose methods a call reaches: a class named before the dot, a name of a written type, the class created,
-     * or the class of a function the file imports, as `post` of `import fn io.javalin.apibuilder.ApiBuilder.post`.
-     */
+    /** A class named before the dot, the type of a named receiver or the class created. */
     private @Nullable String ownerOf(Expr.Call call) {
         final var target = call.target();
         if (target == null) {
-            if (Character.isUpperCase(call.name().charAt(0))) {
-                return call.name();
-            }
-            final var imported = Nulls.first(file.imports().stream().filter(i -> i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), call.name())).iterator());
-            return (imported == null ? null : imported.name().substring(0, imported.name().lastIndexOf(".")));
+            return (Character.isUpperCase(call.name().charAt(0)) ? call.name() : null);
         }
         if (!(target instanceof Expr.Name target$1)) {
             return null;
@@ -417,24 +412,83 @@ import org.axl.compiler.check.Libraries;
             }
             return result;
         }
-        final var library = Libraries.classNamed(file, classes, Nulls.<String>or(slot.owner(), () -> ""));
-        if (library == null) {
-            return result;
-        }
-        for (final var signature : classes.signatures(library.name(), slot.method())) {
-            final var parameters = signature.parameters();
-            final var fits = parameters.size() == slot.count() || (signature.varargs() && slot.count() >= parameters.size() - 1);
-            if (fits && slot.index() < parameters.size() && (!signature.varargs() || slot.index() < parameters.size() - 1)) {
-                final var shape = classes.shape(parameters.get(slot.index()));
+        final var owner = slot.owner();
+        final var owners = (owner != null ? List.of(owner) : file.imports().stream()
+                .filter(i -> i.kind() != Import.Kind.TYPE && java.util.Objects.equals(i.simpleName(), slot.method()) && i.name().contains("."))
+                .map(Nulls.nonNull(i -> i.name().substring(0, i.name().lastIndexOf(".")))).distinct().toList());
+        for (final var name : owners) {
+            final var library = Libraries.classNamed(file, classes, name);
+            if (library == null) {
+                return List.of();
+            }
+            for (final var signature : classes.signatures(library.name(), slot.method(), owner == null)) {
+                final var parameters = signature.parameters();
+                final var fixed = (signature.varargs() ? parameters.size() - 1 : parameters.size());
+                if (slot.args().size() < fixed || (!signature.varargs() && slot.args().size() != fixed)) {
+                    continue;
+                }
+                if (owner == null && !argumentsFit(slot, parameters, fixed)) {
+                    continue;
+                }
+                if (slot.index() >= fixed && owner != null) {
+                    continue;
+                }
+                final var parameter = (slot.index() < fixed ? parameters.get(slot.index()) :
+                        parameters.getLast().substring(0, parameters.getLast().length() - 2));
+                final var shape = classes.shape(parameter);
                 if (shape != null && shape.isInterface()) {
-                    result.add(parameters.get(slot.index()));
+                    result.add(parameter);
+                } else if (owner == null && shape == null && !parameter.endsWith("[]") && !JAVA_PRIMITIVES.contains(parameter)) {
+                    return List.of();
                 }
             }
         }
         return result;
     }
-    /** Where a value goes: a written type, or the argument at index of the `count` arguments of the Java methods of owner. */
-    @SuppressWarnings("EffectivelyPrivate") private record Slot(@Nullable TypeRef type, @Nullable String owner, String method, int count, int index) {}
+    /** Drop only overloads that cannot take a literal at another fixed position. */
+    private boolean argumentsFit(Slot slot, List<String> parameters, int fixed) {
+        var i = 0;
+        while (i < fixed) {
+            if (i != slot.index() && !literalFits(slot.args().get(i), parameters.get(i))) {
+                return false;
+            }
+            i += 1;
+        }
+        return true;
+    }
+    private boolean literalFits(Expr arg, String parameter) {
+        if (arg instanceof Expr.Paren arg$1) {
+            return literalFits(arg$1.inner(), parameter);
+        }
+        if (arg instanceof Expr.Unary arg$2 && (arg$2.op().equals("-") || arg$2.op().equals("+"))) {
+            return literalFits(arg$2.operand(), parameter);
+        }
+        if (!(arg instanceof Expr.Literal arg$3)) {
+            return true;
+        }
+        final var type = TypeInference.typeOf(file, arg$3);
+        if (type == null) {
+            return true;
+        }
+        final var name = type.name();
+        if (parameter.equals("boolean")) {
+            return java.util.Objects.equals(name, "Boolean");
+        }
+        if (parameter.equals("byte") || parameter.equals("short") || parameter.equals("char")) {
+            return false;
+        }
+        final var rank = List.of("int", "long", "float", "double").indexOf(parameter);
+        if (rank >= 0) {
+            final var actual = List.of("Int", "Long", "Float", "Double").indexOf(name);
+            return actual >= 0 && actual <= rank;
+        }
+        final var boxed = (java.util.Objects.equals(name, "Int") ? "java.lang.Integer" : "java.lang." + name);
+        return !parameter.contains(".") || classes.shape(parameter) == null || classes.shape(boxed) == null ||
+                Implementations.javaSubtype(classes, boxed, parameter);
+    }
+    private static final Set<String> JAVA_PRIMITIVES = Set.of("boolean", "byte", "short", "char", "int", "long", "float", "double");
+    /** A written type or an argument of a call. Without a written type or owner, look up the static imports. */
+    @SuppressWarnings("EffectivelyPrivate") private record Slot(@Nullable TypeRef type, @Nullable String owner, String method, List<Expr> args, int index) {}
     /** The private functions of a file and the private methods of its types, which only the file can call. */
     private static List<Decl.Function> privateFunctions(SourceFile file) {
         final var result = new ArrayList<Decl.Function>();
