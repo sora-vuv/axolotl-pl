@@ -129,6 +129,7 @@ import org.axl.compiler.check.Whens;
     public @Nullable TypeRef resultTypeRef;
     public final HashMap<String, @Nullable TypeRef> localTypes;
     public final HashMap<String, @Nullable TypeRef> writtenLocalTypes;
+    public Map<String, TypeRef> conditionalLocals;
     public Set<String> methodTypeParams;
     public final IdentityHashMap<Expr, String> callbackTargets;
     public final IdentityHashMap<List<Expr>, Expr.Call> callsByArguments;
@@ -215,6 +216,7 @@ import org.axl.compiler.check.Whens;
         this.resultTypeRef = null;
         this.localTypes = new HashMap<String, @Nullable TypeRef>();
         this.writtenLocalTypes = new HashMap<String, @Nullable TypeRef>();
+        this.conditionalLocals = Map.of();
         this.methodTypeParams = Set.of();
         this.callbackTargets = new IdentityHashMap<Expr, String>();
         this.callsByArguments = new IdentityHashMap<List<Expr>, Expr.Call>();
@@ -1898,9 +1900,11 @@ import org.axl.compiler.check.Whens;
     }
     private void emitStatements(List<Stmt> list) {
         final var writtenBefore = new HashMap<String, @Nullable TypeRef>(writtenLocalTypes);
+        final var choicesBefore = conditionalLocals;
         for (final var stmt : list) {
             statement(stmt);
         }
+        conditionalLocals = choicesBefore;
         writtenLocalTypes.clear();
         writtenLocalTypes.putAll(writtenBefore);
     }
@@ -1965,19 +1969,27 @@ import org.axl.compiler.check.Whens;
             return;
         }
         final var localType = Nulls.or(declared, () -> Nulls.or(branchType, () -> Nulls.or(typeOf(init), () -> floatingType(comparedJavaType(whole)))));
+        if (localType == null && whole instanceof Expr.Conditional whole$4) {
+            final var agreed = agreedBranchType(whole$4);
+            if (agreed != null) {
+                final var choices = new HashMap<String, TypeRef>(conditionalLocals);
+                choices.put(local.name(), agreed);
+                conditionalLocals = choices;
+            }
+        }
         final var stored = (declared == null ? null : nullableType(declared));
-        final var tried = (whole instanceof Expr.Attempt whole$4 && throwsInHandler(whole$4) ? Nulls.<@Nullable TypeRef>or(declared, () -> knownType(whole$4.body())) : null);
-        if (tried != null && whole instanceof Expr.Attempt whole$5) {
-            withCopiesOf(line, Captures.inTryCatch(whole$5, analysis), () -> {
+        final var tried = (whole instanceof Expr.Attempt whole$5 && throwsInHandler(whole$5) ? Nulls.<@Nullable TypeRef>or(declared, () -> knownType(whole$5.body())) : null);
+        if (tried != null && whole instanceof Expr.Attempt whole$6) {
+            withCopiesOf(line, Captures.inTryCatch(whole$6, analysis), () -> {
                 em.line(line, modifiers + javaType(tried) + " " + local.name() + ";");
-                tryValue(line, local.name() + " = ", whole$5, declared, stored);
+                tryValue(line, local.name() + " = ", whole$6, declared, stored);
             });
         } else {
             withCopiesOf(line, Captures.capturedIn(init, analysis, inlinesElvis(init)), () -> {
                 storedType = declared;
                 storedValue = whole;
                 storedInLocal = declared == null;
-                final var code = (init instanceof Expr.Try init$6 ? unwrapTry(line, init$6) : valueCode(line, init, stored));
+                final var code = (init instanceof Expr.Try init$7 ? unwrapTry(line, init$7) : valueCode(line, init, stored));
                 storedType = null;
                 storedValue = null;
                 storedInLocal = false;
@@ -1986,7 +1998,7 @@ import org.axl.compiler.check.Whens;
         }
         localTypes.put(local.name(), localType);
         writtenLocalTypes.put(local.name(), declared);
-        final var first = (localType == null && whole instanceof Expr.Pipe whole$7 ? firstElement(whole$7) : null);
+        final var first = (localType == null && whole instanceof Expr.Pipe whole$8 ? firstElement(whole$8) : null);
         if (first != null) {
             elementTypes.put(local.name(), first);
         }
@@ -1995,7 +2007,7 @@ import org.axl.compiler.check.Whens;
         } else {
             collectionLocals.remove(local.name());
         }
-        final var unwrapped = whole instanceof Expr.Try whole$8 || whole instanceof Expr.Elvis whole$9 || whole instanceof Expr.NotNull whole$10 || isBoxedResult(whole);
+        final var unwrapped = whole instanceof Expr.Try whole$9 || whole instanceof Expr.Elvis whole$10 || whole instanceof Expr.NotNull whole$11 || isBoxedResult(whole);
         if (declared == null && unwrapped) {
             boxedLocals.add(local.name());
         } else {
@@ -2012,7 +2024,49 @@ import org.axl.compiler.check.Whens;
         if (elseType == null && thenType != null && !thenType.args().isEmpty() && withoutParens(c.otherwise()) instanceof Expr.Call) {
             return thenType;
         }
+        if (thenType == null && elseType == null) {
+            return Nulls.or(emptyBranch(c.then(), c.otherwise()), () -> emptyBranch(c.otherwise(), c.then()));
+        }
         return null;
+    }
+    /** Java infers {@code List<?>} from {@code List.of()} alongside a prior conditional over {@code List<T>}. */
+    private @Nullable TypeRef emptyBranch(Expr factory, Expr source) {
+        final var call = withoutParens(factory);
+        if (!(call instanceof Expr.Call call$1) || !call$1.args().isEmpty() || !call$1.typeArgs().isEmpty() ||
+                (!call$1.name().equals("of") && !call$1.name().startsWith("empty"))) {
+            return null;
+        }
+        final var value = withoutParens(source);
+        final var agreed = (value instanceof Expr.Conditional value$2 ? agreedBranchType(value$2) :
+                Nulls.box((value instanceof Expr.Name value$3 && !elementTypes.containsKey(value$3.name()) ? conditionalLocals.get(value$3.name()) : null)));
+        return (agreed == null ? null : factoryResultType(agreed, call$1, true));
+    }
+    private @Nullable TypeRef agreedBranchType(Expr.Conditional c) {
+        final var a = branchContract(withoutParens(c.then()));
+        if (a == null || a.nullable() || a.args().isEmpty() || hasWildcard(a)) {
+            return null;
+        }
+        final var b = branchContract(withoutParens(c.otherwise()));
+        return (b != null && javaType(a).equals(javaType(b)) ? a : null);
+    }
+    private @Nullable TypeRef branchContract(Expr value) {
+        if (value instanceof Expr.Name value$1) {
+            return writtenLocalType(value$1);
+        }
+        if (!(value instanceof Expr.Call value$2) || value$2.target() != null || !currentSupertypes.isEmpty() ||
+                (file.imports().stream().anyMatch(i -> i.kind() == Import.Kind.FN && java.util.Objects.equals(i.simpleName(), value$2.name())))) {
+            return null;
+        }
+        final var functions = functionsCalled(null, value$2.name(), value$2.args().size(), currentMethods);
+        if (functions == null || functions.size() != 1) {
+            return null;
+        }
+        final var f = functions.getFirst();
+        final var type = f.returnType();
+        if (type == null || !f.typeParams().isEmpty() || (!currentMethods.contains(f) && !file.decls().contains(f))) {
+            return null;
+        }
+        return factoryParameter(type, file.decls().contains(f));
     }
     private void assignStatement(Stmt.Assign assign) {
         final var line = assign.pos().line();
@@ -2580,7 +2634,12 @@ import org.axl.compiler.check.Whens;
         }
         em.line(line, label + " -> {");
         em.indent();
+        final var writtenBefore = new HashMap<String, @Nullable TypeRef>(writtenLocalTypes);
+        final var choicesBefore = conditionalLocals;
         narrowed(narrowing, () -> emitArmBody(arm, form));
+        conditionalLocals = choicesBefore;
+        writtenLocalTypes.clear();
+        writtenLocalTypes.putAll(writtenBefore);
         em.dedent();
         em.line((arm.body().isEmpty() ? Integer.valueOf(line) : arm.body().getLast().pos().line()), "}");
     }
@@ -3107,7 +3166,7 @@ import org.axl.compiler.check.Whens;
     private String elvisWitness(@Nullable TypeRef leftType, Expr right, @Nullable TypeRef target) {
         final var rightType = typeOf(right);
         if (rightType == null && leftType != null && !leftType.args().isEmpty() && !leftType.name().equals("*")) {
-            final var type = Nulls.or(target, () -> Nulls.or(elvisFactoryType(leftType, right), () -> leftType));
+            final var type = Nulls.or(target, () -> Nulls.or(factoryResultType(leftType, right, false), () -> leftType));
             return "<" + boxedType(new TypeRef(type.pos(), type.name(), type.args(), false, type.annotations())) + ">";
         }
         if (rightType == null || !rightType.args().isEmpty() || leftType == null || !rightType.name().equals(leftType.name())) {
@@ -3119,7 +3178,7 @@ import org.axl.compiler.check.Whens;
         return "<" + boxedType(rightType) + ">";
     }
     /** The left value seen as the class an otherwise untyped generic factory returns. */
-    private @Nullable TypeRef elvisFactoryType(TypeRef left, Expr fallback) {
+    private @Nullable TypeRef factoryResultType(TypeRef left, Expr fallback, boolean emptyOnly) {
         final var call = withoutParens(fallback);
         if (!(call instanceof Expr.Call call$1) || call$1.safe() || call$1.spread()) {
             return null;
@@ -3183,6 +3242,15 @@ import org.axl.compiler.check.Whens;
         final var empty = call$1.name().equals("of") && call$1.args().isEmpty() &&
                 (java.util.Objects.equals(library.name(), "java.util.List") || java.util.Objects.equals(library.name(), "java.util.Set") || java.util.Objects.equals(library.name(), "java.util.Map") ||
                 java.util.Objects.equals(library.name(), "java.util.stream.Stream"));
+        if (emptyOnly && !empty) {
+            if (java.util.Objects.equals(library.name(), "java.util.stream.Stream") && call$1.name().equals("empty")) {
+                return factorySupertype(left, library.name());
+            }
+            if (!java.util.Objects.equals(library.name(), "java.util.Collections") ||
+                    !Set.of("emptyList", "emptySet", "emptyMap").contains(call$1.name())) {
+                return null;
+            }
+        }
         final var result = (empty ? library.name() : options.classes().result(library.name(), call$1.name(), call$1.args().size()));
         return (result == null ? null : factorySupertype(left, result));
     }
@@ -5431,8 +5499,8 @@ import org.axl.compiler.check.Whens;
         }
         final var left = withoutParens(value.then());
         final var right = withoutParens(value.otherwise());
-        final var a = writtenCallbackType(left);
-        final var b = writtenCallbackType(right);
+        final var a = writtenLocalType(left);
+        final var b = writtenLocalType(right);
         final var known = (a != null && b != null ?
                 Nulls.box((javaType(a).equals(javaType(b)) ? a : null)) :
                 Nulls.box((left instanceof Expr.Lambda left$1 ? b : Nulls.box((right instanceof Expr.Lambda right$2 ? a : null)))));
@@ -5447,7 +5515,7 @@ import org.axl.compiler.check.Whens;
                 options.classes().functionalInterface(library.name()) ?
                 known : null);
     }
-    private @Nullable TypeRef writtenCallbackType(Expr value) {
+    private @Nullable TypeRef writtenLocalType(Expr value) {
         return (value instanceof Expr.Name value$1 && !elementTypes.containsKey(value$1.name()) ? writtenLocalTypes.get(value$1.name()) : null);
     }
     private boolean hasWildcard(TypeRef type) {

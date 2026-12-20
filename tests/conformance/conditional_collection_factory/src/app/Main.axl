@@ -1,0 +1,51 @@
+package app
+
+import java.util.List
+
+data class Task(val name: String)
+
+fn pending() -> List<Task> = List.of(Task("pending"))
+fn done() -> List<Task> = List.of(Task("done"))
+
+fn direct(show: Boolean) -> List<Task> {
+    val chosen = if (show) pending() else List.of()
+    return chosen
+}
+
+fn viaLocal(show: Boolean, open: Boolean) -> List<Task> {
+    val tasks = if (open) pending() else done()
+    val chosen = if (show) tasks else List.of()
+    return chosen
+}
+
+fn viaParam(show: Boolean, open: Boolean, a: List<Task>, b: List<Task>) -> List<Task> {
+    val tasks = if (open) a else b
+    val chosen = if (show) List.of() else tasks
+    return chosen
+}
+
+fn inline(show: Boolean, open: Boolean) -> List<Task> {
+    val chosen = if (show) (if (open) pending() else done()) else List.of()
+    return chosen
+}
+
+fn loop(show: Boolean, open: Boolean) {
+    val tasks = if (open) pending() else done()
+    val chosen = if (show) tasks else List.of()
+    for (task in chosen) {
+        println(task.name)
+    }
+}
+
+fn main() {
+    println(direct(true))
+    println(viaLocal(true, true))
+    println(viaLocal(false, true))
+    println(viaParam(false, false, pending(), done()))
+    println(inline(true, false))
+    loop(true, true)
+    Control.controls()
+    Portfolio.check()
+    Orders.check()
+    Choices.check()
+}

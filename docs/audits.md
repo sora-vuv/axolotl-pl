@@ -7152,3 +7152,38 @@ and reference and preserved the output. Both ambiguous edits
 on one line were refused. All 313 language server tests
 passed, including 27 refactoring tests. The strict
 documentation build passed.
+
+## Round 205: keeping the element type of an empty branch
+
+The compiler itself needed an explicit `List<Callee>` on a
+local that chose between a previous conditional and
+`List.of()`. In a task list the same pattern gave AXL100
+when returning the chosen list or reading a task's name in
+a loop. Passing a function call directly worked. An example
+using regions and prices reproduced five more errors with
+sets, maps, streams and `Collections.emptyList()`.
+
+The generator remembers matching written types of both
+branches within the current block. An empty JDK factory can
+use this type as a target, including when the first choice
+is inline. The intermediate local keeps Java's `var`.
+Incompatible element types, generic functions, a local
+named `List` and explicit factory arguments retain the
+previous inference. A mutable local that needs unrelated
+element types can declare `List<*>`.
+
+Claude Code was unavailable. A direct Astra review found
+that a local declared in a `when` arm could lend its type
+to a field after the arm. That program originally printed
+3 but failed with AXL100 on the first patch. Restoring the
+written types alongside inferred choices fixed the scope
+and the program again printed 3. Astra approved the revision.
+
+All 154 selected conformance cases passed. The unsafe
+nullable element read still gives AXL102. Gradle updated
+and verified the bootstrap, and all 149 compiler tests
+passed. We removed the annotation on `callees` in a copy
+of the compiler and built it again. All 27 generated Java
+files matched the checked bootstrap byte for byte.
+The 29 selected javac tests, 85 IntelliJ tests and strict
+documentation build passed.

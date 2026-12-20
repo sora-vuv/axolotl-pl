@@ -1,0 +1,10 @@
+package app
+import java.util.List
+fn count(show: Boolean, split: Boolean, a: List<String?>, b: List<String?>) -> Int {
+    val selected = if (split) a else b
+    val chosen = if (show) selected else List.of()
+    for (item in chosen) {
+        return item.length()
+    }
+    return 0
+}

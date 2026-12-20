@@ -257,6 +257,8 @@ class Generator(
     val localTypes: HashMap<String, TypeRef?> = HashMap<String, TypeRef?>()
     // Only explicit local/parameter contracts may anchor a conditional callback witness.
     val writtenLocalTypes: HashMap<String, TypeRef?> = HashMap<String, TypeRef?>()
+    // Matching generic contracts of both branches, used only as targets of empty JDK factories.
+    var conditionalLocals: Map<String, TypeRef> = Map.of()
     var methodTypeParams: Set<String> = Set.of()
     // Formal SAM owners of arguments whose local Axolotl callee is unambiguous.
     val callbackTargets: IdentityHashMap<Expr, String> = IdentityHashMap<Expr, String>()
@@ -1990,9 +1992,11 @@ class Generator(
 
     private fn emitStatements(list: List<Stmt>) {
         val writtenBefore = HashMap<String, TypeRef?>(writtenLocalTypes)
+        val choicesBefore = conditionalLocals
         for (stmt in list) {
             statement(stmt)
         }
+        conditionalLocals = choicesBefore
         writtenLocalTypes.clear()
         writtenLocalTypes.putAll(writtenBefore)
     }
@@ -2039,6 +2043,14 @@ class Generator(
             return
         }
         val localType = declared ?: branchType ?: typeOf(init) ?: floatingType(comparedJavaType(whole))
+        if (localType == null && whole is Expr.Conditional) {
+            val agreed = agreedBranchType(whole)
+            if (agreed != null) {
+                val choices = HashMap<String, TypeRef>(conditionalLocals)
+                choices.put(local.name, agreed)
+                conditionalLocals = choices
+            }
+        }
         val stored = if (declared == null) null else nullableType(declared)
         val tried = if (whole is Expr.Attempt && throwsInHandler(whole)) declared ?: knownType(whole.body) else null
         if (tried != null && whole is Expr.Attempt) {
@@ -2087,7 +2099,40 @@ class Generator(
         if (elseType == null && thenType != null && !thenType.args.isEmpty() && withoutParens(c.otherwise) is Expr.Call) {
             return thenType
         }
+        if (thenType == null && elseType == null) {
+            return emptyBranch(c.then, c.otherwise) ?: emptyBranch(c.otherwise, c.then)
+        }
         return null
+    }
+
+    /** Java infers {@code List<?>} from {@code List.of()} alongside a prior conditional over {@code List<T>}. */
+    private fn emptyBranch(factory: Expr, source: Expr) -> TypeRef? {
+        val call = withoutParens(factory)
+        if (call !is Expr.Call || !call.args.isEmpty() || !call.typeArgs.isEmpty() ||
+                (call.name != "of" && !call.name.startsWith("empty"))) { return null }
+        val value = withoutParens(source)
+        val agreed = if (value is Expr.Conditional) agreedBranchType(value)
+            else if (value is Expr.Name && !elementTypes.containsKey(value.name)) conditionalLocals.get(value.name) else null
+        return if (agreed == null) null else factoryResultType(agreed, call, true)
+    }
+
+    private fn agreedBranchType(c: Expr.Conditional) -> TypeRef? {
+        val a = branchContract(withoutParens(c.then))
+        if (a == null || a.nullable || a.args.isEmpty() || hasWildcard(a)) { return null }
+        val b = branchContract(withoutParens(c.otherwise))
+        return if (b != null && javaType(a) == javaType(b)) a else null
+    }
+
+    private fn branchContract(value: Expr) -> TypeRef? {
+        if (value is Expr.Name) { return writtenLocalType(value) }
+        if (value !is Expr.Call || value.target != null || !currentSupertypes.isEmpty() ||
+                (file.imports |> anyMatch { i -> i.kind == Import.Kind.FN && i.simpleName() == value.name })) { return null }
+        val functions = functionsCalled(null, value.name, value.args.size(), currentMethods)
+        if (functions == null || functions.size() != 1) { return null }
+        val f = functions.getFirst()
+        val type = f.returnType
+        if (type == null || !f.typeParams.isEmpty() || (!currentMethods.contains(f) && !file.decls.contains(f))) { return null }
+        return factoryParameter(type, file.decls.contains(f))
     }
 
     private fn assignStatement(assign: Stmt.Assign) {
@@ -2689,7 +2734,13 @@ class Generator(
         }
         em.line(line, label + " -> {")
         em.indent()
+        // An arm emits its own statements and yield, so it needs the same scope as emitStatements.
+        val writtenBefore = HashMap<String, TypeRef?>(writtenLocalTypes)
+        val choicesBefore = conditionalLocals
         narrowed(narrowing, { -> emitArmBody(arm, form) })
+        conditionalLocals = choicesBefore
+        writtenLocalTypes.clear()
+        writtenLocalTypes.putAll(writtenBefore)
         em.dedent()
         em.line(if (arm.body.isEmpty()) line else arm.body.getLast().pos.line, "}")
     }
@@ -3248,7 +3299,7 @@ class Generator(
         // `m.get(k) ?: List.of()`: the fallback's type arguments come from the left side, which javac would not see.
         if (rightType == null && leftType != null && !leftType.args.isEmpty() && leftType.name != "*") {
             // A written result type may be wider: ArrayList<T>? ?: List.of() stored as List<T>.
-            val type = target ?: elvisFactoryType(leftType, right) ?: leftType
+            val type = target ?: factoryResultType(leftType, right, false) ?: leftType
             return "<" + boxedType(TypeRef(type.pos, type.name, type.args, false, type.annotations)) + ">"
         }
         if (rightType == null || !rightType.args.isEmpty() || leftType == null || rightType.name != leftType.name) {
@@ -3262,7 +3313,7 @@ class Generator(
     }
 
     /** The left value seen as the class an otherwise untyped generic factory returns. */
-    private fn elvisFactoryType(left: TypeRef, fallback: Expr) -> TypeRef? {
+    private fn factoryResultType(left: TypeRef, fallback: Expr, emptyOnly: Boolean) -> TypeRef? {
         val call = withoutParens(fallback)
         if (call !is Expr.Call || call.safe || call.spread) {
             return null
@@ -3318,6 +3369,13 @@ class Generator(
         val empty = call.name == "of" && call.args.isEmpty() &&
             (library.name == "java.util.List" || library.name == "java.util.Set" || library.name == "java.util.Map" ||
                 library.name == "java.util.stream.Stream")
+        if (emptyOnly && !empty) {
+            if (library.name == "java.util.stream.Stream" && call.name == "empty") {
+                return factorySupertype(left, library.name)
+            }
+            if (library.name != "java.util.Collections" ||
+                    !Set.of("emptyList", "emptySet", "emptyMap").contains(call.name)) { return null }
+        }
         val result = if (empty) library.name else options.classes.result(library.name, call.name, call.args.size())
         return if (result == null) null else factorySupertype(left, result)
     }
@@ -5602,8 +5660,8 @@ class Generator(
         if (target == null) { return null }
         val left = withoutParens(value.then)
         val right = withoutParens(value.otherwise)
-        val a = writtenCallbackType(left)
-        val b = writtenCallbackType(right)
+        val a = writtenLocalType(left)
+        val b = writtenLocalType(right)
         val known = if (a != null && b != null) {
             if (javaType(a) == javaType(b)) a else null
         } else if (left is Expr.Lambda) b else if (right is Expr.Lambda) a else null
@@ -5619,7 +5677,7 @@ class Generator(
             options.classes.functionalInterface(library.name)) known else null
     }
 
-    private fn writtenCallbackType(value: Expr) -> TypeRef? =
+    private fn writtenLocalType(value: Expr) -> TypeRef? =
         if (value is Expr.Name && !elementTypes.containsKey(value.name)) writtenLocalTypes.get(value.name) else null
 
     private fn hasWildcard(type: TypeRef) -> Boolean =

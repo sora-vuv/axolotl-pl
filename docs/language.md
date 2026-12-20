@@ -824,6 +824,25 @@ After `if`, a value whose type was tested is narrowed as in a statement.
 fn sign(n: Int) -> String = if (n < 0) "negative" else if (n == 0) "zero" else "positive"
 ```
 
+When both branches have the same written collection type, a second choice
+between that value and an empty collection keeps the element type.
+
+```axl
+fn visible(show: Boolean, open: Boolean, pending: List<String>, done: List<String>) -> List<String> {
+    val tasks = if (open) pending else done
+    val chosen = if (show) tasks else List.of()
+    return chosen
+}
+```
+
+The first choice can also appear directly in the second one. The compiler
+looks for matching types on parameters, explicitly typed locals or calls
+to unambiguous, non-generic functions in the same file. The empty branch
+can use `List.of()`, `Set.of()`, `Map.of()`, `Stream.of()`, `Stream.empty()`
+or the corresponding `Collections.emptyList()`, `emptySet()` or `emptyMap()`.
+For different element types or more complex expressions, write the type
+of `chosen` explicitly.
+
 `throw e` stands as a statement, as a branch of an `if` value (`if (n < 0) throw IllegalArgumentException() else n`)
 or of a `when` value (`else -> throw IllegalStateException("x")`), or as the fallback of `?:`: `val user = users.get(id) ?: throw NotFound(id)` gives a `User` that is not null.
 
