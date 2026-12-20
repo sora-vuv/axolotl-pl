@@ -8,7 +8,7 @@ Axolotl — язык для JVM с проверкой `null` при компил
 
 [![Запись работы Axolotl в IntelliJ IDEA, 1 минута 56 секунд](demo/Axolotl-IDEA.webp)](demo/Axolotl-IDEA.mp4)
 
-[Скачать MP4 · 1:56](https://raw.githubusercontent.com/sora-vuv/axolotl-pl/main/demo/Axolotl-IDEA.mp4) · [Исходный код](samples/showcase/src/app/Main.axl) · [Запустить пример](samples/showcase/README.md)
+[Скачать MP4 · 1:56](https://raw.githubusercontent.com/sora-vuv/axolotl-pl/main/demo/Axolotl-IDEA.mp4) · [Исходный код](samples/showcase/src/app/Main.axl) · [Повторить в IDEA](#как-повторить-демонстрацию-в-intellij-idea) · [Запустить пример](samples/showcase/README.md)
 
 | Время | Что происходит |
 |---|---|
@@ -82,6 +82,117 @@ cd axl-maven-plugin
 В PowerShell используйте `.\gradlew.bat` и `.\mvnw.cmd` вместо `./gradlew` и `./mvnw`.
 Готовый пример настройки есть в [pom.xml](samples/maven-app/pom.xml). Для создания
 проекта из архетипа [установите архетип отдельно](docs/install.md#maven).
+
+## Как повторить демонстрацию в IntelliJ IDEA
+
+В видео используется IntelliJ IDEA Community 2024.2.6 с JDK 21. Плагин поддерживает
+Community и Ultimate начиная с 2024.2. Сначала клонируйте репозиторий, как описано
+в разделе [«Быстрый запуск»](#быстрый-запуск).
+
+### Сборка и установка плагина
+
+Из корня `axolotl-pl` соберите ZIP плагина и утилиту командной строки Axolotl.
+При первой сборке Gradle скачает платформу IntelliJ. Устанавливать Maven или
+публиковать библиотеки локально для этого примера не требуется.
+
+**Linux и macOS**
+
+```sh
+./gradlew :axl-intellij:buildPlugin :axl-cli:installDist
+```
+
+**Windows PowerShell**
+
+```powershell
+.\gradlew.bat :axl-intellij:buildPlugin :axl-cli:installDist
+```
+
+1. В IDEA откройте **Settings → Plugins → ⚙ → Install Plugin from Disk…**.
+2. Выберите `axl-intellij/build/distributions/axl-intellij-0.4.0.zip` без распаковки.
+   Перезапустите IDEA, если она предложит это сделать.
+3. Проверьте, что в **Plugins → Installed** включён **Axolotl**.
+4. Через **File → Open** откройте каталог `samples/showcase` как отдельный проект.
+   В **File → Project Structure → Project** выберите **SDK → JDK 21**.
+   Если список **Modules** пуст, через **+ → Import Module** выберите каталог
+   `samples/showcase` и создайте модуль из существующих исходников.
+   В **Modules → Sources** отметьте `src` как **Sources**.
+5. Откройте [src/app/Main.axl](samples/showcase/src/app/Main.axl). После индексации
+   проверьте подсветку и значок запуска рядом с `fn main()`.
+
+<details>
+<summary><strong>Повторить все шаги видео от ошибки AXL102 до кнопки Run</strong></summary>
+
+Во встроенном терминале IDEA из каталога `samples/showcase` добавьте CLI в путь
+текущей сессии. Для команд `java` и `javap` в `PATH` нужен также каталог `bin` JDK 21.
+
+```sh
+# Linux и macOS
+export PATH="$PWD/../../axl-cli/build/install/axl/bin:$PATH"
+```
+
+```powershell
+# Windows PowerShell
+$env:Path = "$PWD\..\..\axl-cli\build\install\axl\bin;$env:Path"
+```
+
+**00:17 · Проверка null.** В ветке `is Missing` временно замените
+`input.label()?.trim() ?: "missing"` на `input.label().trim()`. Сохраните файл
+и выполните `axl --no-daemon check src`. Ожидается ошибка `AXL102` на строке 11.
+Верните исходное выражение и сохраните файл.
+
+**00:50 · Запуск и байткод.** Теперь проверка проходит без вывода. Сравните
+три строки результата с разделом «Быстрый запуск». После сборки откройте `generated/app/Main.java`
+и найдите в выводе `javap` имя исходного файла `Main.axl` и метод `parse`.
+
+```sh
+axl --no-daemon check src
+axl --no-daemon run src/app/Main.axl
+axl --no-daemon build src -s generated -d out
+javap -classpath out app.Main
+```
+
+**01:13 · Вызов из Java.** Создайте файл `samples/showcase/Caller.java` рядом
+с каталогом `src`. Передайте строку `"7"` и проверьте результат `Ok[value=14]`.
+
+```java
+import app.Main;
+
+class Caller {
+    public static void main(String[] args) {
+        System.out.println(Main.parse("7", Main.Mode.DOUBLE));
+    }
+}
+```
+
+```sh
+# Linux и macOS
+java -cp 'out:../../axl-cli/build/install/axl/lib/*' Caller.java
+```
+
+```powershell
+# Windows PowerShell
+java -cp 'out;../../axl-cli/build/install/axl/lib/*' Caller.java
+```
+
+**01:25 · Самосборка.** Посмотрите [код анализатора](axl-compiler/src/main/axl/org/axl/compiler/check/Checker.axl).
+В отдельном терминале из **корня репозитория** выполните
+`./gradlew :axl-cli:verifyBootstrap :axl-cli:compileCompilerSources`
+(в PowerShell замените `./gradlew` на `.\gradlew.bat`). Ожидается `BUILD SUCCESSFUL`.
+
+**01:44 · Run в IDEA.** В примере нет проекта Gradle или Maven. IDEA запускает
+классы, которые выше создала команда `axl build`.
+
+1. В **File → Project Structure → Modules → Paths** выберите **Use module compile output path**.
+   В **Output path** укажите каталог `samples/showcase/out` с файлом `app/Main.class`.
+2. В **Dependencies → + → JARs or Directories** добавьте из
+   `axl-cli/build/install/axl/lib` файлы `axl-runtime-0.4.0.jar` и `jspecify-1.0.1.jar`.
+   Нажмите **Apply → OK**.
+3. Нажмите ▶ рядом с `fn main()` в `Main.axl` и выберите **Run**. В окне **Run**
+   должны появиться те же три строки, а код завершения должен быть 0.
+   После изменения исходника повторите `axl --no-daemon build src -s generated -d out`
+   перед следующим запуском.
+
+</details>
 
 ## Как устроен пример
 
