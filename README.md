@@ -1,95 +1,86 @@
 # Axolotl
 
-Axolotl is a small JVM language that translates to readable Java 21. It adds null safety checked at
-compile time (`T?`, `?.`, `?:`, `!!`) and errors as values (`Result`, `attempt`, `try`), and
-otherwise uses Java's types, libraries and tools.
+Axolotl — язык для JVM с проверкой `null` при компиляции и обработкой ошибок через `Result`.
+Компилятор переводит файлы `.axl` в читаемый код Java 21. В одном модуле можно вызывать Java
+из Axolotl и функции Axolotl из Java.
 
 ## Демонстрация в IntelliJ IDEA
 
 [![Запись работы Axolotl в IntelliJ IDEA, 1 минута 56 секунд](demo/Axolotl-IDEA.webp)](demo/Axolotl-IDEA.mp4)
 
-[Открыть MP4 в исходном качестве](https://raw.githubusercontent.com/sora-vuv/axolotl-pl/main/demo/Axolotl-IDEA.mp4) · [Пример программы](samples/showcase/src/app/Main.axl) · [Повторить запуск](samples/showcase/README.md)
+[Скачать MP4 · 1:56](https://raw.githubusercontent.com/sora-vuv/axolotl-pl/main/demo/Axolotl-IDEA.mp4) · [Исходный код](samples/showcase/src/app/Main.axl) · [Запустить пример](samples/showcase/README.md)
 
-В записи показаны проверка nullable-типов, исправление ошибки AXL102, обработка ошибок через Result,
-сборка для JVM, вызов из Java и проверка самосборки компилятора.
-Анимация выше повторяет запись целиком с пониженной частотой кадров. В MP4 можно перематывать видео.
-Если браузер предлагает скачать файл, откройте его в видеоплеере.
+| Время | Что происходит |
+|---|---|
+| 00:04 | `when` и `is` уточняют тип входных данных в каждой ветке. |
+| 00:17 | Компилятор указывает на небезопасный вызов `trim()`. Исправляем ошибку `AXL102` с помощью `?.` и `?:`. |
+| 00:50 | Запускаем программу для трёх входных значений и проверяем полученный класс через `javap`. |
+| 01:13 | Вызываем функцию из Java, проверяем самосборку компилятора и запускаем программу в IDEA. |
 
-## Example
+## Быстрый запуск
 
-```axl
-package app
+Установите JDK 21 и откройте терминал в корне репозитория. Gradle Wrapper при первом запуске загрузит зависимости.
 
-fn parse(s: String) -> Result<Int, String> =
-    attempt Integer.parseInt(s) else e -> "not a number: " + s
-
-fn doubled(s: String) -> Result<Int, String> {
-    val n = try parse(s)
-    return Ok(n * 2)
-}
-
-fn main() {
-    val name: String? = System.getProperty("user.name")
-    println("Hello, " + (name?.trim() ?: "stranger"))
-    println(doubled("21"))
-}
-```
-
-Every `.axl` file becomes one Java class; Java code in the same module calls it directly and the
-other way round. Errors, stack traces and breakpoints point to `.axl` lines.
-
-## Installing
-
-For this submission, [build from source](#building) with JDK 21. See [installation](docs/install.md) for Gradle, Maven and editor setup.
-
-## Documentation
-
-The documentation lives in [`docs`](docs/index.md) and is built with MkDocs
-(`pip install mkdocs && mkdocs serve`). Start with [getting started](docs/getting-started.md).
-
-## Building
-
-Use a full JDK 21. To try [the showcase](samples/showcase/README.md) from the repository root
-without installing any plugins or writing to the local Maven repository, run:
+**Linux и macOS**
 
 ```sh
 ./gradlew :axl-cli:installDist
 ./axl-cli/build/install/axl/bin/axl --no-daemon run samples/showcase/src/app/Main.axl
 ```
 
-On Windows use `.\gradlew.bat` and `.\axl-cli\build\install\axl\bin\axl.bat` in PowerShell.
-The program prints one success and two errors as values, then exits successfully.
+**Windows PowerShell**
 
-The [self-hosting check](docs/self-hosting.md) regenerates Java from the Axolotl parts of the
-compiler and compares it with the checked-in bootstrap. Java and ANTLR remain part of the build.
+```powershell
+.\gradlew.bat :axl-cli:installDist
+.\axl-cli\build\install\axl\bin\axl.bat --no-daemon run samples/showcase/src/app/Main.axl
+```
 
-`./gradlew check` tests the compiler, CLI, editor integrations and build plugins, including the Maven plugin
-(through the Maven wrapper) and the Gradle plugin functional tests. `./gradlew publishToMavenLocal`
-installs the runtime, the compiler and the Gradle plugin into `~/.m2/repository`; the Maven plugin
-and the archetype are Maven projects, installed with `./mvnw install` as
-[installation](docs/install.md#maven) shows. `./gradlew check` also builds the library ports of the corpus and runs their tests; `./gradlew corpus` adds the
-applications (about 12 minutes; the first run downloads the frameworks).
+Программа удваивает число из строки `"21"`. Для строки `"oops"` и отсутствующего значения
+она возвращает две разные ошибки и завершается с кодом 0.
 
-| Directory | Contents |
-|-----------|----------|
-| `axl-runtime` | `Result`, `Ok`, `Err`, `Nulls`: the only runtime dependency. |
-| `axl-compiler` | Parser, checks and Java generator. |
-| `axl-compiler-javac` | Compilation with javac, Error Prone and NullAway; the `AxlDiagnostics` javac plugin. |
-| `axl-smap` | Makes classes report `.axl` files and lines; JSR-45 SMAPs for debuggers and stack trace retracing. |
-| `axl-cli` | The `axl` command. |
-| `axl-gradle-plugin` | Gradle plugin `org.axl.lang`. |
-| `axl-maven-plugin` | Maven plugin and the `axl-archetype-quickstart` archetype. |
-| `axl-lsp`, `editors/vscode` | Language server and VS Code extension. |
-| `axl-intellij` | IntelliJ IDEA plugin. |
-| `tests/conformance` | Translation cases with expected Java, errors and output. |
-| `samples` | Gradle and Maven example projects. |
-| `corpus` | Ports of Java libraries and applications written in Axolotl, kept as a regression corpus ([corpus/README.md](corpus/README.md)). |
+```text
+Ok[value=42]
+Err[error=invalid: oops]
+Err[error=missing]
+```
 
-## License
+## Как устроен пример
 
-Axolotl is licensed under the [Apache License, Version 2.0](LICENSE), like Kotlin.
+```axl
+class Reader(val mode: Mode) {
+    fn read(input: Input) -> Result<Int, String> = when (input) {
+        is Text -> parse(input.raw(), mode)
+        is Missing -> Err(input.label()?.trim() ?: "missing")
+    }
+}
+```
 
-## Credits
+В ветке `is Text` компилятор разрешает вызвать `raw()` без явного приведения типа.
+В ветке `is Missing` метод `label()` возвращает `String?`. Если метка равна `null`,
+оператор `?.` пропускает вызов `trim()`, а `?:` подставляет строку `"missing"`.
 
-Axolotl was developed by Anton Kochergin (also credited as succubus-uwu) and the Axolotl contributors.
-See the [development audits](docs/audits.md), [NOTICE](NOTICE) and [LICENSE](LICENSE).
+## Документация
+
+| Задача | Материалы |
+|---|---|
+| Изучить синтаксис | [Обзор](docs/tour.md) · [Справочник языка](docs/language.md) · [Проверки null](docs/null-safety.md) |
+| Создать проект | [Первые шаги](docs/getting-started.md) · [Установка](docs/install.md) · [Gradle](docs/gradle.md) · [Maven](docs/maven.md) |
+| Настроить редактор | [IntelliJ IDEA](docs/intellij.md) · [VS Code](editors/vscode/README.md) · [Языковой сервер](docs/lsp.md) |
+| Разобраться в компиляторе | [Генерация Java](docs/expansion.md) · [Самосборка](docs/self-hosting.md) · [Архитектурные решения](docs/decisions.md) |
+
+[Полная документация](docs/index.md) написана на английском. Для локального просмотра установите
+MkDocs командой `pip install mkdocs` и запустите `mkdocs serve` из корня репозитория.
+
+## Проверка сборки
+
+| Команда | Что проверяет |
+|---|---|
+| `./gradlew check` | Компилятор, CLI, интеграции редакторов, плагины Gradle и Maven и [порты библиотек](corpus/README.md). |
+| `./gradlew corpus` | Порты библиотек и приложения, использующие JVM-фреймворки. |
+| `./gradlew :axl-cli:verifyBootstrap :axl-cli:compileCompilerSources` | Совпадение сгенерированной Java с сохранённым снимком и сборку ядра из исходников Axolotl и Java. |
+
+## Авторы и лицензия
+
+Автор проекта — Anton Kochergin (также указан как succubus-uwu). Вклад участников отражён
+в истории Git и [журнале проверок](docs/audits.md). Проект распространяется по лицензии
+[Apache 2.0](LICENSE). Сведения о сторонних компонентах приведены в [NOTICE](NOTICE).

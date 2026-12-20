@@ -17,34 +17,38 @@ markdown_extensions:
   - fenced_code
 nav:
   - Home: index.md
-  - Getting started: getting-started.md
-  - A tour of Axolotl: tour.md
-  - Recipes: recipes.md
-  - Coming from Kotlin: kotlin.md
-  - Installation: install.md
-  - The language: language.md
-  - Frameworks: frameworks.md
-  - Publishing a library: library.md
-  - Null-safety reference: null-safety.md
-  - Expansion rules: expansion.md
-  - Migrating from Java: migration.md
-  - Upgrading to 0.4: upgrading.md
-  - Leaving Axolotl: leaving.md
-  - FAQ: faq.md
-  - Stability: stability.md
-  - Reference:
+  - Start here:
+      - Getting started: getting-started.md
+      - Installation: install.md
+      - A tour of Axolotl: tour.md
+      - Recipes: recipes.md
+      - FAQ: faq.md
+  - Language:
+      - Language reference: language.md
+      - Null safety: null-safety.md
+      - Expansion rules: expansion.md
+      - Error codes: errors.md
+      - Coming from Kotlin: kotlin.md
+  - Builds and tools:
       - Gradle plugin: gradle.md
       - Maven plugin: maven.md
-      - Language server: lsp.md
+      - Frameworks: frameworks.md
+      - Publishing a library: library.md
       - IntelliJ IDEA plugin: intellij.md
+      - Language server: lsp.md
       - Debugging and stack traces: debugging.md
-      - Error codes: errors.md
       - Formatter: fmt.md
       - Fixing code: fix.md
+  - Migration and compatibility:
+      - Migrating from Java: migration.md
+      - Upgrading to 0.4: upgrading.md
+      - Stability: stability.md
+      - Leaving Axolotl: leaving.md
+  - Compiler and development:
+      - The compiler in Axolotl: self-hosting.md
+      - Decisions: decisions.md
       - Line map format: axlmap.md
       - Performance: perf.md
-      - Decisions: decisions.md
+      - IntelliJ debugger check: intellij-debug-check.md
       - Development audits: audits.md
       - Versions and releases: releasing.md
-      - The compiler in Axolotl: self-hosting.md
-      - IntelliJ debugger check: intellij-debug-check.md

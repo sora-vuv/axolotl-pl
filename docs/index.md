@@ -1,8 +1,15 @@
 # Axolotl
 
-Axolotl is a small language for the JVM that translates to readable Java 21. It keeps Java's types,
-libraries and tools and adds two things Java lacks: null safety checked at compile time and errors
-as values with `Result`.
+Axolotl compiles to Java 21. It checks nullable types at compile time and represents
+recoverable errors with `Result`. You can call Java libraries from Axolotl and use the
+generated classes from Java in the same module.
+
+[Build your first project](getting-started.md) · [Explore the syntax](tour.md) · [Look up an error](errors.md)
+
+## Reading a port number
+
+This example reads a file using the Java standard library. It distinguishes a file that
+cannot be read from a file that contains an invalid integer.
 
 ```axl
 package app
@@ -23,28 +30,32 @@ fn main() {
 }
 ```
 
-Every `.axl` file becomes one Java class that you can read, debug and call from Java. There is no
-runtime magic: the translation of every construct is listed in [the expansion table](expansion.md),
-and the only library is `axl-runtime`, a few small classes with no dependencies besides JSpecify.
-
-## What you get
-
-- `T?` and `T`, checked by NullAway in JSpecify mode; `?.`, `?:` and `!!`.
-- `Result<T, E>`, `attempt` to turn exceptions into errors and `try` to pass errors up.
-- Pipes over collections: `names |> filter { !it.isBlank() } |> map { it.trim() }`.
-- Java interop in both directions in the same module, without wrappers.
-- Errors, stack traces and breakpoints at `.axl` lines, in the build, in tests and in the IDE.
-- A Gradle plugin, a Maven plugin, a command-line compiler, a language server with a VS Code
-  extension and an IntelliJ IDEA plugin.
+The first `attempt` converts an exception from `Files.readString` into an error value.
+If reading fails, `try` returns that error from `readPort` immediately. Otherwise, the
+second `attempt` parses the trimmed text. A file containing `8080` yields `Ok[value=8080]`.
 
 ## Where to go next
 
-- [Getting started](getting-started.md) builds a first project in ten minutes.
-- [Installation](install.md) covers Gradle, Maven, the command line and the editors.
-- [A tour of Axolotl](tour.md) shows the language in ten short examples.
-- [The language](language.md) describes every construct.
-- [Frameworks](frameworks.md) covers Spring, Micronaut, JPA, Jackson and the test libraries.
-- [Migrating from Java](migration.md) and [leaving Axolotl](leaving.md) explain how to move code in
-  and out.
-- [FAQ](faq.md) answers common questions, most of them about NullAway.
-- [Stability](stability.md) says what is stable before 1.0 and how changes are announced.
+| Goal | Guides |
+|---|---|
+| Write a program | [Recipes](recipes.md), [language reference](language.md), [null safety](null-safety.md) |
+| Set up a build | [Installation](install.md), [Gradle](gradle.md), [Maven](maven.md), [frameworks](frameworks.md) |
+| Work in an editor | [IntelliJ IDEA](intellij.md), [language server](lsp.md), [debugging](debugging.md) |
+| Move an existing project | [From Java](migration.md), [from Kotlin](kotlin.md), [back to Java](leaving.md) |
+| Understand compatibility | [Stability](stability.md), [upgrade guide](upgrading.md), [FAQ](faq.md) |
+
+## Repository map
+
+| Directory | Responsibility |
+|---|---|
+| `axl-compiler` | Parses Axolotl, checks the syntax tree and [generates Java](expansion.md). The [bootstrap](self-hosting.md) lets you build the compiler from a fresh checkout. |
+| `axl-compiler-javac` | Compiles Java with javac, Error Prone and NullAway. |
+| `axl-smap` | Maps stack traces and debugger locations back to Axolotl source lines. |
+| `axl-runtime` | Provides `Result`, `Ok`, `Err` and `Nulls`. |
+| `axl-cli` | Implements the `axl` command. |
+| `axl-gradle-plugin`, `axl-maven-plugin` | Integrate the compiler into Gradle and Maven builds. |
+| `axl-lsp`, `editors/vscode`, `axl-intellij` | Provide the language server and editor plugins. |
+| `samples`, `tests/conformance`, `corpus` | Contain example projects, language test cases and regression tests using libraries and applications. |
+
+For design rationale, see [compiler decisions](decisions.md). For the evidence behind
+specific fixes and language restrictions, see the [development audits](audits.md).
