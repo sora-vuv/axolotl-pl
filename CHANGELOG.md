@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## 0.4.0 (2026-12-20)
 
+- The compiler and language server keep javac plugin discovery off the application classpath during type analysis. On Windows, a dependency JAR could otherwise remain locked after analysis and prevent the next build from replacing it.
+
 - [Argument labels](docs/upgrading.md#constructor-arguments) can now give AXL001 when they match a different overload from the one selected by Java. A call could previously put a subtotal and its tax in the wrong fields without a warning.
 
 - [Null checks for JDK factories](docs/null-safety.md#jdk-methods-that-throw-on-null) now catch nullable inputs to `Optional::of` and immutable collection factories in callbacks. When the mapper returns null, `Optional.map` allows a non-null fallback such as `.orElse("anonymous")`. Custom `ofNullable` methods can still store null.

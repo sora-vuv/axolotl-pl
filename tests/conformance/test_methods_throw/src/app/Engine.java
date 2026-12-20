@@ -26,7 +26,11 @@ public final class Engine {
                 invoke(methods, instance, org.junit.jupiter.api.AfterEach.class);
                 System.out.println(test.getName() + " passed");
             } catch (InvocationTargetException e) {
-                System.out.println(test.getName() + " failed: " + e.getCause());
+                Throwable cause = e.getCause();
+                // The JDK reports a missing file with the host file separator.
+                String failure = cause instanceof java.nio.file.NoSuchFileException
+                        ? cause.toString().replace(java.io.File.separatorChar, '/') : cause.toString();
+                System.out.println(test.getName() + " failed: " + failure);
             }
         }
     }

@@ -154,7 +154,7 @@ final class JavaModel {
         }
         List<Path> classpath = new ArrayList<>(RuntimeClasspath.entries());
         classpath.addAll(module.classpath());
-        List<String> options = new ArrayList<>(List.of("-proc:none", "-classpath",
+        List<String> options = new ArrayList<>(List.of("-proc:none", "-processorpath", "", "-classpath",
                 classpath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator))));
         options.addAll(module.javaSourcepathOptions());
         JavacTaskImpl task = (JavacTaskImpl) compiler.getTask(null, files, ignored, options, null, sources);

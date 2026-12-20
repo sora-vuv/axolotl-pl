@@ -11,8 +11,11 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
@@ -52,6 +55,7 @@ class QuarkusDevModeFunctionalTest {
                 }
                 rootProject.name = "greeter"
                 """.formatted(repo, repo));
+        String marker = "-Daxl.devTestId=" + UUID.randomUUID();
         write("build.gradle.kts", """
                 plugins {
                     java
@@ -70,9 +74,10 @@ class QuarkusDevModeFunctionalTest {
                 }
 
                 tasks.named<io.quarkus.gradle.tasks.QuarkusDev>("quarkusDev") {
+                    jvmArguments.add("%s")
                     jvmArguments.add("-Xmx384m")
                 }
-                """.formatted(QUARKUS, AXL, QUARKUS, AXL));
+                """.formatted(QUARKUS, AXL, QUARKUS, AXL, marker));
         write("gradle.properties", "org.gradle.jvmargs=-Xmx768m -Daxl.quarkusDevTest=true\n");
         write("src/main/resources/application.properties", """
                 quarkus.http.port=%d
@@ -109,15 +114,38 @@ class QuarkusDevModeFunctionalTest {
                 .withArguments("quarkusDev", "--stacktrace", "-Dquarkus.console.enabled=false");
         CompletableFuture<BuildResult> build = CompletableFuture.supplyAsync(runner::run);
         try {
-            assertEquals("plain at app.Hello.hello(Hello.axl:10)", answer(port, "plain", Duration.ofMinutes(6)));
+            assertEquals("plain at app.Hello.hello(Hello.axl:10)", answer(build, port, "plain", Duration.ofMinutes(6)));
             write("src/main/axl/app/Hello.axl", hello.replace("@Path", "// Two more lines\n\n@Path")
                     .replace("\"plain at \"", "shout(Legacy.name()) + \" at \""));
-            assertEquals("LEGACY at app.Hello.hello(Hello.axl:12)", answer(port, "LEGACY", Duration.ofMinutes(1)));
+            assertEquals("LEGACY at app.Hello.hello(Hello.axl:12)", answer(build, port, "LEGACY", Duration.ofMinutes(1)));
         } finally {
-            // Ends quarkusDev, whose dev mode JVM is the one process with the project in its command line.
-            ProcessHandle.allProcesses().filter(p -> p.info().commandLine().orElse("").contains(project.toString()))
-                    .forEach(ProcessHandle::destroy);
-            build.get(2, TimeUnit.MINUTES);
+            boolean stopped = !build.isDone() && stopDevMode(marker);
+            try {
+                build.get(2, TimeUnit.MINUTES);
+            } catch (TimeoutException timeout) {
+                throw new AssertionError("quarkusDev did not finish, JVM termination requested: " + stopped, timeout);
+            }
+        }
+    }
+
+    private static boolean stopDevMode(String marker) throws IOException, InterruptedException {
+        // Windows ProcessHandle.Info has no command line. jps can read the dev JVM's unique
+        // property even when TestKit launched it through a separate Gradle daemon.
+        String tool = java.io.File.separatorChar == '\\' ? "jps.exe" : "jps";
+        Path jps = Path.of(System.getProperty("java.home"), "bin", tool);
+        Process probe = new ProcessBuilder(jps.toString(), "-v").start();
+        // Read the pipe while jps runs. Keep unrelated JVM arguments out of files and logs.
+        probe.onExit().orTimeout(30, TimeUnit.SECONDS).exceptionally(error -> probe.destroyForcibly());
+        try (var lines = probe.inputReader()) {
+            boolean stopped = false;
+            for (String line; (line = lines.readLine()) != null;) {
+                String[] fields = line.split("\\s+");
+                if (Arrays.asList(fields).contains(marker)) {
+                    stopped |= ProcessHandle.of(Long.parseLong(fields[0])).map(ProcessHandle::destroy).orElse(false);
+                }
+            }
+            assertEquals(0, probe.waitFor(), "jps failed");
+            return stopped;
         }
     }
 
@@ -128,12 +156,18 @@ class QuarkusDevModeFunctionalTest {
     }
 
     /** Asks until the answer contains the text, since each request lets dev mode look for changes. */
-    private static String answer(int port, String text, Duration timeout) throws Exception {
+    private static String answer(CompletableFuture<BuildResult> build, int port, String text, Duration timeout)
+            throws Exception {
         HttpClient client = HttpClient.newHttpClient();
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/hello")).build();
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/hello"))
+                .timeout(timeout).build();
         long end = System.nanoTime() + timeout.toNanos();
         String last = "";
         while (System.nanoTime() < end) {
+            if (build.isDone()) {
+                build.get();
+                throw new AssertionError("quarkusDev exited before answering " + text + ", last reply: " + last);
+            }
             try {
                 last = client.send(request, HttpResponse.BodyHandlers.ofString()).body();
                 if (last.contains(text)) {

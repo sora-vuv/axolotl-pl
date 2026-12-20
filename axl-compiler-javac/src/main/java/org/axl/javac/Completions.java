@@ -102,7 +102,7 @@ final class Completions {
             List<Path> entries = new ArrayList<>(RuntimeClasspath.entries());
             entries.addAll(classpath);
             // The bodies are checked for what they throw also where another file has errors.
-            List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none", "--should-stop=ifError=FLOW",
+            List<String> options = new ArrayList<>(List.of("-proc:none", "-processorpath", "", "-implicit:none", "--should-stop=ifError=FLOW",
                     "-classpath", join(entries)));
             options.addAll(List.of("-sourcepath", join(sourcepath)));
             if (labels) {

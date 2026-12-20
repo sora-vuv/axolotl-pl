@@ -66,7 +66,8 @@ class ClassfileTypesTest {
         Files.writeString(stub, "class Stub {}\n");
         try (var manager = compiler.getStandardFileManager(null, null, null)) {
             JavacTask task = (JavacTask) compiler.getTask(null, manager, null,
-                    List.of("--release", "21", "-proc:none", "-classpath", library + java.io.File.pathSeparator + classpath),
+                    List.of("--release", "21", "-proc:none", "-processorpath", "",
+                            "-classpath", library + java.io.File.pathSeparator + classpath),
                     null, manager.getJavaFileObjects(stub));
             task.parse();
             task.analyze();
@@ -190,7 +191,8 @@ class ClassfileTypesTest {
         Files.writeString(stub, "class Stub {}\n");
         try (var manager = compiler.getStandardFileManager(null, null, null)) {
             JavacTask task = (JavacTask) compiler.getTask(null, manager, null,
-                    List.of("--release", "21", "-proc:none", "-classpath", library + java.io.File.pathSeparator + cp),
+                    List.of("--release", "21", "-proc:none", "-processorpath", "",
+                            "-classpath", library + java.io.File.pathSeparator + cp),
                     null, manager.getJavaFileObjects(stub));
             task.parse(); task.analyze();
             var elements = task.getElements();

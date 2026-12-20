@@ -88,7 +88,7 @@ public final class JavacTypes implements JavaTypes {
     private Map<String, String> localTypes(JavaCompiler compiler, StandardJavaFileManager files,
                                            DiagnosticCollector<JavaFileObject> errors, String qualifiedClassName,
                                            String javaSource) {
-        List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none", "-XDaddTypeAnnotationsToSymbol=true",
+        List<String> options = new ArrayList<>(List.of("-proc:none", "-processorpath", "", "-implicit:none", "-XDaddTypeAnnotationsToSymbol=true",
                 "-classpath", join(classpath)));
         if (!sourcepath.isEmpty()) {
             options.addAll(List.of("-sourcepath", join(sourcepath)));

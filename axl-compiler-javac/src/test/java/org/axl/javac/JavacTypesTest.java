@@ -3,10 +3,15 @@ package org.axl.javac;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import org.axl.compiler.JavaTypes;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class JavacTypesTest {
 
@@ -28,6 +33,19 @@ class JavacTypesTest {
                 }
             }
             """;
+
+    @Test
+    void analysisDoesNotLoadPluginsFromDependencies(@TempDir Path tmp) throws Exception {
+        Path dependency = tmp.resolve("library.jar");
+        try (var jar = new JarOutputStream(Files.newOutputStream(dependency))) {
+            jar.putNextEntry(new JarEntry("META-INF/services/com.sun.source.util.Plugin"));
+            jar.write("example.AbsentPlugin".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jar.closeEntry();
+        }
+        var types = new JavacTypes(List.of(dependency), List.of()).localTypes("p.Probe", SOURCE);
+        assertEquals("int", types.get("count"), types.toString());
+        Files.delete(dependency);
+    }
 
     @Test
     void distinguishesCurrencyByLocaleFromCurrencyByCode() {

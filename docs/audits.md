@@ -7335,3 +7335,47 @@ the release patch, version alignment, upgrade instructions
 and test evidence and approved the local release. The full
 check completed successfully after that review. The strict
 documentation build passed.
+
+## Round 209: releasing dependency JARs and stopping Quarkus on Windows
+
+The Windows check for the 0.4.0 draft reported 49 failures in
+the javac module, a workspace teardown error and a timeout
+waiting for Quarkus. We stopped the run after 69 minutes.
+Earlier Windows jobs had reached the six-hour limit.
+A focused run at the original sources reproduced five
+failures, including a locked library JAR and a backslash
+in the file name of a NoSuchFileException.
+
+With JDK 21 on Linux, parsing and analyzing a stub against
+a JAR left one descriptor for the JAR open after closing
+the file manager. The compiler discovers plugins even
+with `-proc:none`. An explicit empty processor path on
+analysis tasks released the last descriptor. A regression
+test supplies a dependency with a missing plugin provider.
+The probe now infers the local type without loading that
+provider. Normal compilation still has its processor path.
+
+The small JUnit engine in the conformance fixture now prints
+the missing path with portable separators. The Quarkus test
+marks its dev JVM with a random property and uses the JDK's
+`jps` to find it. Windows did not supply the command line to
+ProcessHandle. Running the test on Windows confirmed that
+the original and edited responses both arrived and the
+build terminated.
+
+The focused Windows run 50665014494 passed 20 tests. On
+Linux, 15 selected tests passed, as did the four type probe
+tests and bootstrap verification. We then changed the
+Quarkus test to read the process list through a pipe, report
+an unsuccessful stop and detect an early build exit. The
+updated reload and termination test passed locally. A
+separate attempt with an unconfigured TestKit home could
+not resolve the Quarkus plugin. The successful run used
+the same repository settings as the full build.
+
+Claude Code was unavailable. Direct Astra review approved
+the Windows trial and suggested reporting a failed request
+to stop the test JVM.
+Astra approved the revised implementation. The strict
+documentation build passed. The full Windows run for the
+final test harness follows this commit.

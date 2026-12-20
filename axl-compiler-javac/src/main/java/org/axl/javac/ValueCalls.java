@@ -89,7 +89,7 @@ final class ValueCalls {
                 sources.add(source(result.unit()));
             }
             var task = (JavacTask) compiler.getTask(null, files, diagnostics,
-                    List.of("--release", "21", "-proc:none", "-implicit:none"), null, sources);
+                    List.of("--release", "21", "-proc:none", "-processorpath", "", "-implicit:none"), null, sources);
             return LargeStack.call(() -> {
                 try {
                     Iterable<? extends CompilationUnitTree> units = task.parse();

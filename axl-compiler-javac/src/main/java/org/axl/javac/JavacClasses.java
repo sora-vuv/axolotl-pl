@@ -910,7 +910,10 @@ public final class JavacClasses implements JavaClasses, AutoCloseable {
     private void open() {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         files = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
-        List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none", "-Xlint:none", "-classpath", join(classpath)));
+        // Even with -proc:none, javac discovers plugins on the classpath unless given a processor path.
+        // Analysis stops before generation, so that plugin loader can keep library jars locked on Windows.
+        List<String> options = new ArrayList<>(List.of("-proc:none", "-processorpath", "",
+                "-implicit:none", "-Xlint:none", "-classpath", join(classpath)));
         if (!sourcepath.isEmpty()) {
             options.addAll(List.of("-sourcepath", join(sourcepath)));
         }
