@@ -91,4 +91,5 @@ Axolotl is licensed under the [Apache License, Version 2.0](LICENSE), like Kotli
 
 ## Credits
 
-See [authors and development history](AUTHORS.md), [NOTICE](NOTICE) and [LICENSE](LICENSE).
+Axolotl was developed by Anton Kochergin (also credited as succubus-uwu) and the Axolotl contributors.
+See the [development audits](docs/audits.md), [NOTICE](NOTICE) and [LICENSE](LICENSE).
